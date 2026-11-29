@@ -1349,18 +1349,17 @@ mod tests {
             events
                 .iter()
                 .find(|event| event.name == "net:connect" && event.phase == TracePhase::Exit)
-                .map(|exit| {
-                    exit.payload
-                        .iter()
-                        .map(|(key, _)| key.to_string())
-                        .collect::<Vec<_>>()
-                })
+                .map(|exit| exit.payload.clone())
         };
+        let refused = vec![(
+            Key::Borrowed("exception"),
+            errno_exception(&Errno::ConnectionRefused),
+        )];
         assert_eq!(
             (exit_of(open), exit_of(closed)),
-            (Some(vec![]), Some(vec!["exception".to_string()])),
+            (Some(vec![]), Some(refused)),
             "a guest's TCP connect must close its net:connect span as the connect settles: with \
-             no exception once connected, and with the failure once refused"
+             no exception once connected, and with ECONNREFUSED once refused"
         );
     }
 

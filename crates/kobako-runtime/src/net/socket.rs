@@ -519,16 +519,31 @@ pub(crate) fn ensure_within(value: u32, max: u32) -> Result<(), Errno> {
     }
 }
 
-/// Take how a non-blocking connect on `stream` stands, as reading `SO_ERROR`
-/// clears it and then the peer's name tells: `None` while it is under way, and
-/// its outcome once it settled. Every dialer of a host stream reads it the same
-/// way.
+/// Take how a non-blocking connect on `stream` stands: `None` while it is
+/// under way, and its outcome once it settled. Every dialer of a host stream
+/// reads it the same way.
 pub(crate) fn take_connect_outcome(stream: &mio::net::TcpStream) -> Option<io::Result<()>> {
-    match (stream.take_error(), stream.peer_addr()) {
-        (Ok(Some(err)), _) | (Err(err), _) => Some(Err(err)),
-        (Ok(None), Ok(_)) => Some(Ok(())),
-        (Ok(None), Err(err)) if err.kind() == io::ErrorKind::NotConnected => None,
-        (Ok(None), Err(err)) => Some(Err(err)),
+    connect_outcome(stream.peer_addr(), || stream.take_error())
+}
+
+/// A connect's outcome from the peer's name, then `SO_ERROR` only once the
+/// name says it is not connected. A kernel records why a connect failed
+/// before it marks the socket disconnected, so a name read first never sees
+/// a failure whose reason is not pending yet; read the other way round, a
+/// refusal landing between the two reads answers BSD's `EINVAL` from
+/// `getpeername` in place of the refusal itself.
+fn connect_outcome(
+    peer: io::Result<SocketAddr>,
+    take_error: impl FnOnce() -> io::Result<Option<io::Error>>,
+) -> Option<io::Result<()>> {
+    let unnamed = match peer {
+        Ok(_) => return Some(Ok(())),
+        Err(unnamed) => unnamed,
+    };
+    match take_error() {
+        Ok(Some(err)) | Err(err) => Some(Err(err)),
+        Ok(None) if unnamed.kind() == io::ErrorKind::NotConnected => None,
+        Ok(None) => Some(Err(unnamed)),
     }
 }
 
@@ -838,6 +853,42 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A refusal can land between the two reads; BSD then answers EINVAL from
+    // getpeername while ECONNREFUSED is still pending in SO_ERROR.
+    // @behavior RT-345
+    #[test]
+    fn a_refusal_between_the_reads_still_answers_econnrefused() {
+        let refused = || io::Error::from(io::ErrorKind::ConnectionRefused);
+        let kinds = [
+            connect_outcome(Err(io::Error::from(io::ErrorKind::InvalidInput)), || {
+                Ok(Some(refused()))
+            }),
+            connect_outcome(Err(io::Error::from(io::ErrorKind::NotConnected)), || {
+                Ok(Some(refused()))
+            }),
+            connect_outcome(Err(io::Error::from(io::ErrorKind::NotConnected)), || {
+                Ok(None)
+            }),
+            connect_outcome(Ok(SocketAddr::from(([127, 0, 0, 1], 80))), || {
+                panic!("a connected socket's pending error is left for its next read")
+            }),
+        ]
+        .map(|outcome| outcome.map(|settled| settled.map_err(|err| err.kind())));
+        assert_eq!(
+            kinds,
+            [
+                Some(Err(io::ErrorKind::ConnectionRefused)),
+                Some(Err(io::ErrorKind::ConnectionRefused)),
+                None,
+                Some(Ok(())),
+            ],
+            "a non-blocking connect's outcome must read the pending failure whenever the peer has \
+             no name, so a refusal answers ECONNREFUSED whether getpeername answers EINVAL, as \
+             BSD does once refused, or ENOTCONN, as Linux does; with no failure pending, ENOTCONN \
+             is a connect still under way"
+        );
+    }
 
     // @behavior NW-066
     #[test]

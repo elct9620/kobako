@@ -78,19 +78,16 @@ class TestObservabilityNetworkSettles < Minitest::Test
     end
   end
 
-  # A Mock routes +open+ alone, so a dial to +closed+ is refused whatever
-  # listens there on the host.
+  # The refusal comes from the host's own loopback, so the connect settles
+  # through the reactor as a real one does, on a port a listener just let go.
   # @behavior OB-063
   def test_a_tcp_connect_the_peer_refuses_closes_with_its_errno
-    with_listening_server do |open|
-      closed = other_port(open)
-      mock = Kobako::Network::Mock.new.tap { |routes| routes.route("127.0.0.1", open, to: ["127.0.0.1", open]) }
-      value, _, exit = connect(loopback_sandbox(open, closed, network: mock), closed)
+    closed = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
+    value, _, exit = connect(loopback_sandbox(closed), closed)
 
-      assert_equal ["Errno::ECONNREFUSED", %w[Errno ConnectionRefused]],
-                   [value, exit&.payload&.fetch(:exception, nil)],
-                   "a guest's TCPSocket.new to an endpoint where nothing listens must close its net:connect span " \
-                   "with the refusal as its exception"
-    end
+    assert_equal ["Errno::ECONNREFUSED", %w[Errno ConnectionRefused]],
+                 [value, exit&.payload&.fetch(:exception, nil)],
+                 "a guest's TCPSocket.new to an endpoint where nothing listens must close its net:connect span " \
+                 "with the refusal as its exception"
   end
 end
