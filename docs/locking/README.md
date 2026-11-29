@@ -117,12 +117,12 @@ The leaf groups take nothing beyond one another, except init, whose initializers
 
 | Leaf group | Holds |
 |---|---|
-| mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters |
+| mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters and a run's pauses |
 | cache, init | the wasmtime caches and the directories Binds keep, a one-time initializer |
 | mock, resolv, rleaf | the network Mock, a resolver's waker, the reactor's queues |
 | sdk | the Rust SDK's registry and Handle tables |
 | runs | the runs in progress, and those waiting for a fork |
-| trace | a sampled run's record |
+| trace | a sampled run's record, and the span an exchange holds until released |
 
 ### Group Order
 

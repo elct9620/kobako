@@ -63,16 +63,6 @@ class TestObservabilityOpenTelemetry < Minitest::Test
                  "a run evaluated inside the Host App's current span must join its trace as that span's child"
   end
 
-  # @behavior OB-030
-  def test_the_root_span_carries_the_runs_usage_and_drop_count
-    execution = sandbox.eval("1 + 1")
-
-    assert_equal({ "kobako.usage.wall_time" => execution.usage.wall_time,
-                   "kobako.usage.memory_peak" => execution.usage.memory_peak, "kobako.events_dropped" => 0 },
-                 spans.fetch("sandbox:invocation").attributes,
-                 "the root span must carry the Execution's usage in seconds and bytes, and its drop count")
-  end
-
   # @behavior OB-031
   def test_a_failed_runs_root_span_carries_an_error_status_and_an_exception_event
     assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }

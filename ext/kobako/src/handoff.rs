@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use kobako_runtime::fork::ProcessLocal;
 use kobako_runtime::sched::{Current, Task};
+use kobako_runtime::Delay;
 
 /// The stack a guest's thread runs on: the Engine's Wasm stack and the host
 /// frames of the calls beneath it.
@@ -221,9 +222,39 @@ pub(crate) struct Line {
     /// How many runs of the caller's Sandbox wait now, this one among them
     /// while it waits.
     waiting: Arc<AtomicUsize>,
+    /// When the guest last asked its caller for an answer, until the caller
+    /// takes the ask up.
+    asked: Mutex<Option<Instant>>,
+    /// How many times the guest waited for its caller to take the GVL and
+    /// take an ask up, and how long in all.
+    gvl: Mutex<(u64, Duration)>,
 }
 
 impl Line {
+    /// Count the wait from the guest's last ask until now, as the caller,
+    /// holding the GVL, takes the ask up.
+    pub(crate) fn take_up(&self) {
+        let asked = self
+            .asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(at) = asked {
+            let mut gvl = self.gvl.lock().unwrap_or_else(PoisonError::into_inner);
+            gvl.0 += 1;
+            gvl.1 += at.elapsed();
+        }
+    }
+
+    /// The run's waits for its caller to take the GVL, as its usage's delay.
+    pub(crate) fn gvl_delay(&self) -> Delay {
+        let (count, total) = *self.gvl.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut delay = Delay::default();
+        delay.count = count;
+        delay.total = total.as_secs_f64();
+        delay
+    }
+
     /// Have the guest go on without its caller: what it waits on is answered
     /// with nothing, and nothing more is handed over.
     pub(crate) fn abandon(&self) {
@@ -321,6 +352,7 @@ impl Line {
     /// Hand `message` to the caller and wait for its answer, running on this
     /// stack what the caller hands over meanwhile.
     fn ask(&self, message: Message) {
+        *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         self.to_caller.put(message);
         loop {
             match self.to_guest.take() {
@@ -474,6 +506,8 @@ pub(crate) fn start(
         ended: AtomicBool::new(false),
         interrupt: task.task(),
         waiting,
+        asked: Mutex::new(None),
+        gvl: Mutex::new((0, Duration::ZERO)),
     });
     let guest_line = line.clone();
     let guest_job: GuestJob = Box::new(move || {

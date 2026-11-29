@@ -5,7 +5,7 @@ use magnus::{
     RString, Ruby, TypedData,
 };
 
-use kobako_runtime::snapshot::{Completion, Snapshot as RuntimeSnapshot};
+use kobako_runtime::snapshot::{Completion, Delay, Snapshot as RuntimeSnapshot};
 use kobako_transport::envelope::{Origin, Outcome, SANDBOX_ERROR};
 
 use crate::errors;
@@ -22,6 +22,8 @@ pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     snapshot.define_method("trap_error", method!(Snapshot::trap_error, 0))?;
     snapshot.define_method("wall_time", method!(Snapshot::wall_time, 0))?;
     snapshot.define_method("memory_peak", method!(Snapshot::memory_peak, 0))?;
+    snapshot.define_method("cpu_time", method!(Snapshot::cpu_time, 0))?;
+    snapshot.define_method("delays", method!(Snapshot::delays, 0))?;
     snapshot.define_method("stdout", method!(Snapshot::stdout, 0))?;
     snapshot.define_method("stdout_truncated?", method!(Snapshot::stdout_truncated, 0))?;
     snapshot.define_method("stderr", method!(Snapshot::stderr, 0))?;
@@ -34,16 +36,18 @@ pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
 /// two output captures are present on every outcome, so the trap path
 /// carries them just like the value path; the completion is read as either
 /// the Outcome (`#outcome`) or a trap (`#trap_error`). The verb names the
-/// invocation, so an unsupported one says which operation is lacking.
+/// invocation, so an unsupported one says which operation is lacking. The
+/// guest's waits for the GVL are the Ruby Frontend's own delay, counted
+/// beside those the runtime counts.
 #[derive(TypedData)]
 #[magnus(class = "Kobako::Snapshot", free_immediately, size)]
-pub(super) struct Snapshot(RuntimeSnapshot, &'static str);
+pub(super) struct Snapshot(RuntimeSnapshot, &'static str, Delay);
 
 impl DataTypeFunctions for Snapshot {}
 
 impl Snapshot {
-    pub(super) fn new(snapshot: RuntimeSnapshot, verb: &'static str) -> Self {
-        Self(snapshot, verb)
+    pub(super) fn new(snapshot: RuntimeSnapshot, verb: &'static str, gvl: Delay) -> Self {
+        Self(snapshot, verb, gvl)
     }
 
     /// Already split off the Envelope, so the Ruby side maps a failure
@@ -105,6 +109,19 @@ impl Snapshot {
 
     fn memory_peak(&self) -> usize {
         self.0.usage.memory_peak
+    }
+
+    fn cpu_time(&self) -> f64 {
+        self.0.usage.cpu_time
+    }
+
+    /// Each resource the run waited on, by name, as `[count, total]`.
+    fn delays(&self) -> Vec<(&'static str, (u64, f64))> {
+        let delays = self.0.usage.delays;
+        [("io", delays.io), ("lock", delays.lock), ("gvl", self.2)]
+            .into_iter()
+            .map(|(name, delay)| (name, (delay.count, delay.total)))
+            .collect()
     }
 
     fn stdout(&self) -> RString {

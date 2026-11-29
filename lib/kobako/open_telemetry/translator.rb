@@ -57,8 +57,17 @@ module Kobako
       end
 
       def annotate_root(span)
-        @execution.usage.to_h.each { |field, value| span.set_attribute("kobako.usage.#{field}", value) }
+        attributes("kobako.usage", @execution.usage.to_h).each { |key, value| span.set_attribute(key, value) }
         span.set_attribute("kobako.events_dropped", @execution.events_dropped)
+      end
+
+      # An attribute holds a scalar alone, so each nested Hash, as the usage's
+      # delays, spreads into one dotted key per value.
+      def attributes(prefix, values)
+        values.each_with_object([]) do |(key, value), spread|
+          name = "#{prefix}.#{key}"
+          value.is_a?(Hash) ? spread.concat(attributes(name, value)) : spread << [name, value]
+        end
       end
 
       def at(event) = @origin + event.time

@@ -29,7 +29,7 @@ use kobako_runtime::trace::Trace;
 pub use kobako_runtime::trace::{Event, EventId, Phase, Value};
 // The observables the contract already expresses frontend-free: `usage`
 // returns this type, so it is re-exported from here rather than restated.
-pub use kobako_runtime::snapshot::Usage;
+pub use kobako_runtime::snapshot::{Delay, Delays, Usage};
 use kobako_transport::envelope::{
     Origin, Outcome, Panic, BYTECODE_ERROR, SANDBOX_ERROR, UNSUPPORTED_FLAG_ERROR,
 };

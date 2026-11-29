@@ -131,8 +131,14 @@ module Parity
         "stderr_hex" => execution.stderr.unpack1("H*"),
         "stdout_truncated" => execution.stdout_truncated?,
         "stderr_truncated" => execution.stderr_truncated?,
-        "usage" => { "wall_time" => execution.usage.wall_time, "memory_peak" => execution.usage.memory_peak }
+        "usage" => usage(execution.usage)
       }
+    end
+
+    # The usage as JSON reads it back from the Rust oracle, each delay by name.
+    def usage(usage)
+      { "wall_time" => usage.wall_time, "memory_peak" => usage.memory_peak, "cpu_time" => usage.cpu_time,
+        "delays" => usage.delays.to_h { |name, delay| [name.to_s, delay.transform_keys(&:to_s)] } }
     end
   end
 end

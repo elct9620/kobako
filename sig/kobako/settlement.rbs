@@ -16,6 +16,8 @@ module Kobako
 
     private
 
+    def delays_of: (Kobako::Snapshot snapshot) -> Hash[Symbol, Kobako::Usage::delay]
+
     def settle_outcome: (Symbol verb, Symbol? entrypoint) -> Kobako::Execution
   end
 end

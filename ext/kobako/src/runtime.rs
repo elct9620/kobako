@@ -485,7 +485,7 @@ impl Runtime {
             .as_ref()
             .and_then(|buffer| buffer.entry("sandbox:invocation", None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let (ran, held) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
+        let (ran, held, gvl) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
             let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
             grants.extend(networks);
@@ -517,7 +517,7 @@ impl Runtime {
             }
             Trace::new(buffer.finish())
         });
-        let snapshot = Snapshot::new(snapshot, name);
+        let snapshot = Snapshot::new(snapshot, name, gvl);
         let Some(held) = held else {
             return Ok((snapshot, trace));
         };
@@ -557,7 +557,7 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let preamble = to_preamble(&ruby, preamble)?;
         let runtime = self.runtime.clone();
-        let (bytecodes, held) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
+        let (bytecodes, held, _) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
             Ok(move || runtime.compile(&preamble))
         })?;
         if let Some(held) = held {

@@ -27,7 +27,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use kobako_runtime::sched::{run_interruptible, Blocking, Current, Task};
+use kobako_runtime::sched::{self, run_interruptible, Blocking, Current, Task};
+use kobako_runtime::Delay;
 
 use magnus::block::Proc;
 use magnus::gc::Marker;
@@ -206,8 +207,10 @@ pub(crate) fn reenter<F, R>(f: F) -> Option<R>
 where
     F: FnOnce() -> R,
 {
+    // The callback is the Host App's code, so the run pauses while its
+    // caller answers it.
     if handoff::on_guest() {
-        return handoff::on_caller(|| reenter(f)).flatten();
+        return sched::pause(|| handoff::on_caller(|| reenter(f))).flatten();
     }
     if holds() {
         return Some(keeping_held_jump(f));
@@ -289,9 +292,10 @@ where
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
 /// handing back, beside what `f` answered, what the run kept for its caller to
-/// raise once it is done with the run. The run has ended by then, so a run
-/// the caller starts before raising is a run of its own. Each wait the run
-/// makes is counted on `waiting` while it waits.
+/// raise once it is done with the run, and how long its guest waited for the
+/// caller to take the GVL. The run has ended by then, so a run the caller
+/// starts before raising is a run of its own. Each wait the run makes is
+/// counted on `waiting` while it waits.
 ///
 /// `setup` builds what the guest runs inside the run, so each Ruby object it
 /// pins is kept for the run.
@@ -300,16 +304,16 @@ pub(crate) fn run<R, F>(
     release: bool,
     waiting: &Arc<AtomicUsize>,
     setup: impl FnOnce() -> Result<F, MagnusError>,
-) -> Result<(R, Option<escape::Escape>), MagnusError>
+) -> Result<(R, Option<escape::Escape>, Delay), MagnusError>
 where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
 {
     let run = escape::Run::enter(ruby, waiting, release && scheduler_takes_waits(ruby))?;
     let f = setup()?;
-    let ran = serve(ruby, release, waiting, run.state(), f)?;
+    let (ran, gvl) = serve(ruby, release, waiting, run.state(), f)?;
     fork::tell_pitchfork_past_trust(ruby);
-    Ok((ran, run.end()))
+    Ok((ran, run.end(), gvl))
 }
 
 /// Run `f` on a guest's thread carrying the run's task and serve it until it
@@ -323,7 +327,7 @@ fn serve<R: Send + 'static>(
     waiting: &Arc<AtomicUsize>,
     state: &Arc<escape::RunState>,
     f: impl FnOnce() -> R + Send + 'static,
-) -> Result<R, MagnusError> {
+) -> Result<(R, Delay), MagnusError> {
     let ran = Arc::new(Mutex::new(None));
     let answered = ran.clone();
     let line = handoff::start(
@@ -350,7 +354,10 @@ fn serve<R: Send + 'static>(
         resume_unwind(panic);
     }
     let value = ran.lock().unwrap_or_else(PoisonError::into_inner).take();
-    Ok(value.expect("a run that ended without a panic answered"))
+    Ok((
+        value.expect("a run that ended without a panic answered"),
+        line.gvl_delay(),
+    ))
 }
 
 /// A run's caller as Ruby's collector sees it. It stands on the caller's stack
@@ -417,6 +424,7 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
         };
         match message {
             Message::Job(job) => {
+                line.take_up();
                 // What Ruby delivered while the guest ran is the run's, held
                 // before the callback starts, so it never lands in the
                 // callback as if the callback raised it.
@@ -425,6 +433,7 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
             }
             Message::Wait(true) => gives_up = true,
             Message::Wait(false) => {
+                line.take_up();
                 gives_up = release;
                 line.begin_turn();
                 line.resume();

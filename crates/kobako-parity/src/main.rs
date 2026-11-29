@@ -685,7 +685,15 @@ fn write_observables(observable: &mut Map<String, Json>, execution: Option<&Exec
                 hex(execution.stderr()),
                 execution.stdout_truncated(),
                 execution.stderr_truncated(),
-                json!({ "wall_time": usage.wall_time, "memory_peak": usage.memory_peak }),
+                json!({
+                    "wall_time": usage.wall_time,
+                    "memory_peak": usage.memory_peak,
+                    "cpu_time": usage.cpu_time,
+                    "delays": {
+                        "io": delay(usage.delays.io),
+                        "lock": delay(usage.delays.lock),
+                    },
+                }),
             )
         }
         None => (String::new(), String::new(), false, false, Json::Null),
@@ -854,6 +862,10 @@ fn untag_value(tagged: &Json) -> Result<Value, String> {
         }
         _ => Err(err()),
     }
+}
+
+fn delay(delay: kobako::Delay) -> Json {
+    json!({ "count": delay.count, "total": delay.total })
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -19,6 +19,20 @@ class TestParityCapsUsage < Parity::Case
     )
   end
 
+  # The GVL is Ruby's alone, so the Rust SDK has no wait to count for it; the
+  # delays the runtime counts are named the same on both sides.
+  # @behavior S-276
+  def test_only_the_ruby_frontend_counts_the_gvl_delay
+    require_cargo_oracle(rust_executor.oracle)
+    scenario = Parity::Scenario.new(name: "delay-names", invocations: [{ verb: "eval", source: "1 + 1" }])
+    named = [Parity::RubyExecutor.new(REAL_WASM), rust_executor].map do |side|
+      side.execute(scenario).first["usage"]["delays"].keys
+    end
+
+    assert_equal [%w[io lock gvl], %w[io lock]], named,
+                 "Kobako::Sandbox must name the io, lock, and gvl delays, and the kobako SDK the io and lock ones"
+  end
+
   OPEN_TWO = <<~RUBY
     first = File.open("/data/note.txt")
     begin

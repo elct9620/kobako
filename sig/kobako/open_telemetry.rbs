@@ -30,6 +30,8 @@ module Kobako
 
       def annotate_root: (untyped span) -> void
 
+      def attributes: (String prefix, Hash[Symbol, untyped] values) -> Array[[String, untyped]]
+
       def at: (Kobako::Event event) -> Time
     end
   end
