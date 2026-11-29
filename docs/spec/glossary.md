@@ -158,6 +158,14 @@ A guest idiom paired with an optional Backend, installed as one unit so guest co
 
 The host side of an Extension: the object bound at its path. It is fixed for the Sandbox, supplied afresh each Invocation, or left for the Host App to fill.
 
+### Event
+
+One point a sampled Invocation recorded: the entry or the exit of a span. An entry and its exit share an id.
+
+### Subscriber
+
+A Host App object that receives each sampled Invocation's record once the Invocation ends.
+
 ## Wire
 
 ### Includes

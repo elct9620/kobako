@@ -113,6 +113,7 @@ Each part owns one concern. Its dependencies on other kobako parts may only poin
 | `kobako-transport` | the Envelope and the ABI's values | none, ever |
 | `kobako-codec` | the payload Codecs, one namespace and feature per Codec | transport |
 | `kobako-runtime` | the contract: `Runtime`, `DispatchHandler`, `Yielder`, `Profile`, `Limits`, `Snapshot`, `Grant`, `Network`, `Policy`, `Backends`, `Errno`, `error` | transport |
+| `kobako-runtime` | what a sampled run records into: `Recorder`, `TraceBuffer` | transport |
 | `kobako-runtime` | what every Driver keeps: `endpoint`, `cred`, `vfs`, `security`, `Mount`, Filesystems, `net` | transport |
 | `kobako-runtime` | what those wait and count on: `sched`, `fork`, `wait`, `locking`, `memcg` | transport |
 | `kobako-wasmtime` | one Wasm Driver, `kobako_wasmtime::Driver`, and its preview1 and preview2 encodings | runtime, transport |
@@ -211,6 +212,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | how a name the guest or a request names is answered | a `Resolver` |
 | how a Frontend's thread waits, handles a signal, and which run it carries | a `Blocking`, registered once |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
+| where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
+| a sampled run's record, back to its Frontend | the `Trace` a `TraceBuffer` finishes into |
 | an Engine's memory and exports | a `GuestInstance` |
 
 ## Thin Core
@@ -220,7 +223,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | Class | Holds | Example |
 |---|---|---|
 | standard | behavior to a reference | the VFS, the socket layer |
-| primitive | a shared mechanism | the wait queue, poll |
+| primitive | a shared mechanism | the wait queue, poll, the trace buffer |
 | encoding | an ABI put onto an Engine | a Wasm Driver's preview1, preview2 |
 | extension | a replaceable part, defaulting to a crate | a Filesystem, the L7 proxy |
 | outside crate | a crate taken as it is | rustls, `wasmtime wizer` |

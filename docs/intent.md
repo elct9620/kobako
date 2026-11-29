@@ -41,6 +41,7 @@ host memory, I/O, or credentials. The scenarios under
 | Output capture | standard output and standard error, each captured apart from the Transport |
 | Extension installation | `#install` gives guest code a native-style constant |
 | Host-parallel execution | `gvl: :release` runs Sandboxes in parallel, changing scheduling only |
+| Run observation | a sampled run's spans, read off its Execution and handed to subscribers |
 
 ## Non-Goals
 
@@ -55,5 +56,5 @@ App or to other projects.
 | Billing, SLAs, deployment and operations tooling | — |
 | Totals across Invocations, equal shares between tenants, priorities, and aggregate metrics | no Invocation starved by what another occupies |
 | Limiting how many Invocations run at once | per-Invocation caps and usage |
-| Adaptive scheduling, or observing it per Invocation | the per-Sandbox `gvl:` mode |
+| Adaptive scheduling | the per-Sandbox `gvl:` mode |
 | Async execution, or pausing and resuming an Invocation | the boot state baked into the artifact at build time |

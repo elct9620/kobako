@@ -76,6 +76,7 @@ The runtime and the kernel are the invocation's overhead, as a virtual machine's
 | a listing, an overlay's merge | `open_file_limit` | the directory's own names |
 | a lifted list | one host call | the hostcall fuel, set to `memory_limit` |
 | a hermetic guest's inode numbers | 32,768, as Linux's `PID_MAX_DEFAULT` | one identity and its number |
+| a sampled run's events | `MAX_EVENTS`, 2048 | one event, its text at `MAX_TEXT` |
 
 A filesystem's cached names belong to the filesystem instance, bounded by its own cache, as gVisor's per-mount dentry cache is. A shared object is charged to no invocation, so no holder can make another pay.
 
@@ -279,6 +280,7 @@ The host app's code is outside the order, as `HostMutex.tla` shows for locking. 
 | content a filesystem instance keeps | the host app's, up to the instance's own size |
 | forks overlapping for ever | the host app's |
 | how a guest binary is built | the host app's |
+| a subscriber's time, and what it raises | the host app's |
 
 A cap set to `nil` costs whoever set it, and never jams another.
 
