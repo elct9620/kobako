@@ -20,6 +20,10 @@ A `throw` carries no exception. So its record says why the run ended, and the su
 
 A record has a fixed room, so a long run can fill it. A full record keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
 
+### OpenTelemetry
+
+kobako ships one subscriber, which turns a record into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it. The rest of an exit says what it says under the `kobako.` prefix.
+
 ## Includes
 
 - `test/e2e/observability/test_*.rb`
@@ -262,3 +266,87 @@ A record has a fixed room, so a long run can fill it. A full record keeps its fi
 | Given | a trace buffer holding an entry without its exit |
 | When | the buffer is finished |
 | Then | it holds an exit for that entry marked `forced: true` |
+
+## `OB-027` An OpenTelemetry subscriber turns a sampled run into spans
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber on a tracer provider, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | the provider ends a `sandbox:invocation` span whose children are `sandbox:setup` and `sandbox:guest` |
+
+## `OB-028` Each span keeps the times its run recorded
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | each span starts at the run's start time plus its entry's time, and ends at that plus its exit's time |
+
+## `OB-029` The root span is a child of the caller's current span
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a span the Host App made current |
+| When | the Host App evaluates a script inside that span |
+| Then | the `sandbox:invocation` span names that span as its parent |
+
+## `OB-030` The root span carries the run's usage and drop count
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | the root span carries `kobako.usage.wall_time` in seconds, `kobako.usage.memory_peak` in bytes, and `kobako.events_dropped` |
+
+## `OB-031` A failed run's root span carries an error status and an exception event
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-012` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script that raises a `RuntimeError` |
+| Then | the root span's status is an error, and its `exception` event names `RuntimeError` and its message |
+
+## `OB-032` A throw out of a run leaves the root span's status unset
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-021` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Service that throws to a `catch` around the run |
+| When | the guest calls the Service |
+| Then | the root span's status is unset, and it carries `kobako.aborted` as `throw` |
+
+## `OB-033` A subscriber built without a tracer provider takes the global one
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber built with no tracer provider, and a global tracer provider |
+| When | the Host App evaluates a script |
+| Then | the global tracer provider ends the run's spans |
+
+## `OB-034` Building an OpenTelemetry subscriber without its API gem is refused
+
+| Step | Statement |
+| --- | --- |
+| Given | a process that cannot load the `opentelemetry-api` gem |
+| When | the Host App builds an OpenTelemetry subscriber |
+| Then | a `LoadError` is raised that names the `opentelemetry-api` gem |

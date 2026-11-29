@@ -20,6 +20,7 @@ plainly the code works.
 - `lib/kobako/filesystem.rb`
 - `lib/kobako/handle.rb`
 - `lib/kobako/network.rb`
+- `lib/kobako/open_telemetry/subscriber.rb`
 - `lib/kobako/sandbox.rb`
 - `lib/kobako/sandbox_options.rb`
 - `lib/kobako/subscribers.rb`
@@ -612,6 +613,49 @@ Add a subscriber that every Sandbox without its own list hands its records to.
 ```ruby
 module Kobako
   def self.subscribe(subscriber)
+  end
+end
+```
+
+## `Kobako::OpenTelemetry::Subscriber`
+
+The subscriber kobako ships, which turns each record into OpenTelemetry spans.
+
+```ruby
+module Kobako
+  module OpenTelemetry
+    class Subscriber
+    end
+  end
+end
+```
+
+## `Kobako::OpenTelemetry::Subscriber#initialize`
+
+A subscriber on a tracer provider, the global one unless one is given.
+
+```ruby
+module Kobako
+  module OpenTelemetry
+    class Subscriber
+      def initialize(tracer_provider: nil)
+      end
+    end
+  end
+end
+```
+
+## `Kobako::OpenTelemetry::Subscriber#emit`
+
+Turn one run's record into spans.
+
+```ruby
+module Kobako
+  module OpenTelemetry
+    class Subscriber
+      def emit(execution, _error)
+      end
+    end
   end
 end
 ```
