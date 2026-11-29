@@ -16,7 +16,7 @@
 
 #[cfg(target_arch = "wasm32")]
 use crate::abi::{take_list, upcall};
-use kobako_transport::envelope::{self, Call, CallReply, Target, Upcall};
+use kobako_transport::envelope::{self, Call, CallReply, SpanEntry, SpanExit, Target, Upcall};
 
 /// Why a dispatch came back without a value.
 ///
@@ -117,6 +117,37 @@ pub fn dispatch(
         CallReply::Break => Err(DispatchError::Break),
         CallReply::Unsupported(refusal) => Err(DispatchError::Unsupported(refusal)),
     }
+}
+
+thread_local! {
+    /// Whether the host serves span requests, until one answers that it
+    /// does not. An instance runs one invocation, so a host is asked once
+    /// per invocation.
+    static SERVES_SPANS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Open a span of the guest's own named `label`, answering the id its exit
+/// names. `None` when the host serves no spans, so the caller runs its
+/// block unmarked. The answer is the same whether the run is recorded.
+pub fn enter_span(label: &str) -> Option<u32> {
+    if !SERVES_SPANS.get() {
+        return None;
+    }
+    let reply = host_call(&Upcall::SpanEntry(SpanEntry { label }).encode()).ok()?;
+    match CallReply::decode(&reply).ok()? {
+        CallReply::Ok(body) => Some(u32::from_be_bytes(body.try_into().ok()?)),
+        CallReply::Unsupported(_) => {
+            SERVES_SPANS.set(false);
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Close the span `exit` names. Its answer carries nothing, so a span the
+/// host could not close leaves the guest as it was.
+pub fn exit_span(exit: SpanExit<'_>) {
+    let _ = host_call(&Upcall::SpanExit(exit).encode());
 }
 
 // ---------------------------------------------------------------------
@@ -279,6 +310,50 @@ mod tests {
         assert!(
             matches!(out, Err(DispatchError::Envelope(_))),
             "a tag the Reply envelope does not define must fail as a wire fault, got {out:?}"
+        );
+    }
+
+    // @behavior OB-056
+    #[test]
+    fn a_host_serving_no_spans_is_asked_once() {
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        install_canned(
+            captured.clone(),
+            CallReply::Unsupported(envelope::Unsupported::new("no spans")).encode(),
+        );
+
+        let answers = [enter_span("a"), enter_span("b")];
+        clear_loopback();
+        SERVES_SPANS.set(true);
+
+        assert_eq!(
+            answers,
+            [None, None],
+            "enter_span on a host answering unsupported must answer None, so the block runs unmarked"
+        );
+        assert_eq!(
+            *captured.lock().unwrap(),
+            Upcall::SpanEntry(SpanEntry { label: "a" }).encode(),
+            "enter_span must send one span request to a host that answered unsupported, and \
+             none after"
+        );
+    }
+
+    #[test]
+    fn a_span_entry_answers_the_id_the_host_gave() {
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        install_canned(
+            captured,
+            CallReply::Ok(7u32.to_be_bytes().to_vec()).encode(),
+        );
+
+        let id = enter_span("parse");
+        clear_loopback();
+
+        assert_eq!(
+            id,
+            Some(7),
+            "enter_span must answer the id the host's ok arm carried"
         );
     }
 

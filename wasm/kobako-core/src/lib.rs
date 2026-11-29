@@ -34,4 +34,4 @@ pub use panic::sandbox_panic;
 // expands it, which need not depend on `kobako-transport` itself.
 #[doc(hidden)]
 pub use kobako_transport::abi_name as __abi_name;
-pub use proxy::{dispatch, DispatchError};
+pub use proxy::{dispatch, enter_span, exit_span, DispatchError};
