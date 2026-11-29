@@ -59,6 +59,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 - `crates/kobako-runtime/src/sched.rs`
 - `crates/kobako-runtime/src/locking.rs`
 - `crates/kobako-runtime/src/net/tcp.rs`
+- `crates/kobako-runtime/src/net/socket.rs`
 - `crates/kobako-runtime/src/endpoint.rs`
 - `crates/kobako-wasmtime/src/ambient.rs`
 - `crates/kobako-wasmtime/src/preview1/descriptors.rs`
