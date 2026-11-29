@@ -118,6 +118,17 @@ class TestObservabilityOpenTelemetry < Minitest::Test
     end
   RUBY
 
+  # @behavior OB-058
+  def test_an_open_telemetry_subscriber_names_a_guest_span_by_its_label
+    sandbox.eval('Kobako.instrument("parse", rows: 2) { 1 }')
+    span = spans.fetch("parse", nil)
+
+    assert_equal ["kobako.guest", { "rows" => 2 }],
+                 [span&.instrumentation_scope&.name, span&.attributes],
+                 "a guest's Kobako.instrument(\"parse\", rows: 2) must become a span named parse, from the tracer " \
+                 "kobako.guest, carrying the attribute rows"
+  end
+
   # @behavior OB-034
   def test_building_an_open_telemetry_subscriber_without_its_api_gem_is_refused
     assert_includes run_ruby(WITHOUT_API), "opentelemetry-api",

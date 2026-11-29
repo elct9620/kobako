@@ -2,6 +2,7 @@ module Kobako
   module OpenTelemetry
     class Subscriber
       @tracer: untyped
+      @guest_tracer: untyped
 
       def initialize: (?tracer_provider: untyped) -> void
 
@@ -9,14 +10,17 @@ module Kobako
     end
 
     class Translator
+      GUEST_SPAN: String
+
       @tracer: untyped
+      @guest_tracer: untyped
       @execution: Kobako::Execution
       @events: Array[Kobako::Event]
       @origin: Time
       @context: untyped
       @spans: Hash[Integer, untyped]
 
-      def initialize: (untyped tracer, Kobako::Execution execution, untyped context) -> void
+      def initialize: (untyped tracer, untyped guest_tracer, Kobako::Execution execution, untyped context) -> void
 
       def translate: () -> void
 

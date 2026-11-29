@@ -21,12 +21,13 @@ module Kobako
         end
         provider = tracer_provider || ::OpenTelemetry.tracer_provider
         @tracer = provider.tracer("kobako", Kobako::VERSION)
+        @guest_tracer = provider.tracer("kobako.guest", Kobako::VERSION)
       end
 
       # Turn +execution+'s record into spans. +error+ adds nothing, since the
       # root exit already carries what ended the run.
       def emit(execution, _error)
-        Translator.new(@tracer, execution, ::OpenTelemetry::Context.current).translate
+        Translator.new(@tracer, @guest_tracer, execution, ::OpenTelemetry::Context.current).translate
       end
     end
   end

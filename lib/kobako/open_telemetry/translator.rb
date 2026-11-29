@@ -11,11 +11,22 @@ module Kobako
     #   the run's usage              "kobako.usage.<field>" on the root span
     #   events_dropped               "kobako.events_dropped" on the root span
     #
+    # A guest span is the guest's own, so only what kobako writes on it takes
+    # the prefix:
+    #
+    #   its label                    the span's name
+    #   any key the guest set        an attribute of that name
+    #   forced                       "kobako.forced"
+    #   the tracer                   "kobako.guest", so no label passes for kobako's
+    #
     # A throw leaves its root exit marked +aborted+ and its status unset, as
     # OpenTelemetry's +in_span+ leaves a span a throw passes through.
     class Translator # :nodoc:
-      def initialize(tracer, execution, context)
+      GUEST_SPAN = "guest:instrument"
+
+      def initialize(tracer, guest_tracer, execution, context)
         @tracer = tracer
+        @guest_tracer = guest_tracer
         @execution = execution
         @events = execution.events # : Array[Kobako::Event]
         @origin = execution.started_at # : Time
@@ -34,15 +45,20 @@ module Kobako
       def start(event)
         parent = @spans[event.parent_id]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
-        span = @tracer.start_span(event.name, with_parent: context, start_timestamp: at(event), kind: :internal)
+        tracer, name = event.name == GUEST_SPAN ? [@guest_tracer, event.payload[:label]] : [@tracer, event.name]
+        span = tracer.start_span(name, with_parent: context, start_timestamp: at(event), kind: :internal)
         annotate_root(span) unless event.parent_id
         @spans[event.id] = span
       end
 
       def finish(event)
         span = @spans.delete(event.id)
+        guest = event.name == GUEST_SPAN
         event.payload.each do |key, value|
-          key == :exception ? fail_with(span, value, at(event)) : span.set_attribute("kobako.#{key}", value)
+          next fail_with(span, value, at(event)) if key == :exception
+          next if value.nil?
+
+          span.set_attribute(guest && key != :forced ? key.to_s : "kobako.#{key}", value)
         end
         span.finish(end_timestamp: at(event))
       end
