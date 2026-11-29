@@ -8,7 +8,7 @@ A run is recorded whole or not at all. So each sampling scenario reads one whole
 
 ### Events
 
-An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a record of its own.
+An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a record of its own. A span ends with the span around it, so one left open closes as forced.
 
 ### Calls and requests
 
@@ -429,18 +429,18 @@ kobako ships one subscriber, which turns a record into OpenTelemetry spans. A fa
 | When | the guest sends an HTTP request and rescues the failure |
 | Then | the `net:http_request` exit carries the failure as its exception |
 
-## `OB-041` An HTTP request the guest never lets go closes with its status
+## `OB-041` An HTTP request the guest never lets go closes as forced with the guest
 
 | Attribute | Value |
 | --- | --- |
 | refines | `OB-039` |
-| relates | `OB-026` |
+| relates | `OB-043` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest sends an HTTP request there and ends without letting go of the response |
-| Then | the `net:http_request` exit carries the response status rather than `forced: true` |
+| Then | the `net:http_request` exit is marked `forced: true`, before the `sandbox:guest` exit |
 
 ## `OB-042` The root span carries each delay as its count and its total
 
@@ -453,3 +453,15 @@ kobako ships one subscriber, which turns a record into OpenTelemetry spans. A fa
 | Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
 | When | the Host App evaluates a script |
 | Then | the root span carries `kobako.usage.delays.<resource>.count` and `kobako.usage.delays.<resource>.total` for each resource the usage names |
+
+## `OB-043` An exit closes each span still open inside it as forced
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-026`, `OB-021` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer holding an entry, and a second entry inside it without its exit |
+| When | the first entry's exit is written |
+| Then | the buffer holds the second entry's exit marked `forced: true`, then the first entry's exit |
