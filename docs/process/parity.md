@@ -156,6 +156,7 @@ behavior is decided.
 | Guest-internal | Regexp, JSON, guest proxies, guest methods a capability gem calls back | guest E2E suites and codec oracles |
 | Unshipped codec | a payload position the guest's own codec does not serve | `wasm/kobako-mruby`'s refusal table |
 | Wire corners | malformed envelopes and outcome bytes with no deterministic trigger | nothing yet |
+| Run record | a sampled run's events, which carry timing; calls into Ruby only Ruby records | each Frontend's observability tests |
 
 Every codec kobako ships serves every position, so a refusing codec
 shipping here moves that row into the compared set. Wire corners are

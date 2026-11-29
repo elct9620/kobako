@@ -35,7 +35,10 @@ sandbox:invocation
    ├─ service:call
    │  └─ service:yield
    ├─ net:http_request
-   └─ guest:instrument
+   ├─ net:name_lookup
+   ├─ net:connect
+   ├─ guest:instrument
+   └─ filesystem:call, mount:policy, network:policy, network:credential
 ```
 
 | Span | Covers | Written by |
@@ -46,11 +49,27 @@ sandbox:invocation
 | `service:call` | a Service answering one Call | `kobako-runtime` |
 | `service:yield` | the guest's block a Service yields to | `kobako-runtime` |
 | `net:http_request` | sending a request until the guest lets its exchange go | `kobako-runtime` |
+| `net:name_lookup` | one query a guest's lookup sends, until it answers | `kobako-runtime` |
+| `net:connect` | a guest's TCP connect, until its handshake settles | `kobako-runtime` |
 | `guest:instrument` | a block the guest marked with `Kobako.instrument` | `kobako-runtime`, at the guest's request |
+| `filesystem:call` and the rest of its row | one call into the Host App's Ruby, until it answers | the Ruby frontend |
 
-Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way. The spans beneath the guest are written in `kobako-runtime`, which finds the run's `Recorder` as it finds its deadline, so every Frontend records them alike.
+Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way.
 
 A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`.
+
+## Tracepoint Placement
+
+A span is written where its work happens, as Linux places a tracepoint in the subsystem doing the work. `kobako-runtime` finds the run's `Recorder` on its task, as a Linux task holds its perf context. So every Frontend records the spans beneath the guest alike.
+
+| Span | Linux precedent |
+|---|---|
+| `service:call` | `binder_transaction`, an IPC call answered elsewhere |
+| `net:connect` | `sock:inet_sock_set_state`, a TCP socket leaving `SYN_SENT` |
+| `net:name_lookup` | none, since Linux resolves names in userspace; `kobako-runtime` is the resolver |
+| the Ruby callbacks | `fuse_request_send` and `fuse_request_end`, a request a userspace daemon answers |
+
+A Ruby callback pauses the run for the whole of its span, so the record shows where a pause went. Only the Ruby frontend calls into Ruby, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
 
 ## Guest Spans
 
