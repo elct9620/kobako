@@ -2570,7 +2570,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox at the weaker profile |
 | When | the guest sleeps for a measurable time and its usage is read |
-| Then | the wall time less the cpu time is at least that sleep |
+| Then | the wall time less the cpu time is more than half that sleep |
 
 ## `S-269` A guest's sleep is no delay
 

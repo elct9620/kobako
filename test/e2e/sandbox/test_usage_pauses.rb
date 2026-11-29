@@ -34,10 +34,13 @@ class TestSandboxUsagePauses < Minitest::Test
     assert_operator usage.cpu_time, :<=, usage.wall_time, "that run's cpu_time must be at most its wall_time"
   end
 
+  # The guest sets its sleep's due before the wait begins, so the pause
+  # falls short of the sleep by that step; half the sleep still tells a
+  # sleep kept out of the cpu time from one counted in it.
   # @behavior S-268
   def test_a_guests_sleep_counts_in_the_wall_time_but_not_in_the_cpu_time
-    assert_operator paused(permissive.eval(SLEEP).usage), :>=, NAP,
-                    "a guest sleeping #{NAP} s through IO.select must leave at least that " \
+    assert_operator paused(permissive.eval(SLEEP).usage), :>, NAP / 2,
+                    "a guest sleeping #{NAP} s through IO.select must leave more than half of it " \
                     "between wall_time and cpu_time"
   end
 

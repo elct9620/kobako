@@ -694,17 +694,21 @@ mod tests {
         let (_, pauses) = run_task(None, None, || {
             pause(|| {
                 std::thread::sleep(NAP);
-                let at = Instant::now();
-                resume(|| std::thread::sleep(NAP));
-                resumed = at.elapsed();
+                // Timed inside the resume, so the span measured lies wholly
+                // where the run is not paused.
+                resume(|| {
+                    let at = Instant::now();
+                    std::thread::sleep(NAP);
+                    resumed = at.elapsed();
+                });
             })
         });
+        let elapsed = started.elapsed();
         assert!(
-            pauses.total >= NAP && pauses.total <= started.elapsed() - resumed,
+            pauses.total >= NAP && pauses.total <= elapsed - resumed,
             "a run that resumed inside its pause must count only the paused part, \
-             got {:?} of {:?} with {resumed:?} resumed",
-            pauses.total,
-            started.elapsed()
+             got {:?} of {elapsed:?} with {resumed:?} resumed",
+            pauses.total
         );
     }
 
