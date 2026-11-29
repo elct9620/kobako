@@ -32,6 +32,9 @@ An entry and its exit share an id, so a subscriber pairs them into a span. The p
 sandbox:invocation
 ├─ sandbox:setup
 └─ sandbox:guest
+   ├─ service:call
+   │  └─ service:yield
+   └─ net:http_request
 ```
 
 | Span | Covers | Written by |
@@ -39,8 +42,13 @@ sandbox:invocation
 | `sandbox:invocation` | the whole run, as the frontend sees it | the frontend |
 | `sandbox:setup` | entering `invoke` to calling the export | every Wasm Driver |
 | `sandbox:guest` | the export running | every Wasm Driver |
+| `service:call` | a Service answering one Call | `kobako-runtime` |
+| `service:yield` | the guest's block a Service yields to | `kobako-runtime` |
+| `net:http_request` | sending a request until the guest lets its exchange go | `kobako-runtime` |
 
-Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way.
+Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way. The spans beneath the guest are written in `kobako-runtime`, which finds the run's `Recorder` as it finds its deadline, so every Frontend records them alike.
+
+A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`.
 
 ## Sampling
 

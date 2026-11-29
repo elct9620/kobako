@@ -174,3 +174,4 @@ each Frontend.
 | Profile | the requested Profile | the floor-refusal spelling |
 | Mount | what the guest reads and its refusals | path validation, a Mount's Policy |
 | Network | the ruleset, its refusals, and the guest's view of each | an entry's Policies, the Protocol Family, the outbound seam |
+| Usage | the presence of each field, and the io and lock delays' names | the values, which are timing; the GVL delay, which only Ruby has |
