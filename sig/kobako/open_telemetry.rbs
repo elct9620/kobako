@@ -1,0 +1,36 @@
+module Kobako
+  module OpenTelemetry
+    class Subscriber
+      @tracer: untyped
+
+      def initialize: (?tracer_provider: untyped) -> void
+
+      def emit: (Kobako::Execution execution, Exception? _error) -> void
+    end
+
+    class Translator
+      @tracer: untyped
+      @execution: Kobako::Execution
+      @events: Array[Kobako::Event]
+      @origin: Time
+      @context: untyped
+      @spans: Hash[Integer, untyped]
+
+      def initialize: (untyped tracer, Kobako::Execution execution, untyped context) -> void
+
+      def translate: () -> void
+
+      private
+
+      def start: (Kobako::Event event) -> void
+
+      def finish: (Kobako::Event event) -> void
+
+      def fail_with: (untyped span, [String, String] exception, Time time) -> void
+
+      def annotate_root: (untyped span) -> void
+
+      def at: (Kobako::Event event) -> Time
+    end
+  end
+end

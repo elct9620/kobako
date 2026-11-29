@@ -31,6 +31,9 @@
 #   The gem contract fixes the class name.
 # [<tt>Codec.track_handles</tt> wraps only the decode call]
 #   Wrapping more leaks its flag into re-entry.
+# [Kobako::OpenTelemetry stands beside the tiers]
+#   It reads only root value objects and no tier reads it, so it is
+#   autoloaded, and a Host App without OpenTelemetry never loads it.
 #
 # Namespace follows dependency direction, not which tier reads a type most.
 # Kobako::Transport::Error stays in Transport despite the lateral edge from
@@ -56,3 +59,5 @@ require_relative "kobako/catalog"
 require_relative "kobako/runtime"
 require_relative "kobako/fork"
 require_relative "kobako/sandbox"
+
+Kobako.autoload(:OpenTelemetry, "kobako/open_telemetry")

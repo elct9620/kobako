@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+module Kobako
+  # The subscriber kobako ships for OpenTelemetry. The +opentelemetry-api+
+  # gem loads only once a Subscriber is built.
+  module OpenTelemetry
+  end
+end
+
+require_relative "open_telemetry/translator"
+require_relative "open_telemetry/subscriber"

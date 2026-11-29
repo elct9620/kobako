@@ -1,0 +1,16 @@
+# The slice of the opentelemetry-api gem Kobako::OpenTelemetry calls.
+module OpenTelemetry
+  def self.tracer_provider: () -> untyped
+
+  class Context
+    def self.current: () -> Context
+  end
+
+  module Trace
+    def self.context_with_span: (untyped span, ?parent_context: Context) -> Context
+
+    class Status
+      def self.error: (?String description) -> Status
+    end
+  end
+end

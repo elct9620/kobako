@@ -1,0 +1,33 @@
+# frozen_string_literal: true
+
+module Kobako
+  module OpenTelemetry
+    # A subscriber that turns each sampled run's record into OpenTelemetry
+    # spans on a tracer provider:
+    #
+    #   Kobako.subscribe(Kobako::OpenTelemetry::Subscriber.new)
+    #
+    # The root span is a child of whatever span is current where the run was
+    # called, so a run inside a request's span joins that request's trace.
+    class Subscriber
+      # A subscriber on +tracer_provider+, or on the global
+      # <tt>OpenTelemetry.tracer_provider</tt> when none is given. Raises
+      # LoadError when the +opentelemetry-api+ gem cannot be loaded.
+      def initialize(tracer_provider: nil)
+        begin
+          require "opentelemetry"
+        rescue LoadError
+          raise LoadError, "Kobako::OpenTelemetry::Subscriber needs the opentelemetry-api gem; add it to the Gemfile"
+        end
+        provider = tracer_provider || ::OpenTelemetry.tracer_provider
+        @tracer = provider.tracer("kobako", Kobako::VERSION)
+      end
+
+      # Turn +execution+'s record into spans. +error+ adds nothing, since the
+      # root exit already carries what ended the run.
+      def emit(execution, _error)
+        Translator.new(@tracer, execution, ::OpenTelemetry::Context.current).translate
+      end
+    end
+  end
+end

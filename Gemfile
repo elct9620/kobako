@@ -40,4 +40,9 @@ group :development do
   # The Fiber scheduler the tests hand a run's wait to. A Host App brings
   # its own; the gem itself does not depend on it.
   gem "async", "~> 2.46", require: false
+
+  # The tracer provider and in-memory exporter the OpenTelemetry subscriber's
+  # tests hand their spans to. A Host App brings its own; the gem loads the
+  # API only once a subscriber is built.
+  gem "opentelemetry-sdk", "~> 1.13", require: false
 end
