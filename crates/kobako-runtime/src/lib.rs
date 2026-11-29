@@ -41,7 +41,7 @@ pub mod yielder;
 // Every name an engine implementation writes into its own signatures, at
 // the crate root: the module path repeats the crate name and adds nothing
 // a reader of `kobako_runtime::Runtime` was missing.
-pub use dispatch::DispatchHandler;
+pub use dispatch::{Answer, DispatchHandler, Exception};
 pub use endpoint::{Calls, GuestInstance};
 pub use errno::Errno;
 pub use error::{InvokeError, SetupError, Trap};

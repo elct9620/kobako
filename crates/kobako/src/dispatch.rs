@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use kobako_runtime::dispatch::DispatchHandler;
+use kobako_runtime::dispatch::{Answer as DispatchAnswer, DispatchHandler, Exception};
 use kobako_runtime::yielder::Yielder as RawYielder;
 use kobako_transport::envelope::{Call, CallReply, Target};
 
@@ -107,9 +107,18 @@ impl CatalogHandler {
 
 impl DispatchHandler for CatalogHandler {
     /// `None` is reserved for "the handler itself failed"; this
-    /// handler reifies every failure as an envelope instead.
-    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn RawYielder) -> Option<CallReply> {
-        Some(self.answer(&call, yielder))
+    /// handler reifies every failure as an envelope instead. A Rust
+    /// Service fails with a `Fault` rather than an exception, so its kind
+    /// names the failure the run records.
+    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn RawYielder) -> Option<DispatchAnswer> {
+        let reply = self.answer(&call, yielder);
+        Some(match &reply {
+            CallReply::Fault(fault) => {
+                let exception = Exception::new(fault.kind.name(), fault.message.as_str());
+                DispatchAnswer::failed(reply, exception)
+            }
+            _ => DispatchAnswer::new(reply),
+        })
     }
 }
 
@@ -320,8 +329,8 @@ mod tests {
         Break,
     }
 
-    fn answer(reply: CallReply) -> Answer {
-        match reply {
+    fn answer(answered: DispatchAnswer) -> Answer {
+        match answered.reply {
             CallReply::Ok(body) => Answer::Ok(Decoder::new(&body).read_sole_value().unwrap()),
             CallReply::Fault(fault) => Answer::Fault(fault),
             CallReply::Break => Answer::Break,

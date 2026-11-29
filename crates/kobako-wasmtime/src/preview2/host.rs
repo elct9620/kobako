@@ -1371,7 +1371,7 @@ mod tests {
             &self,
             _call: kobako_transport::envelope::Call<'_>,
             _yielder: &mut dyn kobako_runtime::yielder::Yielder,
-        ) -> Option<kobako_transport::envelope::CallReply> {
+        ) -> Option<kobako_runtime::Answer> {
             None
         }
 

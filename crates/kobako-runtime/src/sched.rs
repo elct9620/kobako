@@ -124,6 +124,12 @@ pub struct Pauses {
     pub delays: Delays,
 }
 
+/// Where the calling thread's run writes its tracepoints, `None` for a run
+/// left out of the sample.
+pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
+    Current::get().state().recorder.clone()
+}
+
 impl Delays {
     fn add(&mut self, resource: Resource, took: Duration) {
         match resource {
@@ -735,6 +741,25 @@ mod tests {
             (pauses.delays, pauses.total >= NAP),
             (Delays::default(), true),
             "a wait on no resource, as a sleep, must pause the run and count no delay"
+        );
+    }
+
+    #[test]
+    fn a_run_within_another_writes_to_its_own_recorder_and_gives_the_outer_one_back() {
+        let outer: Arc<dyn Recorder> = Arc::new(crate::TraceBuffer::new());
+        let inner: Arc<dyn Recorder> = Arc::new(crate::TraceBuffer::new());
+        let ((during, after), _) = run_task(None, Some(outer.clone()), || {
+            let during = run_task(None, Some(inner.clone()), recorder).0;
+            (during, recorder())
+        });
+        assert!(
+            during.is_some_and(|r| Arc::ptr_eq(&r, &inner))
+                && after.is_some_and(|r| Arc::ptr_eq(&r, &outer)),
+            "a run within another must write to its own recorder, and the outer run to its own once it ends"
+        );
+        assert!(
+            recorder().is_none(),
+            "a thread outside any run must write to no recorder"
         );
     }
 

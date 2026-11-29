@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — a Service call a sampled run makes, recorded through the real Guest
+# Binary as a span under the guest, with each yield back to the guest's block
+# beneath it. A Service's failure closes its span with the exception the host
+# saw, which the guest never reads.
+class TestObservabilityServiceCalls < Minitest::Test
+  include E2eGuestHelper
+
+  # A Service answering, raising, and yielding as the scenarios ask.
+  class Store
+    def fetch(key) = { "a" => 1 }.fetch(key)
+
+    def each_pair
+      yield "a", 1
+      yield "b", 2
+    end
+  end
+
+  def events_of(script)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
+    sandbox.bind("Host::Store", Store.new)
+    sandbox.eval(script).events
+  end
+
+  def entry(events, name) = events.find { |event| event.name == name && event.phase == :entry }
+
+  def exit_of(events, entry) = events.find { |event| event.phase == :exit && event.id == entry.id }
+
+  # @behavior OB-035
+  def test_a_service_call_is_recorded_under_the_guest
+    events = events_of('Host::Store.fetch("a")')
+    call = entry(events, "service:call")
+
+    assert_equal [entry(events, "sandbox:guest").id, { target: "Host::Store", method: "fetch" }],
+                 [call&.parent_id, call&.payload],
+                 "a guest calling Host::Store.fetch on a sampled Sandbox must record a service:call entry under " \
+                 "sandbox:guest carrying the target and the method"
+  end
+
+  # @behavior OB-036
+  def test_a_service_that_raises_closes_its_call_with_the_exception
+    events = events_of('begin; Host::Store.fetch("missing"); rescue => e; e.message; end')
+    exception = exit_of(events, entry(events, "service:call")).payload[:exception]
+
+    assert_equal "KeyError", exception&.first,
+                 "a Service raising KeyError must close its service:call span with KeyError as the exception"
+    assert_includes exception.last, "missing",
+                    "the exception on that exit must carry the Service's own message, naming the missing key"
+  end
+
+  # @behavior OB-037
+  def test_a_block_breaking_out_of_a_service_call_closes_the_call_as_a_success
+    events = events_of("Host::Store.each_pair { |k, _| break k }")
+
+    assert_equal({}, exit_of(events, entry(events, "service:call")).payload,
+                 "a guest block breaking out of Host::Store.each_pair must close the service:call span with " \
+                 "no exception")
+  end
+
+  # @behavior OB-038
+  def test_a_service_yielding_to_a_block_records_the_yield_under_its_call
+    events = events_of("Host::Store.each_pair { |k, v| v }")
+    call = entry(events, "service:call")
+    yields = events.select { |event| event.name == "service:yield" && event.phase == :entry }
+
+    assert_equal [call.id, call.id], yields.map(&:parent_id),
+                 "a Service yielding twice to the guest's block must record two service:yield entries under " \
+                 "its service:call"
+  end
+end

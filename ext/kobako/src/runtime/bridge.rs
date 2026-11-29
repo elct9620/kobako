@@ -14,7 +14,7 @@ use magnus::{
     method, prelude::*, Error as MagnusError, RModule, RString, Ruby, Symbol, TypedData, Value,
 };
 
-use kobako_runtime::dispatch::DispatchHandler;
+use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
 use kobako_runtime::yielder::Yielder;
 use kobako_transport::envelope::{Call, CallReply, Fault, FaultKind, Target, YieldReply};
 
@@ -191,6 +191,10 @@ impl GuestYielder {
 /// runtime sees only the trait. The Proc stays GC-rooted as a live argument
 /// on the Ruby stack for the synchronous call; this struct holds an
 /// `Opaque` copy of the same handle.
+/// What the dispatch Proc answers: the arm, its body, the fault's category,
+/// and the `[class, message]` of the exception behind a fault.
+type ProcAnswer = (Symbol, RString, Option<RString>, Option<(RString, RString)>);
+
 pub(super) struct RubyDispatchHandler {
     on_dispatch: Opaque<Value>,
     open: Arc<OpenFrames>,
@@ -211,7 +215,7 @@ impl DispatchHandler for RubyDispatchHandler {
     /// than copied. The Proc folds every `StandardError` a Service raises into
     /// the Reply's fault arm, so whatever escapes it is held for the host and
     /// answered as `None`, ending the invocation.
-    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn Yielder) -> Option<CallReply> {
+    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn Yielder) -> Option<Answer> {
         // The guest's thread hands the whole callback to the Fiber that called
         // the invocation (#eval or #run), which holds the GVL, before any Ruby
         // VALUE is touched; `None` once that caller is gone.
@@ -234,25 +238,24 @@ impl DispatchHandler for RubyDispatchHandler {
             // escapes the dispatch frame never re-enters the guest.
             let guest_yielder =
                 ruby.obj_wrap(GuestYielder::new(yielder.frame(), self.open.clone()));
-            let answer: Result<(Symbol, RString, Option<RString>), magnus::Error> =
-                self.open.lend(yielder, || {
-                    proc_value.funcall(
-                        "call",
-                        (
-                            target,
-                            ruby.str_new(call.method),
-                            call.block_given,
-                            ruby.str_from_slice(call.payload),
-                            guest_yielder,
-                        ),
-                    )
-                });
+            let answer: Result<ProcAnswer, magnus::Error> = self.open.lend(yielder, || {
+                proc_value.funcall(
+                    "call",
+                    (
+                        target,
+                        ruby.str_new(call.method),
+                        call.block_given,
+                        ruby.str_from_slice(call.payload),
+                        guest_yielder,
+                    ),
+                )
+            });
             guest_yielder.invalidate();
             // The Proc folds every StandardError a Service raises into a
             // fault, so what escapes it was never the Service's: an interrupt
             // landing before the Proc's own rescue, or the host's own
             // exception. Either is held for the host.
-            let (arm, body, kind) = match answer {
+            let (arm, body, kind, exception) = match answer {
                 Ok(answer) => answer,
                 Err(error) => {
                     crate::escape::keep(error);
@@ -261,18 +264,25 @@ impl DispatchHandler for RubyDispatchHandler {
             };
             // The ok arm carries payload bytes the codec owns; the fault
             // arm carries the Fault's own two fields, which the envelope
-            // types — so Ruby names a category rather than encoding one.
-            // A block exit carries nothing, since nothing of it crosses.
-            // An arm or category outside the closed set cannot come from
-            // the public API, so it fails the dispatch rather than
-            // degrading.
+            // types — so Ruby names a category rather than encoding one —
+            // beside the exception behind it, which only the run's record
+            // carries. A block exit carries nothing, since nothing of it
+            // crosses. An arm or category outside the closed set cannot
+            // come from the public API, so it fails the dispatch rather
+            // than degrading.
             match arm.name().ok()?.as_ref() {
-                ARM_OK => Some(CallReply::Ok(crate::to_bytes(body))),
-                ARM_BREAK => Some(CallReply::Break),
-                ARM_FAULT => Some(CallReply::Fault(Fault::new(
-                    FaultKind::from_name(&kind?.to_string().ok()?)?,
-                    body.to_string().ok()?,
-                ))),
+                ARM_OK => Some(Answer::new(CallReply::Ok(crate::to_bytes(body)))),
+                ARM_BREAK => Some(Answer::new(CallReply::Break)),
+                ARM_FAULT => {
+                    let (class, message) = exception?;
+                    Some(Answer::failed(
+                        CallReply::Fault(Fault::new(
+                            FaultKind::from_name(&kind?.to_string().ok()?)?,
+                            body.to_string().ok()?,
+                        )),
+                        Exception::new(class.to_string().ok()?, message.to_string().ok()?),
+                    ))
+                }
                 _ => None,
             }
         })

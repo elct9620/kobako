@@ -10,10 +10,12 @@ require_relative "yielder"
 
 module Kobako
   module Transport
-    # Answers a routed Call with one arm per Reply variant: +[:ok, body, nil]+,
-    # +[:fault, message, fault_type]+, or +[:break, "", nil]+ — a block
-    # exit the guest kept carries nothing. It never raises, so every
-    # failure reaches the guest as a fault.
+    # Answers a routed Call with one arm per Reply variant:
+    # +[:ok, body, nil, nil]+, +[:fault, message, fault_type, exception]+, or
+    # +[:break, "", nil, nil]+ — a block exit the guest kept carries nothing.
+    # It never raises, so every failure reaches the guest as a fault. The
+    # fault's +exception+ is the +[class, message]+ the host records of it;
+    # it stays on the host, since the wire's fault names no class.
     module Dispatcher # :nodoc:
       # Thrown rather than raised, so a Service unwound by a block exit runs
       # its +ensure+ and cannot +rescue+ the exit. +private_constant+ is a
@@ -52,15 +54,15 @@ module Kobako
       # accessors for it.
       def self.dispatch(call, resolver, handles, failure, guest_yielder)
         yielder = Yielder.new(guest_yielder, BREAK_THROW, handles, failure) if call.block_given
-        catch(BREAK_THROW) { return [:ok, encode_ok(run(call, resolver, handles, yielder), handles), nil] }
-        [:break, "", nil] # : [Symbol, String, String?]
+        catch(BREAK_THROW) { return [:ok, encode_ok(run(call, resolver, handles, yielder), handles), nil, nil] }
+        [:break, "", nil, nil] # : Kobako::Transport::answer
       # StandardError is the boundary by intent: a Service method's
       # application fault folds into a guest-rescuable fault, while a
       # host-process failure (NoMemoryError, SignalException, a bare Exception)
       # stays uncaught and traps the invocation rather than being masked as a
       # rescuable fault.
       rescue StandardError => e
-        [:fault, *fault_of(e, failure)] # : [Symbol, String, String?]
+        [:fault, *fault_of(e, failure), [e.class.to_s, utf8(e.message)]] # : Kobako::Transport::answer
       end
 
       class << self
@@ -171,11 +173,15 @@ module Kobako
           raise Kobako::SandboxError, "Sandbox could not write the Service's answer: #{e.message}"
         end
 
-        # Ruby core builds some exception messages as ASCII-8BIT (the arity
-        # ArgumentError, for one), and the envelope requires UTF-8 of the
-        # text fields it frames.
         def fault(type, message)
-          [message.encode(Encoding::UTF_8, invalid: :replace, undef: :replace), type] # : [String, String]
+          [utf8(message), type] # : [String, String]
+        end
+
+        # Ruby core builds some exception messages as ASCII-8BIT (the arity
+        # ArgumentError, for one), and the envelope and the run's record
+        # require UTF-8 of the text they carry.
+        def utf8(text)
+          text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
         end
       end
     end

@@ -211,7 +211,7 @@ mod tests {
             &self,
             _call: kobako_transport::envelope::Call<'_>,
             _yielder: &mut dyn crate::yielder::Yielder,
-        ) -> Option<CallReply> {
+        ) -> Option<crate::dispatch::Answer> {
             None
         }
 

@@ -209,12 +209,23 @@ impl Recorder for TraceBuffer {
         Some(id)
     }
 
+    /// A span still open inside the one closing ends with it, closed as
+    /// forced first, innermost first, as `finish` closes what the run left.
     fn exit(&self, id: EventId, payload: &Payload) {
         let time = self.started.elapsed();
         let mut state = self.state();
         let Some(at) = state.open.iter().rposition(|&(open, _)| open == id) else {
             return;
         };
+        while state.open.len() > at + 1 {
+            let (inner, name) = state.open.pop().expect("a span opened inside this one");
+            state.events.push(exit_event(
+                inner,
+                name,
+                time,
+                &[("forced", Value::Bool(true))],
+            ));
+        }
         let (_, name) = state.open.remove(at);
         state.events.push(exit_event(id, name, time, payload));
     }
@@ -304,6 +315,31 @@ mod tests {
                 .iter()
                 .all(|e| e.payload == [("forced", Value::Bool(true))]),
             "an exit that finishing writes must be marked forced: true"
+        );
+    }
+
+    // @behavior OB-043
+    #[test]
+    fn an_exit_closes_each_span_still_open_inside_it_as_forced() {
+        let buffer = TraceBuffer::new();
+        let outer = buffer.entry("outer", None, &[]).expect("room");
+        let inner = buffer.entry("inner", None, &[]).expect("room");
+        buffer.exit(outer, &[("aborted", Value::text("throw"))]);
+        let trace = buffer.finish();
+        let exits: Vec<_> = trace
+            .events
+            .iter()
+            .filter(|e| e.phase == Phase::Exit)
+            .map(|e| (e.id, e.payload.clone()))
+            .collect();
+        assert_eq!(
+            exits,
+            [
+                (inner, vec![("forced", Value::Bool(true))]),
+                (outer, vec![("aborted", Value::text("throw"))]),
+            ],
+            "closing a span must first close the span still open inside it as forced, then itself \
+             with its own payload"
         );
     }
 

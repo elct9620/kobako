@@ -3,7 +3,7 @@
 //!
 //! The runtime decodes the Envelope and hands a handler the routed
 //! `Call` — target, method, block flag, and the payload bytes it never
-//! reads — then expects a `CallReply` back. What the handler *is* — a Ruby
+//! reads — then expects an `Answer` back. What the handler *is* — a Ruby
 //! Proc, a Rust closure — is the frontend's concern; the runtime only sees
 //! this trait.
 
@@ -14,7 +14,7 @@ use kobako_transport::envelope::{Call, CallReply};
 ///
 /// `dispatch` receives the decoded Call plus a `Yielder` for re-entering
 /// the in-flight guest when a Service method yields to a block, and returns
-/// the Reply — or `None` when the handler itself failed, in which case the
+/// the Answer — or `None` when the handler itself failed, in which case the
 /// runtime walks its 0-return wire-fault path. The bound handler is
 /// contracted to fold application failures into the Reply's fault arm, so
 /// `None` signals a contract violation (the handler raised) rather than a
@@ -23,7 +23,7 @@ use kobako_transport::envelope::{Call, CallReply};
 /// The `Call` borrows the buffer the runtime decoded, so a handler passes
 /// the payload onward without copying it first.
 pub trait DispatchHandler: Send + Sync {
-    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn Yielder) -> Option<CallReply>;
+    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn Yielder) -> Option<Answer>;
 
     /// Whether the host gave up on this invocation, as when one of its
     /// callbacks raised something meant for the host rather than the
@@ -31,5 +31,50 @@ pub trait DispatchHandler: Send + Sync {
     /// answers, so the guest cannot go on as if it had been answered.
     fn abandoned(&self) -> bool {
         false
+    }
+}
+
+/// What a handler answers one Call with: the Reply the guest reads, and
+/// the failure behind a fault as the host knows it. The failure never
+/// reaches the guest; the run's record carries it, since the wire's fault
+/// names no class.
+#[non_exhaustive]
+pub struct Answer {
+    pub reply: CallReply,
+    pub exception: Option<Exception>,
+}
+
+impl Answer {
+    /// An answer that failed in no way the host would record.
+    pub fn new(reply: CallReply) -> Self {
+        Self {
+            reply,
+            exception: None,
+        }
+    }
+
+    /// An answer whose fault came from `exception`.
+    pub fn failed(reply: CallReply, exception: Exception) -> Self {
+        Self {
+            reply,
+            exception: Some(exception),
+        }
+    }
+}
+
+/// A Service's failure as its host names it: a class and a message, both
+/// opaque to the runtime.
+#[non_exhaustive]
+pub struct Exception {
+    pub class: String,
+    pub message: String,
+}
+
+impl Exception {
+    pub fn new(class: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            class: class.into(),
+            message: message.into(),
+        }
     }
 }

@@ -4,8 +4,66 @@
 
 #![cfg(feature = "wasmtime")]
 
+use std::sync::Arc;
+
 use crate::common::real_sandbox_with;
-use kobako::{ArgumentKind, Error, Options, Phase, Sandbox};
+use kobako::{
+    ArgumentKind, Error, Fault, FaultKind, Handles, Options, Phase, Receiver, Sandbox, Value,
+    Yielder,
+};
+
+/// A Service that fails every call, as a Rust Service fails: with a Fault.
+struct Refuses;
+
+impl Receiver for Refuses {
+    fn call(
+        &self,
+        _method: &str,
+        _payload: &[u8],
+        _block: Option<&mut Yielder<'_>>,
+        _handles: &Handles<'_>,
+    ) -> Result<Vec<u8>, Fault> {
+        Err(Fault::new(FaultKind::Runtime, "no such key"))
+    }
+}
+
+// @behavior OB-036
+#[test]
+fn a_service_that_fails_closes_its_call_with_its_fault() {
+    let Some(mut sandbox) = real_sandbox_with(with_rate(1.0)) else {
+        return;
+    };
+    sandbox
+        .bind("Host::Store", Arc::new(Refuses))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("begin; Host::Store.fetch('a'); rescue => e; e.message; end")
+        .expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let call = events
+        .iter()
+        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
+        .expect("a guest calling a bound Service records a service:call entry");
+    let exit = events
+        .iter()
+        .find(|e| e.phase == Phase::Exit && e.id == call.id)
+        .expect("the service:call span closes");
+
+    assert_eq!(
+        exit.payload,
+        [(
+            "exception",
+            Value::List(vec![
+                Value::Text("runtime".into()),
+                Value::Text("no such key".into())
+            ])
+        )],
+        "a Rust Service failing with a runtime Fault must close its service:call span with the fault's \
+         kind and message as the exception"
+    );
+}
 
 fn with_rate(sample_rate: f64) -> Options {
     let mut options = Options::default();

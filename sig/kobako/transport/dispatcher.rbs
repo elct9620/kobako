@@ -11,7 +11,7 @@ module Kobako
 
       BARE_FAULTS: Hash[singleton(StandardError), String]
 
-      def self.dispatch: (Kobako::Transport::Call call, Kobako::Transport::_ServiceResolver resolver, Kobako::Transport::_HandleTable handles, Kobako::Transport::BlockFailure failure, Kobako::Transport::_GuestYielder guest_yielder) -> [Symbol, String, String?]
+      def self.dispatch: (Kobako::Transport::Call call, Kobako::Transport::_ServiceResolver resolver, Kobako::Transport::_HandleTable handles, Kobako::Transport::BlockFailure failure, Kobako::Transport::_GuestYielder guest_yielder) -> Kobako::Transport::answer
 
       private
 
@@ -38,6 +38,8 @@ module Kobako
       def self.encode_ok: (untyped value, Kobako::Codec::_HandleTable handles) -> String
 
       def self.fault: (String type, String message) -> [String, String]
+
+      def self.utf8: (String text) -> String
     end
   end
 end

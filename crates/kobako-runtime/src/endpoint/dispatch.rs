@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use kobako_transport::envelope::{
-    CallReply, Downcall, Fault, FaultKind, Unsupported, Upcall, YieldReply,
+    Call, CallReply, Downcall, Fault, FaultKind, Target, Unsupported, Upcall, YieldReply,
 };
 
 use super::buffer::{
@@ -24,6 +24,7 @@ use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
 use crate::dispatch::DispatchHandler;
 use crate::error::Trap;
 use crate::sched;
+use crate::trace::{EventId, Payload, Recorder, Value};
 use crate::yielder::Yielder;
 
 /// The message of the trap ending an invocation its host gave up on.
@@ -82,18 +83,50 @@ struct FrameYielder<'a, G> {
     frame: u32,
 }
 
+/// A span a tracepoint opened, with the recorder it writes its exit to.
+struct Span(Arc<dyn Recorder>, EventId);
+
+impl Span {
+    /// Open `name` under the innermost open span of the calling thread's
+    /// run, when it is recorded and the record keeps it: a yield's is its
+    /// frame's `service:call`, and a call's the guest or the yield it runs in.
+    fn open(name: &'static str, payload: &Payload) -> Option<Self> {
+        let recorder = sched::recorder()?;
+        let id = recorder.entry(name, None, payload)?;
+        Some(Self(recorder, id))
+    }
+
+    fn close(&self, payload: &Payload) {
+        self.0.exit(self.1, payload);
+    }
+}
+
 impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
     fn frame(&self) -> u32 {
         self.frame
     }
 
     fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
+        let span = Span::open("service:yield", &[]);
         // The block is the guest's own code, so the run runs again for it
         // inside the Service's pause.
-        let bytes = sched::resume(|| drive_yield(self.guest, frame, args))
-            .map_err(|msg| Trap::Other(msg.to_string()))?;
+        let driven = sched::resume(|| drive_yield(self.guest, frame, args));
+        if let Some(span) = span {
+            span.close(&[]);
+        }
+        let bytes = driven.map_err(|msg| Trap::Other(msg.to_string()))?;
         YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
     }
+}
+
+/// What a `service:call` entry carries: the target, a Handle by its id, and
+/// the method.
+fn call_payload(call: &Call<'_>) -> [(&'static str, Value); 2] {
+    let target = match call.target {
+        Target::Path(path) => Value::text(path),
+        Target::Handle(id) => Value::Integer(i64::from(id)),
+    };
+    [("target", target), ("method", Value::text(call.method))]
 }
 
 /// Answer one `upcall` with the Reply, named in the return area at `ret`,
@@ -192,14 +225,27 @@ fn reply_to<G: GuestInstance>(
         calls.open - 1
     };
     // A Service is the Host App's code, so the run pauses while it answers.
-    let reply = {
+    // A handler that raised leaves its span open, for the record's finish to
+    // close as forced.
+    let span = Span::open("service:call", &call_payload(&call));
+    let answer = {
         let mut yielder = FrameYielder { guest, frame };
         sched::pause(|| handler.dispatch(call, &mut yielder))
     };
     guest.calls().open -= 1;
-    reply.ok_or(
+    let answer = answer.ok_or(
         "a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug",
-    )
+    )?;
+    if let Some(span) = span {
+        match &answer.exception {
+            Some(failed) => span.close(&[(
+                "exception",
+                Value::exception(failed.class.as_str(), failed.message.as_str()),
+            )]),
+            None => span.close(&[]),
+        }
+    }
+    Ok(answer.reply)
 }
 
 /// The request the guest hands the upcall import. Its `(ptr, len)` are

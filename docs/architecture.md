@@ -212,6 +212,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | how a name the guest or a request names is answered | a `Resolver` |
 | how a Frontend's thread waits, handles a signal, and which run it carries | a `Blocking`, registered once |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
+| a Service's failure, as the host reports it for the record | an `Exception` beside the Reply in an `Answer` |
+| a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
 | a sampled run's record, back to its Frontend | the `Trace` a `TraceBuffer` finishes into |
 | an Engine's memory and exports | a `GuestInstance` |
