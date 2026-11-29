@@ -14,6 +14,18 @@ const KIND_INTEGER: u8 = 2;
 const KIND_FLOAT: u8 = 3;
 const KIND_TEXT: u8 = 4;
 
+/// The keys kobako writes on a span itself.
+const RESERVED: [&str; 3] = ["label", "exception", "forced"];
+
+/// The prefix kobako's own names stand under.
+const RESERVED_PREFIX: &str = "kobako.";
+
+/// Whether `key` is one kobako writes itself, which a guest's payload
+/// cannot carry, so a guest never passes for kobako.
+pub fn is_reserved(key: &str) -> bool {
+    RESERVED.contains(&key) || key.starts_with(RESERVED_PREFIX)
+}
+
 /// The guest's request that the host open a span of the guest's own,
 /// answered with the id its exit names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +199,23 @@ mod tests {
             Upcall::decode(&encoded),
             Ok(Upcall::SpanExit(exit)),
             "a span exit must read back as the exit that was written"
+        );
+    }
+
+    #[test]
+    fn the_keys_kobako_writes_are_reserved() {
+        assert_eq!(
+            [
+                "label",
+                "exception",
+                "forced",
+                "kobako.event",
+                "rows",
+                "kobakos"
+            ]
+            .map(is_reserved),
+            [true, true, true, true, false, false],
+            "is_reserved must answer true for label, exception, forced, and a kobako. key alone"
         );
     }
 

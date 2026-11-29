@@ -7,7 +7,7 @@
 //! span, at the dispatch frame that opened it: one sent from inside a
 //! Service's yield would otherwise close the Service's own spans.
 
-use kobako_transport::envelope::{CallReply, Field, SpanEntry, SpanExit};
+use kobako_transport::envelope::{span, CallReply, Field, SpanEntry, SpanExit};
 
 use crate::sched;
 use crate::trace::{self, EventId, Key, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT};
@@ -22,12 +22,6 @@ pub const MAX_FIELDS: usize = MAX_TEXT;
 
 /// The guest spans open at once, as many as the guest's room can keep.
 const MAX_OPEN: usize = MAX_GUEST_EVENTS / 2;
-
-/// The keys kobako writes itself, which a guest's payload cannot carry.
-const RESERVED: [&str; 3] = ["label", "exception", "forced"];
-
-/// The prefix kobako's own names stand under.
-const RESERVED_PREFIX: &str = "kobako.";
 
 /// The spans a guest has open on one instance, innermost last.
 #[derive(Default)]
@@ -85,7 +79,7 @@ impl Spans {
 /// What `exit` records: its fields while they fit, then its exception.
 /// `None` when a field names a key kobako writes itself.
 fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
-    if exit.fields.iter().any(|(key, _)| reserved(key)) {
+    if exit.fields.iter().any(|(key, _)| span::is_reserved(key)) {
         return None;
     }
     let mut kept = 0;
@@ -101,10 +95,6 @@ fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
         payload.push((Key::Borrowed("exception"), Value::exception(class, message)));
     }
     Some(payload)
-}
-
-fn reserved(key: &str) -> bool {
-    RESERVED.contains(&key) || key.starts_with(RESERVED_PREFIX)
 }
 
 fn size_of_field(field: Field<'_>) -> usize {

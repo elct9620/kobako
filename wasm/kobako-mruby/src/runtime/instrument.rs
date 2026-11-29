@@ -10,13 +10,7 @@
 use beni::prelude::*;
 use beni::{Error, Mrb, Proc, RHash, Symbol, Value};
 use kobako_core::{enter_span, exit_span};
-use kobako_transport::envelope::{Field, SpanExit};
-
-/// The keys kobako writes itself, refused so a guest cannot pass for it.
-const RESERVED: [&str; 3] = ["label", "exception", "forced"];
-
-/// The prefix kobako's own names stand under.
-const RESERVED_PREFIX: &str = "kobako.";
+use kobako_transport::envelope::{span, Field, SpanExit};
 
 /// A payload value as the exit carries it, owned until the exit is built.
 enum Owned {
@@ -45,7 +39,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
     let payload = payload.unwrap_or_else(|| mrb.hash_new());
     for key in payload.keys(mrb).entries(mrb) {
         let key = key_name(mrb, key)?;
-        if reserved(&key) {
+        if span::is_reserved(&key) {
             return Err(Error::new(
                 mrb,
                 mrb.exception_arg_error()?,
@@ -79,10 +73,6 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
             .collect(),
     });
     ran
-}
-
-fn reserved(key: &str) -> bool {
-    RESERVED.contains(&key) || key.starts_with(RESERVED_PREFIX)
 }
 
 /// A payload key as the exit names it: a Symbol by its name, anything

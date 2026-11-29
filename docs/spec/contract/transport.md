@@ -232,6 +232,14 @@ One payload value a span exit carries, typed so the host reads it without a Code
 pub enum Field {}
 ```
 
+## `is_reserved`
+
+Whether a span payload key is one kobako writes itself, which a guest cannot carry.
+
+```rust
+pub fn is_reserved(key: &str) -> bool {}
+```
+
 ## `UnknownTag`
 
 A request tag the registry has not assigned, the only tag an unknown request can carry.
