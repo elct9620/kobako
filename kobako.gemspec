@@ -8,7 +8,7 @@ Gem::Specification.new do |spec|
   spec.authors = ["Aotokitsuruya"]
   spec.email = ["contact@aotoki.me"]
 
-  spec.summary = "Embeddable Wasm sandbox for running untrusted mruby code from Ruby applications."
+  spec.summary = "Embeddable Wasm sandbox for running untrusted mruby code, such as agent-generated code, from Ruby applications."
   spec.description = "kobako provides an in-process Wasm sandbox (wasmtime + mruby) with a MessagePack-based host/guest RPC, allowing Ruby applications to execute untrusted mruby scripts under capability-based Service injection."
   spec.homepage = "https://github.com/elct9620/kobako"
   spec.license = "Apache-2.0"

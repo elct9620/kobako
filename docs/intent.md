@@ -1,8 +1,9 @@
 # Intent
 
 kobako gives a Ruby application an in-process sandbox, quick to start, for
-running mruby code it does not trust. It is to Ruby what a V8 isolate is to
-JavaScript: embeddable, self-hosted, and isolated from the process around it.
+running mruby code it does not trust, above all agent-generated code. It is to
+Ruby what a V8 isolate is to JavaScript: embeddable, self-hosted, and isolated
+from the process around it.
 
 ```
 Host App --eval / run--> Sandbox --> Guest Binary (a)
@@ -14,14 +15,15 @@ Host App --eval / run--> Sandbox --> Guest Binary (a)
 
 ## Users
 
-Each user runs code they did not write, inside a process they already run.
+Each user runs code they did not write, inside a process they already run. The
+agent framework author comes first; kobako also covers the other three.
 
-| User | Goal |
-|------|------|
-| Host App developer (Rails, Rack, Sidekiq, CLI) | Run third-party Ruby logic without risking the process or its data |
-| LLM agent framework author | Run model-generated code and read back structured results |
-| Teaching or CI operator | Evaluate submitted scripts without provisioning containers |
-| No-code tool builder | Evaluate formula fields and filter rules safely |
+| User | Role | Goal |
+|------|------|------|
+| LLM agent framework author | First | Run model-generated code and read back structured results |
+| Host App developer (Rails, Rack, Sidekiq, CLI) | Also covered | Run third-party Ruby logic without risking the process or its data |
+| Teaching or CI operator | Also covered | Evaluate submitted scripts without provisioning containers |
+| No-code tool builder | Also covered | Evaluate formula fields and filter rules safely |
 
 ## Impacts
 
