@@ -26,7 +26,7 @@ use std::time::SystemTime;
 use kobako_runtime::snapshot::Capture;
 use kobako_runtime::trace::Trace;
 // What a sampled run recorded, read as the runtime records it.
-pub use kobako_runtime::trace::{Event, EventId, Phase, Value};
+pub use kobako_runtime::trace::{Event, EventId, Key, Phase, Value};
 // The observables the contract already expresses frontend-free: `usage`
 // returns this type, so it is re-exported from here rather than restated.
 pub use kobako_runtime::snapshot::{Delay, Delays, Usage};

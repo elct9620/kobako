@@ -4,12 +4,11 @@
 
 #![cfg(feature = "wasmtime")]
 
-use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::common::real_sandbox_with;
 use kobako::{
-    ArgumentKind, Error, Fault, FaultKind, Handles, Options, Phase, Receiver, Sandbox, Value,
+    ArgumentKind, Error, Fault, FaultKind, Handles, Key, Options, Phase, Receiver, Sandbox, Value,
     Yielder,
 };
 
@@ -55,7 +54,7 @@ fn a_service_that_fails_closes_its_call_with_its_fault() {
     assert_eq!(
         exit.payload,
         [(
-            Cow::Borrowed("exception"),
+            Key::Borrowed("exception"),
             Value::List(vec![
                 Value::Text("runtime".into()),
                 Value::Text("no such key".into())
@@ -111,8 +110,8 @@ fn a_guest_spans_exit_carries_the_payload_the_block_left() {
     assert_eq!(
         exit.payload,
         [
-            (Cow::Borrowed("rows"), Value::Integer(2)),
-            (Cow::Borrowed("ratio"), Value::Float(1.5)),
+            (Key::Borrowed("rows"), Value::Integer(2)),
+            (Key::Borrowed("ratio"), Value::Float(1.5)),
         ],
         "a guest's instrument block setting ratio: 1.5 on a payload of rows: 2 through Sandbox::eval must \
          close its guest:instrument span carrying both"
