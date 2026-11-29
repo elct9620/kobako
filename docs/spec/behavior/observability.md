@@ -16,6 +16,8 @@ A Service call and an HTTP request are spans the guest opens. A failure closes i
 
 A name lookup and a TCP connect are spans too, and each ends as soon as it settles. A lookup spans one query, from the name to its answer. A connect spans the handshake, as Linux traces a TCP socket leaving `SYN_SENT`. So neither includes the time the guest takes to read what came back.
 
+A call into the Host App's Ruby is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's value. The run pauses for the whole of each, so the record shows where a pause went. A credential's span never carries its value.
+
 ### Guest spans
 
 A guest marks its own spans with `Kobako.instrument`, as ActiveSupport marks them. The guest is untrusted, so it never learns whether its run is recorded. Its spans fill a room of their own, so they never crowd out kobako's.
@@ -709,3 +711,54 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, and an endpoint where nothing listens |
 | When | the guest opens a TCPSocket there and rescues the failure |
 | Then | the `net:connect` exit carries `ECONNREFUSED` as its exception |
+
+## `OB-064` A Ruby Filesystem's method is recorded from the call to its answer
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `RF-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, with a Ruby Filesystem mounted whose `open` raises `Errno::EPERM` |
+| When | the guest opens a file there and rescues the failure |
+| Then | a `filesystem:call` entry carries the method `open`, and its exit carries the errno as its exception |
+
+## `OB-065` A Mount's block is recorded with what it was asked and its answer
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, with a Mount whose block refuses every access |
+| When | the guest reads a file there and rescues the failure |
+| Then | a `mount:policy` entry carries the path and the access asked, and its exit carries `allowed: false` |
+
+## `OB-066` A network policy is recorded with the decision it judged and its answer
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-020` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, with a `policy(:connect)` block that refuses |
+| When | the guest opens a TCPSocket the endpoints allow and rescues the failure |
+| Then | a `network:policy` entry carries the decision `connect`, and its exit carries `allowed: false` |
+
+## `OB-067` A credential's value is recorded without the value
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-226` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, with a bearer credential whose block answers a value |
+| When | the guest sends a bound HTTPS request |
+| Then | a `network:credential` exit carries `sent: true`, and no event carries the value |
