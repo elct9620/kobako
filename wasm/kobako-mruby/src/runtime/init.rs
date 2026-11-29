@@ -29,6 +29,11 @@ impl Gem for KobakoBridge {
 
         // Kobako module.
         let kobako_mod = mrb.define_module(c"Kobako")?;
+        kobako_mod.define_singleton_method(
+            mrb,
+            c"instrument",
+            beni::method!(super::instrument::instrument, -1),
+        )?;
 
         // Kobako::Transport module — host↔guest message namespace shared
         // with the host gem's lib/kobako/transport.rb. Houses the Error

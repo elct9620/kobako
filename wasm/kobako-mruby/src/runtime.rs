@@ -12,6 +12,7 @@ pub(crate) mod block_stack;
 pub(crate) mod bridges;
 pub(crate) mod codec_slot;
 mod init;
+mod instrument;
 mod values;
 
 pub use bindings::InstallError;
