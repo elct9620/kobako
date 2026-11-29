@@ -18,6 +18,7 @@ use super::Namespace;
 use crate::cred::Cred;
 use crate::filesystem::anon_inode_getfile;
 use crate::network::{Host, Name};
+use crate::trace::{Key, Span, Value};
 use crate::vfs::{FMode, File, FileOperations, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 
@@ -81,16 +82,35 @@ impl NameLookup {
     /// A lookup of `name` through `resolver` holding one of
     /// `open_connections`' places and spending one of `budget` before the
     /// query leaves; a full count or a spent budget answers at once as a
-    /// temporary failure, asking no resolver.
+    /// temporary failure, asking no resolver. A recorded run traces the
+    /// guest's query as `net:name_lookup` until it answers.
     pub(crate) fn start(
         resolver: Arc<dyn Resolver>,
         name: String,
         open_connections: &Arc<OpenConnections>,
         budget: &ConnectionBudget,
     ) -> Result<Arc<Self>, LookupError> {
-        let place = open(open_connections).ok_or(LookupError::Again)?;
-        budget.spend().map_err(|_| LookupError::Again)?;
-        Ok(Self::start_holding(resolver, name, Arc::new(place)))
+        let span = Span::open(
+            "net:name_lookup",
+            &[(Key::Borrowed("name"), Value::text(name.as_str()))],
+        );
+        let place = open(open_connections)
+            .ok_or(LookupError::Again)
+            .and_then(|place| {
+                budget
+                    .spend()
+                    .map(|()| place)
+                    .map_err(|_| LookupError::Again)
+            });
+        match place {
+            Ok(place) => Ok(Self::query(resolver, name, Arc::new(place), span)),
+            Err(failed) => {
+                if let Some(span) = span {
+                    span.close(&answer_payload(&Err(failed)));
+                }
+                Err(failed)
+            }
+        }
     }
 
     /// A lookup of `name` through `resolver` holding `place`, which its
@@ -101,6 +121,16 @@ impl NameLookup {
         resolver: Arc<dyn Resolver>,
         name: String,
         place: Arc<Place>,
+    ) -> Arc<Self> {
+        Self::query(resolver, name, place, None)
+    }
+
+    /// As `start_holding`, closing `span` with the answer as it arrives.
+    fn query(
+        resolver: Arc<dyn Resolver>,
+        name: String,
+        place: Arc<Place>,
+        span: Option<Span>,
     ) -> Arc<Self> {
         let answer = Answer::default();
         let wait = Arc::<WaitQueueHead>::default();
@@ -119,6 +149,9 @@ impl NameLookup {
                     }
                     failed => failed,
                 };
+                if let Some(span) = span {
+                    span.close(&answer_payload(&found));
+                }
                 *answering.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
                 waking.wake_up();
             },
@@ -209,6 +242,26 @@ impl NameLookup {
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(LookupFile(self.clone())), &how, cred)
+    }
+}
+
+/// What a `net:name_lookup` exit says of `answer`: the real addresses, or
+/// the failure.
+fn answer_payload(answer: &Result<Vec<IpAddr>, LookupError>) -> Vec<(Key, Value)> {
+    match answer {
+        Ok(addresses) => vec![(
+            Key::Borrowed("addresses"),
+            Value::List(
+                addresses
+                    .iter()
+                    .map(|ip| Value::text(ip.to_string()))
+                    .collect(),
+            ),
+        )],
+        Err(failed) => vec![(
+            Key::Borrowed("exception"),
+            Value::exception("LookupError", format!("{failed:?}")),
+        )],
     }
 }
 

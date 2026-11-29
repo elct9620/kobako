@@ -22,6 +22,7 @@ use super::socket::{
     Buffers, Destination, InetSock, ProtoOps, SkState, SockOpt,
 };
 use crate::network::{Protocol, Ruleset};
+use crate::trace::{errno_exception, Key, Span, Value};
 use crate::vfs::PollMask;
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
@@ -114,6 +115,9 @@ struct State {
     /// The socket itself once released with bytes still to send, held until
     /// they and the FIN leave, as Linux keeps an orphan in `FIN_WAIT1`.
     orphan: Option<Arc<TcpSock>>,
+    /// The `net:connect` span of the guest's connect under way, closed as
+    /// it settles, as `inet_sock_set_state` traces `TCP_SYN_SENT` leaving.
+    connecting: Option<Span>,
 }
 
 impl State {
@@ -169,6 +173,7 @@ impl TcpSock {
                 },
                 nodelay: false,
                 orphan: None,
+                connecting: None,
             }),
             wait: Arc::default(),
             family,
@@ -216,6 +221,18 @@ impl TcpSock {
         }
         self.start_connect(&mut state, addr, peer);
         Ok(())
+    }
+
+    /// Hold the guest's `net:connect` span until its connect settles, or
+    /// close it now with the failure that ended it: `refused` before the
+    /// SYN, or the dial's own as it started.
+    fn trace_connect(&self, span: Span, refused: Option<&Errno>) {
+        let mut state = self.state();
+        match (refused.or(state.inet.err.as_ref()), &state.phase) {
+            (Some(err), _) => span.close(&[(Key::Borrowed("exception"), errno_exception(err))]),
+            (None, Phase::Connecting) => state.connecting = Some(span),
+            (None, _) => span.close(&[]),
+        }
     }
 
     /// Connect to `dest`, the destination an egress proxy already judged by
@@ -313,6 +330,9 @@ impl TcpSock {
     /// End the socket on `err`, as `tcp_done_with_error` does after a failed
     /// connect or a reset: `tcp_done`, with the failure pending.
     fn done_with_error(state: &mut State, err: Errno) {
+        if let Some(span) = state.connecting.take() {
+            span.close(&[(Key::Borrowed("exception"), errno_exception(&err))]);
+        }
         Self::done(state);
         state.inet.err = Some(err);
     }
@@ -443,6 +463,9 @@ impl TcpSock {
             Some(Ok(())) => {
                 state.phase = Phase::Connected;
                 state.inet.buffers.sndbuf_expand();
+                if let Some(span) = state.connecting.take() {
+                    span.close(&[]);
+                }
                 return;
             }
             Some(Err(err)) => err,
@@ -615,8 +638,17 @@ impl ProtoOps for TcpSock {
         self.check_state()?;
         let dest = connect4(net, addr)?;
         self.connect_from_port(net.ports_of(Protocol::Tcp), || {
-            let real = filter(net, &dest, Protocol::Tcp)?;
-            self.dial(real, addr, net.open_connections(), net.connection_budget())
+            let span = Span::open(
+                "net:connect",
+                &[(Key::Borrowed("address"), Value::text(addr.to_string()))],
+            );
+            let dialed = filter(net, &dest, Protocol::Tcp).and_then(|real| {
+                self.dial(real, addr, net.open_connections(), net.connection_budget())
+            });
+            if let Some(span) = span {
+                self.trace_connect(span, dialed.as_ref().err());
+            }
+            dialed
         })
     }
 
@@ -1288,6 +1320,51 @@ mod tests {
     }
 
     // @behavior RT-389
+    // @behavior OB-062
+    // @behavior OB-063
+    #[test]
+    fn a_guests_connect_closes_its_span_as_it_settles() {
+        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer};
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let open = listener.local_addr().unwrap();
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .and_then(|gone| gone.local_addr())
+            .expect("a loopback port nothing listens on");
+        let net = loopback(&[open.port(), closed.port()], OpenConnections::new(None));
+        let exit_of = |to: SocketAddr| {
+            let buffer = Arc::new(TraceBuffer::new());
+            let recorder: Arc<dyn Recorder> = buffer.clone();
+            crate::sched::run_task(None, Some(recorder), || {
+                let sock = TcpSock::new(Arc::new(HostInet));
+                ProtoOps::connect(&*sock, &net, to).expect("the ruleset admits the address");
+                let file = sock_alloc_file(sock.clone(), &Arc::default());
+                let started = std::time::Instant::now();
+                while sock.state().phase == Phase::Connecting
+                    && started.elapsed() < crate::sched::testing::MAX_WAIT
+                {
+                    file.poll(None);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let events = buffer.finish().events;
+            events
+                .iter()
+                .find(|event| event.name == "net:connect" && event.phase == TracePhase::Exit)
+                .map(|exit| {
+                    exit.payload
+                        .iter()
+                        .map(|(key, _)| key.to_string())
+                        .collect::<Vec<_>>()
+                })
+        };
+        assert_eq!(
+            (exit_of(open), exit_of(closed)),
+            (Some(vec![]), Some(vec!["exception".to_string()])),
+            "a guest's TCP connect must close its net:connect span as the connect settles: with \
+             no exception once connected, and with the failure once refused"
+        );
+    }
+
     #[test]
     fn a_connect_refused_for_a_full_count_or_by_the_ruleset_gives_back_its_port() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");

@@ -135,6 +135,11 @@ Edges ==
   \* trace: a frontend writes a run's root holding the GVL, and a guest under
   \* :hold writes its setup and its guest span with it held
   \cup E("GVL", {"trace_buffer"})
+  \* trace: a guest's connect closes its span as it settles under the
+  \* socket's state, and its lookup as the answer arrives under the query's
+  \* future
+  \cup E("tcp_state", {"trace_buffer"})
+  \cup E("task_future", {"trace_buffer"})
   \* cache: a Bind keeps or lets go a directory under whichever Filesystem,
   \* dentry, or GVL lock its call holds, and takes nothing more
   \cup UNION {E(l, {"fid_cache"}) :

@@ -71,6 +71,12 @@ impl Value {
     }
 }
 
+/// The `exception` a span closes with when a call it traces failed with
+/// `err`.
+pub(crate) fn errno_exception(err: &crate::Errno) -> Value {
+    Value::exception("Errno", format!("{err:?}"))
+}
+
 /// The first `max` bytes of `text`, cut on a character boundary.
 pub(crate) fn truncate(text: &str, max: usize) -> &str {
     if text.len() <= max {
