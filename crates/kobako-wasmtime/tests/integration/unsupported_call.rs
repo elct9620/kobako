@@ -36,6 +36,7 @@ fn a_call_the_host_does_not_serve_raises_unsupported_error_in_the_guest() {
             &preamble,
             Some(Arc::new(ServesNoCall)),
             &[],
+            None,
         )
         .expect("the invocation must start");
 

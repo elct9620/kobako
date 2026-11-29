@@ -368,7 +368,7 @@ impl Sandbox {
         let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolved));
         let snapshot = self
             .runtime
-            .invoke(entry, &preamble, Some(handler), &grants)?;
+            .invoke(entry, &preamble, Some(handler), &grants, None)?;
         Ok(build_execution(snapshot, handles, verb))
     }
 

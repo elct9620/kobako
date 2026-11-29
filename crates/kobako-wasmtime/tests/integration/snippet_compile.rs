@@ -48,6 +48,7 @@ fn compiled_snippets_replay_in_a_later_invocation() {
             &replay,
             None,
             &[],
+            None,
         )
         .expect("the invocation must start");
 

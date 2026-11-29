@@ -25,6 +25,7 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
+use kobako_runtime::trace::Recorder;
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
@@ -150,6 +151,7 @@ impl ContractRuntime for Driver {
         preamble: &Preamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
+        _recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         let preamble =
             endpoint::preamble_bytes(preamble).map_err(|msg| Trap::Other(msg.to_string()))?;

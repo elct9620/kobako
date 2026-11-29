@@ -16,6 +16,7 @@ use crate::error::InvokeError;
 use crate::grant::{Grant, GrantKind};
 use crate::profile::Profile;
 use crate::snapshot::Snapshot;
+use crate::trace::Recorder;
 
 /// The per-invocation entry: a one-shot mruby source (`Eval`) or an
 /// entrypoint and its payload (`Run`). Both ride alongside the Sandbox's
@@ -50,12 +51,19 @@ pub enum Entry<'a> {
 pub trait Runtime {
     /// `grants` are this Invocation's, each of a kind `supports` declared;
     /// the runtime presents them to the guest and keeps none afterwards.
+    ///
+    /// `recorder` is where this run's tracepoints write, `None` when the
+    /// frontend left the run out of its sample. Every runtime writes
+    /// `sandbox:setup`, from entering `invoke` to calling the export, and
+    /// `sandbox:guest`, while the export runs, so a span tree reads the same
+    /// whichever engine drove it.
     fn invoke(
         &self,
         entry: Entry<'_>,
         preamble: &Preamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
+        recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError>;
 
     /// Whether this runtime presents a Grant of `kind` to the guest. A

@@ -86,6 +86,7 @@ fn print_through(mock: &Arc<Mock>, hosts: &[&str], script: &str) -> String {
             &Preamble::default(),
             None,
             &[grant],
+            None,
         )
         .expect("the invocation must start");
     let Completion::Outcome(Outcome::Ok(_)) = snapshot.completion else {
@@ -247,6 +248,7 @@ fn a_host_apps_own_backends_dial_and_resolve_beneath_the_rules() {
             &Preamble::default(),
             None,
             &[entry()],
+            None,
         )
         .expect("the invocation must start");
     let Completion::Outcome(Outcome::Ok(_)) = snapshot.completion else {

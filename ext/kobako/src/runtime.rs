@@ -403,7 +403,7 @@ impl Runtime {
             // lets the pins go once the Store, which reaches them, is gone.
             Ok(move || {
                 let snapshot =
-                    verb.invoke(|entry| runtime.invoke(entry, &preamble, handler, &grants));
+                    verb.invoke(|entry| runtime.invoke(entry, &preamble, handler, &grants, None));
                 drop(grants);
                 drop(pins);
                 snapshot

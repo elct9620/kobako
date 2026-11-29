@@ -1,0 +1,341 @@
+//! What one invocation records of itself, as Linux's tracepoints record
+//! through whatever probe is attached: each tracepoint writes an entry or an
+//! exit to a `Recorder`, and a frontend chooses the `Recorder` for each run it
+//! samples. `TraceBuffer` is the one every frontend of kobako attaches; it
+//! holds a fixed number of events, so a long run costs no more than a short
+//! one.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
+
+/// The events one run keeps, entries and exits together. 1024 spans, as
+/// Cloudflare's tail workers keep at most 1024 open spans.
+pub const MAX_EVENTS: usize = 2048;
+
+/// The bytes one text value keeps, as Linux caps one write to `trace_marker`
+/// at 4096 bytes.
+pub const MAX_TEXT: usize = 4096;
+
+/// What a `Recorder` answers an entry with, so the matching exit names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EventId(u32);
+
+impl EventId {
+    /// The number a frontend shows for this id.
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+/// Whether an event opens a span or closes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Phase {
+    Entry,
+    Exit,
+}
+
+/// One value an event carries.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Value {
+    Text(String),
+    Integer(i64),
+    Bool(bool),
+    List(Vec<Value>),
+}
+
+impl Value {
+    /// `text` as a value, cut to `MAX_TEXT` bytes on a character boundary.
+    pub fn text(text: impl Into<String>) -> Self {
+        let mut text = text.into();
+        if text.len() > MAX_TEXT {
+            let end = (0..=MAX_TEXT)
+                .rev()
+                .find(|&end| text.is_char_boundary(end))
+                .unwrap_or(0);
+            text.truncate(end);
+        }
+        Self::Text(text)
+    }
+
+    /// A failure as an exit records it: its class and its message.
+    pub fn exception(class: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::List(vec![Self::text(class), Self::text(message)])
+    }
+}
+
+/// What an event carries, each value under its key.
+pub type Payload = [(&'static str, Value)];
+
+/// One point a run recorded: the entry or the exit of a span. An entry and
+/// its exit share `id`; only an entry names its `parent`. `time` counts from
+/// the moment the run's record began.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Event {
+    pub name: &'static str,
+    pub phase: Phase,
+    pub id: EventId,
+    pub parent: Option<EventId>,
+    pub time: Duration,
+    pub payload: Vec<(&'static str, Value)>,
+}
+
+/// Where a run's tracepoints write. A run writes from its caller's thread
+/// and from its guest's, so one is shared between them.
+///
+/// An implementation must not wait through `sched`, must call nothing
+/// outside itself while it holds a lock of its own, must not call into Ruby,
+/// and must bound the memory it keeps: a tracepoint fires on paths that hold
+/// other locks.
+pub trait Recorder: Send + Sync {
+    /// Open a span named `name` under `parent`, or under the innermost span
+    /// still open when `parent` is `None`. `None` back means the entry was
+    /// not kept, so no exit follows it.
+    fn entry(
+        &self,
+        name: &'static str,
+        parent: Option<EventId>,
+        payload: &Payload,
+    ) -> Option<EventId>;
+
+    /// Close the span `id` opened.
+    fn exit(&self, id: EventId, payload: &Payload);
+}
+
+/// What a finished `TraceBuffer` hands its frontend.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Trace {
+    pub events: Vec<Event>,
+    pub dropped: usize,
+    pub started_at: SystemTime,
+}
+
+/// The `Recorder` kobako's frontends attach: it keeps the first events of a
+/// run up to its capacity and counts the rest, since a run's start explains
+/// what follows. Each entry it keeps holds room for its exit, so every span
+/// it kept closes.
+pub struct TraceBuffer {
+    started: Instant,
+    started_at: SystemTime,
+    capacity: usize,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    events: Vec<Event>,
+    /// The spans still open, outermost first, each with its name.
+    open: Vec<(EventId, &'static str)>,
+    next_id: u32,
+    dropped: usize,
+    finished: bool,
+}
+
+impl TraceBuffer {
+    /// A buffer keeping `MAX_EVENTS`, its times counting from now.
+    pub fn new() -> Self {
+        Self::with_capacity(MAX_EVENTS)
+    }
+
+    /// A buffer keeping `capacity` events.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            started: Instant::now(),
+            started_at: SystemTime::now(),
+            capacity,
+            state: Mutex::default(),
+        }
+    }
+
+    /// Close every span still open as forced, innermost first, and hand the
+    /// record over. Writes after this are counted as dropped.
+    pub fn finish(&self) -> Trace {
+        let time = self.started.elapsed();
+        let mut state = self.state();
+        while let Some((id, name)) = state.open.pop() {
+            state
+                .events
+                .push(exit_event(id, name, time, &[("forced", Value::Bool(true))]));
+        }
+        state.finished = true;
+        Trace {
+            events: std::mem::take(&mut state.events),
+            dropped: state.dropped,
+            started_at: self.started_at,
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Default for TraceBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Recorder for TraceBuffer {
+    fn entry(
+        &self,
+        name: &'static str,
+        parent: Option<EventId>,
+        payload: &Payload,
+    ) -> Option<EventId> {
+        let time = self.started.elapsed();
+        let mut state = self.state();
+        // The entry and the exit it needs both fit, beside the exits the
+        // open spans already hold room for.
+        if state.finished || state.events.len() + state.open.len() + 2 > self.capacity {
+            state.dropped += 1;
+            return None;
+        }
+        let id = EventId(state.next_id);
+        state.next_id += 1;
+        let parent = parent.or_else(|| state.open.last().map(|&(open, _)| open));
+        state.events.push(Event {
+            name,
+            phase: Phase::Entry,
+            id,
+            parent,
+            time,
+            payload: payload.to_vec(),
+        });
+        state.open.push((id, name));
+        Some(id)
+    }
+
+    fn exit(&self, id: EventId, payload: &Payload) {
+        let time = self.started.elapsed();
+        let mut state = self.state();
+        let Some(at) = state.open.iter().rposition(|&(open, _)| open == id) else {
+            return;
+        };
+        let (_, name) = state.open.remove(at);
+        state.events.push(exit_event(id, name, time, payload));
+    }
+}
+
+/// The exit closing `id`, named as its entry so a reader needs no lookup.
+fn exit_event(id: EventId, name: &'static str, time: Duration, payload: &Payload) -> Event {
+    Event {
+        name,
+        phase: Phase::Exit,
+        id,
+        parent: None,
+        time,
+        payload: payload.to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(trace: &Trace) -> Vec<(&'static str, Phase)> {
+        trace.events.iter().map(|e| (e.name, e.phase)).collect()
+    }
+
+    // @behavior OB-024
+    #[test]
+    fn a_full_buffer_keeps_its_first_events_and_counts_the_rest() {
+        let buffer = TraceBuffer::with_capacity(4);
+        for name in ["first", "second", "third"] {
+            if let Some(id) = buffer.entry(name, None, &[]) {
+                buffer.exit(id, &[]);
+            }
+        }
+        let trace = buffer.finish();
+        assert_eq!(
+            trace.events.iter().filter(|e| e.phase == Phase::Entry).map(|e| e.name).collect::<Vec<_>>(),
+            ["first", "second"],
+            "a trace buffer with room for four events must keep the first two spans written into it"
+        );
+        assert_eq!(
+            trace.dropped, 1,
+            "a trace buffer with room for four events must count the third span as dropped"
+        );
+    }
+
+    // @behavior OB-025
+    #[test]
+    fn an_entry_is_kept_only_with_room_for_its_exit() {
+        let buffer = TraceBuffer::with_capacity(3);
+        let outer = buffer.entry("outer", None, &[]);
+        let inner = buffer.entry("inner", None, &[]);
+        assert!(
+            outer.is_some(),
+            "the first entry fits with its exit in room for three events"
+        );
+        assert!(
+            inner.is_none(),
+            "an entry must be refused when the room left holds it but not its exit"
+        );
+        let trace = buffer.finish();
+        assert_eq!(
+            trace.dropped, 1,
+            "a refused entry must be counted as dropped"
+        );
+    }
+
+    // @behavior OB-026
+    #[test]
+    fn finishing_closes_each_open_event_as_forced() {
+        let buffer = TraceBuffer::new();
+        let outer = buffer.entry("outer", None, &[]).expect("room");
+        let inner = buffer.entry("inner", None, &[]).expect("room");
+        let trace = buffer.finish();
+        let exits: Vec<_> = trace
+            .events
+            .iter()
+            .filter(|e| e.phase == Phase::Exit)
+            .collect();
+        assert_eq!(
+            exits.iter().map(|e| e.id).collect::<Vec<_>>(),
+            [inner, outer],
+            "finishing must close the open spans innermost first"
+        );
+        assert!(
+            exits
+                .iter()
+                .all(|e| e.payload == [("forced", Value::Bool(true))]),
+            "an exit that finishing writes must be marked forced: true"
+        );
+    }
+
+    #[test]
+    fn an_entry_without_a_parent_opens_under_the_innermost_open_span() {
+        let buffer = TraceBuffer::new();
+        let root = buffer.entry("root", None, &[]).expect("room");
+        let child = buffer.entry("child", None, &[]).expect("room");
+        buffer.exit(child, &[]);
+        buffer.exit(root, &[]);
+        let trace = buffer.finish();
+        assert_eq!(trace.events[0].parent, None, "the first span is the root");
+        assert_eq!(
+            trace.events[1].parent,
+            Some(root),
+            "an entry written while another span is open must name it as its parent"
+        );
+        assert_eq!(names(&trace).len(), 4);
+    }
+
+    #[test]
+    fn a_text_value_is_cut_on_a_character_boundary() {
+        let Value::Text(text) = Value::text("é".repeat(MAX_TEXT)) else {
+            unreachable!()
+        };
+        assert!(
+            text.len() <= MAX_TEXT,
+            "a text value must keep at most MAX_TEXT bytes"
+        );
+        assert!(
+            text.chars().all(|c| c == 'é'),
+            "cutting must not split a character"
+        );
+    }
+}

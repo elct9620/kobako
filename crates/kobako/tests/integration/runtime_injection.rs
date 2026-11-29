@@ -41,6 +41,7 @@ impl Runtime for CannedRuntime {
         preamble: &Preamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],
+        _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, kobako_runtime::error::InvokeError> {
         self.bound
             .lock()

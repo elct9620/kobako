@@ -54,6 +54,7 @@ impl Runtime for NoFilesystem {
         _preamble: &Preamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],
+        _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         unreachable!("a mount is refused before any invocation")
     }

@@ -122,6 +122,7 @@ The leaf groups take nothing beyond one another, except init, whose initializers
 | mock, resolv, rleaf | the network Mock, a resolver's waker, the reactor's queues |
 | sdk | the Rust SDK's registry and Handle tables |
 | runs | the runs in progress, and those waiting for a fork |
+| trace | a sampled run's record |
 
 ### Group Order
 

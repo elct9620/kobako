@@ -33,6 +33,7 @@ fn run(source: &str, grants: &[Grant], flags: Vec<Flag>) -> Option<Result<String
             &preamble,
             None,
             grants,
+            None,
         )
         .expect("the invocation must start");
     let Completion::Outcome(outcome) = snapshot.completion else {

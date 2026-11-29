@@ -35,7 +35,7 @@ fn eval_against(handler: Arc<dyn DispatchHandler>, source: &[u8]) -> Option<Outc
         paths: vec!["Svc".into()],
     };
     let snapshot = driver
-        .invoke(Entry::Eval { source }, &preamble, Some(handler), &[])
+        .invoke(Entry::Eval { source }, &preamble, Some(handler), &[], None)
         .expect("the invocation must start");
     let Completion::Outcome(outcome) = snapshot.completion else {
         panic!("the invocation must answer rather than trap");

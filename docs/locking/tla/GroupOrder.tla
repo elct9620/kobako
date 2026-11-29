@@ -47,7 +47,10 @@ Groups == [
   \* edge: a fork never waits for it, and a run waits holding nothing.
   gate     |-> {"fork_gate"},
   \* The runs in progress, which a fork checks and a run enters.
-  runs     |-> {"RUNS"}
+  runs     |-> {"RUNS"},
+  \* A sampled run's record, written by its tracepoints, which call nothing
+  \* while they hold it.
+  trace    |-> {"trace_buffer"}
 ]
 
 LockSet == UNION {Groups[g] : g \in DOMAIN Groups}
@@ -129,6 +132,9 @@ Edges ==
   \* runs: a run enters under the GVL, a waiter queueing on the gate
   \cup E("GVL", {"RUNS"})
   \cup E("RUNS", {"wq_waiters"})
+  \* trace: a frontend writes a run's root holding the GVL, and a guest under
+  \* :hold writes its setup and its guest span with it held
+  \cup E("GVL", {"trace_buffer"})
   \* cache: a Bind keeps or lets go a directory under whichever Filesystem,
   \* dentry, or GVL lock its call holds, and takes nothing more
   \cup UNION {E(l, {"fid_cache"}) :

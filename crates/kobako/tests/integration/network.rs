@@ -30,6 +30,7 @@ impl Runtime for RecordsNetwork {
         _preamble: &Preamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
+        _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         let entries = grants
             .iter()
@@ -69,6 +70,7 @@ impl Runtime for LacksNetwork {
         _preamble: &Preamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],
+        _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         unreachable!("a network entry is refused before any invocation")
     }
