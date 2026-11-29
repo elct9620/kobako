@@ -39,7 +39,7 @@ use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{Completion, Snapshot as RuntimeSnapshot};
-use kobako_runtime::trace::{Recorder, TraceBuffer, Value as TraceValue};
+use kobako_runtime::trace::{Key, Recorder, TraceBuffer, Value as TraceValue};
 use kobako_transport::envelope::{
     Bindings, Flag, Outcome, Preamble, Snippet, Snippets, SANDBOX_ERROR,
 };
@@ -62,14 +62,19 @@ fn ended_by(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
     held: Option<&escape::Escape>,
-) -> Vec<(&'static str, TraceValue)> {
-    let exception =
-        |class: String, message: String| vec![("exception", TraceValue::exception(class, message))];
+) -> Vec<(Key, TraceValue)> {
+    let exception = |class: String, message: String| {
+        vec![(
+            Key::Borrowed("exception"),
+            TraceValue::exception(class, message),
+        )]
+    };
     if let Some(held) = held {
         return match held.error().error_type() {
-            ErrorType::Jump(tag) => {
-                vec![("aborted", TraceValue::text(tag.to_string().to_lowercase()))]
-            }
+            ErrorType::Jump(tag) => vec![(
+                Key::Borrowed("aborted"),
+                TraceValue::text(tag.to_string().to_lowercase()),
+            )],
             ErrorType::Error(class, message) => {
                 exception(class_name(ruby, *class), message.to_string())
             }

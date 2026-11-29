@@ -78,6 +78,7 @@ fn to_value(ruby: &Ruby, value: &TraceValue) -> Value {
         TraceValue::List(values) => ruby
             .ary_from_iter(values.iter().map(|value| to_value(ruby, value)))
             .into_value_with(ruby),
+        TraceValue::Float(float) => float.into_value_with(ruby),
         _ => ruby.qnil().into_value_with(ruby),
     }
 }

@@ -29,7 +29,7 @@ use super::{new_platform_tls, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
-use crate::trace::{Span, Value as TraceValue};
+use crate::trace::{Key, Span, Value as TraceValue};
 use crate::vfs::{FMode, File, FileOperations, Kiocb, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
@@ -908,8 +908,11 @@ impl Exchange {
         state.body.purge();
         state.pending = None;
         let outcome = match &state.phase {
-            Phase::Answered(head) => Some(("status", TraceValue::Integer(head.status.into()))),
-            Phase::Failed(failed) => Some(("exception", http_exception(*failed))),
+            Phase::Answered(head) => Some((
+                Key::Borrowed("status"),
+                TraceValue::Integer(head.status.into()),
+            )),
+            Phase::Failed(failed) => Some((Key::Borrowed("exception"), http_exception(*failed))),
             Phase::Sending => None,
         };
         drop(state);
@@ -1863,7 +1866,7 @@ mod tests {
         assert_eq!(
             exits,
             [
-                ("net:http_request", vec![("forced", TraceValue::Bool(true))]),
+                ("net:http_request", vec![(Key::Borrowed("forced"), TraceValue::Bool(true))]),
                 ("sandbox:guest", vec![]),
             ],
             "a request the guest still holds as its span ends must close as forced before the guest's \

@@ -17,7 +17,7 @@ use super::Namespace;
 use crate::cred::Cred;
 use crate::network::{Connection, Credential, Host, Protocol, Request, Ruleset};
 use crate::policy::Policy;
-use crate::trace::{Span, Value};
+use crate::trace::{Key, Span, Value};
 
 /// Send an HTTP request in `net` as `cred`. The socket hooks judge the
 /// authority the guest named first, a name passing the `resolve` policies
@@ -49,13 +49,13 @@ pub fn send(
 ) -> Result<Arc<Exchange>, HttpError> {
     let span = Span::open(
         "net:http_request",
-        &[("url", Value::text(url_of(&request)))],
+        &[(Key::Borrowed("url"), Value::text(url_of(&request)))],
     );
     let sent = start(net, cred, request);
     if let Some(span) = span {
         match &sent {
             Ok(exchange) => exchange.trace(span),
-            Err(failed) => span.close(&[("exception", http_exception(*failed))]),
+            Err(failed) => span.close(&[(Key::Borrowed("exception"), http_exception(*failed))]),
         }
     }
     sent

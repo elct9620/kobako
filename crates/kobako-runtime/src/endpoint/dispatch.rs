@@ -24,7 +24,7 @@ use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
 use crate::dispatch::DispatchHandler;
 use crate::error::Trap;
 use crate::sched;
-use crate::trace::{Span, Value};
+use crate::trace::{Key, Span, Value};
 use crate::yielder::Yielder;
 
 /// The message of the trap ending an invocation its host gave up on.
@@ -105,12 +105,15 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
 
 /// What a `service:call` entry carries: the target, a Handle by its id, and
 /// the method.
-fn call_payload(call: &Call<'_>) -> [(&'static str, Value); 2] {
+fn call_payload(call: &Call<'_>) -> [(Key, Value); 2] {
     let target = match call.target {
         Target::Path(path) => Value::text(path),
         Target::Handle(id) => Value::Integer(i64::from(id)),
     };
-    [("target", target), ("method", Value::text(call.method))]
+    [
+        (Key::Borrowed("target"), target),
+        (Key::Borrowed("method"), Value::text(call.method)),
+    ]
 }
 
 /// Answer one `upcall` with the Reply, named in the return area at `ret`,
@@ -223,7 +226,7 @@ fn reply_to<G: GuestInstance>(
     if let Some(span) = span {
         match &answer.exception {
             Some(failed) => span.close(&[(
-                "exception",
+                Key::Borrowed("exception"),
                 Value::exception(failed.class.as_str(), failed.message.as_str()),
             )]),
             None => span.close(&[]),

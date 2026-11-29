@@ -17,7 +17,7 @@ use kobako_runtime::error::Trap;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
 use kobako_runtime::snapshot::{Completion, Snapshot};
-use kobako_runtime::trace::{Recorder, Trace, TraceBuffer, Value};
+use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value};
 use kobako_transport::envelope::name::is_constant_name;
 use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
 #[cfg(feature = "wasmtime")]
@@ -462,9 +462,10 @@ fn sampled(rate: f64) -> bool {
 /// What the root `sandbox:invocation` exit says ended the run: the trap, by
 /// the `Error` it becomes, or the guest's own failure, by its class and
 /// message; nothing for a run that answered.
-fn ended_by(snapshot: &Snapshot) -> Vec<(&'static str, Value)> {
-    let exception =
-        |class: &str, message: &str| vec![("exception", Value::exception(class, message))];
+fn ended_by(snapshot: &Snapshot) -> Vec<(Key, Value)> {
+    let exception = |class: &str, message: &str| {
+        vec![(Key::Borrowed("exception"), Value::exception(class, message))]
+    };
     match &snapshot.completion {
         Completion::Trap(Trap::Timeout(message)) => exception("Timeout", message),
         Completion::Trap(Trap::MemoryLimit(message)) => exception("MemoryLimit", message),

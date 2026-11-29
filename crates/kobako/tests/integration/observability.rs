@@ -4,6 +4,7 @@
 
 #![cfg(feature = "wasmtime")]
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::common::real_sandbox_with;
@@ -54,7 +55,7 @@ fn a_service_that_fails_closes_its_call_with_its_fault() {
     assert_eq!(
         exit.payload,
         [(
-            "exception",
+            Cow::Borrowed("exception"),
             Value::List(vec![
                 Value::Text("runtime".into()),
                 Value::Text("no such key".into())

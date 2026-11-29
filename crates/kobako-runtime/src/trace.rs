@@ -5,12 +5,21 @@
 //! holds a fixed number of events, so a long run costs no more than a short
 //! one.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The events one run keeps, entries and exits together. 1024 spans, as
-/// Cloudflare's tail workers keep at most 1024 open spans.
+/// The events one run keeps of kobako's own spans, entries and exits
+/// together. 1024 spans, as Cloudflare's tail workers keep at most 1024 open
+/// spans.
 pub const MAX_EVENTS: usize = 2048;
+
+/// The events one run keeps of the guest's own spans, in a room apart from
+/// kobako's, so a guest marking spans never crowds out kobako's.
+pub const MAX_GUEST_EVENTS: usize = 2048;
+
+/// The name of every span a guest marks itself.
+pub const GUEST_SPAN: &str = "guest:instrument";
 
 /// The bytes one text value keeps, as Linux caps one write to `trace_marker`
 /// at 4096 bytes.
@@ -43,6 +52,8 @@ pub enum Value {
     Integer(i64),
     Bool(bool),
     List(Vec<Value>),
+    Float(f64),
+    Nil,
 }
 
 impl Value {
@@ -65,8 +76,12 @@ impl Value {
     }
 }
 
+/// The key a value is carried under: kobako's own are fixed, a guest's are
+/// its own.
+pub type Key = Cow<'static, str>;
+
 /// What an event carries, each value under its key.
-pub type Payload = [(&'static str, Value)];
+pub type Payload = [(Key, Value)];
 
 /// One point a run recorded: the entry or the exit of a span. An entry and
 /// its exit share `id`; only an entry names its `parent`. `time` counts from
@@ -79,7 +94,7 @@ pub struct Event {
     pub id: EventId,
     pub parent: Option<EventId>,
     pub time: Duration,
-    pub payload: Vec<(&'static str, Value)>,
+    pub payload: Vec<(Key, Value)>,
 }
 
 /// Where a run's tracepoints write. A run writes from its caller's thread
@@ -139,6 +154,7 @@ pub struct TraceBuffer {
     started: Instant,
     started_at: SystemTime,
     capacity: usize,
+    guest_capacity: usize,
     state: Mutex<State>,
 }
 
@@ -147,23 +163,33 @@ struct State {
     events: Vec<Event>,
     /// The spans still open, outermost first, each with its name.
     open: Vec<(EventId, &'static str)>,
+    /// The entries kept of kobako's spans and of the guest's, each with
+    /// room for its exit.
+    kept: usize,
+    guest_kept: usize,
     next_id: u32,
     dropped: usize,
     finished: bool,
 }
 
 impl TraceBuffer {
-    /// A buffer keeping `MAX_EVENTS`, its times counting from now.
+    /// A buffer keeping `MAX_EVENTS` of kobako's and `MAX_GUEST_EVENTS` of
+    /// the guest's, its times counting from now.
     pub fn new() -> Self {
-        Self::with_capacity(MAX_EVENTS)
+        Self {
+            guest_capacity: MAX_GUEST_EVENTS,
+            ..Self::with_capacity(MAX_EVENTS)
+        }
     }
 
-    /// A buffer keeping `capacity` events.
+    /// A buffer keeping `capacity` events of kobako's, and as many of the
+    /// guest's.
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             started: Instant::now(),
             started_at: SystemTime::now(),
             capacity,
+            guest_capacity: capacity,
             state: Mutex::default(),
         }
     }
@@ -174,9 +200,7 @@ impl TraceBuffer {
         let time = self.started.elapsed();
         let mut state = self.state();
         while let Some((id, name)) = state.open.pop() {
-            state
-                .events
-                .push(exit_event(id, name, time, &[("forced", Value::Bool(true))]));
+            state.events.push(exit_event(id, name, time, &forced()));
         }
         state.finished = true;
         Trace {
@@ -206,12 +230,19 @@ impl Recorder for TraceBuffer {
     ) -> Option<EventId> {
         let time = self.started.elapsed();
         let mut state = self.state();
-        // The entry and the exit it needs both fit, beside the exits the
-        // open spans already hold room for.
-        if state.finished || state.events.len() + state.open.len() + 2 > self.capacity {
+        // Each kept entry holds room for itself and its exit, so the entry
+        // fits while its room has two events left.
+        let state = &mut *state;
+        let (kept, capacity) = if name == GUEST_SPAN {
+            (&mut state.guest_kept, self.guest_capacity)
+        } else {
+            (&mut state.kept, self.capacity)
+        };
+        if state.finished || 2 * (*kept + 1) > capacity {
             state.dropped += 1;
             return None;
         }
+        *kept += 1;
         let id = EventId(state.next_id);
         state.next_id += 1;
         let parent = parent.or_else(|| state.open.last().map(|&(open, _)| open));
@@ -237,16 +268,16 @@ impl Recorder for TraceBuffer {
         };
         while state.open.len() > at + 1 {
             let (inner, name) = state.open.pop().expect("a span opened inside this one");
-            state.events.push(exit_event(
-                inner,
-                name,
-                time,
-                &[("forced", Value::Bool(true))],
-            ));
+            state.events.push(exit_event(inner, name, time, &forced()));
         }
         let (_, name) = state.open.remove(at);
         state.events.push(exit_event(id, name, time, payload));
     }
+}
+
+/// What an exit carries when the record closes its span for it.
+fn forced() -> [(Key, Value); 1] {
+    [(Key::Borrowed("forced"), Value::Bool(true))]
 }
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
@@ -311,6 +342,24 @@ mod tests {
         );
     }
 
+    // @behavior OB-052
+    #[test]
+    fn a_full_guest_room_leaves_kobakos_room_free() {
+        let buffer = TraceBuffer::with_capacity(2);
+        let guest = buffer.entry(GUEST_SPAN, None, &[]);
+        let refused = buffer.entry(GUEST_SPAN, None, &[]);
+        let kobako = buffer.entry("service:call", None, &[]);
+        assert_eq!(
+            (guest.is_some(), refused.is_none()),
+            (true, true),
+            "a trace buffer with room for two guest events must keep one guest span and refuse the next"
+        );
+        assert!(
+            kobako.is_some(),
+            "a kobako entry written after the guest's room filled must still be kept"
+        );
+    }
+
     // @behavior OB-026
     #[test]
     fn finishing_closes_each_open_event_as_forced() {
@@ -329,9 +378,7 @@ mod tests {
             "finishing must close the open spans innermost first"
         );
         assert!(
-            exits
-                .iter()
-                .all(|e| e.payload == [("forced", Value::Bool(true))]),
+            exits.iter().all(|e| e.payload == forced()),
             "an exit that finishing writes must be marked forced: true"
         );
     }
@@ -342,7 +389,7 @@ mod tests {
         let buffer = TraceBuffer::new();
         let outer = buffer.entry("outer", None, &[]).expect("room");
         let inner = buffer.entry("inner", None, &[]).expect("room");
-        buffer.exit(outer, &[("aborted", Value::text("throw"))]);
+        buffer.exit(outer, &[(Key::Borrowed("aborted"), Value::text("throw"))]);
         let trace = buffer.finish();
         let exits: Vec<_> = trace
             .events
@@ -353,8 +400,11 @@ mod tests {
         assert_eq!(
             exits,
             [
-                (inner, vec![("forced", Value::Bool(true))]),
-                (outer, vec![("aborted", Value::text("throw"))]),
+                (inner, forced().to_vec()),
+                (
+                    outer,
+                    vec![(Key::Borrowed("aborted"), Value::text("throw"))]
+                ),
             ],
             "closing a span must first close the span still open inside it as forced, then itself \
              with its own payload"
