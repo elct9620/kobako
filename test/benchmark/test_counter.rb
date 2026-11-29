@@ -8,13 +8,18 @@ require_relative "../../benchmark/v2/counter"
 class KobakoBenchV2CounterTest < Minitest::Test
   COUNTER = Kobako::Bench::V2::Counter
 
-  def test_macos_counts_the_instructions_the_process_retires
-    skip "only macOS gives an instruction count" unless RUBY_PLATFORM.include?("darwin")
-
+  def test_a_machine_with_counters_counts_the_instructions_the_process_retires
     before = COUNTER.instructions
+    skip "this machine gives no instruction count, as a VM without hardware counters" if before.nil?
+
     10_000.times { Object.new }
 
-    assert_operator COUNTER.instructions, :>, before, "running Ruby code on macOS must retire counted instructions"
+    assert_operator COUNTER.instructions, :>, before, "running Ruby code must retire counted instructions"
+  end
+
+  def test_a_count_is_never_zero
+    refute_equal 0, COUNTER.instructions,
+                 "a machine whose counters read zero must give no count, or the gate would pass every row"
   end
 
   def test_other_platforms_give_no_instruction_count

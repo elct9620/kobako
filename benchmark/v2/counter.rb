@@ -5,8 +5,10 @@ module Kobako
     module V2
       # The two counts the gate compares: instructions the whole process
       # retired, every thread included, and Ruby objects it allocated. Only
-      # macOS answers the instruction count, through proc_pid_rusage; on any
-      # other platform it is +nil+, and a run there reports time alone.
+      # macOS answers the instruction count, through proc_pid_rusage, and only
+      # on hardware whose counters it reads: a virtual machine without them
+      # answers zero. Anywhere it gives no count the count is +nil+, and a run
+      # there reports time alone.
       module Counter
         # The rusage_info_v4 flavor, its size in bytes, and the byte offset of
         # +ri_instructions+, as <sys/resource.h> lays the struct out.
@@ -17,14 +19,16 @@ module Kobako
         module_function
 
         # Instructions this process has retired so far, or +nil+ where the
-        # platform gives no count.
+        # machine gives no count. A running process has always retired some,
+        # so a zero is a machine without counters, never a count.
         def instructions
           return unless proc_pid_rusage
 
           buffer = Fiddle::Pointer.malloc(RUSAGE_INFO_V4_SIZE, Fiddle::RUBY_FREE)
           return unless proc_pid_rusage.call(Process.pid, RUSAGE_INFO_V4, buffer).zero?
 
-          buffer[RI_INSTRUCTIONS_OFFSET, 8].unpack1("Q")
+          count = buffer[RI_INSTRUCTIONS_OFFSET, 8].unpack1("Q")
+          count unless count.zero?
         end
 
         # Ruby objects this process has allocated so far.
