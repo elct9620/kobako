@@ -12,6 +12,7 @@
 #   sandbox.bind("Shop::Catalog", catalog)  ->  Shop.Catalog.find("apple")
 #   a returned Product (a Handle)           ->  product.price()
 #   a Service taking &blk                   ->  Shop.Catalog.each(p => ...)
+#   a Service taking keywords               ->  Shop.Catalog.priced.callKwargs({ over: 40 })
 #   a Service that raises                   ->  catch (e) { e instanceof Kobako.ServiceError }
 #   preload + run + ctx.bind                ->  function Quote(...) {...}, per-run Shop.Buyer
 #   a Mount                                 ->  fs.readFileSync / fs.writeFileSync
@@ -52,6 +53,10 @@ module Shop
     # A block receives wire values only: a Handle crosses as a Service's
     # return value, never as a yield argument.
     def each = @products.each_value.map { |product| yield product.name, product.price }
+
+    # The names priced above +over+, a keyword the guest passes through
+    # callKwargs.
+    def priced(over: 0) = @products.values.select { |product| product.price > over }.map(&:name)
   end
 
   # Who a run acts for, filled per invocation through ctx.bind.
@@ -64,12 +69,14 @@ module Shop
     end
   end
 
-  # One-shot script: a Handle, a block, a caught Service error, and console.
+  # One-shot script: a Handle, a block, keywords, a caught Service error,
+  # and console.
   BROWSE = <<~JS
     const apple = Shop.Catalog.find("apple");
     console.log("found", apple.name(), "at", apple.price());
 
     const prices = Shop.Catalog.each((name, price) => `${name}: ${price}`);
+    const pricey = Shop.Catalog.priced.callKwargs({ over: 40 });
 
     let missing;
     try {
@@ -77,7 +84,7 @@ module Shop
     } catch (e) {
       missing = [e.name, e.message, e instanceof Kobako.ServiceError];
     }
-    ({ prices, missing });
+    ({ prices, pricey, missing });
   JS
 
   # Preloaded once, then entered by name with #run. It reads the pricing
@@ -115,9 +122,10 @@ browse = sandbox.eval(Shop::BROWSE)
 
 puts "quickjs demo — JavaScript in the kobako sandbox, Services from Ruby"
 puts
-puts "eval — Services, a Handle, a block, a caught Service error:"
+puts "eval — Services, a Handle, a block, keywords, a caught Service error:"
 puts "  stdout  : #{browse.stdout.inspect}"
 puts "  prices  : #{browse.value["prices"].inspect}"
+puts "  over 40 : #{browse.value["pricey"].inspect}"
 puts "  missing : #{browse.value["missing"].inspect}"
 puts
 puts "run — a preloaded Quote, one buyer per invocation, files through a Mount:"

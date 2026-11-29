@@ -38,9 +38,10 @@ impl Drop for OpenCall {
     }
 }
 
-/// `native.call(kind, target, method, args, block)`: kind `0` names a
-/// Service by its path, kind `1` a Handle by its id. Answers
-/// `[status, value, message]` for the prelude to return or throw.
+/// `native.call(kind, target, method, args, block, kwargs)`: kind `0` names
+/// a Service by its path, kind `1` a Handle by its id, and `kwargs` is a
+/// plain object or undefined. Answers `[status, value, message]` for the
+/// prelude to return or throw.
 pub(crate) fn call<'js>(
     ctx: Ctx<'js>,
     kind: i32,
@@ -48,13 +49,21 @@ pub(crate) fn call<'js>(
     method: String,
     args: Array<'js>,
     block: JsValue<'js>,
+    kwargs: JsValue<'js>,
 ) -> Result<Array<'js>> {
     let bridge = engine::bridge(&ctx)?;
     let args = args
         .iter::<JsValue>()
         .map(|arg| bridge.to_wire(&ctx, &arg?))
         .collect::<Result<Vec<_>>>()?;
-    let payload = Arguments::new(args, Vec::new())
+    let mut keywords = Vec::new();
+    if let Some(object) = kwargs.as_object() {
+        for entry in object.props::<String, JsValue>() {
+            let (name, value) = entry?;
+            keywords.push((name, bridge.to_wire(&ctx, &value)?));
+        }
+    }
+    let payload = Arguments::new(args, keywords)
         .encode()
         .map_err(|err| Exception::throw_type(&ctx, &format!("cannot send the arguments: {err}")))?;
 

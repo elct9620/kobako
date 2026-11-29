@@ -52,13 +52,14 @@ A bound path becomes nested objects, as mini_racer's `attach("math.adder", ...)`
 | `bind("Shop::Catalog", obj)` | `Shop.Catalog.find("apple")` |
 | a returned object (a Handle) | a proxy: `product.price()` |
 | a Service taking `&blk` | a trailing function: `each((name, price) => ...)` |
+| a Service taking keywords | `priced.callKwargs({ over: 40 })` |
 | Symbol, Hash key | string |
 | Symbol, sent from JavaScript | `Symbol("asc")` |
 | Integer, Float | number; an integral number returns as an Integer |
 | binary String | `Uint8Array` |
 | `run(:Quote, ...)` | a global function, or an object's own `call` |
 
-A trailing function is always the block, because a function cannot cross the wire anywhere else.
+A trailing function is always the block, because a function cannot cross the wire anywhere else. Keywords ride only through `callKwargs`, as Pyodide calls Python. Its last argument before the block is a plain object of keywords, and a plain object passed any other way stays a Hash.
 
 ## Errors
 
@@ -89,7 +90,6 @@ This guest covers the main Service features first. Each gap below is what a late
 
 | Missing | Why |
 |---|---|
-| keyword arguments | JavaScript has none; calls send positional arguments only |
 | mruby `preload` and Extensions | snippets run as JavaScript |
 | a Handle as a block argument | only a Service's return value becomes a Handle |
 | network | QuickJS has no socket; a `fetch` over `wasi:http` is a binding still to write |

@@ -48,11 +48,24 @@
     };
   }
 
+  // Keyword arguments ride only through `method.callKwargs(...args, kwargs)`,
+  // as Pyodide calls Python: a plain object passed positionally stays a Hash.
+  function isPlainObject(value) {
+    if (value === null || typeof value !== "object") return false;
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
+
   // One round trip to the host. A trailing function is the call's block: a
   // function cannot cross the wire, so it can mean nothing else there.
-  function call(kind, target, method, args) {
+  function call(kind, target, method, args, withKwargs) {
     const block = typeof args[args.length - 1] === "function" ? asBlock(args.pop()) : undefined;
-    const [status, value, message] = native.call(kind, target, method, args, block);
+    let kwargs;
+    if (withKwargs) {
+      kwargs = args.pop();
+      if (!isPlainObject(kwargs)) throw new TypeError("callKwargs takes its keyword arguments as a plain object, last");
+    }
+    const [status, value, message] = native.call(kind, target, method, args, block, kwargs);
     switch (status) {
       case "ok":
         return value;
@@ -79,7 +92,8 @@
         if (name in holder) return holder[name];
         let method = methods.get(name);
         if (method === undefined) {
-          method = (...args) => call(kind, target, name, args);
+          method = (...args) => call(kind, target, name, args, false);
+          method.callKwargs = (...args) => call(kind, target, name, args, true);
           methods.set(name, method);
         }
         return method;
