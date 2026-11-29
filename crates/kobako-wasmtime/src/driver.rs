@@ -25,7 +25,7 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
-use kobako_runtime::trace::Recorder;
+use kobako_runtime::trace::{EventId, Recorder};
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
@@ -99,10 +99,14 @@ impl Driver {
     /// that names its answer. A fault before the call starts is the outer
     /// `Err`, the call's own the inner one. Disarm runs whether the call returns or traps, so
     /// the `wall_time` bracket and the memory budget always close.
+    ///
+    /// `recorder` closes `setup` as the call starts and records the call as
+    /// `sandbox:guest`.
     fn downcall(
         &self,
         store: &mut WtStore<Invocation>,
         request: &[u8],
+        recorder: Option<(&dyn Recorder, Option<EventId>)>,
     ) -> Result<wasmtime::Result<u32>, InvokeError> {
         let exports = self.instantiate(store)?;
         let downcall = exports::require(exports.downcall.as_ref())?;
@@ -117,9 +121,20 @@ impl Driver {
         // A wait for a lock the call meets ends at the same deadline the guest's
         // code does, so another Sandbox holding it cannot keep this one past it.
         let deadline = store.data().deadline();
+        let guest = recorder.and_then(|(recorder, setup)| {
+            if let Some(setup) = setup {
+                recorder.exit(setup, &[]);
+            }
+            recorder
+                .entry("sandbox:guest", None, &[])
+                .map(|guest| (recorder, guest))
+        });
         let result = kobako_runtime::sched::run_task(deadline, || {
             downcall.call(store.as_context_mut(), (ptr, len))
         });
+        if let Some((recorder, guest)) = guest {
+            recorder.exit(guest, &[]);
+        }
         disarm_caps(store);
         Ok(result)
     }
@@ -151,8 +166,10 @@ impl ContractRuntime for Driver {
         preamble: &Preamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
-        _recorder: Option<Arc<dyn Recorder>>,
+        recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
+        let recorder = recorder.as_deref();
+        let setup = recorder.and_then(|recorder| recorder.entry("sandbox:setup", None, &[]));
         let preamble =
             endpoint::preamble_bytes(preamble).map_err(|msg| Trap::Other(msg.to_string()))?;
         let wasi = Wasi::for_invocation(&self.config, grants)?;
@@ -161,7 +178,11 @@ impl ContractRuntime for Driver {
         if let Some(handler) = handler {
             store.data_mut().bind_on_dispatch(handler);
         }
-        let called = self.downcall(&mut store, &endpoint::request_of(entry))?;
+        let called = self.downcall(
+            &mut store,
+            &endpoint::request_of(entry),
+            recorder.map(|recorder| (recorder, setup)),
+        )?;
         let read = match called {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(e)),
@@ -198,7 +219,7 @@ impl ContractRuntime for Driver {
         let mut store = self.new_store(wasi).ok()?;
         store.data_mut().set_preamble(bytes);
         let ret = self
-            .downcall(&mut store, &endpoint::compile_request())
+            .downcall(&mut store, &endpoint::compile_request(), None)
             .ok()?
             .ok()?;
         let reply = endpoint::read_compile_reply(&mut guest_of(&mut store), ret).ok()?;

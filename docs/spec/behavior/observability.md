@@ -24,6 +24,7 @@ A record has a fixed room, so a long run can fill it. A full record keeps its fi
 
 - `test/e2e/observability/test_*.rb`
 - `crates/kobako-runtime/src/trace.rs`
+- `crates/kobako-wasmtime/tests/integration/trace_points.rs`
 
 ## `OB-001` A sampled run opens and closes its invocation as the root
 

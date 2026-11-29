@@ -8,6 +8,7 @@ mod guest_file;
 mod network_backends;
 mod preamble_flags;
 mod snippet_compile;
+mod trace_points;
 mod unanswered_call;
 mod unsupported_call;
 
