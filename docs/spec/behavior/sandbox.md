@@ -45,7 +45,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_value_budget.rb`
 - `test/e2e/sandbox/test_preload.rb`
 - `test/e2e/sandbox/test_flag.rb`
-- `test/e2e/sandbox/test_usage.rb`
+- `test/e2e/sandbox/test_usage*.rb`
 - `test/e2e/sandbox/test_stat.rb`
 - `test/e2e/test_caps.rb`
 - `test/e2e/test_memory_budget.rb`
@@ -2580,7 +2580,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox at the weaker profile |
+| Given | a Sandbox at the weaker profile that releases the GVL |
 | When | the guest sleeps for a measurable time and its usage is read |
 | Then | no delay counts a wait |
 
@@ -2681,3 +2681,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox at the weaker profile, and a socket the guest holds that never becomes ready |
 | When | the guest waits on it with a timeout and its usage is read |
 | Then | the io delay counts at least one wait |
+
+## `S-278` A Mount block's time is not cpu time
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+| relates | `S-270` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose Mount block takes a measurable time |
+| When | the guest opens a file beneath that Mount and its usage is read |
+| Then | the wall time less the cpu time is at least that time |
