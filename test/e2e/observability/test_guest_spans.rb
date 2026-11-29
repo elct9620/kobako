@@ -37,6 +37,24 @@ class TestObservabilityGuestSpans < Minitest::Test
                  "close its guest:instrument span carrying all three")
   end
 
+  UNREADABLE = <<~RUBY
+    Kobako.instrument("x") do |payload|
+      key = Object.new
+      def key.to_s = raise("unreadable")
+      payload[key] = 1
+      42
+    end
+  RUBY
+
+  # @behavior OB-059
+  def test_an_instrument_block_whose_payload_cannot_be_read_still_answers_its_value
+    execution = sampled.eval(UNREADABLE)
+
+    assert_equal [42, {}], [execution.value, exit_of(execution.events)&.payload],
+                 "a guest's instrument block adding a key whose to_s raises must still answer 42 and close its " \
+                 "guest:instrument span with no payload"
+  end
+
   # @behavior OB-046
   def test_an_instrument_call_answers_its_blocks_value_in_a_run_left_out_of_the_sample
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0.0)

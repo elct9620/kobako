@@ -61,7 +61,9 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
         )),
         _ => None,
     };
-    let fields = fields_of(mrb, payload)?;
+    // A payload that cannot be read still closes the span, and what the
+    // block did stands either way.
+    let fields = fields_of(mrb, payload).unwrap_or_default();
     exit_span(SpanExit {
         id,
         exception: exception
