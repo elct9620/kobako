@@ -59,19 +59,22 @@ pub(crate) enum Resource {
 /// `schedule`. The run pauses for the whole of it, and a wait on `resource`
 /// counts as its delay, `None` for one that waits on time alone, as a sleep
 /// does. Only `wait` itself is the delay: what the `Blocking` does around it,
-/// as Ruby's taking the GVL back, is the frontend's to count.
+/// or for a signal `wait` hands it, as Ruby's taking the GVL back, is the
+/// frontend's to count.
 pub(crate) fn schedule(resource: Option<Resource>, wait: &mut dyn FnMut()) {
     let current = Current::get();
     current.pause(|| {
         let mut delayed = || {
             let started = Instant::now();
+            let handled = current.state().handling;
             wait();
             if let Some(resource) = resource {
-                current
-                    .state()
+                let mut state = current.state();
+                let handling = state.handling.saturating_sub(handled);
+                state
                     .pauses
                     .delays
-                    .add(resource, started.elapsed());
+                    .add(resource, started.elapsed().saturating_sub(handling));
             }
         };
         match BLOCKING.get() {
@@ -160,6 +163,9 @@ struct State {
     pausing: usize,
     paused_at: Option<Instant>,
     pauses: Pauses,
+    /// How long the task's frontend took handling its signals, which no
+    /// delay counts.
+    handling: Duration,
 }
 
 impl State {
@@ -173,6 +179,7 @@ impl State {
             pausing: 0,
             paused_at: None,
             pauses: Pauses::default(),
+            handling: Duration::ZERO,
         }
     }
 
@@ -468,7 +475,10 @@ pub(crate) fn signal_pending() -> bool {
 pub(crate) fn handle_signal() {
     let signalled = Task::current().signalled.swap(false, Ordering::SeqCst);
     if let (true, Some(blocking)) = (signalled, BLOCKING.get()) {
+        let current = Current::get();
+        let started = Instant::now();
         blocking.handle_signal();
+        current.state().handling += started.elapsed();
     }
 }
 
@@ -724,6 +734,25 @@ mod tests {
         assert!(
             pauses.delays.lock.total >= NAP.as_secs_f64() && pauses.total >= NAP,
             "a lock wait must count its time both as its delay and as the run's pause"
+        );
+    }
+
+    #[test]
+    fn a_signal_handled_inside_a_wait_pauses_the_run_but_counts_in_no_delay() {
+        testing::on_signal(|| std::thread::sleep(NAP));
+        let (_, pauses) = run_task(None, None, || {
+            schedule(Some(Resource::Lock), &mut || {
+                Task::current().signal();
+                handle_signal();
+                std::thread::sleep(NAP);
+            })
+        });
+        let lock = Duration::from_secs_f64(pauses.delays.lock.total);
+        assert!(
+            lock >= NAP && lock + NAP <= pauses.total,
+            "a lock wait whose frontend handled a signal for {NAP:?} must leave that time \
+             out of the lock delay yet in the pause, got a {lock:?} delay of a {:?} pause",
+            pauses.total
         );
     }
 
