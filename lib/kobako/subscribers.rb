@@ -113,8 +113,8 @@ module Kobako
   end
 
   # Set the share of runs a Sandbox built without its own +sample_rate+
-  # records. Raises TypeError for a rate that is no Numeric and ArgumentError
-  # for one outside 0 to 1.
+  # records. Raises TypeError for a rate that is no Integer or Float and
+  # ArgumentError for one outside 0 to 1.
   def self.sample_rate=(rate)
     Subscribers.sample_rate = rate
   end
