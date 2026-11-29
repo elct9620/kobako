@@ -16,6 +16,8 @@ pub(crate) const BINDINGS: u8 = 0x05;
 pub(crate) const SNIPPETS: u8 = 0x06;
 pub(crate) const FLAG: u8 = 0x07;
 pub(crate) const COMPILE: u8 = 0x08;
+pub(crate) const SPAN_ENTRY: u8 = 0x09;
+pub(crate) const SPAN_EXIT: u8 = 0x0A;
 
 pub(crate) const OK: u8 = 0x10;
 pub(crate) const FAULT: u8 = 0x11;
@@ -39,6 +41,8 @@ pub(crate) fn is_assigned(tag: u8) -> bool {
             | SNIPPETS
             | FLAG
             | COMPILE
+            | SPAN_ENTRY
+            | SPAN_EXIT
             | OK
             | FAULT
             | BREAK

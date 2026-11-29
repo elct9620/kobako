@@ -98,7 +98,7 @@ mod tests {
     // @behavior T-277
     #[test]
     fn a_tag_the_guest_does_not_support_is_answered_as_unsupported() {
-        let answer = handle::<NoBlockGuest>(&[0x09]);
+        let answer = handle::<NoBlockGuest>(&[0x0B]);
 
         assert_eq!(
             answer[0], 0x15,

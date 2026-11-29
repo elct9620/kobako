@@ -36,6 +36,14 @@ impl<'a> Reader<'a> {
         Ok(u32::from_be_bytes(slice.try_into().unwrap()))
     }
 
+    pub(crate) fn read_u64(&mut self) -> Result<u64, DecodeError> {
+        let end = self.pos.checked_add(8).ok_or(MALFORMED)?;
+        let slice = self.bytes.get(self.pos..end).ok_or(MALFORMED)?;
+        self.pos = end;
+        // The slice is exactly 8 bytes, so the conversion cannot fail.
+        Ok(u64::from_be_bytes(slice.try_into().unwrap()))
+    }
+
     /// A `u32` length followed by that many bytes.
     pub(crate) fn read_bytes(&mut self) -> Result<&'a [u8], DecodeError> {
         let len = self.read_u32()? as usize;
@@ -144,6 +152,11 @@ impl Writer {
         self
     }
 
+    pub(crate) fn u64(&mut self, value: u64) -> &mut Self {
+        self.out.extend_from_slice(&value.to_be_bytes());
+        self
+    }
+
     pub(crate) fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
         self.u32(bytes.len() as u32);
         self.out.extend_from_slice(bytes);
@@ -180,6 +193,7 @@ mod tests {
         let mut w = Writer::new();
         w.u8(7)
             .u32(0xdead_beef)
+            .u64(0x0123_4567_89ab_cdef)
             .bytes(b"kv")
             .list(&[&b"a"[..], &b"bc"[..]]);
         w.remainder(b"tail");
@@ -195,6 +209,11 @@ mod tests {
             r.read_u32(),
             Ok(0xdead_beef),
             "a u32 must round-trip big-endian"
+        );
+        assert_eq!(
+            r.read_u64(),
+            Ok(0x0123_4567_89ab_cdef),
+            "a u64 must round-trip big-endian"
         );
         assert_eq!(
             r.read_bytes(),

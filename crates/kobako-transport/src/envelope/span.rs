@@ -1,0 +1,220 @@
+//! The span requests a guest sends to mark spans of its own: an entry
+//! naming the span, and an exit closing it with its payload.
+//!
+//! The host records them without calling the Host App, so the payload
+//! rides the Envelope as typed fields rather than as codec bytes. A field's
+//! kind is a closed set: one this layout lacks is refused.
+
+use super::bytes::{Reader, Writer};
+use super::DecodeError;
+
+const KIND_NIL: u8 = 0;
+const KIND_BOOL: u8 = 1;
+const KIND_INTEGER: u8 = 2;
+const KIND_FLOAT: u8 = 3;
+const KIND_TEXT: u8 = 4;
+
+/// The guest's request that the host open a span of the guest's own,
+/// answered with the id its exit names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpanEntry<'a> {
+    pub label: &'a str,
+}
+
+/// The guest's request that the host close the span `id` names, with the
+/// exception that ended its block, if one did, and its payload in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpanExit<'a> {
+    pub id: u32,
+    pub exception: Option<(&'a str, &'a str)>,
+    pub fields: Vec<(&'a str, Field<'a>)>,
+}
+
+/// One payload value a span exit carries. A float travels as the bits of
+/// its IEEE 754 binary64, so a field compares by what the wire holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field<'a> {
+    Nil,
+    Bool(bool),
+    Integer(i64),
+    Float(u64),
+    Text(&'a str),
+}
+
+impl Field<'_> {
+    /// `value` as the field the wire carries.
+    pub fn float(value: f64) -> Self {
+        Field::Float(value.to_bits())
+    }
+}
+
+impl<'a> SpanEntry<'a> {
+    pub(crate) fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
+        let label = core::str::from_utf8(bytes)
+            .map_err(|_| DecodeError::new("a span entry's label is not valid UTF-8"))?;
+        Ok(SpanEntry { label })
+    }
+
+    pub(crate) fn encode<'w>(&self, writer: &'w mut Writer) -> &'w mut Writer {
+        writer.remainder(self.label.as_bytes())
+    }
+}
+
+impl<'a> SpanExit<'a> {
+    pub(crate) fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
+        let mut reader = Reader::new(bytes);
+        let id = reader.read_u32()?;
+        let exception = match reader.read_u8()? {
+            0 => None,
+            1 => Some((reader.read_text()?, reader.read_text()?)),
+            _ => return Err(DecodeError::new("a span exit's failed flag must be 0 or 1")),
+        };
+        // Every field opens with its key's `u32` length and its kind.
+        let count = reader.read_count(
+            size_of::<u32>() + 1,
+            DecodeError::new("a span exit counts more fields than it carries"),
+        )?;
+        let mut fields = Vec::with_capacity(count);
+        for _ in 0..count {
+            let key = reader.read_text()?;
+            fields.push((key, read_field(&mut reader)?));
+        }
+        reader.finish()?;
+        Ok(SpanExit {
+            id,
+            exception,
+            fields,
+        })
+    }
+
+    pub(crate) fn encode<'w>(&self, writer: &'w mut Writer) -> &'w mut Writer {
+        writer.u32(self.id);
+        match self.exception {
+            None => {
+                writer.u8(0);
+            }
+            Some((class, message)) => {
+                writer
+                    .u8(1)
+                    .bytes(class.as_bytes())
+                    .bytes(message.as_bytes());
+            }
+        }
+        writer.u32(self.fields.len() as u32);
+        for (key, field) in &self.fields {
+            writer.bytes(key.as_bytes());
+            write_field(writer, *field);
+        }
+        writer
+    }
+}
+
+fn read_field<'a>(reader: &mut Reader<'a>) -> Result<Field<'a>, DecodeError> {
+    Ok(match reader.read_u8()? {
+        KIND_NIL => Field::Nil,
+        KIND_BOOL => match reader.read_u8()? {
+            0 => Field::Bool(false),
+            1 => Field::Bool(true),
+            _ => return Err(DecodeError::new("a span field's boolean must be 0 or 1")),
+        },
+        KIND_INTEGER => Field::Integer(reader.read_u64()? as i64),
+        KIND_FLOAT => Field::Float(reader.read_u64()?),
+        KIND_TEXT => Field::Text(reader.read_text()?),
+        _ => {
+            return Err(DecodeError::new(
+                "a span field's kind is not one the registry assigns",
+            ))
+        }
+    })
+}
+
+fn write_field(writer: &mut Writer, field: Field<'_>) {
+    match field {
+        Field::Nil => writer.u8(KIND_NIL),
+        Field::Bool(value) => writer.u8(KIND_BOOL).u8(u8::from(value)),
+        Field::Integer(value) => writer.u8(KIND_INTEGER).u64(value as u64),
+        Field::Float(bits) => writer.u8(KIND_FLOAT).u64(bits),
+        Field::Text(text) => writer.u8(KIND_TEXT).bytes(text.as_bytes()),
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::envelope::Upcall;
+
+    fn exit_with(fields: Vec<(&'static str, Field<'static>)>) -> SpanExit<'static> {
+        SpanExit {
+            id: 7,
+            exception: Some(("RuntimeError", "boom")),
+            fields,
+        }
+    }
+
+    // @behavior WE-094
+    #[test]
+    fn golden_layout_pins_each_field_kind() {
+        let exit = exit_with(vec![
+            ("n", Field::Nil),
+            ("b", Field::Bool(true)),
+            ("i", Field::Integer(-2)),
+            ("f", Field::float(1.5)),
+            ("t", Field::Text("x")),
+        ]);
+        let mut expected = vec![
+            0x0A, // tag: span exit
+            0, 0, 0, 7, // id
+            1, // failed
+            0, 0, 0, 12, // class length
+        ];
+        expected.extend_from_slice(b"RuntimeError");
+        expected.extend_from_slice(&[0, 0, 0, 4]);
+        expected.extend_from_slice(b"boom");
+        expected.extend_from_slice(&[0, 0, 0, 5]); // five fields
+        expected.extend_from_slice(&[0, 0, 0, 1, b'n', 0]);
+        expected.extend_from_slice(&[0, 0, 0, 1, b'b', 1, 1]);
+        expected.extend_from_slice(&[0, 0, 0, 1, b'i', 2]);
+        expected.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe]);
+        expected.extend_from_slice(&[0, 0, 0, 1, b'f', 3]);
+        expected.extend_from_slice(&[0x3f, 0xf8, 0, 0, 0, 0, 0, 0]);
+        expected.extend_from_slice(&[0, 0, 0, 1, b't', 4, 0, 0, 0, 1, b'x']);
+        let encoded = Upcall::SpanExit(exit.clone()).encode();
+        assert_eq!(
+            encoded, expected,
+            "a span exit must write each field as its key, its kind byte, then its value"
+        );
+        assert_eq!(
+            Upcall::decode(&encoded),
+            Ok(Upcall::SpanExit(exit)),
+            "a span exit must read back as the exit that was written"
+        );
+    }
+
+    // @behavior WE-095
+    #[test]
+    fn a_field_kind_the_registry_lacks_is_refused() {
+        let mut bytes = Upcall::SpanExit(exit_with(vec![("k", Field::Nil)])).encode();
+        *bytes.last_mut().unwrap() = 5;
+        assert!(
+            Upcall::decode(&bytes).is_err(),
+            "a span exit holding a field of kind 5 must be refused"
+        );
+    }
+
+    #[test]
+    fn a_field_count_past_the_bytes_left_is_refused() {
+        let mut bytes = Upcall::SpanExit(SpanExit {
+            id: 1,
+            exception: None,
+            fields: Vec::new(),
+        })
+        .encode();
+        let count = bytes.len() - 4;
+        bytes[count..].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(
+            Upcall::decode(&bytes).is_err(),
+            "a span exit counting more fields than its bytes hold must be refused before it \
+             allocates"
+        );
+    }
+}

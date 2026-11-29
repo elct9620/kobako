@@ -35,6 +35,7 @@ pub mod preamble;
 pub mod reply;
 pub mod request;
 pub mod run;
+pub mod span;
 pub(crate) mod tag;
 pub mod unsupported;
 
@@ -51,6 +52,7 @@ pub use preamble::{Bindings, Flag, Preamble, Snippet, Snippets};
 pub use reply::{CallReply, YieldReply};
 pub use request::{Downcall, UnknownTag, Upcall};
 pub use run::Run;
+pub use span::{Field, SpanEntry, SpanExit};
 pub use unsupported::Unsupported;
 
 use std::fmt;

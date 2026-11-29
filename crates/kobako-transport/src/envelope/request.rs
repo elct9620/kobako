@@ -8,7 +8,7 @@
 //! the invalid tag; each body's own layout refuses what it cannot frame.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, Call, DecodeError, Run};
+use super::{tag, Call, DecodeError, Run, SpanEntry, SpanExit};
 
 /// A request the host sends the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +69,10 @@ impl Downcall {
 pub enum Upcall<'a> {
     /// Dispatch the Call to a Receiver.
     Call(Call<'a>),
+    /// Open a span of the guest's own.
+    SpanEntry(SpanEntry<'a>),
+    /// Close a span the guest opened.
+    SpanExit(SpanExit<'a>),
     /// A tag the registry has not assigned, with the body it carried.
     Unknown { tag: UnknownTag, body: &'a [u8] },
 }
@@ -80,6 +84,8 @@ impl<'a> Upcall<'a> {
         let body = reader.remaining();
         Ok(match tag {
             tag::CALL => Upcall::Call(Call::decode(body)?),
+            tag::SPAN_ENTRY => Upcall::SpanEntry(SpanEntry::decode(body)?),
+            tag::SPAN_EXIT => Upcall::SpanExit(SpanExit::decode(body)?),
             tag => Upcall::Unknown {
                 tag: unknown(tag)?,
                 body,
@@ -91,6 +97,8 @@ impl<'a> Upcall<'a> {
         let mut writer = Writer::new();
         match self {
             Upcall::Call(call) => writer.u8(tag::CALL).remainder(&call.encode()),
+            Upcall::SpanEntry(entry) => entry.encode(writer.u8(tag::SPAN_ENTRY)),
+            Upcall::SpanExit(exit) => exit.encode(writer.u8(tag::SPAN_EXIT)),
             Upcall::Unknown { tag, body } => writer.u8(tag.get()).remainder(body),
         };
         writer.into_bytes()
@@ -156,6 +164,13 @@ mod tests {
                 .encode(),
                 Downcall::Compile.encode(),
                 Upcall::Call(call).encode(),
+                Upcall::SpanEntry(SpanEntry { label: "p" }).encode(),
+                Upcall::SpanExit(SpanExit {
+                    id: 3,
+                    exception: None,
+                    fields: Vec::new(),
+                })
+                .encode(),
             ),
             (
                 vec![0x01, b'1'],
@@ -169,6 +184,13 @@ mod tests {
                     0, 0, 0, 1, b'm', // method
                     0,    // block_given
                     0x90, // payload
+                ],
+                vec![0x09, b'p'],
+                vec![
+                    0x0A, // tag: span exit
+                    0, 0, 0, 3, // id
+                    0, // failed
+                    0, 0, 0, 0, // fields
                 ],
             ),
             "each request through Downcall and Upcall must open with its operation's tag \
@@ -207,12 +229,12 @@ mod tests {
     fn an_unassigned_tag_reads_as_unknown_with_its_body() {
         assert_eq!(
             (
-                Downcall::decode(&[0x09, 0xff]),
+                Downcall::decode(&[0x0B, 0xff]),
                 Upcall::decode(&[0xf0, 0x01, 0x02])
             ),
             (
                 Ok(Downcall::Unknown {
-                    tag: UnknownTag::new(0x09).unwrap(),
+                    tag: UnknownTag::new(0x0B).unwrap(),
                     body: vec![0xff]
                 }),
                 Ok(Upcall::Unknown {
