@@ -55,7 +55,7 @@ execution.usage.memory_peak # => bytes the run grew
 | `#value` | the last expression; `nil` on a failed run |
 | `#stdout`, `#stderr` | what `puts`, `print`, `p`, `warn`, `$stdout`, and `$stderr` wrote |
 | `#stdout_truncated?`, `#stderr_truncated?` | whether that stream reached its cap |
-| `#usage` | the wall time and peak memory the run spent |
+| `#usage` | the wall time, cpu time, peak memory, and delays the run spent |
 | `#failed?` | whether the run failed |
 
 `#failed?` tells apart two `nil` values: a last expression that was `nil`, and

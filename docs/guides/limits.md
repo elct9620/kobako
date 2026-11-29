@@ -130,14 +130,33 @@ kobako::network::process_connections().set_limit(Some(2048));
 
 ## Usage Report
 
-`Execution#usage` reports what a run spent, measured as its caps measure it. A
-rescued trap reports it just as a completed run does.
+`Execution#usage` reports what a run consumed, as Linux's `rusage` reports a
+task. A rescued trap reports it just as a completed run does.
 
 ```ruby
 usage = sandbox.eval(script).usage
-usage.wall_time   # => Float seconds inside the guest
+usage.wall_time   # => Float seconds from setting the guest up to its return
 usage.memory_peak # => Integer bytes grown, never past memory_limit
+usage.cpu_time    # => Float seconds of the wall time the guest ran
+usage.delays      # => { io: { count: 1, total: 0.02 }, lock: { ... }, gvl: { ... } }
 ```
+
+The wall time splits as below. The cpu time adds up wall time, so a thread the
+OS put aside still counts; it is not the OS's CPU time.
+
+```
+wall_time
+├─ cpu_time      the guest computing, and kobako's work for it
+└─ pause         wall_time − cpu_time
+   ├─ delays     io, lock, gvl: a wait on a resource
+   └─ the rest   the guest's own sleeps, Services, Ruby callbacks
+```
+
+| Delay | A wait on |
+|---|---|
+| `:io` | a socket, an HTTP exchange, or a lookup, even one that times out |
+| `:lock` | a lock another run holds |
+| `:gvl` | the GVL a run keeping it takes back; Ruby only |
 
 ## Isolation Profile
 
@@ -173,4 +192,5 @@ let sandbox = Sandbox::new("kobako.wasm", options)?;
 |---|---|
 | `TimeoutError`, `MemoryLimitError` | `Error::Timeout`, `Error::MemoryLimit` |
 | `SetupError` | `Error::Setup` |
-| `usage.wall_time`, `usage.memory_peak` | `execution.usage().wall_time`, `.memory_peak` |
+| `usage.wall_time`, `usage.memory_peak`, `usage.cpu_time` | `execution.usage().wall_time`, `.memory_peak`, `.cpu_time` |
+| `usage.delays[:io]`, `[:lock]` | `.delays.io`, `.delays.lock` |
