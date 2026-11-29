@@ -244,7 +244,7 @@ mod linux {
             std::fs::write(path.join("a"), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
-            let found = crate::sched::run_task(Some(std::time::Instant::now()), || {
+            let found = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
                 lookup_by_listing(&dir, "a")
             });
             let _ = std::fs::remove_dir_all(&path);

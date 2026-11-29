@@ -2233,7 +2233,7 @@ mod tests {
     fn a_copy_up_past_its_runs_deadline_answers_eintr() {
         let upper = Arc::new(Tmpfs::new());
         let (overlay, _) = overlay_on(upper.clone());
-        let written = crate::sched::run_task(Some(std::time::Instant::now()), || {
+        let written = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
             write_over(&overlay, "dir/file", b"x")
         });
         assert_eq!(
@@ -2304,7 +2304,8 @@ mod tests {
         let answers: Vec<_> = listed_kinds(&host)
             .iter()
             .map(|(kind, dir)| {
-                let listed = crate::sched::run_task(Some(Instant::now()), || dir.iterate_dir());
+                let listed =
+                    crate::sched::testing::run_task(Some(Instant::now()), || dir.iterate_dir());
                 (*kind, listed.err())
             })
             .collect();
@@ -2324,7 +2325,7 @@ mod tests {
             .iter()
             .map(|(kind, dir)| {
                 let handled = crate::sched::testing::count_signals();
-                let names = crate::sched::run_task(None, || {
+                let names = crate::sched::testing::run_task(None, || {
                     crate::sched::Task::current().signal();
                     dir.iterate_dir()
                 })
@@ -2354,8 +2355,9 @@ mod tests {
     fn a_copy_up_of_ancestors_past_its_runs_deadline_answers_eintr() {
         let upper = Arc::new(Tmpfs::new());
         let overlay = at(over(tmpfs_with("a/b/f", "lower"), upper.clone()));
-        let made =
-            crate::sched::run_task(Some(Instant::now()), || write(&overlay, "a/b/new", b"x"));
+        let made = crate::sched::testing::run_task(Some(Instant::now()), || {
+            write(&overlay, "a/b/new", b"x")
+        });
         assert_eq!(
             (made, on(&upper).vfs_lstat("upper/a").err()),
             (Err(Errno::Interrupted), Some(Errno::NotFound)),
@@ -2416,7 +2418,7 @@ mod tests {
                     .push(reads.load(Ordering::SeqCst))
             }
         });
-        let written = crate::sched::run_task(None, || write_over(&overlay, "big", b"y"));
+        let written = crate::sched::testing::run_task(None, || write_over(&overlay, "big", b"y"));
         crate::sched::testing::on_signal(|| {});
         assert_eq!(
             (

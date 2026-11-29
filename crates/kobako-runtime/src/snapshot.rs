@@ -10,7 +10,10 @@
 //! translated at its boundary: what they carry is already frontend-free,
 //! so the Rust host SDK re-exports these types themselves.
 
+use std::time::Duration;
+
 use crate::error::Trap;
+use crate::sched::Pauses;
 use kobako_transport::envelope::Outcome;
 
 /// One captured output channel: the bytes the guest wrote (already clipped
@@ -63,17 +66,63 @@ pub enum Completion {
     Trap(Trap),
 }
 
-/// Resource usage of one guest invocation, each measured across the span
-/// its cap governs: `wall_time` is the seconds from setting the guest up to
-/// its export call returning, the span the deadline covers; `memory_peak`
-/// is the most `memory_limit` counted at once, in bytes: the guest's growth
-/// past the entry-time baseline and what the host held for it.
+/// What one guest invocation consumed, as Linux's `rusage` reports a task.
+/// `wall_time` is the seconds from setting the guest up to its export call
+/// returning, the span the deadline covers. `cpu_time` is the seconds of that
+/// span the guest ran, with kobako's work for it; it adds up wall time, so a
+/// thread the OS put aside still counts. The rest of `wall_time` is a pause,
+/// and `delays` names the resource each pause waited on, as Linux's delay
+/// accounting does; a guest's own sleep and the host's code wait on none.
+/// `memory_peak` is the most `memory_limit` counted at once, in bytes: the
+/// guest's growth past the entry-time baseline and what the host held for it.
 /// `Default` (all zeros) is the pre-invocation sentinel.
 #[derive(Clone, Copy, Default)]
 #[non_exhaustive]
 pub struct Usage {
     pub wall_time: f64,
+    pub cpu_time: f64,
     pub memory_peak: usize,
+    pub delays: Delays,
+}
+
+impl Usage {
+    /// The usage of an invocation that spent `wall_time` and paused for
+    /// `pauses` within it, its memory peaking at `memory_peak`.
+    pub fn new(wall_time: Duration, memory_peak: usize, pauses: Pauses) -> Self {
+        Self {
+            wall_time: wall_time.as_secs_f64(),
+            cpu_time: wall_time.saturating_sub(pauses.total).as_secs_f64(),
+            memory_peak,
+            delays: pauses.delays,
+        }
+    }
+}
+
+/// The waits one invocation spent on each resource, as Linux's taskstats
+/// keeps a count and a total for each delay.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Delays {
+    /// Waits on a descriptor: a socket, an HTTP exchange, a lookup.
+    pub io: Delay,
+    /// Waits on a lock another run holds.
+    pub lock: Delay,
+}
+
+/// How many waits one resource took, and their total seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Delay {
+    pub count: u64,
+    pub total: f64,
+}
+
+impl Delay {
+    /// Count one more wait that took `took`.
+    pub(crate) fn add(&mut self, took: Duration) {
+        self.count += 1;
+        self.total += took.as_secs_f64();
+    }
 }
 
 /// The observables of one guest invocation, uniform across completion
@@ -104,7 +153,22 @@ impl Snapshot {
 mod tests {
     //! Channel-agnostic, a function of `limit` rather than of which channel,
     //! so a regression that breaks one channel cannot slip past.
-    use super::Capture;
+    use super::{Capture, Pauses, Usage};
+    use std::time::Duration;
+
+    #[test]
+    fn the_cpu_time_is_the_wall_time_less_the_pauses() {
+        let pauses = Pauses {
+            total: Duration::from_millis(250),
+            ..Pauses::default()
+        };
+        let usage = Usage::new(Duration::from_secs(1), 0, pauses);
+        assert_eq!(
+            (usage.wall_time, usage.cpu_time),
+            (1.0, 0.75),
+            "a run of one second that paused a quarter of it must report 0.75 s of cpu time"
+        );
+    }
 
     fn kept(bytes: &[u8], limit: Option<usize>) -> (Vec<u8>, bool) {
         let capture = Capture::new(bytes.to_vec(), limit);

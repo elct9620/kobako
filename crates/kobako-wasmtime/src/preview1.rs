@@ -543,10 +543,10 @@ mod tests {
     use crate::config::Config;
     use crate::imports;
     use crate::invocation::Invocation;
+    use crate::run_task;
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
     use crate::wasi::Wasi;
     use kobako_runtime::profile::Profile;
-    use kobako_runtime::sched::run_task;
 
     /// Ask for no entropy, then answer 7 once the guest reads what the call
     /// answered.

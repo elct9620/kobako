@@ -181,11 +181,12 @@ mod tests {
     use crate::config::Config;
     use crate::imports;
     use crate::invocation::Invocation;
+    use crate::run_task;
     use crate::trap::{to_trap, NO_TIMEOUT_EPOCH_DELTA};
     use crate::wasi::Wasi;
     use kobako_runtime::error::Trap;
     use kobako_runtime::profile::Profile;
-    use kobako_runtime::sched::{run_task, Task};
+    use kobako_runtime::sched::Task;
 
     /// One clock subscription at 0, its event written at 64 and the event
     /// count at 96: a relative monotonic one of ten seconds, or an absolute

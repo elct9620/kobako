@@ -360,7 +360,7 @@ mod tests {
                 released.recv().ok();
             });
             taken.recv().expect("the owner must take the lock");
-            crate::sched::run_task(Some(Instant::now()), || fs.cleanup_temp(work, &temp));
+            crate::sched::testing::run_task(Some(Instant::now()), || fs.cleanup_temp(work, &temp));
             release
                 .send(())
                 .expect("the owner must wait for its release");

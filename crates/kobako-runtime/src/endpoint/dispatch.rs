@@ -23,6 +23,7 @@ use super::buffer::{
 use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
 use crate::dispatch::DispatchHandler;
 use crate::error::Trap;
+use crate::sched;
 use crate::yielder::Yielder;
 
 /// The message of the trap ending an invocation its host gave up on.
@@ -87,8 +88,10 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
     }
 
     fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
-        let bytes =
-            drive_yield(self.guest, frame, args).map_err(|msg| Trap::Other(msg.to_string()))?;
+        // The block is the guest's own code, so the run runs again for it
+        // inside the Service's pause.
+        let bytes = sched::resume(|| drive_yield(self.guest, frame, args))
+            .map_err(|msg| Trap::Other(msg.to_string()))?;
         YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
     }
 }
@@ -188,9 +191,10 @@ fn reply_to<G: GuestInstance>(
         calls.open += 1;
         calls.open - 1
     };
+    // A Service is the Host App's code, so the run pauses while it answers.
     let reply = {
         let mut yielder = FrameYielder { guest, frame };
-        handler.dispatch(call, &mut yielder)
+        sched::pause(|| handler.dispatch(call, &mut yielder))
     };
     guest.calls().open -= 1;
     reply.ok_or(

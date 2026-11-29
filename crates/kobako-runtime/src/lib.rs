@@ -52,6 +52,6 @@ pub use policy::Policy;
 pub use profile::Profile;
 pub use runtime::{Entry, Runtime};
 pub use sched::Blocking;
-pub use snapshot::{Capture, Completion, Snapshot, Usage};
+pub use snapshot::{Capture, Completion, Delay, Delays, Snapshot, Usage};
 pub use trace::{Recorder, TraceBuffer};
 pub use yielder::Yielder;

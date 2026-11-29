@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::snapshot::Delays;
+use crate::trace::Recorder;
 use crate::wait::Waiter;
 use crate::Errno;
 
@@ -44,12 +46,90 @@ pub fn register_blocking(blocking: Box<dyn Blocking>) -> Result<(), Box<dyn Bloc
     BLOCKING.set(blocking)
 }
 
+/// What a wait waits on, as Linux's delay accounting keeps one count for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Resource {
+    /// A descriptor: a socket, an HTTP exchange, a lookup.
+    Io,
+    /// A lock another run holds.
+    Lock,
+}
+
 /// Run `wait` as this process's threads wait, as a lock's slow path calls
-/// `schedule`.
-pub(crate) fn schedule(wait: &mut dyn FnMut()) {
-    match BLOCKING.get() {
-        Some(blocking) => blocking.wait(wait),
-        None => wait(),
+/// `schedule`. The run pauses for the whole of it, and a wait on `resource`
+/// counts as its delay, `None` for one that waits on time alone, as a sleep
+/// does. Only `wait` itself is the delay: what the `Blocking` does around it,
+/// as Ruby's taking the GVL back, is the frontend's to count.
+pub(crate) fn schedule(resource: Option<Resource>, wait: &mut dyn FnMut()) {
+    let current = Current::get();
+    current.pause(|| {
+        let mut delayed = || {
+            let started = Instant::now();
+            wait();
+            if let Some(resource) = resource {
+                current
+                    .state()
+                    .pauses
+                    .delays
+                    .add(resource, started.elapsed());
+            }
+        };
+        match BLOCKING.get() {
+            Some(blocking) => blocking.wait(&mut delayed),
+            None => delayed(),
+        }
+    });
+}
+
+/// Run `f` as a stretch in which the calling thread's run is not running, as a
+/// Linux task sleeping in `schedule` accrues no CPU time: a frontend wraps each
+/// call it makes into code of its own, the Host App's, with it. Pauses nest,
+/// and the outermost one alone counts.
+pub fn pause<T>(f: impl FnOnce() -> T) -> T {
+    Current::get().pause(f)
+}
+
+/// Run `f` as a stretch in which the calling thread's run runs again inside a
+/// pause, as a block a Service yields to runs the guest.
+pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
+    /// Puts the pause back however `f` ends.
+    struct Paused(Current, usize);
+
+    impl Drop for Paused {
+        fn drop(&mut self) {
+            let mut state = self.0.state();
+            state.pausing = self.1;
+            if self.1 > 0 {
+                state.paused_at = Some(Instant::now());
+            }
+        }
+    }
+
+    let current = Current::get();
+    let pausing = {
+        let mut state = current.state();
+        state.end_pause();
+        std::mem::take(&mut state.pausing)
+    };
+    let _paused = Paused(current, pausing);
+    f()
+}
+
+/// What one run paused for: the time it was not running, and the part of it
+/// each resource took.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct Pauses {
+    pub total: Duration,
+    pub delays: Delays,
+}
+
+impl Delays {
+    fn add(&mut self, resource: Resource, took: Duration) {
+        match resource {
+            Resource::Io => self.io.add(took),
+            Resource::Lock => self.lock.add(took),
+        }
     }
 }
 
@@ -84,6 +164,33 @@ struct State {
     /// around its run, and a run within another where a Filesystem's own call
     /// starts another.
     depth: usize,
+    recorder: Option<Arc<dyn Recorder>>,
+    /// How many pauses the task is inside, and when the outermost began.
+    pausing: usize,
+    paused_at: Option<Instant>,
+    pauses: Pauses,
+}
+
+impl State {
+    fn new(id: TaskId) -> Self {
+        Self {
+            id,
+            task: Task::default(),
+            deadline: None,
+            depth: 0,
+            recorder: None,
+            pausing: 0,
+            paused_at: None,
+            pauses: Pauses::default(),
+        }
+    }
+
+    /// Count the pause under way up to now.
+    fn end_pause(&mut self) {
+        if let Some(at) = self.paused_at.take() {
+            self.pauses.total = self.pauses.total.saturating_add(at.elapsed());
+        }
+    }
 }
 
 thread_local! {
@@ -96,12 +203,7 @@ thread_local! {
 impl Default for Current {
     /// A task nobody carries out yet.
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(State {
-            id: TaskId::new(),
-            task: Task::default(),
-            deadline: None,
-            depth: 0,
-        })))
+        Self(Arc::new(Mutex::new(State::new(TaskId::new()))))
     }
 }
 
@@ -111,12 +213,8 @@ impl Current {
     /// holds what `owner` holds and is refused what `owner` would wait on
     /// itself, while its deadline and interrupts stay its own.
     pub fn with_owner(owner: &Self) -> Self {
-        Self(Arc::new(Mutex::new(State {
-            id: owner.state().id,
-            task: Task::default(),
-            deadline: None,
-            depth: 0,
-        })))
+        let id = owner.state().id;
+        Self(Arc::new(Mutex::new(State::new(id))))
     }
 
     /// What the calling thread carries out: the task it carries in another's
@@ -151,6 +249,31 @@ impl Current {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn pause<T>(&self, f: impl FnOnce() -> T) -> T {
+        /// Ends the pause however `f` ends.
+        struct Pausing<'a>(&'a Current);
+
+        impl Drop for Pausing<'_> {
+            fn drop(&mut self) {
+                let mut state = self.0.state();
+                state.pausing -= 1;
+                if state.pausing == 0 {
+                    state.end_pause();
+                }
+            }
+        }
+
+        {
+            let mut state = self.state();
+            if state.pausing == 0 {
+                state.paused_at = Some(Instant::now());
+            }
+            state.pausing += 1;
+        }
+        let _pausing = Pausing(self);
+        f()
     }
 }
 
@@ -216,23 +339,67 @@ pub(crate) fn sleep_on<T>(waiter: &Arc<Waiter>, sleep: impl FnOnce() -> T) -> T 
 }
 
 /// Run `run` as a run that stops waiting once `deadline` passes or its thread
-/// is interrupted, as a Linux task stops a killable wait on a fatal signal. A
-/// run within another keeps the outer one's interrupt.
-pub fn run_task<T>(deadline: Option<Instant>, run: impl FnOnce() -> T) -> T {
-    /// Puts back the deadline of the run around this one, however `run` ends.
-    struct Outer(Current, Option<Instant>);
+/// is interrupted, as a Linux task stops a killable wait on a fatal signal,
+/// its tracepoints writing to `recorder`. A run within another keeps the
+/// outer one's interrupt. What the run paused for comes back beside its
+/// answer.
+pub fn run_task<T>(
+    deadline: Option<Instant>,
+    recorder: Option<Arc<dyn Recorder>>,
+    run: impl FnOnce() -> T,
+) -> (T, Pauses) {
+    /// The run around this one, put back however `run` ends.
+    struct Outer {
+        current: Current,
+        deadline: Option<Instant>,
+        recorder: Option<Arc<dyn Recorder>>,
+        pausing: usize,
+        paused_at: Option<Instant>,
+        pauses: Pauses,
+    }
+
+    impl Outer {
+        /// Set `deadline` and `recorder` for a run of `current`, keeping
+        /// what the run around it had.
+        fn enter(
+            current: Current,
+            deadline: Option<Instant>,
+            recorder: Option<Arc<dyn Recorder>>,
+        ) -> Self {
+            let mut state = current.state();
+            let outer = Self {
+                current: current.clone(),
+                deadline: std::mem::replace(&mut state.deadline, deadline),
+                recorder: std::mem::replace(&mut state.recorder, recorder),
+                pausing: std::mem::take(&mut state.pausing),
+                paused_at: state.paused_at.take(),
+                pauses: std::mem::take(&mut state.pauses),
+            };
+            drop(state);
+            outer
+        }
+
+        /// What the run this one wraps paused for.
+        fn pauses(&self) -> Pauses {
+            self.current.state().pauses
+        }
+    }
 
     impl Drop for Outer {
         fn drop(&mut self) {
-            self.0.state().deadline = self.1;
+            let mut state = self.current.state();
+            state.deadline = self.deadline;
+            state.recorder = self.recorder.take();
+            state.pausing = self.pausing;
+            state.paused_at = self.paused_at;
+            state.pauses = self.pauses;
         }
     }
 
     run_interruptible(|| {
-        let current = Current::get();
-        let outer = std::mem::replace(&mut current.state().deadline, deadline);
-        let _outer = Outer(current, outer);
-        run()
+        let outer = Outer::enter(Current::get(), deadline, recorder);
+        let answer = run();
+        (answer, outer.pauses())
     })
 }
 
@@ -407,7 +574,13 @@ pub(crate) mod testing {
     /// What `run` answers, each wait for a lock in it ending past `MAX_WAIT`, so a
     /// test thread waiting on a lock itself fails rather than hangs.
     pub(crate) fn within_max_wait<T>(run: impl FnOnce() -> T) -> T {
-        super::run_task(Some(Instant::now() + MAX_WAIT), run)
+        run_task(Some(Instant::now() + MAX_WAIT), run)
+    }
+
+    /// What `run` answers as a run ending its waits at `deadline`, unrecorded,
+    /// for a test that reads only the answer.
+    pub(crate) fn run_task<T>(deadline: Option<Instant>, run: impl FnOnce() -> T) -> T {
+        super::run_task(deadline, None, run).0
     }
 
     use super::{Blocking, BLOCKING};
@@ -478,11 +651,11 @@ mod tests {
     fn an_interrupt_around_a_run_stops_that_run_alone() {
         let (during_setup, after_teardown) = run_interruptible(|| {
             Task::current().interrupt();
-            let during_setup = run_task(None, pending_fatal_signal);
+            let during_setup = run_task(None, None, pending_fatal_signal).0;
             Task::current().interrupt();
             (during_setup, pending_fatal_signal())
         });
-        let next = run_task(None, pending_fatal_signal);
+        let next = run_task(None, None, pending_fatal_signal).0;
         assert_eq!(
             (during_setup, after_teardown, next),
             (
@@ -492,6 +665,94 @@ mod tests {
             ),
             "an interrupt while a run is set up must stop that run's waits, and \
              one while it is torn down must not stop the thread's next run"
+        );
+    }
+
+    const NAP: Duration = Duration::from_millis(20);
+
+    #[test]
+    fn a_pause_counts_toward_the_run_it_is_in() {
+        let (_, pauses) = run_task(None, None, || pause(|| std::thread::sleep(NAP)));
+        assert!(
+            pauses.total >= NAP,
+            "a run that paused for {NAP:?} must report at least that, got {:?}",
+            pauses.total
+        );
+    }
+
+    #[test]
+    fn a_pause_inside_a_pause_counts_once() {
+        let started = Instant::now();
+        let (_, pauses) = run_task(None, None, || pause(|| pause(|| std::thread::sleep(NAP))));
+        assert!(
+            pauses.total <= started.elapsed(),
+            "nested pauses must count the outermost once, never more than the run took"
+        );
+    }
+
+    #[test]
+    fn a_resume_inside_a_pause_counts_as_running() {
+        let started = Instant::now();
+        let mut resumed = Duration::ZERO;
+        let (_, pauses) = run_task(None, None, || {
+            pause(|| {
+                std::thread::sleep(NAP);
+                let at = Instant::now();
+                resume(|| std::thread::sleep(NAP));
+                resumed = at.elapsed();
+            })
+        });
+        assert!(
+            pauses.total >= NAP && pauses.total <= started.elapsed() - resumed,
+            "a run that resumed inside its pause must count only the paused part, \
+             got {:?} of {:?} with {resumed:?} resumed",
+            pauses.total,
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_wait_on_a_resource_counts_as_its_delay() {
+        let (_, pauses) = run_task(None, None, || {
+            schedule(Some(Resource::Lock), &mut || std::thread::sleep(NAP))
+        });
+        assert_eq!(
+            pauses.delays.lock.count, 1,
+            "one wait on a lock must count one lock delay"
+        );
+        assert!(
+            pauses.delays.lock.total >= NAP.as_secs_f64() && pauses.total >= NAP,
+            "a lock wait must count its time both as its delay and as the run's pause"
+        );
+    }
+
+    #[test]
+    fn a_wait_on_time_alone_is_a_pause_without_a_delay() {
+        let (_, pauses) = run_task(None, None, || {
+            schedule(None, &mut || std::thread::sleep(NAP))
+        });
+        assert_eq!(
+            (pauses.delays, pauses.total >= NAP),
+            (Delays::default(), true),
+            "a wait on no resource, as a sleep, must pause the run and count no delay"
+        );
+    }
+
+    #[test]
+    fn a_run_within_another_counts_its_own_pauses() {
+        let (inner, outer) = run_task(None, None, || {
+            schedule(Some(Resource::Lock), &mut || {});
+            run_task(None, None, || schedule(Some(Resource::Io), &mut || {})).1
+        });
+        assert_eq!(
+            (outer.delays.lock.count, outer.delays.io.count),
+            (1, 0),
+            "the outer run must count only its own wait"
+        );
+        assert_eq!(
+            (inner.delays.lock.count, inner.delays.io.count),
+            (0, 1),
+            "the run within it must count only its own wait"
         );
     }
 }

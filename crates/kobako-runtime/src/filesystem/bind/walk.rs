@@ -211,7 +211,7 @@ mod tests {
     fn a_walk_by_name_past_its_runs_deadline_answers_eintr() {
         let tree = Tree::new("by-name-deadline");
         let dir = tree.dir();
-        let walked = crate::sched::run_task(Some(std::time::Instant::now()), || {
+        let walked = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
             answer(by_name, &dir, "a/b/c")
         });
         assert_eq!(

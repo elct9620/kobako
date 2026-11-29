@@ -503,7 +503,7 @@ impl Dentry {
                 }
                 LookupState::Allocated(_) | LookupState::Asking(_) => {
                     drop(state);
-                    sched::schedule(&mut || {
+                    sched::schedule(Some(sched::Resource::Lock), &mut || {
                         let state = self.state();
                         if matches!(
                             state.asked,

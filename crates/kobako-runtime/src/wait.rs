@@ -141,9 +141,11 @@ pub fn do_poll<T>(
     if let Some(ready) = poll(Some(&mut table)) {
         return Ok(Some(ready));
     }
+    // A poll that stood on no queue waits on time alone, as a sleep does.
+    let resource = (!table.queues.is_empty()).then_some(sched::Resource::Io);
     let mut answer = Ok(None);
     sched::sleep_on(&table.waiter, || {
-        sched::schedule(&mut || loop {
+        sched::schedule(resource, &mut || loop {
             sched::handle_signal();
             if sched::fatal_signal_pending() {
                 answer = Err(Errno::Interrupted);
@@ -285,6 +287,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_poll_on_a_queue_counts_as_io_and_one_on_time_alone_does_not() {
+        let queue = Arc::new(WaitQueueHead::default());
+        let (_, on_queue) = run_task(None, None, || {
+            do_poll(end_after(Duration::from_millis(5)), |table| {
+                poll_wait(&queue, table);
+                None::<()>
+            })
+        });
+        let (_, on_time) = run_task(None, None, || {
+            do_poll(end_after(Duration::from_millis(5)), |_| None::<()>)
+        });
+        assert_eq!(
+            (on_queue.delays.io.count, on_time.delays.io.count),
+            (1, 0),
+            "a poll standing on a queue must count one io delay even as it times out, \
+             and a poll on time alone, as a sleep, none"
+        );
+    }
+
     // @behavior RT-395
     #[test]
     fn a_poll_sleeps_only_to_its_end_once_a_wake_moves_it_earlier() {
@@ -329,10 +351,11 @@ mod tests {
             thread::spawn(move || {
                 // Past the longest a test waits, so only the interrupt ends
                 // the poll before the test gives up on it.
-                run_task(Some(Instant::now() + MAX_WAIT * 3), || {
+                run_task(Some(Instant::now() + MAX_WAIT * 3), None, || {
                     *polling.lock().unwrap() = Some((Task::current(), count_waits()));
                     do_poll(|| None, |_| None::<()>)
                 })
+                .0
             })
         };
         wait_until("the poll going to sleep", || {
@@ -355,9 +378,11 @@ mod tests {
     // @behavior RT-267
     #[test]
     fn a_poll_ends_with_eintr_once_its_deadline_passes() {
-        let answer = run_task(Some(Instant::now() + Duration::from_millis(20)), || {
-            do_poll(|| None, |_| None::<()>)
-        });
+        let (answer, _) = run_task(
+            Some(Instant::now() + Duration::from_millis(20)),
+            None,
+            || do_poll(|| None, |_| None::<()>),
+        );
         assert_eq!(
             answer,
             Err(Errno::Interrupted),

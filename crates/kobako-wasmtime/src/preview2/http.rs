@@ -679,8 +679,8 @@ mod tests {
     use std::net::TcpListener;
     use std::time::Instant;
 
+    use crate::run_task;
     use kobako_runtime::network;
-    use kobako_runtime::sched::run_task;
 
     use super::super::IntoAnswer;
     use super::*;

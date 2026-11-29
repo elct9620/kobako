@@ -268,7 +268,7 @@ impl RwSemaphore {
         });
         drop(state);
         let mut taken = Ok(());
-        sched::schedule(&mut || {
+        sched::schedule(Some(sched::Resource::Lock), &mut || {
             let mut state = self.state();
             loop {
                 if state.take_granted(ticket) {

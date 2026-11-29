@@ -106,7 +106,7 @@ impl Driver {
         &self,
         store: &mut WtStore<Invocation>,
         request: &[u8],
-        recorder: Option<(&dyn Recorder, Option<EventId>)>,
+        recorder: Option<(&Arc<dyn Recorder>, Option<EventId>)>,
     ) -> Result<wasmtime::Result<u32>, InvokeError> {
         let exports = self.instantiate(store)?;
         let downcall = exports::require(exports.downcall.as_ref())?;
@@ -129,12 +129,14 @@ impl Driver {
                 .entry("sandbox:guest", None, &[])
                 .map(|guest| (recorder, guest))
         });
-        let result = kobako_runtime::sched::run_task(deadline, || {
-            downcall.call(store.as_context_mut(), (ptr, len))
-        });
+        let (result, pauses) =
+            kobako_runtime::sched::run_task(deadline, recorder.map(|(r, _)| r.clone()), || {
+                downcall.call(store.as_context_mut(), (ptr, len))
+            });
         if let Some((recorder, guest)) = guest {
             recorder.exit(guest, &[]);
         }
+        store.data_mut().set_pauses(pauses);
         disarm_caps(store);
         Ok(result)
     }
@@ -143,14 +145,11 @@ impl Driver {
     /// survive a trap just as they do an outcome.
     fn build_snapshot(&self, store: &WtStore<Invocation>, completion: Completion) -> Snapshot {
         let data = store.data();
-        let mut usage = Usage::default();
-        usage.wall_time = data.wall_time().as_secs_f64();
-        usage.memory_peak = data.memory_peak();
         Snapshot::new(
             completion,
             Capture::new(data.wasi().stdout_bytes(), self.config.limits.stdout_limit),
             Capture::new(data.wasi().stderr_bytes(), self.config.limits.stderr_limit),
-            usage,
+            Usage::new(data.wall_time(), data.memory_peak(), data.pauses()),
         )
     }
 }
@@ -168,7 +167,7 @@ impl ContractRuntime for Driver {
         grants: &[Grant],
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
-        let recorder = recorder.as_deref();
+        let recorder = recorder.as_ref();
         let setup = recorder.and_then(|recorder| recorder.entry("sandbox:setup", None, &[]));
         let preamble =
             endpoint::preamble_bytes(preamble).map_err(|msg| Trap::Other(msg.to_string()))?;

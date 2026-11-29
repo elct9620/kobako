@@ -5752,19 +5752,23 @@ mod tests {
         let past_deadline = {
             let root = root.clone();
             thread::spawn(move || {
-                run_task(Some(Instant::now() + Duration::from_millis(50)), || {
-                    vfs::filename_mkdirat(&Arc::default(), &root, "late")
-                })
+                run_task(
+                    Some(Instant::now() + Duration::from_millis(50)),
+                    None,
+                    || vfs::filename_mkdirat(&Arc::default(), &root, "late"),
+                )
+                .0
             })
         };
         let (task, tasked) = mpsc::channel();
         let interrupted = {
             let root = root.clone();
             thread::spawn(move || {
-                run_task(None, || {
+                run_task(None, None, || {
                     task.send(Task::current()).ok();
                     vfs::filename_mkdirat(&Arc::default(), &root, "stopped")
                 })
+                .0
             })
         };
         tasked
@@ -5801,10 +5805,11 @@ mod tests {
             let root = root.clone();
             thread::spawn(move || {
                 let handled = count_signals();
-                run_task(None, || {
+                run_task(None, None, || {
                     task.send((Task::current(), handled)).ok();
                     vfs::filename_mkdirat(&Arc::default(), &root, "late")
                 })
+                .0
             })
         };
         let (task, handled) = tasked
@@ -5846,7 +5851,7 @@ mod tests {
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the first walk must ask");
         let deadline = Some(Instant::now() + Duration::from_millis(50));
-        let second = crate::sched::run_task(deadline, || {
+        let second = crate::sched::testing::run_task(deadline, || {
             vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err()
         });
         go_on.send(()).ok();

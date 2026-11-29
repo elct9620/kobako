@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint::{Calls, ABANDONED};
 use kobako_runtime::profile::Profile;
+use kobako_runtime::sched::Pauses;
 
 use wasmtime::{Engine, Store};
 
@@ -42,6 +43,7 @@ pub(crate) struct Invocation {
     limiter: MemoryLimiter,
     wall_entry: Option<Instant>,
     wall_time: Duration,
+    pauses: Pauses,
     exports: Option<Exports>,
     hostcall_fuel: usize,
     preamble: Arc<[u8]>,
@@ -59,6 +61,7 @@ impl Invocation {
             limiter,
             wall_entry: None,
             wall_time: Duration::ZERO,
+            pauses: Pauses::default(),
             exports: None,
             hostcall_fuel: 0,
             preamble: Arc::from([]),
@@ -175,6 +178,15 @@ impl Invocation {
 
     pub(crate) fn wall_time(&self) -> Duration {
         self.wall_time
+    }
+
+    /// What the guest's run paused for within the wall time.
+    pub(crate) fn set_pauses(&mut self, pauses: Pauses) {
+        self.pauses = pauses;
+    }
+
+    pub(crate) fn pauses(&self) -> Pauses {
+        self.pauses
     }
 
     pub(crate) fn memory_peak(&self) -> usize {

@@ -1222,11 +1222,11 @@ mod tests {
     use super::super::bindings::{Host as _, HttpHost};
     use super::super::error::IntoAnswer;
     use super::*;
+    use crate::run_task;
     use crate::waits::MAX_WAIT;
     use crate::wasi::Wasi;
     use kobako_runtime::network;
     use kobako_runtime::profile::Profile;
-    use kobako_runtime::sched::run_task;
 
     /// Imports one function of each preview2 interface kobako answers, with a
     /// bump `cabi_realloc` from 4096.
