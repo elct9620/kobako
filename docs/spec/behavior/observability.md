@@ -14,6 +14,8 @@ An event is one point: an entry or an exit. An entry and its exit share an id, a
 
 A Service call and an HTTP request are spans the guest opens. A failure closes its span with an exception, as a failed run closes the root. An HTTP request spans until the guest lets go of its response, so it includes reading the body. The time spent waiting on the network is in the run's usage instead.
 
+A name lookup and a TCP connect are spans too, and each ends as soon as it settles. A lookup spans one query, from the name to its answer. A connect spans the handshake, as Linux traces a TCP socket leaving `SYN_SENT`. So neither includes the time the guest takes to read what came back.
+
 ### Guest spans
 
 A guest marks its own spans with `Kobako.instrument`, as ActiveSupport marks them. The guest is untrusted, so it never learns whether its run is recorded. Its spans fill a room of their own, so they never crowd out kobako's.
@@ -41,6 +43,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 - `test/e2e/observability/test_*.rb`
 - `crates/kobako-runtime/src/trace.rs`
 - `crates/kobako-runtime/src/net/http.rs`
+- `crates/kobako-runtime/src/net/tcp.rs`
 - `crates/kobako-runtime/src/endpoint/instrument.rs`
 - `wasm/kobako-core/src/proxy.rs`
 - `crates/kobako-wasmtime/tests/integration/trace_points.rs`
@@ -656,3 +659,53 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one |
 | When | the guest's instrument block adds a payload key whose `to_s` raises, then returns 42 |
 | Then | the script answers 42, and the `guest:instrument` exit carries no payload |
+
+## `OB-060` A guest's name lookup is recorded from the name to its addresses
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-025` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a resolver that answers a name an endpoint names |
+| When | the guest looks the name up |
+| Then | a `net:name_lookup` entry carries the name, and its exit carries the real addresses the resolver answered |
+
+## `OB-061` A name lookup that finds no address closes with its failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-060` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a resolver that answers no address for a name an endpoint names |
+| When | the guest looks the name up and rescues the failure |
+| Then | the `net:name_lookup` exit carries the failure as its exception |
+
+## `OB-062` A guest's TCP connect is recorded from its address until it connects
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-016` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and an endpoint where a server listens |
+| When | the guest opens a TCPSocket there |
+| Then | a `net:connect` entry carries the address the guest named, and its exit carries no exception |
+
+## `OB-063` A TCP connect the peer refuses closes with its errno
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-062` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and an endpoint where nothing listens |
+| When | the guest opens a TCPSocket there and rescues the failure |
+| Then | the `net:connect` exit carries `ECONNREFUSED` as its exception |
