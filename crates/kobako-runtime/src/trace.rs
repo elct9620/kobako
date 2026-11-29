@@ -5,7 +5,7 @@
 //! holds a fixed number of events, so a long run costs no more than a short
 //! one.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 /// The events one run keeps, entries and exits together. 1024 spans, as
@@ -102,6 +102,24 @@ pub trait Recorder: Send + Sync {
 
     /// Close the span `id` opened.
     fn exit(&self, id: EventId, payload: &Payload);
+}
+
+/// A span a tracepoint beneath the frontend opened, with the recorder its
+/// exit goes to.
+pub(crate) struct Span(Arc<dyn Recorder>, EventId);
+
+impl Span {
+    /// Open `name` under the innermost span open on the calling thread's run,
+    /// when the run is recorded and its record keeps the entry.
+    pub(crate) fn open(name: &'static str, payload: &Payload) -> Option<Self> {
+        let recorder = crate::sched::recorder()?;
+        let id = recorder.entry(name, None, payload)?;
+        Some(Self(recorder, id))
+    }
+
+    pub(crate) fn close(&self, payload: &Payload) {
+        self.0.exit(self.1, payload);
+    }
 }
 
 /// What a finished `TraceBuffer` hands its frontend.

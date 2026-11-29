@@ -17,6 +17,7 @@ use super::Namespace;
 use crate::cred::Cred;
 use crate::network::{Connection, Credential, Host, Protocol, Request, Ruleset};
 use crate::policy::Policy;
+use crate::trace::{Span, Value};
 
 /// Send an HTTP request in `net` as `cred`. The socket hooks judge the
 /// authority the guest named first, a name passing the `resolve` policies
@@ -37,7 +38,48 @@ use crate::policy::Policy;
 /// A TRACE takes no credential, as a request in clear takes none, since the
 /// server echoes what it reads. Any refusal answers `Denied`, and nothing is
 /// sent.
+///
+/// A recorded run traces the request as `net:http_request` from here until
+/// the guest lets the exchange go; one that never starts closes at once with
+/// its failure.
 pub fn send(
+    net: &Namespace,
+    cred: &Arc<Cred>,
+    request: OutgoingRequest,
+) -> Result<Arc<Exchange>, HttpError> {
+    let span = Span::open(
+        "net:http_request",
+        &[("url", Value::text(url_of(&request)))],
+    );
+    let sent = start(net, cred, request);
+    if let Some(span) = span {
+        match &sent {
+            Ok(exchange) => exchange.trace(span),
+            Err(failed) => span.close(&[("exception", http_exception(*failed))]),
+        }
+    }
+    sent
+}
+
+/// The URL the guest asked for, as it named it.
+fn url_of(request: &OutgoingRequest) -> String {
+    let scheme = match request.scheme {
+        Scheme::Http => "http",
+        Scheme::Https => "https",
+    };
+    format!(
+        "{scheme}://{}{}",
+        request.authority, request.path_with_query
+    )
+}
+
+/// A request's failure as its span records it: the error's kind as the
+/// class and as the message, since the error carries no host text.
+pub(crate) fn http_exception(failed: HttpError) -> Value {
+    Value::exception("HttpError", format!("{failed:?}"))
+}
+
+fn start(
     net: &Namespace,
     cred: &Arc<Cred>,
     mut request: OutgoingRequest,

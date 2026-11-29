@@ -32,6 +32,7 @@ kobako ships one subscriber, which turns a record into OpenTelemetry spans. A fa
 
 - `test/e2e/observability/test_*.rb`
 - `crates/kobako-runtime/src/trace.rs`
+- `crates/kobako-runtime/src/net/http.rs`
 - `crates/kobako-wasmtime/tests/integration/trace_points.rs`
 - `crates/kobako/tests/integration/observability.rs`
 

@@ -24,7 +24,7 @@ use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
 use crate::dispatch::DispatchHandler;
 use crate::error::Trap;
 use crate::sched;
-use crate::trace::{EventId, Payload, Recorder, Value};
+use crate::trace::{Span, Value};
 use crate::yielder::Yielder;
 
 /// The message of the trap ending an invocation its host gave up on.
@@ -83,30 +83,14 @@ struct FrameYielder<'a, G> {
     frame: u32,
 }
 
-/// A span a tracepoint opened, with the recorder it writes its exit to.
-struct Span(Arc<dyn Recorder>, EventId);
-
-impl Span {
-    /// Open `name` under the innermost open span of the calling thread's
-    /// run, when it is recorded and the record keeps it: a yield's is its
-    /// frame's `service:call`, and a call's the guest or the yield it runs in.
-    fn open(name: &'static str, payload: &Payload) -> Option<Self> {
-        let recorder = sched::recorder()?;
-        let id = recorder.entry(name, None, payload)?;
-        Some(Self(recorder, id))
-    }
-
-    fn close(&self, payload: &Payload) {
-        self.0.exit(self.1, payload);
-    }
-}
-
 impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
     fn frame(&self) -> u32 {
         self.frame
     }
 
     fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
+        // A yield opens under its frame's `service:call`, the innermost span
+        // open as the Service yields.
         let span = Span::open("service:yield", &[]);
         // The block is the guest's own code, so the run runs again for it
         // inside the Service's pause.

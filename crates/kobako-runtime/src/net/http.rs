@@ -21,6 +21,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::connections::{open, OpenConnections, Place};
 use super::credential::Swap;
+use super::egress::http_exception;
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::transport::Connector;
@@ -28,6 +29,7 @@ use super::{new_platform_tls, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
+use crate::trace::{Span, Value as TraceValue};
 use crate::vfs::{FMode, File, FileOperations, Kiocb, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
@@ -686,6 +688,9 @@ pub struct Exchange {
     /// When the connector's connect opened, which starts the wait for the
     /// head.
     connected: Arc<OnceLock<Instant>>,
+    /// The `net:http_request` span a recorded run traces it in, closed as
+    /// the guest lets the exchange go.
+    span: Mutex<Option<Span>>,
 }
 
 impl Exchange {
@@ -720,6 +725,7 @@ impl Exchange {
             timeouts: request.timeouts,
             started: Instant::now(),
             connected: connector.connected.clone(),
+            span: Mutex::new(None),
         });
         // The task holds what it answers into, never the exchange, so the
         // exchange's last hold, which cancels the task, is never the task's.
@@ -901,8 +907,26 @@ impl Exchange {
         let mut state = lock(&self.state);
         state.body.purge();
         state.pending = None;
+        let outcome = match &state.phase {
+            Phase::Answered(head) => Some(("status", TraceValue::Integer(head.status.into()))),
+            Phase::Failed(failed) => Some(("exception", http_exception(*failed))),
+            Phase::Sending => None,
+        };
         drop(state);
         *self.place.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let span = self
+            .span
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(span) = span {
+            span.close(outcome.as_slice());
+        }
+    }
+
+    /// Have the exchange close `span` as the guest lets it go.
+    pub(crate) fn trace(&self, span: Span) {
+        *self.span.lock().unwrap_or_else(PoisonError::into_inner) = Some(span);
     }
 }
 
@@ -1800,6 +1824,50 @@ mod tests {
                 && seen[0] == "GET /greeting?lang=en HTTP/1.1",
             "a guest's request to an http endpoint must send the request line and read back the \
              status, headers, and body, got {head:?} {body:?} after {seen:?}"
+        );
+    }
+
+    // @behavior OB-041
+    #[test]
+    fn a_request_the_guest_never_lets_go_closes_as_forced_with_the_guest() {
+        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer};
+
+        let (port, server) = serve_once();
+        let namespace = namespace(vec![Endpoint::new("localhost", port)
+            .unwrap()
+            .with_addresses(vec![crate::network::Addresses::Local])]);
+        let cred = prepare_creds(&[], None);
+        let buffer = Arc::new(TraceBuffer::new());
+        let guest = buffer.entry("sandbox:guest", None, &[]).expect("room");
+        let recorder: Arc<dyn Recorder> = buffer.clone();
+        let (exchange, _) = crate::sched::run_task(None, Some(recorder), || {
+            let exchange = crate::net::send(
+                &namespace,
+                &cred,
+                greeting_request(&format!("localhost:{port}")),
+            )
+            .expect("the endpoint names the authority");
+            read_response(&exchange).expect("the server answers");
+            exchange
+        });
+        server.join().unwrap();
+        buffer.exit(guest, &[]);
+        drop(exchange);
+        let exits: Vec<_> = buffer
+            .finish()
+            .events
+            .into_iter()
+            .filter(|e| e.phase == TracePhase::Exit)
+            .map(|e| (e.name, e.payload))
+            .collect();
+        assert_eq!(
+            exits,
+            [
+                ("net:http_request", vec![("forced", TraceValue::Bool(true))]),
+                ("sandbox:guest", vec![]),
+            ],
+            "a request the guest still holds as its span ends must close as forced before the guest's \
+             span, and its later release must write nothing more"
         );
     }
 
