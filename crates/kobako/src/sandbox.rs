@@ -13,10 +13,13 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use kobako_runtime::error::Trap;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
 use kobako_runtime::snapshot::{Completion, Snapshot};
+use kobako_runtime::trace::{Recorder, Trace, TraceBuffer, Value};
 use kobako_transport::envelope::name::is_constant_name;
+use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
 #[cfg(feature = "wasmtime")]
 use kobako_wasmtime::{Config, Driver};
 
@@ -91,6 +94,8 @@ pub struct Sandbox {
     // an `Arc<Sandbox>` drives concurrent `&self` invocations.
     registry: Mutex<Registry>,
     extensions: Extensions,
+    // The share of runs recorded, from 0 to 1.
+    sample_rate: f64,
 }
 
 impl Sandbox {
@@ -109,20 +114,29 @@ impl Sandbox {
             limits,
             profile,
             network,
+            sample_rate,
         } = options;
         limits
             .check()
             .map_err(|zero| Error::argument(ArgumentKind::Cap, zero.to_string()))?;
+        if !(0.0..=1.0).contains(&sample_rate) {
+            return Err(Error::argument(
+                ArgumentKind::SampleRate,
+                format!("sample_rate must be between 0 and 1, got {sample_rate}"),
+            ));
+        }
         let mut config = Config::default();
         config.limits = limits;
         config.profile = profile;
         config.network = network;
         let driver = Driver::from_file(wasm_path.as_ref(), config).map_err(Error::Setup)?;
-        Sandbox::with_runtime(driver, profile)
+        let mut sandbox = Sandbox::with_runtime(driver, profile)?;
+        sandbox.sample_rate = sample_rate;
+        Ok(sandbox)
     }
 
     /// Drive a guest through an engine of the caller's own, which carries its
-    /// own artifact and caps.
+    /// own artifact and caps. Every run is recorded.
     ///
     /// `profile` is the floor the engine's declaration must meet: a stricter
     /// profile constructs, a weaker one fails with `Error::Setup` rather than
@@ -142,6 +156,7 @@ impl Sandbox {
             runtime: Box::new(runtime),
             registry: Mutex::new(Registry::Open(Catalog::default())),
             extensions: Extensions::default(),
+            sample_rate: 1.0,
         })
     }
 
@@ -366,10 +381,23 @@ impl Sandbox {
             Entry::Run { .. } => "run",
         };
         let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolved));
+        // Decided once for the whole run, so a run is recorded whole or not
+        // at all; a run that never started drops its record.
+        let buffer = sampled(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
+        let root = buffer
+            .as_ref()
+            .and_then(|buffer| buffer.entry("sandbox:invocation", None, &[]));
+        let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let snapshot = self
             .runtime
-            .invoke(entry, &preamble, Some(handler), &grants, None)?;
-        Ok(build_execution(snapshot, handles, verb))
+            .invoke(entry, &preamble, Some(handler), &grants, recorder)?;
+        let trace = buffer.map(|buffer| {
+            if let Some(root) = root {
+                buffer.exit(root, &ended_by(&snapshot));
+            }
+            buffer.finish()
+        });
+        Ok(build_execution(snapshot, handles, verb, trace))
     }
 
     /// The seal alone holds the registry lock, so every invocation observes
@@ -404,7 +432,12 @@ fn open_catalog(registry: &mut Mutex<Registry>) -> Result<&mut Catalog, Error> {
 
 /// The `handles` table rides along so the result's Handles resolve on the
 /// Execution, which is also where the payload meets a schema.
-fn build_execution(snapshot: Snapshot, handles: Arc<Mutex<HandleTable>>, verb: &str) -> Execution {
+fn build_execution(
+    snapshot: Snapshot,
+    handles: Arc<Mutex<HandleTable>>,
+    verb: &str,
+    trace: Option<Trace>,
+) -> Execution {
     let outcome = match snapshot.completion {
         Completion::Outcome(outcome) => classify(outcome, verb),
         Completion::Trap(trap) => Err(trap.into()),
@@ -412,10 +445,39 @@ fn build_execution(snapshot: Snapshot, handles: Arc<Mutex<HandleTable>>, verb: &
     Execution::new(
         outcome,
         handles,
-        snapshot.stdout,
-        snapshot.stderr,
+        (snapshot.stdout, snapshot.stderr),
         snapshot.usage,
+        trace,
     )
+}
+
+/// Whether a run is recorded at `rate`. The draw need only spread runs,
+/// not be unpredictable, so std's randomly keyed hasher supplies it.
+fn sampled(rate: f64) -> bool {
+    use std::hash::{BuildHasher, RandomState};
+    let draw = RandomState::new().hash_one(());
+    ((draw >> 11) as f64 / (1u64 << 53) as f64) < rate
+}
+
+/// What the root `sandbox:invocation` exit says ended the run: the trap, by
+/// the `Error` it becomes, or the guest's own failure, by its class and
+/// message; nothing for a run that answered.
+fn ended_by(snapshot: &Snapshot) -> Vec<(&'static str, Value)> {
+    let exception =
+        |class: &str, message: &str| vec![("exception", Value::exception(class, message))];
+    match &snapshot.completion {
+        Completion::Trap(Trap::Timeout(message)) => exception("Timeout", message),
+        Completion::Trap(Trap::MemoryLimit(message)) => exception("MemoryLimit", message),
+        Completion::Trap(trap) => exception("Trap", &trap.to_string()),
+        Completion::Outcome(Outcome::Panic(panic)) => {
+            exception(&panic.error.name, &panic.error.message)
+        }
+        Completion::Outcome(Outcome::Ok(_)) => Vec::new(),
+        Completion::Outcome(_) => exception(
+            SANDBOX_ERROR,
+            "the Sandbox runtime does not support this invocation",
+        ),
+    }
 }
 
 /// `Arc<Sandbox>` drives concurrent `&self` invocations, which requires

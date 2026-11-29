@@ -118,6 +118,8 @@ pub enum ArgumentKind {
     Dependency,
     /// A cap that is not a positive quantity.
     Cap,
+    /// A sample rate outside 0 to 1.
+    SampleRate,
     /// An override of a path, mount, or network the Sandbox never gave.
     Undeclared,
     /// Run arguments with no wire form.

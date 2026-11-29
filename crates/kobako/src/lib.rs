@@ -54,7 +54,7 @@ pub mod yielder;
 // names stay in `msgpack`, since a name that vanishes from the root when a
 // feature goes off was never a root name.
 pub use error::{ArgumentKind, Error, Failure};
-pub use execution::{Execution, Usage};
+pub use execution::{Event, EventId, Execution, Phase, Usage, Value};
 pub use extension::{Backend, Extension, Lifetime};
 pub use handles::{HandleExhaustedError, Handles};
 pub use kobako_runtime::filesystem::Filesystem;

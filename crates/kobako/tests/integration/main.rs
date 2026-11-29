@@ -13,6 +13,7 @@ mod flags;
 mod install;
 mod mount;
 mod network;
+mod observability;
 mod overrides;
 mod run_arguments;
 mod runtime_injection;

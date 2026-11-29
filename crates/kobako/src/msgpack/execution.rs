@@ -74,9 +74,9 @@ mod tests {
         let execution = Execution::new(
             Ok(Encoder::encode(&Value::Handle(5)).unwrap()),
             Arc::default(),
-            Capture::default(),
-            Capture::default(),
+            (Capture::default(), Capture::default()),
             Usage::default(),
+            None,
         );
 
         assert!(

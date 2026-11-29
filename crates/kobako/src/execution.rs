@@ -21,8 +21,12 @@
 
 use std::fmt;
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use kobako_runtime::snapshot::Capture;
+use kobako_runtime::trace::Trace;
+// What a sampled run recorded, read as the runtime records it.
+pub use kobako_runtime::trace::{Event, EventId, Phase, Value};
 // The observables the contract already expresses frontend-free: `usage`
 // returns this type, so it is re-exported from here rather than restated.
 pub use kobako_runtime::snapshot::Usage;
@@ -46,15 +50,18 @@ pub struct Execution {
     stdout: Capture,
     stderr: Capture,
     usage: Usage,
+    trace: Option<Trace>,
 }
 
 impl Execution {
+    /// `captures` is the run's stdout and stderr, in that order; `trace` its
+    /// record, `None` for a run left out of the sample.
     pub(crate) fn new(
         outcome: Result<Vec<u8>, Error>,
         handles: Arc<Mutex<HandleTable>>,
-        stdout: Capture,
-        stderr: Capture,
+        (stdout, stderr): (Capture, Capture),
         usage: Usage,
+        trace: Option<Trace>,
     ) -> Self {
         Execution {
             outcome,
@@ -62,7 +69,26 @@ impl Execution {
             stdout,
             stderr,
             usage,
+            trace,
         }
+    }
+
+    /// The run's events, oldest first; `None` for a run its Sandbox's
+    /// `sample_rate` left out, which records nothing.
+    pub fn events(&self) -> Option<&[Event]> {
+        self.trace.as_ref().map(|trace| trace.events.as_slice())
+    }
+
+    /// How many events the run could not keep once its record was full;
+    /// `None` for a run left out of the sample.
+    pub fn events_dropped(&self) -> Option<usize> {
+        self.trace.as_ref().map(|trace| trace.dropped)
+    }
+
+    /// The wall-clock time each `Event::time` counts from; `None` for a run
+    /// left out of the sample.
+    pub fn started_at(&self) -> Option<SystemTime> {
+        self.trace.as_ref().map(|trace| trace.started_at)
     }
 
     /// The guest-level outcome: `Ok` is the payload bytes, `Err` the
@@ -185,9 +211,9 @@ mod tests {
         let execution = Execution::new(
             Ok(Vec::new()),
             table,
-            Capture::default(),
-            Capture::default(),
+            (Capture::default(), Capture::default()),
             Usage::default(),
+            None,
         );
         (execution, id)
     }

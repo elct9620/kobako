@@ -21,16 +21,20 @@ pub struct Options {
     /// every rule its entries make: the host's own unless a test hands a
     /// `Mock`.
     pub network: Backends,
+    /// The share of runs, from 0 to 1, recorded whole; each recorded run's
+    /// `Execution` carries its events.
+    pub sample_rate: f64,
 }
 
 impl Default for Options {
     /// Secure by default: the runtime's default caps, the hermetic floor,
-    /// and the host's own network.
+    /// and the host's own network. Every run is recorded.
     fn default() -> Self {
         Options {
             limits: Limits::default(),
             profile: Profile::default(),
             network: Backends::default(),
+            sample_rate: 1.0,
         }
     }
 }

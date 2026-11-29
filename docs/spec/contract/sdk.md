@@ -54,6 +54,36 @@ impl Execution {
 }
 ```
 
+## `Execution::events`
+
+The events a sampled run recorded, or none for a run left out of the sample.
+
+```rust
+impl Execution {
+    pub fn events(&self) -> Option<&[Event]> {}
+}
+```
+
+## `Execution::events_dropped`
+
+How many events a sampled run could not keep.
+
+```rust
+impl Execution {
+    pub fn events_dropped(&self) -> Option<usize> {}
+}
+```
+
+## `Execution::started_at`
+
+The wall-clock time a sampled run's event times count from.
+
+```rust
+impl Execution {
+    pub fn started_at(&self) -> Option<SystemTime> {}
+}
+```
+
 ## `Handles`
 
 The invocation's Handle table as a Receiver sees it, handed to every dispatch
