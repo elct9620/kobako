@@ -39,10 +39,27 @@ experimental, so the runtime promises it nothing here.
 
 ## `Usage`
 
-What one invocation consumed of its time and memory.
+What one invocation consumed: its wall time, its cpu time, its memory peak, and
+its delays.
 
 ```rust
 pub struct Usage {}
+```
+
+## `Delays`
+
+The waits one invocation spent on each resource.
+
+```rust
+pub struct Delays {}
+```
+
+## `Delay`
+
+How many waits one resource took and their total time.
+
+```rust
+pub struct Delay {}
 ```
 
 ## `Event`

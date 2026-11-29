@@ -546,12 +546,13 @@ end
 
 ## `Kobako::Usage`
 
-What one invocation spent against its caps: its wall time and its memory peak.
+What one invocation consumed: its wall time, its cpu time, its memory peak, and
+its delays.
 
 ```ruby
 module Kobako
   class Usage
-    attr_reader :wall_time, :memory_peak
+    attr_reader :wall_time, :cpu_time, :memory_peak, :delays
   end
 end
 ```

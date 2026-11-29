@@ -10,6 +10,10 @@ A run is recorded whole or not at all. So each sampling scenario reads one whole
 
 An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a record of its own.
 
+### Calls and requests
+
+A Service call and an HTTP request are spans the guest opens. A failure closes its span with an exception, as a failed run closes the root. An HTTP request spans until the guest lets go of its response, so it includes reading the body. The time spent waiting on the network is in the run's usage instead.
+
 ### Ending a run
 
 A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby. So each scenario reads what the subscriber received and what the caller sees afterwards.
@@ -309,7 +313,7 @@ kobako ships one subscriber, which turns a record into OpenTelemetry spans. A fa
 | --- | --- |
 | Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
 | When | the Host App evaluates a script |
-| Then | the root span carries `kobako.usage.wall_time` in seconds, `kobako.usage.memory_peak` in bytes, and `kobako.events_dropped` |
+| Then | the root span carries `kobako.usage.wall_time` and `kobako.usage.cpu_time` in seconds, `kobako.usage.memory_peak` in bytes, and `kobako.events_dropped` |
 
 ## `OB-031` A failed run's root span carries an error status and an exception event
 
@@ -350,3 +354,102 @@ kobako ships one subscriber, which turns a record into OpenTelemetry spans. A fa
 | Given | a process that cannot load the `opentelemetry-api` gem |
 | When | the Host App builds an OpenTelemetry subscriber |
 | Then | a `LoadError` is raised that names the `opentelemetry-api` gem |
+
+## `OB-035` A Service call is recorded under the guest
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service |
+| When | the guest calls the Service |
+| Then | a `service:call` entry names the `sandbox:guest` entry as its parent and carries the target and the method |
+
+## `OB-036` A Service that raises closes its call with the exception
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-035` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service that raises a `KeyError` |
+| When | the guest calls the Service and rescues the failure |
+| Then | the `service:call` exit carries `KeyError` and its message as its exception |
+
+## `OB-037` A block breaking out of a Service call closes the call as a success
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-035` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service that yields to a block |
+| When | the guest's block breaks out of the call |
+| Then | the `service:call` exit carries no exception |
+
+## `OB-038` A Service yielding to a block records the yield under its call
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-035` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service that yields to a block |
+| When | the guest calls the Service with a block |
+| Then | a `service:yield` entry names the `service:call` entry as its parent |
+
+## `OB-039` An HTTP request is recorded with its URL and its status
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-037` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| When | the guest sends an HTTP request there and reads the response |
+| Then | a `net:http_request` entry carries the URL, and its exit carries the response status |
+
+## `OB-040` A refused HTTP request closes at once with its failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-039` |
+| relates | `NW-038` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a network that allows no origin |
+| When | the guest sends an HTTP request and rescues the failure |
+| Then | the `net:http_request` exit carries the failure as its exception |
+
+## `OB-041` An HTTP request the guest never lets go closes with its status
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-039` |
+| relates | `OB-026` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| When | the guest sends an HTTP request there and ends without letting go of the response |
+| Then | the `net:http_request` exit carries the response status rather than `forced: true` |
+
+## `OB-042` The root span carries each delay as its count and its total
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-030` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | the root span carries `kobako.usage.delays.<resource>.count` and `kobako.usage.delays.<resource>.total` for each resource the usage names |

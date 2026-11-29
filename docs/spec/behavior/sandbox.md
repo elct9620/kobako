@@ -10,6 +10,10 @@ The isolation half is witnessed on both verbs and on their interleaving. A mecha
 
 Captures are read after failures as often as after successes. So the trap paths carry their own scenarios rather than resting on the success ones. A Host App triaging the failure has to read exactly what a run wrote before it was cut short.
 
+### Usage
+
+A run's usage splits its wall time as Linux's rusage and delay accounting do. The cpu time is the time the guest ran, with kobako's work for it. The rest is a pause, and a delay names the resource a pause waited on. A guest's own sleep and the Host App's code are pauses that wait on no resource.
+
 ### Raised refusals
 
 Everything that raises is a behavior too. It settles on the class a Host App rescues and where the failure is attributed. The option checks belong to the runtime that performs them and are specified there. The entrypoint, snippet, preload and flag refusals are here, each witnessed at whatever level shows it.
@@ -2542,3 +2546,138 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber scheduler that runs a blocking operation on another thread, and Sandboxes releasing the GVL |
 | When | a mount's block schedules a Fiber whose Sandbox writes to the Tmpfs, then returns without waiting for it |
 | Then | the write waits until the block's run lets go of the directory, then succeeds. CRuby hands a Mutex wait to the scheduler the same way. A run on a Fiber the block resumes and waits on fails only at its timeout |
+
+## `S-267` A run reports the time its guest ran
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-058` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | an evaluation completes and its usage is read |
+| Then | the cpu time is above zero and at most the wall time |
+
+## `S-268` A guest's sleep counts in the wall time but not in the cpu time
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+| relates | `RT-074` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox at the weaker profile |
+| When | the guest sleeps for a measurable time and its usage is read |
+| Then | the wall time less the cpu time is at least that sleep |
+
+## `S-269` A guest's sleep is no delay
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox at the weaker profile |
+| When | the guest sleeps for a measurable time and its usage is read |
+| Then | no delay counts a wait |
+
+## `S-270` A Service's time is not cpu time
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+| relates | `S-179` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose Service takes a measurable time |
+| When | guest code calls it and the usage is read |
+| Then | the wall time less the cpu time is at least that time |
+
+## `S-271` A block a Service yields to counts in the cpu time
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-270` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox at the weaker profile, and a Service that yields to a block |
+| When | the block computes for a measurable time and the usage is read |
+| Then | the cpu time is at least that time |
+
+## `S-272` A wait on a socket counts as an io delay
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose network answers an origin after a measurable time |
+| When | the guest sends an HTTP request there and its usage is read |
+| Then | the io delay counts at least one wait, and its total is above zero |
+
+## `S-273` A wait for a lock another run holds counts as a lock delay
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+| relates | `S-264` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose run waits on a directory another run holds |
+| When | the other run lets it go and the usage is read |
+| Then | the lock delay counts at least one wait, and its total is above zero |
+
+## `S-274` A run keeping the GVL counts its waits to take it back
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox keeping the GVL whose guest waits on the host |
+| When | the run ends and its usage is read |
+| Then | the GVL delay counts at least one wait |
+
+## `S-275` The delays together never pass the paused time
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox keeping the GVL whose guest waits on a socket |
+| When | the run ends and its usage is read |
+| Then | the delays' totals together are at most the wall time less the cpu time |
+
+## `S-276` Only the Ruby Frontend counts the GVL delay
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-063` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a scenario whose invocation completes |
+| When | both frontends run it and read the delays |
+| Then | both name the io and the lock delays, and only the Ruby Frontend names the GVL delay |
+
+## `S-277` A wait on a socket that times out still counts as an io delay
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-272` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox at the weaker profile, and a socket the guest holds that never becomes ready |
+| When | the guest waits on it with a timeout and its usage is read |
+| Then | the io delay counts at least one wait |
