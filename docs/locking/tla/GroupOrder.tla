@@ -140,6 +140,11 @@ Edges ==
   \* future
   \cup E("tcp_state", {"trace_buffer"})
   \cup E("task_future", {"trace_buffer"})
+  \* trace: a callback into a Ruby Filesystem or a Mount's block writes its
+  \* span under whichever lock its call holds as it calls out
+  \cup UNION {E(l, {"trace_buffer"}) :
+              l \in {"rename_mutex", "i_rwsem", "in_lookup", "layer_in_lookup", "ovl_lock",
+                     "layer_i_rwsem"}}
   \* cache: a Bind keeps or lets go a directory under whichever Filesystem,
   \* dentry, or GVL lock its call holds, and takes nothing more
   \cup UNION {E(l, {"fid_cache"}) :
