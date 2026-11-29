@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kobako_runtime::sched::{self, run_interruptible, Blocking, Current, Task};
+use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue};
 use kobako_runtime::Delay;
 
 use magnus::block::Proc;
@@ -197,6 +198,25 @@ pub(crate) fn holds_gvl() -> bool {
     // SAFETY: `ruby_native_thread_p` only asks whether the calling thread is
     // Ruby's, on any thread.
     !handoff::on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0 && holds()
+}
+
+/// Run `f` as `reenter` does, recorded as a span named `name` from the call
+/// to its answer, as Linux traces a FUSE request from its send to its end:
+/// `entry` says what was asked, and `exit` what `f` answered. A caller gone
+/// leaves the span to close as forced with the run.
+pub(crate) fn callback<R>(
+    name: &'static str,
+    entry: &Payload,
+    f: impl FnOnce() -> R,
+    exit: impl FnOnce(&R) -> Vec<(Key, TraceValue)>,
+) -> Option<R> {
+    let span =
+        trace::recorder().and_then(|recorder| Some((recorder.entry(name, None, entry)?, recorder)));
+    let answer = reenter(f);
+    if let (Some((id, recorder)), Some(answer)) = (span, &answer) {
+        recorder.exit(id, &exit(answer));
+    }
+    answer
 }
 
 /// Run `f`, which calls Ruby, holding the GVL: on the run's caller when a

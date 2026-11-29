@@ -138,8 +138,10 @@ pub trait Recorder: Send + Sync {
 
 /// Where the calling thread's run writes its tracepoints, `None` for a run
 /// left out of the sample. The run's task holds it, as a Linux task holds
-/// its perf context, and the run hands it over as it starts.
-pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
+/// its perf context, and the run hands it over as it starts. A frontend
+/// asks it where a tracepoint of its own fires beneath a run, as a callback
+/// into the Host App does.
+pub fn recorder() -> Option<Arc<dyn Recorder>> {
     crate::sched::Current::get().recorder()
 }
 

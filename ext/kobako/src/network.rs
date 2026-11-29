@@ -24,6 +24,7 @@ use kobako_runtime::network::{
     Secret,
 };
 use kobako_runtime::policy::Policy;
+use kobako_runtime::trace::{Key, Value as TraceValue};
 
 pub(super) use mock::MockNet;
 
@@ -84,8 +85,18 @@ impl RubyPolicy {
         }
     }
 
-    fn ask(&self, asked: impl FnOnce(&Ruby) -> Result<Value, MagnusError>) -> bool {
-        gvl::reenter(|| {
+    /// Ask the `decision` this policy judges, `resolve`, `connect`, or
+    /// `request`, of what `asked` builds.
+    fn ask(
+        &self,
+        decision: &'static str,
+        asked: impl FnOnce(&Ruby) -> Result<Value, MagnusError>,
+    ) -> bool {
+        let entry = [
+            (Key::Borrowed("decision"), TraceValue::text(decision)),
+            (Key::Borrowed("method"), TraceValue::text(self.method)),
+        ];
+        let called = || {
             let ruby = Ruby::get().expect("Ruby handle unavailable in an entry's policy");
             let receiver: Value = ruby.get_inner(self.receiver);
             asked(&ruby)
@@ -95,6 +106,9 @@ impl RubyPolicy {
                     let _ = escape::hold(&ruby, error);
                     false
                 })
+        };
+        gvl::callback("network:policy", &entry, called, |allowed| {
+            vec![(Key::Borrowed("allowed"), TraceValue::Bool(*allowed))]
         })
         .unwrap_or(false)
     }
@@ -102,19 +116,19 @@ impl RubyPolicy {
 
 impl Policy<Name<'_>> for RubyPolicy {
     fn allows(&self, request: &Name<'_>) -> bool {
-        self.ask(|ruby| Ok(ruby.str_new(request.name).as_value()))
+        self.ask("resolve", |ruby| Ok(ruby.str_new(request.name).as_value()))
     }
 }
 
 impl Policy<Connection<'_>> for RubyPolicy {
     fn allows(&self, request: &Connection<'_>) -> bool {
-        self.ask(|ruby| to_connection(ruby, request))
+        self.ask("connect", |ruby| to_connection(ruby, request))
     }
 }
 
 impl Policy<Request<'_>> for RubyPolicy {
     fn allows(&self, request: &Request<'_>) -> bool {
-        self.ask(|ruby| to_request(ruby, request))
+        self.ask("request", |ruby| to_request(ruby, request))
     }
 }
 
@@ -128,7 +142,7 @@ struct RubyCredential {
 
 impl CredentialSource for RubyCredential {
     fn value_of(&self, request: &Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> {
-        gvl::reenter(|| {
+        let called = || {
             let ruby = Ruby::get().expect("Ruby handle unavailable in a credential's value");
             let credential: Value = ruby.get_inner(self.credential);
             let answer = to_request(&ruby, request).and_then(|request| {
@@ -140,7 +154,20 @@ impl CredentialSource for RubyCredential {
                     let _ = escape::hold(&ruby, error);
                     CredentialUnavailable
                 })
-        })
+        };
+        // The exit never carries the value, only whether one came.
+        gvl::callback(
+            "network:credential",
+            &[],
+            called,
+            |answered| match answered {
+                Ok(value) => vec![(Key::Borrowed("sent"), TraceValue::Bool(value.is_some()))],
+                Err(_) => vec![(
+                    Key::Borrowed("exception"),
+                    TraceValue::exception("CredentialUnavailable", ""),
+                )],
+            },
+        )
         .unwrap_or(Err(CredentialUnavailable))
     }
 }

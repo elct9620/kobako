@@ -19,6 +19,7 @@ use kobako_runtime::filesystem::{
     DentryOperations, DirEntry, FileOperations, FileSystemType, FileType, Filesystem, Finish,
     Iattr, InodeOperations, Kiocb, Kstat, Lookup, OpenHow, RenameFlag,
 };
+use kobako_runtime::trace::{Key, Value as TraceValue};
 use kobako_runtime::vfs::{
     generic_file_llseek, generic_read_dir, generic_write_sync, get_anon_bdev, verify_dirent_name,
     Dentry, DirContext, Identity, Inode, Whence, NAME_MAX,
@@ -134,7 +135,8 @@ fn ask_or<T>(
     missing: Result<T, Errno>,
     answer: impl FnOnce(&Ruby, Value) -> Result<T, MagnusError>,
 ) -> Result<T, Errno> {
-    gvl::reenter(|| {
+    let method = (Key::Borrowed("method"), TraceValue::text(name));
+    let called = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a Filesystem call");
         let object: Value = ruby.get_inner(object);
         if !object.respond_to(name, false).unwrap_or(false) {
@@ -145,7 +147,19 @@ fn ask_or<T>(
             // The invocation ends before the guest reads this.
             Ok(()) => Errno::Other(String::new()),
         })
-    })
+    };
+    gvl::callback(
+        "filesystem:call",
+        &[method],
+        called,
+        |answered| match answered {
+            Ok(_) => Vec::new(),
+            Err(err) => vec![(
+                Key::Borrowed("exception"),
+                TraceValue::exception("Errno", format!("{err:?}")),
+            )],
+        },
+    )
     // Nothing of the run's caller is left to ask.
     .unwrap_or_else(|| Err(Errno::Other(String::new())))
 }

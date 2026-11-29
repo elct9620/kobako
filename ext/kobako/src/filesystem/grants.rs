@@ -10,6 +10,7 @@ use magnus::{prelude::*, Error as MagnusError, RArray, RString, Ruby, Symbol, Va
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
+use kobako_runtime::trace::{Key, Value as TraceValue};
 
 use super::to_filesystem;
 use crate::pinned_value::PinnedValue;
@@ -67,7 +68,12 @@ struct RubyPolicy {
 
 impl Policy<MountRequest<'_>> for RubyPolicy {
     fn allows(&self, request: &MountRequest<'_>) -> bool {
-        gvl::reenter(|| {
+        let access = name_of(&ACCESS_NAMES, &request.access).expect("every access has a name");
+        let asked = [
+            (Key::Borrowed("path"), TraceValue::text(request.path)),
+            (Key::Borrowed("access"), TraceValue::text(access)),
+        ];
+        let called = || {
             let ruby = Ruby::get().expect("Ruby handle unavailable in a mount's block");
             let block: Value = ruby.get_inner(self.block);
             let access = to_access_name(&ruby, request.access);
@@ -78,6 +84,9 @@ impl Policy<MountRequest<'_>> for RubyPolicy {
                     let _ = escape::hold(&ruby, error);
                     false
                 })
+        };
+        gvl::callback("mount:policy", &asked, called, |allowed| {
+            vec![(Key::Borrowed("allowed"), TraceValue::Bool(*allowed))]
         })
         .unwrap_or(false)
     }
