@@ -14,6 +14,8 @@ module Kobako
       module Measure
         WARMUP = 3
         RECORDED_STEPS = 10
+        # A row gated on time alone, whose counts the session never reads.
+        UNCOUNTED = { "instructions" => nil, "allocations" => nil }.freeze
 
         module_function
 
@@ -22,7 +24,7 @@ module Kobako
           WARMUP.times { stepper.call }
           {
             "time" => time(row.iterations) { stepper.call },
-            **counts(row.iterations) { stepper.call },
+            **(row.instructions ? counts(row.iterations) { stepper.call } : UNCOUNTED),
             "segments" => segments(row),
             "references" => row.references.transform_keys(&:to_s).transform_values { |work| reference(row, work) }
           }

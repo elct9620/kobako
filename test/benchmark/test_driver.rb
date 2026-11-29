@@ -19,21 +19,31 @@ class KobakoBenchV2DriverTest < Minitest::Test
 
   def session(roots)
     Kobako::Bench::V2::Driver.new(roots: roots, starts: 1, requires: [SMOKE],
-                                  rows: %w[smoke/eval smoke/first-sandbox]).call
+                                  rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only]).call
+  end
+
+  def row(result, id) = result["rows"].find { |row| row["id"] == id }
+
+  def test_a_row_registered_without_counts_is_timed_only
+    timed = row(session({ "current" => ROOT }), "smoke/timed-only")["current"]
+
+    assert_nil timed["instructions"], "a row registered with instructions: false must carry no count to gate on"
+    assert_operator timed["time"], :>, 0, "a row registered with instructions: false must still be timed"
   end
 
   def test_a_session_measures_each_row_in_its_worker
     result = session({ "current" => ROOT })
-    eval_row, first_row = result["rows"].map { |row| row["current"] }
+    eval_row = row(result, "smoke/eval")
 
-    assert_operator eval_row["time"], :>, 0, "a shared row must be timed in its worker"
-    assert_operator eval_row["segments"]["guest"], :>, 0, "a shared row must record its guest segment"
-    assert_operator first_row["time"], :>, 0, "a row alone must be timed in a worker of its own"
-    assert_operator result["rows"].first["references"]["cruby"], :>, 0, "a shared row must time its references"
+    assert_operator eval_row["current"]["time"], :>, 0, "a shared row must be timed in its worker"
+    assert_operator eval_row["current"]["segments"]["guest"], :>, 0, "a shared row must record its guest segment"
+    assert_operator eval_row["references"]["cruby"], :>, 0, "a shared row must time its references"
+    assert_operator row(result, "smoke/first-sandbox")["current"]["time"], :>, 0,
+                    "a row alone must be timed in a worker of its own"
   end
 
   def test_a_session_without_a_previous_version_marks_every_row_new
-    assert_equal %w[new new], session({ "current" => ROOT })["rows"].map { |row| row["gate"] },
+    assert_equal %w[new new new], session({ "current" => ROOT })["rows"].map { |row| row["gate"] },
                  "a session without a previous version must mark every row new"
   end
 
@@ -42,6 +52,22 @@ class KobakoBenchV2DriverTest < Minitest::Test
 
     assert_equal File.realpath(Dir[File.join(ROOT, "lib", "kobako", "kobako.{bundle,so}")].first), build["bundle"],
                  "the result must name the native extension the current version loaded"
+  end
+
+  def test_a_session_with_no_row_still_names_its_build
+    result = Kobako::Bench::V2::Driver.new(roots: { "current" => ROOT }, starts: 1, rows: []).call
+
+    assert_empty result["rows"], "a session given no row must measure none"
+    assert_equal Kobako::VERSION, result["versions"]["current"]["version"],
+                 "a session given no row must still record the build it loaded"
+  end
+
+  def test_a_row_no_one_registered_is_refused_before_any_worker_starts
+    error = assert_raises(ArgumentError) do
+      Kobako::Bench::V2::Driver.new(roots: { "current" => ROOT }, requires: [SMOKE], rows: ["smoke/missing"])
+    end
+
+    assert_match(%r{no row named smoke/missing}, error.message, "an unknown row id must be named in the refusal")
   end
 
   def test_two_versions_on_one_build_refuse_to_compare

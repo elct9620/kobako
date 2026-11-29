@@ -29,12 +29,14 @@ module Kobako
           end
         end
 
+        # +rows+ names the rows to run by id, every registered row when +nil+;
+        # an id no row has is refused before any worker starts.
         def initialize(roots:, rows: nil, starts: 7, requires: [])
           @roots = roots
-          @only = rows
           @starts = starts
           @requires = requires.map { |file| File.expand_path(file) }
           [*Dir[Worker::ROWS], *@requires].each { |file| require file }
+          @rows = rows ? rows.map { |id| V2.fetch_row(id) } : V2.rows
         end
 
         def call
@@ -46,13 +48,13 @@ module Kobako
 
         private
 
-        def rows = V2.rows.select { |row| @only.nil? || @only.include?(row.id) }
+        attr_reader :rows
 
         def alternate(dir)
           @dir = dir
           labels = @roots.keys
-          @caches = @roots.to_h { |label, root| [label, primed_cache(root, label)] }
           collected = labels.to_h { |label| [label, Collected.new([], {})] }
+          @caches = @roots.to_h { |label, root| [label, primed_cache(root, label, collected[label])] }
           @starts.times { |start| run_start(start.even? ? labels : labels.reverse, collected) }
           collected
         end
@@ -75,9 +77,12 @@ module Kobako
           collected.add(spawn(root, "alone", rows: [row.id], cache: cache))
         end
 
-        def primed_cache(root, label)
+        # A cache directory one worker of +label+'s version filled; that
+        # worker's build is recorded too, so a session with no row still
+        # names what it loaded.
+        def primed_cache(root, label, collected)
           cache = File.join(@dir, "#{label}-primed")
-          spawn(root, "prime", cache: cache)
+          collected.add(spawn(root, "prime", cache: cache))
           cache
         end
 

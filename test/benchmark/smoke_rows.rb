@@ -2,11 +2,16 @@
 
 require_relative "../../benchmark/v2/registry"
 
-# Two small rows the framework tests run, one in the shared worker and one
-# alone, so a session's whole path is exercised without the real rows.
+# Small rows the framework tests run, in the shared worker and alone, so a
+# session's whole path is exercised without the real rows.
 Kobako::Bench::V2.row(
   id: "smoke/eval", title: "One eval", unit: "time per step", iterations: 20,
   step: ->(sandbox) { sandbox.eval("1 + 1") }, references: { cruby: -> { 1 + 1 } }
+)
+
+Kobako::Bench::V2.row(
+  id: "smoke/timed-only", title: "One eval, timed only", unit: "time per step", iterations: 20,
+  instructions: false, step: ->(sandbox) { sandbox.eval("1 + 1") }
 )
 
 Kobako::Bench::V2.row(

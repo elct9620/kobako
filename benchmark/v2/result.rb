@@ -2,6 +2,7 @@
 
 require "etc"
 
+require_relative "counter"
 require_relative "fingerprint"
 require_relative "gate"
 require_relative "summary"
@@ -25,13 +26,17 @@ module Kobako
         def build(rows, collected, loads)
           builds = collected.transform_values { |side| one_build(side.builds) }
           refuse_one_bundle(builds)
-          gated = loads.all? { |load| load && load / Etc.nprocessors <= LOAD_LIMIT }
+          gated = gated?(loads)
           {
             "fingerprint" => Fingerprint.collect.merge("load" => loads),
             "versions" => builds,
             "gated" => gated,
             "rows" => rows.map { |row| merged(row, collected, gated) }
           }
+        end
+
+        def gated?(loads)
+          !Counter.instructions.nil? && loads.all? { |load| load && load / Etc.nprocessors <= LOAD_LIMIT }
         end
 
         # Two versions loading one native extension would gate a build
