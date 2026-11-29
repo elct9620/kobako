@@ -8,6 +8,7 @@
 
 mod buffer;
 mod dispatch;
+mod instrument;
 mod invoke;
 
 use std::fmt::Display;

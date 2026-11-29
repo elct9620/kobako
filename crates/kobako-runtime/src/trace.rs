@@ -60,13 +60,8 @@ impl Value {
     /// `text` as a value, cut to `MAX_TEXT` bytes on a character boundary.
     pub fn text(text: impl Into<String>) -> Self {
         let mut text = text.into();
-        if text.len() > MAX_TEXT {
-            let end = (0..=MAX_TEXT)
-                .rev()
-                .find(|&end| text.is_char_boundary(end))
-                .unwrap_or(0);
-            text.truncate(end);
-        }
+        let kept = truncate(&text, MAX_TEXT).len();
+        text.truncate(kept);
         Self::Text(text)
     }
 
@@ -74,6 +69,18 @@ impl Value {
     pub fn exception(class: impl Into<String>, message: impl Into<String>) -> Self {
         Self::List(vec![Self::text(class), Self::text(message)])
     }
+}
+
+/// The first `max` bytes of `text`, cut on a character boundary.
+pub(crate) fn truncate(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let end = (0..=max)
+        .rev()
+        .find(|&end| text.is_char_boundary(end))
+        .unwrap_or(0);
+    &text[..end]
 }
 
 /// The key a value is carried under: kobako's own are fixed, a guest's are
@@ -117,6 +124,10 @@ pub trait Recorder: Send + Sync {
 
     /// Close the span `id` opened.
     fn exit(&self, id: EventId, payload: &Payload);
+
+    /// Count one event the run could not keep, though no entry was
+    /// refused: a guest's exit the endpoint would not write.
+    fn count_dropped(&self);
 }
 
 /// A span a tracepoint beneath the frontend opened, with the recorder its
@@ -272,6 +283,10 @@ impl Recorder for TraceBuffer {
         }
         let (_, name) = state.open.remove(at);
         state.events.push(exit_event(id, name, time, payload));
+    }
+
+    fn count_dropped(&self) {
+        self.state().dropped += 1;
     }
 }
 

@@ -20,6 +20,7 @@ use kobako_transport::envelope::{
 use super::buffer::{
     alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError, WriteError,
 };
+use super::instrument::Spans;
 use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
 use crate::dispatch::DispatchHandler;
 use crate::error::Trap;
@@ -37,6 +38,7 @@ pub struct Calls<F> {
     on_dispatch: Option<Arc<dyn DispatchHandler>>,
     open: u32,
     reentry_trap: Option<F>,
+    spans: Spans,
 }
 
 impl<F> Default for Calls<F> {
@@ -45,6 +47,7 @@ impl<F> Default for Calls<F> {
             on_dispatch: None,
             open: 0,
             reentry_trap: None,
+            spans: Spans::default(),
         }
     }
 }
@@ -180,8 +183,18 @@ fn reply_to<G: GuestInstance>(
     // The endpoint decodes the Envelope, here and in `FrameYielder`, so
     // the frontend never sees a frame; the payload inside it stays bytes
     // the whole way through.
+    // A span request is recorded here and never reaches the Host App, so
+    // it needs no handler bound.
     let call = match Upcall::decode(&req_bytes) {
         Ok(Upcall::Call(call)) => call,
+        Ok(Upcall::SpanEntry(entry)) => {
+            let calls = guest.calls();
+            return Ok(calls.spans.enter(calls.open, entry));
+        }
+        Ok(Upcall::SpanExit(exit)) => {
+            let calls = guest.calls();
+            return Ok(calls.spans.exit(calls.open, exit));
+        }
         Ok(_) => {
             return Ok(CallReply::Unsupported(Unsupported::new(
                 "the host does not serve this request",
