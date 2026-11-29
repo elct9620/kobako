@@ -14,6 +14,7 @@ plainly the code works.
 
 - `lib/kobako/context.rb`
 - `lib/kobako/errors.rb`
+- `lib/kobako/event.rb`
 - `lib/kobako/execution.rb`
 - `lib/kobako/extension.rb`
 - `lib/kobako/filesystem.rb`
@@ -21,6 +22,7 @@ plainly the code works.
 - `lib/kobako/network.rb`
 - `lib/kobako/sandbox.rb`
 - `lib/kobako/sandbox_options.rb`
+- `lib/kobako/subscribers.rb`
 - `lib/kobako/transport/error.rb`
 - `lib/kobako/unresolved.rb`
 - `lib/kobako/usage.rb`
@@ -38,13 +40,14 @@ end
 
 ## `Kobako::Sandbox#initialize`
 
-A Sandbox on a Guest Binary, the bundled one unless a path names another. The
-other keywords give its options.
+A Sandbox on a Guest Binary, the bundled one unless a path names another. A
+sample rate and a list of subscribers replace the process defaults for its runs.
+The other keywords give its options.
 
 ```ruby
 module Kobako
   class Sandbox
-    def initialize(wasm_path: nil, **)
+    def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, **)
     end
   end
 end
@@ -548,6 +551,102 @@ What one invocation spent against its caps: its wall time and its memory peak.
 module Kobako
   class Usage
     attr_reader :wall_time, :memory_peak
+  end
+end
+```
+
+## `Kobako::Execution#events`
+
+The events a sampled run recorded, or `nil` for a run left out of the sample.
+
+```ruby
+module Kobako
+  class Execution
+    def events
+    end
+  end
+end
+```
+
+## `Kobako::Execution#events_dropped`
+
+How many events a sampled run could not keep.
+
+```ruby
+module Kobako
+  class Execution
+    def events_dropped
+    end
+  end
+end
+```
+
+## `Kobako::Execution#started_at`
+
+The wall-clock time a sampled run's event times count from.
+
+```ruby
+module Kobako
+  class Execution
+    def started_at
+    end
+  end
+end
+```
+
+## `Kobako::Event`
+
+One point a run recorded: the entry or the exit of a span.
+
+```ruby
+module Kobako
+  class Event
+  end
+end
+```
+
+## `Kobako.subscribe`
+
+Add a subscriber that every Sandbox without its own list hands its records to.
+
+```ruby
+module Kobako
+  def self.subscribe(subscriber)
+  end
+end
+```
+
+## `Kobako.sample_rate`
+
+The share of runs a Sandbox without its own rate records.
+
+```ruby
+module Kobako
+  def self.sample_rate
+  end
+end
+```
+
+## `Kobako.sample_rate=`
+
+Set the share of runs a Sandbox without its own rate records.
+
+```ruby
+module Kobako
+  def self.sample_rate=(rate)
+  end
+end
+```
+
+## `Kobako::Sandbox#stat`
+
+What this Sandbox's runs are doing now, read the way `GC.stat` is.
+
+```ruby
+module Kobako
+  class Sandbox
+    def stat(key = nil)
+    end
   end
 end
 ```

@@ -24,6 +24,7 @@ experimental, so the runtime promises it nothing here.
 - `crates/kobako-runtime/src/cred.rs`
 - `crates/kobako-runtime/src/security/hooks.rs`
 - `crates/kobako-runtime/src/snapshot.rs`
+- `crates/kobako-runtime/src/trace.rs`
 - `crates/kobako-runtime/src/vfs.rs`
 - `crates/kobako-runtime/src/vfs/attr.rs`
 - `crates/kobako-runtime/src/vfs/dentry.rs`
@@ -42,6 +43,14 @@ What one invocation consumed of its time and memory.
 
 ```rust
 pub struct Usage {}
+```
+
+## `Event`
+
+One point a run recorded: the entry or the exit of a span.
+
+```rust
+pub struct Event {}
 ```
 
 ## `Profile`

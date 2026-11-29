@@ -1,0 +1,262 @@
+# Observability
+
+What a run records of itself, when it records, and how the record reaches a subscriber.
+
+### Sampling
+
+A run is recorded whole or not at all. So each sampling scenario reads one whole Execution. A run left out carries no record, which differs from a record that holds nothing.
+
+### Events
+
+An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a record of its own.
+
+### Ending a run
+
+A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby. So each scenario reads what the subscriber received and what the caller sees afterwards.
+
+A `throw` carries no exception. So its record says why the run ended, and the subscriber reads that from the events.
+
+### Capacity
+
+A record has a fixed room, so a long run can fill it. A full record keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
+
+## Includes
+
+- `test/e2e/observability/test_*.rb`
+- `crates/kobako-runtime/src/trace.rs`
+
+## `OB-001` A sampled run opens and closes its invocation as the root
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | the Execution's events start with a `sandbox:invocation` entry without a parent and end with its exit |
+
+## `OB-002` A sampled run records its setup and its guest under the root
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-001` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | a `sandbox:setup` entry and a `sandbox:guest` entry each name the root as their parent |
+
+## `OB-003` The setup closes before the guest starts
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | the `sandbox:setup` exit comes before the `sandbox:guest` entry |
+
+## `OB-004` A run left out of the sample carries no record
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is zero |
+| When | the Host App evaluates a script |
+| Then | the Execution's events, drop count, and start time are each `nil` |
+
+## `OB-005` A Sandbox's sample rate replaces the process default
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-004` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process sample rate of zero, and a Sandbox built with a sample rate of one |
+| When | the Host App evaluates a script |
+| Then | the Execution carries events |
+
+## `OB-006` A process sample rate outside zero to one is refused
+
+| Step | Statement |
+| --- | --- |
+| Given | the process default sample rate |
+| When | the Host App sets it to a number above one |
+| Then | an `ArgumentError` is raised and the default stays as it was |
+
+## `OB-007` A Sandbox sample rate outside zero to one is refused
+
+| Step | Statement |
+| --- | --- |
+| Given | no Sandbox yet |
+| When | the Host App builds one with a negative sample rate |
+| Then | an `ArgumentError` is raised |
+
+## `OB-008` Each exit closes an entry recorded before it
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | every exit's id is the id of exactly one earlier entry |
+
+## `OB-009` Event times count from the start and never go back
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | each event's time is at least zero and at least the time of the event before it |
+
+## `OB-010` A run's events cannot be changed
+
+| Step | Statement |
+| --- | --- |
+| Given | an Execution that carries events |
+| When | the Host App reads its events |
+| Then | the list and each event are frozen |
+
+## `OB-011` A trapped run closes the root with its trap
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one and whose timeout is short |
+| When | the Host App evaluates a script that loops forever |
+| Then | the root's exit carries the timeout error's class and message as its exception |
+
+## `OB-012` A guest failure closes the root with the guest's exception
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script that raises a `RuntimeError` |
+| Then | the root's exit carries `RuntimeError` and its message as its exception |
+
+## `OB-013` A subscriber receives each sampled run once it ends
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber on the process list, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script |
+| Then | the subscriber's `emit` is called once, with the run's Execution and `nil` |
+
+## `OB-014` A subscriber hears nothing of a run left out of the sample
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber on the process list, and a Sandbox whose sample rate is zero |
+| When | the Host App evaluates a script |
+| Then | the subscriber's `emit` is not called |
+
+## `OB-015` A Sandbox's subscribers replace the process list
+
+| Step | Statement |
+| --- | --- |
+| Given | one subscriber on the process list, and a Sandbox built with another |
+| When | the Host App evaluates a script |
+| Then | only the Sandbox's subscriber is called |
+
+## `OB-016` A failed run hands its error to the subscribers
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber, and a Sandbox whose sample rate is one |
+| When | the Host App evaluates a script that raises |
+| Then | the subscriber receives the `SandboxError` the caller rescues, with that error's Execution |
+
+## `OB-017` A run that never started reaches no subscriber
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber, and a Sandbox whose Extension backend raises as it is resolved |
+| When | the Host App evaluates a script |
+| Then | the subscriber's `emit` is not called |
+
+## `OB-018` A subscriber that raises leaves the others to run
+
+| Step | Statement |
+| --- | --- |
+| Given | two subscribers, the first of which raises |
+| When | the Host App evaluates a script |
+| Then | the second subscriber is called, and the first one's error reaches the caller afterwards |
+
+## `OB-019` An exception the Host App raises in a run reaches the subscribers
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber, and a Service that raises `Interrupt` |
+| When | the guest calls the Service |
+| Then | the subscriber receives the `Interrupt`, and the caller rescues that same `Interrupt` |
+
+## `OB-020` A subscriber failing after a Host App exception is that exception's cause
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-019` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that raises, and a Service that raises `Interrupt` |
+| When | the guest calls the Service |
+| Then | the caller rescues the `Interrupt`, whose cause is the subscriber's error |
+
+## `OB-021` A throw out of a run reaches its catch after the subscribers ran
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber, and a Service that throws to a `catch` around the run |
+| When | the guest calls the Service |
+| Then | the `catch` returns the thrown value, and the subscriber received `nil` with a root exit marked `aborted: "throw"` |
+
+## `OB-022` A subscriber failing during a throw leaves a warning
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-021` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that raises, and a Service that throws to a `catch` around the run |
+| When | the guest calls the Service |
+| Then | the `catch` returns the thrown value, and a warning carries the subscriber's error |
+
+## `OB-023` A run inside a subscriber leaves the outer run's exception to the outer run
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-019` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that evaluates a script on another Sandbox, and a Service that raises `Interrupt` |
+| When | the guest calls the Service |
+| Then | the subscriber's own run succeeds, and the caller rescues the `Interrupt` |
+
+## `OB-024` A full record keeps its first events and counts the rest
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer with room for a few events |
+| When | more events are written than it has room for |
+| Then | it keeps the first ones, and its drop count is the number refused |
+
+## `OB-025` An entry is kept only with room for its exit
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-024` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer with room for one more event |
+| When | an entry is written |
+| Then | the entry is refused and counted as dropped |
+
+## `OB-026` Finishing a record closes each open event as forced
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer holding an entry without its exit |
+| When | the buffer is finished |
+| Then | it holds an exit for that entry marked `forced: true` |
