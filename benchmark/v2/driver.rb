@@ -8,7 +8,6 @@ require "tmpdir"
 require_relative "fingerprint"
 require_relative "registry"
 require_relative "result"
-require_relative "worker"
 
 module Kobako
   module Bench
@@ -35,7 +34,7 @@ module Kobako
           @roots = roots
           @starts = starts
           @requires = requires.map { |file| File.expand_path(file) }
-          [*Dir[Worker::ROWS], *@requires].each { |file| require file }
+          [*Dir[ROWS], *@requires].each { |file| require file }
           @rows = rows ? rows.map { |id| V2.fetch_row(id) } : V2.rows
         end
 

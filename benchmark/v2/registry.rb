@@ -9,6 +9,9 @@ module Kobako
     # rows use only kobako's public API, so the previous version runs them
     # too.
     module V2
+      # Where the registered rows live; a session loads every file here.
+      ROWS = File.join(__dir__, "rows", "**", "*.rb")
+
       @rows = {}
 
       class << self

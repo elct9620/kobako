@@ -14,7 +14,8 @@ module Kobako
       module Measure
         WARMUP = 3
         RECORDED_STEPS = 10
-        # A row gated on time alone, whose counts the session never reads.
+        # The counts of a row registered with instructions: false: none, so the
+        # gate judges it by time alone.
         UNCOUNTED = { "instructions" => nil, "allocations" => nil }.freeze
 
         module_function

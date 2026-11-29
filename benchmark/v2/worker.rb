@@ -11,8 +11,6 @@ module Kobako
       # loaded, to +out+. Each version runs in workers of its own, as one
       # process cannot load two.
       class Worker
-        ROWS = File.join(__dir__, "rows", "**", "*.rb")
-
         def self.parse(argv)
           options = { rows: [], requires: [] }
           OptionParser.new do |parser|
