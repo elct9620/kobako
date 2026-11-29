@@ -558,7 +558,7 @@ These rules let every other undefined value be a refusal. The extension point is
 
 | Step | Statement |
 | --- | --- |
-| Given | an eval, a run, a yield, a compile, and a call request |
+| Given | an eval, a run, a yield, a compile, a call, a span entry, and a span exit request |
 | When | each is written |
 | Then | each opens with its operation's tag, followed by its body alone |
 
@@ -791,3 +791,27 @@ These rules let every other undefined value be a refusal. The extension point is
 | Given | a return area off its 4-byte alignment, or reaching past guest memory |
 | When | it is read or written |
 | Then | it is refused before any answer is copied |
+
+## `WE-094` A span exit carries each field with its kind before its value
+
+| Attribute | Value |
+| --- | --- |
+| relates | `WE-071` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a span exit with a nil, a boolean, an integer, a float, and a text field |
+| When | it is written |
+| Then | each field is its key, then its kind byte, then its value |
+
+## `WE-095` A span exit whose field kind the registry has not assigned is refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `WE-094` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a span exit with a field of kind 5 |
+| When | it is read |
+| Then | the read is refused |

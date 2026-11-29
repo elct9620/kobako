@@ -14,6 +14,12 @@ An event is one point: an entry or an exit. An entry and its exit share an id, a
 
 A Service call and an HTTP request are spans the guest opens. A failure closes its span with an exception, as a failed run closes the root. An HTTP request spans until the guest lets go of its response, so it includes reading the body. The time spent waiting on the network is in the run's usage instead.
 
+### Guest spans
+
+A guest marks its own spans with `Kobako.instrument`, as ActiveSupport marks them. The guest is untrusted, so it never learns whether its run is recorded. Its spans fill a room of their own, so they never crowd out kobako's.
+
+A guest can close only its own innermost span, at the frame that opened it. The words kobako writes itself stay reserved, so a guest cannot pass for kobako.
+
 ### Ending a run
 
 A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby. So each scenario reads what the subscriber received and what the caller sees afterwards.
@@ -28,11 +34,15 @@ A record has a fixed room, so a long run can fill it. A full record keeps its fi
 
 kobako ships one subscriber, which turns a record into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it. The rest of an exit says what it says under the `kobako.` prefix.
 
+A guest span is the guest's own, so it keeps the guest's names under a tracer of its own.
+
 ## Includes
 
 - `test/e2e/observability/test_*.rb`
 - `crates/kobako-runtime/src/trace.rs`
 - `crates/kobako-runtime/src/net/http.rs`
+- `crates/kobako-runtime/src/endpoint/instrument.rs`
+- `wasm/kobako-core/src/proxy.rs`
 - `crates/kobako-wasmtime/tests/integration/trace_points.rs`
 - `crates/kobako/tests/integration/observability.rs`
 
@@ -466,3 +476,171 @@ kobako ships one subscriber, which turns a record into OpenTelemetry spans. A fa
 | Given | a trace buffer holding an entry, and a second entry inside it without its exit |
 | When | the first entry's exit is written |
 | Then | the buffer holds the second entry's exit marked `forced: true`, then the first entry's exit |
+
+## `OB-044` A guest's instrument call opens a span under the guest with its label
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the guest calls `Kobako.instrument("parse", rows: 2)` with a block |
+| Then | a `guest:instrument` entry under `sandbox:guest` carries `label: "parse"` |
+
+## `OB-045` A guest span's exit carries the payload the block left
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-044` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the guest's instrument block sets `payload[:parsed] = 3` on a payload of `rows: 2` |
+| Then | the `guest:instrument` exit carries `rows: 2` and `parsed: 3` |
+
+## `OB-046` An instrument call answers its block's value in a run left out of the sample
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-004` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is zero |
+| When | the guest returns `Kobako.instrument("x") { 42 }` |
+| Then | the script answers 42 |
+
+## `OB-047` A failing instrument block closes its span with the exception
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-044` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the guest rescues a `RuntimeError` raised inside an instrument block |
+| Then | the `guest:instrument` exit carries the exception's class and message |
+
+## `OB-048` A failing instrument block raises its exception again
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-047` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the guest rescues a `RuntimeError` raised inside an instrument block |
+| Then | the rescue receives that same exception |
+
+## `OB-049` An instrument payload naming a key kobako writes is refused
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, or `kobako.` key |
+| Then | the call raises `ArgumentError` before its block runs |
+
+## `OB-050` A guest span's label keeps 64 bytes
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-044` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the guest calls `Kobako.instrument` with a label of 100 bytes |
+| Then | the `guest:instrument` entry's label keeps its first 64 bytes |
+
+## `OB-051` A guest span's exit keeps its fields up to 4096 bytes
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-045` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open guest span |
+| When | the guest closes it with two text fields of 3000 bytes each |
+| Then | the exit keeps the first field and leaves out the second |
+
+## `OB-052` A guest's spans fill a room apart from kobako's
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-024` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer whose guest room is full |
+| When | a kobako entry is written |
+| Then | the buffer keeps the kobako entry |
+
+## `OB-053` A guest exit sent inside a Service's yield is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-043` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest span open, then a Service call yielding to the guest |
+| When | the guest sends that span's exit from inside the yield |
+| Then | the Service's spans stay open, and the run counts one event dropped |
+
+## `OB-054` A guest exit for a span other than its innermost is refused
+
+| Step | Statement |
+| --- | --- |
+| Given | two guest spans open, one inside the other |
+| When | the guest sends the outer span's exit |
+| Then | both spans stay open, and the run counts one event dropped |
+
+## `OB-055` A guest span still open when the run times out closes as forced
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-043` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a timeout |
+| When | the guest loops inside an instrument block until the timeout |
+| Then | the `guest:instrument` exit is marked `forced: true` |
+
+## `OB-056` A guest on a host that serves no spans runs each block and asks once
+
+| Step | Statement |
+| --- | --- |
+| Given | a host that answers a span request as unsupported |
+| When | the guest calls `Kobako.instrument` twice |
+| Then | both blocks run, and the guest sends one span request |
+
+## `OB-057` An HTTP request inside an instrument block closes before the block's span
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-039` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| When | the guest keeps a response from a request it sent inside an instrument block |
+| Then | the `net:http_request` exit comes before the `guest:instrument` exit |
+
+## `OB-058` An OpenTelemetry subscriber names a guest span by its label
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the guest calls `Kobako.instrument("parse", rows: 2)` with a block |
+| Then | a span named `parse` from the tracer `kobako.guest` carries the attribute `rows` |

@@ -18,6 +18,7 @@ them.
 - `crates/kobako-transport/src/envelope/reply.rs`
 - `crates/kobako-transport/src/envelope/request.rs`
 - `crates/kobako-transport/src/envelope/run.rs`
+- `crates/kobako-transport/src/envelope/span.rs`
 - `crates/kobako-transport/src/envelope/unsupported.rs`
 
 ## `ABI_VERSION`
@@ -205,6 +206,30 @@ Write a request under its operation's tag.
 impl Upcall {
     pub fn encode(&self) -> Vec<u8> {}
 }
+```
+
+## `SpanEntry`
+
+A guest's request that the host open a span of the guest's own.
+
+```rust
+pub struct SpanEntry {}
+```
+
+## `SpanExit`
+
+A guest's request that the host close the span an entry opened, with its payload.
+
+```rust
+pub struct SpanExit {}
+```
+
+## `Field`
+
+One payload value a span exit carries, typed so the host reads it without a Codec.
+
+```rust
+pub enum Field {}
 ```
 
 ## `UnknownTag`
