@@ -72,8 +72,8 @@ impl Value {
 }
 
 /// The `exception` a span closes with when a call it traces failed with
-/// `err`.
-pub(crate) fn errno_exception(err: &crate::Errno) -> Value {
+/// `err`, whichever side of the frontend wrote it.
+pub fn errno_exception(err: &crate::Errno) -> Value {
     Value::exception("Errno", format!("{err:?}"))
 }
 
