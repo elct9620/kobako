@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use crate::error::Trap;
-use crate::sched::Pauses;
+use crate::sched::{Pauses, Resource};
 use kobako_transport::envelope::Outcome;
 
 /// One captured output channel: the bytes the guest wrote (already clipped
@@ -115,6 +115,16 @@ pub struct Delays {
 pub struct Delay {
     pub count: u64,
     pub total: f64,
+}
+
+impl Delays {
+    /// Count one more wait on `resource` that took `took`.
+    pub(crate) fn add(&mut self, resource: Resource, took: Duration) {
+        match resource {
+            Resource::Io => self.io.add(took),
+            Resource::Lock => self.lock.add(took),
+        }
+    }
 }
 
 impl Delay {

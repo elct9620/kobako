@@ -130,15 +130,6 @@ pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
     Current::get().state().recorder.clone()
 }
 
-impl Delays {
-    fn add(&mut self, resource: Resource, took: Duration) {
-        match resource {
-            Resource::Io => self.io.add(took),
-            Resource::Lock => self.lock.add(took),
-        }
-    }
-}
-
 /// Who is running, as a lock records Linux's `current` as its owner.
 pub(crate) fn current() -> TaskId {
     Current::get().state().id

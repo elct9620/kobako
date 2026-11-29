@@ -34,5 +34,6 @@ module Kobako
     # The usage of a run that has not started: no time, no memory, no wait.
     EMPTY = new(wall_time: 0.0, memory_peak: 0, cpu_time: 0.0,
                 delays: { io: NO_DELAY, lock: NO_DELAY, gvl: NO_DELAY }.freeze)
+    private_constant :NO_DELAY
   end
 end
