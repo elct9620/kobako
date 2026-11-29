@@ -11,11 +11,12 @@ app.rb (gem 0.32)                       guest/ (wasm32-wasip1 cdylib)
 
 ## Building
 
-The guest is plain cargo. rquickjs fetches a wasi-sdk on its first build to compile QuickJS.
+The guest is one cargo build, which `rake build` runs. rquickjs fetches a wasi-sdk on its first build to compile QuickJS.
 
 ```bash
 cd examples/quickjs
-cargo build --manifest-path guest/Cargo.toml --release --target wasm32-wasip1
+rake build   # cargo build for wasm32-wasip1
+rake clean   # remove guest/target
 ```
 
 The artifact lands at `guest/target/wasm32-wasip1/release/kobako_quickjs.wasm`. It is not baked, so QuickJS boots at each invocation's entry.
@@ -52,6 +53,7 @@ A bound path becomes nested objects, as mini_racer's `attach("math.adder", ...)`
 | a returned object (a Handle) | a proxy: `product.price()` |
 | a Service taking `&blk` | a trailing function: `each((name, price) => ...)` |
 | Symbol, Hash key | string |
+| Symbol, sent from JavaScript | `Symbol("asc")` |
 | Integer, Float | number; an integral number returns as an Integer |
 | binary String | `Uint8Array` |
 | `run(:Quote, ...)` | a global function, or an object's own `call` |
