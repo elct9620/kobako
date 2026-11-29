@@ -148,7 +148,7 @@ module Kobako
     def invoke(verb, subscribers, entrypoint: nil)
       @resolved = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
       begin
-        snapshot, trace = yield held_emitter(subscribers)
+        snapshot, trace = yield(subscribers && held_emitter(subscribers))
       rescue Kobako::TrapError => e
         raise Settlement.with_verb(e, verb)
       end

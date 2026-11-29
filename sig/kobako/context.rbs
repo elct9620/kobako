@@ -36,6 +36,6 @@ module Kobako
 
     def held_emitter: (Array[Kobako::Subscribers::subscriber]? subscribers) -> emitter
 
-    def invoke: (Symbol verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?) { (emitter) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
+    def invoke: (Symbol verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?) { (emitter?) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
   end
 end

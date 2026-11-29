@@ -52,7 +52,7 @@ module Kobako
 
     def eval: (
       Kobako::Transport::dispatch_proc dispatch,
-      Kobako::Context::emitter emit,
+      Kobako::Context::emitter? emit,
       bool sampled,
       setup setup,
       String source
@@ -60,7 +60,7 @@ module Kobako
 
     def run: (
       Kobako::Transport::dispatch_proc dispatch,
-      Kobako::Context::emitter emit,
+      Kobako::Context::emitter? emit,
       bool sampled,
       setup setup,
       String entrypoint,
