@@ -48,10 +48,14 @@
     };
   }
 
+  // Every Service and Handle proxy, which reads as a null-prototype object
+  // but is never a plain one.
+  const references = new WeakSet();
+
   // Keyword arguments ride only through `method.callKwargs(...args, kwargs)`,
   // as Pyodide calls Python: a plain object passed positionally stays a Hash.
   function isPlainObject(value) {
-    if (value === null || typeof value !== "object") return false;
+    if (value === null || typeof value !== "object" || references.has(value)) return false;
     const prototype = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
   }
@@ -85,7 +89,7 @@
   function reference(kind, target) {
     const own = Object.create(null);
     const methods = new Map();
-    return new Proxy(own, {
+    const proxy = new Proxy(own, {
       get(holder, name) {
         if (name === HANDLE) return kind === 1 ? target : undefined;
         if (typeof name !== "string" || name === "then") return undefined;
@@ -99,6 +103,8 @@
         return method;
       },
     });
+    references.add(proxy);
+    return proxy;
   }
 
   // `console` writes to the guest's stdout and stderr, which the host
