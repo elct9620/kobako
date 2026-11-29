@@ -191,7 +191,7 @@ Three boundaries separate them. The kobako ABI is what a Guest Binary is built a
 | Seam | Contract |
 |---|---|
 | seam H | `kobako-runtime` |
-| seam G | `Guest` and `proxy::dispatch` |
+| seam G | `Guest`, and `proxy`'s `dispatch`, `enter_span`, `exit_span` |
 | between the endpoints | `kobako-transport` |
 
 A Wasm Driver replaces the Engine and its encoding of each ABI, and keeps `kobako-runtime`. A guest replaces only its model and keeps `kobako-core`.

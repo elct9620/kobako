@@ -34,7 +34,8 @@ sandbox:invocation
 └─ sandbox:guest
    ├─ service:call
    │  └─ service:yield
-   └─ net:http_request
+   ├─ net:http_request
+   └─ guest:instrument
 ```
 
 | Span | Covers | Written by |
@@ -45,10 +46,38 @@ sandbox:invocation
 | `service:call` | a Service answering one Call | `kobako-runtime` |
 | `service:yield` | the guest's block a Service yields to | `kobako-runtime` |
 | `net:http_request` | sending a request until the guest lets its exchange go | `kobako-runtime` |
+| `guest:instrument` | a block the guest marked with `Kobako.instrument` | `kobako-runtime`, at the guest's request |
 
 Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way. The spans beneath the guest are written in `kobako-runtime`, which finds the run's `Recorder` as it finds its deadline, so every Frontend records them alike.
 
 A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`.
+
+## Guest Spans
+
+A guest marks a span of its own, as ActiveSupport's `instrument` does. Two upcalls carry it, and the endpoint records them without calling the Host App.
+
+```
+Guest                     Endpoint                  Recorder
+  │  span entry (a)          │                         │
+  │─────────────────────────▶│  writes entry           │
+  │                          │────────────────────────▶│
+  │◀─────────────────────────│                         │
+  │  id (b)                  │                         │
+  │  span exit (c)           │                         │
+  │─────────────────────────▶│  checks, writes exit    │
+  │                          │────────────────────────▶│
+```
+
+- (a) The label, cut to 64 bytes, as Cloudflare cuts a span name.
+- (b) Every entry gets an id, so the guest never learns whether its run is recorded.
+- (c) The exit counts as dropped unless it closes the guest's innermost span, at the frame that opened it.
+
+| Guard | Why |
+|---|---|
+| a room of 2048 events apart from kobako's | a guest cannot crowd out kobako's spans |
+| fields up to 4096 bytes, as Linux's `trace_marker` | one event stays one bounded write |
+| `label`, `exception`, `forced`, and `kobako.` keys refused | a guest cannot pass for kobako |
+| a host without spans answers unsupported once | the guest runs each block unmarked |
 
 ## Sampling
 
@@ -82,6 +111,7 @@ A record has a fixed room, so a long run costs no more than a short one. It keep
 | Limit | Value | Precedent |
 |---|---|---|
 | events per run | 2048 | Cloudflare's 1024 open spans |
+| guest events per run | 2048 | the same, in a room of their own |
 | bytes per text | 4096 | Linux's `trace_marker` write |
 
 An entry is kept only with room for its exit, so every span kept closes. A span still open when the run ends is closed as `forced: true`.

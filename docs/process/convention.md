@@ -299,3 +299,4 @@ These names come from another side, and each stays as that side spells it. The s
 | Minitest | `test_`, `assert_equal` |
 | connection_pool | `Pool#with` |
 | Rails EventReporter, for a run's record | `subscribe`, `emit` |
+| ActiveSupport::Notifications, for a guest's own span | `instrument` |

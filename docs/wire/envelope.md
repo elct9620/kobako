@@ -28,12 +28,13 @@ Every field is a scalar, a byte string, or a flat list.
 
 ## Primitives
 
-Every Envelope is built from four primitives. All integers are unsigned big-endian.
+Every Envelope is built from five primitives. All integers are unsigned big-endian.
 
 | Primitive | Layout |
 |-----------|--------|
 | `u8` | one byte |
 | `u32` | four bytes, big-endian |
+| `u64` | eight bytes, big-endian |
 | `bytes` | `u32` length, then that many bytes |
 | `list<bytes>` | `u32` count, then that many `bytes` values |
 
@@ -61,7 +62,7 @@ Every downcall and upcall message is a tag and a body. The framing rule applies 
 | `tag` | `u8` | the operation, or the arm of its answer |
 | `body` | remainder | that tag's layout, below |
 
-A request's body is a Call, a Yield Call, a Run body, source, or nothing. An answer's tag is its arm. A Reply, a Yield Reply, a Compile Reply, and an Outcome are each this layer, with the arms its operation allows.
+A request's body is a Call, a Yield Call, a Span Entry or Exit, a Run body, source, or nothing. An answer's tag is its arm. A Reply, a Yield Reply, a Compile Reply, and an Outcome are each this layer, with the arms its operation allows.
 
 ### Tag Registry
 
@@ -78,6 +79,8 @@ All tags share one number space, so a byte means one thing in every message. The
 | `0x06` | snippets | Preamble | the preloaded Snippets |
 | `0x07` | flag | Preamble | a Flag |
 | `0x08` | compile | downcall | none |
+| `0x09` | span entry | upcall | a Span Entry |
+| `0x0A` | span exit | upcall | a Span Exit |
 | `0x10` | ok | an answer to any | that operation's value |
 | `0x11` | fault | an answer to call | a Fault |
 | `0x12` | break | an answer to yield, call | none |
@@ -89,7 +92,7 @@ A policy sets where a future tag goes, by range. kobako never assigns the third-
 
 | Range | Reserved for |
 |---|---|
-| `0x09`–`0x0F`, `0x16`–`0x7F` | kobako, unassigned |
+| `0x0B`–`0x0F`, `0x16`–`0x7F` | kobako, unassigned |
 | `0x80`–`0xEF` | either side, not yet assigned |
 | `0xF0`–`0xFF` | third parties, never assigned by kobako |
 
@@ -124,6 +127,32 @@ A Call asks the other side to run one method. This layout is the guest's Call to
 `kind` tells the two targets apart without reading anything else. A path uses Ruby constant syntax (`"MyService::KV"`), matching the guest's own constant access. A Handle target is an Envelope field, not a payload value, so a codec without a Handle representation still reaches one.
 
 The method is one name, reached only through its public surface ([transport-boundary](../spec/behavior/transport-boundary.md)). Only the block flag travels; the Block stays in the guest and runs through a Yield Call ([transport-yield](../spec/behavior/transport-yield.md)).
+
+---
+
+## Span
+
+A span request marks a span of the guest's own. The host records it without calling the Host App, so its fields ride the Envelope, not a payload.
+
+| Request | Field | Type | Meaning |
+|---|---|---|---|
+| Span Entry | `label` | remainder | the span's name, UTF-8 |
+| Span Exit | `id` | `u32` | the id the entry was answered with |
+| Span Exit | `failed` | `u8` | `0`, or `1` when `class` and `message` follow |
+| Span Exit | `class`, `message` | `bytes` each | the exception, UTF-8 |
+| Span Exit | `fields` | `u32` count, then each field | the payload, in order |
+
+Each field is a `bytes` UTF-8 key, a `u8` kind, then its value.
+
+| Kind | Value |
+|---|---|
+| `0` | none, for nil |
+| `1` | `u8`, `0` false or `1` true |
+| `2` | `u64`, a signed integer in two's complement |
+| `3` | `u64`, the bits of an IEEE 754 binary64 |
+| `4` | `bytes`, UTF-8 text |
+
+An entry is answered `ok` with a `u32` id, and an exit `ok` with no body. Every entry gets an id, so the answer never says whether the run is recorded. A host that predates spans answers `unsupported`, and the guest runs its block unmarked.
 
 ---
 

@@ -77,6 +77,7 @@ The runtime and the kernel are the invocation's overhead, as a virtual machine's
 | a lifted list | one host call | the hostcall fuel, set to `memory_limit` |
 | a hermetic guest's inode numbers | 32,768, as Linux's `PID_MAX_DEFAULT` | one identity and its number |
 | a sampled run's events | `MAX_EVENTS`, 2048 | one event, its text at `MAX_TEXT` |
+| a sampled run's guest events | `MAX_GUEST_EVENTS`, 2048 | one event, its fields at `MAX_TEXT` together |
 
 A filesystem's cached names belong to the filesystem instance, bounded by its own cache, as gVisor's per-mount dentry cache is. A shared object is charged to no invocation, so no holder can make another pay.
 

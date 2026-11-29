@@ -41,7 +41,7 @@ host memory, I/O, or credentials. The scenarios under
 | Output capture | standard output and standard error, each captured apart from the Transport |
 | Extension installation | `#install` gives guest code a native-style constant |
 | Host-parallel execution | `gvl: :release` runs Sandboxes in parallel, changing scheduling only |
-| Run observation | a sampled run's spans, read off its Execution and handed to subscribers |
+| Run observation | a sampled run's spans and the guest's marks, on its Execution and to subscribers |
 
 ## Non-Goals
 
