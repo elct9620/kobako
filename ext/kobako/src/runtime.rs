@@ -20,10 +20,12 @@
 
 mod bridge;
 mod snapshot;
+mod trace;
 
 use magnus::{
-    function, method, prelude::*, typed_data::DataTypeFunctions, value::Opaque,
-    Error as MagnusError, RArray, RHash, RModule, RString, Ruby, Symbol, TypedData, Value,
+    error::ErrorType, function, method, prelude::*, typed_data::DataTypeFunctions, value::Opaque,
+    Error as MagnusError, IntoValue, RArray, RHash, RModule, RString, Ruby, Symbol, TypedData,
+    Value,
 };
 
 use std::path::Path;
@@ -36,11 +38,72 @@ use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
-use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
+use kobako_runtime::snapshot::{Completion, Snapshot as RuntimeSnapshot};
+use kobako_runtime::trace::{Recorder, TraceBuffer, Value as TraceValue};
+use kobako_transport::envelope::{
+    Bindings, Flag, Outcome, Preamble, Snippet, Snippets, SANDBOX_ERROR,
+};
 use kobako_wasmtime::{Config, Driver};
 
-use crate::{errors, filesystem, gvl, name_of, network, symbol_name_of, to_bytes, value_by_name};
+use crate::{
+    errors, escape, filesystem, gvl, name_of, network, symbol_name_of, to_bytes, value_by_name,
+};
 use snapshot::Snapshot;
+use trace::Trace;
+
+/// A run's `Snapshot`, and its record when it was sampled.
+type Ran = (Snapshot, Option<Trace>);
+
+/// What the root `sandbox:invocation` exit says ended the run: the Host App's
+/// exception or `throw` held from a callback, the trap, or the guest's own
+/// failure, by its class and message as each was raised; nothing for a run
+/// that answered.
+fn ended_by(
+    ruby: &Ruby,
+    snapshot: &RuntimeSnapshot,
+    held: Option<&escape::Escape>,
+) -> Vec<(&'static str, TraceValue)> {
+    let exception =
+        |class: String, message: String| vec![("exception", TraceValue::exception(class, message))];
+    if let Some(held) = held {
+        return match held.error().error_type() {
+            ErrorType::Jump(tag) => {
+                vec![("aborted", TraceValue::text(tag.to_string().to_lowercase()))]
+            }
+            ErrorType::Error(class, message) => {
+                exception(class_name(ruby, *class), message.to_string())
+            }
+            ErrorType::Exception(raised) => exception(
+                class_name(ruby, raised.class()),
+                raised.funcall("message", ()).unwrap_or_default(),
+            ),
+        };
+    }
+    match &snapshot.completion {
+        Completion::Trap(trap) => exception(
+            class_name(ruby, errors::trap_class(ruby, trap)),
+            trap.to_string(),
+        ),
+        Completion::Outcome(Outcome::Panic(panic)) => {
+            exception(panic.error.name.clone(), panic.error.message.clone())
+        }
+        Completion::Outcome(Outcome::Ok(_)) => Vec::new(),
+        Completion::Outcome(_) => exception(
+            SANDBOX_ERROR.to_owned(),
+            "the Sandbox runtime does not support this invocation".to_owned(),
+        ),
+    }
+}
+
+/// The name `Module#name` gives `class`, empty for an anonymous one.
+fn class_name(ruby: &Ruby, class: impl IntoValue) -> String {
+    class
+        .into_value_with(ruby)
+        .funcall::<_, _, Option<String>>("name", ())
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
 
 /// `kind` arrives as a Symbol so the registry never names the wire's
 /// discriminant; an unknown kind raises rather than defaulting.
@@ -102,8 +165,8 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
     runtime.define_singleton_method("default_options", function!(Runtime::default_options, 0))?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
-    runtime.define_method("eval", method!(Runtime::eval, 3))?;
-    runtime.define_method("run", method!(Runtime::run, 4))?;
+    runtime.define_method("eval", method!(Runtime::eval, 5))?;
+    runtime.define_method("run", method!(Runtime::run, 6))?;
     runtime.define_method("profile", method!(Runtime::profile, 0))?;
     runtime.define_method("compile", method!(Runtime::compile, 1))?;
     runtime.define_method("stat", method!(Runtime::stat, 0))?;
@@ -114,6 +177,7 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
 
     // Snapshot — the per-invocation result object each entry point returns.
     snapshot::register(ruby, kobako)?;
+    trace::register(ruby, kobako)?;
 
     // A wrapped class is otherwise looked up the first time an object is
     // wrapped, through a Ruby call that a pending interrupt would turn into
@@ -368,31 +432,60 @@ impl Runtime {
     fn eval(
         &self,
         dispatch: Value,
+        emit: Value,
+        sampled: bool,
         setup: RArray,
         source: RString,
-    ) -> Result<Snapshot, MagnusError> {
-        self.invoke(dispatch, setup, Verb::Eval(to_bytes(source)))
+    ) -> Result<Ran, MagnusError> {
+        self.invoke(dispatch, emit, sampled, setup, Verb::Eval(to_bytes(source)))
     }
 
     fn run(
         &self,
         dispatch: Value,
+        emit: Value,
+        sampled: bool,
         setup: RArray,
         entrypoint: String,
         payload: RString,
-    ) -> Result<Snapshot, MagnusError> {
-        self.invoke(dispatch, setup, Verb::Run(entrypoint, to_bytes(payload)))
+    ) -> Result<Ran, MagnusError> {
+        self.invoke(
+            dispatch,
+            emit,
+            sampled,
+            setup,
+            Verb::Run(entrypoint, to_bytes(payload)),
+        )
     }
 
     /// One owner for the wiring both verbs share, so a Preamble, a Grant,
     /// or a handler change cannot drift between them.
-    fn invoke(&self, dispatch: Value, setup: RArray, verb: Verb) -> Result<Snapshot, MagnusError> {
+    ///
+    /// A `sampled` run records itself as `sandbox:invocation` and answers its
+    /// record beside its `Snapshot`. A run the Host App ended by raising or
+    /// throwing from a callback is handed to `emit` with its record before
+    /// what ended it is raised again, since the caller never sees its
+    /// `Snapshot`; `emit` runs once the run has ended, so a run it starts is
+    /// a run of its own, and a `throw` keeps its target across it.
+    fn invoke(
+        &self,
+        dispatch: Value,
+        emit: Value,
+        sampled: bool,
+        setup: RArray,
+        verb: Verb,
+    ) -> Result<Ran, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let name = verb.name();
         let handler = build_handler(dispatch);
         let preamble = to_preamble(&ruby, setup)?;
         let runtime = self.runtime.clone();
-        gvl::run(&ruby, self.release_gvl, &self.waiting, || {
+        let buffer = sampled.then(|| Arc::new(TraceBuffer::new()));
+        let root = buffer
+            .as_ref()
+            .and_then(|buffer| buffer.entry("sandbox:invocation", None, &[]));
+        let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
+        let (ran, held) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
             let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
             grants.extend(networks);
@@ -402,15 +495,44 @@ impl Runtime {
             // Fiber), and owns all it reads, as the guest's thread runs it. It
             // lets the pins go once the Store, which reaches them, is gone.
             Ok(move || {
-                let snapshot =
-                    verb.invoke(|entry| runtime.invoke(entry, &preamble, handler, &grants, None));
+                let snapshot = verb
+                    .invoke(|entry| runtime.invoke(entry, &preamble, handler, &grants, recorder));
                 drop(grants);
                 drop(pins);
                 snapshot
             })
-        })?
-        .map(|snapshot| Snapshot::new(snapshot, name))
-        .map_err(|e| errors::from_invoke(&ruby, e))
+        })?;
+        let snapshot = match ran {
+            Ok(snapshot) => snapshot,
+            Err(failed) => {
+                return Err(match held {
+                    Some(held) => held.into_error(),
+                    None => errors::from_invoke(&ruby, failed),
+                })
+            }
+        };
+        let trace = buffer.map(|buffer| {
+            if let Some(root) = root {
+                buffer.exit(root, &ended_by(&ruby, &snapshot, held.as_ref()));
+            }
+            Trace::new(buffer.finish())
+        });
+        let snapshot = Snapshot::new(snapshot, name);
+        let Some(held) = held else {
+            return Ok((snapshot, trace));
+        };
+        if let Some(trace) = trace {
+            let exception = held.error().value();
+            let emitted = gvl::keeping_jump(|| {
+                emit.funcall::<_, _, Value>("call", (snapshot, trace, exception))
+            });
+            // A subscriber failing after a Host App exception comes back as
+            // that exception, its cause set; a `throw` has no cause to carry.
+            if let (Err(chained), Some(_)) = (emitted, exception) {
+                return Err(chained);
+            }
+        }
+        Err(held.into_error())
     }
 
     /// What this Runtime's runs are doing now, as `GC.stat` answers the
@@ -435,9 +557,12 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let preamble = to_preamble(&ruby, preamble)?;
         let runtime = self.runtime.clone();
-        let bytecodes = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
+        let (bytecodes, held) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
             Ok(move || runtime.compile(&preamble))
         })?;
+        if let Some(held) = held {
+            return Err(held.into_error());
+        }
         Ok(bytecodes.map(|bytecodes| {
             ruby.ary_from_iter(
                 bytecodes

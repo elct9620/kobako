@@ -6,10 +6,16 @@ module Kobako
     def initialize: (
       value: untyped,
       usage: Kobako::Usage,
-      stdout: Kobako::Capture,
-      stderr: Kobako::Capture,
-      failed: bool
+      captures: [Kobako::Capture, Kobako::Capture],
+      failed: bool,
+      ?events: Kobako::Events?
     ) -> void
+
+    def events: () -> Array[Kobako::Event]?
+
+    def events_dropped: () -> Integer?
+
+    def started_at: () -> Time?
 
     def failed?: () -> bool
 

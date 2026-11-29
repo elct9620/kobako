@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+require_relative "capture"
+require_relative "codec"
+require_relative "errors"
+require_relative "event"
+require_relative "execution"
+require_relative "outcome"
+require_relative "usage"
+
+module Kobako
+  # What one finished run hands its caller: the Execution its Snapshot and
+  # record make, or the error carrying it. Every Snapshot carries usage and
+  # captures, trap or not, so they stay readable after a rescued trap.
+  class Settlement # :nodoc:
+    def initialize(snapshot, trace, handles)
+      @snapshot = snapshot
+      @handles = handles
+      @usage = Usage.new(wall_time: snapshot.wall_time, memory_peak: snapshot.memory_peak)
+      @captures = [Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?),
+                   Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?)]
+      @events = trace && Events.new(trace)
+    end
+
+    # Every TrapError leaving an invocation names the verb that ran it; the
+    # cap subclasses keep their identity through the rebuild.
+    def self.with_verb(err, verb)
+      err.class.new("Sandbox##{verb} failed: #{err.message}")
+    end
+
+    # The Execution the run settles into, or the error raised carrying it.
+    def settle(verb, entrypoint)
+      trap = @snapshot.trap_error
+      return settle_outcome(verb, entrypoint) unless trap
+
+      raise Settlement.with_verb(trap, verb).with_execution(execution(nil, failed: true))
+    end
+
+    # +failed+ keeps a +nil+ value from a successful run apart from a failed
+    # run.
+    def execution(value, failed:)
+      Execution.new(value: value, usage: @usage, captures: @captures, failed: failed, events: @events)
+    end
+
+    private
+
+    # The settle sits in the rescue so a wire-violation trap or a Panic both
+    # attach this run's Execution, just like a guest-call trap does.
+    # +entrypoint+ is known to the host and never carried by the wire, so an
+    # unresolved one names itself on the error it raises.
+    def settle_outcome(verb, entrypoint)
+      payload, panic = @snapshot.outcome
+      value, carried = Codec.track_handles { Outcome.reify(payload, panic, entrypoint: entrypoint) }
+      value = Codec::HandleWalk.deep_restore(value, @handles) if carried
+      execution(value, failed: false)
+    rescue Kobako::TrapError => e
+      raise Settlement.with_verb(e, verb).with_execution(execution(nil, failed: true))
+    rescue Kobako::SandboxError, Kobako::ServiceError => e
+      raise e.with_execution(execution(nil, failed: true))
+    end
+  end
+end

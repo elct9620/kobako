@@ -17,11 +17,15 @@ module Kobako
     def profile: () -> Symbol
     def gvl: () -> Symbol
 
-    # Every keyword beyond wasm_path lands on the runtime's defaults for
-    # SandboxOptions.new; the runtime judges the profile, the mode, and the
-    # floor.
+    @sampling: Kobako::Sampling
+
+    # Every keyword beyond wasm_path, sample_rate, and subscribers lands on
+    # the runtime's defaults for SandboxOptions.new; the runtime judges the
+    # profile, the mode, and the floor.
     def initialize: (
       ?wasm_path: String?,
+      ?sample_rate: (Integer | Float)?,
+      ?subscribers: Array[Kobako::Subscribers::subscriber]?,
       **untyped options
     ) -> void
 

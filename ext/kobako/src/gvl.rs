@@ -239,10 +239,21 @@ where
 }
 
 /// Run `f`, which calls Ruby, so a `throw` the run holds keeps its target.
+fn keeping_held_jump<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R,
+{
+    if !escape::pending() {
+        return f();
+    }
+    keeping_jump(f)
+}
+
+/// Run `f`, which calls Ruby, so a `throw` under way keeps its target.
 /// CRuby keeps where a `throw` goes on the Fiber rather than in anything
 /// `escape` can hold, and a `catch` completing inside `f` clears it;
 /// `rb_ensure` puts it back after running its ensure function, which is `f`.
-fn keeping_held_jump<F, R>(f: F) -> R
+pub(crate) fn keeping_jump<F, R>(f: F) -> R
 where
     F: FnOnce() -> R,
 {
@@ -260,9 +271,6 @@ where
         unsafe { trampoline::<F, R>(data as *mut c_void) as rb_sys::VALUE }
     }
 
-    if !escape::pending() {
-        return f();
-    }
     // SAFETY: `data` comes from `call_via`, which keeps the closure alive
     // across the call; `ensure` runs it once, under `catch_unwind`.
     call_via(f, |_, data| unsafe {
@@ -280,8 +288,10 @@ where
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
-/// raising what the run kept once it ends. Each wait the run makes is counted
-/// on `waiting` while it waits.
+/// handing back, beside what `f` answered, what the run kept for its caller to
+/// raise once it is done with the run. The run has ended by then, so a run
+/// the caller starts before raising is a run of its own. Each wait the run
+/// makes is counted on `waiting` while it waits.
 ///
 /// `setup` builds what the guest runs inside the run, so each Ruby object it
 /// pins is kept for the run.
@@ -290,7 +300,7 @@ pub(crate) fn run<R, F>(
     release: bool,
     waiting: &Arc<AtomicUsize>,
     setup: impl FnOnce() -> Result<F, MagnusError>,
-) -> Result<R, MagnusError>
+) -> Result<(R, Option<escape::Escape>), MagnusError>
 where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
@@ -299,8 +309,7 @@ where
     let f = setup()?;
     let ran = serve(ruby, release, waiting, run.state(), f)?;
     fork::tell_pitchfork_past_trust(ruby);
-    run.finish()?;
-    Ok(ran)
+    Ok((ran, run.end()))
 }
 
 /// Run `f` on a guest's thread carrying the run's task and serve it until it

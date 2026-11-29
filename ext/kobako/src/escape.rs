@@ -244,13 +244,12 @@ impl Run {
         &self.state
     }
 
-    /// Raise what this run held.
-    pub(super) fn finish(mut self) -> Result<(), MagnusError> {
+    /// End this run, handing back what it held for its caller to raise. A
+    /// run nested in this one's Fiber afterwards starts a run of its own and
+    /// cannot take it.
+    pub(super) fn end(mut self) -> Option<Escape> {
         self.finished = true;
-        match take(&self.state) {
-            Some(held) => Err(held.error),
-            None => Ok(()),
-        }
+        take(&self.state)
     }
 }
 
@@ -352,9 +351,21 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The error and, when it carries one, its exception kept rooted while
 /// the guest finishes unwinding.
-struct Escape {
+pub(crate) struct Escape {
     error: MagnusError,
     _rooted: Option<BoxValue<Value>>,
+}
+
+impl Escape {
+    /// What was held, for the record of the run it ended.
+    pub(crate) fn error(&self) -> &MagnusError {
+        &self.error
+    }
+
+    /// The error to raise again, as it was held.
+    pub(crate) fn into_error(self) -> MagnusError {
+        self.error
+    }
 }
 
 // SAFETY: an `Escape` is made, read, and dropped only on a thread holding the

@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — a run the Host App ends from a Service, by raising an exception that
+# is not a StandardError or by throwing, still reaches the subscribers before
+# what ended it is raised again. Each scenario runs as a child process under
+# both GVL modes: a throw that loses its target crashes the process, so a
+# crash fails through the child's status.
+class TestObservabilityHeldEndings < Minitest::Test
+  include E2eGuestHelper
+  include ChildProcess
+
+  PRELUDE = <<~RUBY
+    require "kobako"
+    class Keeper
+      attr_reader :emits
+      def initialize = @emits = []
+      def emit(execution, error) = @emits << [execution, error]
+    end
+    class Raiser
+      def emit(*) = raise(ArgumentError, "subscriber failed")
+    end
+    class Nested
+      attr_reader :value
+      def emit(*) = @value = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).eval("6 * 7").value
+    end
+    def sandbox(subscriber)
+      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym, sample_rate: 1.0,
+                          subscribers: [subscriber])
+    end
+    def stopped(subscriber)
+      box = sandbox(subscriber).bind("Host::Stop", -> { raise Interrupt })
+      box.eval("Host::Stop.call")
+    rescue Interrupt => e
+      e
+    end
+    def thrown(subscriber)
+      box = sandbox(subscriber).bind("Host::Throw", -> { throw :out, 42 })
+      catch(:out) { box.eval("Host::Throw.call"); :not_thrown }
+    end
+  RUBY
+
+  # Each scenario: what the child prints, what it must print, and the promise
+  # that output keeps.
+  SCENARIOS = {
+    # @behavior OB-019
+    "an_exception_the_host_app_raises_in_a_run_reaches_the_subscribers" => [
+      "keeper = Keeper.new; rescued = stopped(keeper); print keeper.emits.size, keeper.emits[0][1].equal?(rescued)",
+      "1true",
+      "a Service raising Interrupt must reach the subscriber with that Interrupt, the one the caller rescues"
+    ],
+    # @behavior OB-020
+    "a_subscriber_failing_after_a_host_app_exception_is_its_cause" => [
+      'rescued = stopped(Raiser.new); print rescued.class, " ", rescued.cause&.message',
+      "Interrupt subscriber failed",
+      "a subscriber raising after a Service's Interrupt must leave the Interrupt raised, its cause the subscriber's"
+    ],
+    # @behavior OB-021
+    "a_throw_out_of_a_run_reaches_its_catch_after_the_subscribers_ran" => [
+      'keeper = Keeper.new; caught = thrown(keeper); execution, error = keeper.emits[0]
+       print caught, " ", error.nil?, " ", execution.events.last.payload == { aborted: "throw" }',
+      "42 true true",
+      "a Service's throw :out, 42 must reach catch(:out) after the subscriber got nil and aborted: \"throw\""
+    ],
+    # @behavior OB-022
+    "a_subscriber_failing_during_a_throw_leaves_a_warning" => [
+      '$stderr.reopen($stdout); print " caught=", thrown(Raiser.new)',
+      "kobako: a subscriber raised while a throw left the run: ArgumentError: subscriber failed\n caught=42",
+      "a subscriber raising during a Service's throw must leave a warning, and the throw must reach its catch"
+    ],
+    # @behavior OB-023
+    "a_run_inside_a_subscriber_leaves_the_outer_exception_to_the_outer_run" => [
+      'nested = Nested.new; rescued = stopped(nested); print nested.value, " ", rescued.class',
+      "42 Interrupt",
+      "a subscriber's own Sandbox run during a Service's Interrupt must succeed, and the caller rescue the Interrupt"
+    ]
+  }.freeze
+
+  SCENARIOS.each do |name, (script, expected, promise)|
+    %i[hold release].each do |gvl|
+      define_method(:"test_#{name}_under_#{gvl}") do
+        assert_equal expected, run_ruby("#{PRELUDE}#{script}", gvl.to_s), "under gvl: :#{gvl}, #{promise}"
+      end
+    end
+  end
+end

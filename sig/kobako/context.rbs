@@ -20,9 +20,11 @@ module Kobako
 
     def lookup: (Symbol | String path) -> Kobako::Transport::Exposure
 
-    def eval: (String code) ?{ (Kobako::Context) -> void } -> Kobako::Execution
+    def eval: (String code, Array[Kobako::Subscribers::subscriber]? subscribers) ?{ (Kobako::Context) -> void } -> Kobako::Execution
 
-    def run: (Kobako::Transport::Run request) ?{ (Kobako::Context) -> void } -> Kobako::Execution
+    def run: (Kobako::Transport::Run request, Array[Kobako::Subscribers::subscriber]? subscribers) ?{ (Kobako::Context) -> void } -> Kobako::Execution
+
+    type emitter = ^(Kobako::Snapshot snapshot, Kobako::Trace trace, Exception? held) -> void
 
     private
 
@@ -32,14 +34,8 @@ module Kobako
 
     def dispatch_handler: () -> Kobako::Transport::dispatch_proc
 
-    def populate_observability:(Kobako::Snapshot snapshot) -> void
+    def held_emitter: (Array[Kobako::Subscribers::subscriber]? subscribers) -> emitter
 
-    def with_verb: (Kobako::TrapError err, Symbol verb) -> Kobako::TrapError
-
-    def build_execution: (untyped value, failed: bool) -> Kobako::Execution
-
-    def settle_outcome: (Kobako::Snapshot snapshot, Symbol verb, Symbol? entrypoint) -> Kobako::Execution
-
-    def invoke: (Symbol verb, ?entrypoint: Symbol?) { () -> Kobako::Snapshot } -> Kobako::Execution
+    def invoke: (Symbol verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?) { (emitter) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
   end
 end

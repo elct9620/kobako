@@ -1,0 +1,21 @@
+module Kobako
+  class Settlement
+    @snapshot: Kobako::Snapshot
+    @handles: Kobako::Catalog::Handles
+    @usage: Kobako::Usage
+    @captures: [Kobako::Capture, Kobako::Capture]
+    @events: Kobako::Events?
+
+    def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles) -> void
+
+    def self.with_verb: (Kobako::TrapError err, Symbol verb) -> Kobako::TrapError
+
+    def settle: (Symbol verb, Symbol? entrypoint) -> Kobako::Execution
+
+    def execution: (untyped value, failed: bool) -> Kobako::Execution
+
+    private
+
+    def settle_outcome: (Symbol verb, Symbol? entrypoint) -> Kobako::Execution
+  end
+end

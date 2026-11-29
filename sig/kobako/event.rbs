@@ -1,0 +1,39 @@
+module Kobako
+  class Event < Data
+    type phase = :entry | :exit
+
+    attr_reader name: String
+    attr_reader phase: phase
+    attr_reader id: Integer
+    attr_reader parent_id: Integer?
+    attr_reader time: Float
+    attr_reader payload: Hash[Symbol, untyped]
+
+    def self.new: (name: String, phase: phase, id: Integer, parent_id: Integer?, time: Float, payload: Hash[Symbol, untyped]) -> Event
+  end
+
+  class Events
+    @trace: Kobako::Trace
+    @to_a: Array[Kobako::Event]?
+    @started_at: Time?
+
+    def initialize: (Kobako::Trace trace) -> void
+
+    def to_a: () -> Array[Kobako::Event]
+
+    def dropped: () -> Integer
+
+    def started_at: () -> Time
+
+    def self.deep_freeze: (untyped value) -> untyped
+  end
+
+  # A sampled run's finished record, held natively.
+  class Trace
+    def events: () -> Array[[String, Kobako::Event::phase, Integer, Integer?, Float, Hash[Symbol, untyped]]]
+
+    def dropped: () -> Integer
+
+    def started_at: () -> Float
+  end
+end

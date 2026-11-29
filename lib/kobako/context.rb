@@ -1,12 +1,9 @@
 # frozen_string_literal: true
 
-require_relative "capture"
-require_relative "codec"
 require_relative "errors"
-require_relative "execution"
 require_relative "unresolved"
-require_relative "outcome"
-require_relative "usage"
+require_relative "settlement"
+require_relative "subscribers"
 require_relative "transport"
 require_relative "catalog"
 
@@ -26,8 +23,6 @@ module Kobako
       @resolved = {} # : Hash[String, Transport::Exposure]
       @overrides = {} # : Hash[String, Transport::Exposure]
       @handles = Catalog::Handles.new
-      @stdout_capture = @stderr_capture = Capture::EMPTY
-      @usage = Usage::EMPTY
     end
 
     # Use +object+ for the Service at +path+ during this invocation only,
@@ -87,15 +82,20 @@ module Kobako
       exposure
     end
 
-    def eval(code, &block) # :nodoc:
+    # +subscribers+ is who this sampled run's record reaches, or +nil+ for a
+    # run left out of the sample, which records nothing.
+    def eval(code, subscribers, &block) # :nodoc:
       collect_overrides(&block) if block
-      invoke(:eval) { @runtime.eval(dispatch_handler, setup, code.b) }
+      invoke(:eval, subscribers) do |emit|
+        @runtime.eval(dispatch_handler, emit, !subscribers.nil?, setup, code.b)
+      end
     end
 
-    def run(request, &block) # :nodoc:
+    def run(request, subscribers, &block) # :nodoc:
       collect_overrides(&block) if block
-      invoke(:run, entrypoint: request.entrypoint) do
-        @runtime.run(dispatch_handler, setup, request.entrypoint.to_s, request.encode_payload(@handles))
+      invoke(:run, subscribers, entrypoint: request.entrypoint) do |emit|
+        @runtime.run(dispatch_handler, emit, !subscribers.nil?, setup, request.entrypoint.to_s,
+                     request.encode_payload(@handles))
       end
     end
 
@@ -131,57 +131,29 @@ module Kobako
       end
     end
 
-    # Every Snapshot carries usage and captures, trap or not, so they stay
-    # readable after a rescued trap.
-    def populate_observability(snapshot)
-      @usage = Usage.new(wall_time: snapshot.wall_time, memory_peak: snapshot.memory_peak)
-      @stdout_capture = Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?)
-      @stderr_capture = Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?)
-    end
-
-    # Every TrapError leaving an invocation names the verb that ran it; the
-    # cap subclasses keep their identity through the rebuild.
-    def with_verb(err, verb)
-      err.class.new("Sandbox##{verb} failed: #{err.message}")
-    end
-
-    # +failed+ keeps a +nil+ value from a successful run apart from a failed
-    # run.
-    def build_execution(value, failed:)
-      Execution.new(value: value, usage: @usage, stdout: @stdout_capture, stderr: @stderr_capture, failed: failed)
-    end
-
-    # The settle sits in the rescue so a wire-violation trap or a Panic both
-    # attach this run's Execution, just like a guest-call trap does.
-    # +entrypoint+ is known to the host and never carried by the wire, so an
-    # unresolved one names itself on the error it raises.
-    def settle_outcome(snapshot, verb, entrypoint)
-      payload, panic = snapshot.outcome
-      value, carried = Codec.track_handles { Outcome.reify(payload, panic, entrypoint: entrypoint) }
-      value = Codec::HandleWalk.deep_restore(value, @handles) if carried
-      build_execution(value, failed: false)
-    rescue Kobako::TrapError => e
-      raise with_verb(e, verb).with_execution(build_execution(nil, failed: true))
-    rescue Kobako::SandboxError, Kobako::ServiceError => e
-      raise e.with_execution(build_execution(nil, failed: true))
+    # A run the Host App ended from a callback, by raising or throwing, never
+    # returns its Snapshot, so the runtime hands it here, with its record,
+    # once the run has ended and before what ended it is raised again.
+    def held_emitter(subscribers)
+      lambda do |snapshot, trace, held|
+        execution = Settlement.new(snapshot, trace, @handles).execution(nil, failed: true)
+        Subscribers.emit_held(subscribers, execution, held)
+      end
     end
 
     # Extension backends are resolved before the guest runs, so a provider
     # that raises propagates unwrapped and leaves the guest unrun. A
     # could-not-start fault ran no invocation at all, so it carries no
-    # Execution and gains only the verb prefix.
-    def invoke(verb, entrypoint: nil)
+    # Execution, reaches no subscriber, and gains only the verb prefix.
+    def invoke(verb, subscribers, entrypoint: nil)
       @resolved = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
       begin
-        snapshot = yield
+        snapshot, trace = yield held_emitter(subscribers)
       rescue Kobako::TrapError => e
-        raise with_verb(e, verb)
+        raise Settlement.with_verb(e, verb)
       end
-      populate_observability(snapshot)
-      trap = snapshot.trap_error
-      return settle_outcome(snapshot, verb, entrypoint) unless trap
-
-      raise with_verb(trap, verb).with_execution(build_execution(nil, failed: true))
+      settlement = Settlement.new(snapshot, trace, @handles)
+      Subscribers.observe(subscribers) { settlement.settle(verb, entrypoint) }
     end
   end
 end

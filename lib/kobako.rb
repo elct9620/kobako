@@ -3,7 +3,7 @@
 # Inside +lib/+, the code sits in tiers: a tier may use the tiers below it
 # and never one above.
 #
-#   Orchestration   Sandbox, Runtime (+ ext), Context
+#   Orchestration   Sandbox, Runtime (+ ext), Context, Settlement, Subscribers
 #         |
 #   Catalog         setup-time registries + the per-invocation Handle table
 #         |

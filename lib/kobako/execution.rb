@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "capture"
+require_relative "event"
 require_relative "usage"
 
 module Kobako
@@ -17,14 +18,27 @@ module Kobako
     # What the run spent against its caps, as a Usage.
     attr_reader :usage
 
-    def initialize(value:, usage:, stdout:, stderr:, failed:) # :nodoc:
+    # +captures+ is the run's stdout and stderr Capture, in that order.
+    def initialize(value:, usage:, captures:, failed:, events: nil) # :nodoc:
       @value = value
       @usage = usage
-      @stdout_capture = stdout
-      @stderr_capture = stderr
+      @stdout_capture, @stderr_capture = captures
       @failed = failed
+      @events = events
       freeze
     end
+
+    # The run's Events, oldest first, as a frozen Array; +nil+ for a run its
+    # Sandbox's +sample_rate+ left out, which records nothing.
+    def events = @events&.to_a
+
+    # How many events the run could not keep once its record was full; +nil+
+    # for a run left out of the sample.
+    def events_dropped = @events&.dropped
+
+    # The wall-clock Time each Event#time counts from; +nil+ for a run left
+    # out of the sample.
+    def started_at = @events&.started_at
 
     # Whether the run failed: +false+ on the Execution #eval or #run
     # returned, +true+ on the one a raised error carries.

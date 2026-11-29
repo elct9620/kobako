@@ -1,0 +1,99 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — what a sampled run records of itself through the real Guest Binary:
+# its invocation as the root, its setup and its guest beneath it, and what a
+# failure leaves on the root's exit. A run left out of the sample carries no
+# record at all, which differs from a record that holds nothing.
+class TestObservabilityRecording < Minitest::Test
+  include E2eGuestHelper
+
+  def sampled = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
+
+  def points(execution) = execution.events.map { |event| [event.name, event.phase] }
+
+  # @behavior OB-001
+  def test_a_sampled_run_opens_and_closes_its_invocation_as_the_root
+    first, *, last = sampled.eval("1 + 1").events
+
+    assert_equal ["sandbox:invocation", :entry, nil], first.to_h.values_at(:name, :phase, :parent_id),
+                 "a run on a Sandbox with sample_rate: 1.0 must record its first event as the sandbox:invocation " \
+                 "entry, with no parent"
+    assert_equal ["sandbox:invocation", :exit, first.id], last.to_h.values_at(:name, :phase, :id),
+                 "the same run must record its last event as the exit of that sandbox:invocation entry"
+  end
+
+  # @behavior OB-002
+  def test_a_sampled_run_records_its_setup_and_its_guest_under_the_root
+    events = sampled.eval("1 + 1").events
+    root = events.first.id
+    parents = events.select { |event| event.phase == :entry }.to_h { |event| [event.name, event.parent_id] }
+
+    assert_equal({ "sandbox:setup" => root, "sandbox:guest" => root }, parents.slice("sandbox:setup", "sandbox:guest"),
+                 "a sampled #eval must record sandbox:setup and sandbox:guest entries naming the root as parent")
+  end
+
+  # @behavior OB-004
+  def test_a_run_left_out_of_the_sample_carries_no_record
+    execution = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0).eval("1 + 1")
+
+    assert_equal [nil, nil, nil], [execution.events, execution.events_dropped, execution.started_at],
+                 "a run on a Sandbox with sample_rate: 0 must answer nil for events, events_dropped and started_at"
+  end
+
+  # @behavior OB-007
+  def test_a_sandbox_sample_rate_outside_zero_to_one_is_refused
+    assert_raises(ArgumentError, "Sandbox.new(sample_rate: -0.1) must raise ArgumentError") do
+      Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: -0.1)
+    end
+  end
+
+  # @behavior OB-008
+  def test_each_exit_closes_an_entry_recorded_before_it
+    open = []
+    sampled.eval("1 + 1").events.each do |event|
+      next open << event.id if event.phase == :entry
+
+      assert_includes open, event.id,
+                      "the #{event.name} exit of a sampled #eval must share its id with an earlier entry"
+      open.delete(event.id)
+    end
+  end
+
+  # @behavior OB-009
+  def test_event_times_count_from_the_start_and_never_go_back
+    times = sampled.eval("1 + 1").events.map(&:time)
+
+    assert_operator times.first, :>=, 0.0, "a sampled run's first event time must be at least zero"
+    assert_equal times.sort, times, "a sampled run's event times must never go back from one event to the next"
+  end
+
+  # @behavior OB-010
+  def test_a_runs_events_cannot_be_changed
+    events = sampled.eval("1 + 1").events
+
+    assert_predicate events, :frozen?, "Execution#events must answer a frozen Array"
+    assert events.all? { |event| event.frozen? && event.payload.frozen? },
+           "each Event Execution#events answers, and its payload, must be frozen"
+  end
+
+  # @behavior OB-011
+  def test_a_trapped_run_closes_the_root_with_its_trap
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.05)
+    error = assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") }
+
+    class_name, = error.execution.events.last.payload.fetch(:exception)
+    assert_equal "Kobako::TimeoutError", class_name,
+                 "a sampled run past its timeout must close sandbox:invocation with the timeout error's class"
+  end
+
+  # @behavior OB-012
+  def test_a_guest_failure_closes_the_root_with_the_guests_exception
+    error = assert_raises(Kobako::SandboxError) { sampled.eval('raise "boom"') }
+
+    assert_equal %w[RuntimeError boom], error.execution.events.last.payload.fetch(:exception),
+                 "a sampled script raising RuntimeError, 'boom' must close sandbox:invocation with that " \
+                 "class and message"
+  end
+end

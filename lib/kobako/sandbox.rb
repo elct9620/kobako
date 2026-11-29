@@ -5,6 +5,7 @@ require "forwardable"
 require_relative "errors"
 require_relative "unresolved"
 require_relative "sandbox_options"
+require_relative "subscribers"
 require_relative "transport"
 require_relative "catalog"
 require_relative "context"
@@ -28,14 +29,18 @@ module Kobako
                    :open_file_limit, :open_connection_limit, :connection_limit, :profile, :gvl
 
     # Build a Sandbox on the Guest Binary at +wasm_path+, the one bundled
-    # with the gem by default. The other keywords are the options
-    # SandboxOptions describes.
+    # with the gem by default. A run is recorded, whole, at the share
+    # +sample_rate+ gives, from 0 to 1, and each recorded run is handed to
+    # +subscribers+ once it ends; each left out takes Kobako.sample_rate and
+    # the subscribers Kobako.subscribe added, as they stand at each run. The
+    # other keywords are the options SandboxOptions describes.
     #
     # Raises TypeError for an option of another class, RangeError for a cap
     # past what the host counts, ArgumentError for any other invalid option,
-    # and SetupError when the runtime cannot be built or provides less
-    # isolation than +profile+ asks for.
-    def initialize(wasm_path: nil, **)
+    # a +sample_rate+ outside 0 to 1 included, and SetupError when the runtime
+    # cannot be built or provides less isolation than +profile+ asks for.
+    def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, **)
+      @sampling = Sampling.new(sample_rate, subscribers)
       @wasm_path = wasm_path || Kobako::Runtime.default_path
       @options = SandboxOptions.new(**Kobako::Runtime.default_options, **)
       @services = Kobako::Catalog::Services.new
@@ -45,7 +50,6 @@ module Kobako
       @grants = Catalog::Grants.new
       @sealed = false
       @runtime = build_runtime
-      Fork.install
     end
 
     # Make +object+ reachable from the guest as the constant at +path+, a
@@ -176,7 +180,7 @@ module Kobako
     # wire carries. A failed run raises as #eval does.
     def run(target, *args, **kwargs, &block)
       request = Transport::Run.new(entrypoint: target, args: args, kwargs: kwargs)
-      begin_invocation.run(request, &block)
+      begin_invocation.run(request, @sampling.draw, &block)
     end
 
     # Evaluate +code+, mruby source as a String, and return the Execution,
@@ -196,13 +200,13 @@ module Kobako
       source = code.dup.force_encoding(Encoding::UTF_8)
       raise ArgumentError, "code must be UTF-8 text" unless source.valid_encoding?
 
-      begin_invocation.eval(source, &block)
+      begin_invocation.eval(source, @sampling.draw, &block)
     end
 
     # What this Sandbox's runs are doing now, as a Hash, or the one value
     # +key+ names, as GC.stat answers: +:runs_waiting+ counts the runs waiting
     # on a lock or an event. Raises ArgumentError for a key it does not hold.
-    def stat(key = nil) # :nodoc:
+    def stat(key = nil)
       stat = @runtime.stat
       return stat if key.nil?
 
@@ -211,8 +215,12 @@ module Kobako
 
     private
 
+    # A Sandbox's runtime is what a fork must find no run in progress on, so
+    # the fork hooks are in place once one is built.
     def build_runtime
-      Kobako::Runtime.from_path(@wasm_path, **@options.to_h)
+      runtime = Kobako::Runtime.from_path(@wasm_path, **@options.to_h)
+      Fork.install
+      runtime
     end
 
     # The one place the Preamble's parts are put together, for a compile

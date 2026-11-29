@@ -50,14 +50,22 @@ module Kobako
       Array[Kobako::Catalog::Network::tuple]
     ]
 
-    def eval: (Kobako::Transport::dispatch_proc dispatch, setup setup, String source) -> Kobako::Snapshot
+    def eval: (
+      Kobako::Transport::dispatch_proc dispatch,
+      Kobako::Context::emitter emit,
+      bool sampled,
+      setup setup,
+      String source
+    ) -> [Kobako::Snapshot, Kobako::Trace?]
 
     def run: (
       Kobako::Transport::dispatch_proc dispatch,
+      Kobako::Context::emitter emit,
+      bool sampled,
       setup setup,
       String entrypoint,
       String payload
-    ) -> Kobako::Snapshot
+    ) -> [Kobako::Snapshot, Kobako::Trace?]
 
     def profile: () -> Symbol
 
