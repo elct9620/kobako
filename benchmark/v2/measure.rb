@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require_relative "counter"
+require_relative "segments"
+
+module Kobako
+  module Bench
+    module V2
+      # One worker start's sample of a row, per step. A shared row is warmed,
+      # then measured three times: for its time and its references' with the
+      # GC on and nothing recorded, for its counts with the GC off, and for
+      # its segments with every run recorded. A row alone is measured once,
+      # cold, for its time and its references'.
+      module Measure
+        WARMUP = 3
+        RECORDED_STEPS = 10
+
+        module_function
+
+        def shared(row)
+          stepper = stepper(row, 0)
+          WARMUP.times { stepper.call }
+          {
+            "time" => time(row.iterations) { stepper.call },
+            **counts(row.iterations) { stepper.call },
+            "segments" => segments(row),
+            "references" => row.references.transform_keys(&:to_s).transform_values { |work| reference(row, work) }
+          }
+        end
+
+        def alone(row)
+          {
+            "time" => time(1) { stepper(row, 0).call },
+            "references" => row.references.transform_keys(&:to_s).transform_values { |work| time(1, &work) }
+          }
+        end
+
+        # A callable running one step at sample rate +rate+ and answering the
+        # Execution with the seconds its Sandbox took to build, 0 when the
+        # row reuses one.
+        def stepper(row, rate)
+          return -> { [row.step.call(row.sandbox.call(rate)), 0.0] } if row.alone?
+          return -> { created(row, rate) } if row.fresh
+
+          sandbox = row.sandbox.call(rate)
+          -> { [row.step.call(sandbox), 0.0] }
+        end
+
+        def created(row, rate)
+          start = now
+          sandbox = row.sandbox.call(rate)
+          create = now - start
+          [row.step.call(sandbox), create]
+        end
+
+        # Seconds per call of +block+ over +steps+ calls; the block takes no
+        # argument, so a reference lambda runs as written.
+        def time(steps, &block)
+          start = now
+          steps.times { block.call }
+          (now - start) / steps
+        end
+
+        def counts(steps, &block)
+          GC.start
+          GC.disable
+          instructions = Counter.instructions
+          allocations = Counter.allocations
+          steps.times { block.call }
+          { "instructions" => per(Counter.instructions, instructions, steps),
+            "allocations" => per(Counter.allocations, allocations, steps) }
+        ensure
+          GC.enable
+        end
+
+        def per(after, before, steps) = after && before && ((after - before).to_f / steps)
+
+        def segments(row)
+          stepper = stepper(row, 1)
+          samples = Array.new(RECORDED_STEPS) do
+            execution, create = stepper.call
+            segments = Segments.of(execution)
+            row.fresh ? segments.merge("create" => create) : segments
+          end
+          samples.first.keys.to_h { |key| [key, samples.sum { |sample| sample[key] } / samples.size] }
+        end
+
+        def reference(row, work)
+          WARMUP.times { work.call }
+          time(row.iterations, &work)
+        end
+
+        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+    end
+  end
+end

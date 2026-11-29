@@ -34,12 +34,14 @@ module Kobako
       end
 
       # Every probe script under +dir+ at any depth, and only those:
-      # +support/+ holds the tooling the probes drive rather than probes.
+      # +support/+ holds the tooling the probes drive rather than probes, and
+      # +v2/+ is the benchmark replacing this suite, whose files are no probes.
       # Reaching any depth is what lets the roster's classification check
       # see a probe a later reorganization groups into a directory of its
       # own, instead of leaving a blind spot where one would land.
       def probes(dir = File.join(ROOT, "benchmark"))
-        Dir[File.join(dir, "**", "*.rb")].reject { |path| path.start_with?(File.join(dir, "support", "")) }
+        tooling = %w[support v2].map { |name| File.join(dir, name, "") }
+        Dir[File.join(dir, "**", "*.rb")].reject { |path| path.start_with?(*tooling) }
       end
 
       # Absolute path to a committed fixture under +test/fixtures/+. The
