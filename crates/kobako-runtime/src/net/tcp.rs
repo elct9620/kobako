@@ -1319,7 +1319,6 @@ mod tests {
         );
     }
 
-    // @behavior RT-389
     // @behavior OB-062
     // @behavior OB-063
     #[test]
@@ -1365,6 +1364,7 @@ mod tests {
         );
     }
 
+    // @behavior RT-389
     #[test]
     fn a_connect_refused_for_a_full_count_or_by_the_ruleset_gives_back_its_port() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
