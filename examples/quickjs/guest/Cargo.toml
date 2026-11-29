@@ -1,0 +1,47 @@
+# kobako-quickjs — a Guest Binary that runs JavaScript instead of mruby.
+#
+# The whole guest is replaced (`impl kobako_core::Guest` + `export_guest!`),
+# so nothing of `kobako-mruby` enters this build. What it keeps is what the
+# Ruby gem speaks: the kobako ABI from `kobako-core` and the MessagePack
+# payload from `kobako-codec`.
+#
+# Standalone workspace (the empty `[workspace]` table) consuming the
+# crates.io release, so it builds from this directory alone.
+
+[package]
+name = "kobako-quickjs"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.98"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+# cdylib-only: the ABI exports must have exactly one definition in the
+# artifact.
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+# The guest ABI contract: `Guest`, `export_guest!`, and `proxy::dispatch`.
+kobako-core = "0.22"
+
+# The Envelope's types: a Call's target and the error records an answer
+# carries.
+kobako-transport = "0.22"
+
+# The MessagePack payload the Ruby gem reads and writes.
+kobako-codec = "0.22"
+
+# QuickJS through rquickjs, which bundles quickjs-ng and fetches a wasi-sdk
+# to compile it for wasm32-wasip1.
+rquickjs = "0.15"
+
+[profile.release]
+# Size hygiene for the artifact a host ships alongside its code.
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
