@@ -9,7 +9,6 @@
 
 use kobako_transport::envelope::{span, CallReply, Field, SpanEntry, SpanExit};
 
-use crate::sched;
 use crate::trace::{self, EventId, Key, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT};
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
@@ -43,7 +42,7 @@ impl Spans {
     pub(super) fn enter(&mut self, frame: u32, entry: SpanEntry<'_>) -> CallReply {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
-        if let Some(recorder) = sched::recorder() {
+        if let Some(recorder) = trace::recorder() {
             if self.open.len() < MAX_OPEN {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL));
                 let event = recorder.entry(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
@@ -58,7 +57,7 @@ impl Spans {
     /// Answer `exit`, sent at dispatch `frame`, writing it when it closes
     /// the innermost span at the frame that opened it.
     pub(super) fn exit(&mut self, frame: u32, exit: SpanExit<'_>) -> CallReply {
-        if let Some(recorder) = sched::recorder() {
+        if let Some(recorder) = trace::recorder() {
             let innermost = self
                 .open
                 .last()
@@ -121,6 +120,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::sched;
     use crate::trace::{Event, Phase, Recorder, Trace, TraceBuffer};
 
     /// What `steps` leave in a recorded run's record.

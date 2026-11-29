@@ -130,15 +130,23 @@ pub trait Recorder: Send + Sync {
     fn count_dropped(&self);
 }
 
-/// A span a tracepoint beneath the frontend opened, with the recorder its
-/// exit goes to.
+/// Where the calling thread's run writes its tracepoints, `None` for a run
+/// left out of the sample. The run's task holds it, as a Linux task holds
+/// its perf context, and the run hands it over as it starts.
+pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
+    crate::sched::Current::get().recorder()
+}
+
+/// A span still open: the id its entry took and the recorder its exit goes
+/// to, as `tracing`'s `Span` holds its id and its subscriber. A tracepoint
+/// whose exit comes later, or elsewhere, keeps one until it closes.
 pub(crate) struct Span(Arc<dyn Recorder>, EventId);
 
 impl Span {
     /// Open `name` under the innermost span open on the calling thread's run,
     /// when the run is recorded and its record keeps the entry.
     pub(crate) fn open(name: &'static str, payload: &Payload) -> Option<Self> {
-        let recorder = crate::sched::recorder()?;
+        let recorder = recorder()?;
         let id = recorder.entry(name, None, payload)?;
         Some(Self(recorder, id))
     }

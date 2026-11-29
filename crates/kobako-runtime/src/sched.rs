@@ -124,12 +124,6 @@ pub struct Pauses {
     pub delays: Delays,
 }
 
-/// Where the calling thread's run writes its tracepoints, `None` for a run
-/// left out of the sample.
-pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
-    Current::get().state().recorder.clone()
-}
-
 /// Who is running, as a lock records Linux's `current` as its owner.
 pub(crate) fn current() -> TaskId {
     Current::get().state().id
@@ -242,6 +236,12 @@ impl Current {
     /// What a frontend interrupts or signals this task through.
     pub fn task(&self) -> Task {
         self.state().task.clone()
+    }
+
+    /// The `Recorder` this task's run writes to, as a task carries its perf
+    /// context: the task holds it, and `trace` reads it.
+    pub(crate) fn recorder(&self) -> Option<Arc<dyn Recorder>> {
+        self.state().recorder.clone()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -744,8 +744,8 @@ mod tests {
         let outer: Arc<dyn Recorder> = Arc::new(crate::TraceBuffer::new());
         let inner: Arc<dyn Recorder> = Arc::new(crate::TraceBuffer::new());
         let ((during, after), _) = run_task(None, Some(outer.clone()), || {
-            let during = run_task(None, Some(inner.clone()), recorder).0;
-            (during, recorder())
+            let during = run_task(None, Some(inner.clone()), crate::trace::recorder).0;
+            (during, crate::trace::recorder())
         });
         assert!(
             during.is_some_and(|r| Arc::ptr_eq(&r, &inner))
@@ -753,7 +753,7 @@ mod tests {
             "a run within another must write to its own recorder, and the outer run to its own once it ends"
         );
         assert!(
-            recorder().is_none(),
+            crate::trace::recorder().is_none(),
             "a thread outside any run must write to no recorder"
         );
     }
