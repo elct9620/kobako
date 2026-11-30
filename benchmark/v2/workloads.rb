@@ -80,9 +80,10 @@ module Kobako
         module_function
 
         # A Sandbox at sample rate +rate+ with the tools bound, a workspace
-        # mounted, and an API network entry, as an agent's host builds one.
-        def code_mode_sandbox(rate)
-          Kobako::Sandbox.new(sample_rate: rate)
+        # mounted, and an API network entry, as an agent's host builds one;
+        # +options+ are the Sandbox's others, such as +gvl+.
+        def code_mode_sandbox(rate, **options)
+          Kobako::Sandbox.new(sample_rate: rate, **options)
                          .bind("KV::Store", KvStore.new)
                          .bind("WebFetch::Client", WebFetch.new)
                          .mount("/workspace", Kobako::Filesystem::Tmpfs.new)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../registry"
+require_relative "../runaway"
 require_relative "../sessions"
 require_relative "../workloads"
 
@@ -85,4 +86,41 @@ end
       }
     )
   end
+end
+
+# A script that will not stop. How far past its deadline a loop runs is
+# set by where the deadline falls between the epoch ticks, so it is read
+# at its largest; a memory bomb must stop; and a neighbour on another
+# Thread, in either GVL mode, should barely notice.
+runaway = Kobako::Bench::V2::Runaway
+kill = { title: "A spinning child process killed, from the signal to its reaping", work: -> { runaway.kill } }
+Kobako::Bench::V2.row(
+  id: "headline/h4-runaway-loop", title: "A runaway loop past its timeout", unit: "time past the deadline",
+  quantities: { overshoot: { reading: :max, unit: :seconds } }, iterations: 10,
+  sandbox: ->(_rate) { Kobako::Sandbox.new(sample_rate: 0, timeout: runaway::TIMEOUT) },
+  step: runaway.method(:overshoot), references: { kill: kill }
+)
+
+Kobako::Bench::V2.row(
+  id: "headline/h4-memory-bomb", title: "A memory bomb up to its cap", unit: "time until it stops",
+  quantities: { stop: { reading: :median, unit: :seconds } }, iterations: 10,
+  sandbox: ->(_rate) { Kobako::Sandbox.new(sample_rate: 0, memory_limit: runaway::MEMORY_LIMIT) },
+  step: runaway.method(:bomb)
+)
+
+%i[hold release].each do |gvl|
+  calm = nil
+  Kobako::Bench::V2.row(
+    id: "headline/h4-neighbour-#{gvl}", title: "A Code Mode step beside a runaway loop, gvl: :#{gvl}",
+    unit: "time per step", quantities: { step: { reading: :median, unit: :seconds } }, iterations: 1,
+    sandbox: lambda { |_rate|
+      [workloads.code_mode_sandbox(0, gvl: gvl),
+       Kobako::Sandbox.new(sample_rate: 0, gvl: gvl, timeout: runaway::NEIGHBOUR_TIMEOUT)]
+    },
+    step: ->((neighbour, sandbox)) { runaway.neighbour(neighbour, sandbox) },
+    references: {
+      alone: { title: "The same step with no runaway beside it",
+               work: -> { runaway.neighbour(calm ||= workloads.code_mode_sandbox(0, gvl: gvl)) } }
+    }
+  )
 end
