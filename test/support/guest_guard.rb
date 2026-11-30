@@ -28,10 +28,13 @@ module GuestGuard
   end
 
   # The ext plus a committed test fixture (never built), so a miss is an odd
-  # local state a plain skip covers.
+  # local state a skip covers; under CI the checkout carries every fixture.
   def require_fixture(path)
     require_native_ext
-    skip "#{File.basename(path)} fixture missing" unless File.exist?(path)
+    return if File.exist?(path)
+
+    flunk "#{File.basename(path)} fixture missing under CI" if ENV["CI"]
+    skip "#{File.basename(path)} fixture missing"
   end
 
   # A built +CargoOracle+ binary, for the cross-language checks that drive
