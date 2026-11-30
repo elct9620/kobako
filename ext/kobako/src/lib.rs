@@ -2,7 +2,10 @@
 //! constants it answers for; the helpers every module shares sit beside
 //! them.
 
-use magnus::{prelude::*, Error, RModule, RString, Ruby, Symbol, TryConvert, Value};
+use magnus::rb_sys::AsRawValue;
+use magnus::{
+    prelude::*, Error, RClass, RModule, RString, Ruby, Symbol, TryConvert, TypedData, Value,
+};
 
 mod errors;
 mod escape;
@@ -42,6 +45,22 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
 fn to_bytes(s: RString) -> Vec<u8> {
     // SAFETY: see item doc.
     unsafe { s.as_slice() }.to_vec()
+}
+
+/// Defines the class `name` beneath `under` that the wrapped type `T`
+/// names, and looks `T`'s class up now. magnus otherwise looks it up the
+/// first time an object of it is wrapped, through a Ruby call it unwraps,
+/// so an interrupt still pending at that moment would panic; every wrapped
+/// class is defined here so no first wrap is left to look one up.
+fn define_wrapped<T: TypedData>(ruby: &Ruby, under: RModule, name: &str) -> Result<RClass, Error> {
+    let class = under.define_class(name, ruby.class_object())?;
+    if T::class(ruby).as_raw() != class.as_raw() {
+        return Err(Error::new(
+            ruby.exception_runtime_error(),
+            format!("{name} is not the class its wrapped type names"),
+        ));
+    }
+    Ok(class)
 }
 
 /// The constant `path` names beneath `Kobako`. `lib/kobako` defines each

@@ -17,7 +17,7 @@ use crate::errors;
 type PanicFields = (String, String, String, Vec<String>, Vec<String>);
 
 pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
-    let snapshot = kobako.define_class("Snapshot", ruby.class_object())?;
+    let snapshot = crate::define_wrapped::<Snapshot>(ruby, kobako, "Snapshot")?;
     snapshot.define_method("outcome", method!(Snapshot::outcome, 0))?;
     snapshot.define_method("trap_error", method!(Snapshot::trap_error, 0))?;
     snapshot.define_method("wall_time", method!(Snapshot::wall_time, 0))?;

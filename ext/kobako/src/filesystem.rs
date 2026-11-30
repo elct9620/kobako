@@ -16,7 +16,7 @@ use std::sync::Arc;
 use magnus::value::{Opaque, ReprValue};
 use magnus::{
     function, gc, prelude::*, scan_args::get_kwargs, scan_args::scan_args, DataTypeFunctions,
-    Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby, Symbol, TypedData, Value,
+    Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby, Symbol, Value,
 };
 
 use ruby::RubyFilesystem;
@@ -59,15 +59,12 @@ impl DataTypeFunctions for OverlayFs {
 pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let module = kobako.define_module("Filesystem")?;
     module.define_singleton_method("validate_mount", function!(validate_mount, 3))?;
-    let tmpfs = module.define_class("Tmpfs", ruby.class_object())?;
+    let tmpfs = crate::define_wrapped::<TmpfsFs>(ruby, module, "Tmpfs")?;
     tmpfs.define_singleton_method("new", function!(tmpfs_new, -1))?;
-    let bind = module.define_class("Bind", ruby.class_object())?;
+    let bind = crate::define_wrapped::<BindFs>(ruby, module, "Bind")?;
     bind.define_singleton_method("new", function!(bind_new, -1))?;
-    let overlay = module.define_class("Overlay", ruby.class_object())?;
+    let overlay = crate::define_wrapped::<OverlayFs>(ruby, module, "Overlay")?;
     overlay.define_singleton_method("new", function!(overlay_new, -1))?;
-    TmpfsFs::class(ruby);
-    BindFs::class(ruby);
-    OverlayFs::class(ruby);
     Ok(())
 }
 

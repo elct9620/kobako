@@ -166,7 +166,7 @@ fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
-    let runtime = kobako.define_class("Runtime", ruby.class_object())?;
+    let runtime = crate::define_wrapped::<Runtime>(ruby, kobako, "Runtime")?;
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
     runtime.define_singleton_method("default_options", function!(Runtime::default_options, 0))?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
@@ -183,13 +183,6 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     // Snapshot — the per-invocation result object each entry point returns.
     snapshot::register(ruby, kobako)?;
     trace::register(ruby, kobako)?;
-
-    // A wrapped class is otherwise looked up the first time an object is
-    // wrapped, through a Ruby call that a pending interrupt would turn into
-    // a panic; a signal arriving during a process's first run waits for
-    // exactly that moment.
-    Runtime::class(ruby);
-    Snapshot::class(ruby);
 
     Ok(())
 }

@@ -413,13 +413,11 @@ impl Drop for RunCaller {
     }
 }
 
-/// Defines the class the `#[magnus::wrap]` name resolves to, and looks it up
-/// once, before any object is wrapped. The quantum is read here, as close to
-/// where CRuby reads its own as an extension stands.
+/// Defines `Kobako::RunCaller`. The quantum is read here, as close to where
+/// CRuby reads its own as an extension stands.
 pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("Ruby thread");
-    kobako.define_class("RunCaller", ruby.class_object())?;
-    RunCaller::class(&ruby);
+    crate::define_wrapped::<RunCaller>(&ruby, kobako, "RunCaller")?;
     quantum();
     Ok(())
 }

@@ -10,14 +10,11 @@ use magnus::{
 
 use kobako_runtime::trace::{Phase, Trace as RuntimeTrace, Value as TraceValue};
 
-/// Defines `Kobako::Trace`, and looks it up once, before any record is
-/// wrapped.
 pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
-    let trace = kobako.define_class("Trace", ruby.class_object())?;
+    let trace = crate::define_wrapped::<Trace>(ruby, kobako, "Trace")?;
     trace.define_method("events", method!(Trace::events, 0))?;
     trace.define_method("dropped", method!(Trace::dropped, 0))?;
     trace.define_method("started_at", method!(Trace::started_at, 0))?;
-    Trace::class(ruby);
     Ok(())
 }
 
