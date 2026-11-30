@@ -2,13 +2,13 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/driver"
-require_relative "../../benchmark/v2/measure"
+require_relative "../../benchmark/driver"
+require_relative "../../benchmark/measure"
 
 # A session runs each row in real worker processes on a built kobako and
 # merges what they measured. Both sides here are the working tree, which
 # is already built, so no build runs.
-class KobakoBenchV2DriverTest < Minitest::Test
+class KobakoBenchDriverTest < Minitest::Test
   include GuestGuard
 
   ROOT = File.expand_path("../..", __dir__)
@@ -19,8 +19,8 @@ class KobakoBenchV2DriverTest < Minitest::Test
   end
 
   def session(roots)
-    Kobako::Bench::V2::Driver.new(roots: roots, starts: 1, requires: [SMOKE],
-                                  rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only smoke/reported]).call
+    Kobako::Bench::Driver.new(roots: roots, starts: 1, requires: [SMOKE],
+                              rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only smoke/reported]).call
   end
 
   def row(result, id) = result["rows"].find { |row| row["id"] == id }
@@ -45,7 +45,7 @@ class KobakoBenchV2DriverTest < Minitest::Test
 
   def test_a_row_reporting_quantities_keeps_what_its_step_answered
     reported = row(session({ "current" => ROOT }), "smoke/reported")
-    steps = Kobako::Bench::V2::Measure::WARMUP + Kobako::Bench::V2.fetch_row("smoke/reported").iterations
+    steps = Kobako::Bench::Measure::WARMUP + Kobako::Bench.fetch_row("smoke/reported").iterations
 
     assert_equal({ "count" => steps, "size" => 1024 }, reported["current"]["quantities"],
                  "a reported quantity must be read as the row declares: its largest value, or its median")
@@ -55,8 +55,8 @@ class KobakoBenchV2DriverTest < Minitest::Test
   end
 
   def test_a_row_with_a_minus_step_reads_what_its_step_adds_per_repeat
-    result = Kobako::Bench::V2::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE],
-                                           rows: %w[smoke/paired]).call
+    result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE],
+                                       rows: %w[smoke/paired]).call
     current = row(result, "smoke/paired")["current"]
     paired = current["samples"].first["paired"]
 
@@ -80,7 +80,7 @@ class KobakoBenchV2DriverTest < Minitest::Test
   end
 
   def test_a_session_with_no_row_still_names_its_build
-    result = Kobako::Bench::V2::Driver.new(roots: { "current" => ROOT }, starts: 1, rows: []).call
+    result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, rows: []).call
 
     assert_empty result["rows"], "a session given no row must measure none"
     assert_equal Kobako::VERSION, result["versions"]["current"]["version"],
@@ -89,7 +89,7 @@ class KobakoBenchV2DriverTest < Minitest::Test
 
   def test_a_row_no_one_registered_is_refused_before_any_worker_starts
     error = assert_raises(ArgumentError) do
-      Kobako::Bench::V2::Driver.new(roots: { "current" => ROOT }, requires: [SMOKE], rows: ["smoke/missing"])
+      Kobako::Bench::Driver.new(roots: { "current" => ROOT }, requires: [SMOKE], rows: ["smoke/missing"])
     end
 
     assert_match(%r{no row named smoke/missing}, error.message, "an unknown row id must be named in the refusal")

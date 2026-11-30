@@ -2,12 +2,12 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/gate"
+require_relative "../../benchmark/gate"
 
 # The gate judges a row by the counts the current version shares with the
 # previous one from the same session.
-class KobakoBenchV2GateTest < Minitest::Test
-  GATE = Kobako::Bench::V2::Gate
+class KobakoBenchGateTest < Minitest::Test
+  GATE = Kobako::Bench::Gate
 
   def side(instructions: 1000.0, allocations: 100.0, time: 1.0, spread: 0.01)
     { "instructions" => instructions, "allocations" => allocations, "time" => time, "spread" => spread }

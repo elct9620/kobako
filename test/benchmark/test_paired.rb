@@ -2,13 +2,13 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/paired"
+require_relative "../../benchmark/paired"
 
 # A row measured against its minus step reads what the step adds: the two
 # are called in turns, so a drift of the process falls on both and leaves
 # their difference.
-class KobakoBenchV2PairedTest < Minitest::Test
-  PAIRED = Kobako::Bench::V2::Paired
+class KobakoBenchPairedTest < Minitest::Test
+  PAIRED = Kobako::Bench::Paired
 
   # A reading that drifts by one more on every read, as a process warming
   # or cooling does, beside the cost each step adds.

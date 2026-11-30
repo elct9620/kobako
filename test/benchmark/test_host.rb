@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/host"
+require_relative "../../benchmark/host"
 
 # What a reporting row's step reads of the process it runs in.
-class KobakoBenchV2HostTest < Minitest::Test
-  HOST = Kobako::Bench::V2::Host
+class KobakoBenchHostTest < Minitest::Test
+  HOST = Kobako::Bench::Host
 
   # The size is the whole process's, so a collection freeing other memory
   # inside the window would hide what the write added; none runs there.

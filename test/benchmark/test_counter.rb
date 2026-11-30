@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/counter"
+require_relative "../../benchmark/counter"
 
 # The counts the gate compares, read from the running process.
-class KobakoBenchV2CounterTest < Minitest::Test
-  COUNTER = Kobako::Bench::V2::Counter
+class KobakoBenchCounterTest < Minitest::Test
+  COUNTER = Kobako::Bench::Counter
 
   # A machine with hardware counters counts what the work retires; one
   # without, as Linux or a virtual Mac, gives no count either time.

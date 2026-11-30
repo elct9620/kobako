@@ -2,12 +2,12 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/loopback"
+require_relative "../../benchmark/loopback"
 
 # The rows that connect reach a stand-in server bound to this machine
 # alone, which stops with the process that started it.
-class KobakoBenchV2LoopbackTest < Minitest::Test
-  LOOPBACK = Kobako::Bench::V2::Loopback
+class KobakoBenchLoopbackTest < Minitest::Test
+  LOOPBACK = Kobako::Bench::Loopback
 
   def test_the_server_listens_on_the_loopback_address_alone
     server = LOOPBACK.new

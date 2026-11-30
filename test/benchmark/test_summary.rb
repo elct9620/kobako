@@ -2,12 +2,12 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/row"
-require_relative "../../benchmark/v2/summary"
+require_relative "../../benchmark/row"
+require_relative "../../benchmark/summary"
 
 # One version's row is summarised across the session's worker starts.
-class KobakoBenchV2SummaryTest < Minitest::Test
-  SUMMARY = Kobako::Bench::V2::Summary
+class KobakoBenchSummaryTest < Minitest::Test
+  SUMMARY = Kobako::Bench::Summary
 
   def sample(instructions, time: 1.0, segments: nil)
     { "time" => time, "instructions" => instructions, "allocations" => 10.0, "segments" => segments }
@@ -42,7 +42,7 @@ class KobakoBenchV2SummaryTest < Minitest::Test
   end
 
   def test_a_reported_quantity_is_read_as_its_row_declares
-    quantity = Kobako::Bench::V2::Row::Quantity
+    quantity = Kobako::Bench::Row::Quantity
     declared = { "peak" => quantity.new(reading: :max, unit: :seconds),
                  "size" => quantity.new(reading: :median, unit: :bytes) }
     starts = [[1.0, 10.0], [5.0, 30.0], [2.0, 20.0]].map do |peak, size|

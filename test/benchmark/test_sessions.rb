@@ -2,15 +2,15 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/sessions"
+require_relative "../../benchmark/sessions"
 
 # Sessions waiting together are read only once every one of them waits,
 # and every one is answered afterwards.
-class KobakoBenchV2SessionsTest < Minitest::Test
-  SESSIONS = Kobako::Bench::V2::Sessions
+class KobakoBenchSessionsTest < Minitest::Test
+  SESSIONS = Kobako::Bench::Sessions
 
   def test_every_session_waits_before_it_is_read_and_is_answered_after
-    model = Kobako::Bench::V2::Workloads::Model.new
+    model = Kobako::Bench::Workloads::Model.new
     asked = Queue.new
     answers = Queue.new
     reading = SESSIONS.waiting(model, 5) do

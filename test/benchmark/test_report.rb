@@ -3,15 +3,15 @@
 require "test_helper"
 require "tmpdir"
 
-require_relative "../../benchmark/v2/report"
-require_relative "../../benchmark/v2/rows/headline"
-require_relative "../../benchmark/v2/rows/micro"
+require_relative "../../benchmark/report"
+require_relative "../../benchmark/rows/headline"
+require_relative "../../benchmark/rows/micro"
 
 # The README a result reads as: each number from the result, set against
 # its references and the previous release, and the hand-written section
 # kept when the page is generated again.
-class KobakoBenchV2ReportTest < Minitest::Test
-  REPORT = Kobako::Bench::V2::Report
+class KobakoBenchReportTest < Minitest::Test
+  REPORT = Kobako::Bench::Report
 
   def side(time) = { "time" => time, "instructions" => 1.0, "allocations" => 1.0, "spread" => 0.01 }
 

@@ -3,16 +3,16 @@
 require "test_helper"
 require "etc"
 
-require_relative "../../benchmark/v2/result"
+require_relative "../../benchmark/result"
 
 # Whether a session gates at all, from its load and the platform's counter.
-class KobakoBenchV2ResultTest < Minitest::Test
-  RESULT = Kobako::Bench::V2::Result
+class KobakoBenchResultTest < Minitest::Test
+  RESULT = Kobako::Bench::Result
 
   def quiet = [0.0, 0.0]
 
   def test_a_quiet_session_gates_only_where_instructions_are_counted
-    assert_equal !Kobako::Bench::V2::Counter.instructions.nil?, RESULT.gated?(quiet),
+    assert_equal !Kobako::Bench::Counter.instructions.nil?, RESULT.gated?(quiet),
                  "a quiet session must gate exactly when the platform counts instructions"
   end
 

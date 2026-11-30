@@ -2,12 +2,12 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/row"
+require_relative "../../benchmark/row"
 
 # What a row's registration accepts, and what it makes of the fields left
 # out.
-class KobakoBenchV2RowTest < Minitest::Test
-  ROW = Kobako::Bench::V2::Row
+class KobakoBenchRowTest < Minitest::Test
+  ROW = Kobako::Bench::Row
 
   def build(**fields) = ROW.build(id: "test/row", title: "Row", unit: "per step", step: ->(_) {}, **fields)
 

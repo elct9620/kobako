@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/units"
+require_relative "../../benchmark/units"
 
 # A raw value reads in the unit that keeps it between one and a thousand.
-class KobakoBenchV2UnitsTest < Minitest::Test
-  UNITS = Kobako::Bench::V2::Units
+class KobakoBenchUnitsTest < Minitest::Test
+  UNITS = Kobako::Bench::Units
 
   def test_seconds_read_in_the_unit_that_fits
     assert_equal ["12.3 µs", "881 ms", "1.50 s"], [1.23e-5, 0.881, 1.5].map { |value| UNITS.show(value, :seconds) },

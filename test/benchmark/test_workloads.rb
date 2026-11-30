@@ -2,14 +2,14 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/workloads"
+require_relative "../../benchmark/workloads"
 
 # The shared work holds a row's time against a fair reference: the guest
 # and CRuby run the same script to the same answer.
-class KobakoBenchV2WorkloadsTest < Minitest::Test
+class KobakoBenchWorkloadsTest < Minitest::Test
   include GuestGuard
 
-  WORKLOADS = Kobako::Bench::V2::Workloads
+  WORKLOADS = Kobako::Bench::Workloads
 
   def setup
     require_guest_binary(File.expand_path("../../data/kobako.wasm", __dir__), build: "rake wasm:build")

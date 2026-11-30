@@ -2,14 +2,14 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/runaway"
+require_relative "../../benchmark/runaway"
 
 # A runaway row reads how soon kobako stopped a script, so a script it
 # never stopped must fail the row rather than read as fast.
-class KobakoBenchV2RunawayTest < Minitest::Test
+class KobakoBenchRunawayTest < Minitest::Test
   include GuestGuard
 
-  RUNAWAY = Kobako::Bench::V2::Runaway
+  RUNAWAY = Kobako::Bench::Runaway
 
   def setup
     require_guest_binary(File.expand_path("../../data/kobako.wasm", __dir__), build: "rake wasm:build")

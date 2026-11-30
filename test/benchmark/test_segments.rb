@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-require_relative "../../benchmark/v2/segments"
+require_relative "../../benchmark/segments"
 
 # A sampled run's events and usage fold into the coarse segments.
-class KobakoBenchV2SegmentsTest < Minitest::Test
-  SEGMENTS = Kobako::Bench::V2::Segments
+class KobakoBenchSegmentsTest < Minitest::Test
+  SEGMENTS = Kobako::Bench::Segments
   Event = Struct.new(:name, :phase, :id, :parent_id, :time)
   Usage = Struct.new(:wall_time, :cpu_time, :delays)
   Run = Struct.new(:events, :events_dropped, :usage)

@@ -3,12 +3,12 @@
 require "test_helper"
 require "tmpdir"
 
-require_relative "../../benchmark/v2/lock"
+require_relative "../../benchmark/lock"
 
 # The run-in-progress marker the Stop-hook gate reads to defer its
 # CPU-heavy work while a benchmark measures. Exercised against a tmp path
 # so the suite never disturbs the real tmp/.bench.lock.
-class KobakoBenchV2LockTest < Minitest::Test
+class KobakoBenchLockTest < Minitest::Test
   include GuestGuard
 
   def setup
@@ -22,7 +22,7 @@ class KobakoBenchV2LockTest < Minitest::Test
 
   def test_hold_marks_the_run_for_its_duration_and_clears_it_after
     inside = nil
-    Kobako::Bench::V2::Lock.hold(@path) { inside = File.exist?(@path) }
+    Kobako::Bench::Lock.hold(@path) { inside = File.exist?(@path) }
 
     assert inside, "a block run through Lock.hold must see the lock present while it runs"
     refute_path_exists @path, "Lock.hold must remove the lock once the block returns"
@@ -30,7 +30,7 @@ class KobakoBenchV2LockTest < Minitest::Test
 
   def test_the_lock_names_the_running_process
     require_ps
-    Kobako::Bench::V2::Lock.hold(@path) do
+    Kobako::Bench::Lock.hold(@path) do
       pid_line, start_line = File.read(@path).lines.map(&:strip)
 
       assert_equal Process.pid.to_s, pid_line,
@@ -42,7 +42,7 @@ class KobakoBenchV2LockTest < Minitest::Test
 
   def test_hold_clears_the_lock_even_when_the_block_raises
     assert_raises(RuntimeError) do
-      Kobako::Bench::V2::Lock.hold(@path) { raise "boom" }
+      Kobako::Bench::Lock.hold(@path) { raise "boom" }
     end
 
     refute_path_exists @path, "Lock.hold must remove the lock even when the measured block raises"
