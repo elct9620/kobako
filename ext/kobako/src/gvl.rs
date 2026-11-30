@@ -557,11 +557,12 @@ fn timeslice_ms(value: &str) -> Option<u32> {
 
 /// `rb_nogvl` declines to run its function while an interrupt is pending,
 /// rather than raising.
-const RB_NOGVL_INTR_FAIL: c_int = 0x1;
+const RB_NOGVL_INTR_FAIL: c_int = rb_sys::RB_NOGVL_INTR_FAIL as c_int;
 
 /// `rb_nogvl` may hand its function to the Fiber scheduler's
 /// `blocking_operation_wait`, which runs it on another thread while the Fiber
-/// waits; a Ruby without the hook ignores it.
+/// waits; a Ruby without the hook ignores it. Ruby 3.3's headers do not name
+/// the flag, so its value is spelled here.
 const RB_NOGVL_OFFLOAD_SAFE: c_int = 0x4;
 
 /// Whether the calling Fiber's scheduler takes a wait `rb_nogvl` offers with

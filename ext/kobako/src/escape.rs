@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use kobako_runtime::fork::ProcessLocal;
 use kobako_runtime::sched::Current;
 use kobako_runtime::wait::{do_poll, poll_wait, PollTable, WaitQueueHead};
+use magnus::rb_sys::AsRawValue;
 use magnus::value::BoxValue;
 use magnus::{Error as MagnusError, Ruby, Value};
 
@@ -217,7 +218,7 @@ impl Run {
         let state = match with_runs(|runs| runs.by_fiber.get(&fiber).cloned()) {
             Some(state) => state,
             None => {
-                let state = start(scheduler_waits);
+                let state = start(ruby, scheduler_waits);
                 let entered = with_runs(|runs| {
                     if runs.forks == 0 {
                         runs.by_fiber.insert(fiber, state.clone());
@@ -270,10 +271,8 @@ impl Drop for Run {
 /// Start an outermost run on the calling Fiber. Unless a Fiber scheduler takes
 /// its waits, locks know it as a run another Fiber of the Thread has in
 /// progress: no such run goes on while this Thread waits.
-fn start(scheduler_waits: bool) -> Arc<RunState> {
-    // SAFETY: `rb_thread_current` reads the calling thread's own execution
-    // context, which a thread holding the GVL may.
-    let thread = unsafe { rb_sys::rb_thread_current() };
+fn start(ruby: &Ruby, scheduler_waits: bool) -> Arc<RunState> {
+    let thread = ruby.thread_current().as_raw();
     let task = (!scheduler_waits)
         .then(|| run_by_thread(thread))
         .flatten()
@@ -321,7 +320,9 @@ pub(super) fn forget(fiber: FiberId, line: &Arc<Line>) {
 /// never moves it while the run lasts.
 pub(crate) type FiberId = rb_sys::VALUE;
 
-/// The calling Fiber, asked while holding the GVL.
+/// The calling Fiber, asked while holding the GVL. Most callers ask from
+/// inside a wait or a callback with no `Ruby` at hand, and getting one checks
+/// the thread on every call, so the Fiber is read from CRuby itself.
 pub(crate) fn fiber_id() -> FiberId {
     // SAFETY: `rb_fiber_current` reads the calling thread's own execution
     // context, which a thread holding the GVL may.
