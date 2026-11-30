@@ -77,12 +77,12 @@ end
       references: {
         single: { title: "The same runs one by one on one Thread",
                   work: -> { sessions.one_by_one(single ||= sessions.per_core(gvl), script) } },
-        threads: { title: "Plain Ruby Threads running the same script",
-                   work: lambda {
-                     Array.new(Etc.nprocessors) do
-                       Thread.new { workloads.in_cruby(script, "KV::Store" => store) }
-                     end.each(&:join)
-                   } }
+        cruby: { title: "Plain Ruby Threads running the same script",
+                 work: lambda {
+                   Array.new(Etc.nprocessors) do
+                     Thread.new { workloads.in_cruby(script, "KV::Store" => store) }
+                   end.each(&:join)
+                 } }
       }
     )
   end

@@ -1,0 +1,837 @@
+{
+  "fingerprint": {
+    "cpu": "Apple M3 Max",
+    "cores": 16,
+    "os": "Darwin 27.0.0",
+    "ruby": "ruby 3.4.7 (2025-10-08 revision 7a5688e2a2) +PRISM [arm64-darwin24]",
+    "load": [
+      4.61,
+      3.08
+    ]
+  },
+  "versions": {
+    "current": {
+      "version": "0.32.0",
+      "revision": "45326dbd145a70889d9d1d5f3b8561cd0876b658",
+      "wasmtime": "50.0.3"
+    }
+  },
+  "gated": true,
+  "rows": [
+    {
+      "id": "headline/h1-code-mode-step",
+      "previous": null,
+      "current": {
+        "time": 0.00042483000084757804,
+        "instructions": 6724789.19,
+        "allocations": 304.11,
+        "spread": 0.0005533281259632461,
+        "segments": {
+          "setup": 0.0000298333,
+          "guest": 0.0003401083,
+          "service": 0.00004668769999999999,
+          "wait": 0.0000082664,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.00042255999986082313,
+            "instructions": 6719238.91,
+            "allocations": 304.11
+          },
+          {
+            "time": 0.00042418000288307667,
+            "instructions": 6726555.99,
+            "allocations": 304.11
+          },
+          {
+            "time": 0.0004230900015681982,
+            "instructions": 6723179.15,
+            "allocations": 304.11
+          },
+          {
+            "time": 0.00042483000084757804,
+            "instructions": 6724789.19,
+            "allocations": 304.11
+          },
+          {
+            "time": 0.0004272000025957823,
+            "instructions": 6725706.17,
+            "allocations": 304.11
+          },
+          {
+            "time": 0.0004264299990609288,
+            "instructions": 6721028.05,
+            "allocations": 304.11
+          },
+          {
+            "time": 0.0004249500017613173,
+            "instructions": 6725943.06,
+            "allocations": 304.11
+          }
+        ]
+      },
+      "references": {
+        "cruby": 0.00009783999994397163,
+        "fork": 0.0016447400022298097
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h2-new-session-first",
+      "previous": null,
+      "current": {
+        "time": 0.8441480002366006,
+        "instructions": null,
+        "allocations": null,
+        "spread": 0.0024918619725791936,
+        "segments": null,
+        "samples": [
+          {
+            "time": 0.8441480002366006
+          },
+          {
+            "time": 0.8433699999004602
+          },
+          {
+            "time": 0.8464370002038777
+          },
+          {
+            "time": 0.8450330002233386
+          },
+          {
+            "time": 0.8434529998339713
+          },
+          {
+            "time": 0.8400539997965097
+          },
+          {
+            "time": 0.8459970001131296
+          }
+        ]
+      },
+      "references": {
+        "spawn": 0.14609199995175004
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h2-new-session-cold",
+      "previous": null,
+      "current": {
+        "time": 0.003421999979764223,
+        "instructions": null,
+        "allocations": null,
+        "spread": 0.057568567672410684,
+        "segments": null,
+        "samples": [
+          {
+            "time": 0.0034650000743567944
+          },
+          {
+            "time": 0.0033180001191794872
+          },
+          {
+            "time": 0.0033010002225637436
+          },
+          {
+            "time": 0.004790999926626682
+          },
+          {
+            "time": 0.003421999979764223
+          },
+          {
+            "time": 0.003584999591112137
+          },
+          {
+            "time": 0.0033380002714693546
+          }
+        ]
+      },
+      "references": {
+        "spawn": 0.14232499990612268
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h2-new-session-warm",
+      "previous": null,
+      "current": {
+        "time": 0.0004579099966213107,
+        "instructions": 7177601.49,
+        "allocations": 534.13,
+        "spread": 0.0009166000660758645,
+        "segments": {
+          "setup": 0.0000305877,
+          "guest": 0.00033790000000000003,
+          "service": 0.00004599560000000001,
+          "wait": 0.0000082752,
+          "callback": 0.0,
+          "create": 0.00008139992132782936
+        },
+        "samples": [
+          {
+            "time": 0.0004604299971833825,
+            "instructions": 7170795.15,
+            "allocations": 534.13
+          },
+          {
+            "time": 0.0004579099966213107,
+            "instructions": 7177601.49,
+            "allocations": 534.13
+          },
+          {
+            "time": 0.00045564000029116867,
+            "instructions": 7179887.3,
+            "allocations": 534.13
+          },
+          {
+            "time": 0.00045842000283300875,
+            "instructions": 7180037.43,
+            "allocations": 534.13
+          },
+          {
+            "time": 0.00045744000002741816,
+            "instructions": 7173900.46,
+            "allocations": 534.13
+          },
+          {
+            "time": 0.00045603000093251465,
+            "instructions": 7178892.93,
+            "allocations": 534.13
+          },
+          {
+            "time": 0.00045843999832868577,
+            "instructions": 7171721.79,
+            "allocations": 534.13
+          }
+        ]
+      },
+      "references": {
+        "spawn": 0.14317950999829918
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-waiting-10",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "resident": 430899.2,
+          "cpu": 0.003697999999999979
+        },
+        "spread": 0.4159004867496074,
+        "samples": [
+          {
+            "quantities": {
+              "resident": 430899.2,
+              "cpu": 0.004245999999999972
+            }
+          },
+          {
+            "quantities": {
+              "resident": 430899.2,
+              "cpu": 0.0038920000000000066
+            }
+          },
+          {
+            "quantities": {
+              "resident": 430899.2,
+              "cpu": 0.004745999999999917
+            }
+          },
+          {
+            "quantities": {
+              "resident": 466944.0,
+              "cpu": 0.0020540000000000003
+            }
+          },
+          {
+            "quantities": {
+              "resident": 430899.2,
+              "cpu": 0.0030079999999998996
+            }
+          },
+          {
+            "quantities": {
+              "resident": 501350.4,
+              "cpu": 0.0016420000000001433
+            }
+          },
+          {
+            "quantities": {
+              "resident": 476774.4,
+              "cpu": 0.003697999999999979
+            }
+          }
+        ]
+      },
+      "references": {
+        "threads": {
+          "resident": 16384.0,
+          "cpu": 0.0030319999999999236
+        }
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-waiting-100",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "resident": 436961.28,
+          "cpu": 0.0028959999999997876
+        },
+        "spread": 0.16470994475149092,
+        "samples": [
+          {
+            "quantities": {
+              "resident": 436961.28,
+              "cpu": 0.0028959999999997876
+            }
+          },
+          {
+            "quantities": {
+              "resident": 436961.28,
+              "cpu": 0.003573999999999966
+            }
+          },
+          {
+            "quantities": {
+              "resident": 437125.12,
+              "cpu": 0.002882000000000051
+            }
+          },
+          {
+            "quantities": {
+              "resident": 436961.28,
+              "cpu": 0.0019939999999998292
+            }
+          },
+          {
+            "quantities": {
+              "resident": 457113.6,
+              "cpu": 0.002985999999999933
+            }
+          },
+          {
+            "quantities": {
+              "resident": 426311.68,
+              "cpu": 0.0024599999999996847
+            }
+          },
+          {
+            "quantities": {
+              "resident": 426311.68,
+              "cpu": 0.003310000000000368
+            }
+          }
+        ]
+      },
+      "references": {
+        "threads": {
+          "resident": 16384.0,
+          "cpu": 0.003042000000000211
+        }
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-waiting-1000",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "resident": 434749.44,
+          "cpu": 0.0027919999999994616
+        },
+        "spread": 0.15723495702011564,
+        "samples": [
+          {
+            "quantities": {
+              "resident": 429080.576,
+              "cpu": 0.0028120000000004808
+            }
+          },
+          {
+            "quantities": {
+              "resident": 475627.52,
+              "cpu": 0.002356000000000691
+            }
+          },
+          {
+            "quantities": {
+              "resident": 472170.496,
+              "cpu": 0.003306000000000253
+            }
+          },
+          {
+            "quantities": {
+              "resident": 434749.44,
+              "cpu": 0.0023759999999999337
+            }
+          },
+          {
+            "quantities": {
+              "resident": 433750.016,
+              "cpu": 0.0014620000000000744
+            }
+          },
+          {
+            "quantities": {
+              "resident": 477790.208,
+              "cpu": 0.0027980000000003002
+            }
+          },
+          {
+            "quantities": {
+              "resident": 429064.192,
+              "cpu": 0.0027919999999994616
+            }
+          }
+        ]
+      },
+      "references": {
+        "threads": {
+          "resident": 16416.768,
+          "cpu": 0.002408000000000854
+        }
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-parallel-compute-hold",
+      "previous": null,
+      "current": {
+        "time": 0.07516000000759959,
+        "instructions": null,
+        "allocations": null,
+        "spread": 0.004456492827902362,
+        "segments": null,
+        "samples": [
+          {
+            "time": 0.07577459998428822,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.07563169999048114,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.07482830001972615,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.07516000000759959,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.07507299999706447,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.07515699998475611,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.07526819999329745,
+            "instructions": null,
+            "allocations": null
+          }
+        ]
+      },
+      "references": {
+        "single": 0.0747266999911517,
+        "cruby": 0.012439000001177192
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-parallel-compute-release",
+      "previous": null,
+      "current": {
+        "time": 0.009364299988374115,
+        "instructions": null,
+        "allocations": null,
+        "spread": 0.13436669067815324,
+        "segments": null,
+        "samples": [
+          {
+            "time": 0.009149100026115775,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.010456700017675758,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009364299988374115,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.010416899994015693,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009207999985665082,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.010556200006976723,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009109100000932813,
+            "instructions": null,
+            "allocations": null
+          }
+        ]
+      },
+      "references": {
+        "single": 0.07428839998319745,
+        "cruby": 0.012184099992737174
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-parallel-tool-calls-hold",
+      "previous": null,
+      "current": {
+        "time": 0.005463800020515918,
+        "instructions": null,
+        "allocations": null,
+        "spread": 0.0762930508281762,
+        "segments": null,
+        "samples": [
+          {
+            "time": 0.0052651000209152695,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.005463800020515918,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.0058368999976664785,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.005550399981439113,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.005152300000190735,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.006057399976998568,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.0052885000128299,
+            "instructions": null,
+            "allocations": null
+          }
+        ]
+      },
+      "references": {
+        "single": 0.004734700033441186,
+        "cruby": 0.0006579000037163496
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h3-parallel-tool-calls-release",
+      "previous": null,
+      "current": {
+        "time": 0.009198400005698205,
+        "instructions": null,
+        "allocations": null,
+        "spread": 0.010088706895703445,
+        "segments": null,
+        "samples": [
+          {
+            "time": 0.009198400005698205,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009215699974447489,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009220199985429644,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009412699984386564,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009178300015628338,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009041000017896294,
+            "instructions": null,
+            "allocations": null
+          },
+          {
+            "time": 0.009072000021114945,
+            "instructions": null,
+            "allocations": null
+          }
+        ]
+      },
+      "references": {
+        "single": 0.004897700017318129,
+        "cruby": 0.000648199999704957
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h4-runaway-loop",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "overshoot": 0.010154000297188756
+        },
+        "spread": 0.010407155749317663,
+        "samples": [
+          {
+            "quantities": {
+              "overshoot": 0.009849000070244071
+            }
+          },
+          {
+            "quantities": {
+              "overshoot": 0.00995099991559982
+            }
+          },
+          {
+            "quantities": {
+              "overshoot": 0.010154000297188756
+            }
+          },
+          {
+            "quantities": {
+              "overshoot": 0.009978999663144347
+            }
+          },
+          {
+            "quantities": {
+              "overshoot": 0.009875000268220899
+            }
+          },
+          {
+            "quantities": {
+              "overshoot": 0.008812999632209537
+            }
+          },
+          {
+            "quantities": {
+              "overshoot": 0.009896999970078466
+            }
+          }
+        ]
+      },
+      "references": {
+        "kill": {
+          "overshoot": 0.0016129999421536922
+        }
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h4-memory-bomb",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "stop": 0.0008954999502748251
+        },
+        "spread": 0.031546668961606475,
+        "samples": [
+          {
+            "quantities": {
+              "stop": 0.0009245001710951328
+            }
+          },
+          {
+            "quantities": {
+              "stop": 0.0008824998512864113
+            }
+          },
+          {
+            "quantities": {
+              "stop": 0.0008865001145750284
+            }
+          },
+          {
+            "quantities": {
+              "stop": 0.0008759999182075262
+            }
+          },
+          {
+            "quantities": {
+              "stop": 0.0008954999502748251
+            }
+          },
+          {
+            "quantities": {
+              "stop": 0.0009180000051856041
+            }
+          },
+          {
+            "quantities": {
+              "stop": 0.0009075000416487455
+            }
+          }
+        ]
+      },
+      "references": {},
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h4-neighbour-hold",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "step": 0.0004365001805126667
+        },
+        "spread": 0.09450199866222449,
+        "samples": [
+          {
+            "quantities": {
+              "step": 0.00043400004506111145
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.0004765000194311142
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.0004365001805126667
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.00047500012442469597
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.0004874998703598976
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.0004290000069886446
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.00043499981984496117
+            }
+          }
+        ]
+      },
+      "references": {
+        "alone": {
+          "step": 0.0004354999400675297
+        }
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "headline/h4-neighbour-release",
+      "previous": null,
+      "current": {
+        "quantities": {
+          "step": 0.0004409998655319214
+        },
+        "spread": 0.022108886636256125,
+        "samples": [
+          {
+            "quantities": {
+              "step": 0.0004409998655319214
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.0004414999857544899
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.00044049997813999653
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.00045350007712841034
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.00045250006951391697
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.0004249999765306711
+            }
+          },
+          {
+            "quantities": {
+              "step": 0.00043400004506111145
+            }
+          }
+        ]
+      },
+      "references": {
+        "alone": {
+          "step": 0.0004249999765306711
+        }
+      },
+      "gate": "new",
+      "note": null
+    }
+  ]
+}

@@ -26,6 +26,18 @@ namespace :bench do
   end
 
   namespace :v2 do
+    desc "Write benchmark/v2/README.md from benchmark/v2/results.json, keeping its Release Changes section."
+    task :readme do
+      require "json"
+      require_relative "../../benchmark/v2/report"
+
+      bench = Kobako::Bench::V2
+      Dir[bench::ROWS].each { |file| require file }
+      directory = File.expand_path("../../benchmark/v2", __dir__)
+      result = JSON.parse(File.read(File.join(directory, "results.json")))
+      bench::Report.write(result, File.join(directory, "README.md"))
+    end
+
     desc "Run one row on the working tree alone and print what it measured."
     task :row, [:id] do |_task, args|
       require_relative "../../benchmark/v2/build"
