@@ -632,7 +632,12 @@ fn released_wait(
     // back, so the thread-local flag holds only while the wait runs.
     let mut released = || {
         let _released = ReleasedGuard::set(true);
-        take()
+        let message = take();
+        #[cfg(test)]
+        if message.is_some() {
+            tests::BEFORE_THE_GVL.reach();
+        }
+        message
     };
     let mut taken = None;
     let protected = magnus::rb_sys::protect(|| {
@@ -785,5 +790,39 @@ where
         Some(Ok(value)) => Ok(value),
         Some(Err(payload)) => resume_unwind(payload),
         None => Err(ctx.f.take().expect("a declined call keeps its closure")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rb_sys_test_helpers::ruby_test;
+
+    use super::*;
+    use crate::testing::{self, Pause};
+
+    /// The caller has what the guest handed over and has not yet taken the
+    /// GVL back.
+    pub(super) static BEFORE_THE_GVL: Pause = Pause::new();
+
+    /// Whether a run whose guest does nothing held something for its caller.
+    fn held_by_an_empty_run(ruby: &Ruby) -> bool {
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let (_, held, _) =
+            run(ruby, true, &waiting, || Ok(|| ())).expect("a run whose guest does nothing ends");
+        held.is_some()
+    }
+
+    #[ruby_test]
+    fn an_interrupt_landing_as_a_run_ends_is_held_for_its_caller() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let held = testing::interrupted_at(&ruby, &BEFORE_THE_GVL, held_by_an_empty_run)
+            .and_then(bool::try_convert);
+        assert_eq!(
+            held.ok(),
+            Some(true),
+            "a Thread#raise landing after a run's guest ended and before its caller takes the \
+             GVL back must be held for the caller to raise, not raised while the run settles"
+        );
     }
 }

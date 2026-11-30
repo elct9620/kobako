@@ -16,6 +16,8 @@ mod handoff;
 mod network;
 mod pinned_value;
 mod runtime;
+#[cfg(test)]
+mod testing;
 mod wire;
 
 // Native memory a Ruby object owns, as a Tmpfs's files, goes only when Ruby
@@ -97,4 +99,45 @@ fn name_of<T: PartialEq>(table: &[(T, &'static str)], value: &T) -> Option<&'sta
         .iter()
         .find(|(held, _)| held == value)
         .map(|(_, name)| *name)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    use rb_sys_test_helpers::ruby_test;
+
+    use super::*;
+
+    #[magnus::wrap(class = "Kobako::Probe")]
+    struct Probe;
+
+    /// Whether a `Probe` wraps on a Thread back in Ruby with an interrupt
+    /// pending, which is run afterwards so it ends with the Thread.
+    fn wraps_with_an_interrupt_pending(ruby: &Ruby) -> bool {
+        testing::leave_the_gvl();
+        let wrapped = catch_unwind(AssertUnwindSafe(|| {
+            ruby.obj_wrap(Probe);
+        }));
+        let _ = ruby.thread_check_ints();
+        wrapped.is_ok()
+    }
+
+    #[ruby_test]
+    fn a_wrapped_object_is_made_with_an_interrupt_pending() {
+        let ruby = Ruby::get().unwrap();
+        define_wrapped::<Probe>(&ruby, testing::kobako(&ruby), "Probe").unwrap();
+        let wrapped = testing::interrupted_at(
+            &ruby,
+            &testing::OUTSIDE_THE_GVL,
+            wraps_with_an_interrupt_pending,
+        )
+        .and_then(bool::try_convert);
+        assert_eq!(
+            wrapped.ok(),
+            Some(true),
+            "the first object of a class defined through define_wrapped must wrap on a Thread \
+             holding a pending Thread#raise, with no Ruby call left to raise it"
+        );
+    }
 }

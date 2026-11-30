@@ -31,6 +31,11 @@ kobako-transport = { path = "../../crates/kobako-transport" }
 # of its own to lose.
 kobako-wasmtime = { path = "../../crates/kobako-wasmtime", features = ["posix-signals-on-macos"] }
 
+[dev-dependencies]
+# Runs a Rust test inside a Ruby VM, so what the ext does around the GVL is
+# tested where a Ruby Thread can interrupt it.
+rb-sys-test-helpers = "0.3"
+
 [build-dependencies]
 # The Ruby version as cfgs, for a C API a Ruby before it lacks.
 rb-sys-env = "0.2.3"

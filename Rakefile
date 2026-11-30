@@ -113,9 +113,11 @@ namespace :check do
   # there: the Envelope has one implementation, so the golden vectors in
   # `crates/kobako-transport` are what the wire's consistency guarantee
   # rests on for that layer. `crates:graph` holds what no test binary can:
-  # the build graphs the published host crates promise.
+  # the build graphs the published host crates promise. `ext:test` holds
+  # what the ext does around the GVL, at points no test through the gem
+  # can place.
   desc "Check the host against the Guest Binaries already built"
-  task host: %i[compile test crates:test crates:graph rubocop steep]
+  task host: %i[compile test ext:test crates:test crates:graph rubocop steep]
 end
 
 task default: %w[check:guest check:host]
