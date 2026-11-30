@@ -5,6 +5,7 @@ require "tmpdir"
 
 require_relative "../../benchmark/v2/report"
 require_relative "../../benchmark/v2/rows/headline"
+require_relative "../../benchmark/v2/rows/micro"
 
 # The README a result reads as: each number from the result, set against
 # its references and the previous release, and the hand-written section
@@ -58,6 +59,23 @@ class KobakoBenchV2ReportTest < Minitest::Test
   def test_a_row_the_previous_release_never_ran_is_new
     assert_match(/\| 1\.10 ms stop \| — \| new \|/, line(REPORT.render(result), "A memory bomb up to its cap"),
                  "a row without a previous value must be marked new, and one without references must say so")
+  end
+
+  def service_call
+    { "id" => "micro/service-call-k20", "previous" => nil, "current" => side(0.00001),
+      "references" => { "method" => 0.0000001 }, "gate" => "new" }
+  end
+
+  def test_a_micro_row_is_shown_in_a_micro_section_the_opening_lists
+    page = REPORT.render(result.merge("rows" => [code_mode_step, service_call]))
+
+    assert_match(/^\| Micro \| /, page, "a page with micro rows must list the Micro section in its opening")
+    assert_equal "| A Service call | 10.0 µs | 100× method | new |\n", line(page, "A Service call"),
+                 "a micro row must show what one call costs against its plain Ruby reference"
+  end
+
+  def test_a_page_without_micro_rows_lists_no_micro_section
+    refute_match(/^\| Micro \| /, REPORT.render(result), "a page without micro rows must not list a Micro section")
   end
 
   def test_the_hand_written_section_is_kept_when_the_page_is_written_again

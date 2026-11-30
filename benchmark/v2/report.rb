@@ -42,9 +42,10 @@ module Kobako
         # section's body, or a placeholder when there is none yet.
         def render(result, whats_changed = nil)
           rows = result["rows"]
-          [intro, environment(result), reading, "## Headline",
+          micro = micro(rows)
+          [intro(micro), environment(result), reading, "## Headline",
            *SCENARIOS.filter_map { |prefix, heading, question| scenario(rows, prefix, heading, question) },
-           micro(rows), changes(whats_changed)].compact.join("\n\n") << "\n"
+           micro, changes(whats_changed)].compact.join("\n\n") << "\n"
         end
 
         # Write the page for +result+ to +path+, keeping the Release Changes
@@ -58,19 +59,20 @@ module Kobako
           page[/#{Regexp.escape(BEGIN_MARK)}\n(.*?)\n#{Regexp.escape(END_MARK)}/m, 1]
         end
 
-        def intro
+        # The page's opening, listing the Micro section when +micro+, its
+        # text, is there.
+        def intro(micro)
+          sections = [["Environment", "Where the numbers come from"], ["Reading the Tables", "What each column means"],
+                      ["Headline", "What a step, a session, and a runaway script cost"],
+                      (["Micro", "What each part of a step costs against plain Ruby"] if micro),
+                      ["Release Changes", "What moved since the previous release"]].compact
           <<~MARKDOWN.chomp
             # kobako Benchmark
 
             This page shows what kobako costs an agent framework choosing a sandbox, measured on one machine.
             `rake bench:v2` writes every number to `results.json`, and `rake bench:v2:readme` writes this page from it.
 
-            | Section | Answers |
-            |---|---|
-            | Environment | Where the numbers come from |
-            | Reading the Tables | What each column means |
-            | Headline | What a step, a session, and a runaway script cost |
-            | Release Changes | What moved since the previous release |
+            #{table(%w[Section Answers], sections)}
           MARKDOWN
         end
 
