@@ -25,7 +25,8 @@ module Soak
   # A Rust source file of a host crate or the ext, with the manifest of the
   # workspace that builds it.
   RUST_SOURCES = {
-    %r{\A(?<crate>crates/(?<package>[^/]+))/src/(?<module>.+)\.rs\z} => "crates/Cargo.toml"
+    %r{\A(?<crate>crates/(?<package>[^/]+))/src/(?<module>.+)\.rs\z} => "crates/Cargo.toml",
+    %r{\A(?<crate>ext/(?<package>kobako))/src/(?<module>.+)\.rs\z} => "Cargo.toml"
   }.freeze
 
   module_function

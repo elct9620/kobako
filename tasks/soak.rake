@@ -8,7 +8,8 @@
 require_relative "support/soak"
 require_relative "support/soak/container"
 
-SOAK_LOGS = File.join(Soak::ROOT, "tmp", "soak").freeze
+# Where a failed run's output is kept; the container is handed its own.
+SOAK_LOGS = ENV.fetch("SOAK_LOGS", File.join(Soak::ROOT, "tmp", "soak", "host")).freeze
 # How long a push waits for its soak, the host's and Linux's together.
 SOAK_PUSH_LIMIT = 120
 

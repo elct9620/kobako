@@ -25,12 +25,18 @@ module Soak
       ["docker", "build", "--quiet", "--tag", IMAGE, "--build-arg", "CHANNEL=#{channel(root: root)}", DIRECTORY]
     end
 
-    # The command soaking +paths+ for +budget+ seconds in the container.
+    # The command soaking +paths+ for +budget+ seconds in the container. A
+    # failed run's output outlives the container under +tmp/soak/linux+.
     def soak(paths, budget:, root: ROOT)
-      volumes = VOLUMES.flat_map { |volume, mount| ["--volume", "#{volume}:#{mount}"] }
-      ["docker", "run", "--rm", "--name", NAME, "--volume", "#{root}:/src:ro", *volumes,
-       "--env", "CARGO_TARGET_DIR=/target", "--env", "BUNDLE_PATH=/bundle", "--env", "SOAK_BUDGET=#{budget}",
-       IMAGE, "/src/tasks/support/soak/linux.sh", *paths]
+      mounts = VOLUMES.merge(root => "/src:ro", File.join(root, "tmp", "soak", "linux") => "/logs")
+      volumes = mounts.flat_map { |source, mount| ["--volume", "#{source}:#{mount}"] }
+      settings = { "CARGO_TARGET_DIR" => "/target", "BUNDLE_PATH" => "/bundle", "SOAK_LOGS" => "/logs",
+                   "SOAK_BUDGET" => budget, "SOAK_RUNS" => ENV.fetch("SOAK_RUNS", RUNS) }.flat_map do |name, value|
+        [
+          "--env", "#{name}=#{value}"
+        ]
+      end
+      ["docker", "run", "--rm", "--name", NAME, *volumes, *settings, IMAGE, "/src/tasks/support/soak/linux.sh", *paths]
     end
 
     def stop = system("docker", "kill", NAME, out: File::NULL, err: File::NULL)
