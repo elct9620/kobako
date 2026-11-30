@@ -95,8 +95,8 @@ raises it once it ends.
 ### M:N Scheduler
 
 Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a Thread between native
-threads. A run is not yet safe on a Thread that moves, so kobako asks CRuby to
-give the Thread a native thread of its own.
+threads. A run keeps state on its native thread, so kobako asks CRuby to give
+the Thread a native thread of its own.
 
 | Ruby | A Thread that runs a Sandbox |
 |---|---|
