@@ -4,8 +4,8 @@
 set -euo pipefail
 
 mkdir -p /work
-tar -C /src --exclude=./target --exclude=./tmp --exclude=./vendor --exclude=./.git \
-  --exclude='*.bundle' -cf - . | tar -C /work -xf -
+tar -C /src --exclude=target --exclude=./tmp --exclude=./vendor --exclude=./.git \
+  --exclude=./.claude --exclude='*.bundle' -cf - . | tar -C /work -xf -
 # The copy keeps each file's time, which a target directory another tree
 # filled may be newer than, so cargo would reuse that tree's build.
 find /work/crates /work/ext -name '*.rs' -exec touch {} +
