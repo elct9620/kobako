@@ -1,0 +1,61 @@
+# Test Verdicts
+
+How a test in kobako is judged while it is written: what its verdict may rest on. [`convention.md`](convention.md) names a test and words its message; this decides whether its red and its green mean anything. Every rule applies to Ruby and Rust tests alike.
+
+| Question | Section |
+|---|---|
+| what a verdict may rest on | Structural Verdicts |
+| which conditions a test does not control | Premises |
+| what a host may not give | Platform Capabilities |
+| what a wait owes its reader | Waits |
+
+## Structural Verdicts
+
+A verdict is structural when only a broken promise changes it. A new test owes two proofs before it lands.
+
+```
+            ┌─ break the promise ───────────────────────▶ red
+new test ───┤
+            └─ keep the promise, change the conditions ──▶ green
+```
+
+A quiet machine hides the second proof. A verdict that passed once there may rest on the machine: its load, its collector, its operating system.
+
+## Premises
+
+A premise is a condition the test does not control. Each has a ground a verdict may stand on, and one it may not.
+
+| Premise | A verdict rests on | Never on |
+|---|---|---|
+| time | a count or a handshake | an elapsed bound, a fixed sleep |
+| a measured interval | bounds inside the side it compares | bounds around the accounted call |
+| collection | objects held before the reading | what a collector freed by then |
+| a promise to collect | a bounded retry from another frame | one collection |
+| a background thread | its settled state, awaited first | the gap between two lines |
+| a process-wide amount | a child process the test owns | the suite's own process |
+| a chance arrival | a pause point that places it | repeated runs |
+
+A deadline stays as a backstop: reaching it means the other side jammed, and it never decides a pass.
+
+## Platform Capabilities
+
+A call whose answer the operating system chooses holds only where it ran. A test or a tool that makes one states what each host gives.
+
+| The host | The test |
+|---|---|
+| gives the capability | asserts on it |
+| lacks it by design | skips, naming what the host lacks |
+| lacks a build product | skips locally, fails under CI |
+| gives no reading | reads it as absent, never as zero |
+
+A skip with any other reason is a hole in the suite.
+
+## Waits
+
+A failure states what decides the next step, so a wait reports what never happened.
+
+| A wait | Owes |
+|---|---|
+| on another thread | an upper bound, and the event it waited for |
+| on a child process | the child's standard error in the failure |
+| on a subject that can end | its own end as soon as the subject ends |

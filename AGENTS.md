@@ -33,6 +33,7 @@ Every change follows these rules. An earlier row wins on conflict.
 | Tests | Drive the real `data/kobako.wasm`; build no fixture wasm crate |
 | Tests | A scenario test's message states the promise in public terms — input, public API, behaviour — never an internal name; one lacking it gains it when next touched |
 | Tests | A helper's failure states what decides the next step |
+| Tests | A verdict rests on structure, as `docs/process/testing.md` sets; a new test proves its green as well as its red |
 
 These commands are missing from `rake -T`.
 
@@ -70,6 +71,7 @@ Start here to grasp the whole before reading code.
 | `docs/resources/` | How invocations share one process: the tiers, their promises, and the models |
 | `docs/observability/` | What a sampled run records, its spans, and how its ending reaches subscribers |
 | `docs/process/convention.md` | How a behavior, a contract, and a name are judged while code is written |
+| `docs/process/testing.md` | What a test's verdict may rest on, and what a wait or a skip owes |
 | `docs/guides/` | What a Host App or an implementer relies on |
 | `lib/kobako/sandbox.rb` | Where a run starts and settles into an `Execution` |
 | `crates/kobako-runtime/src/` | Every Linux answer a guest sees: the VFS, the Policy, the Filesystems, the network |
