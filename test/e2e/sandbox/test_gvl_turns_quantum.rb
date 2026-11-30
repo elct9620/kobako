@@ -30,7 +30,7 @@ class TestE2EGvlTurnsQuantum < Minitest::Test
                                .mount("/t", Kobako::Filesystem::Bind.new(dir), access: :read_write)
       Thread.new { sandbox.eval('File.write("/t/in", "1"); loop { }') }
     end
-    sleep 0.01 until File.exist?(File.join(dir, "in"))
+    ChildHandshake.wait_until("the guest never wrote that it began") { File.exist?(File.join(dir, "in")) }
     clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
     until_at = clock.call + #{LONGEST}
     longest = 0.0

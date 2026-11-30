@@ -84,7 +84,10 @@ class TestE2EWakeupDuringLookup < Minitest::Test
     mock = Kobako::Network::Mock.new
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym, timeout: 30, network: mock)
                              .network(:web) { |net| net.endpoint "stall.test", port: 80 }.bind("Host::Went", -> {})
-    poker = Thread.new { sleep 0.001 while mock.lookups.empty?; Process.kill("USR1", Process.pid) }
+    poker = Thread.new do
+      ChildHandshake.wait_until("the run never asked the lookup") { !mock.lookups.empty? }
+      Process.kill("USR1", Process.pid)
+    end
     answer = mock.hold("stall.test") { sandbox.eval(#{format(LOOKUP, open_timeout: OPEN_TIMEOUT).dump}).value }
     poker.join
     print answer, " hits=", $hits

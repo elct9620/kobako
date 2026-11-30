@@ -42,7 +42,7 @@ class TestE2EGvlTurns < Minitest::Test
     sandbox.bind("Host::Nest", -> { inner.eval('File.write("/t/in", "1"); loop { }') })
     sandbox.bind("Host::Run", ->(&block) { block.call })
     Thread.new { sandbox.eval(ENV.fetch("HOG")) }
-    sleep 0.01 until File.exist?(File.join(dir, "in"))
+    ChildHandshake.wait_until("the guest never wrote that it began") { File.exist?(File.join(dir, "in")) }
     answer = case victim
              when "ruby" then Thread.new { 1 + 1 }.value
              when "run" then Kobako::Sandbox.new(wasm_path: wasm, gvl: victim_gvl.to_sym, timeout: nil).eval("1 + 1").value

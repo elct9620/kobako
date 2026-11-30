@@ -54,12 +54,12 @@ module ChildProcess
 
   # +script+ started as a child, its output going where +streams+ say. The
   # child reads the real guest binary's path from +KOBAKO_WASM+, beside what
-  # +env+ adds. Off Windows the child leads a process group of its own, so
-  # what it forks dies with it.
+  # +env+ adds, and waits through +ChildHandshake+. Off Windows the child
+  # leads a process group of its own, so what it forks dies with it.
   def spawn_ruby(script, *, env: {}, **streams)
     streams[:pgroup] = true unless Gem.win_platform?
     Process.spawn(env.merge("KOBAKO_WASM" => E2eGuestHelper::REAL_WASM), RbConfig.ruby, "-I", TestPaths.source("lib"),
-                  "-e", script, *, **streams)
+                  "-r", File.expand_path("child_handshake", __dir__), "-e", script, *, **streams)
   end
 
   # Whether +pid+ exited within +seconds+; one that did not is killed, with

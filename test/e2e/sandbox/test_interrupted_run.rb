@@ -59,7 +59,7 @@ class TestE2EInterruptedRun < Minitest::Test
     rescue Timeout::Error
       "Timeout::Error"
     end
-    sleep 0.001 until waiting.stat(:runs_waiting) == 1
+    ChildHandshake.wait_until("the run never waited on the directory") { waiting.stat(:runs_waiting) == 1 }
     waiter.raise(Timeout::Error)
     print waiter.value
     release << true
