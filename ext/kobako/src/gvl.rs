@@ -332,6 +332,11 @@ where
     let run = escape::Run::enter(ruby, waiting, release && scheduler_takes_waits(ruby))?;
     let f = setup()?;
     let (ran, gvl) = serve(ruby, release, waiting, run.state(), f)?;
+    // The caller took the GVL back without checking for interrupts, so one
+    // that arrived as the run ended is still pending. Settling the run calls
+    // Ruby, where it would raise and be lost or panic; it is held as the run
+    // holds any other, and raised again once the run settles.
+    escape::hold_interrupts();
     fork::tell_pitchfork_past_trust(ruby);
     Ok((ran, run.end(), gvl))
 }
