@@ -49,12 +49,14 @@ thread_local! {
     static GVL_RELEASED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Keep the calling Ruby thread on the native thread it runs on, for good.
-/// Ruby's M:N scheduler may go on with a Ruby thread on another native thread
-/// each time it takes the GVL back, while a run and its waits keep state in
-/// their native thread's locals across the Ruby they call; CRuby gives an
-/// extension that does a dedicated native thread, as Go's `LockOSThread`.
-/// Ruby 3.3 has no such call.
+/// Keep the calling Ruby thread on the native thread it runs on, for good, as
+/// Go's `LockOSThread` keeps a goroutine. Under Ruby's M:N scheduler a
+/// process whose Threads ran a Sandbox giving the GVL up, and served its
+/// callbacks, crashes as Ruby exits, some processes in a hundred on Linux.
+/// What leaves the scheduler so is not found: no thread-local here is read
+/// on another native thread, and the crash needs neither a guest's thread
+/// still alive nor a Sandbox still held. A Thread with a native thread of its
+/// own never enters that scheduler. Ruby 3.3 has no such call.
 fn keep_native_thread() {
     // SAFETY: CRuby allows the call from any Ruby thread holding the GVL, and
     // it only marks that thread's native thread as its own.
