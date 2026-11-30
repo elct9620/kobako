@@ -37,6 +37,13 @@ class KobakoBenchV2RowTest < Minitest::Test
     assert_same sandbox, minus.sandbox, "a minus step given no Sandbox must run on the one the row builds"
   end
 
+  def test_a_minus_step_given_a_sandbox_runs_on_its_own
+    own = ->(_rate) {}
+    minus = build(sandbox: ->(_rate) {}, minus: { sandbox: own }).minus
+
+    assert_same own, minus.sandbox, "a minus step given its own Sandbox must run on it, not on the row's"
+  end
+
   def test_a_row_reporting_quantities_refuses_a_minus_step
     error = assert_raises(ArgumentError) { build(quantities: reporting, minus: { step: ->(_) {} }) }
 
