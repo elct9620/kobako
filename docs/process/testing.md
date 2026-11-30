@@ -8,6 +8,7 @@ How a test in kobako is judged while it is written: what its verdict may rest on
 | which conditions a test does not control | Premises |
 | what a host may not give | Platform Capabilities |
 | what a wait owes its reader | Waits |
+| how each proof is run | Proofs |
 
 ## Structural Verdicts
 
@@ -59,3 +60,15 @@ A failure states what decides the next step, so a wait reports what never happen
 | on another thread | an upper bound, and the event it waited for |
 | on a child process | the child's standard error in the failure |
 | on a subject that can end | its own end as soon as the subject ends |
+
+## Proofs
+
+Each proof has a way to run it. A soak repeats the tests a change touched, many at once, on this host and in a Linux container.
+
+| Proof | Run |
+|---|---|
+| red | break the promise by hand, then run the test |
+| green, here | `rake "test:soak[<files>]"` |
+| green, on Linux | `rake "test:soak:linux[<files>]"` |
+
+A soak meets a failure that one run in twenty-five shows. A rarer one needs a pause point, since no count of runs places it. A push soaks the tests it changed and holds for a failure, never for a soak that ran long.

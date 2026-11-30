@@ -21,7 +21,7 @@ Every change follows these rules. An earlier row wins on conflict.
 | Code | `vfs` aligns behavior and logic to Linux VFS; `filesystem` follows the spec |
 | Code | Fix a gap in its own layer; wrapper changes go to `beni` upstream |
 | Tooling | `bundle exec rake` is the gate |
-| Tooling | `rake hooks:install` once per clone, so a push first runs the Rust tests only Linux builds |
+| Tooling | `rake hooks:install` once per clone, so a push first runs the Rust tests only Linux builds and soaks the tests it changed |
 | Tooling | Push a change a Linux-only Ruby test witnesses after it passes in a container |
 | Tooling | Fit the code to a lint; widen only for an RBS conflict or wiggle output |
 | Tooling | Reach for a stdlib RBS `library` first |
@@ -40,6 +40,7 @@ These commands are missing from `rake -T`.
 | Task | Command |
 |---|---|
 | One test file | `bundle exec ruby -Ilib -Itest <file>`, plus `-n /pattern/` for one test |
+| A new test's green, under load | `rake "test:soak[<files>]"`, and `test:soak:linux` for a Linux container |
 | Check against the spec | `sumi verify` |
 | Where a scenario is declared and claimed | `sumi inspect <id>`, or `<path:line>` for the reverse |
 | What each feature's tests witness | `sumi stats` |

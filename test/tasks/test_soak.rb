@@ -1,0 +1,72 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "rbconfig"
+require "tmpdir"
+
+require_relative "../../tasks/support/soak"
+
+# Unit coverage for the soak behind +rake test:soak+: which tests a path
+# names, and what repeated runs of them report. The runs here are small Ruby
+# commands, so the cases hold whatever the real tests do.
+class KobakoSoakTest < Minitest::Test
+  # Far past any slowdown; every case ends on its count of runs instead.
+  BACKSTOP = 60
+
+  def test_a_ruby_test_file_names_itself
+    target = Soak.targets(["test/tasks/test_soak.rb"]).first
+
+    assert_equal "test/tasks/test_soak.rb", target.label,
+                 "rake test:soak given a Ruby test file must soak that file"
+    assert_equal "test/tasks/test_soak.rb", target.command.last,
+                 "rake test:soak must run a Ruby test file as the file itself"
+  end
+
+  def test_a_path_that_is_no_test_names_none
+    assert_empty Soak.targets(%w[lib/kobako.rb test/support/handshake.rb test/tasks/test_gone.rb README.md]),
+                 "rake test:soak given no test file, or one that is gone, must soak nothing"
+  end
+
+  def test_a_rust_module_names_its_own_tests
+    assert_equal [["net::tcp::"], ["vfs::"], []], %w[net/tcp vfs/mod lib].map { |source| Soak.rust_filter(source) },
+                 "rake test:soak given a Rust source file must run that module's tests, and a crate's root file all"
+  end
+
+  def test_every_run_that_fails_keeps_its_output
+    outcome = soak(command("warn 'broke'; exit 1"), command("exit 0"), runs: 3)
+
+    assert_equal [6, 3], [outcome.runs, outcome.failures.size],
+                 "a soak of two tests, three runs each, one always failing, must report six runs and three failures"
+    assert_equal ["broke\n"], outcome.failures.map { |log| File.read(log) }.uniq,
+                 "a failed run's output must stay where the report names it"
+    refute_predicate outcome, :held?, "a soak holding a failed run must not hold"
+  end
+
+  def test_runs_that_all_pass_hold
+    outcome = soak(command("exit 0"), runs: 4)
+
+    assert_equal [4, []], [outcome.runs, outcome.failures], "four passing runs must report four runs and no failure"
+    assert_predicate outcome, :held?, "a soak whose every run passed must hold"
+  end
+
+  def test_a_test_no_run_of_which_ended_is_named
+    outcome = soak(command("sleep"), runs: 1, budget: 0.2)
+
+    assert_equal ["sleep"], outcome.unfinished, "a test still running when the time is up must be named as unfinished"
+    refute_predicate outcome, :held?, "a soak that saw no run of a test end must not hold"
+  end
+
+  private
+
+  def command(script) = Soak::Target.new(label: script, command: [RbConfig.ruby, "-e", script], directory: Dir.pwd)
+
+  def soak(*targets, runs:, budget: BACKSTOP)
+    @logs = Dir.mktmpdir("kobako-soak")
+    Soak.run(targets, budget: budget, logs: @logs, copies: 2, runs: runs)
+  end
+
+  def teardown
+    FileUtils.rm_rf(@logs) if @logs
+    super
+  end
+end

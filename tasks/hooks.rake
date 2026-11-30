@@ -6,10 +6,11 @@
 
 namespace :hooks do
   desc "Register the repository's Git hooks in this clone (Git 2.54+): " \
-       "a push first runs the Linux-only tests in docker."
+       "a push first runs the Linux-only tests in docker, and soaks the tests it changed."
   task :install do
-    sh "git", "config", "set", "hook.linux-tests.event", "pre-push"
-    sh "git", "config", "set", "hook.linux-tests.command",
-       '"$(git rev-parse --show-toplevel)/.githooks/linux-tests.sh"'
+    %w[linux-tests soak].each do |hook|
+      sh "git", "config", "set", "hook.#{hook}.event", "pre-push"
+      sh "git", "config", "set", "hook.#{hook}.command", %("$(git rev-parse --show-toplevel)/.githooks/#{hook}.sh")
+    end
   end
 end
