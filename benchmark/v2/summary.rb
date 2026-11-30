@@ -32,17 +32,17 @@ module Kobako
           values = samples.map { |sample| sample["quantities"] }
           {
             "quantities" => read(values, quantities),
-            "spread" => quantities.keys.filter_map { |name| spread_of(values.map { |value| value[name] }) }.max || 0.0,
+            "spread" => quantities.keys.map { |name| dispersion(values.map { |value| value[name] }) }.max,
             "samples" => values.map { |value| { "quantities" => value } }
           }
         end
 
         # Each declared quantity across +values+, Hashes of them by name, read
-        # as it declares; +nil+ when a start could not read it.
+        # as it declares.
         def read(values, quantities)
           quantities.to_h do |name, quantity|
             series = values.map { |value| value.fetch(name) }
-            [name, quantity.reading == :max ? maximum(series) : median(series)]
+            [name, quantity.reading == :max ? series.max : median(series)]
           end
         end
 
@@ -68,11 +68,6 @@ module Kobako
         end
 
         def median(series) = series.none?(&:nil?) ? quantile(series, 0.5) : nil
-
-        def maximum(series) = series.none?(&:nil?) ? series.max : nil
-
-        # The dispersion of a quantity some start could not read is unknown.
-        def spread_of(series) = series.none?(&:nil?) ? dispersion(series) : nil
 
         def dispersion(series)
           middle = quantile(series, 0.5)

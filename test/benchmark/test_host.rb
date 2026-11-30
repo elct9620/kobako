@@ -10,8 +10,7 @@ class KobakoBenchV2HostTest < Minitest::Test
 
   def test_memory_the_process_touches_is_resident
     before = HOST.resident_set_size
-    skip "this platform reports no resident set size" if before.nil?
-
+    refute_nil before, "macOS and Linux, where the benchmark runs, must report the resident set size"
     held = "x" * (64 * 1024 * 1024)
 
     assert_operator HOST.resident_set_size - before, :>=, 32 * 1024 * 1024,

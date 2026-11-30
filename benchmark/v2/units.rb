@@ -17,11 +17,8 @@ module Kobako
         # of the larger unit rather than 1000 of the smaller.
         ROUNDS_UP = 1 - 0.0005
 
-        # +value+ as +unit+ shows it, +:seconds+ or +:bytes+; a value the
-        # platform could not read shows as a dash.
+        # +value+ as +unit+ shows it, +:seconds+ or +:bytes+.
         def show(value, unit)
-          return "—" if value.nil?
-
           steps = unit == :bytes ? BYTES : SECONDS
           scale, name = steps.find { |step, _| value.abs >= step * ROUNDS_UP } || steps.last
           "#{figures(value / scale)} #{name}"

@@ -18,10 +18,6 @@ class KobakoBenchV2UnitsTest < Minitest::Test
                  "a value that rounds to a thousand of one unit must read as one of the next"
   end
 
-  def test_a_value_the_platform_could_not_read_shows_as_a_dash
-    assert_equal "—", UNITS.show(nil, :bytes), "a quantity a platform gives no value for must show as a dash"
-  end
-
   def test_bytes_read_in_binary_units
     assert_equal "431 KiB", UNITS.show(431 * 1024, :bytes), "bytes must read in KiB, MiB, and GiB"
   end
