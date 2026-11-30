@@ -28,10 +28,13 @@ module Kobako
 
         def unsteady?(*sides) = sides.any? { |side| side["spread"] > THRESHOLD / 2 }
 
+        # +nil+ too for a row reporting its own quantities, which is not
+        # timed.
         def note(previous, current)
-          return if previous.nil? || ratio(previous["time"], current["time"]).between?(1 - THRESHOLD, 1 + THRESHOLD)
+          return if previous.nil? || current["time"].nil?
 
-          "time moved #{format("%.2f", ratio(previous["time"], current["time"]))}x"
+          moved = ratio(previous["time"], current["time"])
+          "time moved #{format("%.2f", moved)}x" unless moved.between?(1 - THRESHOLD, 1 + THRESHOLD)
         end
 
         def regressed?(previous, current)

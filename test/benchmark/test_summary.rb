@@ -2,6 +2,7 @@
 
 require "test_helper"
 
+require_relative "../../benchmark/v2/row"
 require_relative "../../benchmark/v2/summary"
 
 # One version's row is summarised across the session's worker starts.
@@ -38,6 +39,19 @@ class KobakoBenchV2SummaryTest < Minitest::Test
 
     assert_equal [1.0, 2.0], summary["samples"].map { |raw| raw["instructions"] },
                  "the summary must keep each worker start's raw values"
+  end
+
+  def test_a_reported_quantity_is_read_as_its_row_declares
+    quantity = Kobako::Bench::V2::Row::Quantity
+    declared = { "peak" => quantity.new(reading: :max, unit: :seconds),
+                 "size" => quantity.new(reading: :median, unit: :bytes) }
+    starts = [[1.0, 10.0], [5.0, 30.0], [2.0, 20.0]].map do |peak, size|
+      { "quantities" => { "peak" => peak, "size" => size } }
+    end
+    summary = SUMMARY.of(starts, declared)
+
+    assert_equal({ "peak" => 5.0, "size" => 20.0 }, summary["quantities"],
+                 "a quantity read at its maximum must keep the largest start, one read at its median the middle one")
   end
 
   def test_segments_are_the_median_of_each_segment

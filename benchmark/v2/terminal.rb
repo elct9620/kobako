@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require_relative "registry"
+require_relative "units"
+
 module Kobako
   module Bench
     module V2
       # The lines a session prints for its maintainer: each row's verdict,
-      # the ratios the gate read, and the current version's segments.
+      # the ratios the gate read, and the current version's segments, or the
+      # quantities a row reports in their own units.
       module Terminal
         module_function
 
@@ -16,7 +20,15 @@ module Kobako
         def line(row)
           current = row["current"]
           [row["id"].ljust(40), row["gate"].ljust(10), ratios(row["previous"], current),
-           "time #{seconds(current["time"])}", segments(current["segments"]), row["note"]].compact.join("  ")
+           values(row["id"], current), row["note"]].compact.join("  ")
+        end
+
+        def values(id, current)
+          reported = current["quantities"]
+          return "time #{seconds(current["time"])} #{segments(current["segments"])}".strip unless reported
+
+          quantities = V2.fetch_row(id).quantities
+          reported.map { |name, value| "#{name} #{Units.show(value, quantities[name].unit)}" }.join(" ")
         end
 
         def ratios(previous, current)
@@ -33,11 +45,7 @@ module Kobako
           segments&.map { |name, value| "#{name} #{seconds(value)}" }&.join(" ")
         end
 
-        def seconds(value)
-          return format("%.1fms", value * 1e3) if value >= 1e-3
-
-          format("%.1fus", value * 1e6)
-        end
+        def seconds(value) = Units.show(value, :seconds)
       end
     end
   end

@@ -7,13 +7,18 @@ module Kobako
       # each quantity, the spread of the quantity the row is judged by, and
       # every start's raw values. The spread is taken between starts, never
       # between the steps inside one, as those share a process and are no
-      # independent samples.
+      # independent samples. A row reporting its own quantities reads each as
+      # it declares, its median or its maximum.
       module Summary
         QUANTITIES = %w[time instructions allocations].freeze
 
         module_function
 
-        def of(samples)
+        # +quantities+ are the row's declared Row::Quantity values by name,
+        # none for a timed row.
+        def of(samples, quantities = {})
+          return reported(samples, quantities) unless quantities.empty?
+
           values = QUANTITIES.to_h { |key| [key, samples.map { |sample| sample[key] }] }
           {
             **values.transform_values { |series| median(series) },
@@ -21,6 +26,30 @@ module Kobako
             "segments" => segments(samples),
             "samples" => samples.map { |sample| sample.slice(*QUANTITIES) }
           }
+        end
+
+        def reported(samples, quantities)
+          values = samples.map { |sample| sample["quantities"] }
+          {
+            "quantities" => read(values, quantities),
+            "spread" => quantities.keys.map { |name| dispersion(values.map { |value| value[name] }) }.max,
+            "samples" => values.map { |value| { "quantities" => value } }
+          }
+        end
+
+        # Each declared quantity across +values+, Hashes of them by name, read
+        # as it declares.
+        def read(values, quantities)
+          quantities.to_h do |name, quantity|
+            series = values.map { |value| value.fetch(name) }
+            [name, quantity.reading == :max ? series.max : median(series)]
+          end
+        end
+
+        # A reference's value across the starts: its median time, or each of
+        # a quantity row's quantities read as declared.
+        def reference(series, quantities)
+          quantities.empty? ? median(series) : read(series, quantities)
         end
 
         # The counts' spread when they were read, the time's otherwise: the

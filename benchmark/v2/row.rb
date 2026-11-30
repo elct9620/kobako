@@ -14,26 +14,68 @@ module Kobako
       # worker, or +:alone+ for one run once in a worker of its own, its cache
       # +:primed+ or +:empty+. +iterations+ is how many steps one execution
       # times.
-      class Row < Data.define(:id, :title, :unit, :sandbox, :step, :fresh, :references, :instructions,
-                              :since, :worker, :cache, :iterations)
+      #
+      # A row with +quantities+ is not timed: its step measures what they name
+      # itself and answers a Hash of those values, as each reference's work
+      # does too, and the counts never gate it.
+      class Row < Data.define(:id, :title, :unit, :sandbox, :step, :fresh, :references, :quantities,
+                              :instructions, :since, :worker, :cache, :iterations)
+        # A plain-Ruby way of doing the row's work: +title+ says what it is to
+        # a reader of the report, +work+ does it once.
+        Reference = Data.define(:title, :work)
+
+        # A value a step reports: +reading+ is how its values across steps
+        # and worker starts become one, +:median+ or +:max+, and +unit+ how
+        # it is shown, +:seconds+ or +:bytes+.
+        Quantity = Data.define(:reading, :unit) do
+          def initialize(reading:, unit:)
+            Row.one_of(reading, READINGS, "reading")
+            Row.one_of(unit, UNITS, "unit")
+            super
+          end
+        end
+
         DEFAULTS = {
           sandbox: ->(rate) { Kobako::Sandbox.new(sample_rate: rate) },
-          fresh: false, references: {}, instructions: true, since: nil,
+          fresh: false, references: {}, quantities: {}, since: nil,
           worker: :shared, cache: :primed, iterations: 100
         }.freeze
         WORKERS = %i[shared alone].freeze
         CACHES = %i[primed empty].freeze
+        READINGS = %i[median max].freeze
+        UNITS = %i[seconds bytes].freeze
 
-        # A row from +fields+, the ones left out taking DEFAULTS.
+        # A row from +fields+, the ones left out taking DEFAULTS. A row
+        # reporting quantities is never counted, so its +instructions+
+        # defaults to false and refuses true.
         def self.build(**fields)
-          row = new(**DEFAULTS, **fields)
-          raise ArgumentError, "unknown worker #{row.worker.inspect}" unless WORKERS.include?(row.worker)
-          raise ArgumentError, "unknown cache #{row.cache.inspect}" unless CACHES.include?(row.cache)
+          fields = DEFAULTS.merge(fields)
+          quantities = fields[:quantities].to_h { |name, quantity| [name.to_s, Quantity.new(**quantity)] }
+          instructions = fields.fetch(:instructions) { quantities.empty? }
+          raise ArgumentError, "row #{fields[:id]} reports quantities and cannot be counted" if
+            instructions && !quantities.empty?
 
-          row
+          new(**fields, references: references(fields[:references]), quantities: quantities,
+                        instructions: instructions)
+        end
+
+        def self.references(fields)
+          fields.to_h { |name, reference| [name.to_s, Reference.new(**reference)] }
+        end
+
+        def self.one_of(value, allowed, what)
+          raise ArgumentError, "unknown #{what} #{value.inspect}" unless allowed.include?(value)
+        end
+
+        def initialize(**fields)
+          Row.one_of(fields[:worker], WORKERS, "worker")
+          Row.one_of(fields[:cache], CACHES, "cache")
+          super
         end
 
         def alone? = worker == :alone
+
+        def reports_quantities? = !quantities.empty?
 
         # True when a version numbered +version+ can run the row.
         def runs_on?(version)

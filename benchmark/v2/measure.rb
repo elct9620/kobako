@@ -2,6 +2,7 @@
 
 require_relative "counter"
 require_relative "segments"
+require_relative "summary"
 
 module Kobako
   module Bench
@@ -10,7 +11,9 @@ module Kobako
       # then measured three times: for its time and its references' with the
       # GC on and nothing recorded, for its counts with the GC off, and for
       # its segments with every run recorded. A row alone is measured once,
-      # cold, for its time and its references'.
+      # cold, for its time and its references'. A row reporting quantities is
+      # measured once, for the values its step and its references' work
+      # answer.
       module Measure
         WARMUP = 3
         RECORDED_STEPS = 10
@@ -23,19 +26,42 @@ module Kobako
         def shared(row)
           stepper = stepper(row, 0)
           WARMUP.times { stepper.call }
+          return reported(row, row.iterations) { stepper.call.first } if row.reports_quantities?
+
+          timed(row, stepper)
+        end
+
+        def timed(row, stepper)
           {
             "time" => time(row.iterations) { stepper.call },
             **(row.instructions ? counts(row.iterations) { stepper.call } : UNCOUNTED),
             "segments" => segments(row),
-            "references" => row.references.transform_keys(&:to_s).transform_values { |work| reference(row, work) }
+            "references" => row.references.transform_values { |reference| reference(row, reference.work) }
           }
         end
 
         def alone(row)
+          return reported(row, 1) { stepper(row, 0).call.first } if row.reports_quantities?
+
           {
             "time" => time(1) { stepper(row, 0).call },
-            "references" => row.references.transform_keys(&:to_s).transform_values { |work| time(1, &work) }
+            "references" => row.references.transform_values { |reference| time(1, &reference.work) }
           }
+        end
+
+        # The values a quantity row's step answers over +steps+ calls of
+        # +block+, and its references' work over as many, each read as the
+        # row declares.
+        def reported(row, steps, &block)
+          {
+            "quantities" => read(row, steps, &block),
+            "references" => row.references.transform_values { |reference| read(row, steps, &reference.work) }
+          }
+        end
+
+        def read(row, steps, &block)
+          values = Array.new(steps) { block.call.transform_keys(&:to_s) }
+          Summary.read(values, row.quantities)
         end
 
         # A callable running one step at sample rate +rate+ and answering the

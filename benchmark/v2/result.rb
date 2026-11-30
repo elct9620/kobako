@@ -60,7 +60,7 @@ module Kobako
           previous = previous_side(row, collected["previous"])
           {
             "id" => row.id, "previous" => previous, "current" => current,
-            "references" => references(collected["current"].rows[row.id]),
+            "references" => references(row, collected["current"].rows[row.id]),
             "gate" => Gate.verdict(previous, current, gated: gated),
             "note" => Gate.note(previous, current)
           }
@@ -72,7 +72,7 @@ module Kobako
           failure = samples.find { |sample| sample["error"] }
           raise "#{row.id} failed: #{failure["error"]}" if failure
 
-          Summary.of(samples)
+          Summary.of(samples, row.quantities)
         end
 
         # +nil+ when there is no previous version or it could not run the row.
@@ -80,12 +80,12 @@ module Kobako
           samples = side&.rows&.[](row.id)
           return if samples.nil? || samples.any? { |sample| sample["error"] }
 
-          Summary.of(samples)
+          Summary.of(samples, row.quantities)
         end
 
-        def references(samples)
-          samples.first["references"].keys.to_h do |name|
-            [name, Summary.median(samples.map { |sample| sample["references"][name] })]
+        def references(row, samples)
+          row.references.keys.to_h do |name|
+            [name, Summary.reference(samples.map { |sample| sample["references"][name] }, row.quantities)]
           end
         end
       end

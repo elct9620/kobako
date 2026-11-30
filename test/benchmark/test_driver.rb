@@ -3,6 +3,7 @@
 require "test_helper"
 
 require_relative "../../benchmark/v2/driver"
+require_relative "../../benchmark/v2/measure"
 
 # A session runs each row in real worker processes on a built kobako and
 # merges what they measured. Both sides here are the working tree, which
@@ -19,7 +20,7 @@ class KobakoBenchV2DriverTest < Minitest::Test
 
   def session(roots)
     Kobako::Bench::V2::Driver.new(roots: roots, starts: 1, requires: [SMOKE],
-                                  rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only]).call
+                                  rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only smoke/reported]).call
   end
 
   def row(result, id) = result["rows"].find { |row| row["id"] == id }
@@ -42,8 +43,19 @@ class KobakoBenchV2DriverTest < Minitest::Test
                     "a row alone must be timed in a worker of its own"
   end
 
+  def test_a_row_reporting_quantities_keeps_what_its_step_answered
+    reported = row(session({ "current" => ROOT }), "smoke/reported")
+    steps = Kobako::Bench::V2::Measure::WARMUP + Kobako::Bench::V2.fetch_row("smoke/reported").iterations
+
+    assert_equal({ "count" => steps, "size" => 1024 }, reported["current"]["quantities"],
+                 "a reported quantity must be read as the row declares: its largest value, or its median")
+    assert_nil reported["current"]["time"], "a row reporting its own quantities must not be timed"
+    assert_equal({ "count" => 1, "size" => 2048 }, reported["references"]["plain"],
+                 "a reference of a reporting row must keep the quantities its work answered")
+  end
+
   def test_a_session_without_a_previous_version_marks_every_row_new
-    assert_equal %w[new new new], session({ "current" => ROOT })["rows"].map { |row| row["gate"] },
+    assert_equal %w[new new new new], session({ "current" => ROOT })["rows"].map { |row| row["gate"] },
                  "a session without a previous version must mark every row new"
   end
 
