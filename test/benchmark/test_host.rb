@@ -8,7 +8,11 @@ require_relative "../../benchmark/v2/host"
 class KobakoBenchV2HostTest < Minitest::Test
   HOST = Kobako::Bench::V2::Host
 
+  # The size is the whole process's, so a collection freeing other memory
+  # inside the window would hide what the write added; none runs there.
   def test_memory_the_process_touches_is_resident
+    GC.start
+    GC.disable
     before = HOST.resident_set_size
     refute_nil before, "macOS and Linux, where the benchmark runs, must report the resident set size"
     held = "x" * (64 * 1024 * 1024)
@@ -16,6 +20,8 @@ class KobakoBenchV2HostTest < Minitest::Test
     assert_operator HOST.resident_set_size - before, :>=, 32 * 1024 * 1024,
                     "writing 64 MiB must raise the resident set size by most of it"
     held.clear
+  ensure
+    GC.enable
   end
 
   def test_work_spends_cpu_time
