@@ -22,6 +22,13 @@ module Kobako
           end
 
           def keys = @store.keys
+
+          # Hand each of the first +count+ keys to the caller's block, as a
+          # tool walking its records does.
+          def each_key(count, &block)
+            keys.first(count).each(&block)
+            nil
+          end
         end
 
         # The fetch tool: every URL answers the same 4 KiB page.
@@ -77,14 +84,22 @@ module Kobako
           }
         RUBY
 
+        # A string-bound script: split a page into lines, reshape each, and
+        # join them back.
+        STRINGS = <<~RUBY
+          page = "kobako sandbox benchmark page\\n" * 200
+          page.split("\\n").map { |line| line.upcase.reverse + line.size.to_s }.join(",").size
+        RUBY
+
         module_function
 
-        # A Sandbox at sample rate +rate+ with the tools bound, a workspace
-        # mounted, and an API network entry, as an agent's host builds one;
-        # +options+ are the Sandbox's others, such as +gvl+.
-        def code_mode_sandbox(rate, **options)
+        # A Sandbox at sample rate +rate+ with the tools bound, +store+ the
+        # key-value tool's records, a workspace mounted, and an API network
+        # entry, as an agent's host builds one; +options+ are the Sandbox's
+        # others, such as +gvl+.
+        def code_mode_sandbox(rate, store: KvStore.new, **options)
           Kobako::Sandbox.new(sample_rate: rate, **options)
-                         .bind("KV::Store", KvStore.new)
+                         .bind("KV::Store", store)
                          .bind("WebFetch::Client", WebFetch.new)
                          .mount("/workspace", Kobako::Filesystem::Tmpfs.new)
                          .network(:api) { |net| net.endpoint("api.example.com", port: 443) }
@@ -92,8 +107,12 @@ module Kobako
 
         # Run the step on +sandbox+, granting this invocation its own
         # writable workspace and the API, and answer the Execution.
-        def code_mode_step(sandbox)
-          sandbox.eval(CODE_MODE_STEP) do |ctx|
+        def code_mode_step(sandbox) = code_mode_eval(sandbox, CODE_MODE_STEP)
+
+        # Run +script+ on +sandbox+ under the grants a Code Mode step's
+        # invocation is given, and answer the Execution.
+        def code_mode_eval(sandbox, script)
+          sandbox.eval(script) do |ctx|
             ctx.mount("/workspace", Kobako::Filesystem::Tmpfs.new, access: :read_write)
             ctx.network(:api) { |net| net.endpoint("api.example.com", port: 443) }
           end
