@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use magnus::scan_args::{get_kwargs, scan_args};
 use magnus::{
-    function, method, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule, Ruby, Value,
+    function, method, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule, Ruby,
+    TypedData, Value,
 };
 
 use kobako_runtime::net::{Backends, IpProtocol, Mock};
@@ -27,6 +28,8 @@ impl MockNet {
     }
 }
 
+/// Defines the class the `#[magnus::wrap]` name resolves to, and looks it
+/// up once, before any object is wrapped.
 pub(super) fn register(network: RModule) -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("Ruby thread");
     let mock = network.define_class("Mock", ruby.class_object())?;
@@ -37,6 +40,7 @@ pub(super) fn register(network: RModule) -> Result<(), MagnusError> {
     mock.define_method("hold", method!(hold, 1))?;
     mock.define_method("lookups", method!(lookups, 0))?;
     mock.define_method("dialed_addresses", method!(dialed_addresses, 0))?;
+    MockNet::class(&ruby);
     Ok(())
 }
 
