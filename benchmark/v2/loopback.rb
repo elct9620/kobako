@@ -41,8 +41,10 @@ module Kobako
           @port = Integer(@reader.gets)
         end
 
+        # KILL, as Windows terminates a process on no other signal; the
+        # server keeps nothing that needs closing.
         def stop
-          Process.kill(:TERM, @pid)
+          Process.kill(:KILL, @pid)
           Process.wait(@pid)
           @reader.close
         end
