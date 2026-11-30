@@ -21,6 +21,14 @@ Kobako::Bench::V2.row(
   step: ->(sandbox) { sandbox.eval("1 + 1") }
 )
 
+# A row measured against its minus step: what four sums add to an empty
+# run, per sum.
+Kobako::Bench::V2.row(
+  id: "smoke/paired", title: "One sum", unit: "time per sum", iterations: 20, per: 4,
+  step: ->(sandbox) { sandbox.eval("1 + 1; 1 + 1; 1 + 1; 1 + 1") },
+  minus: { step: ->(sandbox) { sandbox.eval("nil") } }
+)
+
 # A row whose step reports its own values: a step number that grows with
 # each call, read at its largest, and a constant size read at its median.
 steps = 0

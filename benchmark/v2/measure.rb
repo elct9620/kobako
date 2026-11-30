@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "counter"
+require_relative "paired"
 require_relative "segments"
 require_relative "summary"
 
@@ -27,6 +28,7 @@ module Kobako
           stepper = stepper(row, 0)
           WARMUP.times { stepper.call }
           return reported(row, row.iterations) { stepper.call.first } if row.reports_quantities?
+          return paired(row, stepper) if row.paired?
 
           timed(row, stepper)
         end
@@ -35,9 +37,24 @@ module Kobako
           {
             "time" => time(row.iterations) { stepper.call },
             **(row.instructions ? counts(row.iterations) { stepper.call } : UNCOUNTED),
-            "segments" => segments(row),
-            "references" => row.references.transform_values { |reference| reference(row, reference.work) }
+            **observed(row)
           }
+        end
+
+        # A row's segments, and its references' time.
+        def observed(row)
+          { "segments" => segments(row),
+            "references" => row.references.transform_values { |reference| reference(row, reference.work) } }
+        end
+
+        # A row measured against its minus step, the two called in turns: each
+        # value is what the step adds per repeat, and the sample keeps both
+        # sides per step.
+        def paired(row, stepper)
+          minus = stepper(row, 0, row.minus)
+          WARMUP.times { minus.call }
+          step, base = Paired.sides(row.iterations, [stepper, minus], counted: row.instructions)
+          { **Paired.difference(step, base, row.per), "paired" => { "step" => step, "minus" => base }, **observed(row) }
         end
 
         def alone(row)
@@ -64,22 +81,22 @@ module Kobako
           Summary.read(values, row.quantities)
         end
 
-        # A callable running one step at sample rate +rate+ and answering the
-        # Execution with the seconds its Sandbox took to build, 0 when the
-        # row reuses one.
-        def stepper(row, rate)
-          return -> { [row.step.call(row.sandbox.call(rate)), 0.0] } if row.alone?
-          return -> { created(row, rate) } if row.fresh
+        # A callable running one step of +side+, the row's own or its minus
+        # step, at sample rate +rate+ and answering the Execution with the
+        # seconds its Sandbox took to build, 0 when the row reuses one.
+        def stepper(row, rate, side = row)
+          return -> { [side.step.call(side.sandbox.call(rate)), 0.0] } if row.alone?
+          return -> { created(side, rate) } if row.fresh
 
-          sandbox = row.sandbox.call(rate)
-          -> { [row.step.call(sandbox), 0.0] }
+          sandbox = side.sandbox.call(rate)
+          -> { [side.step.call(sandbox), 0.0] }
         end
 
-        def created(row, rate)
+        def created(side, rate)
           start = now
-          sandbox = row.sandbox.call(rate)
+          sandbox = side.sandbox.call(rate)
           create = now - start
-          [row.step.call(sandbox), create]
+          [side.step.call(sandbox), create]
         end
 
         # Seconds per call of +block+ over +steps+ calls; the block takes no

@@ -18,11 +18,19 @@ module Kobako
       # A row with +quantities+ is not timed: its step measures what they name
       # itself and answers a Hash of those values, as each reference's work
       # does too, and the counts never gate it.
+      #
+      # A row with +minus+ measures what its step adds to another: each
+      # value is the step's less the minus step's, run in turns beside it,
+      # divided by +per+, the times the step repeats the part it measures.
       class Row < Data.define(:id, :title, :unit, :sandbox, :step, :fresh, :references, :quantities,
-                              :instructions, :since, :worker, :cache, :iterations)
+                              :instructions, :since, :worker, :cache, :iterations, :minus, :per)
         # A plain-Ruby way of doing the row's work: +title+ says what it is to
         # a reader of the report, +work+ does it once.
         Reference = Data.define(:title, :work)
+
+        # The step a row's values are reduced by, on a Sandbox +sandbox+
+        # builds; either left out is the row's own.
+        Minus = Data.define(:sandbox, :step)
 
         # A value a step reports: +reading+ is how its values across steps
         # and worker starts become one, +:median+ or +:max+, and +unit+ how
@@ -38,7 +46,7 @@ module Kobako
         DEFAULTS = {
           sandbox: ->(rate) { Kobako::Sandbox.new(sample_rate: rate) },
           fresh: false, references: {}, quantities: {}, since: nil,
-          worker: :shared, cache: :primed, iterations: 100
+          worker: :shared, cache: :primed, iterations: 100, minus: nil, per: 1
         }.freeze
         WORKERS = %i[shared alone].freeze
         CACHES = %i[primed empty].freeze
@@ -56,7 +64,19 @@ module Kobako
             instructions && !quantities.empty?
 
           new(**fields, references: references(fields[:references]), quantities: quantities,
-                        instructions: instructions)
+                        instructions: instructions, minus: minus(fields))
+        end
+
+        # A minus step only reduces a timed row measured beside the others.
+        def self.minus(fields)
+          return if fields[:minus].nil?
+          unless fields[:quantities].empty?
+            raise ArgumentError,
+                  "row #{fields[:id]} reports quantities and has no minus"
+          end
+          raise ArgumentError, "row #{fields[:id]} runs alone and has no minus" unless fields[:worker] == :shared
+
+          Minus.new(sandbox: fields[:sandbox], step: fields[:step], **fields[:minus])
         end
 
         def self.references(fields)
@@ -76,6 +96,8 @@ module Kobako
         def alone? = worker == :alone
 
         def reports_quantities? = !quantities.empty?
+
+        def paired? = !minus.nil?
 
         # True when a version numbered +version+ can run the row.
         def runs_on?(version)

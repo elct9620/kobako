@@ -24,7 +24,7 @@ module Kobako
             **values.transform_values { |series| median(series) },
             "spread" => spread(values),
             "segments" => segments(samples),
-            "samples" => samples.map { |sample| sample.slice(*QUANTITIES) }
+            "samples" => samples.map { |sample| sample.slice(*QUANTITIES, "paired") }
           }
         end
 

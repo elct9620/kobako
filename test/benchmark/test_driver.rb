@@ -54,6 +54,18 @@ class KobakoBenchV2DriverTest < Minitest::Test
                  "a reference of a reporting row must keep the quantities its work answered")
   end
 
+  def test_a_row_with_a_minus_step_reads_what_its_step_adds_per_repeat
+    result = Kobako::Bench::V2::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE],
+                                           rows: %w[smoke/paired]).call
+    current = row(result, "smoke/paired")["current"]
+    paired = current["samples"].first["paired"]
+
+    %w[time allocations].each do |key|
+      assert_in_delta (paired["step"][key] - paired["minus"][key]) / 4, current[key], 1e-12,
+                      "a row's #{key} must be what its step adds to its minus step, over the repeats it names"
+    end
+  end
+
   def test_a_session_without_a_previous_version_marks_every_row_new
     assert_equal %w[new new new new], session({ "current" => ROOT })["rows"].map { |row| row["gate"] },
                  "a session without a previous version must mark every row new"
