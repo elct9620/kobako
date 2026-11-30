@@ -50,7 +50,7 @@ class KobakoStatsTest < Minitest::Test
 
   def test_non_implementation_artifacts_are_excluded
     %w[Gemfile.lock crates/Cargo.lock docs/diagram.svg data/.keep
-       benchmark/results/2026-07-01-abc1234.json benchmark/baseline.json].each do |path|
+       benchmark/results.json].each do |path|
       assert Stats.excluded?(path),
              "generated artifact #{path} through excluded? must be excluded from the count"
     end

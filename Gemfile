@@ -34,7 +34,7 @@ group :development do
   gem "steep", "~> 2.1", require: false
 
   # Reads the process's retired-instruction count for the benchmark gate in
-  # benchmark/v2/. A default gem only through Ruby 3.4.
+  # benchmark/. A default gem only through Ruby 3.4.
   gem "fiddle", "~> 1.1", require: false
 
   # The Fiber scheduler the tests hand a run's wait to. A Host App brings

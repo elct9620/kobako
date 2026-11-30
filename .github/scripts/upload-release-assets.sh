@@ -3,10 +3,9 @@
 # named by $TAG. Expects the kobako-wasm artifact under data/ and the
 # built gems under pkg/.
 #
-# The pure Guest Binary feeds `rake bench:confirm[<version>]` (paired
-# regression arbitration against the released build); the regexp and json
-# variants are downloadables for guests that opt the capability in, and
-# the .gem files are the RubyGems release backup.
+# The pure Guest Binary is a downloadable of the released build; the regexp
+# and json variants are downloadables for guests that opt the capability in,
+# and the .gem files are the RubyGems release backup.
 set -euo pipefail
 
 version="${TAG#v}"
