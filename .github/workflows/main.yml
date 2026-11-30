@@ -13,6 +13,7 @@ jobs:
   spec:
     runs-on: ubuntu-latest
     name: Specification
+    timeout-minutes: 5
     env:
       # Pinned by hand: nothing watches a release asset fetched over curl.
       # The digest is pinned alongside the tag because an asset can be replaced.
@@ -43,6 +44,7 @@ jobs:
   wasm:
     runs-on: ubuntu-latest
     name: Guest Binary
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +103,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: Ruby ${{ matrix.ruby }}${{ matrix.suffix }}
     needs: wasm
+    # A test that never ends stops here, well past the slowest run, instead
+    # of holding a runner for the six hours a job may otherwise take.
+    timeout-minutes: 30
     # The ext a test loads only needs to work, so the release profile builds
     # it without LTO and in more codegen units, as wasmtime-rb's CI does;
     # the shipped gems are built by the release workflow.
