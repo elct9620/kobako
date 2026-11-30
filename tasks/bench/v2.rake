@@ -51,4 +51,21 @@ namespace :bench do
       puts bench::Terminal.lines(result)
     end
   end
+
+  desc "Run the attribution tool [name] in benchmark/v2/tools/ on the working tree alone and print what it measured."
+  task :tool, [:name] do |_task, args|
+    require_relative "../../benchmark/v2/build"
+    require_relative "../../benchmark/v2/driver"
+    require_relative "../../benchmark/v2/terminal"
+
+    bench = Kobako::Bench::V2
+    name = args.fetch(:name)
+    tool = bench.tool(name)
+    require tool
+    result = Kobako::Bench::Lock.hold do
+      bench::Driver.new(roots: { "current" => bench::Build.current }, requires: [tool],
+                        rows: bench.tool_rows(name)).call
+    end
+    puts bench::Terminal.lines(result)
+  end
 end

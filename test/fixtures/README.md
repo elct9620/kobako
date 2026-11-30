@@ -129,7 +129,7 @@ Hand-written text-format module that satisfies the whole ABI and does nothing el
 0x10 0xc0   the registry's ok tag, then the payload codec's nil
 ```
 
-Unlike the fixtures above it exists for measurement rather than for a behaviour branch. `benchmark/host_invocation.rb` drives it, so the host's per-invocation cost is the total rather than a subtraction of two near-equal numbers. `test/e2e/sandbox/test_null_guest.rb` keeps it honest.
+Unlike the fixtures above it exists for measurement rather than for a behaviour branch. `rake bench:tool[host_invocation]` drives it, so the host's per-invocation cost is the total rather than a subtraction of two near-equal numbers. `test/e2e/sandbox/test_null_guest.rb` keeps it honest.
 
 ## `minimal_runaway_compile.wat`
 

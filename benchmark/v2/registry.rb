@@ -11,6 +11,10 @@ module Kobako
     module V2
       # Where the registered rows live; a session loads every file here.
       ROWS = File.join(__dir__, "rows", "**", "*.rb")
+      # Where the attribution tools live: rows a maintainer runs on this
+      # version alone when a session's segments do not say enough. A session
+      # never loads them.
+      TOOLS = File.join(__dir__, "tools")
 
       @rows = {}
 
@@ -29,6 +33,18 @@ module Kobako
         def fetch_row(id)
           @rows.fetch(id) { raise ArgumentError, "no row named #{id}" }
         end
+
+        # The file of the tool named +name+, its rows registered under
+        # +"<name>/"+.
+        def tool(name)
+          file = File.join(TOOLS, "#{name}.rb")
+          raise ArgumentError, "no tool named #{name}" unless File.file?(file)
+
+          file
+        end
+
+        # The ids of the rows the loaded tool +name+ registered.
+        def tool_rows(name) = @rows.keys.select { |id| id.start_with?("#{name}/") }
       end
     end
   end

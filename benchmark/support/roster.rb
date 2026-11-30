@@ -15,8 +15,6 @@ module Kobako
       catalog_handles
       yield_roundtrip
       preload_dispatch
-      dispatch_glue
-      host_invocation
     ].map { |name| Paths.probe(name) }.freeze
 
     # The measurement-method version of each suite, stamped into every
@@ -36,7 +34,6 @@ module Kobako
     # gated set, where the second pass would overwrite the first's rows.
     SWEEP_TASKS = %w[
       concurrent
-      guest_setup
       gvl_scheduling
       handoff
       memory
@@ -47,7 +44,7 @@ module Kobako
     # The characterization probes cheap enough to smoke: each drives the
     # default Guest Binary and finishes in seconds, so the reason to leave
     # one out of the wiring check does not apply.
-    SMOKE_CHARACTERIZATION = %w[guest_setup mount].freeze
+    SMOKE_CHARACTERIZATION = %w[mount].freeze
 
     # Every probe the smoke tests run. Derived from RELEASE_BENCHES so
     # promoting a benchmark into the gate never costs it the cheaper

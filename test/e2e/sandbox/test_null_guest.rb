@@ -3,7 +3,7 @@
 require "test_helper"
 
 # The null-guest fixture completes an invocation without doing any guest
-# work, which is what lets benchmark/host_invocation.rb read the host's
+# work, which is what lets rake bench:tool[host_invocation] read the host's
 # per-invocation cost as a total rather than deriving it by subtracting a
 # guest budget from one. These assertions are what keep the fixture
 # honest: it must satisfy the whole invocation ABI, not merely load.

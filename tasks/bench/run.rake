@@ -55,15 +55,6 @@ namespace :bench do
   desc "Run the #preload + #run dispatch benchmark on its own (bench:release runs it too)."
   task(:preload_dispatch) { Kobako::Bench::Lock.hold { sh "bundle exec ruby benchmark/preload_dispatch.rb" } }
 
-  desc "Run the dispatch-glue isolation benchmark on its own (bench:release runs it too)."
-  task(:dispatch_glue) { Kobako::Bench::Lock.hold { sh "bundle exec ruby benchmark/dispatch_glue.rb" } }
-
-  desc "Run the host per-invocation benchmark on its own (bench:release runs it too)."
-  task(:host_invocation) { Kobako::Bench::Lock.hold { sh "bundle exec ruby benchmark/host_invocation.rb" } }
-
-  desc "Run guest-side setup characterization — compile and binding scaling (not in release gate)."
-  task(:guest_setup) { Kobako::Bench::Lock.hold { sh "bundle exec ruby benchmark/guest_setup.rb" } }
-
   desc "Run the Mount block characterization — per-open callback cost (not in release gate)."
   task(:mount) { Kobako::Bench::Lock.hold { sh "bundle exec ruby benchmark/mount.rb" } }
 

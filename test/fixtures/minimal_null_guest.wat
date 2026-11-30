@@ -2,7 +2,7 @@
 ;; downcall ignores its request and answers with the same nil Result. Its
 ;; purpose is measurement, not coverage — a Sandbox driven against it pays
 ;; the host's per-invocation cost and nothing more, so
-;; benchmark/host_invocation.rb reads that cost as a total instead of
+;; rake bench:tool[host_invocation] reads that cost as a total instead of
 ;; deriving it by subtracting a guest budget from one (a subtraction of two
 ;; near-equal milliseconds that loses all its significant digits).
 ;;
