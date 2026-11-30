@@ -13,10 +13,14 @@ module Kobako
 
         module_function
 
+        # A value this close below a step rounds up to it, so it shows as 1.00
+        # of the larger unit rather than 1000 of the smaller.
+        ROUNDS_UP = 1 - 0.0005
+
         # +value+ as +unit+ shows it, +:seconds+ or +:bytes+.
         def show(value, unit)
           steps = unit == :bytes ? BYTES : SECONDS
-          scale, name = steps.find { |step, _| value.abs >= step } || steps.last
+          scale, name = steps.find { |step, _| value.abs >= step * ROUNDS_UP } || steps.last
           "#{figures(value / scale)} #{name}"
         end
 
@@ -24,8 +28,13 @@ module Kobako
         def figures(value, count = 3)
           return "0" if value.zero?
 
-          decimals = [count - 1 - Math.log10(value.abs).floor, 0].max
-          format("%.#{decimals}f", value.round(decimals))
+          rounded = value.round(decimals(value, count))
+          format("%.#{decimals(rounded, count)}f", rounded)
+        end
+
+        # The decimals that keep +count+ significant figures of +value+.
+        def decimals(value, count)
+          [count - 1 - Math.log10(value.abs).floor, 0].max
         end
       end
     end
