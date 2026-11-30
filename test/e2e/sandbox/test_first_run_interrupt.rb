@@ -69,19 +69,26 @@ class TestE2EFirstRunInterrupt < Minitest::Test
   def interrupt_child(child)
     Dir.mktmpdir("kobako-interrupt") do |gate|
       reader, writer = IO.pipe
-      pid = spawn_ruby(child, env: { "GATE" => gate }, out: writer, err: File::NULL)
+      errors = File.join(gate, "stderr")
+      pid = spawn_ruby(child, env: { "GATE" => gate }, out: writer, err: errors)
       writer.close
-      interrupt_once_computing(gate, pid)
+      interrupt_once_computing(gate, pid, errors)
       finished_within?(pid) ? reader.read : :hung
     ensure
       reader&.close
     end
   end
 
-  def interrupt_once_computing(gate, pid)
-    wait_until("the child's guest never started computing, so its run failed first") do
-      File.exist?(File.join(gate, "ready"))
+  # A child that exits before its guest computes fails the test with what it
+  # wrote, rather than leaving the wait to run out.
+  def interrupt_once_computing(gate, pid, errors)
+    ready = File.join(gate, "ready")
+    exited = false
+    wait_until("the child's guest never started computing within its lifetime") do
+      File.exist?(ready) || (exited = !Process.wait(pid, Process::WNOHANG).nil?)
     end
+    flunk "the child exited before its guest started computing:\n#{File.read(errors)}" if exited
+
     Process.kill(:INT, pid)
   end
 end
