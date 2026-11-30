@@ -59,7 +59,7 @@ namespace :bench do
 
     bench = Kobako::Bench
     name = args.fetch(:name)
-    tool = bench.tool(name)
+    tool = bench.tool_file(name)
     require tool
     result = bench::Lock.hold do
       bench::Driver.new(roots: { "current" => bench::Build.current }, requires: [tool],

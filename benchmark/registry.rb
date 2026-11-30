@@ -4,9 +4,9 @@ require_relative "row"
 
 module Kobako
   # The benchmark that runs two versions side by side in one session and
-  # gates the current one on the counts it shares with the previous. Its
-  # rows use only kobako's public API, so the previous version runs them
-  # too.
+  # gates the current one on the counts it shares with the previous. The rows
+  # a session runs use only kobako's public API, so the previous version runs
+  # them too.
   module Bench
     # Where the registered rows live; a session loads every file here.
     ROWS = File.join(__dir__, "rows", "**", "*.rb")
@@ -35,7 +35,7 @@ module Kobako
 
       # The file of the tool named +name+, its rows registered under
       # +"<name>/"+.
-      def tool(name)
+      def tool_file(name)
         file = File.join(TOOLS, "#{name}.rb")
         raise ArgumentError, "no tool named #{name}" unless File.file?(file)
 

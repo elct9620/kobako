@@ -28,7 +28,7 @@ class KobakoBenchToolsTest < Minitest::Test
   end
 
   def test_an_unknown_tool_is_refused
-    error = assert_raises(ArgumentError) { Kobako::Bench.tool("missing") }
+    error = assert_raises(ArgumentError) { Kobako::Bench.tool_file("missing") }
 
     assert_match(/no tool named missing/, error.message,
                  "rake bench:tool[missing] must refuse a name with no tool rather than measure nothing")
