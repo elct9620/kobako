@@ -5,14 +5,14 @@
     "os": "Darwin 27.0.0",
     "ruby": "ruby 3.4.7 (2025-10-08 revision 7a5688e2a2) +PRISM [arm64-darwin24]",
     "load": [
-      4.61,
-      3.08
+      3.87,
+      3.95
     ]
   },
   "versions": {
     "current": {
       "version": "0.32.0",
-      "revision": "45326dbd145a70889d9d1d5f3b8561cd0876b658",
+      "revision": "c5b73663ba67d31c8a05e149cf87f0ae52d595ec",
       "wasmtime": "50.0.3"
     }
   },
@@ -22,58 +22,58 @@
       "id": "headline/h1-code-mode-step",
       "previous": null,
       "current": {
-        "time": 0.00042483000084757804,
-        "instructions": 6724789.19,
+        "time": 0.00044910000171512367,
+        "instructions": 6736910.38,
         "allocations": 304.11,
-        "spread": 0.0005533281259632461,
+        "spread": 0.0006317191056356155,
         "segments": {
-          "setup": 0.0000298333,
-          "guest": 0.0003401083,
-          "service": 0.00004668769999999999,
-          "wait": 0.0000082664,
+          "setup": 0.000037979100000000004,
+          "guest": 0.0003656749,
+          "service": 0.0000542416,
+          "wait": 0.0000090585,
           "callback": 0.0
         },
         "samples": [
           {
-            "time": 0.00042255999986082313,
-            "instructions": 6719238.91,
+            "time": 0.0004497899999842048,
+            "instructions": 6733386.11,
             "allocations": 304.11
           },
           {
-            "time": 0.00042418000288307667,
-            "instructions": 6726555.99,
+            "time": 0.00044898000080138443,
+            "instructions": 6736057.38,
+            "allocations": 304.12
+          },
+          {
+            "time": 0.00044871999882161617,
+            "instructions": 6735662.34,
             "allocations": 304.11
           },
           {
-            "time": 0.0004230900015681982,
-            "instructions": 6723179.15,
+            "time": 0.00045641000382602216,
+            "instructions": 6748188.29,
             "allocations": 304.11
           },
           {
-            "time": 0.00042483000084757804,
-            "instructions": 6724789.19,
+            "time": 0.00044910000171512367,
+            "instructions": 6741154.63,
             "allocations": 304.11
           },
           {
-            "time": 0.0004272000025957823,
-            "instructions": 6725706.17,
+            "time": 0.0004476499976590276,
+            "instructions": 6739076.76,
             "allocations": 304.11
           },
           {
-            "time": 0.0004264299990609288,
-            "instructions": 6721028.05,
-            "allocations": 304.11
-          },
-          {
-            "time": 0.0004249500017613173,
-            "instructions": 6725943.06,
+            "time": 0.0004528599977493286,
+            "instructions": 6736910.38,
             "allocations": 304.11
           }
         ]
       },
       "references": {
-        "cruby": 0.00009783999994397163,
-        "fork": 0.0016447400022298097
+        "CRuby": 0.00010095999576151371,
+        "fork": 0.0017278200015425683
       },
       "gate": "new",
       "note": null
@@ -82,37 +82,37 @@
       "id": "headline/h2-new-session-first",
       "previous": null,
       "current": {
-        "time": 0.8441480002366006,
+        "time": 0.8680860004387796,
         "instructions": null,
         "allocations": null,
-        "spread": 0.0024918619725791936,
+        "spread": 0.02329031920633691,
         "segments": null,
         "samples": [
           {
-            "time": 0.8441480002366006
+            "time": 0.8680860004387796
           },
           {
-            "time": 0.8433699999004602
+            "time": 0.8970139999873936
           },
           {
-            "time": 0.8464370002038777
+            "time": 0.8748039999045432
           },
           {
-            "time": 0.8450330002233386
+            "time": 0.8594209998846054
           },
           {
-            "time": 0.8434529998339713
+            "time": 0.8869750001467764
           },
           {
-            "time": 0.8400539997965097
+            "time": 0.8619220000691712
           },
           {
-            "time": 0.8459970001131296
+            "time": 0.8477329998277128
           }
         ]
       },
       "references": {
-        "spawn": 0.14609199995175004
+        "spawn": 0.1411480000242591
       },
       "gate": "new",
       "note": null
@@ -121,37 +121,37 @@
       "id": "headline/h2-new-session-cold",
       "previous": null,
       "current": {
-        "time": 0.003421999979764223,
+        "time": 0.003579000011086464,
         "instructions": null,
         "allocations": null,
-        "spread": 0.057568567672410684,
+        "spread": 0.1338363099745454,
         "segments": null,
         "samples": [
           {
-            "time": 0.0034650000743567944
+            "time": 0.0039059999398887157
           },
           {
-            "time": 0.0033180001191794872
+            "time": 0.0046790000051259995
           },
           {
-            "time": 0.0033010002225637436
+            "time": 0.003579000011086464
           },
           {
-            "time": 0.004790999926626682
+            "time": 0.0034829997457563877
           },
           {
-            "time": 0.003421999979764223
+            "time": 0.004004999995231628
           },
           {
-            "time": 0.003584999591112137
+            "time": 0.0034189997240900993
           },
           {
-            "time": 0.0033380002714693546
+            "time": 0.0034699998795986176
           }
         ]
       },
       "references": {
-        "spawn": 0.14232499990612268
+        "spawn": 0.13790500024333596
       },
       "gate": "new",
       "note": null
@@ -160,58 +160,58 @@
       "id": "headline/h2-new-session-warm",
       "previous": null,
       "current": {
-        "time": 0.0004579099966213107,
-        "instructions": 7177601.49,
-        "allocations": 534.13,
-        "spread": 0.0009166000660758645,
+        "time": 0.00047881999984383583,
+        "instructions": 7212302.28,
+        "allocations": 537.13,
+        "spread": 0.00044574185540101715,
         "segments": {
-          "setup": 0.0000305877,
-          "guest": 0.00033790000000000003,
-          "service": 0.00004599560000000001,
-          "wait": 0.0000082752,
+          "setup": 0.00003335,
+          "guest": 0.0003693584,
+          "service": 0.0000697289,
+          "wait": 0.0000088834,
           "callback": 0.0,
-          "create": 0.00008139992132782936
+          "create": 0.000036699976772069934
         },
         "samples": [
           {
-            "time": 0.0004604299971833825,
-            "instructions": 7170795.15,
-            "allocations": 534.13
+            "time": 0.00047962000127881765,
+            "instructions": 7211915.14,
+            "allocations": 537.13
           },
           {
-            "time": 0.0004579099966213107,
-            "instructions": 7177601.49,
-            "allocations": 534.13
+            "time": 0.00046517000067979096,
+            "instructions": 7212302.28,
+            "allocations": 537.13
           },
           {
-            "time": 0.00045564000029116867,
-            "instructions": 7179887.3,
-            "allocations": 534.13
+            "time": 0.00047881999984383583,
+            "instructions": 7208801.72,
+            "allocations": 537.13
           },
           {
-            "time": 0.00045842000283300875,
-            "instructions": 7180037.43,
-            "allocations": 534.13
+            "time": 0.0004811899969354272,
+            "instructions": 7219813.88,
+            "allocations": 537.13
           },
           {
-            "time": 0.00045744000002741816,
-            "instructions": 7173900.46,
-            "allocations": 534.13
+            "time": 0.00047681000083684924,
+            "instructions": 7213057.85,
+            "allocations": 537.13
           },
           {
-            "time": 0.00045603000093251465,
-            "instructions": 7178892.93,
-            "allocations": 534.13
+            "time": 0.0004761399980634451,
+            "instructions": 7209309.46,
+            "allocations": 537.13
           },
           {
-            "time": 0.00045843999832868577,
-            "instructions": 7171721.79,
-            "allocations": 534.13
+            "time": 0.00048328000120818616,
+            "instructions": 7214596.4,
+            "allocations": 537.13
           }
         ]
       },
       "references": {
-        "spawn": 0.14317950999829918
+        "spawn": 0.1379823400033638
       },
       "gate": "new",
       "note": null
@@ -221,51 +221,51 @@
       "previous": null,
       "current": {
         "quantities": {
-          "resident": 430899.2,
-          "cpu": 0.003697999999999979
+          "resident": 434176.0,
+          "cpu": 0.0012940000000001284
         },
-        "spread": 0.4159004867496074,
+        "spread": 0.32302936630610435,
         "samples": [
           {
             "quantities": {
-              "resident": 430899.2,
-              "cpu": 0.004245999999999972
+              "resident": 425984.0,
+              "cpu": 0.0014100000000001334
             }
           },
           {
             "quantities": {
-              "resident": 430899.2,
-              "cpu": 0.0038920000000000066
+              "resident": 425984.0,
+              "cpu": 0.0012940000000001284
             }
           },
           {
             "quantities": {
-              "resident": 430899.2,
-              "cpu": 0.004745999999999917
+              "resident": 434176.0,
+              "cpu": 0.0011959999999999749
             }
           },
           {
             "quantities": {
-              "resident": 466944.0,
-              "cpu": 0.0020540000000000003
-            }
-          },
-          {
-            "quantities": {
-              "resident": 430899.2,
-              "cpu": 0.0030079999999998996
-            }
-          },
-          {
-            "quantities": {
-              "resident": 501350.4,
-              "cpu": 0.0016420000000001433
+              "resident": 471859.2,
+              "cpu": 0.0017300000000000093
             }
           },
           {
             "quantities": {
               "resident": 476774.4,
-              "cpu": 0.003697999999999979
+              "cpu": 0.0011079999999998869
+            }
+          },
+          {
+            "quantities": {
+              "resident": 425984.0,
+              "cpu": 0.0009980000000000544
+            }
+          },
+          {
+            "quantities": {
+              "resident": 478412.8,
+              "cpu": 0.003654000000000046
             }
           }
         ]
@@ -273,7 +273,7 @@
       "references": {
         "threads": {
           "resident": 16384.0,
-          "cpu": 0.0030319999999999236
+          "cpu": 0.0008560000000001899
         }
       },
       "gate": "new",
@@ -284,59 +284,59 @@
       "previous": null,
       "current": {
         "quantities": {
-          "resident": 436961.28,
-          "cpu": 0.0028959999999997876
+          "resident": 436633.6,
+          "cpu": 0.0009120000000000239
         },
-        "spread": 0.16470994475149092,
+        "spread": 0.17982456140356218,
         "samples": [
           {
             "quantities": {
-              "resident": 436961.28,
-              "cpu": 0.0028959999999997876
+              "resident": 432701.44,
+              "cpu": 0.0009199999999998099
             }
           },
           {
             "quantities": {
-              "resident": 436961.28,
-              "cpu": 0.003573999999999966
+              "resident": 510853.12,
+              "cpu": 0.0008759999999998769
+            }
+          },
+          {
+            "quantities": {
+              "resident": 436633.6,
+              "cpu": 0.0009120000000000239
+            }
+          },
+          {
+            "quantities": {
+              "resident": 426311.68,
+              "cpu": 0.0008400000000001739
             }
           },
           {
             "quantities": {
               "resident": 437125.12,
-              "cpu": 0.002882000000000051
+              "cpu": 0.0006780000000001785
             }
           },
           {
             "quantities": {
-              "resident": 436961.28,
-              "cpu": 0.0019939999999998292
+              "resident": 436633.6,
+              "cpu": 0.001124000000000347
             }
           },
           {
             "quantities": {
-              "resident": 457113.6,
-              "cpu": 0.002985999999999933
-            }
-          },
-          {
-            "quantities": {
-              "resident": 426311.68,
-              "cpu": 0.0024599999999996847
-            }
-          },
-          {
-            "quantities": {
-              "resident": 426311.68,
-              "cpu": 0.003310000000000368
+              "resident": 426475.52,
+              "cpu": 0.001264000000000376
             }
           }
         ]
       },
       "references": {
         "threads": {
-          "resident": 16384.0,
-          "cpu": 0.003042000000000211
+          "resident": 16547.84,
+          "cpu": 0.0006699999999999484
         }
       },
       "gate": "new",
@@ -347,59 +347,59 @@
       "previous": null,
       "current": {
         "quantities": {
-          "resident": 434749.44,
-          "cpu": 0.0027919999999994616
+          "resident": 472875.008,
+          "cpu": 0.0007219999999996674
         },
-        "spread": 0.15723495702011564,
+        "spread": 0.11989813595731423,
         "samples": [
           {
             "quantities": {
-              "resident": 429080.576,
-              "cpu": 0.0028120000000004808
+              "resident": 431374.336,
+              "cpu": 0.0007539999999988112
             }
           },
           {
             "quantities": {
-              "resident": 475627.52,
-              "cpu": 0.002356000000000691
+              "resident": 494780.416,
+              "cpu": 0.0006479999999999819
             }
           },
           {
             "quantities": {
-              "resident": 472170.496,
-              "cpu": 0.003306000000000253
+              "resident": 506019.84,
+              "cpu": 0.0006239999999984036
             }
           },
           {
             "quantities": {
-              "resident": 434749.44,
-              "cpu": 0.0023759999999999337
+              "resident": 429998.08,
+              "cpu": 0.0007719999999995508
             }
           },
           {
             "quantities": {
-              "resident": 433750.016,
-              "cpu": 0.0014620000000000744
+              "resident": 472875.008,
+              "cpu": 0.0007219999999996674
             }
           },
           {
             "quantities": {
-              "resident": 477790.208,
-              "cpu": 0.0027980000000003002
+              "resident": 479985.664,
+              "cpu": 0.0007079999999994868
             }
           },
           {
             "quantities": {
-              "resident": 429064.192,
-              "cpu": 0.0027919999999994616
+              "resident": 426164.224,
+              "cpu": 0.00205600000000139
             }
           }
         ]
       },
       "references": {
         "threads": {
-          "resident": 16416.768,
-          "cpu": 0.002408000000000854
+          "resident": 16384.0,
+          "cpu": 0.0007820000000009486
         }
       },
       "gate": "new",
@@ -409,52 +409,52 @@
       "id": "headline/h3-parallel-compute-hold",
       "previous": null,
       "current": {
-        "time": 0.07516000000759959,
+        "time": 0.0771631000097841,
         "instructions": null,
         "allocations": null,
-        "spread": 0.004456492827902362,
+        "spread": 0.009404106310364882,
         "segments": null,
         "samples": [
           {
-            "time": 0.07577459998428822,
+            "time": 0.07768709999509156,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.07563169999048114,
+            "time": 0.07776730000041425,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.07482830001972615,
+            "time": 0.0771631000097841,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.07516000000759959,
+            "time": 0.07711149998940528,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.07507299999706447,
+            "time": 0.07955069998279214,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.07515699998475611,
+            "time": 0.07689160001464188,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.07526819999329745,
+            "time": 0.07669350001960992,
             "instructions": null,
             "allocations": null
           }
         ]
       },
       "references": {
-        "single": 0.0747266999911517,
-        "cruby": 0.012439000001177192
+        "single": 0.07646910003386438,
+        "CRuby": 0.012894799979403616
       },
       "gate": "new",
       "note": null
@@ -463,52 +463,52 @@
       "id": "headline/h3-parallel-compute-release",
       "previous": null,
       "current": {
-        "time": 0.009364299988374115,
+        "time": 0.01020109998062253,
         "instructions": null,
         "allocations": null,
-        "spread": 0.13436669067815324,
+        "spread": 0.03328562508793531,
         "segments": null,
         "samples": [
           {
-            "time": 0.009149100026115775,
+            "time": 0.010146400006487966,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.010456700017675758,
+            "time": 0.010443999990820884,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009364299988374115,
+            "time": 0.010526099987328053,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.010416899994015693,
+            "time": 0.010054099978879094,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009207999985665082,
+            "time": 0.01043559997342527,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.010556200006976723,
+            "time": 0.01020109998062253,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009109100000932813,
+            "time": 0.00976599999703467,
             "instructions": null,
             "allocations": null
           }
         ]
       },
       "references": {
-        "single": 0.07428839998319745,
-        "cruby": 0.012184099992737174
+        "single": 0.07663020002655685,
+        "CRuby": 0.01276159998960793
       },
       "gate": "new",
       "note": null
@@ -517,52 +517,52 @@
       "id": "headline/h3-parallel-tool-calls-hold",
       "previous": null,
       "current": {
-        "time": 0.005463800020515918,
+        "time": 0.0060032999608665705,
         "instructions": null,
         "allocations": null,
-        "spread": 0.0762930508281762,
+        "spread": 0.01908117200073504,
         "segments": null,
         "samples": [
           {
-            "time": 0.0052651000209152695,
+            "time": 0.006093699997290969,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.005463800020515918,
+            "time": 0.006298599997535348,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.0058368999976664785,
+            "time": 0.006070799985900521,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.005550399981439113,
+            "time": 0.0060032999608665705,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.005152300000190735,
+            "time": 0.005425500031560659,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.006057399976998568,
+            "time": 0.005970000009983778,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.0052885000128299,
+            "time": 0.005965399974957109,
             "instructions": null,
             "allocations": null
           }
         ]
       },
       "references": {
-        "single": 0.004734700033441186,
-        "cruby": 0.0006579000037163496
+        "single": 0.00486739999614656,
+        "CRuby": 0.000685400003567338
       },
       "gate": "new",
       "note": null
@@ -571,52 +571,52 @@
       "id": "headline/h3-parallel-tool-calls-release",
       "previous": null,
       "current": {
-        "time": 0.009198400005698205,
+        "time": 0.009296699985861778,
         "instructions": null,
         "allocations": null,
-        "spread": 0.010088706895703445,
+        "spread": 0.0026891266939707377,
         "segments": null,
         "samples": [
           {
-            "time": 0.009198400005698205,
+            "time": 0.009157399972900748,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009215699974447489,
+            "time": 0.00930960001423955,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009220199985429644,
+            "time": 0.009291499992832542,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009412699984386564,
+            "time": 0.009309099987149239,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009178300015628338,
+            "time": 0.009348399983718992,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009041000017896294,
+            "time": 0.009296699985861778,
             "instructions": null,
             "allocations": null
           },
           {
-            "time": 0.009072000021114945,
+            "time": 0.009277200000360608,
             "instructions": null,
             "allocations": null
           }
         ]
       },
       "references": {
-        "single": 0.004897700017318129,
-        "cruby": 0.000648199999704957
+        "single": 0.005002899980172515,
+        "CRuby": 0.0007337999995797873
       },
       "gate": "new",
       "note": null
@@ -626,50 +626,50 @@
       "previous": null,
       "current": {
         "quantities": {
-          "overshoot": 0.010154000297188756
+          "overshoot": 0.01234099995344877
         },
-        "spread": 0.010407155749317663,
+        "spread": 0.006544718025543424,
         "samples": [
           {
             "quantities": {
-              "overshoot": 0.009849000070244071
+              "overshoot": 0.012299999874085185
             }
           },
           {
             "quantities": {
-              "overshoot": 0.00995099991559982
+              "overshoot": 0.01234099995344877
             }
           },
           {
             "quantities": {
-              "overshoot": 0.010154000297188756
+              "overshoot": 0.012326999846845862
             }
           },
           {
             "quantities": {
-              "overshoot": 0.009978999663144347
+              "overshoot": 0.012210999894887206
             }
           },
           {
             "quantities": {
-              "overshoot": 0.009875000268220899
+              "overshoot": 0.012283999752253291
             }
           },
           {
             "quantities": {
-              "overshoot": 0.008812999632209537
+              "overshoot": 0.01220299983397126
             }
           },
           {
             "quantities": {
-              "overshoot": 0.009896999970078466
+              "overshoot": 0.01232899986207485
             }
           }
         ]
       },
       "references": {
         "kill": {
-          "overshoot": 0.0016129999421536922
+          "overshoot": 0.002463000360876322
         }
       },
       "gate": "new",
@@ -680,43 +680,43 @@
       "previous": null,
       "current": {
         "quantities": {
-          "stop": 0.0008954999502748251
+          "stop": 0.0009114998392760754
         },
-        "spread": 0.031546668961606475,
+        "spread": 0.029895817528178516,
         "samples": [
           {
             "quantities": {
-              "stop": 0.0009245001710951328
+              "stop": 0.0009114998392760754
             }
           },
           {
             "quantities": {
-              "stop": 0.0008824998512864113
+              "stop": 0.0009035000111907721
             }
           },
           {
             "quantities": {
-              "stop": 0.0008865001145750284
+              "stop": 0.0009485001210123301
             }
           },
           {
             "quantities": {
-              "stop": 0.0008759999182075262
+              "stop": 0.0009169999975711107
             }
           },
           {
             "quantities": {
-              "stop": 0.0008954999502748251
+              "stop": 0.0008854998741298914
             }
           },
           {
             "quantities": {
-              "stop": 0.0009180000051856041
+              "stop": 0.0009320001117885113
             }
           },
           {
             "quantities": {
-              "stop": 0.0009075000416487455
+              "stop": 0.0008910000324249268
             }
           }
         ]
@@ -730,50 +730,50 @@
       "previous": null,
       "current": {
         "quantities": {
-          "step": 0.0004365001805126667
+          "step": 0.00044800015166401863
         },
-        "spread": 0.09450199866222449,
+        "spread": 0.04910724030297077,
         "samples": [
           {
             "quantities": {
-              "step": 0.00043400004506111145
+              "step": 0.00045900000259280205
             }
           },
           {
             "quantities": {
-              "step": 0.0004765000194311142
+              "step": 0.00046650017611682415
             }
           },
           {
             "quantities": {
-              "step": 0.0004365001805126667
+              "step": 0.0004825000651180744
             }
           },
           {
             "quantities": {
-              "step": 0.00047500012442469597
+              "step": 0.0004354999400675297
             }
           },
           {
             "quantities": {
-              "step": 0.0004874998703598976
+              "step": 0.00044249999336898327
             }
           },
           {
             "quantities": {
-              "step": 0.0004290000069886446
+              "step": 0.00044800015166401863
             }
           },
           {
             "quantities": {
-              "step": 0.00043499981984496117
+              "step": 0.0004390000831335783
             }
           }
         ]
       },
       "references": {
         "alone": {
-          "step": 0.0004354999400675297
+          "step": 0.0004344999324530363
         }
       },
       "gate": "new",
@@ -784,51 +784,1204 @@
       "previous": null,
       "current": {
         "quantities": {
-          "step": 0.0004409998655319214
+          "step": 0.0004320000298321247
         },
-        "spread": 0.022108886636256125,
+        "spread": 0.023726357181585254,
         "samples": [
           {
             "quantities": {
-              "step": 0.0004409998655319214
+              "step": 0.00042099994607269764
             }
           },
           {
             "quantities": {
-              "step": 0.0004414999857544899
+              "step": 0.00043150014244019985
             }
           },
           {
             "quantities": {
-              "step": 0.00044049997813999653
+              "step": 0.0004320000298321247
             }
           },
           {
             "quantities": {
-              "step": 0.00045350007712841034
+              "step": 0.0004295001272112131
             }
           },
           {
             "quantities": {
-              "step": 0.00045250006951391697
+              "step": 0.00044599990360438824
             }
           },
           {
             "quantities": {
-              "step": 0.0004249999765306711
+              "step": 0.0004354999400675297
             }
           },
           {
             "quantities": {
-              "step": 0.00043400004506111145
+              "step": 0.000447999918833375
             }
           }
         ]
       },
       "references": {
         "alone": {
-          "step": 0.0004249999765306711
+          "step": 0.0004339998122304678
         }
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/service-call-k20",
+      "previous": null,
+      "current": {
+        "time": 0.000011657499708235264,
+        "instructions": 152968.36150000003,
+        "allocations": 39.001,
+        "spread": 0.0037154333381547,
+        "segments": {
+          "setup": 0.0000310292,
+          "guest": 0.0003307749,
+          "service": 0.00022215490000000002,
+          "wait": 0.0000051876,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.000011544498847797512,
+            "instructions": 152638.613,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.0003219499997794628,
+                "instructions": 4485354.07,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.00009106002282351256,
+                "instructions": 1432581.81,
+                "allocations": 131.0
+              }
+            }
+          },
+          {
+            "time": 0.00001171549828723073,
+            "instructions": 153154.499,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.00032756995875388384,
+                "instructions": 4516840.11,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.00009325999300926924,
+                "instructions": 1453750.13,
+                "allocations": 131.0
+              }
+            }
+          },
+          {
+            "time": 0.0000135274981148541,
+            "instructions": 152917.19549999997,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.00037590998690575363,
+                "instructions": 4514453.93,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.00010536002460867166,
+                "instructions": 1456110.02,
+                "allocations": 131.0
+              }
+            }
+          },
+          {
+            "time": 0.000011657499708235264,
+            "instructions": 153551.977,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.000332120000384748,
+                "instructions": 4513818.25,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.0000989700062200427,
+                "instructions": 1442778.71,
+                "allocations": 131.0
+              }
+            }
+          },
+          {
+            "time": 0.000011666500009596347,
+            "instructions": 153606.78399999999,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.0003410900058224797,
+                "instructions": 4514011.46,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.00010776000563055277,
+                "instructions": 1441875.78,
+                "allocations": 131.0
+              }
+            }
+          },
+          {
+            "time": 0.000011556999292224644,
+            "instructions": 152652.59300000002,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.0003278099792078137,
+                "instructions": 4493537.75,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.00009666999336332083,
+                "instructions": 1440485.89,
+                "allocations": 131.0
+              }
+            }
+          },
+          {
+            "time": 0.000011162000941112638,
+            "instructions": 152968.36150000003,
+            "allocations": 39.001,
+            "paired": {
+              "step": {
+                "time": 0.0003170800069347024,
+                "instructions": 4491777.91,
+                "allocations": 911.02
+              },
+              "minus": {
+                "time": 0.00009383998811244964,
+                "instructions": 1432410.68,
+                "allocations": 131.0
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "method": 0.00000008000060915946961
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/service-yield-k20",
+      "previous": null,
+      "current": {
+        "time": 0.0000045120010618120425,
+        "instructions": 65043.37899999999,
+        "allocations": 13.050999999999998,
+        "spread": 0.0011785711501855686,
+        "segments": {
+          "setup": 0.0000306083,
+          "guest": 0.000140521,
+          "service": 0.0001029247,
+          "wait": 0.0000004126,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.000004588501062244177,
+            "instructions": 65013.866500000004,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.0002006500167772174,
+                "instructions": 2936442.79,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00010887999553233386,
+                "instructions": 1636165.46,
+                "allocations": 176.0
+              }
+            }
+          },
+          {
+            "time": 0.000004499000031501054,
+            "instructions": 65072.39349999999,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.0002054000413045287,
+                "instructions": 2950042.61,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00011542004067450762,
+                "instructions": 1648594.74,
+                "allocations": 176.0
+              }
+            }
+          },
+          {
+            "time": 0.000005504500120878221,
+            "instructions": 65014.3385,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.00022838999517261983,
+                "instructions": 2944255.42,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00011829999275505542,
+                "instructions": 1643968.65,
+                "allocations": 176.0
+              }
+            }
+          },
+          {
+            "time": 0.000004482500720769167,
+            "instructions": 65043.37899999999,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.0002065800316631794,
+                "instructions": 2943105.57,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00011693001724779605,
+                "instructions": 1642237.99,
+                "allocations": 176.0
+              }
+            }
+          },
+          {
+            "time": 0.000005464499583467841,
+            "instructions": 64409.6745,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.00023756999056786298,
+                "instructions": 2938187.58,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00012827999889850617,
+                "instructions": 1649994.09,
+                "allocations": 176.0
+              }
+            }
+          },
+          {
+            "time": 0.000004496999084949493,
+            "instructions": 65163.58399999999,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.0001974899973720312,
+                "instructions": 2945973.8,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00010755001567304134,
+                "instructions": 1642702.12,
+                "allocations": 176.0
+              }
+            }
+          },
+          {
+            "time": 0.0000045120010618120425,
+            "instructions": 65109.12799999999,
+            "allocations": 13.050999999999998,
+            "paired": {
+              "step": {
+                "time": 0.00020007002167403697,
+                "instructions": 2947128.38,
+                "allocations": 437.02
+              },
+              "minus": {
+                "time": 0.00010983000043779612,
+                "instructions": 1644945.82,
+                "allocations": 176.0
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "yield": 0.00000007000286132097245
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/result-1kib",
+      "previous": null,
+      "current": {
+        "time": 0.00009349999949336052,
+        "instructions": 1088339.75,
+        "allocations": 130.04,
+        "spread": 0.0035009793586973995,
+        "segments": {
+          "setup": 0.0000287459,
+          "guest": 0.000029258400000000004,
+          "service": 0.0,
+          "wait": 0.0,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.00009221999906003475,
+            "instructions": 1088158.53,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00009349999949336052,
+            "instructions": 1091030.97,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00009126999881118535,
+            "instructions": 1092108.24,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00009799000341445207,
+            "instructions": 1087360.17,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.0000962899997830391,
+            "instructions": 1088339.75,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00009224999696016311,
+            "instructions": 1093346.45,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00009620000142604112,
+            "instructions": 1087155.07,
+            "allocations": 130.04
+          }
+        ]
+      },
+      "references": {
+        "MessagePack": 0.0000008399970829486847
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/result-32kib",
+      "previous": null,
+      "current": {
+        "time": 0.0001421200018376112,
+        "instructions": 1667493.26,
+        "allocations": 130.04,
+        "spread": 0.004548360213461894,
+        "segments": {
+          "setup": 0.0000287957,
+          "guest": 0.0000372748,
+          "service": 0.0,
+          "wait": 0.0,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.0001401099981740117,
+            "instructions": 1665046.46,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00014196999836713076,
+            "instructions": 1667493.26,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.0001459100004285574,
+            "instructions": 1674682.63,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.0001470400020480156,
+            "instructions": 1674190.49,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00014316999819129705,
+            "instructions": 1664344.62,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.00013901999685913324,
+            "instructions": 1670369.31,
+            "allocations": 130.04
+          },
+          {
+            "time": 0.0001421200018376112,
+            "instructions": 1662263.49,
+            "allocations": 130.04
+          }
+        ]
+      },
+      "references": {
+        "MessagePack": 0.0000020800018683075907
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/result-1mib-less-1kib",
+      "previous": null,
+      "current": {
+        "time": 0.0005131000000983477,
+        "instructions": 7390128.36,
+        "allocations": 135.04,
+        "spread": 0.00031616230276134414,
+        "segments": {
+          "setup": 0.0000314249,
+          "guest": 0.0002993541,
+          "service": 0.0,
+          "wait": 0.0,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.0005263500008732081,
+            "instructions": 7389524.75,
+            "allocations": 135.04
+          },
+          {
+            "time": 0.0005108000012114644,
+            "instructions": 7390128.36,
+            "allocations": 135.04
+          },
+          {
+            "time": 0.0005131000000983477,
+            "instructions": 7392204.33,
+            "allocations": 135.04
+          },
+          {
+            "time": 0.0005733300000429154,
+            "instructions": 7391218.8,
+            "allocations": 135.04
+          },
+          {
+            "time": 0.0005311599979177117,
+            "instructions": 7389225.42,
+            "allocations": 135.04
+          },
+          {
+            "time": 0.000509230000898242,
+            "instructions": 7426499.5,
+            "allocations": 135.04
+          },
+          {
+            "time": 0.0004984499979764223,
+            "instructions": 7384320.18,
+            "allocations": 135.04
+          }
+        ]
+      },
+      "references": {
+        "MessagePack": 0.000060430001467466355
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/grants",
+      "previous": null,
+      "current": {
+        "time": 0.00001573499664664265,
+        "instructions": 126002.60399999935,
+        "allocations": 47.00599999999997,
+        "spread": 0.023087264926681984,
+        "segments": {
+          "setup": 0.0000299085,
+          "guest": 0.0003480624,
+          "service": 0.00004795430000000001,
+          "wait": 0.000008250200000000001,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.000013444997370243078,
+            "instructions": 128484.45800000057,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.00043588499911129477,
+                "instructions": 6775773.235,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.0004224400017410517,
+                "instructions": 6647288.777,
+                "allocations": 260.0
+              }
+            }
+          },
+          {
+            "time": 0.00002004099916666746,
+            "instructions": 124311.26499999966,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.0004371750028803945,
+                "instructions": 6777406.066,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.000417134003713727,
+                "instructions": 6653094.801,
+                "allocations": 260.0
+              }
+            }
+          },
+          {
+            "time": 0.000002336004748940471,
+            "instructions": 126002.60399999935,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.00043134800856933,
+                "instructions": 6771221.953,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.0004290120038203895,
+                "instructions": 6645219.349,
+                "allocations": 260.0
+              }
+            }
+          },
+          {
+            "time": 0.000019522989168763182,
+            "instructions": 117834.16299999971,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.00043584999116137626,
+                "instructions": 6757649.897,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.0004163270019926131,
+                "instructions": 6639815.734,
+                "allocations": 260.0
+              }
+            }
+          },
+          {
+            "time": 0.00001573499664664265,
+            "instructions": 127116.92700000014,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.0004439849993214011,
+                "instructions": 6778461.284,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.00042825000267475845,
+                "instructions": 6651344.357,
+                "allocations": 260.0
+              }
+            }
+          },
+          {
+            "time": 0.00001577899698168041,
+            "instructions": 124519.88800000027,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.0004314939850009978,
+                "instructions": 6760326.375,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.0004157149880193174,
+                "instructions": 6635806.487,
+                "allocations": 260.0
+              }
+            }
+          },
+          {
+            "time": 0.00001134900562465191,
+            "instructions": 127532.33699999936,
+            "allocations": 47.00599999999997,
+            "paired": {
+              "step": {
+                "time": 0.00042341500427573917,
+                "instructions": 6763909.084,
+                "allocations": 307.006
+              },
+              "minus": {
+                "time": 0.00041206599865108726,
+                "instructions": 6636376.747,
+                "allocations": 260.0
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "none": 0.0004128950000740588
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/file-read-k20",
+      "previous": null,
+      "current": {
+        "time": 0.00002442650101147592,
+        "instructions": 322293.679,
+        "allocations": 0.0010000000000005115,
+        "spread": 0.0002711153078494989,
+        "segments": {
+          "setup": 0.0000343708,
+          "guest": 0.00049945,
+          "service": 0.0,
+          "wait": 0.0,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.00002456849883310497,
+            "instructions": 322241.6535,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0005923399748280644,
+                "instructions": 7587181.79,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.00010096999816596509,
+                "instructions": 1142348.72,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.00002442650101147592,
+            "instructions": 322393.26100000006,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0005820400081574916,
+                "instructions": 7591927.99,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.00009350998792797328,
+                "instructions": 1144062.77,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.000024080500705167655,
+            "instructions": 322299.44,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0005739400302991271,
+                "instructions": 7577392.41,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.00009233001619577408,
+                "instructions": 1131403.61,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.000023414000868797303,
+            "instructions": 322366.3075,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0005663900170475245,
+                "instructions": 7577638.7,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.0000981099996715784,
+                "instructions": 1130312.55,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.000025836998131126167,
+            "instructions": 322190.049,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0006252699811011553,
+                "instructions": 7570616.61,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.00010853001847863197,
+                "instructions": 1126815.63,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.00002444249950349331,
+            "instructions": 322249.3365,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0005861199880018831,
+                "instructions": 7576664.26,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.00009726999793201685,
+                "instructions": 1131677.53,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.000023825498064979908,
+            "instructions": 322293.679,
+            "allocations": 0.0010000000000005115,
+            "paired": {
+              "step": {
+                "time": 0.0005690099950879812,
+                "instructions": 7579876.78,
+                "allocations": 136.02
+              },
+              "minus": {
+                "time": 0.000092500033788383,
+                "instructions": 1134003.2,
+                "allocations": 136.0
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "file": 0.000021230001002550126
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/connect-k40",
+      "previous": null,
+      "current": {
+        "time": 0.00009058299975004047,
+        "instructions": 462329.7745,
+        "allocations": 0.07550000000000026,
+        "spread": 0.002492230251114837,
+        "segments": {
+          "setup": 0.0000478666,
+          "guest": 0.0035682707,
+          "service": 0.0,
+          "wait": 0.0017593533999999997,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.00009058299975004047,
+            "instructions": 462263.77324999997,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.0037439499935135244,
+                "instructions": 19604648.5,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.00012063000351190567,
+                "instructions": 1114097.57,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.000093506999197416,
+            "instructions": 463926.88875000004,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.003871379983611405,
+                "instructions": 19681746.26,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.0001311000157147646,
+                "instructions": 1124670.71,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.00009050874982494861,
+            "instructions": 462270.126,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.0037383499974384905,
+                "instructions": 19607341.61,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.00011800000444054603,
+                "instructions": 1116536.57,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.0000871477504260838,
+            "instructions": 461556.82025,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.003608760009519756,
+                "instructions": 19578836.24,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.0001228499924764037,
+                "instructions": 1116563.43,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.00009382124978583306,
+            "instructions": 465339.40699999995,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.0038904800219461324,
+                "instructions": 19726230.49,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.00013763003051280975,
+                "instructions": 1112654.21,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.00009051275032106788,
+            "instructions": 462911.475,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.0037436600076034667,
+                "instructions": 19618095.94,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.0001231499947607517,
+                "instructions": 1101636.94,
+                "allocations": 136.0
+              }
+            }
+          },
+          {
+            "time": 0.00009081350057385862,
+            "instructions": 462329.7745,
+            "allocations": 0.07550000000000026,
+            "paired": {
+              "step": {
+                "time": 0.0037590100243687628,
+                "instructions": 19607508.43,
+                "allocations": 139.02
+              },
+              "minus": {
+                "time": 0.00012647000141441822,
+                "instructions": 1114317.45,
+                "allocations": 136.0
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "socket": 0.00009619999676942826
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/recording",
+      "previous": null,
+      "current": {
+        "time": 0.0000009459862485527949,
+        "instructions": 21089.645000000484,
+        "allocations": 6.005999999999972,
+        "spread": 0.11489956326908549,
+        "segments": {
+          "setup": 0.0000315502,
+          "guest": 0.000379479,
+          "service": 0.00007971649999999999,
+          "wait": 0.0000086748,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.000002229997888207418,
+            "instructions": 20789.622999999672,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.00043017100077122447,
+                "instructions": 6775967.715,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.00042794100288301705,
+                "instructions": 6755178.092,
+                "allocations": 307.0
+              }
+            }
+          },
+          {
+            "time": 0.0000009009847417473685,
+            "instructions": 24286.66000000015,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.0004305649963207543,
+                "instructions": 6809668.351,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.0004296640115790069,
+                "instructions": 6785381.691,
+                "allocations": 307.0
+              }
+            }
+          },
+          {
+            "time": 0.00000129500031471251,
+            "instructions": 23028.148000000045,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.0004253259948454797,
+                "instructions": 6778377.583,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.0004240309945307672,
+                "instructions": 6755349.435,
+                "allocations": 307.0
+              }
+            }
+          },
+          {
+            "time": 0.0000002690041437744691,
+            "instructions": 20073.695000000298,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.00042866900004446504,
+                "instructions": 6775158.456,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.00042839999590069057,
+                "instructions": 6755084.761,
+                "allocations": 307.0
+              }
+            }
+          },
+          {
+            "time": 0.0000009459862485527949,
+            "instructions": 22681.55200000014,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.0004381489953957498,
+                "instructions": 6777738.306,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.000437203009147197,
+                "instructions": 6755056.754,
+                "allocations": 307.0
+              }
+            }
+          },
+          {
+            "time": 0.0000011939941905438826,
+            "instructions": 19974.15199999977,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.0004317469852976501,
+                "instructions": 6771121.778,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.0004305529911071062,
+                "instructions": 6751147.626,
+                "allocations": 307.0
+              }
+            }
+          },
+          {
+            "time": -0.0000011519915424287462,
+            "instructions": 21089.645000000484,
+            "allocations": 6.005999999999972,
+            "paired": {
+              "step": {
+                "time": 0.0004158850009553134,
+                "instructions": 6781283.047,
+                "allocations": 313.006
+              },
+              "minus": {
+                "time": 0.00041703699249774216,
+                "instructions": 6760193.402,
+                "allocations": 307.0
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "unrecorded": 0.0004281270001083612
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/vm-loop",
+      "previous": null,
+      "current": {
+        "time": 0.004831199999898672,
+        "instructions": 79239620.38,
+        "allocations": 128.04,
+        "spread": 0.000021819324622037166,
+        "segments": {
+          "setup": 0.0000362585,
+          "guest": 0.0046878792,
+          "service": 0.0,
+          "wait": 0.0,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.00478192999958992,
+            "instructions": 79241506.25,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.00478921000380069,
+            "instructions": 79253628.42,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.004861699999310076,
+            "instructions": 79239909.03,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.004842389998957515,
+            "instructions": 79239043.29,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.0048777000000700356,
+            "instructions": 79238914.08,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.004831199999898672,
+            "instructions": 79234419.79,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.004752420000731945,
+            "instructions": 79239620.38,
+            "allocations": 128.04
+          }
+        ]
+      },
+      "references": {
+        "CRuby": 0.0007476500002667307
+      },
+      "gate": "new",
+      "note": null
+    },
+    {
+      "id": "micro/vm-string",
+      "previous": null,
+      "current": {
+        "time": 0.0003449899982661009,
+        "instructions": 5361515.79,
+        "allocations": 128.04,
+        "spread": 0.0011817842655278633,
+        "segments": {
+          "setup": 0.0000291084,
+          "guest": 0.0002674666,
+          "service": 0.0,
+          "wait": 0.0,
+          "callback": 0.0
+        },
+        "samples": [
+          {
+            "time": 0.0003411700017750263,
+            "instructions": 5369187.74,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.0003449899982661009,
+            "instructions": 5382976.45,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.00034638000186532736,
+            "instructions": 5363510.47,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.0003467699978500605,
+            "instructions": 5359772.21,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.00034946999978274106,
+            "instructions": 5361515.79,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.0003411199990659952,
+            "instructions": 5359866.72,
+            "allocations": 128.04
+          },
+          {
+            "time": 0.0003333100024610758,
+            "instructions": 5360159.18,
+            "allocations": 128.04
+          }
+        ]
+      },
+      "references": {
+        "CRuby": 0.00007054999936372042
       },
       "gate": "new",
       "note": null
