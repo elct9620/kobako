@@ -104,10 +104,14 @@ module Kobako
 
         def per(after, before, steps) = after && before && ((after - before).to_f / steps)
 
+        # +nil+ for a row whose step answers no single Execution, as one
+        # running many at once does: its runs have no segments of one step.
         def segments(row)
           stepper = stepper(row, 1)
           samples = Array.new(RECORDED_STEPS) do
             execution, create = stepper.call
+            return unless execution.is_a?(Kobako::Execution)
+
             segments = Segments.of(execution)
             row.fresh ? segments.merge("create" => create) : segments
           end

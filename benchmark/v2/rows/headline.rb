@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../registry"
+require_relative "../sessions"
 require_relative "../workloads"
 
 # The headline rows: each answers one question an agent framework's author
@@ -35,4 +36,53 @@ spawn_ruby = {
     sandbox: workloads.method(:code_mode_sandbox), step: workloads.method(:code_mode_step),
     references: { spawn: spawn_ruby }
   )
+end
+
+# Sessions side by side. Waiting on a model, each holds memory and little
+# CPU; read after warming, as a long-lived host runs them, and never
+# counted, as the threads' spin moves with the load.
+sessions = Kobako::Bench::V2::Sessions
+waiting = { resident: { reading: :median, unit: :bytes }, cpu: { reading: :median, unit: :seconds } }
+[10, 100, 1000].each do |callers|
+  plain = Kobako::Bench::V2::Workloads::Model.new
+  Kobako::Bench::V2.row(
+    id: "headline/h3-waiting-#{callers}", title: "#{callers} sessions waiting on a model",
+    unit: "memory per session, CPU per second waited", quantities: waiting, iterations: 1,
+    sandbox: lambda { |_rate|
+      model = Kobako::Bench::V2::Workloads::Model.new
+      [model, sessions.model_sandbox(model)]
+    },
+    step: lambda { |(model, sandbox)|
+      sessions.waiting(model, callers) { sandbox.eval('LLM::Model.complete("next step")') }
+    },
+    references: {
+      threads: { title: "As many plain Ruby Threads waiting on the same model",
+                 work: -> { sessions.waiting(plain, callers) { plain.complete("next step") } } }
+    }
+  )
+end
+
+# One run per core at once, in each GVL mode, compute-bound and spent on
+# tool calls: set against the same runs one by one, and against plain Ruby
+# Threads doing the same work.
+{ "compute" => sessions::COMPUTE, "tool-calls" => sessions::TOOL_CALLS }.each do |work, script|
+  %i[hold release].each do |gvl|
+    single = nil
+    store = Kobako::Bench::V2::Workloads::KvStore.new
+    Kobako::Bench::V2.row(
+      id: "headline/h3-parallel-#{work}-#{gvl}", title: "One #{work} run per core at once, gvl: :#{gvl}",
+      unit: "time for every core's run", instructions: false, iterations: 10,
+      sandbox: ->(_rate) { sessions.per_core(gvl) }, step: ->(sandboxes) { sessions.at_once(sandboxes, script) },
+      references: {
+        single: { title: "The same runs one by one on one Thread",
+                  work: -> { sessions.one_by_one(single ||= sessions.per_core(gvl), script) } },
+        threads: { title: "Plain Ruby Threads running the same script",
+                   work: lambda {
+                     Array.new(Etc.nprocessors) do
+                       Thread.new { workloads.in_cruby(script, "KV::Store" => store) }
+                     end.each(&:join)
+                   } }
+      }
+    )
+  end
 end

@@ -31,13 +31,23 @@ module Kobako
           def get(url) = { "status" => 200, "url" => url, "body" => PAGE }
         end
 
-        # A tool that blocks on the host for +seconds+, as waiting on a model
-        # or on I/O does.
-        class Slow
-          def wait(seconds)
-            sleep(seconds)
-            seconds
+        # A model the guest asks, which answers only when the host releases
+        # it, as an agent's session waits on an LLM. The host learns when
+        # each caller has arrived, so it measures them all waiting.
+        class Model
+          def initialize
+            @arrived = Queue.new
+            @answers = Queue.new
           end
+
+          def complete(_prompt)
+            @arrived << true
+            @answers.pop
+          end
+
+          def await(callers) = callers.times { @arrived.pop }
+
+          def release(callers) = callers.times { @answers << "done" }
         end
 
         # One Code Mode step, four tool calls: fetch two pages, keep their word
@@ -88,13 +98,23 @@ module Kobako
           end
         end
 
-        # The same step's script run by CRuby itself, the tools plain objects
-        # under the names the guest calls.
+        # The same step's script run by CRuby itself.
         def code_mode_in_cruby
+          in_cruby(CODE_MODE_STEP, "KV::Store" => KvStore.new, "WebFetch::Client" => WebFetch.new)
+        end
+
+        # +script+ run by CRuby itself, +tools+ plain objects under the paths
+        # the guest calls them by, such as "KV::Store".
+        def in_cruby(script, tools)
           scope = Module.new
-          scope.const_set(:KV, Module.new).const_set(:Store, KvStore.new)
-          scope.const_set(:WebFetch, Module.new).const_set(:Client, WebFetch.new)
-          scope.module_eval(CODE_MODE_STEP)
+          tools.each do |path, tool|
+            *namespaces, name = path.split("::")
+            owner = namespaces.reduce(scope) do |mod, part|
+              mod.const_defined?(part, false) ? mod.const_get(part) : mod.const_set(part, Module.new)
+            end
+            owner.const_set(name, tool)
+          end
+          scope.module_eval(script)
         end
       end
     end
