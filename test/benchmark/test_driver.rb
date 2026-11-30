@@ -62,8 +62,9 @@ class KobakoBenchV2DriverTest < Minitest::Test
   def test_a_session_records_which_build_each_version_loaded
     build = session({ "current" => ROOT })["versions"]["current"]
 
-    assert_equal File.realpath(Dir[File.join(ROOT, "lib", "kobako", "kobako.{bundle,so}")].first), build["bundle"],
-                 "the result must name the native extension the current version loaded"
+    assert_equal IO.popen(["git", "-C", ROOT, "rev-parse", "HEAD"], &:read).strip, build["revision"],
+                 "the result must name the revision the current version was built from"
+    refute build.key?("bundle"), "the result must keep no path from the machine it ran on"
   end
 
   def test_a_session_with_no_row_still_names_its_build

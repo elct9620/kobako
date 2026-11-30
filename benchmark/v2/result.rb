@@ -29,7 +29,7 @@ module Kobako
           gated = gated?(loads)
           {
             "fingerprint" => Fingerprint.collect.merge("load" => loads),
-            "versions" => builds,
+            "versions" => builds.transform_values { |build| build.except("bundle") },
             "gated" => gated,
             "rows" => rows.map { |row| merged(row, collected, gated) }
           }
@@ -40,7 +40,8 @@ module Kobako
         end
 
         # Two versions loading one native extension would gate a build
-        # against itself and pass every row.
+        # against itself and pass every row. The extension's path tells the
+        # builds apart only on this machine, so the result keeps none.
         def refuse_one_bundle(builds)
           return unless builds["previous"] && builds["previous"]["bundle"] == builds["current"]["bundle"]
 
