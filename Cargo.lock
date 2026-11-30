@@ -1021,6 +1021,7 @@ dependencies = [
  "kobako-wasmtime",
  "magnus",
  "rb-sys",
+ "rb-sys-env",
 ]
 
 [[package]]

@@ -49,6 +49,21 @@ thread_local! {
     static GVL_RELEASED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Keep the calling Ruby thread on the native thread it runs on, for good.
+/// Ruby's M:N scheduler may go on with a Ruby thread on another native thread
+/// each time it takes the GVL back, while a run and its waits keep state in
+/// their native thread's locals across the Ruby they call; CRuby gives an
+/// extension that does a dedicated native thread, as Go's `LockOSThread`.
+/// Ruby 3.3 has no such call.
+fn keep_native_thread() {
+    // SAFETY: CRuby allows the call from any Ruby thread holding the GVL, and
+    // it only marks that thread's native thread as its own.
+    #[cfg(ruby_gte_3_4)]
+    unsafe {
+        rb_sys::rb_thread_lock_native_thread();
+    }
+}
+
 fn region<F, R>(release: bool, f: F) -> R
 where
     F: FnOnce() -> R,
@@ -151,6 +166,9 @@ impl Blocking for GvlFreeWait {
     fn wait(&self, wait: &mut dyn FnMut()) {
         if handoff::on_guest() {
             return handoff::wait_releasing(wait);
+        }
+        if holds_gvl() {
+            keep_native_thread();
         }
         if !(holds() && escape::is_in_run()) {
             return region(holds(), wait);
@@ -329,6 +347,7 @@ where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
 {
+    keep_native_thread();
     let run = escape::Run::enter(ruby, waiting, release && scheduler_takes_waits(ruby))?;
     let f = setup()?;
     let (ran, gvl) = serve(ruby, release, waiting, run.state(), f)?;

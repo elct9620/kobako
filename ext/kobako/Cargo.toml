@@ -30,3 +30,7 @@ kobako-transport = { path = "../../crates/kobako-transport" }
 # guest's faults ride signals. A Ruby process keeps no Mach exception port
 # of its own to lose.
 kobako-wasmtime = { path = "../../crates/kobako-wasmtime", features = ["posix-signals-on-macos"] }
+
+[build-dependencies]
+# The Ruby version as cfgs, for a C API a Ruby before it lacks.
+rb-sys-env = "0.2.3"
