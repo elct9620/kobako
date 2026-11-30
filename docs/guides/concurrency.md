@@ -91,6 +91,17 @@ A run waiting on the host goes on through a `Thread#wakeup` or a
 trap that raises nothing. A wakeup that raises ends the run's waits, and the run
 raises it once it ends.
 
+### M:N Scheduler
+
+Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a Thread between native
+threads. A run keeps state on its native thread, so kobako asks CRuby to give
+the Thread a native thread of its own.
+
+| Ruby | A Thread that runs a Sandbox |
+|---|---|
+| 3.4 and later | keeps one native thread from its first run on |
+| 3.3 | may still move, as Ruby 3.3 offers no such request |
+
 ## Fiber Schedulers
 
 Each guest runs on a thread kobako keeps, so Fibers of one Thread overlap their
