@@ -815,6 +815,7 @@ mod tests {
         held.is_some()
     }
 
+    // @behavior S-279
     #[ruby_test]
     fn an_interrupt_landing_as_a_run_ends_is_held_for_its_caller() {
         let ruby = Ruby::get().unwrap();

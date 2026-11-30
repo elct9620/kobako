@@ -96,6 +96,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `crates/kobako/tests/integration/flags.rs`
 - `crates/kobako/tests/integration/snippet_compile.rs`
 - `crates/kobako/tests/integration/value_budget.rs`
+- `ext/kobako/src/gvl.rs`
 
 ## `S-001` A Sandbox names the artifact it was built over
 
@@ -2694,3 +2695,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox whose Mount block takes a measurable time |
 | When | the guest opens a file beneath that Mount and its usage is read |
 | Then | the wall time less the cpu time is at least that time |
+
+## `S-279` An interrupt landing as a run ends reaches the Host App once the run ends
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-208` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose guest ended, its caller not yet holding the GVL again |
+| When | another Thread raises into the caller |
+| Then | the run holds the exception and raises it in the Host App once it ends |
