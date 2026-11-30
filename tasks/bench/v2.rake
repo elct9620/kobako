@@ -5,7 +5,7 @@
 # the two share. A session holds the same run-in-progress lock as the older
 # suite, so the Stop-hook gate defers while either measures.
 
-require_relative "../../benchmark/support/lock"
+require_relative "../../benchmark/v2/lock"
 
 namespace :bench do
   desc "Run every row against the previous release (or [previous], a git ref), " \
@@ -17,7 +17,7 @@ namespace :bench do
 
     bench = Kobako::Bench::V2
     previous = args[:previous] || bench::Build.previous_release
-    result = Kobako::Bench::Lock.hold do
+    result = Kobako::Bench::V2::Lock.hold do
       roots = { "previous" => previous && bench::Build.revision(previous), "current" => bench::Build.current }
       bench::Driver.new(roots: roots.compact).call
     end
@@ -45,7 +45,7 @@ namespace :bench do
       require_relative "../../benchmark/v2/terminal"
 
       bench = Kobako::Bench::V2
-      result = Kobako::Bench::Lock.hold do
+      result = Kobako::Bench::V2::Lock.hold do
         bench::Driver.new(roots: { "current" => bench::Build.current }, rows: [args.fetch(:id)]).call
       end
       puts bench::Terminal.lines(result)
@@ -62,7 +62,7 @@ namespace :bench do
     name = args.fetch(:name)
     tool = bench.tool(name)
     require tool
-    result = Kobako::Bench::Lock.hold do
+    result = Kobako::Bench::V2::Lock.hold do
       bench::Driver.new(roots: { "current" => bench::Build.current }, requires: [tool],
                         rows: bench.tool_rows(name)).call
     end
