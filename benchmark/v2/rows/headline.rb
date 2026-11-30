@@ -16,3 +16,23 @@ Kobako::Bench::V2.row(
             work: -> { Process.wait(fork { workloads.code_mode_in_cruby && exit!(0) }) } }
   }
 )
+
+# A new session, from building its Sandbox to its first step: the first
+# on a machine whose cache is empty, the first in a process whose cache is
+# warm on disk, and another in a process that already built one.
+spawn_ruby = {
+  title: "Spawning `ruby -e nil` and waiting for it, a subprocess sandbox's boot",
+  work: -> { Process.wait(spawn({ "RUBYOPT" => nil }, RbConfig.ruby, "-e", "nil")) }
+}
+# Only the warm one is counted: the others start a process for every
+# sample, whose counts are mostly Ruby booting.
+{ "first" => { worker: :alone, cache: :empty, instructions: false, title: "First session on the machine" },
+  "cold" => { worker: :alone, cache: :primed, instructions: false, title: "First session in a process" },
+  "warm" => { fresh: true, title: "Another session in the process" } }.each do |state, fields|
+  Kobako::Bench::V2.row(
+    id: "headline/h2-new-session-#{state}", unit: "time to the first step",
+    **fields,
+    sandbox: workloads.method(:code_mode_sandbox), step: workloads.method(:code_mode_step),
+    references: { spawn: spawn_ruby }
+  )
+end
