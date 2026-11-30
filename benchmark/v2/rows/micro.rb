@@ -45,17 +45,20 @@ Kobako::Bench::V2.row(
   Kobako::Bench::V2.row(
     id: "micro/result-#{size}", title: "A #{shown} String as the result", unit: "time per step",
     sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call("\"x\" * #{bytes}"),
-    references: { msgpack: { title: "The same String packed and unpacked by MessagePack",
-                             work: -> { MessagePack.unpack(MessagePack.pack(text)) } } }
+    references: { MessagePack: { title: "The same String packed and unpacked by MessagePack",
+                                 work: -> { MessagePack.unpack(MessagePack.pack(text)) } } }
   )
 end
 
-# Grants given to one invocation: a writable workspace and the API. They
-# add to a step once, so a thousand pairs settle what a hundred cannot.
+# Grants given to one invocation, and recording every run, the events a
+# subscriber reads included. Each adds once to a step, about 2% and 1% of
+# it, near the spread between worker starts, so a thousand pairs a start
+# show their size and a session gates them only when they hold steady.
 without_grants = ->(sandbox) { sandbox.eval(workloads::CODE_MODE_STEP) }
 ungranted = nil
 Kobako::Bench::V2.row(
-  id: "micro/grants", title: "Granting an invocation a mount and a network", unit: "time per step", iterations: 1000,
+  id: "micro/grants", title: "Granting an invocation a mount and a network", unit: "time added to a step",
+  iterations: 1000,
   sandbox: workloads.method(:code_mode_sandbox), step: workloads.method(:code_mode_step),
   minus: { step: without_grants },
   references: { none: { title: "The same step granted nothing", work: lambda {
@@ -100,12 +103,9 @@ Kobako::Bench::V2.row(
   } } }
 )
 
-# Recording every run, the events a subscriber reads included. It adds
-# about 1% to a step, under the spread between worker starts, so the row
-# shows its size and is too unsteady to gate.
 unrecorded = nil
 Kobako::Bench::V2.row(
-  id: "micro/recording", title: "Recording a Code Mode step", unit: "time per step", iterations: 1000,
+  id: "micro/recording", title: "Recording a Code Mode step", unit: "time added to a step", iterations: 1000,
   sandbox: ->(_rate) { workloads.code_mode_sandbox(1) }, step: workloads.method(:code_mode_step),
   minus: { sandbox: ->(_rate) { workloads.code_mode_sandbox(0) } },
   references: { unrecorded: { title: "The same step with `sample_rate: 0`", work: lambda {
@@ -114,10 +114,10 @@ Kobako::Bench::V2.row(
 )
 
 # The mruby VM itself, against CRuby running the same script.
-{ "loop" => Kobako::Bench::V2::Sessions::COMPUTE, "strings" => workloads::STRINGS }.each do |work, script|
+{ "loop" => Kobako::Bench::V2::Sessions::COMPUTE, "string" => workloads::STRINGS }.each do |work, script|
   Kobako::Bench::V2.row(
     id: "micro/vm-#{work}", title: "A #{work}-bound script", unit: "time per step",
     sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call(script),
-    references: { cruby: { title: "CRuby running the same script", work: -> { workloads.in_cruby(script, {}) } } }
+    references: { CRuby: { title: "CRuby running the same script", work: -> { workloads.in_cruby(script, {}) } } }
   )
 end

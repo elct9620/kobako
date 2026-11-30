@@ -26,7 +26,7 @@ class KobakoBenchV2ReportTest < Minitest::Test
 
   def code_mode_step
     { "id" => "headline/h1-code-mode-step", "previous" => side(0.0005), "current" => side(0.0004),
-      "references" => { "cruby" => 0.0001, "fork" => 0.0016 }, "gate" => "pass" }
+      "references" => { "CRuby" => 0.0001, "fork" => 0.0016 }, "gate" => "pass" }
   end
 
   def reported(name, value) = { "quantities" => { name => value }, "spread" => 0.1 }
@@ -45,7 +45,7 @@ class KobakoBenchV2ReportTest < Minitest::Test
   def line(page, title) = page.lines.find { |line| line.start_with?("| #{title} |") }
 
   def test_a_timed_row_is_set_against_its_references_and_the_previous_release
-    assert_equal "| One Code Mode step | 400 µs | 4.0× cruby, 0.25× fork | 0.80× |\n",
+    assert_equal "| One Code Mode step | 400 µs | 4.0× CRuby, 0.25× fork | 0.80× |\n",
                  line(REPORT.render(result), "One Code Mode step"),
                  "a timed row must show its time, its ratio to each reference, and its ratio to the previous release"
   end

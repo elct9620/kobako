@@ -50,7 +50,7 @@ class KobakoBenchV2RowTest < Minitest::Test
   end
 
   def test_a_reference_keeps_its_title_for_the_report
-    reference = build(references: { cruby: { title: "CRuby", work: -> {} } }).references["cruby"]
+    reference = build(references: { CRuby: { title: "CRuby", work: -> {} } }).references["CRuby"]
 
     assert_equal "CRuby", reference.title, "a reference must carry the title the report shows its readers"
   end

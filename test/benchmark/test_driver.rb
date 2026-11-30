@@ -38,7 +38,7 @@ class KobakoBenchV2DriverTest < Minitest::Test
 
     assert_operator eval_row["current"]["time"], :>, 0, "a shared row must be timed in its worker"
     assert_operator eval_row["current"]["segments"]["guest"], :>, 0, "a shared row must record its guest segment"
-    assert_operator eval_row["references"]["cruby"], :>, 0, "a shared row must time its references"
+    assert_operator eval_row["references"]["CRuby"], :>, 0, "a shared row must time its references"
     assert_operator row(result, "smoke/first-sandbox")["current"]["time"], :>, 0,
                     "a row alone must be timed in a worker of its own"
   end

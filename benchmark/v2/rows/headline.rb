@@ -13,7 +13,7 @@ Kobako::Bench::V2.row(
   id: "headline/h1-code-mode-step", title: "One Code Mode step", unit: "time per step",
   sandbox: workloads.method(:code_mode_sandbox), step: workloads.method(:code_mode_step),
   references: {
-    cruby: { title: "CRuby running the same script, no isolation", work: workloads.method(:code_mode_in_cruby) },
+    CRuby: { title: "CRuby running the same script, no isolation", work: workloads.method(:code_mode_in_cruby) },
     fork: { title: "The same script in a forked child, process isolation",
             work: -> { Process.wait(fork { workloads.code_mode_in_cruby && exit!(0) }) } }
   }
@@ -77,7 +77,7 @@ end
       references: {
         single: { title: "The same runs one by one on one Thread",
                   work: -> { sessions.one_by_one(single ||= sessions.per_core(gvl), script) } },
-        cruby: { title: "Plain Ruby Threads running the same script",
+        CRuby: { title: "Plain Ruby Threads running the same script",
                  work: lambda {
                    Array.new(Etc.nprocessors) do
                      Thread.new { workloads.in_cruby(script, "KV::Store" => store) }

@@ -7,7 +7,7 @@ require_relative "../../benchmark/v2/registry"
 Kobako::Bench::V2.row(
   id: "smoke/eval", title: "One eval", unit: "time per step", iterations: 20,
   step: ->(sandbox) { sandbox.eval("1 + 1") },
-  references: { cruby: { title: "CRuby, the same sum", work: -> { 1 + 1 } } }
+  references: { CRuby: { title: "CRuby, the same sum", work: -> { 1 + 1 } } }
 )
 
 Kobako::Bench::V2.row(
