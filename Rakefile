@@ -25,8 +25,7 @@ task test: "test:oracles" do
 end
 
 # Grouped subsets of the suite the main +test+ task already runs whole:
-# the release tooling and the benchmarks, runnable alone; a test needing a
-# Guest Binary skips.
+# the release tooling, runnable alone; a test needing a Guest Binary skips.
 namespace :test do
   # The Rust oracles the suite drives, built once before its processes start:
   # a cargo build re-links a binary even when nothing changed, and one process
@@ -43,11 +42,6 @@ namespace :test do
   desc "Run only the release-tooling suites (test/tasks/)."
   task :tasks do
     ruby "-Ilib", "-Itest", "-e", %(Dir["test/tasks/test_*.rb"].each { |f| require File.expand_path(f) })
-  end
-
-  desc "Run only the benchmark suites (test/bench/)."
-  task :bench do
-    ruby "-Ilib", "-Itest", "-e", %(Dir["test/bench/test_*.rb"].each { |f| require File.expand_path(f) })
   end
 end
 

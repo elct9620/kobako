@@ -33,10 +33,6 @@ group :development do
   # Static type checker. Signatures live in sig/.
   gem "steep", "~> 2.1", require: false
 
-  # benchmark-ips drives the regression benchmarks in benchmark/.
-  # Dev-only — the gem itself does not depend on it.
-  gem "benchmark-ips", "~> 2.15", require: false
-
   # Reads the process's retired-instruction count for the benchmark gate in
   # benchmark/v2/. A default gem only through Ruby 3.4.
   gem "fiddle", "~> 1.1", require: false
