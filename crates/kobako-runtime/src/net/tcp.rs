@@ -1670,8 +1670,13 @@ mod tests {
     fn a_socket_shut_down_while_it_connects_disconnects() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let sock = dial(listener.local_addr().unwrap());
-        // Hold it connecting whatever the reactor settled meanwhile, so the
+        // Let the reactor settle the loopback connect first, as it does on the
+        // host's writable event, then hold it connecting: the listener never
+        // accepts nor sends, so no later event settles it again before the
         // shutdown meets a connect under way.
+        crate::sched::testing::wait_until("the reactor settling the loopback connect", || {
+            !sock.is_connecting()
+        });
         sock.state().phase = Phase::Connecting;
         let shut = sock.shutdown(Shutdown::Both);
         let errored = sock.poll(None).contains(PollMask::ERR);
