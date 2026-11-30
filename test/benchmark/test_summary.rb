@@ -54,6 +54,16 @@ class KobakoBenchV2SummaryTest < Minitest::Test
                  "a quantity read at its maximum must keep the largest start, one read at its median the middle one")
   end
 
+  def test_a_quantity_no_start_could_read_stays_unread
+    declared = { "resident" => Kobako::Bench::V2::Row::Quantity.new(reading: :median, unit: :bytes),
+                 "cpu" => Kobako::Bench::V2::Row::Quantity.new(reading: :median, unit: :seconds) }
+    starts = [0.1, 0.3, 0.2].map { |cpu| { "quantities" => { "resident" => nil, "cpu" => cpu } } }
+    summary = SUMMARY.of(starts, declared)
+
+    assert_nil summary["quantities"]["resident"], "a quantity the platform gives no value for must stay unread"
+    assert_in_delta 0.2, summary["quantities"]["cpu"], 1e-12, "the quantities it could read must still be read"
+  end
+
   def test_segments_are_the_median_of_each_segment
     summary = SUMMARY.of([1.0, 3.0, 2.0].map { |guest| sample(1.0, segments: { "guest" => guest }) })
 

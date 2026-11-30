@@ -21,13 +21,15 @@ module Kobako
 
         # What +callers+ sessions hold while each waits on +model+, every one
         # started on its own Thread by +ask+: the resident memory each adds,
-        # and the CPU they spend per second of waiting.
+        # +nil+ where the platform gives none, and the CPU they spend per
+        # second of waiting.
         def waiting(model, callers, &ask)
           GC.start
           before = Host.resident_set_size
           threads = Array.new(callers) { Thread.new(&ask) }
           model.await(callers)
-          { "resident" => (Host.resident_set_size - before).to_f / callers, "cpu" => cpu_while_waiting }
+          resident = before && ((Host.resident_set_size - before).to_f / callers)
+          { "resident" => resident, "cpu" => cpu_while_waiting }
         ensure
           model.release(callers)
           threads&.each(&:join)

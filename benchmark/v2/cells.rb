@@ -49,8 +49,13 @@ module Kobako
           "#{times(result["current"]["quantities"][name], result["previous"]["quantities"][name])} #{name}"
         end
 
-        # How many times +reference+ +value+ is, to two significant figures.
-        def times(value, reference) = reference.zero? ? "—" : "#{Units.figures(value / reference, 2)}×"
+        # How many times +reference+ +value+ is, to two significant figures;
+        # a dash when either is unread or the reference is zero.
+        def times(value, reference)
+          return "—" if value.nil? || reference.nil? || reference.zero?
+
+          "#{Units.figures(value / reference, 2)}×"
+        end
       end
     end
   end
