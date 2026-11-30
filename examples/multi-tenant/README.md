@@ -1,17 +1,20 @@
-# Multi-tenant — one Sandbox, one identity per invocation
+# Multi-tenant Demo
 
-A self-contained script that serves several tenants **concurrently from a
-single shared `Kobako::Sandbox`**, with each invocation naming the tenant
-it acts for. It is the concurrency companion to the
-[serverless](../serverless/README.md) demo: that one gives each request
-its own Sandbox, this one shows why it no longer has to.
+A self-contained script serves several tenants **concurrently from one
+shared `Kobako::Sandbox`**. Each invocation names the tenant it acts for.
+It shows why a request no longer needs a Sandbox of its own.
 
-## The shape, and why it has to be this shape
+| Demo | Sandboxes |
+|---|---|
+| [serverless](../serverless/README.md) | One per request |
+| multi-tenant | One, shared by every Thread |
 
-A Sandbox holds no state from any run — every invocation owns its Handles,
-captures, and usage — so Threads may invoke one shared Sandbox
-concurrently. What each invocation still needs is its own
-identity, and that is the split between the two binding forms:
+## Binding Forms
+
+A Sandbox holds no state from any run: every invocation owns its Handles,
+captures, and usage. So Threads may invoke one shared Sandbox concurrently.
+Each invocation still needs its own identity, and the two binding forms
+split that:
 
 ```
 setup   sandbox.bind("Audit", audit)     ->  static: one object, every Thread
@@ -20,43 +23,48 @@ setup   sandbox.bind("Audit", audit)     ->  static: one object, every Thread
 per run sandbox.eval(source) { |ctx| ctx.bind("Tenant::Store", store) }
 ```
 
-`bind(path)` with no object declares a **fillable** path: the guest sees
-the constant while the host defers the object it stands for, and an
-invocation that never fills it is refused as a `Kobako::ServiceError`
-rather than served a stale one.
-The `#eval` / `#run` block fills it for that one invocation through
-`ctx.bind`.
+| Form | Object | Reached by |
+|---|---|---|
+| `bind(path, object)` | Fixed at setup | Every Thread |
+| `bind(path)` | Filled per run through `ctx.bind` | That one invocation |
 
-The guest source is identical for every tenant and names none of them.
-Which ledger a run reaches is entirely the host's decision, made per
-invocation — so a tenant's data is never reachable from another tenant's
-run, and adding a tenant needs no new guest code.
+`bind(path)` with no object declares a **fillable** path. The guest sees the
+constant while the host defers the object behind it. An invocation that never
+fills it is refused as a `Kobako::ServiceError`, never served a stale one.
 
-## The obligation sharing adds
+The guest source is the same for every tenant and names none of them. The
+host picks the ledger a run reaches, once per invocation. So no run reaches
+another tenant's data, and a new tenant needs no new guest code.
 
-One thing does change when Threads share a Sandbox: a **statically bound
-object is reached by every Thread at once and must be thread-safe
-itself**. kobako isolates invocations from each other, not a host object
-from itself. `Audit` here guards its own array with a `Mutex`; the
-per-invocation `Store` needs nothing, because no other Thread can see it.
+## Shared Objects
 
-That asymmetry is the practical reason to prefer `ctx.bind` (or an
-Extension `provider:`) for anything mutable, and to keep statically bound
-Services immutable or explicitly synchronised.
+When Threads share a Sandbox, **every Thread reaches a statically bound
+object at once, so it must be thread-safe itself**. kobako isolates
+invocations from each other, not a host object from itself.
+
+| Binding | Thread safety |
+|---|---|
+| `Audit`, static | Guards its own array with a `Mutex` |
+| `Store`, per invocation | Needs nothing; no other Thread sees it |
+
+Prefer `ctx.bind`, or an Extension `provider:`, for anything mutable. Keep
+statically bound Services immutable or synchronised.
 
 ## Running
 
 The script uses `bundler/inline`, so it resolves its own dependencies on
-first run — no `Gemfile` is required in the working directory.
+first run. No `Gemfile` is needed in the working directory.
 
 ```bash
 ruby examples/multi-tenant/app.rb
 ```
 
-From a clone of the kobako repository, prefix with `bundle exec` so the
-local checkout is used instead of the released gem.
+From a clone of the kobako repository, prefix it with `bundle exec` to use
+the local checkout instead of the released gem.
 
-## What to observe
+## Expected Output
+
+The trace keeps each tenant's run apart, though all three share a Sandbox.
 
 ```
 $ ruby examples/multi-tenant/app.rb
@@ -77,19 +85,21 @@ statically bound Audit — one object, every Thread:
   recorded ["acme", "globex", "initech"]   # its own Mutex, not kobako's isolation
 ```
 
-Three things to read off the trace. Each total matches only its own
-tenant's ledger, so the `Ledger` Handle each run minted stayed inside that
-run. Each Execution carries its own `stdout` — one line naming one tenant
-— even though three runs printed concurrently through the same Sandbox.
-And the unfilled invocation is refused instead of falling back to whatever
-the previous run bound.
+| Line | Shows |
+|---|---|
+| Each `total` | The `Ledger` Handle each run minted stayed inside that run |
+| Each `stdout` | Each Execution keeps its own output, though three runs printed at once |
+| `refused` | An unfilled invocation never falls back to the previous run's object |
 
-## About `gvl:`
+## GVL Mode
 
-The Sandbox is constructed with `gvl: :release`, which drops Ruby's GVL
-for the guest span so the three Threads run their guest code in parallel.
-It changes scheduling only — every line this demo prints is
-identical under the default `:hold`. Releasing pays a handoff cost at
-every guest→host dispatch, so it earns its keep on compute-heavy guest
-work and can cost more than it saves on dispatch-heavy work;
-`rake bench:gvl_scheduling` measures both ends.
+The Sandbox uses `gvl: :release`, which drops Ruby's GVL for the guest span.
+The three Threads then run their guest code in parallel. Only scheduling
+changes: every line this demo prints is the same under the default `:hold`.
+
+| Mode | Pays off on | Costs |
+|---|---|---|
+| `:release` | Compute-heavy guest work | A handoff at every guest→host dispatch |
+| `:hold` | Dispatch-heavy guest work | A long run waits for its turn at the GVL |
+
+The `headline/h3-parallel-*` rows of `rake bench:row[id]` measure both.

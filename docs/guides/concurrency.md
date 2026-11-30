@@ -74,7 +74,8 @@ sandbox = Kobako::Sandbox.new(gvl: :release)
 
 The mode is fixed per Sandbox. Isolation, Handles, captures, and outcomes stay
 the same. Dispatch-heavy scripts match or trail `:hold` under `:release`;
-`rake bench:gvl_scheduling` measures both on your hardware.
+`rake bench:row[id]` with the `headline/h3-parallel-*` rows measures both on
+your hardware.
 
 ### Interrupts
 

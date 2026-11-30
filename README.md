@@ -216,8 +216,8 @@ sandbox.bind("Cfg::Settings", ThemeReader.new) # not AppConfig itself
 
 ## Performance
 
-Figures are order-of-magnitude on macOS arm64 with Ruby 3.4.7; ratios hold
-across machines. The [benchmark] suite gates every release on a +10% regression.
+Figures are order-of-magnitude on macOS arm64 with Ruby 3.4.7. The [benchmark]
+page sets each cost against plain Ruby and the previous release.
 
 | Phase | Cost |
 |---|---|
