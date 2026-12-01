@@ -8,18 +8,12 @@ require "test_helper"
 # case runs in a child.
 class TestE2EFiberSchedulerWait < Minitest::Test
   include E2eGuestHelper
-  include ChildProcess
+  include SchedulerChild
 
   PRELUDE = <<~RUBY
     require "kobako"
     require "async"
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release, timeout: 30)
-  RUBY
-
-  # Ends a child whose Async has no worker pool before it runs anything.
-  WORKER_POOL = <<~RUBY
-    require "async"
-    abort "no-worker-pool" unless defined?(IO::Event::WorkerPool)
   RUBY
 
   # Each guest marks its file on a shared +Tmpfs+, then computes until the
@@ -103,21 +97,5 @@ class TestE2EFiberSchedulerWait < Minitest::Test
     assert_equal "[false, 2]", run_under_a_scheduler(STOP_CHILD),
                  "an Async task stopped while its Sandbox#eval with gvl: :release waits on a guest computing " \
                  "without end must end before the run's deadline, and the next run must answer"
-  end
-
-  private
-
-  # On Windows a run's wait reaches a scheduler only through
-  # +blocking_operation_wait+, which Async offers with its worker pool, and
-  # io-event builds that only where Ruby offers the hook's operations.
-  def run_under_a_scheduler(script)
-    return run_ruby(script) unless Gem.win_platform?
-
-    run_ruby(WORKER_POOL + script, env: { "ASYNC_SCHEDULER_WORKER_POOL" => "true" })
-  rescue Minitest::Assertion => e
-    raise unless e.message.include?("no-worker-pool")
-
-    flunk "Async's worker pool is not built under CI, so no test here witnesses Windows" if ENV["CI"]
-    skip "Async's worker pool needs a Ruby whose scheduler hook it can build on"
   end
 end

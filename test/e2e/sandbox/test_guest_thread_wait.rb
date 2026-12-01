@@ -7,6 +7,7 @@ require "test_helper"
 class TestE2EGuestThreadWait < Minitest::Test
   include E2eGuestHelper
   include GuestThreadsChild
+  include SchedulerChild
 
   # A run with a short timeout waits for a guest thread three times as long.
   TIMEOUT_CHILD = <<~RUBY
@@ -68,9 +69,7 @@ class TestE2EGuestThreadWait < Minitest::Test
 
   # @behavior S-291
   def test_a_fiber_waiting_for_a_guest_thread_lets_a_fiber_scheduler_run_other_fibers
-    skip "a wait reaches a scheduler on Windows only through Async's worker pool" if Gem.win_platform?
-
-    assert_equal "[true, [1]]", run_guest_threads_child(SCHEDULER_CHILD),
+    assert_equal "[true, [1]]", run_under_a_scheduler(GuestThreadsChild::PRELUDE + SCHEDULER_CHILD),
                  "Sandbox#eval runs with gvl: :release on Fibers of one Thread under Async, one more than the " \
                  "guest threads and each sleeping in a Service, must all answer"
   end

@@ -12,11 +12,13 @@ class TestE2EGuestThreadCollected < Minitest::Test
   # A scheduler that suspends a Fiber at its first wait and never resumes it.
   # The Fiber waits behind a Thread's run, on a Thread that then ends, and is
   # collected. The count of runs each fill stands shows whether a thread was
-  # lost to it.
+  # lost to it. The wait reaches the scheduler as a wait on a descriptor, or
+  # on Windows as a blocking operation it is offered.
   COLLECTED_CHILD = <<~RUBY
     class Abandons
       def fiber(&) = Fiber.new(blocking: false, &).tap(&:resume)
       def io_wait(*) = Fiber.yield
+      def blocking_operation_wait(*) = Fiber.yield
       def kernel_sleep(*) = Fiber.yield
       def block(*) = Fiber.yield
       def unblock(*) = nil
@@ -49,8 +51,6 @@ class TestE2EGuestThreadCollected < Minitest::Test
 
   # @behavior S-293
   def test_a_fiber_collected_as_it_waits_for_a_guest_thread_gives_its_place_up
-    skip "a wait reaches a scheduler on Windows only through a worker pool" if Gem.win_platform?
-
     assert_equal "[2, 1, true]", run_guest_threads_child(COLLECTED_CHILD),
                  "a Fiber suspended as its Sandbox#eval waits for a guest thread, on a Thread that ended, must " \
                  "leave Sandbox#stat(:runs_waiting) at the one run still waiting once collected, and later runs " \
