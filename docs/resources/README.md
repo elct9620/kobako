@@ -150,7 +150,7 @@ Four of the tiers are locking's, unchanged, and every lock keeps its lock group 
 |---|---|
 | fork gate | tier (a), the gate group |
 | sleeping locks | tier (a), every other group |
-| reactor | added, waited for through the `Blocking` |
+| reactor | added, waited for through the `Parker` |
 | GVL | tier (b) |
 | other locks | tier (c) |
 

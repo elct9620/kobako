@@ -282,7 +282,7 @@ The next socket after a stopped reactor starts another.
 
 ## Lock Order
 
-The network takes no sleeping lock and holds none across a wait through the `Blocking`. The connection budget is an atomic count, so spending it holds nothing. This sets the netg, request, and sock lock groups' own order; [`locking/`](../locking/README.md) holds the edges between groups.
+The network takes no sleeping lock and holds none across a sleep through the `Parker`. The connection budget is an atomic count, so spending it holds nothing. This sets the netg, request, and sock lock groups' own order; [`locking/`](../locking/README.md) holds the edges between groups.
 
 | Holding | Takes |
 |---|---|

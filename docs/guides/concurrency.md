@@ -100,14 +100,22 @@ stays deferred.
 ### M:N Scheduler
 
 Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a Thread between native
-threads. A run follows its Thread wherever Ruby moves it. The scheduler itself
-fails some processes whose Threads run Sandboxes, so kobako asks CRuby to give
-each such Thread a native thread of its own.
+threads. A run follows its Thread wherever Ruby moves it. A Thread waiting
+for its guest or for a lock waits in a wait of Ruby's own.
 
-| Ruby | A Thread that runs a Sandbox | The scheduler otherwise |
+The scheduler itself fails some processes whose Threads call code that gives
+the GVL up, as reading a file does. It fails once Threads start after others
+ended. kobako adds no such call of its own off Windows.
+
+| Ruby | The scheduler's own failure | kobako |
 |---|---|---|
-| 3.4 and later | keeps one native thread from its first run on | crashed or stopped the process on 3.4 and 4.0 |
-| 3.3 | may still move, as Ruby 3.3 offers no such request | may crash or stop the process |
+| 3.3 | a crash, seen without kobako loaded | adds none |
+| 3.4 | a crash or a process stopped for good, seen rarely | adds none |
+| 4.0 | a crash, also as a waiting Thread is woken | keeps a Thread off the scheduler |
+| the development version after 4.0 | none seen | adds none |
+
+On Ruby 4.0 a Thread keeps one native thread once it runs a Sandbox or waits
+for one, as CRuby offers. Your other Threads stay on the scheduler.
 
 ## Fiber Schedulers
 
@@ -117,19 +125,13 @@ runs where a Fiber scheduler can switch them.
 | While a run | Other Fibers of the Thread |
 |---|---|
 | is in a Service doing scheduler-aware I/O | run |
-| waits on a guest releasing the GVL, under a scheduler with `blocking_operation_wait` | run |
+| waits on a guest releasing the GVL, off Windows | run |
+| waits on a guest releasing the GVL, on Windows | wait, until the run ends |
 | waits on a guest keeping the GVL | wait, until the run ends |
 
-A run hands its wait over only once its guest is not back within a short spin.
-A script calling Services often pays nothing extra. Async offers the
-hook with its worker pool, on Ruby 4.0 and later:
-
-```bash
-ASYNC_SCHEDULER_WORKER_POOL=true ruby app.rb
-```
-
-A scheduler stopping the waiting Fiber ends the run, which raises what the
-scheduler raised.
+A run waits for its guest in a wait of Ruby's own, which Ruby hands to any
+scheduler. A scheduler stopping the waiting Fiber ends the run, which raises
+what the scheduler raised.
 
 ## Waits in Callbacks
 

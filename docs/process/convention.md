@@ -209,7 +209,7 @@ A word ending in `-ed` or `-ing` says what state a thing is in. It never names a
 | An attribute or variable recording a state | `stdout_truncated?`, `spent` |
 | An enum variant naming a state | a variant such as `Sealed` |
 | After a verb | `add_hashed` |
-| A dictionary noun, in that sense | `Blocking`, `nesting` |
+| A dictionary noun, in that sense | `nesting`, `sleeping` |
 | Before a noun, as its adjective | `FrozenWallClock`, `uncovered_lines` |
 | A name another side fixes | `method_missing`, `respond_to_missing?` |
 
@@ -285,9 +285,9 @@ These names come from another side, and each stays as that side spells it. The s
 
 | Side | As in |
 |---|---|
-| Rust API Guidelines | `new`, `try_`, `as_`, `into_`, `_mut`, a getter without `get_`, a trait such as `Blocking` |
+| Rust API Guidelines | `new`, `try_`, `as_`, `into_`, `_mut`, a getter without `get_`, a trait such as `Parker` |
 | Rust API Guidelines, where a type name drops what its module path says | `io::Error`, `kobako_wasmtime::Driver` |
-| Linux, for the VFS, a Filesystem's operations, locks, and scheduling | `filename_mkdirat`, `vfs_mkdir`, `DentryOperations::revalidate`, `RwSemaphore::down_read`, `sched::schedule` |
+| Linux, for the VFS, a Filesystem's operations, locks, and scheduling | `filename_mkdirat`, `vfs_mkdir`, `DentryOperations::revalidate`, `RwSemaphore::down_read`, `sched::prepare_to_wait` |
 | Linux, for `net`'s sockets | `ProtoOps`, `InetSock`, `sock_alloc_file`, `put_port`, `MAX_TCP_KEEPIDLE` |
 | Ruby and its hooks | `method_missing`, `respond_to_missing?`, `LocalJumpError`, `ThreadError` |
 | magnus and beni | `funcall`, `define_method` |

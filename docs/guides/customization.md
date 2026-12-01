@@ -64,7 +64,7 @@ Each row is one seam a third party can fill, with the endpoint it sits on.
 | Wasm engine | `impl Runtime` + `GuestInstance`, handed to `Sandbox::with_runtime` | Rust SDK | experimental |
 | Wasm engine | `impl Runtime` + `DispatchHandler` + `Yielder` | a Frontend of your own | experimental |
 | Filesystem | `impl FileSystemType` + `InodeOperations` + `FileOperations` + `DentryOperations`, behind a Mount | Rust SDK | replaceable · methods append-only |
-| Host wait, for a lock or for I/O | `impl Blocking`, handed once to `sched::register_blocking` | a Frontend of your own | experimental |
+| Host sleep, for a lock or for I/O | `impl Parker`, handed once to `sched::register_parker` | a Frontend of your own | experimental |
 | Network policy | `impl Policy<Name>`, `Policy<Connection>`, or `Policy<Request>`, handed to a `network::Builder` | Rust SDK | replaceable |
 | Credential | `impl CredentialSource`, handed to `Credential::new` | Rust SDK | replaceable |
 | Protocol Family | `impl ProtocolFamily`, handed to `Options::network` or `kobako_wasmtime::Config::network` by `Backends::new` | Rust SDK | replaceable · methods append-only |
@@ -90,7 +90,7 @@ The types those seams carry, by grade:
 | **append-only, read by an older peer as `Unknown`** | `kobako_transport::envelope::{Downcall, Upcall}` |
 | **append-only, a record an older peer skips or refuses as its sender marked** | `kobako_transport::envelope::Preamble`, re-exported from `kobako_core` |
 | **stable · exhaustive, and governed by the ABI version too** | `kobako_transport::abi::*` · every other `kobako_transport::envelope::*`, six re-exported from `kobako_core` |
-| **experimental** | `kobako_runtime::{Runtime, GuestInstance, DispatchHandler, Answer, Exception, Yielder, Blocking, Recorder, TraceBuffer}` · `kobako_runtime::sched::pause` · every other public name of `kobako-runtime` |
+| **experimental** | `kobako_runtime::{Runtime, GuestInstance, DispatchHandler, Answer, Exception, Yielder, Parker, ThreadParker, Recorder, TraceBuffer}` · `kobako_runtime::sched::pause` · every other public name of `kobako-runtime` |
 
 A re-export keeps the grade of what it re-exports. The `kobako` root re-exports
 `Usage`, `Delays`, `Delay`, `Event`, `EventId`, `Phase`, `Value`, `Fault`, `FaultKind`, `Access`, `Policy`, `MountRequest`, `Profile`, and `Filesystem`, and
