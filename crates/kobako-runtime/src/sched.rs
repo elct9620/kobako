@@ -106,10 +106,12 @@ impl ThreadParker for OwnParker {
     }
 }
 
-/// What sleeps and wakes the calling thread where no frontend says how, for a
-/// frontend to hand back for a thread it does not schedule.
+/// What one wait of a thread sleeps on where no frontend says how, for a
+/// frontend to hand back for a thread it does not schedule. Each wait has
+/// one of its own, so a wake meant for one never ends another's sleep, as
+/// two Fibers of one thread each waiting would otherwise share one.
 pub fn own_parker() -> Arc<dyn ThreadParker> {
-    OWN_PARKER.with(|parker| parker.clone() as Arc<dyn ThreadParker>)
+    Arc::<OwnParker>::default()
 }
 
 /// What sleeps and wakes the calling thread: its frontend's, or its own.
@@ -283,8 +285,6 @@ thread_local! {
     static CARRIED: RefCell<Option<Task>> = const { RefCell::new(None) };
     // The thread's own task, carried whenever it carries out no other.
     static OWN: Task = Task::default();
-    // What sleeps the thread where no frontend says how.
-    static OWN_PARKER: Arc<OwnParker> = Arc::default();
 }
 
 impl Default for Task {
