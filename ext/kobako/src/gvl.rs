@@ -12,11 +12,10 @@
 //! the guest, and the run raises it once it ends.
 //!
 //! A wait without the GVL uses `rb_thread_call_without_gvl2`, which declines
-//! rather than raises. A thread-local flag says a thread is inside such a wait,
-//! so a signal handled there takes the GVL back once; a Ruby thread may go on
-//! on another native thread once it takes the GVL back, so the flag is set only
-//! inside the wait. Each direction runs its closure through a `catch_unwind`
-//! trampoline, as a panic must never cross a C frame.
+//! rather than raises. The Thread itself says it is inside such a wait, so a
+//! signal handled there takes the GVL back once. Each direction runs its
+//! closure through a `catch_unwind` trampoline, as a panic must never cross a
+//! C frame.
 
 use std::cell::Cell;
 use std::ffi::CString;
@@ -38,16 +37,11 @@ use magnus::typed_data::DataTypeFunctions;
 use magnus::TypedData;
 use magnus::{prelude::*, Error as MagnusError, RClass, RModule, Ruby, Value};
 
+use super::current;
 use super::errors;
 use super::escape;
 use super::fork;
 use super::handoff::{self, Message};
-
-thread_local! {
-    // True while this thread sits inside a region whose GVL we released and
-    // have not yet re-acquired. Drives `reenter`'s one-shot re-acquire.
-    static GVL_RELEASED: Cell<bool> = const { Cell::new(false) };
-}
 
 /// Keep the calling Ruby thread on the native thread it runs on, for good.
 /// A run and its waits keep state in their native thread's locals across the
@@ -80,16 +74,11 @@ where
     // region and goes with it.
     let task = Task::current();
     let task_ptr = ptr::addr_of!(task).cast_mut().cast::<c_void>();
-    // A Ruby thread may go on on another native thread once it takes the GVL
-    // back, so what this thread-local state says holds only while `f` runs,
-    // on the thread running it.
+    // Asked while the GVL is held, as the wait cannot ask Ruby who it is.
     let current = Current::get();
     let f = Cell::new(Some(f));
     let take = || f.take().expect("a region runs its closure once");
-    let mut released = || {
-        let _released = ReleasedGuard::set(true);
-        current.carry(take())
-    };
+    let mut released = || current::releasing(&current, take());
     run_interruptible(|| {
         loop {
             let ran = call_via(&mut released, |func, data| {
@@ -128,7 +117,7 @@ where
                 // wait runs with the GVL kept and ends at once, interrupted.
                 Err(_) => {
                     task.interrupt();
-                    return current.carry(take());
+                    return take()();
                 }
             }
         }
@@ -156,7 +145,7 @@ unsafe extern "C" fn signal_task(task: *mut c_void) {
 /// Whether this thread holds the GVL: outside any released region, or
 /// inside a dispatch that re-acquired it.
 fn holds() -> bool {
-    !GVL_RELEASED.with(|g| g.get())
+    !current::is_released()
 }
 
 /// A thread waits for a lock or a host-side event without the GVL, so an
@@ -202,13 +191,8 @@ impl Blocking for GvlFreeWait {
         }
     }
 
-    /// The run of the calling Fiber, asked only while the GVL is held, as a
-    /// Fiber may resume on another native thread once it gave the GVL up.
     fn current(&self) -> Option<Current> {
-        if !holds_gvl() {
-            return None;
-        }
-        escape::current_run().map(|run| run.task().clone())
+        current::task()
     }
 }
 
@@ -255,7 +239,6 @@ where
     if holds() {
         return Some(keeping_held_jump(f));
     }
-    let _guard = ReleasedGuard::set(false);
     // Ruby checks for interrupts as it gives the GVL back on the way out, and
     // raising there would jump over every Rust frame of the run. A wait inside
     // a run masks them (`GvlFreeWait`), so the callback alone takes them as
@@ -271,10 +254,12 @@ where
     // SAFETY: `func` and `data` come from `call_via`, which keeps the
     // closure alive across the call, and this thread is a Ruby thread
     // inside a region that released the GVL, as the call requires.
-    let ran = call_via(
-        || run_callback(f),
-        |func, data| unsafe { rb_sys::rb_thread_call_with_gvl(Some(func), data) },
-    );
+    let ran = current::retaking(|| {
+        call_via(
+            || run_callback(f),
+            |func, data| unsafe { rb_sys::rb_thread_call_with_gvl(Some(func), data) },
+        )
+    });
     Some(
         ran.ok()
             .expect("rb_thread_call_with_gvl always runs its function"),
@@ -444,6 +429,7 @@ impl Drop for RunCaller {
 pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("Ruby thread");
     crate::define_wrapped::<RunCaller>(&ruby, kobako, "RunCaller")?;
+    current::register(&ruby, kobako)?;
     quantum();
     Ok(())
 }
@@ -457,12 +443,13 @@ pub(crate) fn on_guest_stack<R>(line: &handoff::Line, f: impl FnOnce() -> R) -> 
 /// Serve what the guest hands over until the run ends or what was handed to it
 /// is answered, with the panic it ended by.
 fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
-    let task = Task::current();
+    let current = Current::get();
+    let task = current.task();
     let release = !line.keeps_gvl();
     let mut gives_up = release;
     loop {
         let message = if gives_up {
-            take_released(line, &task)
+            take_released(line, &current, &task)
         } else {
             take_in_turn(line, &task)
         };
@@ -590,6 +577,7 @@ fn scheduler_takes_waits(ruby: &Ruby) -> bool {
 
 /// What a wait without the GVL hands Ruby's unblocking function.
 struct Unblock<'a> {
+    current: &'a Current,
     task: &'a Task,
     line: &'a handoff::Line,
 }
@@ -608,8 +596,12 @@ unsafe extern "C" fn unblock_wait(data: *mut c_void) {
 /// first, as a callback mostly comes back that soon, then in a wait a Fiber
 /// scheduler may hand to another thread, so the Thread's other Fibers run while
 /// the guest does.
-fn take_released(line: &handoff::Line, task: &Task) -> Message {
-    let unblock = Unblock { task, line };
+fn take_released(line: &handoff::Line, current: &Current, task: &Task) -> Message {
+    let unblock = Unblock {
+        current,
+        task,
+        line,
+    };
     loop {
         if let Some(message) = released_wait(&unblock, 0, || line.take_spinning()) {
             return message;
@@ -631,16 +623,15 @@ fn released_wait(
     mut take: impl FnMut() -> Option<Message>,
 ) -> Option<Message> {
     let data = ptr::addr_of!(*unblock).cast_mut().cast::<c_void>();
-    // A Ruby thread may go on on another native thread once it takes the GVL
-    // back, so the thread-local flag holds only while the wait runs.
     let mut released = || {
-        let _released = ReleasedGuard::set(true);
-        let message = take();
-        #[cfg(test)]
-        if message.is_some() {
-            tests::BEFORE_THE_GVL.reach();
-        }
-        message
+        current::releasing(unblock.current, || {
+            let message = take();
+            #[cfg(test)]
+            if message.is_some() {
+                tests::BEFORE_THE_GVL.reach();
+            }
+            message
+        })
     };
     let mut taken = None;
     let protected = magnus::rb_sys::protect(|| {
@@ -736,26 +727,6 @@ fn handle_interrupt<R>(
     (value, raised)
 }
 
-/// Restores `GVL_RELEASED` to its prior value on drop, so an unwinding panic
-/// through a released region cannot leave the flag stuck.
-struct ReleasedGuard {
-    prev: bool,
-}
-
-impl ReleasedGuard {
-    fn set(value: bool) -> Self {
-        Self {
-            prev: GVL_RELEASED.with(|g| g.replace(value)),
-        }
-    }
-}
-
-impl Drop for ReleasedGuard {
-    fn drop(&mut self) {
-        GVL_RELEASED.with(|g| g.set(self.prev));
-    }
-}
-
 struct GvlCtx<F, R> {
     f: Option<F>,
     result: Option<std::thread::Result<R>>,
@@ -813,6 +784,60 @@ mod tests {
         let (_, held, _) =
             run(ruby, true, &waiting, || Ok(|| ())).expect("a run whose guest does nothing ends");
         held.is_some()
+    }
+
+    /// Whether the calling Thread, outside any run, has a fatal signal pending.
+    fn has_a_fatal_signal_pending(_: &Ruby) -> bool {
+        run_interruptible(|| sched::pending_fatal_signal().is_some())
+    }
+
+    #[ruby_test]
+    fn a_thread_outside_a_run_is_one_task_across_giving_the_gvl_up() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let (another, own) = run_interruptible(|| {
+            Task::current().interrupt();
+            let another = ruby
+                .thread_create_from_fn(has_a_fatal_signal_pending)
+                .funcall("value", ())
+                .and_then(bool::try_convert);
+            testing::leave_the_gvl();
+            (another.ok(), sched::pending_fatal_signal().is_some())
+        });
+        assert_eq!(
+            (another, own),
+            (Some(false), true),
+            "a Thread interrupted outside any run must still be the interrupted one once it \
+             gave the GVL up and took it back, and another Thread must not be"
+        );
+    }
+
+    #[ruby_test]
+    fn a_wait_without_the_gvl_carries_its_task_after_taking_the_gvl_back() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let waited_as = Current::default();
+        let wait = || {
+            current::releasing(&waited_as, || {
+                reenter(|| ());
+                Task::current().interrupt();
+            })
+        };
+        // SAFETY: `func` and `data` come from `call_via`, which keeps the
+        // closure alive across the call, on a Thread holding the GVL.
+        let waited = call_via(wait, |func, data| unsafe {
+            rb_sys::rb_thread_call_without_gvl2(Some(func), data, None, ptr::null_mut())
+        });
+        let reached = waited_as.clone();
+        let interrupted = std::thread::spawn(move || reached.carry(sched::pending_fatal_signal))
+            .join()
+            .expect("a thread reading a task's signal ends");
+        assert_eq!(
+            (waited.is_ok(), interrupted),
+            (true, Some(sched::FatalSignal::Interrupt)),
+            "a wait without the GVL that took the GVL back for a callback must go on as the \
+             task it was entered with, so an interrupt of it lands on that task"
+        );
     }
 
     // @behavior S-279

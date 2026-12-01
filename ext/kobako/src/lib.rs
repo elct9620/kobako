@@ -7,6 +7,7 @@ use magnus::{
     prelude::*, Error, RClass, RModule, RString, Ruby, Symbol, TryConvert, TypedData, Value,
 };
 
+mod current;
 mod errors;
 mod escape;
 mod filesystem;
