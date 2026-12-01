@@ -1,7 +1,7 @@
 ---- MODULE VfsCallback ----
 \* The vfs -> ruby group edge. Thread 1 holds a directory lock and its Ruby
 \* Filesystem's callback takes the GVL. Thread 2 holds the GVL and asks for
-\* the same directory lock, waiting through the Blocking, which gives the
+\* the same directory lock, sleeping through the Parker, which gives the
 \* GVL up first.
 EXTENDS Locks
 

@@ -32,8 +32,8 @@ Every lock sits in one of three tiers. A thread holding one tier waits only for 
 ```
 
 - (a) `i_rwsem`, `rename_mutex`, an Overlay entry's copy-up lock, and a dentry in lookup. A callback is a Ruby Filesystem's method or a mount's block, which takes the GVL while the run holds one of these.
-- (b) Ruby's GVL. A thread holding it may take a sleeping lock that is free, but gives the GVL up before it waits, through the registered `Blocking`. A waiting thread never takes it back before its wait ends. A run's caller waiting for its guest under `:hold` gives it up each quantum, holding no lock at all.
-- (c) Every other lock. It never calls Ruby and never waits through the `Blocking`.
+- (b) Ruby's GVL. A thread holding it may take a sleeping lock that is free, but sleeps without it, through the registered `Parker`. A run's caller waiting for its guest under `:hold` gives it up each quantum, holding no lock at all.
+- (c) Every other lock. It never calls Ruby and never sleeps through the `Parker`.
 
 ### GVL Modes
 
@@ -166,9 +166,9 @@ A group edge is an edge that leaves a group. Each states what the group holds as
 
 ### Release Before Wait
 
-A thread holding the GVL that must wait for a sleeping lock gives the GVL up first. The `Blocking` the Ruby gem registers does this for every wait, under [`:hold`](../guides/concurrency.md#gvl-modes) too. There a guest's thread has its caller give the GVL up for the wait.
+A thread holding the GVL that must wait for a sleeping lock sleeps without the GVL. The `Parker` the Ruby gem registers does this for every sleep, under [`:hold`](../guides/concurrency.md#gvl-modes) too. There a guest's thread has its caller give the GVL up for the sleep.
 
-A waiting thread holds no GVL until its wait ends, so the wait itself crosses no edge. [Wait States](#wait-states) sets what ends a wait Ruby wakes.
+A sleeping thread holds no GVL, so the sleep itself crosses no edge. [Sleep and Wake](#sleep-and-wake) sets how each thread sleeps, and [Wait States](#wait-states) what ends a wait Ruby wakes.
 
 ```
 Thread A        i_rwsem       Thread B          GVL
@@ -188,16 +188,49 @@ Thread A        i_rwsem       Thread B          GVL
 
 Without it, thread B keeps the GVL that thread A's callback needs, and each waits on the other. `VfsCallbackHoldingGvl.tla` reaches that deadlock.
 
+### Sleep and Wake
+
+A wait looks, then sleeps where it found nothing, and whoever brings what it waits for wakes that thread. Both go through the thread's parker, as a Linux task sleeps in `schedule` and is woken by `wake_up_process`. Whoever owns the thread says how it sleeps.
+
+```
++------------+  parks     +------------+  sleeps as  +-----------+
+| waiter (a) |----------->| parker (c) |------------>| owner (d) |
++------------+            +------------+             +-----------+
+                                ^
++------------+  unparks         |
+| waker (b)  |------------------+
++------------+
+```
+
+- (a) A lock's slow path, a poll, or a walk waiting on a name in lookup.
+- (b) A release, a queue's wake, or a signal of the waiter's task.
+- (c) Made on the waiting thread before it looks. A wake that comes before the sleep ends that sleep at once.
+- (d) Ruby for a Thread of its own, and the thread itself otherwise.
+
+`Park.tla` checks the kept wake and the standing before the look, beside each one missing.
+
+#### Thread Owners
+
+Each thread sleeps as its owner has it sleep.
+
+| Thread | Sleeps |
+|---|---|
+| a Ruby Thread | in a wait of Ruby's own |
+| a Ruby Thread on Windows, or under a Fiber scheduler | on its own, the GVL given up around it |
+| a guest's | on its own |
+
+A wait Ruby owns is Ruby's to schedule and to interrupt, so kobako asks Ruby for nothing while the Thread sleeps. Under a Fiber scheduler a lock wait keeps the whole Thread, as its Fibers outside any run are one task to a lock.
+
 ### Wait States
 
 A wait has one of two states, as a Linux task's sleep has. The frontend picks the state by who can ask Ruby what woke the thread.
 
-| Thread | State | When Ruby wakes it |
+| Thread | State | When Ruby raises into it |
 |---|---|---|
-| a guest's | killable | its caller asks Ruby, and interrupts the run for what raised |
-| a Ruby Thread | interruptible | the wait ends, and the entry asks Ruby, then calls again |
+| a guest's | killable | its caller holds what Ruby raised, and interrupts the run |
+| a Ruby Thread | interruptible | the wait ends, and the entry raises it |
 
-An interruptible wait ends with ERESTARTSYS, which no guest sees. The entry asks under the Host App's own mask, so an exception it defers stays deferred, as across a Ruby `Mutex`. `WaitSignal.tla` checks the entry's way beside two it replaced.
+An interruptible wait ends with ERESTARTSYS, which no guest sees. Ruby raises into its own wait as the Host App's mask allows, so an exception it defers stays deferred, as across a Ruby `Mutex`. What raises nothing, as `Thread#wakeup`, leaves the Thread asleep. `WaitSignal.tla` checks the entry's way beside two it replaced.
 
 #### Linux Differences
 
@@ -216,8 +249,8 @@ An exchange or a lookup is a future that only the guest waiting on it polls, und
 
 | When the guest polls | It holds |
 |---|---|
-| on its first look, or a read that does not wait | the GVL, under `:hold` |
-| after its wait wakes | nothing of Ruby, inside the `Blocking` |
+| on each look, or a read that does not wait | the GVL, under `:hold` |
+| while it sleeps | nothing of Ruby, inside the `Parker` |
 
 | A request's future never | Since |
 |---|---|
@@ -376,8 +409,11 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry | ok |
 | `WaitSignalInterrupt` | the same with nobody making the call again | violated |
 | `WaitSignalInPlace` | the same asked inside the wait | violated |
+| `Park` | a waiter sleeping through its parker, beside a waker and a signal | ok |
+| `ParkLostWake` | the same with a wake reaching only a thread asleep | deadlock |
+| `ParkStandsLate` | the same with the waiter standing after its look | deadlock |
 
-`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` stands apart too, as it models runs rather than locks, and `WaitSignal.tla` as it models one Thread's calls.
+`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` stands apart too, as it models runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, and `Park.tla` as it models one wait.
 
 ### Model Checks
 

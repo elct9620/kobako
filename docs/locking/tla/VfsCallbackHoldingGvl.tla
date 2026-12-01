@@ -1,6 +1,6 @@
 ---- MODULE VfsCallbackHoldingGvl ----
 \* VfsCallback with thread 2 waiting for the directory lock while it keeps
-\* the GVL, as a wait outside the Blocking would. The two threads wait on
+\* the GVL, as a sleep outside the Parker would. The two threads wait on
 \* each other, so release before wait is what keeps VfsCallback free of deadlock.
 EXTENDS Locks
 

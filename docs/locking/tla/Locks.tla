@@ -6,7 +6,7 @@
 \*   <<"rel", l>>      let go of l
 \*   <<"acqR", l, r>>  take l; where another thread holds it, let go of r
 \*                     first and wait, then take l, then wait to take r back,
-\*                     as a wait through the registered Blocking gives up the
+\*                     as a sleep through the registered Parker gives up the
 \*                     GVL and takes it back once the lock is held
 EXTENDS Naturals, Sequences
 
