@@ -114,8 +114,7 @@ unsafe extern "C" fn signal_task(task: *mut c_void) {
     task.signal();
 }
 
-/// Whether this thread holds the GVL: outside any released region, or
-/// inside a dispatch that re-acquired it.
+/// Whether this thread holds the GVL: outside any released region.
 fn holds() -> bool {
     !current::is_released()
 }

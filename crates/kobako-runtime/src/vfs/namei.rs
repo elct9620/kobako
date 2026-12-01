@@ -5862,6 +5862,42 @@ mod tests {
         );
     }
 
+    // @behavior RT-432
+    #[test]
+    fn an_interruptible_wait_for_a_name_in_lookup_ends_for_a_signal() {
+        use crate::sched::testing::{run_task, waiting_interruptible, MAX_WAIT};
+        use std::time::Instant;
+
+        let (reached, reaching) = mpsc::channel();
+        let (go_on, going) = mpsc::channel();
+        let holds = Arc::new(HoldsLookup {
+            asked: AtomicUsize::new(0),
+            reached: Mutex::new(reached),
+            go_on: Mutex::new(going),
+        });
+        let root = root_of(Filesystem::new(holds).expect("the instance must stand"));
+        let first = {
+            let root = root.clone();
+            thread::spawn(move || vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err())
+        };
+        reaching
+            .recv_timeout(MAX_WAIT)
+            .expect("the first walk must ask");
+        // Past the wait only where the signal failed to end it.
+        let second = run_task(Some(Instant::now() + MAX_WAIT), || {
+            crate::sched::Task::current().signal();
+            waiting_interruptible(|| vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err())
+        });
+        go_on.send(()).ok();
+        crate::sched::testing::join("the first walk", first);
+        assert_eq!(
+            second,
+            Some(Errno::Restart),
+            "vfs::vfs_fstatat of a name another walk is looking up, its thread signalled and \
+             its waits made interruptible, must answer ERESTARTSYS while the other still asks"
+        );
+    }
+
     /// Holds a move of `k` inside its Filesystem, its directories and the
     /// rename lock held, until told to go on.
     struct HoldsMoveOfK {

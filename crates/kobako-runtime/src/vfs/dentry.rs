@@ -498,16 +498,18 @@ impl Dentry {
                     return Ok(true)
                 }
                 LookupState::Allocated(_) | LookupState::Asking(_) => {
-                    if let Some(ends) = sched::signal_pending_state() {
-                        return Err(ends);
-                    }
                     drop(state);
+                    let mut ends = None;
                     sched::schedule(Some(sched::Resource::Lock), &mut || {
+                        // Asked inside the wait, whose state says what ends it.
+                        ends = sched::signal_pending_state();
                         let state = self.state();
-                        if matches!(
-                            state.asked,
-                            LookupState::Allocated(_) | LookupState::Asking(_)
-                        ) {
+                        if ends.is_none()
+                            && matches!(
+                                state.asked,
+                                LookupState::Allocated(_) | LookupState::Asking(_)
+                            )
+                        {
                             drop(
                                 self.wait
                                     .wait_timeout(state, sched::sleep_slice())
@@ -515,6 +517,9 @@ impl Dentry {
                             );
                         }
                     });
+                    if let Some(ends) = ends {
+                        return Err(ends);
+                    }
                 }
                 LookupState::Unasked | LookupState::Answered => return Ok(false),
             }

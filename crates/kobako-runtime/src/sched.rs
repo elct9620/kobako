@@ -407,9 +407,9 @@ pub fn run_task<T>(
 
 /// Run `run` as a stretch its frontend may interrupt, each wait in it ending
 /// as Linux's killable waits do, as a frontend brackets all it does for one
-/// call around the run itself. An interrupt landing
-/// anywhere in it lasts until the outermost stretch ends, so it stops the
-/// waits of the run it was meant for and never those of the thread's next.
+/// call around the run itself. An interrupt landing anywhere in it lasts until
+/// the outermost stretch ends, so it stops the waits of the run it was meant
+/// for and never those of the thread's next.
 pub fn run_killable<T>(run: impl FnOnce() -> T) -> T {
     /// Lets an interrupt go once no stretch is left, however `run` ends.
     struct Stretch(Current);
@@ -474,15 +474,15 @@ pub(crate) fn signal_pending() -> bool {
 /// signal where it called from, and calls again. Every other wait is killable.
 pub fn interruptible<T>(wait: impl FnOnce() -> T) -> T {
     /// Puts the thread's wait state back however `wait` ends.
-    struct Killable(bool);
+    struct Before(bool);
 
-    impl Drop for Killable {
+    impl Drop for Before {
         fn drop(&mut self) {
             INTERRUPTIBLE.set(self.0);
         }
     }
 
-    let _killable = Killable(INTERRUPTIBLE.replace(true));
+    let _before = Before(INTERRUPTIBLE.replace(true));
     wait()
 }
 
@@ -542,7 +542,7 @@ pub(crate) fn sleep_slice() -> Duration {
 /// that asked to.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -613,6 +613,7 @@ pub(crate) mod testing {
         static SIGNALS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static ON_SIGNAL: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
         static NAMED: RefCell<Option<super::Current>> = const { RefCell::new(None) };
+        static WAITS_INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
     }
 
     struct CountsWaits;
@@ -624,7 +625,11 @@ pub(crate) mod testing {
                     counts.fetch_add(1, Ordering::SeqCst);
                 }
             });
-            wait();
+            if WAITS_INTERRUPTIBLE.get() {
+                super::interruptible(wait);
+            } else {
+                wait();
+            }
         }
 
         fn current(&self) -> Option<super::Current> {
@@ -639,6 +644,16 @@ pub(crate) mod testing {
         NAMED.with(|named| *named.borrow_mut() = Some(task.clone()));
         let answer = run();
         NAMED.with(|named| *named.borrow_mut() = None);
+        answer
+    }
+
+    /// What `run` answers while the registered `Blocking` makes each wait of
+    /// this thread interruptible, as a frontend does for a thread of its own.
+    pub(crate) fn waiting_interruptible<T>(run: impl FnOnce() -> T) -> T {
+        BLOCKING.get_or_init(|| Box::new(CountsWaits));
+        WAITS_INTERRUPTIBLE.set(true);
+        let answer = run();
+        WAITS_INTERRUPTIBLE.set(false);
         answer
     }
 
