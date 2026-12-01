@@ -1,5 +1,5 @@
 ---- MODULE Assembly ----
-\* The whole: the five tiers, each only what its own model proves.
+\* The whole: the six tiers, each only what its own model proves.
 \*   StarvationFreedom  who waits gets it. Assumed as SF of taking, which a
 \*                      proved "waits ~> has" implies; no order is assumed.
 \*   ForwardProgress    who holds, waiting for nothing below, lets go: WF of
@@ -11,20 +11,25 @@
 \* skips the reactor, which the victim holds as it waits there.
 \* The gate holds every run at once: a run waits there only for a fork, which
 \* refuses rather than waits, as locking's ForkGate proves. No deadline is here.
+\* The guest threads are three: "n" keeps one for ever with the gate, and two
+\* are left, so the victim still meets a rival in each tier below.
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Breaks, At
 
 Runs == {"v", "h", "g", "n"}
-Path(r) ==
+Below(r) ==
   CASE Breaks = "lockOrdering" /\ r = "h" -> <<"gate", "reactor", "sleeping", "other">>
     [] r = "v" -> <<"gate", "sleeping", "reactor", "gvl", "other">>
     [] r = "h" -> <<"gate", "sleeping", "other">>
     [] r = "g" -> <<"gate", "reactor", "other">>
     [] r = "n" /\ At = "gvl" -> <<"gate", "gvl", "other">>
     [] r = "n" -> <<"gate", "reactor", "gvl", "other">>
-Room(m) == IF m = "gate" THEN Cardinality(Runs) ELSE 1
+Path(r) == <<"threads">> \o Below(r)
+Room(m) == CASE m = "gate" -> Cardinality(Runs) [] m = "threads" -> 3 [] OTHER -> 1
 NeverEnds(r) == r = "n"
+\* What a run that never ends keeps: its guest thread and the gate.
+Kept == 2
 
 VARIABLES held, down
 vars == <<held, down>>
@@ -41,12 +46,12 @@ Take(r) ==
   /\ down' = [down EXCEPT ![r] = held[r] + 1 = Len(Path(r))]
 LetGo(r) ==
   /\ down[r]
-  /\ ~(NeverEnds(r) /\ held[r] = 1)
+  /\ ~(NeverEnds(r) /\ held[r] = Kept)
   /\ ~(Breaks = "forwardProgress" /\ r # "v" /\ Top(r) = At)
   /\ held' = [held EXCEPT ![r] = @ - 1]
   /\ down' = [down EXCEPT ![r] = held[r] > 1]
 Again(r) ==
-  /\ down[r] /\ held[r] = 1 /\ NeverEnds(r)
+  /\ down[r] /\ held[r] = Kept /\ NeverEnds(r)
   /\ down' = [down EXCEPT ![r] = FALSE] /\ UNCHANGED held
 Next == \E r \in Runs : Take(r) \/ LetGo(r) \/ Again(r)
 

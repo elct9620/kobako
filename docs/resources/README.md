@@ -23,7 +23,7 @@ These rules are the architecture a change is built to. A scenario states each be
 | an invocation's caps hold whatever others do | each runs as fast as alone |
 | each invocation bounded by its own caps | a total across invocations |
 
-How many invocations run at once, and so what they hold together, is the host app's to set, with a pool of its own. kobako bounds one invocation and gives back all it held.
+kobako bounds one invocation and gives back all it held. It runs as many at once as the process keeps guest threads, and one past them waits its turn. What those hold together is the host app's to size.
 
 ## Memory
 
@@ -92,11 +92,16 @@ A Codec and a Service live outside the machine, as a host daemon behind a virtua
 | what a Service builds or keeps | the host app |
 | what a Tmpfs holds | its own `size` and `nr_inodes`, outliving every invocation that wrote it |
 
-## Five Tiers
+## Six Tiers
 
 Everything one invocation can wait on sits in one tier. An invocation holding one tier waits only for a lower one, as in locking.
 
 ```
++----------------------+
+| guest threads (f)    |
++----------+-----------+
+           | waits
+           v
 +----------------------+
 | fork gate (a)        |
 +----------+-----------+
@@ -127,6 +132,7 @@ Everything one invocation can wait on sits in one tier. An invocation holding on
 - (c) The one thread that waits on every host socket.
 - (d) Ruby's GVL.
 - (e) Every other lock, with the accounts of the guest's memory, descriptors, and counts.
+- (f) The threads guests run on, a fixed count a run takes one of before all else.
 
 What the host refuses to give, such as a thread or address space, is answered at once as (e) is. Cores are the host's to schedule, so a neighbour's use of them only slows.
 
@@ -136,6 +142,7 @@ Each tier is held for a span of its own, and that span ends without help from ab
 
 | Tier | Held for | Ends by |
 |---|---|---|
+| guest threads | one run | the run's end |
 | fork gate | one fork's instant | the fork's own step |
 | sleeping locks | one operation | bounded work |
 | reactor | one turn | a bounded share for each socket |
@@ -144,10 +151,11 @@ Each tier is held for a span of its own, and that span ends without help from ab
 
 ### Locking Tiers
 
-Four of the tiers are locking's, unchanged, and every lock keeps its lock group there. Locking's tier (a) holds two of them, with the gate above the rest. Resources adds the reactor, which is waited for and is no lock.
+Four of the tiers are locking's, unchanged, and every lock keeps its lock group there. Locking's tier (a) holds two of them, with the gate above the rest. Resources adds the guest threads and the reactor, which are waited for and are no locks.
 
 | Tier | In locking |
 |---|---|
+| guest threads | added, waited for in a wait of Ruby's own |
 | fork gate | tier (a), the gate group |
 | sleeping locks | tier (a), every other group |
 | reactor | added, waited for through the `Parker` |
@@ -199,12 +207,25 @@ A rule removes the condition that would jam. It never detects a jam or cuts one 
 | Condition | Prevented by |
 |---|---|
 | waiting for room while holding | no charge waits; one past a cap fails |
+| waiting for a guest thread while holding one | a nested run is refused instead |
 | one invocation paying for what another holds | a shared object is charged to none |
 | waiting while holding the GVL | giving it up first |
 | an owner that needs a guest's help to let go | the caller yields by itself |
 | a wait that closes a cycle through a fork | the fork refuses instead |
 
 No deadline is part of a proof, and no interface exists to stop an invocation.
+
+## Guest Threads
+
+A process keeps one guest thread for each CPU and never fewer than two. A run takes one before it holds anything else, so a run past them waits holding nothing.
+
+| Promise | Kept by |
+|---|---|
+| lock ordering | a run that starts under another is refused, never waiting |
+| starvation freedom | a thread left goes to the first in line in the same step |
+| forward progress | a run's end, and a Fiber in line leaving its Thread to the others |
+
+A run starts under another in a callback, or on another Fiber of its Thread that no Fiber scheduler waits for. Its outer run keeps a thread until it returns, so it raises where none is free. One Thread nesting one run is never refused, as two threads cover it.
 
 ## Fork Gate
 
@@ -277,13 +298,13 @@ The host app's code is outside the order, as `HostMutex.tla` shows for locking. 
 | a lock a callback needs, held around a run | the host app's |
 | host I/O that never returns | the host's |
 | time in the host that a timeout does not count | the host app's |
-| how many invocations run at once | the host app's |
+| runs that never end, as many as the guest threads | the host app's |
 | content a filesystem instance keeps | the host app's, up to the instance's own size |
 | forks overlapping for ever | the host app's |
 | how a guest binary is built | the host app's |
 | a subscriber's time, and what it raises | the host app's |
 
-A cap set to `nil` costs whoever set it, and never jams another.
+A cap set to `nil` costs whoever set it, and never jams another. A run with no timeout still keeps its guest thread, which `GuestThreads-neverEnds` reaches.
 
 ## Models
 
@@ -298,12 +319,13 @@ A rule enters a model only where taking it away jams another invocation. So the 
 
 ### Model Suite
 
-Each tier below the fork gate has one model, and the whole has two. The fork gate's is locking's `ForkGate`. A model of each broken rule must still fail, so each rule is proved to hold the design up.
+Each tier but the fork gate has one model, and the whole has two. The fork gate's is locking's `ForkGate`. A model of each broken rule must still fail, so each rule is proved to hold the design up.
 
 | Model | Checks |
 |---|---|
 | `ResourceOrder` | every edge added to `GroupOrder` still runs downward |
 | `Assembly` | the promises alone leave nobody jammed |
+| `GuestThreads` | the fixed count, the line, and the refused nested run |
 | `SleepingLocks` | the handoff and the bounded operation |
 | `Reactor` | the bounded turn and its order |
 | `Gvl` | the yield without a guest's help |

@@ -1,14 +1,15 @@
 ---- MODULE ResourceOrder ----
 \* The whole's order: every edge resource allocation adds to GroupOrder, at
-\* the grain of the locks, of the lock groups, and of the five tiers
-\* fork gate > sleeping locks > reactor > GVL > other locks. With no cycle,
+\* the grain of the locks, of the lock groups, and of the six tiers
+\* guest threads > fork gate > sleeping locks > reactor > GVL > other locks.
+\* A guest thread is no lock, so it joins at the grain of the tiers. With no cycle,
 \* each tier is checked alone. Each forbidden edge, put in by itself, leads
 \* upward: so the order is what forbids it. TLC checks both as it starts, as
 \* GroupOrder does.
 EXTENDS GroupOrder, Naturals
 
 Forbidden == {"waitKeepsGvl", "gateKeepsGvl", "otherCallsRuby", "registryHeld",
-              "waitsAgain", "reactorToSleeping", "gvlWaitsReactor"}
+              "waitsAgain", "reactorToSleeping", "gvlWaitsReactor", "nestedWaits"}
 
 NewGroup == [fork_gate |-> "gate", runs |-> "runs"]
 Group(l) == IF l \in DOMAIN NewGroup THEN NewGroup[l] ELSE GroupOf(l)
@@ -40,6 +41,7 @@ BrokenTier(adds) ==
   CASE adds = "waitsAgain"        -> E("sleeping", {"gate"})
     [] adds = "reactorToSleeping" -> E("reactor", {"sleeping"})
     [] adds = "gvlWaitsReactor"   -> E("gvl", {"reactor"})
+    [] adds = "nestedWaits"       -> E("sleeping", {"threads"})
     [] OTHER -> {}
 
 All(adds) == Edges \cup Resources \cup BrokenLock(adds)
@@ -47,10 +49,11 @@ ByLock == {e \in All("none") : e[1] # e[2]}
 ByGroup == {e \in {<<Group(d[1]), Group(d[2])>> : d \in All("none")} : e[1] # e[2]}
 ByTier(adds) ==
   {e \in {<<TierOfLock(d[1]), TierOfLock(d[2])>> : d \in All(adds)} : e[1] # e[2]}
+  \cup E("threads", {"gate", "sleeping", "reactor", "gvl", "other"})
   \cup E("gate", {"sleeping", "reactor", "gvl", "other"}) \cup E("sleeping", {"reactor"})
   \cup E("reactor", {"other"})
   \cup BrokenTier(adds)
-Level == [gate |-> 5, sleeping |-> 4, reactor |-> 3, gvl |-> 2, other |-> 1]
+Level == [threads |-> 6, gate |-> 5, sleeping |-> 4, reactor |-> 3, gvl |-> 2, other |-> 1]
 
 Downhill(adds) == \A e \in ByTier(adds) : Level[e[1]] > Level[e[2]]
 
