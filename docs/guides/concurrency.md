@@ -36,9 +36,18 @@ tenant's files or user from another's.
 
 ## Run Count
 
-A process keeps one guest thread for each CPU it may use, and never fewer than
-two. So it runs that many Invocations at once, and a run past them waits its
-turn. No option sets the count.
+A process runs as many Invocations at once as its guest thread limit, and a run
+past it waits its turn. The limit is one for each CPU the process may use, and
+never fewer than two, until you set another.
+
+```ruby
+Kobako.guest_thread_limit        # => 16
+Kobako.guest_thread_limit = 64
+```
+
+A higher limit starts the runs waiting at once. A lower one ends no run: the
+next one waits, and the threads past it end once idle. The limit is the
+process's, shared by every Sandbox.
 
 | A run started | While every guest thread carries a run |
 |---|---|
@@ -61,8 +70,9 @@ A run keeps its guest thread until it ends, whatever it waits on meanwhile.
 | starts another run in a callback | while that run is refused or runs |
 
 The run a callback starts under keeps its thread until the callback returns.
-So waiting there would never end, and the nested run raises instead. Rescue
-the trap, or run fewer such callers at once than the guest threads.
+So waiting there would never end, and the nested run raises instead. Set the
+limit to the runs your Host App keeps going at once, nested ones counted. A
+limit below two is refused, as one run and its nested run need a thread each.
 
 ### Host Limits
 
