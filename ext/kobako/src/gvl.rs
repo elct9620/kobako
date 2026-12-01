@@ -30,7 +30,6 @@ use kobako_runtime::sched::{self, run_interruptible, Blocking, Current, Task};
 use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue};
 use kobako_runtime::Delay;
 
-use magnus::block::Proc;
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
@@ -671,12 +670,6 @@ fn released_wait(
     }
 }
 
-thread_local! {
-    // The body the block `handle_interrupt` yields to runs, kept here as a
-    // block takes no closure.
-    static BODY: Cell<Option<*mut (dyn FnMut() + 'static)>> = const { Cell::new(None) };
-}
-
 /// `Thread.handle_interrupt(Object => timing) { f }`: what `f` returned, if it
 /// ran to its end, and what the call raised, as one deferred interrupt comes
 /// as the mask is lifted.
@@ -685,45 +678,42 @@ fn handle_interrupt<R>(
     timing: &str,
     f: impl FnOnce() -> R,
 ) -> (Option<R>, Result<(), MagnusError>) {
-    /// The body of the call around this one, put back on drop.
-    struct OuterBody(Option<*mut (dyn FnMut() + 'static)>);
+    /// The body lent to the block for the length of the call.
+    #[derive(Clone, Copy)]
+    struct Body(*mut (dyn FnMut() + 'static));
 
-    impl Drop for OuterBody {
-        fn drop(&mut self) {
-            BODY.with(|body| body.set(self.0));
-        }
-    }
-
-    fn run_body(ruby: &Ruby, _args: &[Value], _block: Option<Proc>) -> Value {
-        if let Some(body) = BODY.with(Cell::get) {
-            // SAFETY: `handle_interrupt` set it for the length of this call,
-            // which yields to this block at most once, on this thread.
-            unsafe { (*body)() };
-        }
-        ruby.qnil().as_value()
-    }
+    // SAFETY: the block runs the body on the Thread that lent it, inside the
+    // call that lends it.
+    unsafe impl Send for Body {}
 
     let mut f = Some(f);
     let mut value = None;
     let mut body = || value = f.take().map(|f| f());
     let body: &mut dyn FnMut() = &mut body;
-    // SAFETY: only the lifetime is erased; `OuterBody` takes the pointer back
-    // before `body` goes out of scope, and nothing else keeps it.
+    // SAFETY: only the lifetime is erased; the body is taken back below
+    // before it goes out of scope, so a block kept past the call runs nothing.
     let body: *mut (dyn FnMut() + 'static) = unsafe { std::mem::transmute(body) };
-    let outer = OuterBody(BODY.with(|current| current.replace(Some(body))));
+    let lent = Arc::new(Mutex::new(Some(Body(body))));
+    let block = ruby.proc_from_fn({
+        let lent = lent.clone();
+        move |ruby, _args, _block| {
+            let body = *lent.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(Body(body)) = body {
+                // SAFETY: see `Body`.
+                unsafe { (*body)() };
+            }
+            ruby.qnil().as_value()
+        }
+    });
     let mask = ruby.hash_new();
     let raised = mask
         .aset(ruby.class_object(), ruby.to_symbol(timing))
         .and_then(|()| {
             ruby.class_thread()
-                .funcall_with_block::<_, _, Value>(
-                    "handle_interrupt",
-                    (mask,),
-                    ruby.proc_new(run_body),
-                )
+                .funcall_with_block::<_, _, Value>("handle_interrupt", (mask,), block)
                 .map(|_| ())
         });
-    drop(outer);
+    *lent.lock().unwrap_or_else(PoisonError::into_inner) = None;
     (value, raised)
 }
 
