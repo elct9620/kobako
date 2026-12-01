@@ -116,6 +116,8 @@ where
 /// holds what was raised, so another Thread raises it into this one again,
 /// where it stays with Ruby as one pending all along.
 fn raised_taking_a_turn() -> bool {
+    #[cfg(test)]
+    tests::as_ruby_declines();
     let ruby = Ruby::get().expect("a Thread Ruby declined to wait under holds the GVL");
     let Err(raised) = ruby.thread_check_ints() else {
         return false;
@@ -468,6 +470,81 @@ mod tests {
             (true, None),
             "a wait outside any run, begun while Ruby holds only what raises nothing for the \
              Thread, must wait without the GVL and not end interrupted"
+        );
+    }
+
+    /// What a test has happen once Ruby declined a wait for what raises
+    /// nothing and before the Thread takes its turn, once.
+    static AS_RUBY_DECLINES: Mutex<Option<fn()>> = Mutex::new(None);
+
+    pub(super) fn as_ruby_declines() {
+        let happens = AS_RUBY_DECLINES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(happens) = happens {
+            happens();
+        }
+    }
+
+    /// Send this process the signal its trap raises for, and stand until Ruby
+    /// holds it for the Thread, so the handler runs as the Thread takes its
+    /// turn.
+    fn a_trap_that_raises_arrives() {
+        extern "C" {
+            fn kill(pid: std::os::raw::c_int, signal: std::os::raw::c_int) -> std::os::raw::c_int;
+            fn getpid() -> std::os::raw::c_int;
+        }
+        let ruby = Ruby::get().unwrap();
+        let signal: i32 = ruby
+            .eval(r#"Signal.trap("USR1") { raise "late" }; Signal.list.fetch("USR1")"#)
+            .expect("a trap is set");
+        // SAFETY: the signal goes to this process, whose trap for it is set.
+        unsafe { kill(getpid(), signal) };
+        let ends = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !interrupt_pending() {
+            assert!(
+                std::time::Instant::now() < ends,
+                "Ruby never held the signal for the Thread"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    // @behavior S-217
+    #[ruby_test]
+    fn what_a_trap_raises_as_a_wait_outside_a_run_begins_stays_with_the_thread() {
+        unsafe extern "C" fn nothing(_: *mut c_void) {}
+
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        *AS_RUBY_DECLINES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(a_trap_that_raises_arrives);
+        let interrupted = run_interruptible(|| {
+            // SAFETY: as in the test of a wait that goes on; the job leaves
+            // pending what raises nothing, so Ruby declines the wait.
+            unsafe {
+                rb_sys::rb_postponed_job_trigger(rb_sys::rb_postponed_job_preregister(
+                    0,
+                    Some(nothing),
+                    ptr::null_mut(),
+                ));
+            }
+            region(true, || ());
+            sched::pending_fatal_signal().is_some()
+        });
+        // Below the harness's own limit, so a miss fails here with its reason.
+        let raised_again = (0..3_000).any(|_| {
+            ruby.thread_sleep(std::time::Duration::from_millis(1))
+                .is_err()
+        });
+        let _: Result<Value, _> = ruby.eval(r#"Signal.trap("USR1", "DEFAULT")"#);
+        assert_eq!(
+            (interrupted, raised_again),
+            (true, true),
+            "a wait outside any run, begun as a trap handler raises, must end interrupted, and \
+             what the handler raised must still be raised into the Thread afterwards"
         );
     }
 

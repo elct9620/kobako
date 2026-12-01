@@ -411,6 +411,24 @@ mod tests {
         held.is_some()
     }
 
+    #[ruby_test]
+    fn a_run_keeps_the_fiber_it_is_on_from_moving() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let (pinned, _, _) = run(&ruby, true, &waiting, || {
+            let fiber = run::fiber_id();
+            let pinned = run::current_run().is_some_and(|run| run.pinned().contains(&fiber));
+            Ok(move || pinned)
+        })
+        .expect("a run whose guest does nothing ends");
+        assert!(
+            pinned,
+            "a run is found by the Fiber it started on, so the Fiber must be among what the \
+             run keeps the collector from moving"
+        );
+    }
+
     // @behavior S-279
     #[ruby_test]
     fn an_interrupt_landing_as_a_run_ends_is_held_for_its_caller() {
