@@ -1,8 +1,12 @@
-//! What a Host App's callback raises that is not a `StandardError`:
-//! `Interrupt`, `exit`, `throw`, `Timeout`, and any interrupt delivered to the
-//! Thread while a run gives up the GVL. These belong to the host, so one is held
-//! here instead of answering the guest with it, the invocation ends at its next
-//! host call, and the run raises it again once control is back in Ruby.
+//! The runs in progress: which Fiber each is on, what it keeps, and what it
+//! holds for the Host App.
+//!
+//! A run holds what a Host App's callback raises that is not a
+//! `StandardError`: `Interrupt`, `exit`, `throw`, `Timeout`, and any interrupt
+//! delivered to the Thread while the run gives up the GVL. These belong to the
+//! host, so one is held instead of answering the guest with it, the invocation
+//! ends at its next host call, and the run raises it again once control is
+//! back in Ruby.
 //!
 //! The slot is the run's, kept for the Fiber that started it, since a run's
 //! callbacks come back on that Fiber whatever native thread it is on, and

@@ -7,15 +7,16 @@ use magnus::{
     prelude::*, Error, RClass, RModule, RString, Ruby, Symbol, TryConvert, TypedData, Value,
 };
 
+mod caller;
 mod current;
 mod errors;
-mod escape;
 mod filesystem;
 mod fork;
 mod gvl;
 mod handoff;
 mod network;
 mod pinned_value;
+mod run;
 mod runtime;
 #[cfg(test)]
 mod testing;
@@ -33,7 +34,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     // This extension is the only frontend in its process, so the first
     // registration is the one that stands.
     let _ = kobako_runtime::sched::register_blocking(Box::new(gvl::GvlFreeWait));
-    gvl::register(kobako)?;
+    caller::register(kobako)?;
     fork::register(kobako)?;
     runtime::register(ruby, kobako)?;
     filesystem::register(ruby, kobako)?;

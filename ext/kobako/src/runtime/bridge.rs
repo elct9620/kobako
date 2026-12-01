@@ -101,7 +101,7 @@ struct GuestYielder {
     frame: u32,
     open: Arc<OpenFrames>,
     live: Cell<bool>,
-    fiber: crate::escape::FiberId,
+    fiber: crate::run::FiberId,
     /// The line to the guest whose frames the block re-enters, whose own
     /// thread it runs on.
     guest: Option<Arc<crate::handoff::Line>>,
@@ -120,8 +120,8 @@ impl GuestYielder {
             frame,
             open,
             live: Cell::new(true),
-            fiber: crate::escape::fiber_id(),
-            guest: crate::escape::current_run().and_then(|run| run.innermost_line()),
+            fiber: crate::run::fiber_id(),
+            guest: crate::run::current_run().and_then(|run| run.innermost_line()),
         }
     }
 
@@ -142,7 +142,7 @@ impl GuestYielder {
                 "guest block invoked after host dispatch frame returned",
             ));
         };
-        if crate::escape::fiber_id() != self.fiber {
+        if crate::run::fiber_id() != self.fiber {
             return Err(MagnusError::new(
                 ruby.exception_thread_error(),
                 "guest block called from a thread or fiber other than its invocation's",
@@ -159,7 +159,7 @@ impl GuestYielder {
             .as_ref()
             .expect("a guest block is made inside a run");
         let reply =
-            crate::gvl::on_guest_stack(guest, || yielder.yield_to_block(self.frame, &bytes))
+            crate::caller::on_guest_stack(guest, || yielder.yield_to_block(self.frame, &bytes))
                 .map_err(|t| crate::errors::from_trap(&ruby, t))?;
         Ok(match reply {
             YieldReply::Ok(body) => (ruby.to_symbol(ARM_OK), ruby.str_from_slice(&body), None),
@@ -253,7 +253,7 @@ impl DispatchHandler for RubyDispatchHandler {
             let (arm, body, kind, exception) = match answer {
                 Ok(answer) => answer,
                 Err(error) => {
-                    crate::escape::keep(error);
+                    crate::run::keep(error);
                     return None;
                 }
             };
@@ -285,6 +285,6 @@ impl DispatchHandler for RubyDispatchHandler {
     }
 
     fn abandoned(&self) -> bool {
-        crate::escape::pending()
+        crate::run::pending()
     }
 }

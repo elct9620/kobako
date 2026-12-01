@@ -29,7 +29,7 @@ use kobako_runtime::trace::{Key, Value as TraceValue};
 pub(super) use mock::MockNet;
 
 use super::pinned_value::PinnedValue;
-use super::{escape, gvl, name_of, symbol_name_of, value_by_name};
+use super::{gvl, name_of, run, symbol_name_of, value_by_name};
 
 /// A Ruby entry as one invocation reads it: its endpoints, its own
 /// `resolve?`, `connect?`, and `request?` for each it plays, and its
@@ -103,7 +103,7 @@ impl RubyPolicy {
                 .and_then(|asked| receiver.funcall::<_, _, Value>(self.method, (asked,)))
                 .map(|answer| answer.to_bool())
                 .unwrap_or_else(|error| {
-                    let _ = escape::hold(&ruby, error);
+                    let _ = run::hold(&ruby, error);
                     false
                 })
         };
@@ -151,7 +151,7 @@ impl CredentialSource for RubyCredential {
             answer
                 .map(|value| value.map(|value| Secret::new(crate::to_bytes(value))))
                 .map_err(|error| {
-                    let _ = escape::hold(&ruby, error);
+                    let _ = run::hold(&ruby, error);
                     CredentialUnavailable
                 })
         };

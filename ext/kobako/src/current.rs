@@ -16,8 +16,8 @@ use kobako_runtime::sched::Current;
 use magnus::rb_sys::FromRawValue;
 use magnus::{prelude::*, Error as MagnusError, RModule, Ruby, Thread, Value};
 
-use super::escape;
 use super::handoff;
+use super::run;
 
 /// Where CRuby keeps, for each Thread, the stretch without the GVL it is in.
 static RELEASED: OnceLock<rb_sys::rb_internal_thread_specific_key_t> = OnceLock::new();
@@ -133,7 +133,7 @@ pub(crate) fn task() -> Option<Current> {
     if let Some(stretch) = unsafe { stretch.as_ref() } {
         return Some(stretch.task.clone());
     }
-    escape::current_run()
+    run::current_run()
         .map(|run| run.task().clone())
         .or_else(|| own(thread))
 }

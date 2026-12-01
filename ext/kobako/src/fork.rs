@@ -10,12 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use kobako_runtime::filesystem::Bind;
 use magnus::{function, prelude::*, Error as MagnusError, RModule, Ruby, Value};
 
-use super::escape;
+use super::run;
 
 pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
     let fork = kobako.define_module("Fork")?;
     fork.define_singleton_method("prepare", function!(prepare, 0))?;
-    fork.define_singleton_method("release", function!(escape::let_runs_in, 0))?;
+    fork.define_singleton_method("release", function!(run::let_runs_in, 0))?;
     Ok(())
 }
 
@@ -26,7 +26,7 @@ pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
 fn prepare() -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("a fork's prepare runs on a Ruby thread");
     refuse_past_trust(&ruby)?;
-    if !escape::hold_runs_back() {
+    if !run::hold_runs_back() {
         return Err(MagnusError::new(
             ruby.exception_runtime_error(),
             "cannot fork while a Sandbox run is in progress, as the child would inherit \

@@ -46,7 +46,7 @@ use kobako_transport::envelope::{
 use kobako_wasmtime::{Config, Driver};
 
 use crate::{
-    errors, escape, filesystem, gvl, name_of, network, symbol_name_of, to_bytes, value_by_name,
+    caller, errors, filesystem, gvl, name_of, network, run, symbol_name_of, to_bytes, value_by_name,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -61,7 +61,7 @@ type Ran = (Snapshot, Option<Trace>);
 fn ended_by(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
-    held: Option<&escape::Escape>,
+    held: Option<&run::Escape>,
 ) -> Vec<(Key, TraceValue)> {
     let exception = |class: String, message: String| {
         vec![(
@@ -483,7 +483,7 @@ impl Runtime {
             .as_ref()
             .and_then(|buffer| buffer.entry("sandbox:invocation", None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let (ran, held, gvl) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
+        let (ran, held, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
             let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
             grants.extend(networks);
@@ -555,7 +555,7 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let preamble = to_preamble(&ruby, preamble)?;
         let runtime = self.runtime.clone();
-        let (bytecodes, held, _) = gvl::run(&ruby, self.release_gvl, &self.waiting, || {
+        let (bytecodes, held, _) = caller::run(&ruby, self.release_gvl, &self.waiting, || {
             Ok(move || runtime.compile(&preamble))
         })?;
         if let Some(held) = held {

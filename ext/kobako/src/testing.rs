@@ -19,7 +19,7 @@ pub(crate) fn kobako(ruby: &Ruby) -> RModule {
     let kobako = ruby.define_module("Kobako").expect("Kobako is defined");
     REGISTERED.call_once(|| {
         let _ = kobako_runtime::sched::register_blocking(Box::new(crate::gvl::GvlFreeWait));
-        crate::gvl::register(kobako).expect("the run's classes are defined");
+        crate::caller::register(kobako).expect("the run's classes are defined");
     });
     kobako
 }

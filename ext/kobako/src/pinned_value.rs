@@ -10,7 +10,7 @@ use magnus::rb_sys::AsRawValue;
 use magnus::value::Opaque;
 use magnus::Value;
 
-use super::escape::{self, RunState};
+use super::run::{self, RunState};
 
 pub(crate) struct PinnedValue {
     value: Opaque<Value>,
@@ -22,7 +22,7 @@ pub(crate) struct PinnedValue {
 impl PinnedValue {
     /// Keep `value` for the run the calling Fiber is in.
     pub(crate) fn new(value: Value) -> Self {
-        let run = escape::current_run().expect("a Ruby object is pinned inside a run");
+        let run = run::current_run().expect("a Ruby object is pinned inside a run");
         let identity = value.as_raw();
         run.pin(identity);
         Self {

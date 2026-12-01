@@ -28,7 +28,7 @@ use kobako_runtime::Errno;
 
 use crate::errors::errno_of;
 use crate::pinned_value::PinnedValue;
-use crate::{escape, gvl};
+use crate::{gvl, run};
 
 /// The Ruby object behind a Mount or a Layer. Whatever holds it on the
 /// Ruby side keeps it alive and in place: the invocation pinning its
@@ -142,7 +142,7 @@ fn ask_or<T>(
         if !object.respond_to(name, false).unwrap_or(false) {
             return missing;
         }
-        answer(&ruby, object).map_err(|err| match escape::hold(&ruby, err) {
+        answer(&ruby, object).map_err(|err| match run::hold(&ruby, err) {
             Err(err) => to_error(err),
             // The invocation ends before the guest reads this.
             Ok(()) => Errno::Other(String::new()),

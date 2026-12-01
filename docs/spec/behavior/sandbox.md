@@ -97,6 +97,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `crates/kobako/tests/integration/snippet_compile.rs`
 - `crates/kobako/tests/integration/value_budget.rs`
 - `ext/kobako/src/gvl.rs`
+- `ext/kobako/src/caller.rs`
 
 ## `S-001` A Sandbox names the artifact it was built over
 

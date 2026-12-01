@@ -14,7 +14,7 @@ use kobako_runtime::trace::{Key, Value as TraceValue};
 
 use super::to_filesystem;
 use crate::pinned_value::PinnedValue;
-use crate::{escape, gvl, name_of, symbol_name_of, value_by_name};
+use crate::{gvl, name_of, run, symbol_name_of, value_by_name};
 
 /// Refuse a Mount at `mount` time by the same rules an invocation builds
 /// it with, so a mistake raises where it was made.
@@ -81,7 +81,7 @@ impl Policy<MountRequest<'_>> for RubyPolicy {
                 .funcall::<_, _, Value>("call", (ruby.str_new(request.path), access))
                 .map(|answer| answer.to_bool())
                 .unwrap_or_else(|error| {
-                    let _ = escape::hold(&ruby, error);
+                    let _ = run::hold(&ruby, error);
                     false
                 })
         };
