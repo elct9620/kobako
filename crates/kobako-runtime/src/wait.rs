@@ -1,9 +1,8 @@
 //! Waiting for what another thread brings, as Linux's wait queues and
 //! `do_poll` are: a producer wakes the queue its event stands on, and a
 //! poller that registered on that queue looks again. A wait ends once its run
-//! is to stop, as `do_poll`'s interruptible sleep ends on a pending signal; the
-//! only signal a run receives is the one that stops it. It waits through the
-//! registered Blocking, as a lock's slow path does.
+//! is to stop, and for any signal where its thread waits interruptible. It
+//! waits through the registered Blocking, as a lock's slow path does.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
@@ -128,8 +127,9 @@ pub fn poll_wait(queue: &Arc<WaitQueueHead>, table: Option<&mut PollTable>) {
 /// registered on wakes. `end` is read afresh each turn, so a wait whose
 /// soonest due moves earlier, as an exchange's next timeout starting once the
 /// last ends, sleeps only to the new one. The first ask registers through the
-/// table it is handed; nothing ready by `end` answers `None`, and a run that is
-/// to stop answers EINTR.
+/// table it is handed; nothing ready by `end` answers `None`, a run that is to
+/// stop answers EINTR, and a signal ending an interruptible wait answers
+/// `Errno::Restart`.
 pub fn do_poll<T>(
     end: impl Fn() -> Option<Instant>,
     mut poll: impl FnMut(Option<&mut PollTable>) -> Option<T>,
@@ -146,9 +146,8 @@ pub fn do_poll<T>(
     let mut answer = Ok(None);
     sched::sleep_on(&table.waiter, || {
         sched::schedule(resource, &mut || loop {
-            sched::handle_signal();
-            if sched::fatal_signal_pending() {
-                answer = Err(Errno::Interrupted);
+            if let Some(ends) = sched::signal_pending_state() {
+                answer = Err(ends);
                 return;
             }
             let end = end();

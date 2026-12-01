@@ -4453,8 +4453,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a Blocking registered, and a call waiting on a directory another thread holds |
-| When | its thread is signalled, and the Blocking handles the signal without interrupting it |
-| Then | the call waits on until the other lets go, as Linux restarts a call a handled signal woke |
+| When | its thread is signalled, and nothing interrupts it |
+| Then | the call waits on until the other lets go, as Linux's killable waits end for a fatal signal alone |
 
 ## `RT-406` A walk waiting on a lookup that panics asks the Filesystem itself
 
@@ -4636,7 +4636,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a writer that waited past 4 ms for a held directory, stopped as it handles a signal |
+| Given | a writer that waited past 4 ms for a held directory, stopped as a signal wakes it |
 | When | the owner lets go, and another thread asks for it, both waiting and by trylock |
 | Then | the other waits and its trylock fails, until the first waiter held it |
 
@@ -4660,7 +4660,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a reader waiting behind another reader for a held directory, stopped as it handles a signal |
+| Given | a reader waiting behind another reader for a held directory, stopped as a signal wakes it |
 | Given | the owner letting go, so the first reader lets it in, and the stopped reader interrupted |
 | When | a writer asks for the directory once the reader's call returns |
 | Then | the writer holds it |
@@ -4752,3 +4752,28 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Blocking registered that names the task its thread carries out, and the thread carrying another task |
 | When | a lock asks who is running |
 | Then | it reads the task the Blocking named, as Linux's `current` is what its scheduler last set |
+
+## `RT-432` An interruptible wait ends for a signal that is not fatal
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-267` |
+| relates | `RT-405` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a thread whose frontend made its wait interruptible, waiting on a directory another thread holds |
+| When | its thread is signalled, and nothing interrupts it |
+| Then | the call answers ERESTARTSYS while the other still holds, as Linux's interruptible waits do |
+
+## `RT-433` A wait made again past a taken signal holds the directory
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-432` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a thread whose interruptible wait on a held directory a signal ended |
+| When | it takes the signal, as Linux's `exit_to_user_mode` does, and makes the call again |
+| Then | the call waits until the other lets go, then holds the directory |

@@ -30,7 +30,7 @@ use magnus::{prelude::*, Error as MagnusError, RClass, RModule, Ruby, Value};
 use super::current;
 use super::errors;
 use super::fork;
-use super::gvl::{self, call_via, interrupt_pending, keeping_held_jump};
+use super::gvl::{self, call_via, keeping_held_jump};
 use super::handoff::{self, Message};
 use super::run;
 
@@ -303,13 +303,12 @@ struct Unblock<'a> {
     line: &'a handoff::Line,
 }
 
-/// Signal the run and wake the caller's wait, called by Ruby without the GVL
-/// whenever it wakes the thread, or as a Fiber scheduler cancels the wait.
+/// Wake the caller's wait, called by Ruby without the GVL whenever it wakes
+/// the thread, or as a Fiber scheduler cancels the wait.
 unsafe extern "C" fn unblock_wait(data: *mut c_void) {
     // SAFETY: `released_wait` passes its own `Unblock`, alive for the whole
     // wait Ruby calls this from.
     let unblock = unsafe { &*data.cast::<Unblock<'_>>() };
-    unblock.task.signal();
     unblock.line.wake_caller();
 }
 
@@ -334,10 +333,11 @@ fn take_released(line: &handoff::Line, current: &Current, task: &Task) -> Messag
     }
 }
 
-/// Run `take` once without the GVL. What Ruby woke the thread for, or declined
-/// to wait under, signals each wait the run meets, as a signal pending when a
-/// Linux task sleeps wakes the sleep; what a Fiber scheduler raises where it
-/// takes the wait over is the run's, held and ending its waits.
+/// Run `take` once without the GVL. The caller takes what Ruby woke the thread
+/// for, or declined to wait under, once it holds the GVL again, and interrupts
+/// the run where that raised, as the sender of a fatal signal ends a Linux
+/// task's killable waits; the guest's own waits sleep on meanwhile. What a
+/// Fiber scheduler raises where it takes the wait over is the run's as well.
 fn released_wait(
     unblock: &Unblock<'_>,
     flags: c_int,
@@ -358,8 +358,6 @@ fn released_wait(
     let protected = magnus::rb_sys::protect(|| {
         if run::pending() {
             unblock.task.interrupt();
-        } else if interrupt_pending() {
-            unblock.task.signal();
         }
         // SAFETY: `func` and `data` come from `call_via`, which keeps the
         // closure alive across the call; `unblock` outlives it, and Ruby calls
@@ -377,11 +375,10 @@ fn released_wait(
     });
     match (protected, taken) {
         (Ok(_), Some(Ok(message))) => message,
-        // The run holds the interrupt and raises it once it ends, and the
-        // waits are signalled to take it as a callback would.
+        // The run holds what Ruby raised and raises it once it ends; the
+        // next wait interrupts the run for it.
         (Ok(_), _) => {
             keeping_held_jump(run::hold_interrupts);
-            unblock.task.signal();
             None
         }
         (Err(raised), _) => {

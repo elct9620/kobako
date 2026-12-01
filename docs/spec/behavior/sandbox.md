@@ -2733,17 +2733,31 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a process on Ruby 3.4 or later running Threads on its M:N scheduler, some writing a Tmpfs through their runs |
 | When | other Threads' runs each call a Service that builds an Overlay over that Tmpfs, woken as they wait |
-| Then | every run answers, as a wait that took the GVL back for a wakeup goes on as its run |
+| Then | every run answers, as each build a wakeup ended is made again |
 
-## `S-282` A wait outside any run goes on past what Ruby holds that raises nothing
+## `S-282` A build outside any run goes on past what Ruby wakes it for that raises nothing
 
 | Attribute | Value |
 | --- | --- |
 | refines | `S-217` |
-| relates | `RT-405` |
+| relates | `S-222`, `RT-432`, `RT-433` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a Thread outside any run for which Ruby holds only what raises nothing, as its timer asking for a turn |
-| When | the Thread starts to wait for a lock |
-| Then | it waits without the GVL until the lock is free, as Linux restarts a call a handled signal woke |
+| Given | a Thread building an Overlay whose upper Tmpfs another Thread's run holds |
+| When | Ruby wakes it for what raises nothing, as `Thread#wakeup` or its timer asking for a turn |
+| Then | the build answers an Overlay once the Tmpfs is free, as Linux restarts a call a handled signal woke |
+
+## `S-283` An exception the Host App defers stays deferred across a build
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-282` |
+| relates | `S-217` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread building an Overlay over a held Tmpfs, outside any run or in a Service |
+| Given | a `Thread.handle_interrupt` of the Host App deferring one exception around it |
+| When | another Thread raises that exception into it, then one the mask lets through |
+| Then | the build raises the second alone, and the first as the mask lifts, as a Ruby `Mutex` waits |

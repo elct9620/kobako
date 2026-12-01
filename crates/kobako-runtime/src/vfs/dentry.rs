@@ -490,18 +490,17 @@ impl Dentry {
     fn wait_lookup(&self) -> Result<bool, Errno> {
         let current = sched::current();
         loop {
-            sched::handle_signal();
+            #[cfg(test)]
+            sched::testing::woken_by_signal();
             let state = self.state();
             match state.asked {
                 LookupState::Allocated(walk) | LookupState::Asking(walk) if walk == current => {
                     return Ok(true)
                 }
-                LookupState::Allocated(_) | LookupState::Asking(_)
-                    if sched::fatal_signal_pending() =>
-                {
-                    return Err(Errno::Interrupted)
-                }
                 LookupState::Allocated(_) | LookupState::Asking(_) => {
+                    if let Some(ends) = sched::signal_pending_state() {
+                        return Err(ends);
+                    }
                     drop(state);
                     sched::schedule(Some(sched::Resource::Lock), &mut || {
                         let state = self.state();

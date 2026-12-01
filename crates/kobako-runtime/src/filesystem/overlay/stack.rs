@@ -319,7 +319,7 @@ impl OverlayFs {
     /// leaves a cleanup it cannot finish.
     pub(super) fn cleanup_temp(&self, work: &OverlayPath, temp: &str) {
         let cleaned = ovl_cleanup_whiteouts(work, temp).and_then(|()| ovl_cleanup(work, temp));
-        if cleaned == Err(Errno::Interrupted) {
+        if matches!(cleaned, Err(Errno::Interrupted | Errno::Restart)) {
             self.unfinished().push(temp.to_string());
         }
     }

@@ -5790,8 +5790,6 @@ mod tests {
         );
     }
 
-    // A signal the frontend handles without interrupting the task leaves a
-    // killable wait asleep, as Linux restarts a call a handled signal woke.
     // @behavior RT-405
     #[test]
     fn a_wait_goes_on_past_a_signal_that_is_not_fatal() {
@@ -5804,20 +5802,20 @@ mod tests {
         let waiting = {
             let root = root.clone();
             thread::spawn(move || {
-                let handled = count_signals();
+                let woken = count_signals();
                 run_task(None, None, || {
-                    task.send((Task::current(), handled)).ok();
+                    task.send((Task::current(), woken)).ok();
                     vfs::filename_mkdirat(&Arc::default(), &root, "late")
                 })
                 .0
             })
         };
-        let (task, handled) = tasked
+        let (task, woken) = tasked
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the run must start");
         task.signal();
-        wait_until("the signal being handled", || {
-            handled.load(Ordering::SeqCst) > 0
+        wait_until("the wait waking for the signal", || {
+            woken.load(Ordering::SeqCst) > 0
         });
         let woke_early = waiting.is_finished();
         drop(held);
@@ -5825,8 +5823,8 @@ mod tests {
             (woke_early, join("the signalled wait", waiting)),
             (false, Ok(())),
             "a mkdir waiting on a directory another thread holds, its thread signalled and \
-             the signal handled without an interrupt, must go on waiting and make the \
-             directory once the other lets go"
+             not interrupted, must go on waiting and make the directory once the other \
+             lets go"
         );
     }
 

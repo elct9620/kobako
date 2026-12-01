@@ -30,6 +30,9 @@ pub(crate) enum DownError {
     /// The wait's run was to stop, past its deadline or interrupted, as
     /// `down_read_killable` answers `-EINTR` on a fatal signal.
     Interrupted,
+    /// A signal ended the interruptible wait, as `down_read_interruptible`
+    /// answers one that is not fatal.
+    Restart,
 }
 
 impl From<DownError> for Errno {
@@ -37,6 +40,7 @@ impl From<DownError> for Errno {
         match error {
             DownError::Deadlock => Self::Deadlock,
             DownError::Interrupted => Self::Interrupted,
+            DownError::Restart => Self::Restart,
         }
     }
 }
@@ -250,8 +254,8 @@ impl RwSemaphore {
     /// and `rwsem_down_write_slowpath` call `schedule`, until the run is to
     /// stop, as a killable wait looks at `fatal_signal_pending` each time it
     /// wakes. A hold a release granted counts even as the run stops, as Linux
-    /// keeps a lock granted beside a fatal signal; a signal handled keeps the
-    /// waiter's place.
+    /// keeps a lock granted beside a fatal signal; a signal that is not fatal
+    /// keeps the waiter's place, unless its thread waits interruptible.
     fn down_slowpath(
         self: &Arc<Self>,
         mut state: MutexGuard<'_, State>,
@@ -271,6 +275,12 @@ impl RwSemaphore {
         sched::schedule(Some(sched::Resource::Lock), &mut || {
             let mut state = self.state();
             loop {
+                #[cfg(test)]
+                if sched::signal_pending() {
+                    drop(state);
+                    sched::testing::woken_by_signal();
+                    state = self.state();
+                }
                 if state.take_granted(ticket) {
                     break;
                 }
@@ -285,17 +295,14 @@ impl RwSemaphore {
                     }
                     break;
                 }
-                if sched::fatal_signal_pending() {
+                if let Some(ends) = sched::signal_pending_state() {
                     state.leave(ticket);
                     self.freed.notify_all();
-                    taken = Err(DownError::Interrupted);
+                    taken = Err(match ends {
+                        Errno::Restart => DownError::Restart,
+                        _ => DownError::Interrupted,
+                    });
                     break;
-                }
-                if sched::signal_pending() {
-                    drop(state);
-                    sched::handle_signal();
-                    state = self.state();
-                    continue;
                 }
                 let mut slice = sched::sleep_slice();
                 if let Some(timeout) = timeout.filter(|_| !state.handoff) {
@@ -366,8 +373,8 @@ mod tests {
 
     type Order = Arc<Mutex<Vec<&'static str>>>;
 
-    /// A thread asking for the semaphore that the test may stop where it
-    /// handles a signal, then let go on.
+    /// A thread asking for the semaphore that the test may stop where a signal
+    /// wakes its wait, then let go on.
     struct Asker<T> {
         task: Task,
         stopped: mpsc::Receiver<()>,
@@ -377,7 +384,7 @@ mod tests {
 
     impl<T: Send + 'static> Asker<T> {
         /// Run `ask` on its own thread, signalled before it asks where
-        /// `signalled`, so it stops as it first handles the signal.
+        /// `signalled`, so it stops as its wait first wakes for the signal.
         fn spawn(signalled: bool, ask: impl FnOnce() -> T + Send + 'static) -> Self {
             let (stopped_tx, stopped) = mpsc::channel();
             let (go, go_rx) = mpsc::channel::<()>();
@@ -412,7 +419,7 @@ mod tests {
                 .unwrap_or_else(|_| {
                     panic!(
                         "{what} did not happen within the max wait; check that the signal \
-                         reached the waiter and that its wait handles one"
+                         reached the waiter and that its wait woke for it"
                     )
                 });
         }
@@ -492,7 +499,7 @@ mod tests {
             let rwsem = rwsem.clone();
             move || rwsem.down_write().map(drop)
         });
-        writer.wait_stopped("the writer stopping as it handles a signal");
+        writer.wait_stopped("the writer stopping as a signal wakes it");
         drop(held);
         let reader = within_max_wait(|| rwsem.down_read().map(drop));
         writer.go_on();
@@ -539,7 +546,7 @@ mod tests {
         let first = Asker::spawn(false, note(&rwsem, true, &order, "first"));
         wait_until("the first waiter being handed it", || rwsem.handed_off());
         first.task.signal();
-        first.wait_stopped("the first waiter stopping as it handles a signal");
+        first.wait_stopped("the first waiter stopping as a signal wakes it");
         drop(held);
         let tried = (
             rwsem.down_write_trylock().is_some(),
@@ -573,7 +580,7 @@ mod tests {
         let first = Asker::spawn(false, note(&rwsem, true, &order, "first"));
         wait_until("the first waiter being handed it", || rwsem.handed_off());
         let behind = Asker::spawn(true, note(&rwsem, true, &order, "behind"));
-        behind.wait_stopped("the waiter behind stopping as it handles a signal");
+        behind.wait_stopped("the waiter behind stopping as a signal wakes it");
         first.task.interrupt();
         let left = first.join("the first waiter");
         wait_until_queued(&rwsem, 1);
@@ -606,7 +613,7 @@ mod tests {
         let first = thread::spawn(bound_to_max_wait(note(&rwsem, false, &order, "first")));
         wait_until_queued(&rwsem, 1);
         let granted = Asker::spawn(true, note(&rwsem, false, &order, "granted"));
-        granted.wait_stopped("the reader behind stopping as it handles a signal");
+        granted.wait_stopped("the reader behind stopping as a signal wakes it");
         drop(held);
         let first = join("the first reader", first);
         granted.task.interrupt();
@@ -618,6 +625,78 @@ mod tests {
             (Ok(()), Ok(()), Ok(())),
             "a reader granted a directory as it is interrupted must hold it, then let \
              it go, so a writer takes it after"
+        );
+    }
+
+    /// A thread asking for `rwsem` in an interruptible wait, then again once
+    /// it took its signal where `takes_signal`, answering both.
+    fn ask_twice_interruptible(
+        rwsem: &Arc<RwSemaphore>,
+        takes_signal: bool,
+    ) -> (Task, mpsc::Receiver<Result<(), DownError>>, JoinHandle<()>) {
+        let (task_tx, task_rx) = mpsc::channel();
+        let (answers_tx, answers) = mpsc::channel();
+        let rwsem = rwsem.clone();
+        let thread = thread::spawn(bound_to_max_wait(move || {
+            task_tx
+                .send(Task::current())
+                .expect("the test takes the task");
+            for _ in 0..2 {
+                let answer = sched::interruptible(|| rwsem.down_write().map(drop));
+                answers_tx.send(answer).expect("the test reads each answer");
+                if takes_signal {
+                    sched::exit_to_user_mode();
+                }
+            }
+        }));
+        let task = task_rx.recv().expect("the thread hands its task over");
+        (task, answers, thread)
+    }
+
+    fn next_answer(answers: &mpsc::Receiver<Result<(), DownError>>) -> Result<(), DownError> {
+        answers
+            .recv_timeout(sched::testing::MAX_WAIT)
+            .expect("the asking thread answers within the max wait")
+    }
+
+    // @behavior RT-432
+    #[test]
+    fn an_interruptible_wait_ends_for_a_signal_that_is_not_fatal() {
+        let rwsem: Arc<RwSemaphore> = Arc::default();
+        let held = rwsem.down_write().expect("the owner holds it");
+        let (task, answers, asker) = ask_twice_interruptible(&rwsem, false);
+        wait_until_queued(&rwsem, 1);
+        task.signal();
+        let (first, again) = (next_answer(&answers), next_answer(&answers));
+        drop(held);
+        join("the asking thread", asker);
+        assert_eq!(
+            (first, again),
+            (Err(DownError::Restart), Err(DownError::Restart)),
+            "a wait for a held directory marked interruptible must end with ERESTARTSYS \
+             once its thread is signalled, and again while the signal stays pending"
+        );
+    }
+
+    // @behavior RT-433
+    #[test]
+    fn a_wait_made_again_past_a_taken_signal_holds_the_directory() {
+        let rwsem: Arc<RwSemaphore> = Arc::default();
+        let held = rwsem.down_write().expect("the owner holds it");
+        let (task, answers, asker) = ask_twice_interruptible(&rwsem, true);
+        wait_until_queued(&rwsem, 1);
+        task.signal();
+        let first = next_answer(&answers);
+        wait_until_queued(&rwsem, 1);
+        drop(held);
+        let again = next_answer(&answers);
+        join("the asking thread", asker);
+        assert_eq!(
+            (first, again),
+            (Err(DownError::Restart), Ok(())),
+            "a wait for a held directory a signal ended, made again once the thread took \
+             the signal as exit_to_user_mode does, must wait and hold the directory once \
+             the owner lets go"
         );
     }
 }

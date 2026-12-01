@@ -45,6 +45,10 @@ pub enum Errno {
     /// Bytes that are no valid character where the call needs one.
     IllegalSequence,
     Interrupted,
+    /// A call whose interruptible wait a signal ended, to make again once its
+    /// caller took the signal, as Linux's ERESTARTSYS. It has no POSIX name,
+    /// as no program is to see it.
+    Restart,
     /// A call to make again, as a walk a move landed in answers.
     WouldBlock,
     TooManyOpenFiles,

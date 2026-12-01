@@ -2523,18 +2523,6 @@ both live in the upper and never show, so no name is reserved
 | When | each directory is listed |
 | Then | the listing answers EINTR, as a filesystem's readdir looks at a fatal signal between entries |
 
-## `FS-233` A listing hands its run's pending signal over before its next entry
-
-| Attribute | Value |
-| --- | --- |
-| relates | `FS-232` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a Tmpfs, a Bind, and an Overlay, each with a directory of three files, and a signal pending |
-| When | each directory is listed |
-| Then | the Blocking handles the signal once, and the listing holds all three files |
-
 ## `FS-234` A copy up of a directory's ancestors stops between two once its run is to stop
 
 | Attribute | Value |
@@ -2546,18 +2534,6 @@ both live in the upper and never show, so no name is reserved
 | Given | an Overlay whose lower Layer alone holds `a/b`, in a run past its deadline |
 | When | a file is made in `a/b` through the Overlay |
 | Then | the call answers EINTR, and the upper holds no `a` |
-
-## `FS-235` A copy up hands its run's pending signal over between chunks
-
-| Attribute | Value |
-| --- | --- |
-| relates | `FS-213` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an Overlay over a lower file of three chunks, in a run with a signal pending |
-| When | the file is opened to write through the Overlay |
-| Then | the Blocking handles the signal once, and the upper holds the whole file |
 
 ## `FS-236` A Bind's walk stops between two names once its run is to stop
 

@@ -213,7 +213,10 @@ fn overlay_new(args: &[Value]) -> Result<OverlayFs, MagnusError> {
         .iter()
         .map(|layer| to_filesystem(*layer))
         .collect::<Result<Vec<_>, _>>()?;
-    let overlay = Overlay::new(lower_fs, upper_fs).map_err(|_| {
+    // Stacking the Layers waits for a Tmpfs a run is writing.
+    let stacked =
+        crate::gvl::restarting(&ruby, || Overlay::new(lower_fs.clone(), upper_fs.clone()))?;
+    let overlay = stacked.map_err(|_| {
         MagnusError::new(
             ruby.exception_arg_error(),
             "an Overlay needs a lower Layer under its upper, or two lower Layers without one, \

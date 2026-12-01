@@ -27,6 +27,7 @@ use magnus::rb_sys::AsRawValue;
 use magnus::value::BoxValue;
 use magnus::{Error as MagnusError, Ruby, Value};
 
+use super::gvl;
 use super::handoff::{self, Line};
 
 /// The runs in progress, each under the Fiber that started it, and the forks
@@ -78,15 +79,16 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
         })
     };
     loop {
-        if let Ok(Some(())) = do_poll(|| None, &entered) {
-            return Ok(());
-        }
-        if let Err(interrupt) = ruby.thread_check_ints() {
-            with_runs(|runs| {
-                runs.waiting.retain(|(waiting, _)| *waiting != fiber);
-                runs.by_fiber.remove(&fiber);
-            });
-            return Err(interrupt);
+        match gvl::restarting(ruby, || do_poll(|| None, &entered)) {
+            Ok(Ok(Some(()))) => return Ok(()),
+            Ok(_) => {}
+            Err(interrupt) => {
+                with_runs(|runs| {
+                    runs.waiting.retain(|(waiting, _)| *waiting != fiber);
+                    runs.by_fiber.remove(&fiber);
+                });
+                return Err(interrupt);
+            }
         }
     }
 }
@@ -338,11 +340,6 @@ pub(crate) fn fiber_id() -> FiberId {
 pub(super) fn current_run() -> Option<Arc<RunState>> {
     let fiber = fiber_id();
     with_runs(|runs| runs.by_fiber.get(&fiber).cloned())
-}
-
-/// Whether the calling Fiber is inside a run, which holds what reaches it.
-pub(super) fn is_in_run() -> bool {
-    current_run().is_some()
 }
 
 fn take(state: &RunState) -> Option<Escape> {

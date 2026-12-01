@@ -108,16 +108,6 @@ pub(crate) fn releasing<R>(task: &Current, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Run `f`, which takes the GVL back for as long as it runs, inside a stretch
-/// without it.
-pub(crate) fn retaking<R>(f: impl FnOnce() -> R) -> R {
-    let Some(thread) = thread() else {
-        return f();
-    };
-    let _entered = Stretch::enter(thread, ptr::null_mut());
-    f()
-}
-
 /// Whether the calling Thread is inside a stretch without the GVL.
 pub(crate) fn is_released() -> bool {
     thread().is_some_and(|thread| !released(thread).is_null())

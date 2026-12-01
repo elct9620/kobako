@@ -5,7 +5,7 @@
 //! Linux's killable waits, so one Sandbox holding a lock never holds another's
 //! thread past that one's own end.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -18,23 +18,21 @@ use crate::Errno;
 /// How a thread waits for a lock another thread holds, or for what another
 /// thread brings. A frontend whose threads share a lock of their own, as
 /// Ruby's threads share the GVL, gives that lock up for the wait, or an owner
-/// that needs it to finish never could.
+/// that needs it to finish never could, as Linux's `schedule` let go of the
+/// big kernel lock.
 pub trait Blocking: Send + Sync {
-    /// Run `wait`, which returns once the lock is taken or the event arrived.
+    /// Run `wait`, which returns once the lock is taken, the event arrived, or
+    /// a signal ended the wait. It runs `wait` inside `interruptible` on a
+    /// thread whose signal it can only tell apart where the thread called
+    /// from.
     fn wait(&self, wait: &mut dyn FnMut());
-
-    /// Take the signal a waiting thread was woken for, interrupting its task
-    /// when the signal is to end the run, as Linux handles a pending signal on
-    /// the way back to user space. A wait the signal leaves alone goes on, as
-    /// Linux restarts a call a handled signal woke.
-    fn handle_signal(&self) {}
 
     /// The task the calling thread carries out, where the frontend schedules
     /// its own tasks over threads, as a Ruby Fiber's run is its own whatever
     /// thread the Fiber runs on. It is asked wherever the runtime asks who is
-    /// running, inside `wait` and `handle_signal` too, and its answer stands
-    /// over what the thread itself carries, as Linux's `current` is what the
-    /// scheduler last set. `None` leaves the thread what it carries.
+    /// running, inside `wait` too, and its answer stands over what the thread
+    /// itself carries, as Linux's `current` is what the scheduler last set.
+    /// `None` leaves the thread what it carries.
     fn current(&self) -> Option<Current> {
         None
     }
@@ -62,22 +60,19 @@ pub(crate) enum Resource {
 /// `schedule`. The run pauses for the whole of it, and a wait on `resource`
 /// counts as its delay, `None` for one that waits on time alone, as a sleep
 /// does. Only `wait` itself is the delay: what the `Blocking` does around it,
-/// or for a signal `wait` hands it, as Ruby's taking the GVL back, is the
-/// frontend's to count.
+/// as Ruby's giving the GVL up, is the frontend's to count.
 pub(crate) fn schedule(resource: Option<Resource>, wait: &mut dyn FnMut()) {
     let current = Current::get();
     current.pause(|| {
         let mut delayed = || {
             let started = Instant::now();
-            let handled = current.state().handling;
             wait();
             if let Some(resource) = resource {
-                let mut state = current.state();
-                let handling = state.handling.saturating_sub(handled);
-                state
+                current
+                    .state()
                     .pauses
                     .delays
-                    .add(resource, started.elapsed().saturating_sub(handling));
+                    .add(resource, started.elapsed());
             }
         };
         match BLOCKING.get() {
@@ -166,9 +161,6 @@ struct State {
     pausing: usize,
     paused_at: Option<Instant>,
     pauses: Pauses,
-    /// How long the task's frontend took handling its signals, which no
-    /// delay counts.
-    handling: Duration,
 }
 
 impl State {
@@ -182,7 +174,6 @@ impl State {
             pausing: 0,
             paused_at: None,
             pauses: Pauses::default(),
-            handling: Duration::ZERO,
         }
     }
 
@@ -199,6 +190,8 @@ thread_local! {
     static CARRIED: RefCell<Option<Current>> = const { RefCell::new(None) };
     // The thread's own task, carried whenever it carries out no other.
     static OWN: Current = Current::default();
+    // Whether the wait the thread is in ends for any signal.
+    static INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
 }
 
 impl Default for Current {
@@ -309,9 +302,10 @@ impl Task {
         self.wake_up();
     }
 
-    /// Have the wait the thread's run sleeps in hand a signal that may not be
-    /// fatal to the registered `Blocking`, as `signal_wake_up` wakes a task
-    /// for its pending signal; it holds until handled or that run ends.
+    /// Leave a signal that is not fatal pending on the thread's run and wake
+    /// the wait it sleeps in, as `signal_wake_up` wakes a task for its pending
+    /// signal: a killable wait sleeps on and an interruptible one ends. It
+    /// holds until `exit_to_user_mode` takes it or that run ends.
     pub fn signal(&self) {
         self.signalled.store(true, Ordering::SeqCst);
         self.wake_up();
@@ -473,38 +467,55 @@ pub(crate) fn signal_pending() -> bool {
     Task::current().signalled.load(Ordering::SeqCst)
 }
 
-/// Hand the signal pending on the calling thread to the registered
-/// `Blocking`, as a woken wait returns to have it handled; the wait then looks
-/// at `fatal_signal_pending` again. It must hold no lock that never waits
-/// through the `Blocking`, as the frontend may take its own to handle it.
-pub(crate) fn handle_signal() {
-    let signalled = Task::current().signalled.swap(false, Ordering::SeqCst);
-    if let (true, Some(blocking)) = (signalled, BLOCKING.get()) {
-        let current = Current::get();
-        let started = Instant::now();
-        blocking.handle_signal();
-        current.state().handling += started.elapsed();
+/// Run `wait` as a wait any signal ends, as a Linux task sleeping in
+/// `TASK_INTERRUPTIBLE`: a frontend whose thread cannot be told whether its
+/// signal is fatal while it waits, as a Ruby Thread that gave the GVL up
+/// cannot, has each wait of that thread end with `Errno::Restart`, takes the
+/// signal where it called from, and calls again. Every other wait is killable.
+pub fn interruptible<T>(wait: impl FnOnce() -> T) -> T {
+    /// Puts the thread's wait state back however `wait` ends.
+    struct Killable(bool);
+
+    impl Drop for Killable {
+        fn drop(&mut self) {
+            INTERRUPTIBLE.set(self.0);
+        }
+    }
+
+    let _killable = Killable(INTERRUPTIBLE.replace(true));
+    wait()
+}
+
+/// Why the wait the calling thread is in is to end for the signal pending on
+/// it, as Linux's `signal_pending_state` answers for the wait's state: a
+/// killable wait ends with EINTR for a fatal signal alone, and an
+/// interruptible one with ERESTARTSYS for any other.
+pub(crate) fn signal_pending_state() -> Option<Errno> {
+    if fatal_signal_pending() {
+        Some(Errno::Interrupted)
+    } else if signal_pending() && INTERRUPTIBLE.get() {
+        Some(Errno::Restart)
+    } else {
+        None
     }
 }
 
-/// Handle the signal pending on the calling thread's run, then answer the
-/// fatal signal pending on it, as Linux's `exit_to_user_mode` does each time a
-/// task goes back to running its own code: a guest that only computes meets no
-/// wait to take a signal, so its engine asks here as it ticks.
+/// Take the signal pending on the calling thread's run, then answer the fatal
+/// signal pending on it, as Linux's `exit_to_user_mode` does each time a task
+/// goes back to running its own code. A frontend calls it where it tells its
+/// own signal apart: an engine as its guest ticks or a call returns, and an
+/// entry whose wait ended with `Errno::Restart` before it calls again.
 pub fn exit_to_user_mode() -> Option<FatalSignal> {
-    if signal_pending() {
-        handle_signal();
-    }
+    Task::current().signalled.store(false, Ordering::SeqCst);
     pending_fatal_signal()
 }
 
-/// Answer EINTR where the calling thread's run is to stop, its pending signal
-/// handled first, as a long loop of Linux's looks at `fatal_signal_pending`
-/// between its steps. A loop beneath a sleeping lock calls it each step, so a
-/// deadline or an interrupt ends the operation holding the lock; it must hold
-/// no lock that never waits through the `Blocking`, as `handle_signal` asks.
+/// Answer EINTR where the calling thread's run is to stop, as a long loop of
+/// Linux's looks at `fatal_signal_pending` between its steps. A loop beneath a
+/// sleeping lock calls it each step, so a deadline or an interrupt ends the
+/// operation holding the lock.
 pub fn stop_if_fatal() -> Result<(), Errno> {
-    match exit_to_user_mode() {
+    match pending_fatal_signal() {
         Some(_) => Err(Errno::Interrupted),
         None => Ok(()),
     }
@@ -600,7 +611,7 @@ pub(crate) mod testing {
     thread_local! {
         static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static SIGNALS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
-        static ON_SIGNAL: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+        static ON_SIGNAL: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
         static NAMED: RefCell<Option<super::Current>> = const { RefCell::new(None) };
     }
 
@@ -614,19 +625,6 @@ pub(crate) mod testing {
                 }
             });
             wait();
-        }
-
-        fn handle_signal(&self) {
-            SIGNALS.with(|signals| {
-                if let Some(signals) = signals.borrow().as_ref() {
-                    signals.fetch_add(1, Ordering::SeqCst);
-                }
-            });
-            ON_SIGNAL.with(|stop| {
-                if let Some(stop) = stop.borrow().as_ref() {
-                    stop();
-                }
-            });
         }
 
         fn current(&self) -> Option<super::Current> {
@@ -652,20 +650,34 @@ pub(crate) mod testing {
         counts
     }
 
-    /// Counts each signal the registered `Blocking` handles for this thread,
-    /// leaving every wait to go on.
+    /// Counts each time a wait of this thread wakes with a signal pending and
+    /// sleeps on.
     pub(crate) fn count_signals() -> Arc<AtomicUsize> {
-        BLOCKING.get_or_init(|| Box::new(CountsWaits));
         let signals = Arc::<AtomicUsize>::default();
         SIGNALS.with(|held| *held.borrow_mut() = Some(signals.clone()));
         signals
     }
 
-    /// Runs `stop` each time the registered `Blocking` handles a signal for this
-    /// thread, so a test holds a waiter where it handles one.
-    pub(crate) fn on_signal(stop: impl Fn() + 'static) {
-        BLOCKING.get_or_init(|| Box::new(CountsWaits));
+    /// Runs `stop` the next time a wait of this thread wakes with a signal
+    /// pending and sleeps on, so a test holds a waiter there.
+    pub(crate) fn on_signal(stop: impl FnOnce() + 'static) {
         ON_SIGNAL.with(|held| *held.borrow_mut() = Some(Box::new(stop)));
+    }
+
+    /// Where a wait of this thread woke with a signal pending that does not
+    /// end it, holding no lock, before it sleeps on.
+    pub(crate) fn woken_by_signal() {
+        if !super::signal_pending() {
+            return;
+        }
+        SIGNALS.with(|signals| {
+            if let Some(signals) = signals.borrow().as_ref() {
+                signals.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        if let Some(stop) = ON_SIGNAL.with(|stop| stop.borrow_mut().take()) {
+            stop();
+        }
     }
 }
 
@@ -768,25 +780,6 @@ mod tests {
         assert!(
             pauses.delays.lock.total >= NAP.as_secs_f64() && pauses.total >= NAP,
             "a lock wait must count its time both as its delay and as the run's pause"
-        );
-    }
-
-    #[test]
-    fn a_signal_handled_inside_a_wait_pauses_the_run_but_counts_in_no_delay() {
-        testing::on_signal(|| std::thread::sleep(NAP));
-        let (_, pauses) = run_task(None, None, || {
-            schedule(Some(Resource::Lock), &mut || {
-                Task::current().signal();
-                handle_signal();
-                std::thread::sleep(NAP);
-            })
-        });
-        let lock = Duration::from_secs_f64(pauses.delays.lock.total);
-        assert!(
-            lock >= NAP && lock + NAP <= pauses.total,
-            "a lock wait whose frontend handled a signal for {NAP:?} must leave that time \
-             out of the lock delay yet in the pause, got a {lock:?} delay of a {:?} pause",
-            pauses.total
         );
     }
 
