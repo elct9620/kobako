@@ -99,7 +99,14 @@ fn guest_thread(
         ended: AtomicBool::new(false),
     });
     let taken = loop {
-        match waiter.turn.wait() {
+        // Ruby woke the Thread with no thread handed over: what it woke it
+        // for is taken here, where the wait gave the GVL up itself and Ruby
+        // raised nothing into it.
+        let woken = waiter.turn.wait().and_then(|handed| match handed {
+            Some(guest) => Ok(Some(guest)),
+            None => keeping_held_jump(|| ruby.thread_check_ints()).map(|()| None),
+        });
+        match woken {
             Ok(Some(guest)) => break Ok(guest),
             Ok(None) => {}
             Err(raised) => break Err(raised),
