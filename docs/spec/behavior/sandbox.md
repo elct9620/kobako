@@ -71,6 +71,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_raise_during_compute.rb`
 - `test/e2e/sandbox/test_gvl_turns*.rb`
 - `test/e2e/sandbox/test_idle_guest_threads.rb`
+- `test/e2e/sandbox/test_guest_thread*.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
 - `test/e2e/test_execution.rb`
@@ -2875,3 +2876,17 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Thread whose run waits for a guest thread |
 | When | another Thread raises into it |
 | Then | the run raises that exception and never starts. A run after it takes the next free thread |
+
+
+## `S-293` A Fiber collected as it waits for a guest thread gives its place up
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-292` |
+| relates | `S-226` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber whose run waits for a guest thread, suspended by a Fiber scheduler that never resumes it |
+| When | its Thread ends and the collector frees the Fiber |
+| Then | the Sandbox counts that run waiting no more, and the runs after it each take a thread in turn |

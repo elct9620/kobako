@@ -12,6 +12,11 @@
 //! The guest's threads are kept for the next run once one ends, as starting a
 //! thread costs more than a run handing one over; one idle past `IDLE_LIMIT`
 //! ends.
+//!
+//! A process keeps a fixed count of them, so its threads number its Host
+//! App's own and that count, never one more for each run. A run past the
+//! count waits its turn holding nothing, and a thread a run leaves goes to
+//! the first one waiting in the same step.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -482,38 +487,181 @@ struct Worker {
     jobs: Arc<Mailbox<GuestJob>>,
 }
 
-/// This process's own guest threads: those waiting for a run, and the waits
-/// spinning on either side of a run, so a forked child counts none of its
-/// parent's.
+/// The fewest guest threads a process keeps: one Thread's run and a run
+/// nested in its callback each stand on one.
+const FEWEST_GUESTS: usize = 2;
+
+/// This process's own guest threads: those waiting for a run, the runs
+/// waiting for one, and the waits spinning on either side of a run, so a
+/// forked child counts none of its parent's.
 struct Guests {
     idle: Vec<Worker>,
+    /// The threads started and not ended, with those a run is about to start.
+    started: usize,
+    /// The most threads the process keeps: one for each CPU it may use.
+    limit: usize,
+    /// The runs waiting for a thread, the first to come first.
+    turns: VecDeque<Arc<Turn>>,
     spinners: Arc<Spinners>,
+}
+
+impl Guests {
+    fn new() -> Self {
+        Self {
+            idle: Vec::new(),
+            started: 0,
+            limit: thread::available_parallelism()
+                .map_or(FEWEST_GUESTS, |cpus| cpus.get().max(FEWEST_GUESTS)),
+            turns: VecDeque::new(),
+            spinners: Arc::new(Spinners::new()),
+        }
+    }
+
+    /// A thread for one run: an idle one, or leave to start one while the
+    /// process keeps fewer than its limit.
+    fn take(&mut self) -> Option<Guest> {
+        if let Some(worker) = self.idle.pop() {
+            return Some(Guest(Some(Kept::Idle(worker))));
+        }
+        (self.started < self.limit).then(|| {
+            self.started += 1;
+            Guest(Some(Kept::Unstarted))
+        })
+    }
 }
 
 static GUESTS: ProcessLocal<Guests> = ProcessLocal::new();
 
 /// Run `f` on this process's guest threads.
 fn guests<R>(f: impl FnOnce(&mut Guests) -> R) -> R {
-    GUESTS.with(|guests| {
-        f(guests.get_or_insert_with(|| Guests {
-            idle: Vec::new(),
-            spinners: Arc::new(Spinners::new()),
-        }))
+    GUESTS.with(|guests| f(guests.get_or_insert_with(Guests::new)))
+}
+
+/// What a run holds of the process's guest threads.
+enum Kept {
+    /// A thread waiting for the run's job.
+    Idle(Worker),
+    /// Leave to start one, counted among the threads started.
+    Unstarted,
+}
+
+/// One guest thread taken for a run. A run that never starts on it gives it
+/// back as it lets go.
+pub(crate) struct Guest(Option<Kept>);
+
+impl Drop for Guest {
+    fn drop(&mut self) {
+        if let Some(kept) = self.0.take() {
+            give(kept);
+        }
+    }
+}
+
+/// Hand `kept` to the first run waiting for a thread, or keep it for the
+/// next: both are one step under the threads' lock, so no run that comes
+/// later takes it first.
+fn give(kept: Kept) {
+    let first = guests(|guests| match guests.turns.pop_front() {
+        Some(turn) => {
+            *turn.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Guest(Some(kept)));
+            Some(turn)
+        }
+        None => {
+            match kept {
+                Kept::Idle(worker) => guests.idle.push(worker),
+                Kept::Unstarted => guests.started -= 1,
+            }
+            None
+        }
+    });
+    if let Some(turn) = first {
+        turn.caller.unpark();
+    }
+}
+
+/// A run's place among those waiting for a guest thread.
+pub(crate) struct Turn {
+    /// What the run's caller sleeps on, as Ruby has a Thread wait, so a
+    /// Fiber scheduler runs the Thread's other Fibers meanwhile.
+    caller: RubyParker,
+    /// The thread handed to the run, until it takes it.
+    guest: Mutex<Option<Guest>>,
+}
+
+impl Turn {
+    /// The thread handed to the run, the caller sleeping until there is one
+    /// or Ruby wakes it. `None` where Ruby woke it first, and `Err` with what
+    /// Ruby raised into the sleep.
+    pub(crate) fn wait(&self) -> Result<Option<Guest>, MagnusError> {
+        if let Some(guest) = self.handed() {
+            return Ok(Some(guest));
+        }
+        self.caller.wait(None)?;
+        Ok(self.handed())
+    }
+
+    fn handed(&self) -> Option<Guest> {
+        self.guest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Give the run's place up, as its caller waits no more. A thread handed
+    /// to it meanwhile and not taken goes to the next run waiting.
+    pub(crate) fn leave(self: &Arc<Self>) {
+        guests(|guests| guests.turns.retain(|turn| !Arc::ptr_eq(turn, self)));
+        drop(self.handed());
+    }
+}
+
+/// A guest thread for a run, or the run's place among those waiting where
+/// the process keeps no more.
+pub(crate) enum Asked {
+    Taken(Guest),
+    Waits(Arc<Turn>),
+}
+
+/// A guest thread for a run that holds nothing yet, which waits its turn
+/// where every thread carries a run. Taking a thread and standing behind the
+/// others are one step, so a thread left meanwhile is never missed.
+pub(crate) fn ask() -> Asked {
+    if let Some(guest) = take() {
+        return Asked::Taken(guest);
+    }
+    let turn = Arc::new(Turn {
+        caller: RubyParker::for_run(),
+        guest: Mutex::new(None),
+    });
+    guests(|guests| match guests.take() {
+        Some(guest) => Asked::Taken(guest),
+        None => {
+            guests.turns.push_back(turn.clone());
+            Asked::Waits(turn)
+        }
     })
 }
 
-/// Start `run` on a guest's thread carrying `task`, and hand back the line its
-/// caller serves until `Message::Done`. The run owns all it reads, as its
-/// caller may never come back for it. A host with no thread to start for it
-/// answers why, and the run never starts.
+/// A guest thread for a run that starts under another, which keeps a thread
+/// until this one returns: `None` where every thread carries a run, as
+/// waiting for one would never end.
+pub(crate) fn take() -> Option<Guest> {
+    guests(Guests::take)
+}
+
+/// Start `run` on `guest` carrying `task`, and hand back the line its caller
+/// serves until `Message::Done`. The run owns all it reads, as its caller
+/// may never come back for it. A host with no thread to start for it answers
+/// why, and the run never starts.
 pub(crate) fn start(
+    mut guest: Guest,
     task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
     waiting: Arc<AtomicUsize>,
     run: impl FnOnce() + Send + 'static,
 ) -> io::Result<Arc<Line>> {
-    let (idle, spinners) = guests(|guests| (guests.idle.pop(), guests.spinners.clone()));
+    let spinners = guests(|guests| guests.spinners.clone());
     let line = Arc::new(Line {
         to_caller: Mailbox::new(spinners.clone()),
         to_guest: Mailbox::new(spinners.clone()),
@@ -537,10 +685,12 @@ pub(crate) fn start(
         guest_line.ended.store(true, Ordering::SeqCst);
         Box::new(move || guest_line.tell_caller(Message::Done(panic)))
     });
-    match idle {
-        Some(worker) => worker.jobs.put(guest_job),
-        None => spawn(guest_job, spinners)?,
+    match &guest.0 {
+        Some(Kept::Idle(worker)) => worker.jobs.put(guest_job),
+        // A thread the host refuses leaves `guest` to give its place back.
+        _ => spawn(guest_job, spinners)?,
     }
+    guest.0 = None;
     Ok(line)
 }
 
@@ -558,7 +708,7 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
                 None => jobs.take(),
             };
             let report = job();
-            guests(|guests| guests.idle.push(Worker { jobs: jobs.clone() }));
+            give(Kept::Idle(Worker { jobs: jobs.clone() }));
             report();
         })?;
     Ok(())
@@ -575,6 +725,7 @@ fn leave_idle(jobs: &Arc<Mailbox<GuestJob>>) -> bool {
         {
             Some(at) => {
                 idle.swap_remove(at);
+                guests.started -= 1;
                 true
             }
             None => false,

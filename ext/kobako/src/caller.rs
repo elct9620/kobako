@@ -56,9 +56,11 @@ where
     F: FnOnce() -> R + Send + 'static,
 {
     current::settle();
-    let run = run::Run::enter(ruby, waiting, release && scheduler_takes_waits())?;
+    let scheduler_waits = release && scheduler_takes_waits();
+    let guest = guest_thread(ruby, waiting, scheduler_waits)?;
+    let run = run::Run::enter(ruby, waiting, scheduler_waits)?;
     let f = setup()?;
-    let (ran, gvl) = serve(ruby, release, waiting, run.state(), f)?;
+    let (ran, gvl) = serve(ruby, release, waiting, run.state(), guest, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
     // Ruby, where it would raise and be lost or panic; it is held as the run
@@ -68,21 +70,94 @@ where
     Ok((ran, run.end(), gvl))
 }
 
-/// Run `f` on a guest's thread carrying the run's task and serve it until it
-/// ends. Each job it hands over runs here holding the GVL, in this frame, so
-/// what a callback raises or switches to never crosses the guest's frames. A
-/// host with no thread for the guest raises `TrapError`, the guest not
-/// started.
+/// A guest thread for the run the calling Fiber starts. A run that holds
+/// nothing waits its turn where the process keeps no more, counted on
+/// `waiting` meanwhile, and raises what Ruby raises into the wait. One that
+/// starts under another raises `TrapError` there instead, as the run it
+/// starts under keeps a thread until this one returns.
+fn guest_thread(
+    ruby: &Ruby,
+    waiting: &Arc<AtomicUsize>,
+    scheduler_waits: bool,
+) -> Result<handoff::Guest, MagnusError> {
+    if run::starts_under_another(ruby, scheduler_waits) {
+        return handoff::take().ok_or_else(|| {
+            errors::trap_err(
+                ruby,
+                "no guest thread is free for a run started under another",
+            )
+        });
+    }
+    let turn = match handoff::ask() {
+        handoff::Asked::Taken(guest) => return Ok(guest),
+        handoff::Asked::Waits(turn) => turn,
+    };
+    waiting.fetch_add(1, Ordering::SeqCst);
+    let waiter = ruby.obj_wrap(RunWaiter {
+        turn,
+        waiting: waiting.clone(),
+        ended: AtomicBool::new(false),
+    });
+    let taken = loop {
+        match waiter.turn.wait() {
+            Ok(Some(guest)) => break Ok(guest),
+            Ok(None) => {}
+            Err(raised) => break Err(raised),
+        }
+    };
+    waiter.end();
+    std::hint::black_box(waiter);
+    taken
+}
+
+/// A run waiting for a guest thread as Ruby's collector sees it, counted
+/// among its Sandbox's runs waiting. It stands on the caller's stack while
+/// the caller waits, so the collector frees it with a Fiber left suspended in
+/// the wait and never resumed, and the wait ends the same way as one the
+/// caller left.
+#[derive(TypedData)]
+#[magnus(class = "Kobako::RunWaiter", free_immediately, size)]
+struct RunWaiter {
+    turn: Arc<handoff::Turn>,
+    waiting: Arc<AtomicUsize>,
+    ended: AtomicBool,
+}
+
+impl RunWaiter {
+    /// End the wait once: the run is counted waiting no more, and its place
+    /// goes to the next one waiting.
+    fn end(&self) {
+        if !self.ended.swap(true, Ordering::SeqCst) {
+            self.waiting.fetch_sub(1, Ordering::SeqCst);
+            self.turn.leave();
+        }
+    }
+}
+
+impl DataTypeFunctions for RunWaiter {}
+
+impl Drop for RunWaiter {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// Run `f` on `guest` carrying the run's task and serve it until it ends.
+/// Each job it hands over runs here holding the GVL, in this frame, so what a
+/// callback raises or switches to never crosses the guest's frames. A host
+/// with no thread for the guest raises `TrapError`, the guest not started.
 fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
     waiting: &Arc<AtomicUsize>,
     state: &Arc<run::RunState>,
+    guest: handoff::Guest,
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
     let ran = Arc::new(Mutex::new(None));
     let answered = ran.clone();
     let line = handoff::start(
+        guest,
         state.task().clone(),
         !release,
         state.pending_flag(),
@@ -152,6 +227,7 @@ impl Drop for RunCaller {
 pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("Ruby thread");
     crate::define_wrapped::<RunCaller>(&ruby, kobako, "RunCaller")?;
+    crate::define_wrapped::<RunWaiter>(&ruby, kobako, "RunWaiter")?;
     current::register(&ruby, kobako)?;
     quantum();
     Ok(())

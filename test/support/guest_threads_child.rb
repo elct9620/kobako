@@ -1,0 +1,83 @@
+# frozen_string_literal: true
+
+# A child process whose guest threads each carry a run, through the real guest
+# binary.
+#
+# A process keeps its guest threads for every Sandbox it runs, so a case that
+# takes them all runs alone, as a child. A case reads how many the process
+# keeps from the runs it started, never from the host's CPUs, so it holds on
+# any host.
+module GuestThreadsChild
+  include ChildProcess
+
+  PRELUDE = <<~RUBY
+    require "kobako"
+
+    WASM = ENV.fetch("KOBAKO_WASM")
+
+    # Runs of +sandbox+ standing in a Service until the script lets each go on.
+    class Standing
+      attr_reader :threads
+
+      def initialize(sandbox)
+        @sandbox = sandbox
+        @arrived = Queue.new
+        @go = Queue.new
+        @threads = []
+        sandbox.bind("Host::Stand", -> { stand })
+      end
+
+      # Start runs until one waits for a guest thread, so every thread
+      # carries a run standing in the Service, and answer that Thread.
+      def fill
+        loop do
+          thread = Thread.new { @sandbox.eval("Host::Stand.call").value }
+          return thread unless stands?
+
+          @arrived.pop
+          @threads << thread
+        end
+      end
+
+      # Let one standing run go on, its Service answering +answer+.
+      def release(answer = 1) = @go << answer
+
+      # Let every standing run and +more+ after them go on.
+      def release_all(more: 0) = (@threads.size + more).times { release }
+
+      # Whether a run reached the Service within +seconds+.
+      def await_arrival(seconds = 20) = @arrived.pop(timeout: seconds)
+
+      private
+
+      def stand
+        @arrived << true
+        @go.pop
+      end
+
+      # Whether the run just started stands in the Service; one that waits
+      # for a guest thread instead never reaches it.
+      def stands?
+        give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
+        loop do
+          return true unless @arrived.empty?
+          return false if @sandbox.stat(:runs_waiting) == 1
+          abort "a run neither stood in its Service nor waited" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > give_up
+
+          sleep 0.001
+        end
+      end
+    end
+
+    # How many guest threads the process has, where Linux names each thread.
+    def guest_threads
+      Dir.glob("/proc/self/task/*/comm").count { |comm| (File.read(comm) rescue "").strip == "kobako-guest" }
+    end
+  RUBY
+
+  # What +script+ prints as a child of its own, after the prelude, run with
+  # +args+.
+  def run_guest_threads_child(script, *)
+    run_ruby(PRELUDE + script, *)
+  end
+end

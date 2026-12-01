@@ -20,7 +20,7 @@ class TestE2EIdleGuestThreads < Minitest::Test
     #{GUEST_THREADS}
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release)
     sandbox.bind("Host::Wait", ->(seconds) { sleep(seconds) })
-    Array.new(3) { Thread.new { sandbox.eval("Host::Wait.call(0.3)") } }.each(&:join)
+    Array.new(2) { Thread.new { sandbox.eval("Host::Wait.call(0.3)") } }.each(&:join)
     kept = guest_threads
     # The idle limit is the product's ten seconds; past twenty, they never end.
     give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
@@ -53,8 +53,8 @@ class TestE2EIdleGuestThreads < Minitest::Test
   def test_a_run_after_the_guest_threads_were_left_idle_still_answers
     skip "only Linux names each thread in /proc" unless File.directory?("/proc/self/task")
 
-    assert_equal "[3, 0, 2, 1]", run_ruby(CHILD),
-                 "three Sandbox#eval runs at once must leave three guest threads, which must end after ten " \
+    assert_equal "[2, 0, 2, 1]", run_ruby(CHILD),
+                 "two Sandbox#eval runs at once must leave two guest threads, which must end after ten " \
                  "seconds idle, and a later Sandbox#eval(\"1 + 1\") must answer 2 on one guest thread it starts"
   end
 end
