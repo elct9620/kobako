@@ -2708,6 +2708,32 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | another Thread raises into the caller |
 | Then | the run holds the exception and raises it in the Host App once it ends |
 
+## `S-280` A Thread of Ruby's M:N scheduler builds an Overlay through a lock wait
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-228` |
+| relates | `S-217`, `RT-431` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process on Ruby 3.4 or later running Threads on its M:N scheduler, some writing a Tmpfs through their runs |
+| When | other Threads each build many Overlays over that Tmpfs |
+| Then | every build answers an Overlay, as the Thread holds the lock it waited for wherever Ruby goes on with it |
+
+## `S-281` A Service of a Thread of Ruby's M:N scheduler builds an Overlay through a lock wait
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-228` |
+| relates | `S-280`, `RT-405` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process on Ruby 3.4 or later running Threads on its M:N scheduler, some writing a Tmpfs through their runs |
+| When | other Threads' runs each call a Service that builds an Overlay over that Tmpfs, woken as they wait |
+| Then | every run answers, as a wait that took the GVL back for a wakeup goes on as its run |
+
 ## `S-282` A wait outside any run goes on past what Ruby holds that raises nothing
 
 | Attribute | Value |
