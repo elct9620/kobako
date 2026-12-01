@@ -216,7 +216,7 @@ Each thread sleeps as its owner has it sleep.
 | Thread | Sleeps |
 |---|---|
 | a Ruby Thread | in a wait of Ruby's own |
-| a Ruby Thread on Windows, or under a Fiber scheduler | on its own, the GVL given up around it |
+| a Ruby Thread on Windows, or waiting for a lock under a Fiber scheduler | on its own, the GVL given up around it |
 | a guest's | on its own |
 
 A wait Ruby owns is Ruby's to schedule and to interrupt, so kobako asks Ruby for nothing while the Thread sleeps. Under a Fiber scheduler a lock wait keeps the whole Thread, as its Fibers outside any run are one task to a lock.

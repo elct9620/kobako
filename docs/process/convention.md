@@ -209,7 +209,7 @@ A word ending in `-ed` or `-ing` says what state a thing is in. It never names a
 | An attribute or variable recording a state | `stdout_truncated?`, `spent` |
 | An enum variant naming a state | a variant such as `Sealed` |
 | After a verb | `add_hashed` |
-| A dictionary noun, in that sense | `nesting`, `sleeping` |
+| A dictionary noun, in that sense | `nesting` |
 | Before a noun, as its adjective | `FrozenWallClock`, `uncovered_lines` |
 | A name another side fixes | `method_missing`, `respond_to_missing?` |
 
