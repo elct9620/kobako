@@ -218,7 +218,7 @@ impl Run {
         let state = match with_runs(|runs| runs.by_fiber.get(&fiber).cloned()) {
             Some(state) => state,
             None => {
-                let state = start(ruby, scheduler_waits);
+                let state = start(ruby, fiber, scheduler_waits);
                 let entered = with_runs(|runs| {
                     if runs.forks == 0 {
                         runs.by_fiber.insert(fiber, state.clone());
@@ -271,7 +271,7 @@ impl Drop for Run {
 /// Start an outermost run on the calling Fiber. Unless a Fiber scheduler takes
 /// its waits, locks know it as a run another Fiber of the Thread has in
 /// progress: no such run goes on while this Thread waits.
-fn start(ruby: &Ruby, scheduler_waits: bool) -> Arc<RunState> {
+fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     let thread = ruby.thread_current().as_raw();
     let task = (!scheduler_waits)
         .then(|| run_by_thread(thread))
@@ -285,7 +285,7 @@ fn start(ruby: &Ruby, scheduler_waits: bool) -> Arc<RunState> {
         pending: Arc::default(),
         depth: Mutex::new(0),
         lines: Mutex::new(Vec::new()),
-        pins: Mutex::new(vec![thread]),
+        pins: Mutex::new(vec![thread, fiber]),
         thread,
     })
 }
@@ -315,9 +315,10 @@ pub(super) fn forget(fiber: FiberId, line: &Arc<Line>) {
     });
 }
 
-/// A Fiber as a run knows it: the Fiber itself, which the run's `RunCaller`
-/// keeps on the Fiber's own stack, so the collector, scanning that stack,
-/// never moves it while the run lasts.
+/// A Fiber as a run knows it: the Fiber itself, pinned by the run it starts,
+/// so the collector never moves it while the run lasts. Only the run's caller
+/// marks it, from the Fiber's own stack, so a Fiber nothing else reaches is
+/// still collected with its run.
 pub(crate) type FiberId = rb_sys::VALUE;
 
 /// The calling Fiber, asked while holding the GVL. Most callers ask from
