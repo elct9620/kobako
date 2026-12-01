@@ -29,9 +29,12 @@ pub trait Blocking: Send + Sync {
     /// Linux restarts a call a handled signal woke.
     fn handle_signal(&self) {}
 
-    /// The task the calling thread carries out, where the frontend tracks it
-    /// apart from the thread, as a Ruby Fiber's run is its own whatever
-    /// thread the Fiber runs on. `None` leaves the thread its own task.
+    /// The task the calling thread carries out, where the frontend schedules
+    /// its own tasks over threads, as a Ruby Fiber's run is its own whatever
+    /// thread the Fiber runs on. It is asked wherever the runtime asks who is
+    /// running, inside `wait` and `handle_signal` too, and its answer stands
+    /// over what the thread itself carries, as Linux's `current` is what the
+    /// scheduler last set. `None` leaves the thread what it carries.
     fn current(&self) -> Option<Current> {
         None
     }
@@ -215,12 +218,13 @@ impl Current {
         Self(Arc::new(Mutex::new(State::new(id))))
     }
 
-    /// What the calling thread carries out: the task it carries in another's
-    /// place, the one its frontend tracks, or its own.
+    /// What the calling thread carries out: the task its frontend names, the
+    /// one it carries in another's place, or its own.
     pub fn get() -> Self {
-        CARRIED
-            .with(|carried| carried.borrow().clone())
-            .or_else(|| BLOCKING.get().and_then(|blocking| blocking.current()))
+        BLOCKING
+            .get()
+            .and_then(|blocking| blocking.current())
+            .or_else(|| CARRIED.with(|carried| carried.borrow().clone()))
             .unwrap_or_else(|| OWN.with(Clone::clone))
     }
 
@@ -596,6 +600,7 @@ pub(crate) mod testing {
         static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static SIGNALS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static ON_SIGNAL: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+        static NAMED: RefCell<Option<super::Current>> = const { RefCell::new(None) };
     }
 
     struct CountsWaits;
@@ -622,6 +627,20 @@ pub(crate) mod testing {
                 }
             });
         }
+
+        fn current(&self) -> Option<super::Current> {
+            NAMED.with(|named| named.borrow().clone())
+        }
+    }
+
+    /// What `run` answers while the registered `Blocking` names `task` as
+    /// what this thread carries out.
+    pub(crate) fn naming<T>(task: &super::Current, run: impl FnOnce() -> T) -> T {
+        BLOCKING.get_or_init(|| Box::new(CountsWaits));
+        NAMED.with(|named| *named.borrow_mut() = Some(task.clone()));
+        let answer = run();
+        NAMED.with(|named| *named.borrow_mut() = None);
+        answer
     }
 
     /// Counts each wait this thread makes through the registered Blocking.
@@ -672,6 +691,20 @@ mod tests {
             ),
             "an interrupt while a run is set up must stop that run's waits, and \
              one while it is torn down must not stop the thread's next run"
+        );
+    }
+
+    // @behavior RT-431
+    #[test]
+    fn a_frontends_answer_for_who_runs_stands_over_the_threads_own() {
+        let named = Current::default();
+        let carried = Current::default();
+        let asked = testing::naming(&named, || carried.carry(current));
+        assert_eq!(
+            (asked, carried.carry(current)),
+            (named.state().id, carried.state().id),
+            "a lock asking who runs must read the task the registered Blocking names over \
+             the one the thread carries, and the carried one once the Blocking names none"
         );
     }
 

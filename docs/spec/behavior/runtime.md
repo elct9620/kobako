@@ -4740,3 +4740,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a hermetic invocation that met 32,768 entries |
 | When | it asks the inode number of one more, and of one it met |
 | Then | the new one answers EOVERFLOW, as Linux's `cp_new_stat` does, and the one it met reads its number |
+
+## `RT-431` A frontend's answer for who runs stands over the thread's own
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-267`, `S-228` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Blocking registered that names the task its thread carries out, and the thread carrying another task |
+| When | a lock asks who is running |
+| Then | it reads the task the Blocking named, as Linux's `current` is what its scheduler last set |
