@@ -57,6 +57,6 @@ App or to other projects.
 | mruby upstream development or distribution | — |
 | Billing, SLAs, deployment and operations tooling | — |
 | Totals across Invocations, equal shares between tenants, priorities, and aggregate metrics | no Invocation starved by what another occupies |
-| Limiting how many Invocations run at once | per-Invocation caps and usage |
+| Rate limits, priorities, or a deadline for an Invocation waiting to start | a fixed count of guest threads, each Invocation past it waiting its turn |
 | Adaptive scheduling | the per-Sandbox `gvl:` mode |
 | Async execution, or pausing and resuming an Invocation | the boot state baked into the artifact at build time |

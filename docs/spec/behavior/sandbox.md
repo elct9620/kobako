@@ -2065,7 +2065,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Fiber suspended inside a Service its run called |
 | When | another Fiber on the same Thread runs a Sandbox, before or after the first resumes |
-| Then | both runs answer. Each run's guest stands on a thread of its own, so neither waits for the other to end |
+| Then | both runs answer. Each run's guest stands on a guest thread of its own, so neither waits for the other to end |
 
 ## `S-226` A run whose Fiber is collected while suspended lets its locks go
 
@@ -2147,7 +2147,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process whose runs at once left three guest threads waiting for the next run |
+| Given | a process whose runs at once left two guest threads waiting for the next run |
 | When | no run starts for ten seconds, and then one does |
 | Then | the run answers on a thread it starts, and the idle threads have ended. A run taking a thread as it ends still gets its own job run. A run started once another has returned takes the thread that run left. An idle thread is kept as long as a blocking pool keeps one |
 
@@ -2382,7 +2382,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process that can start no more threads, its guest threads all busy, beside a run waiting in a Service |
+| Given | a process that can start no more threads, beside a run waiting in a Service |
+| Given | fewer guest threads started than the process keeps |
 | When | a Sandbox runs |
 | Then | the run raises `Kobako::TrapError` saying it cannot create a thread. The waiting run answers, and a run once threads are free answers |
 
@@ -2775,3 +2776,102 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a host process with no descriptor free, and a Sandbox releasing the GVL |
 | When | two Threads each run it, both runs standing in a Service at once |
 | Then | each run answers |
+
+## `S-285` A run past the guest threads answers once one is free
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-232` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose guest threads each carry a run standing in a Service |
+| When | another Thread runs a Sandbox, and one of those runs then ends |
+| Then | the run answers on the thread that run left. It waits until then, holding none |
+
+## `S-286` A process keeps a guest thread for each CPU, and never fewer than two
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-285` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Linux process allowed three CPUs, or one |
+| When | Threads run a Sandbox at once, each run standing in a Service |
+| Then | three runs stand there at once, or two, and the next one waits |
+
+## `S-287` A Sandbox counts a run waiting for a guest thread
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-264` |
+| relates | `S-285` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose run waits for a guest thread |
+| When | the Host App reads `Sandbox#stat(:runs_waiting)` while it waits, and after it starts |
+| Then | the count holds that run while it waits, and no run once it starts |
+
+## `S-288` A wait for a guest thread is no part of a run's timeout
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-285` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a timeout, whose run waits for a guest thread longer than that |
+| When | a guest thread is free and the run starts |
+| Then | the run answers. Its timeout counts from the guest's start |
+
+## `S-289` A run nested in a callback raises a trap while no guest thread is free
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-285`, `S-253` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose guest threads each carry a run standing in a Service |
+| When | one of those Services runs a Sandbox |
+| Then | that run raises `Kobako::TrapError` saying no guest thread is free. Its outer run holds a thread until it ends, so waiting would never end |
+
+## `S-290` A run on another Fiber no scheduler waits for raises a trap while no guest thread is free
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-289` |
+| relates | `S-225` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose guest threads each carry a run, one of them on a Fiber suspended inside a Service |
+| When | another Fiber of that Thread runs a Sandbox, while no Fiber scheduler takes its waits |
+| Then | that run raises `Kobako::TrapError` saying no guest thread is free. The suspended run goes on only once this Fiber returns |
+
+## `S-291` A Fiber waiting for a guest thread lets a Fiber scheduler run the Thread's other Fibers
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-285`, `S-234` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber scheduler, on Windows one that runs a blocking operation on another thread |
+| Given | Fibers of one Thread whose runs, releasing the GVL, hold every guest thread, each sleeping in a Service |
+| When | another Fiber of that Thread runs such a Sandbox |
+| Then | every run answers, so the scheduler ran the sleeping Fibers while that one waited |
+
+## `S-292` An interrupt ends a wait for a guest thread
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-285` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose run waits for a guest thread |
+| When | another Thread raises into it |
+| Then | the run raises that exception and never starts. A run after it takes the next free thread |
