@@ -172,7 +172,7 @@ impl Invocation {
                     }
                 }
                 Err(_) => {
-                    return Err(match sched::pending_fatal_signal() {
+                    return Err(match sched::fatal_signal() {
                         Some(FatalSignal::Deadline) => wasmtime::Error::new(TimeoutTrap),
                         _ => wasmtime::Error::new(Interrupted),
                     })

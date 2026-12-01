@@ -1,14 +1,14 @@
 //! How long a test waits on another thread, and how many waits its own
-//! thread makes. A process registers one Blocking, so every test here shares
+//! thread makes. A process registers one Parker, so every test here shares
 //! the one this module registers, and each counts only the waits of the
 //! thread that asked.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
-use kobako_runtime::sched::{register_blocking, Blocking};
+use kobako_runtime::sched::{own_parker, register_parker, Parker, ThreadParker};
 
 thread_local! {
     static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
@@ -16,14 +16,35 @@ thread_local! {
 
 struct CountsWaits;
 
-impl Blocking for CountsWaits {
-    fn wait(&self, wait: &mut dyn FnMut()) {
-        COUNTS.with(|counts| {
-            if let Some(counts) = counts.borrow().as_ref() {
+/// One wait's parker, counted the first time the wait sleeps.
+struct Counted {
+    parker: Arc<dyn ThreadParker>,
+    counts: Option<Arc<AtomicUsize>>,
+    slept: AtomicBool,
+}
+
+impl ThreadParker for Counted {
+    fn park(&self, until: Option<Instant>) {
+        if let Some(counts) = &self.counts {
+            if !self.slept.swap(true, Ordering::SeqCst) {
                 counts.fetch_add(1, Ordering::SeqCst);
             }
-        });
-        wait();
+        }
+        self.parker.park(until);
+    }
+
+    fn unpark(&self) {
+        self.parker.unpark();
+    }
+}
+
+impl Parker for CountsWaits {
+    fn thread(&self) -> Arc<dyn ThreadParker> {
+        Arc::new(Counted {
+            parker: own_parker(),
+            counts: COUNTS.with(|counts| counts.borrow().clone()),
+            slept: AtomicBool::new(false),
+        })
     }
 }
 
@@ -49,8 +70,8 @@ pub(crate) fn count_waits() -> Arc<AtomicUsize> {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
         assert!(
-            register_blocking(Box::new(CountsWaits)).is_ok(),
-            "another Blocking was registered first; register only this one in the crate's tests"
+            register_parker(Box::new(CountsWaits)).is_ok(),
+            "another Parker was registered first; register only this one in the crate's tests"
         );
     });
     let counts = Arc::<AtomicUsize>::default();

@@ -7,10 +7,11 @@ pub(crate) mod seqlock;
 
 use crate::sched::TaskId;
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::sched;
+use crate::wait;
 use crate::Errno;
 
 /// How long the first waiter waits before the lock is handed to it, as
@@ -58,14 +59,12 @@ impl From<DownError> for Errno {
 #[derive(Default)]
 pub(crate) struct RwSemaphore {
     state: Mutex<State>,
-    freed: Condvar,
 }
 
 /// What rwsem keeps in its `count`, `owner`, and `wait_list`, under one lock.
-/// `readers`, `granted`, and `tickets` go beyond that shape, for a
-/// Condvar to stand in for Linux's wakeups and for a task to be refused
-/// what only its own shared hold keeps out; they may yet move to a structure
-/// of their own.
+/// `readers`, `granted`, and `tickets` go beyond that shape, for a waiter to
+/// take the lock itself once woken and for a task to be refused what only its
+/// own shared hold keeps out; they may yet move to a structure of their own.
 #[derive(Default)]
 struct State {
     /// The writer holding it, as a writer puts its task into rwsem's `owner`.
@@ -85,6 +84,9 @@ struct State {
     /// as `RWSEM_FLAG_HANDOFF`. It stays with the line while anyone waits.
     handoff: bool,
     tickets: u64,
+    /// Every thread waiting in line or let in and not yet awake, as each
+    /// `rwsem_waiter` keeps the task to wake.
+    sleepers: Vec<Arc<wait::Waiter>>,
 }
 
 struct Waiter {
@@ -155,6 +157,15 @@ impl State {
         true
     }
 
+    /// Wake every thread waiting in line or let in, so each looks again, as
+    /// `rwsem_mark_wake` wakes the tasks it chose through `wake_up_q`. Each
+    /// decides for itself here, so all of them wake.
+    fn wake_up_all(&self) {
+        for sleeper in &self.sleepers {
+            sleeper.wake();
+        }
+    }
+
     /// Take the waiter `ticket` out of line, the handoff staying with whoever
     /// still waits, as `rwsem_del_waiter` clears it only once nobody does.
     fn leave(&mut self, ticket: u64) {
@@ -191,7 +202,7 @@ impl RwSemaphore {
                     .is_some_and(|first| !first.exclusive)
                 {
                     state.grant_readers(MAX_READERS_WAKEUP - 1);
-                    self.freed.notify_all();
+                    state.wake_up_all();
                 }
                 return Ok(self.guard(current, false));
             }
@@ -270,11 +281,13 @@ impl RwSemaphore {
             exclusive,
             timeout: Instant::now() + RWSEM_WAIT_TIMEOUT,
         });
+        let sleeper = Arc::<wait::Waiter>::default();
+        state.sleepers.push(sleeper.clone());
         drop(state);
-        let mut taken = Ok(());
-        sched::schedule(Some(sched::Resource::Lock), &mut || {
+        let _waiting = sched::prepare_to_wait(&sleeper);
+        let taken = sched::wait_on(Some(sched::Resource::Lock), || {
             let mut state = self.state();
-            loop {
+            let taken = loop {
                 #[cfg(test)]
                 if sched::signal_pending() {
                     drop(state);
@@ -282,7 +295,7 @@ impl RwSemaphore {
                     state = self.state();
                 }
                 if state.take_granted(ticket) {
-                    break;
+                    break Ok(());
                 }
                 let first = state
                     .wait_list
@@ -291,34 +304,32 @@ impl RwSemaphore {
                 let timeout = first.map(|first| first.timeout);
                 if first.is_some() && state.take_first() {
                     if !exclusive {
-                        self.freed.notify_all();
+                        state.wake_up_all();
                     }
-                    break;
+                    break Ok(());
                 }
                 if let Some(ends) = sched::signal_pending_state() {
                     state.leave(ticket);
-                    self.freed.notify_all();
-                    taken = Err(match ends {
+                    state.wake_up_all();
+                    break Err(match ends {
                         Errno::Restart => DownError::Restart,
                         _ => DownError::Interrupted,
                     });
-                    break;
                 }
-                let mut slice = sched::sleep_slice();
+                let mut until = sched::deadline();
                 if let Some(timeout) = timeout.filter(|_| !state.handoff) {
-                    let now = Instant::now();
-                    if now >= timeout {
+                    if Instant::now() >= timeout {
                         state.handoff = true;
                         continue;
                     }
-                    slice = slice.min(timeout - now);
+                    until = wait::soonest(until, Some(timeout));
                 }
-                state = self
-                    .freed
-                    .wait_timeout(state, slice)
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0;
-            }
+                drop(state);
+                sleeper.sleep_until(until);
+                state = self.state();
+            };
+            state.sleepers.retain(|other| !Arc::ptr_eq(other, &sleeper));
+            taken
         });
         taken.map(|()| self.guard(owner, exclusive))
     }
@@ -355,11 +366,7 @@ impl Drop for RwSemaphoreGuard {
         {
             state.readers.swap_remove(at);
         }
-        let waiting = !state.wait_list.is_empty();
-        drop(state);
-        if waiting {
-            self.semaphore.freed.notify_all();
-        }
+        state.wake_up_all();
     }
 }
 
@@ -642,7 +649,7 @@ mod tests {
                 .send(Task::current())
                 .expect("the test takes the task");
             for _ in 0..2 {
-                let answer = sched::interruptible(|| rwsem.down_write().map(drop));
+                let answer = sched::testing::waiting_interruptible(|| rwsem.down_write().map(drop));
                 answers_tx.send(answer).expect("the test reads each answer");
                 if takes_signal {
                     sched::exit_to_user_mode();

@@ -5,9 +5,9 @@
 //! Linux's killable waits, so one Sandbox holding a lock never holds another's
 //! thread past that one's own end.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::snapshot::Delays;
@@ -15,36 +15,109 @@ use crate::trace::Recorder;
 use crate::wait::Waiter;
 use crate::Errno;
 
-/// How a thread waits for a lock another thread holds, or for what another
-/// thread brings. A frontend whose threads share a lock of their own, as
-/// Ruby's threads share the GVL, gives that lock up for the wait, or an owner
-/// that needs it to finish never could, as Linux's `schedule` let go of the
-/// big kernel lock.
-pub trait Blocking: Send + Sync {
-    /// Run `wait`, which returns once the lock is taken, the event arrived, or
-    /// a signal ended the wait. It runs `wait` inside `interruptible` on a
-    /// thread whose signal it can only tell apart where the thread called
-    /// from.
-    fn wait(&self, wait: &mut dyn FnMut());
+/// How one thread sleeps and is woken, as crossbeam's `Parker` and its
+/// `Unparker` are one pair: whoever owns the thread says how it sleeps, as a
+/// hypervisor answers a guest kernel's `pv_wait` and `pv_kick`.
+pub trait ThreadParker: Send + Sync {
+    /// Sleep the thread this was made on until `unpark` or `until`. An
+    /// `unpark` that came first ends the next `park` at once, and a `park`
+    /// may end early, so its caller looks again at what it waits for.
+    fn park(&self, until: Option<Instant>);
+
+    /// End the thread's `park`, from any thread.
+    fn unpark(&self);
+}
+
+/// How a frontend's threads sleep, and which task each carries out. A frontend
+/// whose threads share a lock of their own, as Ruby's threads share the GVL,
+/// sleeps a thread the way that lock's owner has it sleep, so an owner that
+/// needs the lock to finish gets it, as Linux's `schedule` let go of the big
+/// kernel lock.
+pub trait Parker: Send + Sync {
+    /// What sleeps and wakes the calling thread, asked by the thread before
+    /// it waits.
+    fn thread(&self) -> Arc<dyn ThreadParker>;
 
     /// The task the calling thread carries out, where the frontend schedules
     /// its own tasks over threads, as a Ruby Fiber's run is its own whatever
     /// thread the Fiber runs on. It is asked wherever the runtime asks who is
-    /// running, inside `wait` too, and its answer stands over what the thread
-    /// itself carries, as Linux's `current` is what the scheduler last set.
-    /// `None` leaves the thread what it carries.
-    fn current(&self) -> Option<Current> {
+    /// running, and its answer stands over what the thread itself carries, as
+    /// Linux's `current` is what the scheduler last set. `None` leaves the
+    /// thread what it carries.
+    fn current(&self) -> Option<Task> {
         None
+    }
+
+    /// Whether any signal ends a wait of the calling thread, as a Linux task
+    /// sleeping in `TASK_INTERRUPTIBLE`: a thread that cannot be told whether
+    /// its signal is fatal while it waits has each wait end with
+    /// `Errno::Restart`, takes the signal where it called from, and calls
+    /// again. Every other wait is killable.
+    fn interruptible(&self) -> bool {
+        false
     }
 }
 
-static BLOCKING: OnceLock<Box<dyn Blocking>> = OnceLock::new();
+static PARKER: OnceLock<Box<dyn Parker>> = OnceLock::new();
 
-/// Have every thread of this process wait through `blocking`, as a frontend
+/// Have every thread of this process sleep through `parker`, as a frontend
 /// says once at startup; a later one is handed back, as
-/// `register_filesystem` refuses a second. Without one a thread just waits.
-pub fn register_blocking(blocking: Box<dyn Blocking>) -> Result<(), Box<dyn Blocking>> {
-    BLOCKING.set(blocking)
+/// `register_filesystem` refuses a second. Without one a thread sleeps on a
+/// parker of its own.
+pub fn register_parker(parker: Box<dyn Parker>) -> Result<(), Box<dyn Parker>> {
+    PARKER.set(parker)
+}
+
+/// A thread sleeping on a condition variable of its own, as a thread no
+/// frontend schedules does.
+#[derive(Default)]
+struct OwnParker {
+    unparked: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl ThreadParker for OwnParker {
+    fn park(&self, until: Option<Instant>) {
+        let mut unparked = self.unparked.lock().unwrap_or_else(PoisonError::into_inner);
+        while !*unparked {
+            unparked = match until {
+                Some(at) => {
+                    let left = at.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    self.wake
+                        .wait_timeout(unparked, left)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0
+                }
+                None => self
+                    .wake
+                    .wait(unparked)
+                    .unwrap_or_else(PoisonError::into_inner),
+            };
+        }
+        *unparked = false;
+    }
+
+    fn unpark(&self) {
+        *self.unparked.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.wake.notify_one();
+    }
+}
+
+/// What sleeps and wakes the calling thread where no frontend says how, for a
+/// frontend to hand back for a thread it does not schedule.
+pub fn own_parker() -> Arc<dyn ThreadParker> {
+    OWN_PARKER.with(|parker| parker.clone() as Arc<dyn ThreadParker>)
+}
+
+/// What sleeps and wakes the calling thread: its frontend's, or its own.
+pub(crate) fn thread_parker() -> Arc<dyn ThreadParker> {
+    match PARKER.get() {
+        Some(parker) => parker.thread(),
+        None => own_parker(),
+    }
 }
 
 /// What a wait waits on, as Linux's delay accounting keeps one count for each.
@@ -56,30 +129,37 @@ pub(crate) enum Resource {
     Lock,
 }
 
-/// Run `wait` as this process's threads wait, as a lock's slow path calls
-/// `schedule`. The run pauses for the whole of it, and a wait on `resource`
-/// counts as its delay, `None` for one that waits on time alone, as a sleep
-/// does. Only `wait` itself is the delay: what the `Blocking` does around it,
-/// as Ruby's giving the GVL up, is the frontend's to count.
-pub(crate) fn schedule(resource: Option<Resource>, wait: &mut dyn FnMut()) {
-    let current = Current::get();
+/// Run `wait`, one wait of the calling thread from its first look to its
+/// last, as Linux's `io_schedule` counts a sleep on I/O around `schedule`.
+/// The run pauses for the whole of it, and a wait on `resource` counts as its
+/// delay, `None` for one that waits on time alone, as a sleep does.
+pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -> T {
+    let current = Task::current();
     current.pause(|| {
-        let mut delayed = || {
-            let started = Instant::now();
-            wait();
-            if let Some(resource) = resource {
-                current
-                    .state()
-                    .pauses
-                    .delays
-                    .add(resource, started.elapsed());
-            }
-        };
-        match BLOCKING.get() {
-            Some(blocking) => blocking.wait(&mut delayed),
-            None => delayed(),
+        let (started, before) = (Instant::now(), current.state().run_delay);
+        let answer = wait();
+        if let Some(resource) = resource {
+            let mut state = current.state();
+            let waited_to_run = state.run_delay.saturating_sub(before);
+            let took = started.elapsed().saturating_sub(waited_to_run);
+            state.pauses.delays.add(resource, took);
         }
-    });
+        answer
+    })
+}
+
+/// Run `f`, in which the calling thread waits for its frontend to let it run
+/// again, as a Linux task woken from a sleep waits on the run queue: Linux's
+/// `sched_info` keeps that as `run_delay`, apart from what the task slept on.
+/// A wait under way counts none of it as its resource's delay, so the
+/// frontend counts it as its own.
+pub fn run_delay<T>(f: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let answer = f();
+    let current = Task::current();
+    let mut state = current.state();
+    state.run_delay = state.run_delay.saturating_add(started.elapsed());
+    answer
 }
 
 /// Run `f` as a stretch in which the calling thread's run is not running, as a
@@ -87,14 +167,14 @@ pub(crate) fn schedule(resource: Option<Resource>, wait: &mut dyn FnMut()) {
 /// call it makes into code of its own, the Host App's, with it. Pauses nest,
 /// and the outermost one alone counts.
 pub fn pause<T>(f: impl FnOnce() -> T) -> T {
-    Current::get().pause(f)
+    Task::current().pause(f)
 }
 
 /// Run `f` as a stretch in which the calling thread's run runs again inside a
 /// pause, as a block a Service yields to runs the guest.
 pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     /// Puts the pause back however `f` ends.
-    struct Paused(Current, usize);
+    struct Paused(Task, usize);
 
     impl Drop for Paused {
         fn drop(&mut self) {
@@ -106,7 +186,7 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
         }
     }
 
-    let current = Current::get();
+    let current = Task::current();
     let pausing = {
         let mut state = current.state();
         state.end_pause();
@@ -127,7 +207,7 @@ pub struct Pauses {
 
 /// Who is running, as a lock records Linux's `current` as its owner.
 pub(crate) fn current() -> TaskId {
-    Current::get().state().id
+    Task::current().state().id
 }
 
 /// A task as a lock knows its owner, the same on every thread carrying the
@@ -142,15 +222,26 @@ impl TaskId {
     }
 }
 
-/// The task a thread carries out, as Linux's `current`, and when its run is
-/// to stop. Every thread carrying it shares one, so a run handed from thread to
-/// thread stays one task.
+/// What a thread carries out, as Linux's `task_struct`: who a lock knows as
+/// its owner, when its run is to stop, and the signals pending on it. Every
+/// thread carrying it shares one, so a run handed from thread to thread stays
+/// one task, and its frontend signals it from any thread.
 #[derive(Clone)]
-pub struct Current(Arc<Mutex<State>>);
+pub struct Task(Arc<Shared>);
+
+struct Shared {
+    state: Mutex<State>,
+    /// Whether a fatal signal is pending, as `SIGKILL` on a Linux task.
+    interrupted: AtomicBool,
+    /// Whether a signal that is not fatal is pending, as `TIF_SIGPENDING`.
+    signalled: AtomicBool,
+    /// The waiters its threads sleep on, each woken by a signal as
+    /// `signal_wake_up` wakes a sleeping task.
+    sleeping: Mutex<Vec<Arc<Waiter>>>,
+}
 
 struct State {
     id: TaskId,
-    task: Task,
     deadline: Option<Instant>,
     /// How many killable stretches the task is inside: a frontend's
     /// around its run, and a run within another where a Filesystem's own call
@@ -161,19 +252,21 @@ struct State {
     pausing: usize,
     paused_at: Option<Instant>,
     pauses: Pauses,
+    /// How long the task waited for its frontend to let it run again.
+    run_delay: Duration,
 }
 
 impl State {
     fn new(id: TaskId) -> Self {
         Self {
             id,
-            task: Task::default(),
             deadline: None,
             depth: 0,
             recorder: None,
             pausing: 0,
             paused_at: None,
             pauses: Pauses::default(),
+            run_delay: Duration::ZERO,
         }
     }
 
@@ -187,36 +280,44 @@ impl State {
 
 thread_local! {
     // What the thread carries out in another's place, while it does.
-    static CARRIED: RefCell<Option<Current>> = const { RefCell::new(None) };
+    static CARRIED: RefCell<Option<Task>> = const { RefCell::new(None) };
     // The thread's own task, carried whenever it carries out no other.
-    static OWN: Current = Current::default();
-    // Whether the wait the thread is in ends for any signal.
-    static INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
+    static OWN: Task = Task::default();
+    // What sleeps the thread where no frontend says how.
+    static OWN_PARKER: Arc<OwnParker> = Arc::default();
 }
 
-impl Default for Current {
+impl Default for Task {
     /// A task nobody carries out yet.
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(State::new(TaskId::new()))))
+        Self::new(TaskId::new())
     }
 }
 
-impl Current {
+impl Task {
+    fn new(id: TaskId) -> Self {
+        Self(Arc::new(Shared {
+            state: Mutex::new(State::new(id)),
+            interrupted: AtomicBool::new(false),
+            signalled: AtomicBool::new(false),
+            sleeping: Mutex::default(),
+        }))
+    }
+
     /// A task nobody carries out yet that every lock knows as `owner`, as a
     /// run its frontend starts while `owner` cannot go on until it ends: it
     /// holds what `owner` holds and is refused what `owner` would wait on
-    /// itself, while its deadline and interrupts stay its own.
+    /// itself, while its deadline and signals stay its own.
     pub fn with_owner(owner: &Self) -> Self {
-        let id = owner.state().id;
-        Self(Arc::new(Mutex::new(State::new(id))))
+        Self::new(owner.state().id)
     }
 
-    /// What the calling thread carries out: the task its frontend names, the
-    /// one it carries in another's place, or its own.
-    pub fn get() -> Self {
-        BLOCKING
+    /// What the calling thread carries out, as Linux's `current`: the task
+    /// its frontend names, the one it carries in another's place, or its own.
+    pub fn current() -> Self {
+        PARKER
             .get()
-            .and_then(|blocking| blocking.current())
+            .and_then(|parker| parker.current())
             .or_else(|| CARRIED.with(|carried| carried.borrow().clone()))
             .unwrap_or_else(|| OWN.with(Clone::clone))
     }
@@ -225,7 +326,7 @@ impl Current {
     /// taking a run over from another, putting back what it carried before.
     pub fn carry<T>(&self, f: impl FnOnce() -> T) -> T {
         /// Puts back what the thread carried, however `f` ends.
-        struct Before(Option<Current>);
+        struct Before(Option<Task>);
 
         impl Drop for Before {
             fn drop(&mut self) {
@@ -237,9 +338,34 @@ impl Current {
         f()
     }
 
-    /// What a frontend interrupts or signals this task through.
-    pub fn task(&self) -> Task {
-        self.state().task.clone()
+    /// Have every wait of the run this task carries out stop, as a fatal
+    /// signal ends a killable wait; it holds until that run ends.
+    pub fn interrupt(&self) {
+        self.0.interrupted.store(true, Ordering::SeqCst);
+        self.signal_wake_up();
+    }
+
+    /// Leave a signal that is not fatal pending on the task and wake the waits
+    /// its threads sleep in: a killable wait sleeps on and an interruptible
+    /// one ends. It holds until `exit_to_user_mode` takes it or the run ends.
+    pub fn signal(&self) {
+        self.0.signalled.store(true, Ordering::SeqCst);
+        self.signal_wake_up();
+    }
+
+    /// Wake each waiter a thread of the task sleeps on, as Linux's
+    /// `signal_wake_up` wakes a sleeping task for its pending signal.
+    fn signal_wake_up(&self) {
+        for waiter in self.sleeping().iter() {
+            waiter.wake();
+        }
+    }
+
+    fn sleeping(&self) -> MutexGuard<'_, Vec<Arc<Waiter>>> {
+        self.0
+            .sleeping
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The `Recorder` this task's run writes to, as a task carries its perf
@@ -249,12 +375,12 @@ impl Current {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn pause<T>(&self, f: impl FnOnce() -> T) -> T {
         /// Ends the pause however `f` ends.
-        struct Pausing<'a>(&'a Current);
+        struct Pausing<'a>(&'a Task);
 
         impl Drop for Pausing<'_> {
             fn drop(&mut self) {
@@ -278,66 +404,33 @@ impl Current {
     }
 }
 
-/// A thread as its frontend may interrupt it from another thread, as a signal
-/// reaches a Linux task.
-#[derive(Clone, Default)]
-pub struct Task {
-    interrupted: Arc<AtomicBool>,
-    signalled: Arc<AtomicBool>,
-    /// The waiter the thread sleeps on, woken by an interrupt as
-    /// `signal_wake_up` wakes a sleeping task.
-    sleeping: Arc<Mutex<Option<Arc<Waiter>>>>,
+/// A waiter standing where a signal of its thread's task wakes it, until
+/// dropped, as a Linux wait stands between `prepare_to_wait` and
+/// `finish_wait`.
+pub(crate) struct Waiting {
+    task: Task,
+    waiter: Arc<Waiter>,
 }
 
-impl Task {
-    /// The calling thread's.
-    pub fn current() -> Self {
-        Current::get().state().task.clone()
-    }
-
-    /// Have every wait of the run this thread carries out stop, as a fatal
-    /// signal ends a killable wait; it holds until that run ends.
-    pub fn interrupt(&self) {
-        self.interrupted.store(true, Ordering::SeqCst);
-        self.wake_up();
-    }
-
-    /// Leave a signal that is not fatal pending on the thread's run and wake
-    /// the wait it sleeps in, as `signal_wake_up` wakes a task for its pending
-    /// signal: a killable wait sleeps on and an interruptible one ends. It
-    /// holds until `exit_to_user_mode` takes it or that run ends.
-    pub fn signal(&self) {
-        self.signalled.store(true, Ordering::SeqCst);
-        self.wake_up();
-    }
-
-    fn wake_up(&self) {
-        if let Some(waiter) = self.sleeping().as_ref() {
-            waiter.wake();
-        }
-    }
-
-    fn sleeping(&self) -> std::sync::MutexGuard<'_, Option<Arc<Waiter>>> {
-        self.sleeping.lock().unwrap_or_else(PoisonError::into_inner)
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.task
+            .sleeping()
+            .retain(|waiter| !Arc::ptr_eq(waiter, &self.waiter));
     }
 }
 
-/// Have an interrupt of the calling thread wake `waiter` while `sleep` runs,
-/// as a task sleeping in `TASK_KILLABLE` is woken by a fatal signal.
-pub(crate) fn sleep_on<T>(waiter: &Arc<Waiter>, sleep: impl FnOnce() -> T) -> T {
-    /// Takes the waiter back however `sleep` ends.
-    struct Awake(Task);
-
-    impl Drop for Awake {
-        fn drop(&mut self) {
-            *self.0.sleeping() = None;
-        }
-    }
-
+/// Have a signal of the calling thread's task wake `waiter` from here on, as
+/// `prepare_to_wait` sets the task's state before the wait looks at what it
+/// waits for, so a signal landing between the look and the sleep still ends
+/// the sleep.
+pub(crate) fn prepare_to_wait(waiter: &Arc<Waiter>) -> Waiting {
     let task = Task::current();
-    *task.sleeping() = Some(waiter.clone());
-    let _awake = Awake(task);
-    sleep()
+    task.sleeping().push(waiter.clone());
+    Waiting {
+        task,
+        waiter: waiter.clone(),
+    }
 }
 
 /// Run `run` as a run that stops waiting once `deadline` passes or its thread
@@ -352,7 +445,7 @@ pub fn run_task<T>(
 ) -> (T, Pauses) {
     /// The run around this one, put back however `run` ends.
     struct Outer {
-        current: Current,
+        current: Task,
         deadline: Option<Instant>,
         recorder: Option<Arc<dyn Recorder>>,
         pausing: usize,
@@ -364,7 +457,7 @@ pub fn run_task<T>(
         /// Set `deadline` and `recorder` for a run of `current`, keeping
         /// what the run around it had.
         fn enter(
-            current: Current,
+            current: Task,
             deadline: Option<Instant>,
             recorder: Option<Arc<dyn Recorder>>,
         ) -> Self {
@@ -398,37 +491,38 @@ pub fn run_task<T>(
         }
     }
 
-    run_killable(|| {
-        let outer = Outer::enter(Current::get(), deadline, recorder);
+    syscall(|| {
+        let outer = Outer::enter(Task::current(), deadline, recorder);
         let answer = run();
         (answer, outer.pauses())
     })
 }
 
-/// Run `run` as a stretch its frontend may interrupt, each wait in it ending
-/// as Linux's killable waits do, as a frontend brackets all it does for one
-/// call around the run itself. An interrupt landing anywhere in it lasts until
-/// the outermost stretch ends, so it stops the waits of the run it was meant
+/// Run `call` as one call a frontend makes into the runtime, as Linux
+/// brackets a system call between `syscall_enter_from_user_mode` and
+/// `syscall_exit_to_user_mode`: a frontend brackets all it does for one call
+/// around the run itself. A signal landing anywhere in it stays pending until
+/// the outermost call returns, so it stops the waits of the run it was meant
 /// for and never those of the thread's next.
-pub fn run_killable<T>(run: impl FnOnce() -> T) -> T {
-    /// Lets an interrupt go once no stretch is left, however `run` ends.
-    struct Stretch(Current);
+pub fn syscall<T>(call: impl FnOnce() -> T) -> T {
+    /// Lets the signals go once no call is left, however `call` ends.
+    struct Call(Task);
 
-    impl Drop for Stretch {
+    impl Drop for Call {
         fn drop(&mut self) {
             let mut running = self.0.state();
             running.depth -= 1;
             if running.depth == 0 {
-                running.task.interrupted.store(false, Ordering::SeqCst);
-                running.task.signalled.store(false, Ordering::SeqCst);
+                self.0 .0.interrupted.store(false, Ordering::SeqCst);
+                self.0 .0.signalled.store(false, Ordering::SeqCst);
             }
         }
     }
 
-    let current = Current::get();
+    let current = Task::current();
     current.state().depth += 1;
-    let _stretch = Stretch(current);
-    run()
+    let _call = Call(current);
+    call()
 }
 
 /// Why a run is to stop, as the fatal signal pending on a Linux task says
@@ -443,12 +537,15 @@ pub enum FatalSignal {
 
 /// The fatal signal pending on the calling thread's run, its deadline read
 /// first; `None` while the run may go on waiting.
-pub fn pending_fatal_signal() -> Option<FatalSignal> {
-    let current = Current::get();
-    let running = current.state();
-    if running.deadline.is_some_and(|at| Instant::now() >= at) {
+pub fn fatal_signal() -> Option<FatalSignal> {
+    let current = Task::current();
+    if current
+        .state()
+        .deadline
+        .is_some_and(|at| Instant::now() >= at)
+    {
         Some(FatalSignal::Deadline)
-    } else if running.task.interrupted.load(Ordering::SeqCst) {
+    } else if current.0.interrupted.load(Ordering::SeqCst) {
         Some(FatalSignal::Interrupt)
     } else {
         None
@@ -458,32 +555,22 @@ pub fn pending_fatal_signal() -> Option<FatalSignal> {
 /// Whether the calling thread's run is to stop waiting, as Linux's
 /// `fatal_signal_pending(current)` answers.
 pub(crate) fn fatal_signal_pending() -> bool {
-    pending_fatal_signal().is_some()
+    fatal_signal().is_some()
 }
 
 /// Whether a signal waits for the calling thread to handle it, as Linux's
 /// `signal_pending(current)` answers.
 pub(crate) fn signal_pending() -> bool {
-    Task::current().signalled.load(Ordering::SeqCst)
+    Task::current().0.signalled.load(Ordering::SeqCst)
 }
 
-/// Run `wait` as a wait any signal ends, as a Linux task sleeping in
-/// `TASK_INTERRUPTIBLE`: a frontend whose thread cannot be told whether its
-/// signal is fatal while it waits, as a Ruby Thread that gave the GVL up
-/// cannot, has each wait of that thread end with `Errno::Restart`, takes the
-/// signal where it called from, and calls again. Every other wait is killable.
-pub fn interruptible<T>(wait: impl FnOnce() -> T) -> T {
-    /// Puts the thread's wait state back however `wait` ends.
-    struct Before(bool);
-
-    impl Drop for Before {
-        fn drop(&mut self) {
-            INTERRUPTIBLE.set(self.0);
-        }
+/// Whether any signal ends a wait of the calling thread, as its frontend says.
+fn interruptible() -> bool {
+    #[cfg(test)]
+    if testing::waits_interruptible() {
+        return true;
     }
-
-    let _before = Before(INTERRUPTIBLE.replace(true));
-    wait()
+    PARKER.get().is_some_and(|parker| parker.interruptible())
 }
 
 /// Why the wait the calling thread is in is to end for the signal pending on
@@ -493,7 +580,7 @@ pub fn interruptible<T>(wait: impl FnOnce() -> T) -> T {
 pub(crate) fn signal_pending_state() -> Option<Errno> {
     if fatal_signal_pending() {
         Some(Errno::Interrupted)
-    } else if signal_pending() && INTERRUPTIBLE.get() {
+    } else if signal_pending() && interruptible() {
         Some(Errno::Restart)
     } else {
         None
@@ -506,8 +593,8 @@ pub(crate) fn signal_pending_state() -> Option<Errno> {
 /// own signal apart: an engine as its guest ticks or a call returns, and an
 /// entry whose wait ended with `Errno::Restart` before it calls again.
 pub fn exit_to_user_mode() -> Option<FatalSignal> {
-    Task::current().signalled.store(false, Ordering::SeqCst);
-    pending_fatal_signal()
+    Task::current().0.signalled.store(false, Ordering::SeqCst);
+    fatal_signal()
 }
 
 /// Answer EINTR where the calling thread's run is to stop, as a long loop of
@@ -515,7 +602,7 @@ pub fn exit_to_user_mode() -> Option<FatalSignal> {
 /// sleeping lock calls it each step, so a deadline or an interrupt ends the
 /// operation holding the lock.
 pub fn stop_if_fatal() -> Result<(), Errno> {
-    match pending_fatal_signal() {
+    match fatal_signal() {
         Some(_) => Err(Errno::Interrupted),
         None => Ok(()),
     }
@@ -523,27 +610,15 @@ pub fn stop_if_fatal() -> Result<(), Errno> {
 
 /// When the calling thread's run is to stop, once it has a deadline.
 pub(crate) fn deadline() -> Option<Instant> {
-    Current::get().state().deadline
+    Task::current().state().deadline
 }
 
-/// The most a wait sleeps before it looks again whether its run is to stop.
-const MAX_SLEEP: Duration = Duration::from_millis(10);
-
-/// How long a wait sleeps before it looks again whether its run is to stop:
-/// never past its deadline.
-pub(crate) fn sleep_slice() -> Duration {
-    match deadline() {
-        Some(at) => at.saturating_duration_since(Instant::now()).min(MAX_SLEEP),
-        None => MAX_SLEEP,
-    }
-}
-
-/// A process has one Blocking, so a test counts only the waits of the thread
+/// A process has one Parker, so a test counts only the sleeps of the thread
 /// that asked to.
 #[cfg(test)]
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -606,60 +681,84 @@ pub(crate) mod testing {
         super::run_task(deadline, None, run).0
     }
 
-    use super::{Blocking, BLOCKING};
+    use super::{own_parker, Parker, ThreadParker, PARKER};
 
     thread_local! {
         static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static SIGNALS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static ON_SIGNAL: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
-        static NAMED: RefCell<Option<super::Current>> = const { RefCell::new(None) };
+        static NAMED: RefCell<Option<super::Task>> = const { RefCell::new(None) };
         static WAITS_INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
     }
 
+    /// A frontend that counts the waits of a test's thread that sleep, and
+    /// names the task the thread carries out.
     struct CountsWaits;
 
-    impl Blocking for CountsWaits {
-        fn wait(&self, wait: &mut dyn FnMut()) {
-            COUNTS.with(|counts| {
-                if let Some(counts) = counts.borrow().as_ref() {
+    /// One wait's parker, counted the first time the wait sleeps.
+    struct Counted {
+        parker: Arc<dyn ThreadParker>,
+        counts: Option<Arc<AtomicUsize>>,
+        slept: AtomicBool,
+    }
+
+    impl ThreadParker for Counted {
+        fn park(&self, until: Option<Instant>) {
+            if let Some(counts) = &self.counts {
+                if !self.slept.swap(true, Ordering::SeqCst) {
                     counts.fetch_add(1, Ordering::SeqCst);
                 }
-            });
-            if WAITS_INTERRUPTIBLE.get() {
-                super::interruptible(wait);
-            } else {
-                wait();
             }
+            self.parker.park(until);
         }
 
-        fn current(&self) -> Option<super::Current> {
+        fn unpark(&self) {
+            self.parker.unpark();
+        }
+    }
+
+    impl Parker for CountsWaits {
+        fn thread(&self) -> Arc<dyn ThreadParker> {
+            Arc::new(Counted {
+                parker: own_parker(),
+                counts: COUNTS.with(|counts| counts.borrow().clone()),
+                slept: AtomicBool::new(false),
+            })
+        }
+
+        fn current(&self) -> Option<super::Task> {
             NAMED.with(|named| named.borrow().clone())
         }
     }
 
-    /// What `run` answers while the registered `Blocking` names `task` as
-    /// what this thread carries out.
-    pub(crate) fn naming<T>(task: &super::Current, run: impl FnOnce() -> T) -> T {
-        BLOCKING.get_or_init(|| Box::new(CountsWaits));
+    /// What `run` answers while the registered `Parker` names `task` as what
+    /// this thread carries out.
+    pub(crate) fn naming<T>(task: &super::Task, run: impl FnOnce() -> T) -> T {
+        PARKER.get_or_init(|| Box::new(CountsWaits));
         NAMED.with(|named| *named.borrow_mut() = Some(task.clone()));
         let answer = run();
         NAMED.with(|named| *named.borrow_mut() = None);
         answer
     }
 
-    /// What `run` answers while the registered `Blocking` makes each wait of
-    /// this thread interruptible, as a frontend does for a thread of its own.
+    /// Whether this thread's waits are interruptible for a test.
+    pub(super) fn waits_interruptible() -> bool {
+        WAITS_INTERRUPTIBLE.get()
+    }
+
+    /// What `run` answers while each wait of this thread is interruptible, as
+    /// a frontend says for a thread of its own.
     pub(crate) fn waiting_interruptible<T>(run: impl FnOnce() -> T) -> T {
-        BLOCKING.get_or_init(|| Box::new(CountsWaits));
         WAITS_INTERRUPTIBLE.set(true);
         let answer = run();
         WAITS_INTERRUPTIBLE.set(false);
         answer
     }
 
-    /// Counts each wait this thread makes through the registered Blocking.
+    /// Counts each wait this thread makes from here on that sleeps through
+    /// the registered `Parker`.
     pub(crate) fn count_waits() -> Arc<AtomicUsize> {
-        BLOCKING.get_or_init(|| Box::new(CountsWaits));
+        PARKER.get_or_init(|| Box::new(CountsWaits));
         let counts = Arc::<AtomicUsize>::default();
         COUNTS.with(|held| *held.borrow_mut() = Some(counts.clone()));
         counts
@@ -703,13 +802,13 @@ mod tests {
     // @behavior RT-403
     #[test]
     fn an_interrupt_around_a_run_stops_that_run_alone() {
-        let (during_setup, after_teardown) = run_killable(|| {
+        let (during_setup, after_teardown) = syscall(|| {
             Task::current().interrupt();
-            let during_setup = run_task(None, None, pending_fatal_signal).0;
+            let during_setup = run_task(None, None, fatal_signal).0;
             Task::current().interrupt();
-            (during_setup, pending_fatal_signal())
+            (during_setup, fatal_signal())
         });
-        let next = run_task(None, None, pending_fatal_signal).0;
+        let next = run_task(None, None, fatal_signal).0;
         assert_eq!(
             (during_setup, after_teardown, next),
             (
@@ -725,14 +824,14 @@ mod tests {
     // @behavior RT-431
     #[test]
     fn a_frontends_answer_for_who_runs_stands_over_the_threads_own() {
-        let named = Current::default();
-        let carried = Current::default();
+        let named = Task::default();
+        let carried = Task::default();
         let asked = testing::naming(&named, || carried.carry(current));
         assert_eq!(
             (asked, carried.carry(current)),
             (named.state().id, carried.state().id),
-            "a lock asking who runs must read the task the registered Blocking names over \
-             the one the thread carries, and the carried one once the Blocking names none"
+            "a lock asking who runs must read the task the registered Parker names over \
+             the one the thread carries, and the carried one once the Parker names none"
         );
     }
 
@@ -786,7 +885,7 @@ mod tests {
     #[test]
     fn a_wait_on_a_resource_counts_as_its_delay() {
         let (_, pauses) = run_task(None, None, || {
-            schedule(Some(Resource::Lock), &mut || std::thread::sleep(NAP))
+            wait_on(Some(Resource::Lock), || std::thread::sleep(NAP))
         });
         assert_eq!(
             pauses.delays.lock.count, 1,
@@ -800,9 +899,7 @@ mod tests {
 
     #[test]
     fn a_wait_on_time_alone_is_a_pause_without_a_delay() {
-        let (_, pauses) = run_task(None, None, || {
-            schedule(None, &mut || std::thread::sleep(NAP))
-        });
+        let (_, pauses) = run_task(None, None, || wait_on(None, || std::thread::sleep(NAP)));
         assert_eq!(
             (pauses.delays, pauses.total >= NAP),
             (Delays::default(), true),
@@ -832,8 +929,8 @@ mod tests {
     #[test]
     fn a_run_within_another_counts_its_own_pauses() {
         let (inner, outer) = run_task(None, None, || {
-            schedule(Some(Resource::Lock), &mut || {});
-            run_task(None, None, || schedule(Some(Resource::Io), &mut || {})).1
+            wait_on(Some(Resource::Lock), || {});
+            run_task(None, None, || wait_on(Some(Resource::Io), || {})).1
         });
         assert_eq!(
             (outer.delays.lock.count, outer.delays.io.count),

@@ -142,7 +142,7 @@ pub trait Recorder: Send + Sync {
 /// asks it where a tracepoint of its own fires beneath a run, as a callback
 /// into the Host App does.
 pub fn recorder() -> Option<Arc<dyn Recorder>> {
-    crate::sched::Current::get().recorder()
+    crate::sched::Task::current().recorder()
 }
 
 /// A span still open: the id its entry took and the recorder its exit goes

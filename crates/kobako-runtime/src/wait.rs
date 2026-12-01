@@ -2,13 +2,14 @@
 //! `do_poll` are: a producer wakes the queue its event stands on, and a
 //! poller that registered on that queue looks again. A wait ends once its run
 //! is to stop, and for any signal where its thread waits interruptible. It
-//! waits through the registered Blocking, as a lock's slow path does.
+//! sleeps through the registered Parker, as a lock's slow path does.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
 use std::time::Instant;
 
-use crate::sched;
+use crate::sched::{self, ThreadParker};
 use crate::Errno;
 
 /// Where the waiters for one event stand, as Linux's `wait_queue_head_t`.
@@ -48,46 +49,39 @@ impl WaitQueueHead {
     }
 }
 
-/// One sleeping poller, as a `poll_wqueues` entry: a wake that arrives
-/// before it sleeps is kept, so none is lost.
-#[derive(Default)]
+/// One sleeping thread as whoever wakes it knows it, as a `poll_wqueues`
+/// keeps its `polling_task` and whether it was `triggered`: a wake that
+/// arrives before the thread sleeps is kept, so none is lost. It is made on
+/// the thread that sleeps on it.
 pub(crate) struct Waiter {
-    woken: Mutex<bool>,
-    wake: Condvar,
+    woken: AtomicBool,
+    parker: Arc<dyn ThreadParker>,
+}
+
+impl Default for Waiter {
+    fn default() -> Self {
+        Self {
+            woken: AtomicBool::new(false),
+            parker: sched::thread_parker(),
+        }
+    }
 }
 
 impl Waiter {
+    /// Wake the thread, as `wake_up_process` wakes a task.
     pub(crate) fn wake(&self) {
-        *self.woken() = true;
-        self.wake.notify_all();
+        self.woken.store(true, Ordering::SeqCst);
+        self.parker.unpark();
     }
 
-    /// Sleep until woken or `until` passes.
-    fn sleep_until(&self, until: Option<Instant>) {
-        let mut woken = self.woken();
-        while !*woken {
-            woken = match until {
-                Some(at) => {
-                    let left = at.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        break;
-                    }
-                    self.wake
-                        .wait_timeout(woken, left)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
-                None => self
-                    .wake
-                    .wait(woken)
-                    .unwrap_or_else(PoisonError::into_inner),
-            };
+    /// Sleep until woken or `until` passes, as `schedule_timeout` does.
+    pub(crate) fn sleep_until(&self, until: Option<Instant>) {
+        while !self.woken.swap(false, Ordering::SeqCst) {
+            if until.is_some_and(|at| Instant::now() >= at) {
+                return;
+            }
+            self.parker.park(until);
         }
-        *woken = false;
-    }
-
-    fn woken(&self) -> MutexGuard<'_, bool> {
-        self.woken.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -143,29 +137,58 @@ pub fn do_poll<T>(
     }
     // A poll that stood on no queue waits on time alone, as a sleep does.
     let resource = (!table.queues.is_empty()).then_some(sched::Resource::Io);
-    let mut answer = Ok(None);
-    sched::sleep_on(&table.waiter, || {
-        sched::schedule(resource, &mut || loop {
-            if let Some(ends) = sched::signal_pending_state() {
-                answer = Err(ends);
-                return;
-            }
-            let end = end();
-            if end.is_some_and(|end| Instant::now() >= end) {
-                return;
-            }
-            let until = match (end, sched::deadline()) {
-                (Some(end), Some(deadline)) => Some(end.min(deadline)),
-                (end, deadline) => end.or(deadline),
-            };
-            table.waiter.sleep_until(until);
-            if let Some(ready) = poll(None) {
-                answer = Ok(Some(ready));
-                return;
-            }
-        })
-    });
-    answer
+    sleep_polling(&table, resource, end, poll)
+}
+
+/// Wait on `queue` until `arrived`, or the run is to stop, as Linux's
+/// `wait_event_killable` looks at its condition each time the queue wakes.
+/// The wait counts as a delay on `resource`.
+pub(crate) fn wait_event(
+    queue: &Arc<WaitQueueHead>,
+    resource: sched::Resource,
+    mut arrived: impl FnMut() -> bool,
+) -> Result<(), Errno> {
+    let mut table = PollTable {
+        waiter: Arc::default(),
+        queues: Vec::new(),
+    };
+    poll_wait(queue, Some(&mut table));
+    if arrived() {
+        return Ok(());
+    }
+    let poll = |_: Option<&mut PollTable>| arrived().then_some(());
+    sleep_polling(&table, Some(resource), || None, poll).map(|_| ())
+}
+
+/// Sleep on `table`'s waiter, asking `poll` each time it wakes.
+fn sleep_polling<T>(
+    table: &PollTable,
+    resource: Option<sched::Resource>,
+    end: impl Fn() -> Option<Instant>,
+    mut poll: impl FnMut(Option<&mut PollTable>) -> Option<T>,
+) -> Result<Option<T>, Errno> {
+    let _waiting = sched::prepare_to_wait(&table.waiter);
+    sched::wait_on(resource, || loop {
+        if let Some(ends) = sched::signal_pending_state() {
+            return Err(ends);
+        }
+        let end = end();
+        if end.is_some_and(|end| Instant::now() >= end) {
+            return Ok(None);
+        }
+        table.waiter.sleep_until(soonest(end, sched::deadline()));
+        if let Some(ready) = poll(None) {
+            return Ok(Some(ready));
+        }
+    })
+}
+
+/// The sooner of two times a sleep ends at, either of which may be none.
+pub(crate) fn soonest(one: Option<Instant>, other: Option<Instant>) -> Option<Instant> {
+    match (one, other) {
+        (Some(one), Some(other)) => Some(one.min(other)),
+        (one, other) => one.or(other),
+    }
 }
 
 #[cfg(test)]
@@ -193,7 +216,7 @@ mod tests {
         let producer = {
             let (queue, ready, waits) = (queue.clone(), ready.clone(), waits.clone());
             thread::spawn(move || {
-                // The poller has asked once and waits through the `Blocking`, so
+                // The poller has asked once and sleeps through the `Parker`, so
                 // only the wake makes it look again before its run's deadline.
                 wait_until("the poll waiting on its queue", || {
                     !queue.waiters().is_empty() && waits.load(Ordering::SeqCst) > 0
@@ -391,14 +414,14 @@ mod tests {
 
     // @behavior RT-336
     #[test]
-    fn a_poll_that_sleeps_waits_through_the_registered_blocking() {
+    fn a_poll_that_sleeps_sleeps_through_the_registered_parker() {
         let waits = count_waits();
         let _ = do_poll(end_after(Duration::from_millis(1)), |_| None::<()>);
         let _ = do_poll(end_after(Duration::from_secs(1)), |_| Some(()));
         assert_eq!(
             waits.load(Ordering::SeqCst),
             1,
-            "do_poll must sleep through the registered Blocking only when its first ask finds \
+            "do_poll must sleep through the registered Parker only when its first ask finds \
              nothing ready"
         );
     }

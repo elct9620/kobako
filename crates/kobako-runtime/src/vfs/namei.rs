@@ -4290,7 +4290,7 @@ mod tests {
     }
 
     /// A Policy allowing everything that holds its first answer until the
-    /// removal waits through the `Blocking`, as `waits` counts, or lands.
+    /// removal sleeps through the `Parker`, as `waits` counts, or lands.
     struct PausesFirst {
         answered: AtomicBool,
         reached: Mutex<mpsc::Sender<()>>,
@@ -4532,7 +4532,7 @@ mod tests {
 
     // @behavior RT-166
     #[test]
-    fn a_call_waiting_for_a_directorys_lock_waits_through_the_registered_blocking() {
+    fn a_call_waiting_for_a_directorys_lock_sleeps_through_the_registered_parker() {
         let counts = count_waits();
         let (removed, removing) = mpsc::channel();
         let removed = Mutex::new(removed);
@@ -4567,8 +4567,8 @@ mod tests {
         assert_eq!(
             (made, counts.load(Ordering::SeqCst)),
             (Ok(()), 1),
-            "vfs::filename_mkdirat on a directory another thread's vfs::filename_rmdir holds must wait \
-             through the Blocking given to sched::register_blocking, then answer"
+            "vfs::filename_mkdirat on a directory another thread's vfs::filename_rmdir holds must sleep \
+             through the Parker given to sched::register_parker, then answer"
         );
     }
 
@@ -5369,8 +5369,8 @@ mod tests {
         }
     }
 
-    // A second walk reaching the name while the first asks waits through the
-    // registered Blocking, so the count shows it waited rather than asked.
+    // A second walk reaching the name while the first asks sleeps through the
+    // registered Parker, so the count shows it waited rather than asked.
     /// A directory whose lookup of `x` asks the runtime about `x` once more, as a
     /// Filesystem written in Ruby may stat through its own Mount, counting each
     /// lookup.
@@ -5939,7 +5939,7 @@ mod tests {
     // to `a/x`. A writer with no Policy renames it within `a` meanwhile, which
     // takes no rename lock. A dentry taken before the wait would follow it to
     // the name the Policy refuses, so only a name found under the lock answers
-    // ENOENT. The writer renames only once the move waits through the `Blocking`.
+    // ENOENT. The writer renames only once the move sleeps through the `Parker`.
     // @behavior RT-211
     #[test]
     fn a_move_acts_on_what_stands_at_its_names_once_it_holds_them() {

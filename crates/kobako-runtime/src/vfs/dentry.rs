@@ -10,7 +10,7 @@ use crate::sched::TaskId;
 use std::any::Any;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use lru::LruCache;
 
@@ -21,6 +21,7 @@ use crate::hashtable::Hashtable;
 use crate::locking::seqlock::SeqLock;
 use crate::locking::RwSemaphoreGuard;
 use crate::sched;
+use crate::wait::{self, WaitQueueHead};
 
 /// What a Filesystem answers about a name rather than an entry, as Linux's
 /// `dentry_operations`: a name may stand for nothing, so no inode can answer
@@ -60,7 +61,7 @@ pub struct Dentry {
     ops: Option<Arc<dyn DentryOperations>>,
     /// Wakes the walks waiting while another looks this name up, as Linux's
     /// `d_wait_lookup` waits for `DCACHE_PAR_LOOKUP` to clear.
-    wait: Condvar,
+    wait: Arc<WaitQueueHead>,
     /// How many mount namespaces stand a mount on it, as Linux's
     /// `DCACHE_MOUNTED` marks a mount point while any mount stands there.
     mounts: AtomicUsize,
@@ -127,7 +128,7 @@ impl Dentry {
             hashtables: hashtables.clone(),
             fsdata: OnceLock::new(),
             ops,
-            wait: Condvar::new(),
+            wait: Arc::default(),
             mounts: AtomicUsize::new(0),
         })
     }
@@ -289,7 +290,7 @@ impl Dentry {
                 state.hashed = true;
             }
         }
-        self.wait.notify_all();
+        self.wait.wake_up();
     }
 
     /// Whether a walk finds this dentry by its name, as Linux's `!d_unhashed`
@@ -499,27 +500,12 @@ impl Dentry {
                 }
                 LookupState::Allocated(_) | LookupState::Asking(_) => {
                     drop(state);
-                    let mut ends = None;
-                    sched::schedule(Some(sched::Resource::Lock), &mut || {
-                        // Asked inside the wait, whose state says what ends it.
-                        ends = sched::signal_pending_state();
-                        let state = self.state();
-                        if ends.is_none()
-                            && matches!(
-                                state.asked,
-                                LookupState::Allocated(_) | LookupState::Asking(_)
-                            )
-                        {
-                            drop(
-                                self.wait
-                                    .wait_timeout(state, sched::sleep_slice())
-                                    .unwrap_or_else(PoisonError::into_inner),
-                            );
-                        }
-                    });
-                    if let Some(ends) = ends {
-                        return Err(ends);
-                    }
+                    wait::wait_event(&self.wait, sched::Resource::Lock, || {
+                        !matches!(
+                            self.state().asked,
+                            LookupState::Allocated(_) | LookupState::Asking(_)
+                        )
+                    })?;
                 }
                 LookupState::Unasked | LookupState::Answered => return Ok(false),
             }
@@ -548,7 +534,7 @@ impl Dentry {
                 state.asked = LookupState::Unasked;
             }
         }
-        self.wait.notify_all();
+        self.wait.wake_up();
     }
 
     /// What kind of entry this records, `NotFound` where it records none, as

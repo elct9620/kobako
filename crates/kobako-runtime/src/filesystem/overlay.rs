@@ -3403,7 +3403,7 @@ mod tests {
     // so the second, of the same file, finds the lock held and waits.
     // @behavior FS-039
     #[test]
-    fn a_contended_copy_up_waits_through_the_registered_blocking() {
+    fn a_contended_copy_up_sleeps_through_the_registered_parker() {
         let counts = crate::sched::testing::count_waits();
         let holds = Arc::new(HoldsFirstOpen {
             opening: AtomicBool::new(false),
@@ -3426,8 +3426,8 @@ mod tests {
                 counts.load(Ordering::SeqCst) > 0
             ),
             (Ok(()), Ok(()), true),
-            "a write through an Overlay copying up a file another thread is copying up must wait \
-             through the Blocking given to sched::register_blocking, then land"
+            "a write through an Overlay copying up a file another thread is copying up must sleep \
+             through the Parker given to sched::register_parker, then land"
         );
     }
 

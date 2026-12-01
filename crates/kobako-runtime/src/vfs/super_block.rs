@@ -11,7 +11,7 @@ use crate::Errno;
 pub(crate) const MADE_ROOT: &str = "SuperBlock::new refuses an instance with no root";
 
 /// What makes an instance of a Filesystem, as Linux's `file_system_type`.
-/// Every lock beneath it waits through the one `Blocking` its process
+/// Every lock beneath it sleeps through the one `Parker` its process
 /// registers, so a Filesystem says nothing about waiting.
 pub trait FileSystemType: Send + Sync + 'static {
     /// Set up the instance, asked once before any walk, as a driver's

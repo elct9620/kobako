@@ -51,7 +51,7 @@ pub use mount::{Access, Mount, MountPathError, MountRequest};
 pub use policy::Policy;
 pub use profile::Profile;
 pub use runtime::{Entry, Runtime};
-pub use sched::Blocking;
+pub use sched::{Parker, ThreadParker};
 pub use snapshot::{Capture, Completion, Delay, Delays, Snapshot, Usage};
 pub use trace::{Recorder, TraceBuffer};
 pub use yielder::Yielder;
