@@ -86,7 +86,9 @@ fn keep_native_thread() {
 }
 
 /// Keep what Ruby raised into a wait of the calling Thread, for the entry
-/// that made the call to raise; the first one kept wins.
+/// that made the call to raise; the first one kept wins. Ruby raises into a
+/// wait of its own alone, which Windows has none of.
+#[cfg(unix)]
 pub(crate) fn raise_later(raised: MagnusError) {
     let Some(thread) = thread() else {
         return;
