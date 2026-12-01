@@ -2100,8 +2100,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a process running Threads on Ruby's M:N scheduler, each running a Sandbox whose script calls Services |
-| When | the Threads run many times at once |
-| Then | every run answers. From Ruby 3.4 a Thread keeps one native thread once it runs a Sandbox. Each guest stays on a thread of its own |
+| When | the Threads run many times at once, in rounds of Threads started after the last ended |
+| Then | every run answers. A Thread waits for its guest in a wait of Ruby's own. On Ruby 4.0 it keeps one native thread |
 
 ## `S-229` A trap that raises as the guest computes never reaches a mount's block
 
@@ -2171,9 +2171,9 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Fiber scheduler that runs a blocking operation on another thread, and Sandboxes releasing the GVL |
+| Given | a Fiber scheduler, a host that is not Windows, and Sandboxes releasing the GVL |
 | When | two Fibers on one Thread each run a guest that computes until the other's has begun |
-| Then | both runs finish, so the scheduler ran the other Fiber while each waited. A run hands its wait to the scheduler once a callback did not come back within a spin. It skips the spin while half the CPUs already spin |
+| Then | both runs finish, so the scheduler ran the other Fiber while each waited. A run waits in a wait of Ruby's own, which Ruby hands to any scheduler |
 
 ## `S-235` A Fiber scheduler stopping a Fiber whose run waits on its guest ends that run
 
@@ -2183,7 +2183,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Fiber scheduler that runs a blocking operation on another thread |
+| Given | a Fiber scheduler, and a host that is not Windows |
 | When | it stops a Fiber whose run waits on a guest that computes without end |
 | Then | the run ends before its deadline raising what the scheduler raised, and the next run answers |
 
@@ -2545,7 +2545,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Fiber scheduler that runs a blocking operation on another thread, and Sandboxes releasing the GVL |
+| Given | a Fiber scheduler, a host that is not Windows, and Sandboxes releasing the GVL |
 | When | a mount's block schedules a Fiber whose Sandbox writes to the Tmpfs, then returns without waiting for it |
 | Then | the write waits until the block's run lets go of the directory, then succeeds. CRuby hands a Mutex wait to the scheduler the same way. A run on a Fiber the block resumes and waits on fails only at its timeout |
 
@@ -2718,8 +2718,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process on Ruby 3.4 or later running Threads on its M:N scheduler, some writing a Tmpfs through their runs |
-| When | other Threads each build many Overlays over that Tmpfs |
+| Given | a process running Threads on Ruby's M:N scheduler, some writing a Tmpfs through their runs |
+| When | other Threads each build many Overlays over that Tmpfs, in two rounds of Threads |
 | Then | every build answers an Overlay, as the Thread holds the lock it waited for wherever Ruby goes on with it |
 
 ## `S-281` A Service of a Thread of Ruby's M:N scheduler builds an Overlay through a lock wait
@@ -2731,8 +2731,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process on Ruby 3.4 or later running Threads on its M:N scheduler, some writing a Tmpfs through their runs |
-| When | other Threads' runs each call a Service that builds an Overlay over that Tmpfs, woken as they wait |
+| Given | a process running Threads on Ruby's M:N scheduler, some writing a Tmpfs through their runs |
+| When | two rounds of Threads run Sandboxes whose Service builds an Overlay over that Tmpfs, each woken as it waits |
 | Then | every run answers, as each build a wakeup ended is made again |
 
 ## `S-282` A build outside any run goes on past what Ruby wakes it for that raises nothing
@@ -2746,7 +2746,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Thread building an Overlay whose upper Tmpfs another Thread's run holds |
 | When | Ruby wakes it for what raises nothing, as `Thread#wakeup` or its timer asking for a turn |
-| Then | the build answers an Overlay once the Tmpfs is free, as Linux restarts a call a handled signal woke |
+| Then | the build answers an Overlay once the Tmpfs is free, as a Thread waiting for a Ruby `Mutex` waits on |
 
 ## `S-283` An exception the Host App defers stays deferred across a build
 

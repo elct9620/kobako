@@ -419,7 +419,7 @@ both live in the upper and never show, so no name is reserved
 | When | the Layer's calls back are made |
 | Then | the read answers, and the change answers a deadlock rather than waiting |
 
-## `FS-039` A contended copy up waits through the registered Blocking
+## `FS-039` A contended copy up sleeps through the registered Parker
 
 | Attribute | Value |
 | --- | --- |
@@ -427,9 +427,9 @@ both live in the upper and never show, so no name is reserved
 
 | Step | Statement |
 | --- | --- |
-| Given | a Blocking registered, one thread copying a lower file up through an Overlay |
+| Given | a Parker registered, one thread copying a lower file up through an Overlay |
 | When | another thread writes the same file |
-| Then | it waits through the Blocking, then lands |
+| Then | it sleeps through the Parker, then lands |
 
 ## `FS-040` A removal through an Overlay that cannot leave its whiteout removes nothing
 

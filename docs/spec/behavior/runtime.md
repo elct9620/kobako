@@ -1767,7 +1767,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a directory is made through the runtime |
 | Then | the inner make answers EDEADLK |
 
-## `RT-166` A call waiting for a directory's lock waits through the registered Blocking
+## `RT-166` A call waiting for a directory's lock sleeps through the registered Parker
 
 | Attribute | Value |
 | --- | --- |
@@ -1775,9 +1775,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a Blocking registered, one thread changing a directory |
+| Given | a Parker registered, one thread changing a directory |
 | When | another thread makes a call on the same directory |
-| Then | the call waits through that Blocking, then answers |
+| Then | the call sleeps through that Parker, then answers |
 
 ## `RT-167` A create opens the file it finds, or makes one
 
@@ -3756,7 +3756,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | that thread wakes the queue once its event arrives, or the wait's timeout passes |
 | Then | the wait looks again and answers what it then finds, or nothing ready |
 
-## `RT-336` A host-side wait waits through the registered Blocking
+## `RT-336` A host-side wait sleeps through the registered Parker
 
 | Attribute | Value |
 | --- | --- |
@@ -3764,9 +3764,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a Blocking registered |
+| Given | a Parker registered |
 | When | a guest's wait finds nothing ready and sleeps on the host |
-| Then | it sleeps through that Blocking, as a call waiting for a lock does |
+| Then | it sleeps through that Parker, as a call waiting for a lock does |
 
 ## `RT-337` A clock wait ends its run at once when its thread is interrupted
 
@@ -4452,7 +4452,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a Blocking registered, and a call waiting on a directory another thread holds |
+| Given | a Parker registered, and a call waiting on a directory another thread holds |
 | When | its thread is signalled, and nothing interrupts it |
 | Then | the call waits on until the other lets go, as Linux's killable waits end for a fatal signal alone |
 
@@ -4749,9 +4749,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a Blocking registered that names the task its thread carries out, and the thread carrying another task |
+| Given | a Parker registered that names the task its thread carries out, and the thread carrying another task |
 | When | a lock asks who is running |
-| Then | it reads the task the Blocking named, as Linux's `current` is what its scheduler last set |
+| Then | it reads the task the Parker named, as Linux's `current` is what its scheduler last set |
 
 ## `RT-432` An interruptible wait ends for a signal that is not fatal
 
