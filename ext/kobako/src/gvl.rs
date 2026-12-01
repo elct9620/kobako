@@ -17,7 +17,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kobako_runtime::sched::{self, run_interruptible, Blocking, Current, Task};
+use kobako_runtime::sched::{self, run_killable, Blocking, Current, Task};
 use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue};
 
 use magnus::value::Opaque;
@@ -62,7 +62,7 @@ where
     let f = Cell::new(Some(f));
     let take = || f.take().expect("a region runs its closure once");
     let mut released = || current::releasing(&current, take());
-    run_interruptible(|| {
+    run_killable(|| {
         loop {
             let ran = call_via(&mut released, |func, data| {
                 // What came before the region, which Ruby declines to start
@@ -419,14 +419,14 @@ mod tests {
 
     /// Whether the calling Thread, outside any run, has a fatal signal pending.
     fn has_a_fatal_signal_pending(_: &Ruby) -> bool {
-        run_interruptible(|| sched::pending_fatal_signal().is_some())
+        run_killable(|| sched::pending_fatal_signal().is_some())
     }
 
     #[ruby_test]
     fn a_thread_outside_a_run_is_one_task_across_giving_the_gvl_up() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let (another, own) = run_interruptible(|| {
+        let (another, own) = run_killable(|| {
             Task::current().interrupt();
             let another = ruby
                 .thread_create_from_fn(has_a_fatal_signal_pending)
@@ -451,7 +451,7 @@ mod tests {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
         let mut waited = false;
-        let interrupted = run_interruptible(|| {
+        let interrupted = run_killable(|| {
             // SAFETY: the job does nothing and takes no argument; triggering
             // it leaves an interrupt pending on this Thread that raises
             // nothing, as Ruby's timer asking for a turn does.
@@ -521,7 +521,7 @@ mod tests {
         *AS_RUBY_DECLINES
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(a_trap_that_raises_arrives);
-        let interrupted = run_interruptible(|| {
+        let interrupted = run_killable(|| {
             // SAFETY: as in the test of a wait that goes on; the job leaves
             // pending what raises nothing, so Ruby declines the wait.
             unsafe {

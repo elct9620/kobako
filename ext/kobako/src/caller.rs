@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use kobako_runtime::sched::{run_interruptible, Current, Task};
+use kobako_runtime::sched::{run_killable, Current, Task};
 use kobako_runtime::Delay;
 
 use magnus::gc::Marker;
@@ -98,7 +98,7 @@ fn serve<R: Send + 'static>(
         run: state.clone(),
         served: AtomicBool::new(false),
     });
-    let ended = state.lending(&line, || run_interruptible(|| serve_line(&line)));
+    let ended = state.lending(&line, || run_killable(|| serve_line(&line)));
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);
     if let Some(panic) = ended {

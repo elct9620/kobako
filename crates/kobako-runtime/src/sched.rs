@@ -157,7 +157,7 @@ struct State {
     id: TaskId,
     task: Task,
     deadline: Option<Instant>,
-    /// How many interruptible stretches the task is inside: a frontend's
+    /// How many killable stretches the task is inside: a frontend's
     /// around its run, and a run within another where a Filesystem's own call
     /// starts another.
     depth: usize,
@@ -404,18 +404,19 @@ pub fn run_task<T>(
         }
     }
 
-    run_interruptible(|| {
+    run_killable(|| {
         let outer = Outer::enter(Current::get(), deadline, recorder);
         let answer = run();
         (answer, outer.pauses())
     })
 }
 
-/// Run `run` as a stretch its frontend may interrupt, as a frontend brackets
-/// all it does for one call around the run itself. An interrupt landing
+/// Run `run` as a stretch its frontend may interrupt, each wait in it ending
+/// as Linux's killable waits do, as a frontend brackets all it does for one
+/// call around the run itself. An interrupt landing
 /// anywhere in it lasts until the outermost stretch ends, so it stops the
 /// waits of the run it was meant for and never those of the thread's next.
-pub fn run_interruptible<T>(run: impl FnOnce() -> T) -> T {
+pub fn run_killable<T>(run: impl FnOnce() -> T) -> T {
     /// Lets an interrupt go once no stretch is left, however `run` ends.
     struct Stretch(Current);
 
@@ -675,7 +676,7 @@ mod tests {
     // @behavior RT-403
     #[test]
     fn an_interrupt_around_a_run_stops_that_run_alone() {
-        let (during_setup, after_teardown) = run_interruptible(|| {
+        let (during_setup, after_teardown) = run_killable(|| {
             Task::current().interrupt();
             let during_setup = run_task(None, None, pending_fatal_signal).0;
             Task::current().interrupt();
