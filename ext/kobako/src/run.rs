@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use kobako_runtime::fork::ProcessLocal;
-use kobako_runtime::sched::Current;
+use kobako_runtime::sched::Task;
 use kobako_runtime::wait::{do_poll, poll_wait, PollTable, WaitQueueHead};
 use magnus::rb_sys::AsRawValue;
 use magnus::value::BoxValue;
@@ -126,7 +126,7 @@ pub(super) struct RunState {
     /// The task every thread carrying the run out shares, so a lock its
     /// guest holds knows a nested run's guest, or a guest of a run another
     /// Fiber of the Thread starts meanwhile, as the same owner.
-    task: Current,
+    task: Task,
     held: Mutex<Option<Escape>>,
     /// Whether `held` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
@@ -164,7 +164,7 @@ impl RunState {
         lock(&self.pins).clone()
     }
 
-    pub(super) fn task(&self) -> &Current {
+    pub(super) fn task(&self) -> &Task {
         &self.task
     }
 
@@ -282,9 +282,7 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     let task = (!scheduler_waits)
         .then(|| run_by_thread(thread))
         .flatten()
-        .map_or_else(Current::default, |running| {
-            Current::with_owner(&running.task)
-        });
+        .map_or_else(Task::default, |running| Task::with_owner(&running.task));
     Arc::new(RunState {
         task,
         held: Mutex::new(None),
@@ -360,6 +358,14 @@ pub(crate) struct Escape {
 }
 
 impl Escape {
+    /// Keep `error`, its exception rooted, on a thread holding the GVL.
+    pub(crate) fn new(error: MagnusError) -> Self {
+        Self {
+            _rooted: error.value().map(BoxValue::new),
+            error,
+        }
+    }
+
     /// What was held, for the record of the run it ended.
     pub(crate) fn error(&self) -> &MagnusError {
         &self.error
@@ -401,10 +407,7 @@ pub(super) fn keep(error: MagnusError) {
     let Some(state) = current_run() else {
         return;
     };
-    lock(&state.held).get_or_insert_with(|| Escape {
-        _rooted: error.value().map(BoxValue::new),
-        error,
-    });
+    lock(&state.held).get_or_insert_with(|| Escape::new(error));
     state.pending.store(true, Ordering::SeqCst);
 }
 

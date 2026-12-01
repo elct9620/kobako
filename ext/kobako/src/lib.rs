@@ -15,6 +15,7 @@ mod fork;
 mod gvl;
 mod handoff;
 mod network;
+mod park;
 mod pinned_value;
 mod run;
 mod runtime;
@@ -33,7 +34,8 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     let kobako = ruby.define_module("Kobako")?;
     // This extension is the only frontend in its process, so the first
     // registration is the one that stands.
-    let _ = kobako_runtime::sched::register_blocking(Box::new(gvl::GvlFreeWait));
+    let _ = kobako_runtime::sched::register_parker(Box::new(park::RubyThreads));
+    park::register();
     caller::register(kobako)?;
     fork::register(kobako)?;
     runtime::register(ruby, kobako)?;

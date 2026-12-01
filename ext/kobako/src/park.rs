@@ -1,0 +1,443 @@
+//! How each thread of a Ruby process sleeps for the runtime and is woken.
+//!
+//! A Ruby Thread sleeps in a wait that is Ruby's own, on a pipe another
+//! thread writes to wake it: Ruby gives the GVL up for it, schedules the
+//! Thread as it does any Thread waiting on a descriptor, and raises into it
+//! as the Host App's own mask allows. A guest's thread is no Thread of Ruby's
+//! and sleeps on a parker of its own, its caller giving the GVL up for it
+//! where the run keeps the GVL.
+//!
+//! Windows has no wait on a pipe that another thread ends at once, and a
+//! Fiber scheduler would run the Thread's other Fibers under a lock wait, as
+//! one task. There a Thread sleeps on a parker of its own with the GVL given
+//! up around it.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use kobako_runtime::sched::{self, Parker, Task, ThreadParker};
+use magnus::Error as MagnusError;
+
+use super::current;
+use super::gvl;
+use super::handoff;
+use super::run;
+
+/// What a Ruby Thread sleeps on, made on that Thread while it holds the GVL.
+pub(crate) enum RubyParker {
+    /// A pipe the Thread waits on through Ruby.
+    #[cfg(unix)]
+    Pipe(pipe::Lent),
+    /// A parker of the Thread's own, slept on with the GVL given up.
+    Region(Arc<dyn ThreadParker>),
+}
+
+impl RubyParker {
+    /// What a run's caller sleeps on while it waits for its guest. A Fiber
+    /// scheduler takes the wait on a pipe, so the Thread's other Fibers run.
+    pub(crate) fn for_run() -> Self {
+        Self::piped().unwrap_or_else(Self::region)
+    }
+
+    /// What a Thread sleeps on while it waits for a lock or an event of the
+    /// runtime's. Under a Fiber scheduler the whole Thread waits, as its
+    /// Fibers outside any run are one task to a lock.
+    fn for_wait() -> Self {
+        // SAFETY: the caller holds the GVL, and the call only reads the
+        // calling Fiber's scheduler.
+        let scheduled = unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as _;
+        if scheduled {
+            return Self::region();
+        }
+        Self::piped().unwrap_or_else(Self::region)
+    }
+
+    /// A pipe to wait on, or `None` where the platform has no such wait or
+    /// the process has no descriptor left for one.
+    fn piped() -> Option<Self> {
+        #[cfg(unix)]
+        return pipe::Lent::take().map(Self::Pipe);
+        #[cfg(not(unix))]
+        None
+    }
+
+    fn region() -> Self {
+        Self::Region(sched::own_parker())
+    }
+
+    /// Sleep the Thread until `unpark` or `until`, or until Ruby wakes it,
+    /// answering what Ruby raised into the wait. A run that already holds
+    /// what ends it is interrupted first, so its waits end.
+    pub(crate) fn wait(&self, until: Option<Instant>) -> Result<(), MagnusError> {
+        if run::pending() {
+            Task::current().interrupt();
+        }
+        match self {
+            #[cfg(unix)]
+            Self::Pipe(pipe) => pipe.wait(until).map(drop),
+            Self::Region(own) => {
+                gvl::region(None, own.as_ref(), || own.park(until));
+                Ok(())
+            }
+        }
+    }
+
+    /// End the Thread's sleep, from any thread.
+    pub(crate) fn unpark(&self) {
+        match self {
+            #[cfg(unix)]
+            Self::Pipe(pipe) => pipe.wake(),
+            Self::Region(own) => own.unpark(),
+        }
+    }
+}
+
+impl ThreadParker for RubyParker {
+    /// Sleep for a wait of the runtime's. What Ruby raises into the sleep is
+    /// kept for the entry that made the call, and what Ruby wakes the Thread
+    /// for is a signal pending on its task, which ends the wait for that
+    /// entry to take. Ruby ends a sleep it holds something for at once, and
+    /// only the entry's asking lets it go, so a sleep that Ruby ended is a
+    /// signal too.
+    fn park(&self, until: Option<Instant>) {
+        match self {
+            #[cfg(unix)]
+            Self::Pipe(pipe) => {
+                if run::pending() {
+                    Task::current().interrupt();
+                }
+                match pipe.wait(until) {
+                    Ok(true) => {}
+                    Ok(false) => Task::current().signal(),
+                    Err(raised) => {
+                        current::raise_later(raised);
+                        Task::current().signal();
+                    }
+                }
+            }
+            Self::Region(own) => {
+                if run::pending() {
+                    Task::current().interrupt();
+                }
+                let task = Task::current();
+                gvl::region(Some(&task), own.as_ref(), || own.park(until));
+            }
+        }
+    }
+
+    fn unpark(&self) {
+        RubyParker::unpark(self);
+    }
+}
+
+/// What a guest's thread sleeps on: a parker of its own, its caller giving
+/// the GVL up around each sleep where the run keeps the GVL.
+struct GuestParker(Arc<dyn ThreadParker>);
+
+impl ThreadParker for GuestParker {
+    fn park(&self, until: Option<Instant>) {
+        handoff::wait_releasing(&mut || self.0.park(until));
+    }
+
+    fn unpark(&self) {
+        self.0.unpark();
+    }
+}
+
+/// How this process's threads sleep, by whose each is.
+pub(crate) struct RubyThreads;
+
+impl Parker for RubyThreads {
+    fn thread(&self) -> Arc<dyn ThreadParker> {
+        if handoff::on_guest() {
+            return Arc::new(GuestParker(sched::own_parker()));
+        }
+        if current::on_ruby_thread() {
+            current::settle();
+            return Arc::new(RubyParker::for_wait());
+        }
+        sched::own_parker()
+    }
+
+    fn current(&self) -> Option<Task> {
+        current::task()
+    }
+
+    /// A Ruby Thread has nobody to ask Ruby what woke it while it waits, so
+    /// any signal ends its wait, and the entry that made the call asks. A
+    /// guest's wait is killable: its caller is the one Ruby wakes.
+    fn interruptible(&self) -> bool {
+        current::on_ruby_thread()
+    }
+}
+
+#[cfg(unix)]
+mod pipe {
+    use std::os::raw::{c_int, c_void};
+    use std::ptr;
+    use std::time::Instant;
+
+    use kobako_runtime::fork::ProcessLocal;
+    use magnus::Error as MagnusError;
+
+    use crate::gvl::keeping_held_jump;
+
+    extern "C" {
+        /// Wait until `fd` is ready for `events` or `timeout` passes, as a
+        /// Thread waiting on an `IO` does. `ruby/io.h` declares it.
+        fn rb_wait_for_single_fd(fd: c_int, events: c_int, timeout: *mut rb_sys::timeval) -> c_int;
+    }
+
+    /// A pipe one Thread waits on while another thread writes to wake it.
+    struct Pipe {
+        read: c_int,
+        write: c_int,
+    }
+
+    impl Pipe {
+        /// A pipe neither end of which waits, closed across an `exec`, or
+        /// `None` where the process has no descriptor left for one.
+        fn open() -> Option<Self> {
+            let mut ends = [0 as c_int; 2];
+            // SAFETY: `ends` holds the two descriptors `pipe` writes.
+            if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+                return None;
+            }
+            for end in ends {
+                // SAFETY: `end` is a descriptor this function just opened.
+                unsafe {
+                    libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC);
+                    libc::fcntl(end, libc::F_SETFL, libc::O_NONBLOCK);
+                }
+            }
+            Some(Self {
+                read: ends[0],
+                write: ends[1],
+            })
+        }
+
+        /// Take what was written, so the next wait sleeps.
+        fn drain(&self) -> bool {
+            let mut taken = [0u8; 64];
+            let mut written = false;
+            // SAFETY: `taken` is a buffer of its own length, and the read end
+            // never waits.
+            while unsafe { libc::read(self.read, taken.as_mut_ptr().cast::<c_void>(), taken.len()) }
+                > 0
+            {
+                written = true;
+            }
+            written
+        }
+
+        /// Wait through Ruby until the pipe is written or `until` passes,
+        /// answering what Ruby raised into the wait. A timer writes the pipe
+        /// at `until`, as Linux's `schedule_timeout` arms a timer whose
+        /// expiry wakes the task: Ruby waits with a limit of its own only as
+        /// a call it makes giving the GVL up, which is no wait of Ruby's.
+        /// Where the process has no thread for the timer, Ruby's limit
+        /// stands in. It answers whether the wait ended for the pipe or its
+        /// time, rather than for what Ruby woke the Thread for.
+        fn wait(&self, until: Option<Instant>) -> Result<bool, MagnusError> {
+            if until.is_some_and(|at| at <= Instant::now()) {
+                return Ok(true);
+            }
+            let armed = until.and_then(|at| timer::arm(at, self.write));
+            let mut left = until.filter(|_| armed.is_none()).map(|at| {
+                let left = at.saturating_duration_since(Instant::now());
+                rb_sys::timeval {
+                    tv_sec: left.as_secs() as _,
+                    tv_usec: left.subsec_micros() as _,
+                }
+            });
+            let timeout = left.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
+            let read = self.read;
+            let waited = keeping_held_jump(|| {
+                magnus::rb_sys::protect(|| {
+                    // SAFETY: the caller holds the GVL, `read` is open, and
+                    // `timeout` is null or points at `left`, alive across the
+                    // call. What Ruby raises lands in this `protect`.
+                    unsafe { rb_wait_for_single_fd(read, rb_sys::RB_WAITFD_IN as c_int, timeout) };
+                    rb_sys::Qnil as rb_sys::VALUE
+                })
+            });
+            drop(armed);
+            let written = self.drain();
+            waited.map(|_| written || until.is_some_and(|at| at <= Instant::now()))
+        }
+
+        fn wake(&self) {
+            write_one(self.write);
+        }
+    }
+
+    /// Write the byte that wakes whoever waits on the pipe `write` ends.
+    fn write_one(write: c_int) {
+        // SAFETY: one byte is read from a buffer of one. A full pipe already
+        // wakes its reader, so what the write answers is unused.
+        unsafe { libc::write(write, [1u8].as_ptr().cast::<c_void>(), 1) };
+    }
+
+    /// The times waits of this process end at, each a pipe one thread writes
+    /// once its time comes.
+    mod timer {
+        use std::collections::BTreeMap;
+        use std::os::raw::c_int;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+        use std::thread;
+        use std::time::Instant;
+
+        use kobako_runtime::fork::ProcessLocal;
+
+        /// When each armed wait ends, soonest first, and the pipe to write.
+        #[derive(Default)]
+        struct Timers {
+            due: Mutex<BTreeMap<(Instant, u64), c_int>>,
+            changed: Condvar,
+        }
+
+        /// This process's timers, their thread started with the first one. A
+        /// forked child starts its own, as no thread of its parent's came
+        /// with it.
+        static TIMERS: ProcessLocal<Arc<Timers>> = ProcessLocal::new();
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+
+        impl Timers {
+            fn due(&self) -> MutexGuard<'_, BTreeMap<(Instant, u64), c_int>> {
+                self.due.lock().unwrap_or_else(PoisonError::into_inner)
+            }
+
+            /// Write each pipe as its time comes, sleeping until the soonest.
+            fn run(&self) {
+                let mut due = self.due();
+                loop {
+                    let now = Instant::now();
+                    while let Some(entry) = due.first_entry().filter(|entry| entry.key().0 <= now) {
+                        super::write_one(entry.remove());
+                    }
+                    let soonest = due.keys().next().map(|(at, _)| *at);
+                    due = match soonest {
+                        Some(at) => {
+                            self.changed
+                                .wait_timeout(due, at.saturating_duration_since(now))
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .0
+                        }
+                        None => self
+                            .changed
+                            .wait(due)
+                            .unwrap_or_else(PoisonError::into_inner),
+                    };
+                }
+            }
+        }
+
+        /// One wait's time, taken back once the wait ended. The timer writes
+        /// under the lock a time is taken back under, so it never writes a
+        /// pipe its wait is done with.
+        pub(super) struct Armed {
+            timers: Arc<Timers>,
+            key: (Instant, u64),
+        }
+
+        impl Drop for Armed {
+            fn drop(&mut self) {
+                self.timers.due().remove(&self.key);
+            }
+        }
+
+        /// Have the pipe `write` ends written at `at`, or `None` where the
+        /// process has no thread for the timer.
+        pub(super) fn arm(at: Instant, write: c_int) -> Option<Armed> {
+            let timers = TIMERS.with(|timers| {
+                if timers.is_none() {
+                    let started = Arc::<Timers>::default();
+                    let running = started.clone();
+                    thread::Builder::new()
+                        .name("kobako-timer".into())
+                        .spawn(move || running.run())
+                        .ok()?;
+                    *timers = Some(started);
+                }
+                timers.clone()
+            })?;
+            let key = (at, NEXT.fetch_add(1, Ordering::Relaxed));
+            timers.due().insert(key, write);
+            timers.changed.notify_one();
+            Some(Armed { timers, key })
+        }
+    }
+
+    impl Drop for Pipe {
+        fn drop(&mut self) {
+            // SAFETY: both descriptors are this pipe's own, closed once.
+            unsafe {
+                libc::close(self.read);
+                libc::close(self.write);
+            }
+        }
+    }
+
+    /// The one pipe this process keeps while no Thread waits on it, so a wait
+    /// needs no descriptor a host already short of them could refuse. A
+    /// forked child keeps none, as it would share its parent's.
+    static KEPT: ProcessLocal<Pipe> = ProcessLocal::new();
+
+    /// Keep a pipe ready where the process holds none, as the extension
+    /// loads.
+    pub(super) fn keep_one() {
+        KEPT.with(|kept| {
+            if kept.is_none() {
+                *kept = Pipe::open();
+            }
+        });
+    }
+
+    /// A pipe one Thread waits on: the kept one, or one opened for the wait
+    /// and closed after it where the kept one is taken.
+    pub(crate) struct Lent(Option<Pipe>);
+
+    impl Lent {
+        /// A pipe to wait on, or `None` where the kept one is taken and the
+        /// process has no descriptor left for another.
+        pub(super) fn take() -> Option<Self> {
+            KEPT.with(Option::take)
+                .or_else(Pipe::open)
+                .map(|pipe| Self(Some(pipe)))
+        }
+
+        fn pipe(&self) -> &Pipe {
+            self.0.as_ref().expect("a lent pipe stays until dropped")
+        }
+
+        pub(super) fn wait(&self, until: Option<Instant>) -> Result<bool, MagnusError> {
+            self.pipe().wait(until)
+        }
+
+        pub(super) fn wake(&self) {
+            self.pipe().wake();
+        }
+    }
+
+    impl Drop for Lent {
+        fn drop(&mut self) {
+            let Some(pipe) = self.0.take() else {
+                return;
+            };
+            pipe.drain();
+            KEPT.with(|kept| {
+                if kept.is_none() {
+                    *kept = Some(pipe);
+                }
+            });
+        }
+    }
+}
+
+/// Keep what a Thread's first wait sleeps on ready, as the extension loads.
+pub(crate) fn register() {
+    #[cfg(unix)]
+    pipe::keep_one();
+}

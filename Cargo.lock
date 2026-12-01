@@ -1019,6 +1019,7 @@ dependencies = [
  "kobako-runtime",
  "kobako-transport",
  "kobako-wasmtime",
+ "libc",
  "magnus",
  "rb-sys",
  "rb-sys-env",

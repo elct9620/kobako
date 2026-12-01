@@ -2,11 +2,10 @@
 
 require "test_helper"
 
-# E2E — a run releasing the GVL waiting on its guest under a fiber scheduler
-# that runs blocking operations on another thread. Async does so with its
-# worker pool, which io-event builds only where Ruby offers the scheduler
-# hook's operations, and which a process turns on as it starts, so each case
-# runs in a child.
+# E2E — a run releasing the GVL waiting on its guest under a Fiber scheduler,
+# Async's. The run waits as a Thread waits on a descriptor, which Ruby hands
+# to any scheduler. A scheduler belongs to the Thread that set it, so each
+# case runs in a child.
 class TestE2EFiberSchedulerWait < Minitest::Test
   include E2eGuestHelper
   include ChildProcess
@@ -14,7 +13,6 @@ class TestE2EFiberSchedulerWait < Minitest::Test
   PRELUDE = <<~RUBY
     require "kobako"
     require "async"
-    abort "no-worker-pool" unless defined?(IO::Event::WorkerPool)
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release, timeout: 30)
   RUBY
 
@@ -55,7 +53,7 @@ class TestE2EFiberSchedulerWait < Minitest::Test
   # once on a task it schedules and leaves, which waits until the block's run
   # lets go, and once on an Enumerator it resumes, which waits on the block's
   # run while that run waits on it, until the inner run's timeout. Each case
-  # has a scheduler of its own, as the worker pool runs one wait at a time.
+  # has a scheduler of its own.
   OWN_LOCKS_CHILD = PRELUDE + <<~RUBY
     write_beside = lambda do |on_fiber|
       tmpfs = Kobako::Filesystem::Tmpfs.new
@@ -81,7 +79,7 @@ class TestE2EFiberSchedulerWait < Minitest::Test
 
   # @behavior S-266
   def test_a_run_on_a_fiber_a_fiber_scheduler_takes_the_wait_of_holds_locks_as_its_own_run
-    assert_equal "[:wrote, Kobako::TimeoutError]", run_with_worker_pool(OWN_LOCKS_CHILD),
+    assert_equal "[:wrote, Kobako::TimeoutError]", run_under_a_scheduler(OWN_LOCKS_CHILD),
                  "a Sandbox#eval with gvl: :release on an Async task a mount's block schedules and leaves must " \
                  "write once the block's run lets go of the Tmpfs, and one on an Enumerator the block resumes " \
                  "must fail only at its timeout"
@@ -89,25 +87,25 @@ class TestE2EFiberSchedulerWait < Minitest::Test
 
   # @behavior S-234
   def test_a_run_waiting_on_its_guest_lets_a_fiber_scheduler_run_other_fibers
-    assert_equal "[:met, :met]", run_with_worker_pool(OVERLAP_CHILD),
-                 "two Sandbox#eval runs with gvl: :release on Fibers of one Thread under Async's worker pool, " \
-                 "each guest only computing, must overlap while a ticking Fiber goes on"
+    assert_equal "[:met, :met]", run_under_a_scheduler(OVERLAP_CHILD),
+                 "two Sandbox#eval runs with gvl: :release on Fibers of one Thread under Async, each guest " \
+                 "only computing until the other's began, must both finish"
   end
 
   # @behavior S-235
   def test_a_fiber_scheduler_stopping_a_fiber_whose_run_waits_ends_that_run
-    assert_equal "[false, 2]", run_with_worker_pool(STOP_CHILD),
+    assert_equal "[false, 2]", run_under_a_scheduler(STOP_CHILD),
                  "an Async task stopped while its Sandbox#eval with gvl: :release waits on a guest computing " \
                  "without end must end before the run's deadline, and the next run must answer"
   end
 
   private
 
-  def run_with_worker_pool(script)
-    run_ruby(script, env: { "ASYNC_SCHEDULER_WORKER_POOL" => "true" })
-  rescue Minitest::Assertion => e
-    raise unless e.message.include?("no-worker-pool")
+  # Windows has no wait on a descriptor another thread ends at once, so a run
+  # there keeps its whole Thread waiting.
+  def run_under_a_scheduler(script)
+    skip "a run on Windows waits with its whole Thread" if Gem.win_platform?
 
-    skip "Async's worker pool needs a Ruby whose scheduler hook it can build on"
+    run_ruby(script)
   end
 end

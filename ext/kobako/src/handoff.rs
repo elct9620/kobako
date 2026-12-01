@@ -24,8 +24,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kobako_runtime::fork::ProcessLocal;
-use kobako_runtime::sched::{Current, Task};
+use kobako_runtime::sched::{self, Task};
 use kobako_runtime::Delay;
+use magnus::Error as MagnusError;
+
+use super::park::RubyParker;
 
 /// The stack a guest's thread runs on: the Engine's Wasm stack and the host
 /// frames of the calls beneath it.
@@ -106,9 +109,6 @@ struct Mailbox<T> {
     values: Mutex<VecDeque<T>>,
     filled: AtomicBool,
     arrived: Condvar,
-    /// Whether a wait is to return empty-handed, leaving what comes next for
-    /// the wait after it.
-    woken: AtomicBool,
     spinners: Arc<Spinners>,
 }
 
@@ -118,43 +118,22 @@ impl<T> Mailbox<T> {
             values: Mutex::new(VecDeque::new()),
             filled: AtomicBool::new(false),
             arrived: Condvar::new(),
-            woken: AtomicBool::new(false),
             spinners,
         }
     }
 
-    /// What arrives within the spin, or `None` without sleeping.
-    fn take_spinning(&self) -> Option<T> {
-        self.spinners.spin(&self.filled);
+    /// What is there now, or `None` without waiting.
+    fn try_take(&self) -> Option<T> {
         let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
         let value = values.pop_front();
         self.filled.store(!values.is_empty(), Ordering::Release);
         value
     }
 
-    /// The next value, or `None` once `wake` asks this wait to return.
-    fn take_until_woken(&self) -> Option<T> {
-        let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
-        loop {
-            if self.woken.swap(false, Ordering::AcqRel) {
-                return None;
-            }
-            if let Some(value) = values.pop_front() {
-                self.filled.store(!values.is_empty(), Ordering::Release);
-                return Some(value);
-            }
-            values = self
-                .arrived
-                .wait(values)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    /// Have the wait in `take_until_woken`, or the next one, return empty.
-    fn wake(&self) {
-        let _values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
-        self.woken.store(true, Ordering::Release);
-        self.arrived.notify_all();
+    /// What arrives within the spin, or `None` without sleeping.
+    fn take_spinning(&self) -> Option<T> {
+        self.spinners.spin(&self.filled);
+        self.try_take()
     }
 
     fn put(&self, value: T) {
@@ -206,6 +185,12 @@ impl<T> Mailbox<T> {
 pub(crate) struct Line {
     to_caller: Mailbox<Message>,
     to_guest: Mailbox<Reply>,
+    /// What the caller sleeps on while it waits for its guest having given
+    /// the GVL up, as Ruby has the Thread wait, until the caller is done
+    /// with the run.
+    caller: Mutex<Option<Arc<RubyParker>>>,
+    /// Whether the caller sleeps there, so a message wakes it.
+    parked: AtomicBool,
     /// Whether the run keeps the GVL while its guest runs, so a wait hands it
     /// back to the caller to give up, and the caller gives it up each quantum.
     keeps_gvl: bool,
@@ -259,6 +244,7 @@ impl Line {
     /// with nothing, and nothing more is handed over.
     pub(crate) fn abandon(&self) {
         self.abandoned.store(true, Ordering::SeqCst);
+        self.leave();
         self.interrupt.interrupt();
         self.to_guest.put(Reply::Answer(None));
     }
@@ -296,19 +282,49 @@ impl Line {
         *self.turn.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
     }
 
-    /// What the guest hands over within a spin, as a callback mostly is.
-    pub(crate) fn take_spinning(&self) -> Option<Message> {
-        self.to_caller.take_spinning()
+    /// What the guest hands over next, the caller sleeping as Ruby has a
+    /// Thread wait until there is something. `None` where Ruby woke the
+    /// Thread first, and `Err` with what Ruby raised into the sleep.
+    pub(crate) fn take_parked(&self) -> Result<Option<Message>, MagnusError> {
+        if let Some(message) = self.to_caller.try_take() {
+            return Ok(Some(message));
+        }
+        // Said before the second look, so a message handed over between the
+        // look and the sleep wakes the sleep.
+        self.parked.store(true, Ordering::SeqCst);
+        if let Some(message) = self.to_caller.try_take() {
+            self.parked.store(false, Ordering::SeqCst);
+            return Ok(Some(message));
+        }
+        let slept = self.caller().map_or(Ok(()), |caller| caller.wait(None));
+        self.parked.store(false, Ordering::SeqCst);
+        slept.map(|()| self.to_caller.try_take())
     }
 
-    /// What the guest hands over next, or `None` once `wake_caller` asks.
-    pub(crate) fn take_until_woken(&self) -> Option<Message> {
-        self.to_caller.take_until_woken()
+    /// Hand `message` to the caller, waking it where it sleeps.
+    fn tell_caller(&self, message: Message) {
+        self.to_caller.put(message);
+        if self.parked.swap(false, Ordering::SeqCst) {
+            if let Some(caller) = self.caller() {
+                caller.unpark();
+            }
+        }
     }
 
-    /// Have the caller's wait return, as Ruby or a Fiber scheduler cancels it.
-    pub(crate) fn wake_caller(&self) {
-        self.to_caller.wake();
+    fn caller(&self) -> Option<Arc<RubyParker>> {
+        self.caller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Let go of what the caller slept on, as it is done with the run: it
+    /// served the run to its end, or is gone for good.
+    pub(crate) fn leave(&self) {
+        self.caller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 
     /// Whether the run keeps the GVL while its guest runs.
@@ -353,7 +369,7 @@ impl Line {
     /// stack what the caller hands over meanwhile.
     fn ask(&self, message: Message) {
         *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        self.to_caller.put(message);
+        self.tell_caller(message);
         loop {
             match self.to_guest.take() {
                 Reply::Answer(panic) => {
@@ -364,7 +380,7 @@ impl Line {
                 }
                 Reply::Job(job) => {
                     let panic = catch_unwind(AssertUnwindSafe(job)).err();
-                    self.to_caller.put(Message::Answer(panic));
+                    self.tell_caller(Message::Answer(panic));
                 }
             }
         }
@@ -409,16 +425,18 @@ pub(crate) fn on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
     result
 }
 
-/// Run `wait` with the GVL given up for it, when the run keeps the GVL; the
-/// caller gives it up and takes it back around the wait.
-pub(crate) fn wait_releasing(wait: &mut dyn FnMut()) {
+/// Run `sleep` with the GVL given up for it, when the run keeps the GVL; the
+/// caller gives it up and takes it back around the sleep. The guest then
+/// waits for its caller to hold the GVL again, which is no part of what it
+/// slept on.
+pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
     let line = line().expect("only a guest's thread waits through its caller");
     if !line.keeps_gvl || line.is_abandoned() {
-        return line.counting(wait);
+        return line.counting(sleep);
     }
-    line.to_caller.put(Message::Wait(true));
-    line.counting(wait);
-    line.ask(Message::Wait(false));
+    line.tell_caller(Message::Wait(true));
+    line.counting(sleep);
+    sched::run_delay(|| line.ask(Message::Wait(false)));
 }
 
 /// Run `wait`, counted in `waiting`, a Sandbox's runs waiting, until it
@@ -489,7 +507,7 @@ fn guests<R>(f: impl FnOnce(&mut Guests) -> R) -> R {
 /// caller may never come back for it. A host with no thread to start for it
 /// answers why, and the run never starts.
 pub(crate) fn start(
-    task: Current,
+    task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
     waiting: Arc<AtomicUsize>,
@@ -499,12 +517,14 @@ pub(crate) fn start(
     let line = Arc::new(Line {
         to_caller: Mailbox::new(spinners.clone()),
         to_guest: Mailbox::new(spinners.clone()),
+        caller: Mutex::new(Some(Arc::new(RubyParker::for_run()))),
+        parked: AtomicBool::new(false),
         keeps_gvl,
         turn: Mutex::new(Instant::now()),
         pending,
         abandoned: AtomicBool::new(false),
         ended: AtomicBool::new(false),
-        interrupt: task.task(),
+        interrupt: task.clone(),
         waiting,
         asked: Mutex::new(None),
         gvl: Mutex::new((0, Duration::ZERO)),
@@ -515,7 +535,7 @@ pub(crate) fn start(
         let panic = catch_unwind(AssertUnwindSafe(|| task.carry(run))).err();
         LINE.with(|held| *held.borrow_mut() = None);
         guest_line.ended.store(true, Ordering::SeqCst);
-        Box::new(move || guest_line.to_caller.put(Message::Done(panic)))
+        Box::new(move || guest_line.tell_caller(Message::Done(panic)))
     });
     match idle {
         Some(worker) => worker.jobs.put(guest_job),

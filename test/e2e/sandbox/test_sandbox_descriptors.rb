@@ -35,4 +35,25 @@ class TestE2ESandboxDescriptors < Minitest::Test
                  "a script under the default open-file cap must open 12 files beneath a Bind, and the Host App " \
                  "100 more after it"
   end
+
+  # Both runs stand in their Service before either goes on, so each caller
+  # waits for its guest at once with the other.
+  AT_ONCE = <<~RUBY.freeze
+    #{ChildProcess::BLOCKER}
+    queue = Queue.new
+    blocker = Blocker.new(queue)
+    sandboxed = Kobako::Sandbox.new(wasm_path: WASM, gvl: :release).bind("Blocker", blocker)
+    leave(0)
+    runs = Array.new(2) { |at| Thread.new { sandboxed.eval("Blocker.wait; \#{at}").value } }
+    arrived = Array.new(2) { blocker.await_arrival }
+    2.times { queue << 1 }
+    print [arrived, runs.map(&:value)].inspect
+  RUBY
+
+  # @behavior S-284
+  def test_runs_at_once_on_a_host_out_of_descriptors_each_answer
+    assert_equal "[[true, true], [0, 1]]", run_descriptor_child(AT_ONCE),
+                 "two Sandbox#eval runs with gvl: :release in progress at once, in a process with no " \
+                 "descriptor free, must each answer"
+  end
 end

@@ -1,147 +1,129 @@
 //! Which task a Ruby Thread carries out, for the runtime's `current`.
 //!
 //! Ruby schedules its Threads over native threads and may go on with one on
-//! another native thread each time it takes the GVL back, so nothing here is
-//! kept by native thread. A Fiber inside a run carries out that run's task. A
-//! Thread outside any run is a task of its own, kept on the Thread itself and
-//! collected with it. A Thread that gave the GVL up cannot ask Ruby for
-//! either, so the stretch without the GVL names its task as it starts, in
-//! storage CRuby keeps for each Thread and answers from without the GVL.
+//! another native thread each time it wakes, so nothing here is kept by native
+//! thread. A Fiber inside a run carries out that run's task. A Thread outside
+//! any run is a task of its own, kept on the Thread itself and collected with
+//! it, beside what Ruby raised into a wait of that Thread for the entry that
+//! made the call to raise.
 
-use std::ffi::c_void;
-use std::ptr;
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
-use kobako_runtime::sched::Current;
+use kobako_runtime::sched::Task;
 use magnus::rb_sys::FromRawValue;
 use magnus::{prelude::*, Error as MagnusError, RModule, Ruby, Thread, Value};
 
 use super::handoff;
 use super::run;
 
-/// Where CRuby keeps, for each Thread, the stretch without the GVL it is in.
-static RELEASED: OnceLock<rb_sys::rb_internal_thread_specific_key_t> = OnceLock::new();
-
 /// The name a Thread keeps its own task under, hidden from Ruby as it is no
 /// instance variable's name.
 const OWN: &str = "kobako_task";
 
-/// The task a Ruby Thread outside any run carries out.
+/// The task a Ruby Thread outside any run carries out, and what Ruby raised
+/// into a wait of the Thread's.
 #[magnus::wrap(class = "Kobako::ThreadTask", free_immediately, size)]
-struct ThreadTask(Current);
-
-/// One stretch a Thread spends without the GVL, standing on that Thread's
-/// stack, which goes with the Thread wherever Ruby goes on with it.
-struct Released<'a> {
-    task: &'a Current,
+struct ThreadTask {
+    task: Task,
+    raised: Mutex<Option<run::Escape>>,
 }
 
-/// Defines `Kobako::ThreadTask` and takes the storage a stretch without the
-/// GVL is kept in.
+/// Defines `Kobako::ThreadTask`.
 pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
-    crate::define_wrapped::<ThreadTask>(ruby, kobako, "ThreadTask")?;
-    // SAFETY: the caller holds the GVL, which creating a key needs, as it
-    // raises once CRuby has none left.
-    let key = magnus::rb_sys::protect(|| unsafe {
-        rb_sys::rb_internal_thread_specific_key_create() as rb_sys::VALUE
-    })?;
-    RELEASED.get_or_init(|| key as rb_sys::rb_internal_thread_specific_key_t);
-    Ok(())
+    crate::define_wrapped::<ThreadTask>(ruby, kobako, "ThreadTask").map(drop)
 }
 
-/// The calling Ruby Thread, on a thread of Ruby's that is no guest's.
-fn thread() -> Option<rb_sys::VALUE> {
+/// Whether the calling thread is a Thread of Ruby's that is no guest's.
+pub(crate) fn on_ruby_thread() -> bool {
     // SAFETY: `ruby_native_thread_p` asks only whether the calling thread is
-    // Ruby's, and `rb_thread_current` reads that thread's own execution
-    // context, which Ruby allows without the GVL.
-    let ruby_thread = !handoff::on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0;
-    ruby_thread.then(|| unsafe { rb_sys::rb_thread_current() })
+    // Ruby's, on any thread.
+    !handoff::on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0
 }
 
-/// The stretch without the GVL `thread` is in.
-fn released(thread: rb_sys::VALUE) -> *mut c_void {
-    match RELEASED.get() {
-        // SAFETY: `thread` is a live Thread and `key` one CRuby created; the
-        // call is thread safe and needs no GVL.
-        Some(&key) => unsafe { rb_sys::rb_internal_thread_specific_get(thread, key) },
-        None => ptr::null_mut(),
-    }
-}
-
-/// Keeps what a Thread's storage held, put back on drop on that same Thread,
-/// whatever native thread it is on by then.
-struct Stretch {
-    thread: rb_sys::VALUE,
-    before: *mut c_void,
-}
-
-impl Stretch {
-    fn enter(thread: rb_sys::VALUE, stretch: *mut c_void) -> Self {
-        let before = released(thread);
-        set(thread, stretch);
-        Self { thread, before }
-    }
-}
-
-impl Drop for Stretch {
-    fn drop(&mut self) {
-        set(self.thread, self.before);
-    }
-}
-
-fn set(thread: rb_sys::VALUE, stretch: *mut c_void) {
-    if let Some(&key) = RELEASED.get() {
-        // SAFETY: as `released`; the Thread reads what it stores only while
-        // the stretch it points at still stands on its stack.
-        unsafe { rb_sys::rb_internal_thread_specific_set(thread, key, stretch) };
-    }
-}
-
-/// Run `f` as a stretch the calling Thread spends without the GVL, carrying
-/// out `task`. A thread that is not Ruby's just runs it.
-pub(crate) fn releasing<R>(task: &Current, f: impl FnOnce() -> R) -> R {
-    let Some(thread) = thread() else {
-        return f();
-    };
-    let stretch = Released { task };
-    let _entered = Stretch::enter(thread, ptr::addr_of!(stretch).cast_mut().cast());
-    f()
-}
-
-/// Whether the calling Thread is inside a stretch without the GVL.
-pub(crate) fn is_released() -> bool {
-    thread().is_some_and(|thread| !released(thread).is_null())
+/// The calling Ruby Thread, which holds the GVL wherever this extension runs
+/// on it.
+fn thread() -> Option<Thread> {
+    // SAFETY: `rb_thread_current` reads the calling Thread's own execution
+    // context, and its answer is a Thread.
+    on_ruby_thread()
+        .then(|| Thread::from_value(unsafe { Value::from_raw(rb_sys::rb_thread_current()) }))
+        .flatten()
 }
 
 /// The task the calling Ruby Thread carries out, or `None` on a thread that
 /// is not Ruby's or is a guest's, which carries its own.
-pub(crate) fn task() -> Option<Current> {
+pub(crate) fn task() -> Option<Task> {
     let thread = thread()?;
-    let stretch = released(thread).cast::<Released<'_>>();
-    // SAFETY: a stretch stays on the Thread's stack until it takes itself out
-    // of the storage, and only that Thread reads it.
-    if let Some(stretch) = unsafe { stretch.as_ref() } {
-        return Some(stretch.task.clone());
-    }
     run::current_run()
         .map(|run| run.task().clone())
-        .or_else(|| own(thread))
+        .or_else(|| with_own(thread, |own| own.task.clone()))
 }
 
-/// The task `thread` carries out outside any run, made the first time it is
-/// asked for. A Thread is asked while it holds the GVL; none is made while
-/// Ruby collects, where nothing may be allocated.
-fn own(thread: rb_sys::VALUE) -> Option<Current> {
-    // SAFETY: `thread` is the calling Thread, which holds the GVL here.
-    let thread = Thread::from_value(unsafe { Value::from_raw(thread) })?;
+/// Have the calling Thread keep what it keeps outside any run, before it
+/// runs a Sandbox or waits for the runtime, which on Ruby 4.0 keeps it on
+/// one native thread.
+pub(crate) fn settle() {
+    if let Some(thread) = thread() {
+        with_own(thread, |_| ());
+    }
+}
+
+/// Keep the calling Thread on the native thread it runs on, for good, as
+/// Go's `LockOSThread` does, on Ruby 4.0 alone. Nothing kobako keeps needs
+/// it. It keeps the Thread off Ruby 4.0's M:N scheduler, which crashes a
+/// process as a Thread it carries gives the GVL up after others ended, or is
+/// woken from a wait on a descriptor: without kobako loaded a few times in a
+/// hundred, and a tenth of the time under the waits of a run. Ruby 3.3, 3.4,
+/// and the version after 4.0 showed neither under those waits. A Thread
+/// asks once, as each ask counts.
+fn keep_native_thread() {
+    // SAFETY: CRuby allows the call from any Ruby thread holding the GVL, and
+    // it only marks that thread's native thread as its own.
+    #[cfg(ruby_eq_4_0)]
+    unsafe {
+        rb_sys::rb_thread_lock_native_thread();
+    }
+}
+
+/// Keep what Ruby raised into a wait of the calling Thread, for the entry
+/// that made the call to raise; the first one kept wins.
+pub(crate) fn raise_later(raised: MagnusError) {
+    let Some(thread) = thread() else {
+        return;
+    };
+    with_own(thread, |own| {
+        lock(&own.raised).get_or_insert_with(|| run::Escape::new(raised));
+    });
+}
+
+/// What Ruby raised into a wait of the calling Thread, taken to raise.
+pub(crate) fn take_raised() -> Option<MagnusError> {
+    with_own(thread()?, |own| lock(&own.raised).take())
+        .flatten()
+        .map(run::Escape::into_error)
+}
+
+/// Run `f` on what `thread` keeps outside any run, made the first time it is
+/// asked for, on that Thread. None is made while Ruby collects, where nothing
+/// may be allocated.
+fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
     if let Ok(Some(own)) = thread.ivar_get::<_, Option<&ThreadTask>>(OWN) {
-        return Some(own.0.clone());
+        return Some(f(own));
     }
     // SAFETY: `rb_during_gc` only reads whether a collection is under way.
     if unsafe { rb_sys::rb_during_gc() } != 0 {
         return None;
     }
-    let task = Current::default();
-    thread.ivar_set(OWN, ThreadTask(task.clone())).ok()?;
-    Some(task)
+    keep_native_thread();
+    let own = ThreadTask {
+        task: Task::default(),
+        raised: Mutex::new(None),
+    };
+    let answer = f(&own);
+    thread.ivar_set(OWN, own).ok()?;
+    Some(answer)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

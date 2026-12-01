@@ -11,26 +11,26 @@
 //! the guest, and the run raises it once it ends.
 
 use std::ffi::CString;
-use std::os::raw::{c_char, c_int, c_long, c_void};
+use std::os::raw::{c_char, c_int, c_long};
 use std::panic::resume_unwind;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use kobako_runtime::sched::{run_killable, Current, Task};
+use kobako_runtime::sched::{self, Task};
 use kobako_runtime::Delay;
 
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
 use magnus::TypedData;
-use magnus::{prelude::*, Error as MagnusError, RClass, RModule, Ruby, Value};
+use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
 use super::current;
 use super::errors;
 use super::fork;
-use super::gvl::{self, call_via, keeping_held_jump};
+use super::gvl::keeping_held_jump;
 use super::handoff::{self, Message};
 use super::run;
 
@@ -54,8 +54,8 @@ where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
 {
-    gvl::keep_native_thread();
-    let run = run::Run::enter(ruby, waiting, release && scheduler_takes_waits(ruby))?;
+    current::settle();
+    let run = run::Run::enter(ruby, waiting, release && scheduler_takes_waits())?;
     let f = setup()?;
     let (ran, gvl) = serve(ruby, release, waiting, run.state(), f)?;
     // The caller took the GVL back without checking for interrupts, so one
@@ -98,7 +98,8 @@ fn serve<R: Send + 'static>(
         run: state.clone(),
         served: AtomicBool::new(false),
     });
-    let ended = state.lending(&line, || run_killable(|| serve_line(&line)));
+    let ended = state.lending(&line, || sched::syscall(|| serve_line(&line)));
+    line.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);
     if let Some(panic) = ended {
@@ -164,13 +165,12 @@ pub(crate) fn on_guest_stack<R>(line: &handoff::Line, f: impl FnOnce() -> R) -> 
 /// Serve what the guest hands over until the run ends or what was handed to it
 /// is answered, with the panic it ended by.
 fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
-    let current = Current::get();
-    let task = current.task();
+    let task = Task::current();
     let release = !line.keeps_gvl();
     let mut gives_up = release;
     loop {
         let message = if gives_up {
-            take_released(line, &current, &task)
+            take_released(line, &task)
         } else {
             take_in_turn(line, &task)
         };
@@ -265,146 +265,51 @@ fn timeslice_ms(value: &str) -> Option<u32> {
     u32::try_from(quantum).ok().filter(|&ms| ms > 0)
 }
 
-/// `rb_nogvl` declines to run its function while an interrupt is pending,
-/// rather than raising.
-const RB_NOGVL_INTR_FAIL: c_int = rb_sys::RB_NOGVL_INTR_FAIL as c_int;
-
-/// `rb_nogvl` may hand its function to the Fiber scheduler's
-/// `blocking_operation_wait`, which runs it on another thread while the Fiber
-/// waits; a Ruby without the hook ignores it. Ruby 3.3's headers do not name
-/// the flag, so its value is spelled here.
-const RB_NOGVL_OFFLOAD_SAFE: c_int = 0x4;
-
-/// Whether the calling Fiber's scheduler takes a wait `rb_nogvl` offers with
-/// `RB_NOGVL_OFFLOAD_SAFE`, as Ruby 3.4 and later hand one to a scheduler
-/// that defines `blocking_operation_wait`.
-fn scheduler_takes_waits(ruby: &Ruby) -> bool {
-    let offers = (
-        rb_sys::RUBY_API_VERSION_MAJOR,
-        rb_sys::RUBY_API_VERSION_MINOR,
-    ) >= (3, 4);
-    offers
-        && ruby
-            .class_object()
-            .const_get::<_, RClass>("Fiber")
-            .and_then(|fiber| fiber.funcall::<_, _, Value>("current_scheduler", ()))
-            .is_ok_and(|scheduler| {
-                !scheduler.is_nil()
-                    && scheduler
-                        .respond_to("blocking_operation_wait", true)
-                        .unwrap_or(false)
-            })
+/// Whether a Fiber scheduler takes the calling Fiber's wait for its guest: any
+/// scheduler does where the wait is on a pipe, as Ruby hands a scheduler each
+/// wait on a descriptor.
+fn scheduler_takes_waits() -> bool {
+    // SAFETY: the caller holds the GVL, and the call only reads the calling
+    // Fiber's scheduler.
+    cfg!(unix) && unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as _
 }
 
-/// What a wait without the GVL hands Ruby's unblocking function.
-struct Unblock<'a> {
-    current: &'a Current,
-    task: &'a Task,
-    line: &'a handoff::Line,
-}
-
-/// Wake the caller's wait, called by Ruby without the GVL whenever it wakes
-/// the thread, or as a Fiber scheduler cancels the wait.
-unsafe extern "C" fn unblock_wait(data: *mut c_void) {
-    // SAFETY: `released_wait` passes its own `Unblock`, alive for the whole
-    // wait Ruby calls this from.
-    let unblock = unsafe { &*data.cast::<Unblock<'_>>() };
-    unblock.line.wake_caller();
-}
-
-/// What the guest hands over next, waited for without the GVL: within a spin
-/// first, as a callback mostly comes back that soon, then in a wait a Fiber
-/// scheduler may hand to another thread, so the Thread's other Fibers run while
-/// the guest does.
-fn take_released(line: &handoff::Line, current: &Current, task: &Task) -> Message {
-    let unblock = Unblock {
-        current,
-        task,
-        line,
-    };
+/// What the guest hands over next, the caller sleeping as Ruby has a Thread
+/// wait, so Ruby gives the GVL up for it and a Fiber scheduler runs the
+/// Thread's other Fibers meanwhile. The caller takes what Ruby woke the Thread
+/// for, and interrupts the run where that raised, as the sender of a fatal
+/// signal ends a Linux task's killable waits; the guest's own waits sleep on
+/// meanwhile. The run holds what Ruby raised and raises it once it ends.
+fn take_released(line: &handoff::Line, task: &Task) -> Message {
     loop {
-        if let Some(message) = released_wait(&unblock, 0, || line.take_spinning()) {
-            return message;
-        }
-        let waited = released_wait(&unblock, RB_NOGVL_OFFLOAD_SAFE, || line.take_until_woken());
-        if let Some(message) = waited {
-            return message;
-        }
-    }
-}
-
-/// Run `take` once without the GVL. The caller takes what Ruby woke the thread
-/// for, or declined to wait under, once it holds the GVL again, and interrupts
-/// the run where that raised, as the sender of a fatal signal ends a Linux
-/// task's killable waits; the guest's own waits sleep on meanwhile. What a
-/// Fiber scheduler raises where it takes the wait over is the run's as well.
-fn released_wait(
-    unblock: &Unblock<'_>,
-    flags: c_int,
-    mut take: impl FnMut() -> Option<Message>,
-) -> Option<Message> {
-    let data = ptr::addr_of!(*unblock).cast_mut().cast::<c_void>();
-    let mut released = || {
-        current::releasing(unblock.current, || {
-            let message = take();
-            #[cfg(test)]
-            if message.is_some() {
-                tests::BEFORE_THE_GVL.reach();
+        match line.take_parked() {
+            Ok(Some(message)) => return message,
+            Ok(None) => keeping_held_jump(run::hold_interrupts),
+            Err(raised) => {
+                run::keep(raised);
+                task.interrupt();
             }
-            message
-        })
-    };
-    let mut taken = None;
-    let protected = magnus::rb_sys::protect(|| {
-        if run::pending() {
-            unblock.task.interrupt();
-        }
-        // SAFETY: `func` and `data` come from `call_via`, which keeps the
-        // closure alive across the call; `unblock` outlives it, and Ruby calls
-        // `unblock_wait` with it only while the wait runs.
-        taken = Some(call_via(&mut released, |func, closure| unsafe {
-            rb_sys::rb_nogvl(
-                Some(func),
-                closure,
-                Some(unblock_wait),
-                data,
-                RB_NOGVL_INTR_FAIL | flags,
-            )
-        }));
-        rb_sys::Qnil as rb_sys::VALUE
-    });
-    match (protected, taken) {
-        (Ok(_), Some(Ok(message))) => message,
-        // The run holds what Ruby raised and raises it once it ends; the
-        // next wait interrupts the run for it.
-        (Ok(_), _) => {
-            keeping_held_jump(run::hold_interrupts);
-            None
-        }
-        (Err(raised), _) => {
-            run::keep(raised);
-            unblock.task.interrupt();
-            None
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use magnus::prelude::*;
     use rb_sys_test_helpers::ruby_test;
 
     use super::*;
     use crate::testing::{self, Pause};
 
-    /// The caller has what the guest handed over and has not yet taken the
-    /// GVL back.
-    pub(super) static BEFORE_THE_GVL: Pause = Pause::new();
+    /// The guest did all it had to and has not yet told its caller, which
+    /// sleeps without the GVL.
+    static AS_THE_GUEST_ENDS: Pause = Pause::new();
 
     /// Whether a run whose guest does nothing held something for its caller.
     fn held_by_an_empty_run(ruby: &Ruby) -> bool {
         let waiting = Arc::new(AtomicUsize::new(0));
-        let (_, held, _) =
-            run(ruby, true, &waiting, || Ok(|| ())).expect("a run whose guest does nothing ends");
+        let (_, held, _) = run(ruby, true, &waiting, || Ok(|| AS_THE_GUEST_ENDS.reach()))
+            .expect("a run whose guest does nothing ends");
         held.is_some()
     }
 
@@ -431,7 +336,7 @@ mod tests {
     fn an_interrupt_landing_as_a_run_ends_is_held_for_its_caller() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let held = testing::interrupted_at(&ruby, &BEFORE_THE_GVL, held_by_an_empty_run)
+        let held = testing::interrupted_at(&ruby, &AS_THE_GUEST_ENDS, held_by_an_empty_run)
             .and_then(bool::try_convert);
         assert_eq!(
             held.ok(),

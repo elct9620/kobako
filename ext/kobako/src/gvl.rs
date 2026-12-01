@@ -1,23 +1,22 @@
-//! Giving the GVL up and taking it back, for a wait the runtime makes and for
-//! what a guest asks of Ruby.
+//! Giving the GVL up and taking it back, for what a guest asks of Ruby and
+//! for a Thread that sleeps on a parker of its own.
 //!
 //! `reenter` is how the guest's thread asks, and runs inline where the GVL is
 //! already held, so a callback takes interrupts as the Host App's own mask
 //! allows.
 //!
-//! A wait without the GVL uses `rb_thread_call_without_gvl2`, which declines
-//! rather than raises, and never takes the GVL back while it waits: what Ruby
-//! wakes the Thread for ends the wait, and `restarting` takes it where the
-//! call was made, as Ruby has an extension do. Each direction runs its
-//! closure through a `catch_unwind` trampoline, as a panic must never cross a
-//! C frame.
+//! `region` gives the GVL up through `rb_thread_call_without_gvl2`, which
+//! declines rather than raises, and never takes the GVL back while it
+//! sleeps: what Ruby wakes the Thread for ends the sleep, and `restarting`
+//! takes it where the call was made, as Ruby has an extension do. Each
+//! direction runs its closure through a `catch_unwind` trampoline, as a panic
+//! must never cross a C frame.
 
-use std::cell::Cell;
 use std::os::raw::c_void;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::ptr;
 
-use kobako_runtime::sched::{self, run_killable, Blocking, Current, Task};
+use kobako_runtime::sched::{self, Task, ThreadParker};
 use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue};
 use kobako_runtime::Errno;
 
@@ -27,130 +26,73 @@ use super::current;
 use super::handoff;
 use super::run;
 
-/// Keep the calling Ruby thread on the native thread it runs on, for good, as
-/// Go's `LockOSThread` does. Nothing a run keeps needs it, as a Thread carries
-/// its task wherever Ruby goes on with it. It keeps the Thread off Ruby's M:N
-/// scheduler, which itself fails a process whose Threads give the GVL up for
-/// a run: Ruby 4.0 crashes as it exits about one time in twenty, and Ruby 3.4
-/// crashes or stops for good a few times in a thousand. Ruby 3.3 has no such
-/// call.
-pub(super) fn keep_native_thread() {
-    // SAFETY: CRuby allows the call from any Ruby thread holding the GVL, and
-    // it only marks that thread's native thread as its own.
-    #[cfg(ruby_gte_3_4)]
-    unsafe {
-        rb_sys::rb_thread_lock_native_thread();
-    }
+/// What Ruby's unblocking function reaches while a region sleeps.
+struct Sleeper<'a> {
+    /// The task a wake of Ruby's is a signal pending on, for a wait of the
+    /// runtime's.
+    task: Option<&'a Task>,
+    parker: &'a dyn ThreadParker,
 }
 
-fn region<F, R>(release: bool, f: F) -> R
-where
-    F: FnOnce() -> R,
-{
-    if !release {
-        return f();
-    }
-    // What Ruby wakes the Thread for meanwhile is a signal pending on its task,
-    // which ends the wait for the entry that made the call to take. A run
-    // already holding what ends it stops the wait as a fatal one does.
-    let task = Task::current();
-    let task_ptr = ptr::addr_of!(task).cast_mut().cast::<c_void>();
-    // Asked while the GVL is held, as the wait cannot ask Ruby who it is.
-    let current = Current::get();
-    let f = Cell::new(Some(f));
-    let take = || f.take().expect("a region runs its closure once");
-    let mut released = || current::releasing(&current, take());
-    run_killable(|| {
-        let ran = call_via(&mut released, |func, data| {
-            if run::pending() {
-                task.interrupt();
-            }
-            // SAFETY: `func` and `data` come from `call_via`, which keeps the
-            // closure alive across the call; `task` outlives it on this frame,
-            // and Ruby calls `signal_task` with it only while the region runs.
-            unsafe {
-                rb_sys::rb_thread_call_without_gvl2(Some(func), data, Some(signal_task), task_ptr)
-            }
-        });
-        match ran {
-            Ok(value) => value,
-            // Ruby declines to give the GVL up while it holds anything for the
-            // Thread, so the wait runs with the GVL kept and ends at once, as
-            // a signal pending when a Linux task sleeps ends the sleep.
-            Err(_) => {
-                task.signal();
-                take()()
-            }
+/// Run `sleep`, which sleeps on `parker`, with the GVL given up, so an owner
+/// asking a Filesystem written in Ruby, or a mount's block, can take the GVL
+/// and finish. What Ruby wakes the Thread for ends the sleep, and is a signal
+/// pending on `task` where the sleep is a wait of the runtime's. Ruby
+/// declines to give the GVL up while it holds anything for the Thread, so the
+/// sleep ends before it began, as a signal pending when a Linux task sleeps
+/// ends the sleep.
+pub(crate) fn region(task: Option<&Task>, parker: &dyn ThreadParker, sleep: impl FnOnce()) {
+    let sleeper = Sleeper { task, parker };
+    let data = ptr::addr_of!(sleeper).cast_mut().cast::<c_void>();
+    // SAFETY: `func` and `closure` come from `call_via`, which keeps the
+    // closure alive across the call; `sleeper` outlives it on this frame, and
+    // Ruby calls `wake_sleeper` with it only while the region runs.
+    let slept = call_via(sleep, |func, closure| unsafe {
+        rb_sys::rb_thread_call_without_gvl2(Some(func), closure, Some(wake_sleeper), data)
+    });
+    if slept.is_err() {
+        if let Some(task) = task {
+            task.signal();
         }
-    })
+    }
 }
 
 /// Make `call` again each time a signal ended its wait, taking what Ruby woke
 /// the Thread for in between, as Linux restarts a call once the signal that
-/// woke it is handled. What Ruby raises there is raised by the entry itself,
-/// as the Host App's own mask allows.
+/// woke it is handled. What Ruby raised into a wait of the call, or raises
+/// there, is raised by the entry itself, as the Host App's own mask allows,
+/// though the call answered as it was raised.
 pub(crate) fn restarting<T>(
     ruby: &Ruby,
     mut call: impl FnMut() -> Result<T, Errno>,
 ) -> Result<Result<T, Errno>, MagnusError> {
     loop {
-        match call() {
-            Err(Errno::Restart) => {
-                sched::exit_to_user_mode();
-                keeping_held_jump(|| ruby.thread_check_ints())?;
-            }
-            answer => return Ok(answer),
+        let answer = call();
+        let restart = matches!(answer, Err(Errno::Restart));
+        if restart {
+            sched::exit_to_user_mode();
         }
+        if let Some(raised) = current::take_raised() {
+            return Err(raised);
+        }
+        if !restart {
+            return Ok(answer);
+        }
+        keeping_held_jump(|| ruby.thread_check_ints())?;
     }
 }
 
-/// Signal the Thread's task, called by Ruby without the GVL as the region's
-/// unblocking function, whenever it wakes the Thread: for an exception, a
-/// trap, or `Thread#wakeup`, which only the GVL tells apart.
-unsafe extern "C" fn signal_task(task: *mut c_void) {
-    // SAFETY: `region` passes its own `Task`, alive for the whole region
+/// End the region's sleep, called by Ruby without the GVL as its unblocking
+/// function, whenever it wakes the Thread: for an exception, a trap, or
+/// `Thread#wakeup`, which only the GVL tells apart.
+unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
+    // SAFETY: `region` passes its own `Sleeper`, alive for the whole region
     // Ruby calls this from.
-    let task = unsafe { &*task.cast::<Task>() };
-    task.signal();
-}
-
-/// Whether this thread holds the GVL: outside any released region.
-fn holds() -> bool {
-    !current::is_released()
-}
-
-/// A thread waits for a lock or a host-side event without the GVL, so an
-/// owner asking a Filesystem written in Ruby, or a mount's block, can take
-/// the GVL and finish, and other Threads run while the guest sleeps.
-///
-/// A guest's thread waits killable: its caller is the one Ruby wakes, and
-/// interrupts the run once it holds what ends it. A Ruby Thread has nobody to
-/// ask Ruby for it while it waits, so its wait is interruptible, and the entry
-/// that made the call asks through `restarting`.
-pub(crate) struct GvlFreeWait;
-
-impl Blocking for GvlFreeWait {
-    fn wait(&self, wait: &mut dyn FnMut()) {
-        if handoff::on_guest() {
-            return handoff::wait_releasing(wait);
-        }
-        if holds_gvl() {
-            keep_native_thread();
-        }
-        region(holds(), || sched::interruptible(wait));
+    let sleeper = unsafe { &*sleeper.cast::<Sleeper<'_>>() };
+    if let Some(task) = sleeper.task {
+        task.signal();
     }
-
-    fn current(&self) -> Option<Current> {
-        current::task()
-    }
-}
-
-/// Whether the calling thread holds the GVL: a Ruby thread outside any
-/// stretch this extension spends without it.
-pub(crate) fn holds_gvl() -> bool {
-    // SAFETY: `ruby_native_thread_p` only asks whether the calling thread is
-    // Ruby's, on any thread.
-    !handoff::on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0 && holds()
+    sleeper.parker.unpark();
 }
 
 /// Run `f` as `reenter` does, recorded as a span named `name` from the call
@@ -289,21 +231,21 @@ mod tests {
 
     /// Whether the calling Thread, outside any run, has a fatal signal pending.
     fn has_a_fatal_signal_pending(_: &Ruby) -> bool {
-        run_killable(|| sched::pending_fatal_signal().is_some())
+        sched::syscall(|| sched::fatal_signal().is_some())
     }
 
     #[ruby_test]
     fn a_thread_outside_a_run_is_one_task_across_giving_the_gvl_up() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let (another, own) = run_killable(|| {
+        let (another, own) = sched::syscall(|| {
             Task::current().interrupt();
             let another = ruby
                 .thread_create_from_fn(has_a_fatal_signal_pending)
                 .funcall("value", ())
                 .and_then(bool::try_convert);
             testing::leave_the_gvl();
-            (another.ok(), sched::pending_fatal_signal().is_some())
+            (another.ok(), sched::fatal_signal().is_some())
         });
         assert_eq!(
             (another, own),
@@ -325,16 +267,12 @@ mod tests {
         (made, answer)
     }
 
-    // @behavior S-282
-    #[ruby_test]
-    fn a_wait_ruby_declines_for_what_raises_nothing_is_made_again() {
+    /// Leave an interrupt pending on this Thread that raises nothing, as
+    /// Ruby's timer asking for a turn does.
+    fn what_raises_nothing_is_pending() {
         unsafe extern "C" fn nothing(_: *mut c_void) {}
 
-        let ruby = Ruby::get().unwrap();
-        testing::kobako(&ruby);
-        // SAFETY: the job does nothing and takes no argument; triggering it
-        // leaves an interrupt pending on this Thread that raises nothing, as
-        // Ruby's timer asking for a turn does.
+        // SAFETY: the job does nothing and takes no argument.
         unsafe {
             rb_sys::rb_postponed_job_trigger(rb_sys::rb_postponed_job_preregister(
                 0,
@@ -342,12 +280,43 @@ mod tests {
                 ptr::null_mut(),
             ));
         }
-        let (made, answer) = waits_made(&ruby);
+    }
+
+    // @behavior S-282
+    #[ruby_test]
+    fn a_wait_begun_with_what_raises_nothing_pending_lasts_until_its_own_end() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        what_raises_nothing_is_pending();
+        let started = Instant::now();
+        let (_, answer) = waits_made(&ruby);
         assert_eq!(
-            (made, answer.ok()),
-            (2, Some(Ok(None))),
-            "a wait begun while Ruby holds only what raises nothing for the Thread must end \
-             to be made again, and the wait made again must last until its own end"
+            (answer.ok(), started.elapsed() >= Duration::from_millis(10)),
+            (Some(Ok(None)), true),
+            "a wait begun while Ruby holds only what raises nothing for the Thread must go on \
+             until its own end, and answer as a wait nothing woke"
+        );
+    }
+
+    #[ruby_test]
+    fn a_sleep_ruby_declines_to_give_the_gvl_up_for_is_a_signal_on_its_task() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let (slept, signalled) = sched::syscall(|| {
+            what_raises_nothing_is_pending();
+            let task = Task::current();
+            let parker = sched::own_parker();
+            let mut slept = false;
+            region(Some(&task), parker.as_ref(), || slept = true);
+            let ends = Instant::now() + Duration::from_millis(10);
+            (slept, do_poll(|| Some(ends), |_| None::<()>))
+        });
+        let _ = ruby.thread_check_ints();
+        assert_eq!(
+            (slept, signalled),
+            (false, Err(Errno::Restart)),
+            "a sleep begun while Ruby holds something for the Thread must not begin, so the \
+             wait it belongs to ends for its entry to ask Ruby"
         );
     }
 
@@ -395,29 +364,6 @@ mod tests {
             (1, true),
             "a wait outside any run, begun as a trap whose handler raises is pending, must \
              end at once, and the call must raise what the handler raised"
-        );
-    }
-
-    #[ruby_test]
-    fn a_wait_without_the_gvl_carries_the_task_it_was_entered_with() {
-        let ruby = Ruby::get().unwrap();
-        testing::kobako(&ruby);
-        let waited_as = Current::default();
-        let wait = || current::releasing(&waited_as, || Task::current().interrupt());
-        // SAFETY: `func` and `data` come from `call_via`, which keeps the
-        // closure alive across the call, on a Thread holding the GVL.
-        let waited = call_via(wait, |func, data| unsafe {
-            rb_sys::rb_thread_call_without_gvl2(Some(func), data, None, ptr::null_mut())
-        });
-        let reached = waited_as.clone();
-        let interrupted = std::thread::spawn(move || reached.carry(sched::pending_fatal_signal))
-            .join()
-            .expect("a thread reading a task's signal ends");
-        assert_eq!(
-            (waited.is_ok(), interrupted),
-            (true, Some(sched::FatalSignal::Interrupt)),
-            "a wait without the GVL must go on as the task it was entered with, so an \
-             interrupt of it lands on that task"
         );
     }
 }

@@ -2761,3 +2761,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a `Thread.handle_interrupt` of the Host App deferring one exception around it |
 | When | another Thread raises that exception into it, then one the mask lets through |
 | Then | the build raises the second alone, and the first as the mask lifts, as a Ruby `Mutex` waits |
+
+## `S-284` Runs at once on a host out of descriptors each answer
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-228`, `FS-217` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host process with no descriptor free, and a Sandbox releasing the GVL |
+| When | two Threads each run it, both runs standing in a Service at once |
+| Then | each run answers |
