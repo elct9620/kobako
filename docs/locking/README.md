@@ -32,7 +32,7 @@ Every lock sits in one of three tiers. A thread holding one tier waits only for 
 ```
 
 - (a) `i_rwsem`, `rename_mutex`, an Overlay entry's copy-up lock, and a dentry in lookup. A callback is a Ruby Filesystem's method or a mount's block, which takes the GVL while the run holds one of these.
-- (b) Ruby's GVL. A thread holding it may take a sleeping lock that is free, but gives the GVL up before it waits, through the registered `Blocking`. A waiting thread takes it back only to handle a signal, holding no lock of tier (c). A run's caller waiting for its guest under `:hold` gives it up each quantum, holding no lock at all.
+- (b) Ruby's GVL. A thread holding it may take a sleeping lock that is free, but gives the GVL up before it waits, through the registered `Blocking`. A waiting thread never takes it back before its wait ends. A run's caller waiting for its guest under `:hold` gives it up each quantum, holding no lock at all.
 - (c) Every other lock. It never calls Ruby and never waits through the `Blocking`.
 
 ### GVL Modes
@@ -55,12 +55,12 @@ A run's guest stands on a thread of its own, and its caller serves what the gues
 | the guest's | the Wasm frames, and the sleeping locks the run takes | its caller's answer to a callback |
 | the caller's | the GVL for a callback, or a quantum as it waits under `:hold` | the guest's next callback or its end |
 
-A deadline, an interrupt, or a signal stops a run at these points.
+A deadline or an interrupt stops a run at these points.
 
 | Stop | Reaches the guest |
 |---|---|
 | a deadline, or the run's interrupt | at its next wait, or within an epoch tick as it computes |
-| a signal Ruby sends the run | handled at its next wait, tick, or caller's yield, as `exit_to_user_mode` does |
+| what Ruby raises into the caller | as the run's interrupt, once the caller holds the GVL |
 
 Some contention shows only under `:release` or a long `:hold` run, such as a `..` meeting a rename on a shared Filesystem. It is a lock's scope showing, not the GVL's.
 
@@ -168,7 +168,7 @@ A group edge is an edge that leaves a group. Each states what the group holds as
 
 A thread holding the GVL that must wait for a sleeping lock gives the GVL up first. The `Blocking` the Ruby gem registers does this for every wait, under [`:hold`](../guides/concurrency.md#gvl-modes) too. There a guest's thread has its caller give the GVL up for the wait.
 
-Ruby wakes a waiting thread alike for an exception, a trap, or `Thread#wakeup`. The `Blocking` takes the GVL to tell them apart, then gives it up and waits on, unless the wakeup raised. It takes the GVL as a callback does, so the crossing is the same vfs to ruby edge. `Locks.tla` lets each waiting thread do this once.
+A waiting thread holds no GVL until its wait ends, so the wait itself crosses no edge. [Wait States](#wait-states) sets what ends a wait Ruby wakes.
 
 ```
 Thread A        i_rwsem       Thread B          GVL
@@ -187,6 +187,28 @@ Thread A        i_rwsem       Thread B          GVL
 ```
 
 Without it, thread B keeps the GVL that thread A's callback needs, and each waits on the other. `VfsCallbackHoldingGvl.tla` reaches that deadlock.
+
+### Wait States
+
+A wait has one of two states, as a Linux task's sleep has. The frontend picks the state by who can ask Ruby what woke the thread.
+
+| Thread | State | When Ruby wakes it |
+|---|---|---|
+| a guest's | killable | its caller asks Ruby, and interrupts the run for what raised |
+| a Ruby Thread | interruptible | the wait ends, and the entry asks Ruby, then calls again |
+
+An interruptible wait ends with ERESTARTSYS, which no guest sees. The entry asks under the Host App's own mask, so an exception it defers stays deferred, as across a Ruby `Mutex`. `WaitSignal.tla` checks the entry's way beside two it replaced.
+
+#### Linux Differences
+
+The states are Linux's, and four points differ from it. Guest and Ruby threads share the vfs code, a thread outlives its run, and only the GVL tells Ruby's signals apart.
+
+| Point | Linux | kobako |
+|---|---|---|
+| who picks the state | each call site | the frontend, for the thread |
+| who restarts a call | the kernel, rewinding it | the entry, calling again |
+| how long a fatal signal lasts | as its task does | until the outermost stretch ends |
+| who finds a signal fatal | its sender, at once | the caller, holding the GVL |
 
 ### Request Futures
 
@@ -351,8 +373,11 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateCheckApart` | the same with the check and the close apart | deadlock |
 | `ForkGateCollectedEarly` | a collected run counted out before its guest ends | deadlock |
 | `ForkGateHookWaits` | a `_fork` hook inside the gate waiting for a run | deadlock |
+| `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry | ok |
+| `WaitSignalInterrupt` | the same with nobody making the call again | violated |
+| `WaitSignalInPlace` | the same asked inside the wait | violated |
 
-`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` stands apart too, as it models runs rather than locks.
+`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` stands apart too, as it models runs rather than locks, and `WaitSignal.tla` as it models one Thread's calls.
 
 ### Model Checks
 

@@ -92,6 +92,11 @@ A run waiting on the host goes on through a `Thread#wakeup` or a
 trap that raises nothing. A wakeup that raises ends the run's waits, and the run
 raises it once it ends.
 
+A Thread of your own may wait for a lock too, as `Overlay.new` waits for a
+Tmpfs a run writes. It waits as it would for a Ruby `Mutex`. What raises is
+raised by that call, and an exception your `Thread.handle_interrupt` defers
+stays deferred.
+
 ### M:N Scheduler
 
 Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a Thread between native

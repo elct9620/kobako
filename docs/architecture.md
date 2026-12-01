@@ -210,7 +210,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a lookup, a connection, or a request the guest makes | a socket layer or L7 proxy call, past the entries' policies |
 | how a connection or a request leaves the host | a `ProtocolFamily` |
 | how a name the guest or a request names is answered | a `Resolver` |
-| how a Frontend's thread waits, handles a signal, and which run it carries | a `Blocking`, registered once |
+| how a Frontend's thread waits, and which run it carries | a `Blocking`, registered once |
+| a Frontend's wait that any signal ends, for its entry to make again | `sched::interruptible` |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the record | an `Exception` beside the Reply in an `Answer` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |

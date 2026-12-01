@@ -7,27 +7,24 @@
 \*   <<"acqR", l, r>>  take l; where another thread holds it, let go of r
 \*                     first and wait, then take l, then wait to take r back,
 \*                     as a wait through the registered Blocking gives up the
-\*                     GVL and takes it back once the lock is held; while it
-\*                     waits for l, it may take r and let it go once, as the
-\*                     Blocking takes the GVL to handle a signal
+\*                     GVL and takes it back once the lock is held
 EXTENDS Naturals, Sequences
 
 CONSTANTS Threads, LockSet, NoOne, Scripts
 
-VARIABLES owner, pc, dropped, signalled
-vars == <<owner, pc, dropped, signalled>>
+VARIABLES owner, pc, dropped
+vars == <<owner, pc, dropped>>
 
 Init == /\ owner = [l \in LockSet |-> NoOne]
         /\ pc = [t \in Threads |-> 1]
         /\ dropped = [t \in Threads |-> NoOne]
-        /\ signalled = [t \in Threads |-> FALSE]
 
 Done(t) == pc[t] > Len(Scripts[t])
 
 Take(t, l) == /\ owner[l] = NoOne
               /\ owner' = [owner EXCEPT ![l] = t]
               /\ pc' = [pc EXCEPT ![t] = @ + 1]
-              /\ UNCHANGED <<dropped, signalled>>
+              /\ UNCHANGED dropped
 
 Step(t) ==
   /\ ~Done(t)
@@ -36,7 +33,7 @@ Step(t) ==
        [] op[1] = "rel" ->
             /\ owner' = [owner EXCEPT ![op[2]] = NoOne]
             /\ pc' = [pc EXCEPT ![t] = @ + 1]
-            /\ UNCHANGED <<dropped, signalled>>
+            /\ UNCHANGED dropped
        [] op[1] = "acqR" ->
             \/ dropped[t] = NoOne /\ Take(t, op[2])
             \/ /\ dropped[t] = NoOne
@@ -44,33 +41,18 @@ Step(t) ==
                /\ owner[op[3]] = t
                /\ owner' = [owner EXCEPT ![op[3]] = NoOne]
                /\ dropped' = [dropped EXCEPT ![t] = op[3]]
-               /\ UNCHANGED <<pc, signalled>>
+               /\ UNCHANGED pc
             \/ /\ dropped[t] = op[3]
                /\ owner[op[2]] = NoOne
                /\ owner[op[3]] # t
                /\ owner' = [owner EXCEPT ![op[2]] = t]
-               /\ UNCHANGED <<pc, dropped, signalled>>
+               /\ UNCHANGED <<pc, dropped>>
             \/ /\ dropped[t] = op[3]
                /\ owner[op[2]] = t
                /\ owner[op[3]] = NoOne
                /\ owner' = [owner EXCEPT ![op[3]] = t]
                /\ dropped' = [dropped EXCEPT ![t] = NoOne]
                /\ pc' = [pc EXCEPT ![t] = @ + 1]
-               /\ UNCHANGED signalled
-            \* Handling a signal: take r while still waiting for l ...
-            \/ /\ dropped[t] = op[3]
-               /\ owner[op[2]] # t
-               /\ owner[op[3]] = NoOne
-               /\ ~signalled[t]
-               /\ owner' = [owner EXCEPT ![op[3]] = t]
-               /\ signalled' = [signalled EXCEPT ![t] = TRUE]
-               /\ UNCHANGED <<pc, dropped>>
-            \* ... and let it go again before waiting on.
-            \/ /\ dropped[t] = op[3]
-               /\ owner[op[2]] # t
-               /\ owner[op[3]] = t
-               /\ owner' = [owner EXCEPT ![op[3]] = NoOne]
-               /\ UNCHANGED <<pc, dropped, signalled>>
 
 \* Every script ran to its end; stuttering here is no deadlock.
 Finished == /\ \A t \in Threads : Done(t)
