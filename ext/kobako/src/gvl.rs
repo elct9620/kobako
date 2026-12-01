@@ -41,21 +41,48 @@ struct Sleeper<'a> {
 /// declines to give the GVL up while it holds anything for the Thread, so the
 /// sleep ends before it began, as a signal pending when a Linux task sleeps
 /// ends the sleep.
-pub(crate) fn region(task: Option<&Task>, parker: &dyn ThreadParker, sleep: impl FnOnce()) {
+///
+/// Where `offload` says so, Ruby may hand the sleep to a Fiber scheduler's
+/// `blocking_operation_wait`, which runs it on another thread while the
+/// Fiber waits, so the Thread's other Fibers run meanwhile; what the
+/// scheduler raises where it takes the sleep over is answered.
+pub(crate) fn region(
+    task: Option<&Task>,
+    parker: &dyn ThreadParker,
+    offload: bool,
+    sleep: impl FnOnce(),
+) -> Result<(), MagnusError> {
     let sleeper = Sleeper { task, parker };
     let data = ptr::addr_of!(sleeper).cast_mut().cast::<c_void>();
-    // SAFETY: `func` and `closure` come from `call_via`, which keeps the
-    // closure alive across the call; `sleeper` outlives it on this frame, and
-    // Ruby calls `wake_sleeper` with it only while the region runs.
-    let slept = call_via(sleep, |func, closure| unsafe {
-        rb_sys::rb_thread_call_without_gvl2(Some(func), closure, Some(wake_sleeper), data)
+    let flags = RB_NOGVL_INTR_FAIL | if offload { RB_NOGVL_OFFLOAD_SAFE } else { 0 };
+    let mut slept = false;
+    let entered = magnus::rb_sys::protect(|| {
+        // SAFETY: `func` and `closure` come from `call_via`, which keeps the
+        // closure alive across the call; `sleeper` outlives it on this frame,
+        // and Ruby calls `wake_sleeper` with it only while the region runs.
+        // What Ruby raises lands in this `protect`.
+        slept = call_via(sleep, |func, closure| unsafe {
+            rb_sys::rb_nogvl(Some(func), closure, Some(wake_sleeper), data, flags)
+        })
+        .is_ok();
+        rb_sys::Qnil as rb_sys::VALUE
     });
-    if slept.is_err() {
+    if !slept {
         if let Some(task) = task {
             task.signal();
         }
     }
+    entered.map(drop)
 }
+
+/// `rb_nogvl` declines to run its function while Ruby holds anything for the
+/// Thread, rather than raising.
+const RB_NOGVL_INTR_FAIL: std::os::raw::c_int = rb_sys::RB_NOGVL_INTR_FAIL as std::os::raw::c_int;
+
+/// `rb_nogvl` may hand its function to the Fiber scheduler's
+/// `blocking_operation_wait`; a Ruby without the hook ignores it. Ruby 3.3's
+/// headers do not name the flag, so its value is spelled here.
+const RB_NOGVL_OFFLOAD_SAFE: std::os::raw::c_int = 0x4;
 
 /// Make `call` again each time a signal ended its wait, taking what Ruby woke
 /// the Thread for in between, as Linux restarts a call once the signal that
@@ -307,7 +334,7 @@ mod tests {
             let task = Task::current();
             let parker = sched::own_parker();
             let mut slept = false;
-            region(Some(&task), parker.as_ref(), || slept = true);
+            let _ = region(Some(&task), parker.as_ref(), false, || slept = true);
             let ends = Instant::now() + Duration::from_millis(10);
             (slept, do_poll(|| Some(ends), |_| None::<()>))
         });

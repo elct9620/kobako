@@ -126,7 +126,8 @@ runs where a Fiber scheduler can switch them.
 |---|---|
 | is in a Service doing scheduler-aware I/O | run |
 | waits on a guest releasing the GVL, off Windows | run |
-| waits on a guest releasing the GVL, on Windows | wait, until the run ends |
+| waits on a guest releasing the GVL, on Windows, under a scheduler with `blocking_operation_wait` | run |
+| waits on a guest releasing the GVL, on Windows, under another scheduler | wait, until the run ends |
 | waits on a guest keeping the GVL | wait, until the run ends |
 
 A run waits for its guest in a wait of Ruby's own, which Ruby hands to any

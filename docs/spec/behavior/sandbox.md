@@ -2171,9 +2171,10 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Fiber scheduler, a host that is not Windows, and Sandboxes releasing the GVL |
+| Given | a Fiber scheduler, on Windows one that runs a blocking operation on another thread |
+| Given | Sandboxes releasing the GVL |
 | When | two Fibers on one Thread each run a guest that computes until the other's has begun |
-| Then | both runs finish, so the scheduler ran the other Fiber while each waited. A run waits in a wait of Ruby's own, which Ruby hands to any scheduler |
+| Then | both runs finish, so the scheduler ran the other Fiber while each waited |
 
 ## `S-235` A Fiber scheduler stopping a Fiber whose run waits on its guest ends that run
 
@@ -2183,7 +2184,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Fiber scheduler, and a host that is not Windows |
+| Given | a Fiber scheduler, on Windows one that runs a blocking operation on another thread |
 | When | it stops a Fiber whose run waits on a guest that computes without end |
 | Then | the run ends before its deadline raising what the scheduler raised, and the next run answers |
 
@@ -2545,7 +2546,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Fiber scheduler, a host that is not Windows, and Sandboxes releasing the GVL |
+| Given | a Fiber scheduler, on Windows one that runs a blocking operation on another thread |
+| Given | Sandboxes releasing the GVL |
 | When | a mount's block schedules a Fiber whose Sandbox writes to the Tmpfs, then returns without waiting for it |
 | Then | the write waits until the block's run lets go of the directory, then succeeds. CRuby hands a Mutex wait to the scheduler the same way. A run on a Fiber the block resumes and waits on fails only at its timeout |
 

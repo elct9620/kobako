@@ -75,10 +75,7 @@ impl RubyParker {
         match self {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wait(until).map(drop),
-            Self::Region(own) => {
-                gvl::region(None, own.as_ref(), || own.park(until));
-                Ok(())
-            }
+            Self::Region(own) => gvl::region(None, own.as_ref(), true, || own.park(until)),
         }
     }
 
@@ -120,7 +117,8 @@ impl ThreadParker for RubyParker {
                     Task::current().interrupt();
                 }
                 let task = Task::current();
-                gvl::region(Some(&task), own.as_ref(), || own.park(until));
+                // Ruby raises nothing into a sleep no scheduler takes over.
+                let _ = gvl::region(Some(&task), own.as_ref(), false, || own.park(until));
             }
         }
     }

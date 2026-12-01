@@ -16,6 +16,12 @@ class TestE2EFiberSchedulerWait < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release, timeout: 30)
   RUBY
 
+  # Ends a child whose Async has no worker pool before it runs anything.
+  WORKER_POOL = <<~RUBY
+    require "async"
+    abort "no-worker-pool" unless defined?(IO::Event::WorkerPool)
+  RUBY
+
   # Each guest marks its file on a shared +Tmpfs+, then computes until the
   # other's is there, so both finish only if the scheduler runs the other
   # run's fiber while the first waits on its guest; run one after the other,
@@ -101,11 +107,16 @@ class TestE2EFiberSchedulerWait < Minitest::Test
 
   private
 
-  # Windows has no wait on a descriptor another thread ends at once, so a run
-  # there keeps its whole Thread waiting.
+  # On Windows a run's wait reaches a scheduler only through
+  # +blocking_operation_wait+, which Async offers with its worker pool, and
+  # io-event builds that only where Ruby offers the hook's operations.
   def run_under_a_scheduler(script)
-    skip "a run on Windows waits with its whole Thread" if Gem.win_platform?
+    return run_ruby(script) unless Gem.win_platform?
 
-    run_ruby(script)
+    run_ruby(WORKER_POOL + script, env: { "ASYNC_SCHEDULER_WORKER_POOL" => "true" })
+  rescue Minitest::Assertion => e
+    raise unless e.message.include?("no-worker-pool")
+
+    skip "Async's worker pool needs a Ruby whose scheduler hook it can build on"
   end
 end

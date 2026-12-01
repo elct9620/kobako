@@ -24,6 +24,7 @@ use kobako_runtime::Delay;
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
+use magnus::value::ReprValue;
 use magnus::TypedData;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
@@ -265,13 +266,26 @@ fn timeslice_ms(value: &str) -> Option<u32> {
     u32::try_from(quantum).ok().filter(|&ms| ms > 0)
 }
 
-/// Whether a Fiber scheduler takes the calling Fiber's wait for its guest: any
-/// scheduler does where the wait is on a pipe, as Ruby hands a scheduler each
-/// wait on a descriptor.
+/// Whether a Fiber scheduler takes the calling Fiber's wait for its guest. Any
+/// scheduler does where the wait is Ruby's own, as Ruby hands a scheduler
+/// each wait on a descriptor. On Windows the wait is a sleep Ruby offers to a
+/// scheduler that defines `blocking_operation_wait`, from Ruby 3.4 on.
 fn scheduler_takes_waits() -> bool {
     // SAFETY: the caller holds the GVL, and the call only reads the calling
-    // Fiber's scheduler.
-    cfg!(unix) && unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as _
+    // Fiber's scheduler, as a Ruby object.
+    let scheduler = unsafe { Value::from_raw(rb_sys::rb_fiber_scheduler_current()) };
+    if scheduler.is_nil() {
+        return false;
+    }
+    let offers = (
+        rb_sys::RUBY_API_VERSION_MAJOR,
+        rb_sys::RUBY_API_VERSION_MINOR,
+    ) >= (3, 4);
+    cfg!(unix)
+        || (offers
+            && scheduler
+                .respond_to("blocking_operation_wait", true)
+                .unwrap_or(false))
 }
 
 /// What the guest hands over next, the caller sleeping as Ruby has a Thread
