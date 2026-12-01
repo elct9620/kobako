@@ -101,7 +101,7 @@ each such Thread a native thread of its own.
 
 | Ruby | A Thread that runs a Sandbox | The scheduler otherwise |
 |---|---|---|
-| 3.4 and later | keeps one native thread from its first run on | may crash or stop the process |
+| 3.4 and later | keeps one native thread from its first run on | crashed or stopped the process on 3.4 and 4.0 |
 | 3.3 | may still move, as Ruby 3.3 offers no such request | may crash or stop the process |
 
 ## Fiber Schedulers
