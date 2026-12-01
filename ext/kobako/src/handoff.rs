@@ -755,4 +755,43 @@ mod tests {
              runs to take"
         );
     }
+
+    /// An idle guest thread taken for a run, one started first where the
+    /// process has none. It needs no Ruby, and runs longer than a Ruby test
+    /// may, so it stands beside them.
+    fn idle_guest() -> Guest {
+        let give_up = Instant::now() + IDLE_LIMIT;
+        loop {
+            let mut guest = Guest::take().expect("a guest thread is free for the test");
+            if guest.worker.is_some() {
+                return guest;
+            }
+            assert!(
+                Instant::now() < give_up,
+                "no started guest thread went idle"
+            );
+            let spinners = guests(|guests| guests.spinners.clone());
+            spawn(Box::new(|| Box::new(|| {})), spinners).expect("the host starts a guest thread");
+            guest.held = false;
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn an_idle_guest_thread_taken_as_its_limit_passes_and_given_back_still_ends() {
+        let guest = idle_guest();
+        let thread = Arc::downgrade(&guest.worker.as_ref().expect("an idle thread").jobs);
+        thread::sleep(IDLE_LIMIT + Duration::from_secs(1));
+        drop(guest);
+        let give_up = Instant::now() + IDLE_LIMIT * 3;
+        while thread.strong_count() > 0 && Instant::now() < give_up {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            thread.strong_count(),
+            0,
+            "a guest thread taken for a run as its idle limit passed, and given back with no run \
+             started on it, must end once it stays idle for the limit again"
+        );
+    }
 }
