@@ -117,6 +117,7 @@ class TestE2EFiberSchedulerWait < Minitest::Test
   rescue Minitest::Assertion => e
     raise unless e.message.include?("no-worker-pool")
 
+    flunk "Async's worker pool is not built under CI, so no test here witnesses Windows" if ENV["CI"]
     skip "Async's worker pool needs a Ruby whose scheduler hook it can build on"
   end
 end
