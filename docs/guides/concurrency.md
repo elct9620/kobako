@@ -36,9 +36,38 @@ tenant's files or user from another's.
 
 ## Run Count
 
-kobako runs as many Invocations at once as your Threads and Fibers start. Each
-takes a guest thread and address space from the process, so one the process
-has no room for raises at once.
+A process keeps one guest thread for each CPU it may use, and never fewer than
+two. So it runs that many Invocations at once, and a run past them waits its
+turn. No option sets the count.
+
+| A run started | While every guest thread carries a run |
+|---|---|
+| by a Thread running nothing else | waits, as for a Ruby `Mutex` |
+| on a Fiber whose waits a Fiber scheduler takes | waits, as the Thread's other Fibers run |
+| inside a Service or a mount's block | raises `Kobako::TrapError` |
+| on another Fiber no scheduler waits for | raises `Kobako::TrapError` |
+
+A run's `timeout` counts from its guest's start, so the wait is no part of it.
+An interrupt ends the wait, and `Sandbox#stat(:runs_waiting)` counts it.
+
+### Held Threads
+
+A run keeps its guest thread until it ends, whatever it waits on meanwhile.
+
+| A run that | Keeps other runs waiting |
+|---|---|
+| waits in a Service, as on a remote API | for as long as the Service takes |
+| never ends, with `timeout: nil` | for good, once as many as the guest threads |
+| starts another run in a callback | while that run is refused or runs |
+
+The run a callback starts under keeps its thread until the callback returns.
+So waiting there would never end, and the nested run raises instead. Rescue
+the trap, or run fewer such callers at once than the guest threads.
+
+### Host Limits
+
+A run also takes address space from the process, and the first on a guest
+thread starts that thread. One the process has no room for raises at once.
 
 | Out of | Raises |
 |---|---|
@@ -46,11 +75,10 @@ has no room for raises at once.
 | threads, starting a run | `Kobako::TrapError` |
 | address space, starting a run | `Kobako::TrapError` |
 
-The next run goes on once room is free. Bound how many run at once with a pool
-of your own, sized below what the process allows. Guest threads count against
-the same limit as your own Threads. On Ruby 3.3, a refused `Thread.new` hangs
-the whole process (Ruby Bug #20779). So keep the pool below that limit, or
-move to Ruby 3.4.
+The next run goes on once room is free. The process holds your own Threads and
+the guest threads together. On Ruby 3.3, a refused `Thread.new` hangs the whole
+process (Ruby Bug #20779). So keep your Threads below that limit, or move to
+Ruby 3.4.
 
 ## GVL Modes
 
