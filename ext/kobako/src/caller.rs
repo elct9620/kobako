@@ -81,16 +81,16 @@ fn guest_thread(
     scheduler_waits: bool,
 ) -> Result<handoff::Guest, MagnusError> {
     if run::starts_under_another(ruby, scheduler_waits) {
-        return handoff::take().ok_or_else(|| {
+        return handoff::Guest::take().ok_or_else(|| {
             errors::trap_err(
                 ruby,
                 "no guest thread is free for a run started under another",
             )
         });
     }
-    let turn = match handoff::ask() {
-        handoff::Asked::Taken(guest) => return Ok(guest),
-        handoff::Asked::Waits(turn) => turn,
+    let turn = match handoff::Guest::take_or_turn() {
+        Ok(guest) => return Ok(guest),
+        Err(turn) => turn,
     };
     waiting.fetch_add(1, Ordering::SeqCst);
     let waiter = ruby.obj_wrap(RunWaiter {

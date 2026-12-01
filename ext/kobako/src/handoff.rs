@@ -489,7 +489,7 @@ struct Worker {
 
 /// The fewest guest threads a process keeps: one Thread's run and a run
 /// nested in its callback each stand on one.
-const FEWEST_GUESTS: usize = 2;
+const MIN_GUESTS: usize = 2;
 
 /// This process's own guest threads: those waiting for a run, the runs
 /// waiting for one, and the waits spinning on either side of a run, so a
@@ -511,7 +511,7 @@ impl Guests {
             idle: Vec::new(),
             started: 0,
             limit: thread::available_parallelism()
-                .map_or(FEWEST_GUESTS, |cpus| cpus.get().max(FEWEST_GUESTS)),
+                .map_or(MIN_GUESTS, |cpus| cpus.get().max(MIN_GUESTS)),
             turns: VecDeque::new(),
             spinners: Arc::new(Spinners::new()),
         }
@@ -521,11 +521,11 @@ impl Guests {
     /// process keeps fewer than its limit.
     fn take(&mut self) -> Option<Guest> {
         if let Some(worker) = self.idle.pop() {
-            return Some(Guest(Some(Kept::Idle(worker))));
+            return Some(Guest::holding(Some(worker)));
         }
         (self.started < self.limit).then(|| {
             self.started += 1;
-            Guest(Some(Kept::Unstarted))
+            Guest::holding(None)
         })
     }
 }
@@ -537,39 +537,71 @@ fn guests<R>(f: impl FnOnce(&mut Guests) -> R) -> R {
     GUESTS.with(|guests| f(guests.get_or_insert_with(Guests::new)))
 }
 
-/// What a run holds of the process's guest threads.
-enum Kept {
-    /// A thread waiting for the run's job.
-    Idle(Worker),
-    /// Leave to start one, counted among the threads started.
-    Unstarted,
-}
-
 /// One guest thread taken for a run. A run that never starts on it gives it
 /// back as it lets go.
-pub(crate) struct Guest(Option<Kept>);
+pub(crate) struct Guest {
+    /// The thread waiting for the run's job, or none where the run has
+    /// leave to start one, counted among the threads started.
+    worker: Option<Worker>,
+    /// Whether the run still holds the thread, its job not handed over.
+    held: bool,
+}
+
+impl Guest {
+    fn holding(worker: Option<Worker>) -> Self {
+        Self { worker, held: true }
+    }
+
+    /// A guest thread for a run that starts under another, which keeps a
+    /// thread until this one returns: `None` where every thread carries a
+    /// run, as waiting for one would never end.
+    pub(crate) fn take() -> Option<Self> {
+        guests(Guests::take)
+    }
+
+    /// A guest thread for a run that holds nothing yet, or its turn among
+    /// those waiting where every thread carries a run. Taking a thread and
+    /// standing behind the others are one step, so a thread left meanwhile
+    /// is never missed.
+    pub(crate) fn take_or_turn() -> Result<Self, Arc<Turn>> {
+        if let Some(guest) = Self::take() {
+            return Ok(guest);
+        }
+        let turn = Arc::new(Turn {
+            caller: RubyParker::for_run(),
+            guest: Mutex::new(None),
+        });
+        guests(|guests| {
+            guests.take().ok_or_else(|| {
+                guests.turns.push_back(turn.clone());
+                turn
+            })
+        })
+    }
+}
 
 impl Drop for Guest {
     fn drop(&mut self) {
-        if let Some(kept) = self.0.take() {
-            give(kept);
+        if self.held {
+            give(self.worker.take());
         }
     }
 }
 
-/// Hand `kept` to the first run waiting for a thread, or keep it for the
-/// next: both are one step under the threads' lock, so no run that comes
-/// later takes it first.
-fn give(kept: Kept) {
+/// Hand `worker`, or leave to start a thread, to the first run waiting for
+/// one, or keep it for the next: both are one step under the threads' lock,
+/// so no run that comes later takes it first.
+fn give(worker: Option<Worker>) {
     let first = guests(|guests| match guests.turns.pop_front() {
         Some(turn) => {
-            *turn.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Guest(Some(kept)));
+            *turn.guest.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(Guest::holding(worker));
             Some(turn)
         }
         None => {
-            match kept {
-                Kept::Idle(worker) => guests.idle.push(worker),
-                Kept::Unstarted => guests.started -= 1,
+            match worker {
+                Some(worker) => guests.idle.push(worker),
+                None => guests.started -= 1,
             }
             None
         }
@@ -615,40 +647,6 @@ impl Turn {
     }
 }
 
-/// A guest thread for a run, or the run's place among those waiting where
-/// the process keeps no more.
-pub(crate) enum Asked {
-    Taken(Guest),
-    Waits(Arc<Turn>),
-}
-
-/// A guest thread for a run that holds nothing yet, which waits its turn
-/// where every thread carries a run. Taking a thread and standing behind the
-/// others are one step, so a thread left meanwhile is never missed.
-pub(crate) fn ask() -> Asked {
-    if let Some(guest) = take() {
-        return Asked::Taken(guest);
-    }
-    let turn = Arc::new(Turn {
-        caller: RubyParker::for_run(),
-        guest: Mutex::new(None),
-    });
-    guests(|guests| match guests.take() {
-        Some(guest) => Asked::Taken(guest),
-        None => {
-            guests.turns.push_back(turn.clone());
-            Asked::Waits(turn)
-        }
-    })
-}
-
-/// A guest thread for a run that starts under another, which keeps a thread
-/// until this one returns: `None` where every thread carries a run, as
-/// waiting for one would never end.
-pub(crate) fn take() -> Option<Guest> {
-    guests(Guests::take)
-}
-
 /// Start `run` on `guest` carrying `task`, and hand back the line its caller
 /// serves until `Message::Done`. The run owns all it reads, as its caller
 /// may never come back for it. A host with no thread to start for it answers
@@ -685,12 +683,12 @@ pub(crate) fn start(
         guest_line.ended.store(true, Ordering::SeqCst);
         Box::new(move || guest_line.tell_caller(Message::Done(panic)))
     });
-    match &guest.0 {
-        Some(Kept::Idle(worker)) => worker.jobs.put(guest_job),
-        // A thread the host refuses leaves `guest` to give its place back.
-        _ => spawn(guest_job, spinners)?,
+    match guest.worker.take() {
+        Some(worker) => worker.jobs.put(guest_job),
+        // A thread the host refuses leaves `guest` to give its leave back.
+        None => spawn(guest_job, spinners)?,
     }
-    guest.0 = None;
+    guest.held = false;
     Ok(line)
 }
 
@@ -704,11 +702,12 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
             let job = match jobs.take_within(IDLE_LIMIT) {
                 Some(job) => job,
                 None if leave_idle(&jobs) => return,
-                // A caller took this thread as the limit passed; its job comes.
-                None => jobs.take(),
+                // A caller took this thread as the limit passed: its job
+                // comes, or the thread is given back idle and waits again.
+                None => continue,
             };
             let report = job();
-            give(Kept::Idle(Worker { jobs: jobs.clone() }));
+            give(Some(Worker { jobs: jobs.clone() }));
             report();
         })?;
     Ok(())
@@ -731,4 +730,29 @@ fn leave_idle(jobs: &Arc<Mailbox<GuestJob>>) -> bool {
             None => false,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use rb_sys_test_helpers::ruby_test;
+
+    use super::*;
+
+    #[ruby_test]
+    fn a_guest_thread_no_run_started_on_is_there_for_the_next_run() {
+        let taken: Vec<Guest> = std::iter::from_fn(Guest::take).collect();
+        assert!(
+            Guest::take().is_none(),
+            "a run starting under another must find no guest thread once every one is taken"
+        );
+        let kept = taken.len();
+        drop(taken);
+        let again: Vec<Guest> = std::iter::from_fn(Guest::take).collect();
+        assert_eq!(
+            again.len(),
+            kept,
+            "every guest thread taken for a run that never started must be there for the next \
+             runs to take"
+        );
+    }
 }
