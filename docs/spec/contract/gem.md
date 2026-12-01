@@ -21,6 +21,7 @@ plainly the code works.
 - `lib/kobako/handle.rb`
 - `lib/kobako/network.rb`
 - `lib/kobako/open_telemetry/subscriber.rb`
+- `lib/kobako/runtime.rb`
 - `lib/kobako/sandbox.rb`
 - `lib/kobako/sandbox_options.rb`
 - `lib/kobako/subscribers.rb`
@@ -679,6 +680,28 @@ Set the share of runs a Sandbox without its own rate records.
 ```ruby
 module Kobako
   def self.sample_rate=(rate)
+  end
+end
+```
+
+## `Kobako.guest_thread_limit`
+
+The most guest threads of the process that carry a run at once.
+
+```ruby
+module Kobako
+  def self.guest_thread_limit
+  end
+end
+```
+
+## `Kobako.guest_thread_limit=`
+
+Set the most guest threads of the process that carry a run at once.
+
+```ruby
+module Kobako
+  def self.guest_thread_limit=(limit)
   end
 end
 ```

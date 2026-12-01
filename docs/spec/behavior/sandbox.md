@@ -2890,3 +2890,54 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber whose run waits for a guest thread, suspended by a Fiber scheduler that never resumes it |
 | When | its Thread ends and the collector frees the Fiber |
 | Then | the Sandbox counts that run waiting no more, and the runs after it each take a thread in turn |
+
+
+## `S-294` A Host App sets how many guest threads carry a run at once
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-286` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose Host App set `Kobako.guest_thread_limit` to three |
+| When | Threads run a Sandbox at once, each run standing in a Service |
+| Then | three runs stand there at once, and the next one waits. `Kobako.guest_thread_limit` answers three |
+
+## `S-295` A higher guest thread limit starts the runs waiting at once
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-294` |
+| relates | `S-285` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose guest thread limit is two, two runs standing in a Service and two more waiting |
+| When | the Host App sets `Kobako.guest_thread_limit` to four |
+| Then | both waiting runs reach the Service, though no run ended |
+
+## `S-296` A lower guest thread limit ends no run
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-294` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose guest thread limit is four, four runs standing in a Service |
+| When | the Host App sets `Kobako.guest_thread_limit` to two, and another Thread runs a Sandbox |
+| Then | the four runs go on, and the new one starts only once fewer than two are left |
+
+## `S-297` A guest thread limit below two is refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-294` |
+| relates | `S-289` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose guest thread limit is four |
+| When | the Host App sets `Kobako.guest_thread_limit` to one, or to `nil` |
+| Then | it raises `ArgumentError`, or `TypeError`, and the limit stays four. A run and a run nested in its callback each stand on a thread |

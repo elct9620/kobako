@@ -46,7 +46,8 @@ use kobako_transport::envelope::{
 use kobako_wasmtime::{Config, Driver};
 
 use crate::{
-    caller, errors, filesystem, gvl, name_of, network, run, symbol_name_of, to_bytes, value_by_name,
+    caller, errors, filesystem, gvl, handoff, name_of, network, run, symbol_name_of, to_bytes,
+    value_by_name,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -170,6 +171,8 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
     runtime.define_singleton_method("default_options", function!(Runtime::default_options, 0))?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
+    runtime.define_singleton_method("guest_thread_limit", function!(guest_thread_limit, 0))?;
+    runtime.define_singleton_method("guest_thread_limit=", function!(set_guest_thread_limit, 1))?;
     runtime.define_method("eval", method!(Runtime::eval, 5))?;
     runtime.define_method("run", method!(Runtime::run, 6))?;
     runtime.define_method("profile", method!(Runtime::profile, 0))?;
@@ -192,6 +195,29 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
 fn normalize_caps(caps: RHash) -> Result<RHash, MagnusError> {
     let ruby = Ruby::get().expect("Ruby thread");
     caps_of(&ruby, &to_limits(&ruby, caps)?)
+}
+
+/// The most guest threads of this process that carry a run at once.
+fn guest_thread_limit() -> usize {
+    handoff::Guest::limit()
+}
+
+/// Set the most guest threads of this process that carry a run at once. One
+/// run and a run nested in its callback each stand on one, so fewer than two
+/// is refused as an argument error.
+fn set_guest_thread_limit(limit: usize) -> Result<usize, MagnusError> {
+    if limit < handoff::MIN_GUESTS {
+        let ruby = Ruby::get().expect("Ruby thread");
+        return Err(MagnusError::new(
+            ruby.exception_arg_error(),
+            format!(
+                "guest_thread_limit must be at least {}, got {limit}",
+                handoff::MIN_GUESTS
+            ),
+        ));
+    }
+    handoff::Guest::set_limit(limit);
+    Ok(limit)
 }
 
 /// The caps in `caps`, keyed as `Kobako::SandboxOptions` names them, each read

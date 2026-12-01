@@ -13,10 +13,11 @@
 //! thread costs more than a run handing one over; one idle past `IDLE_LIMIT`
 //! ends.
 //!
-//! A process keeps a fixed count of them, so its threads number its Host
-//! App's own and that count, never one more for each run. A run past the
-//! count waits its turn holding nothing, and a thread a run leaves goes to
-//! the first one waiting in the same step.
+//! A process keeps no more of them carrying a run than a limit its Host App
+//! may set, so its threads number its Host App's own and that limit, never
+//! one more for each run. A run past the limit waits its turn holding
+//! nothing, and a thread a run leaves goes to the first one waiting in the
+//! same step.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -489,7 +490,7 @@ struct Worker {
 
 /// The fewest guest threads a process keeps: one Thread's run and a run
 /// nested in its callback each stand on one.
-const MIN_GUESTS: usize = 2;
+pub(crate) const MIN_GUESTS: usize = 2;
 
 /// This process's own guest threads: those waiting for a run, the runs
 /// waiting for one, and the waits spinning on either side of a run, so a
@@ -498,7 +499,8 @@ struct Guests {
     idle: Vec<Worker>,
     /// The threads started and not ended, with those a run is about to start.
     started: usize,
-    /// The most threads the process keeps: one for each CPU it may use.
+    /// The most threads that carry a run at once: one for each CPU the
+    /// process may use, until the Host App sets another.
     limit: usize,
     /// The runs waiting for a thread, the first to come first.
     turns: VecDeque<Arc<Turn>>,
@@ -517,16 +519,31 @@ impl Guests {
         }
     }
 
-    /// A thread for one run: an idle one, or leave to start one while the
-    /// process keeps fewer than its limit.
+    /// A thread for one run, while fewer than the limit carry one: an idle
+    /// thread, or leave to start one. A limit set lower leaves the threads
+    /// past it idle, and each ends as an idle thread does.
     fn take(&mut self) -> Option<Guest> {
-        if let Some(worker) = self.idle.pop() {
-            return Some(Guest::holding(Some(worker)));
+        if self.started - self.idle.len() >= self.limit {
+            return None;
         }
-        (self.started < self.limit).then(|| {
+        let worker = self.idle.pop();
+        if worker.is_none() {
             self.started += 1;
-            Guest::holding(None)
-        })
+        }
+        Some(Guest::holding(worker))
+    }
+
+    /// Hand a thread to each run waiting for one, the first to come first,
+    /// while the limit has room, and answer the runs to wake.
+    fn serve_turns(&mut self) -> Vec<Arc<Turn>> {
+        let mut served = Vec::new();
+        while !self.turns.is_empty() {
+            let Some(guest) = self.take() else { break };
+            let turn = self.turns.pop_front().expect("a run waits");
+            *turn.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(guest);
+            served.push(turn);
+        }
+        served
     }
 }
 
@@ -550,6 +567,21 @@ pub(crate) struct Guest {
 impl Guest {
     fn holding(worker: Option<Worker>) -> Self {
         Self { worker, held: true }
+    }
+
+    /// The most guest threads that carry a run at once.
+    pub(crate) fn limit() -> usize {
+        guests(|guests| guests.limit)
+    }
+
+    /// Set the most guest threads that carry a run at once, no fewer than
+    /// `MIN_GUESTS`. A higher limit starts the runs waiting that it has room
+    /// for at once; a lower one ends no run, and the next one waits.
+    pub(crate) fn set_limit(limit: usize) {
+        wake(guests(|guests| {
+            guests.limit = limit;
+            guests.serve_turns()
+        }));
     }
 
     /// A guest thread for a run that starts under another, which keeps a
@@ -588,25 +620,22 @@ impl Drop for Guest {
     }
 }
 
-/// Hand `worker`, or leave to start a thread, to the first run waiting for
-/// one, or keep it for the next: both are one step under the threads' lock,
-/// so no run that comes later takes it first.
+/// Give `worker` back, or leave to start a thread, and hand what the limit
+/// has room for to the runs waiting: both are one step under the threads'
+/// lock, so no run that comes later takes a thread first.
 fn give(worker: Option<Worker>) {
-    let first = guests(|guests| match guests.turns.pop_front() {
-        Some(turn) => {
-            *turn.guest.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(Guest::holding(worker));
-            Some(turn)
+    wake(guests(|guests| {
+        match worker {
+            Some(worker) => guests.idle.push(worker),
+            None => guests.started -= 1,
         }
-        None => {
-            match worker {
-                Some(worker) => guests.idle.push(worker),
-                None => guests.started -= 1,
-            }
-            None
-        }
-    });
-    if let Some(turn) = first {
+        guests.serve_turns()
+    }));
+}
+
+/// Wake each run handed a thread, the threads' lock let go.
+fn wake(served: Vec<Arc<Turn>>) {
+    for turn in served {
         turn.caller.unpark();
     }
 }

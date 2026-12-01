@@ -48,6 +48,14 @@ module GuestThreadsChild
       # Whether a run reached the Service within +seconds+.
       def await_arrival(seconds = 20) = @arrived.pop(timeout: seconds)
 
+      # Start one more run, which waits for a guest thread, and answer its
+      # Thread once the Sandbox counts +waiting+ runs waiting.
+      def start_waiting(waiting)
+        thread = Thread.new { @sandbox.eval("Host::Stand.call").value }
+        sleep 0.001 until @sandbox.stat(:runs_waiting) == waiting
+        thread
+      end
+
       private
 
       def stand
