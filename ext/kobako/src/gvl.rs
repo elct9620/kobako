@@ -27,14 +27,13 @@ use super::current;
 use super::handoff;
 use super::run;
 
-/// Keep the calling Ruby thread on the native thread it runs on, for good.
-/// A run and its waits keep state in their native thread's locals across the
-/// Ruby they call: whether the GVL is given up, the body `handle_interrupt`
-/// yields to, and the task a wait carries out. Ruby's M:N scheduler may go on
-/// with a Ruby thread on another native thread each time it takes the GVL
-/// back, where those locals are another thread's. CRuby gives an extension
-/// keeping such state a dedicated native thread, as Go's `LockOSThread`.
-/// Ruby 3.3 has no such call.
+/// Keep the calling Ruby thread on the native thread it runs on, for good, as
+/// Go's `LockOSThread` does. Nothing a run keeps needs it, as a Thread carries
+/// its task wherever Ruby goes on with it. It keeps the Thread off Ruby's M:N
+/// scheduler, which itself fails a process whose Threads give the GVL up for
+/// a run: Ruby 4.0 crashes as it exits about one time in twenty, and Ruby 3.4
+/// crashes or stops for good a few times in a thousand. Ruby 3.3 has no such
+/// call.
 pub(super) fn keep_native_thread() {
     // SAFETY: CRuby allows the call from any Ruby thread holding the GVL, and
     // it only marks that thread's native thread as its own.
@@ -204,8 +203,8 @@ impl Blocking for GvlFreeWait {
     }
 }
 
-/// Whether the calling thread holds the GVL: a Ruby thread outside any region
-/// of this module, where alone a Ruby thread gives it up.
+/// Whether the calling thread holds the GVL: a Ruby thread outside any
+/// stretch this extension spends without it.
 pub(crate) fn holds_gvl() -> bool {
     // SAFETY: `ruby_native_thread_p` only asks whether the calling thread is
     // Ruby's, on any thread.
