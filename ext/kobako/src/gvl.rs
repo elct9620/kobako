@@ -33,6 +33,7 @@ use kobako_runtime::Delay;
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
+use magnus::value::Opaque;
 use magnus::TypedData;
 use magnus::{prelude::*, Error as MagnusError, RClass, RModule, Ruby, Value};
 
@@ -114,13 +115,37 @@ where
                 // Outside a run nothing would raise a held interrupt, so it
                 // stays with Ruby, which raises it as this call returns; the
                 // wait runs with the GVL kept and ends at once, interrupted.
-                Err(_) => {
+                Err(_) if interrupt_pending() || raised_taking_a_turn() => {
                     task.interrupt();
                     return take()();
                 }
+                // Ruby declined for what raises nothing, as its timer asking
+                // the Thread to give its turn up, which it has now done.
+                Err(_) => {}
             }
         }
     })
+}
+
+/// Take what Ruby holds for the Thread while none of it raises, as its timer
+/// asking the Thread to give its turn up, and answer whether something raised
+/// after all, as a trap handler running just then may. Outside a run nothing
+/// holds what was raised, so another Thread raises it into this one again,
+/// where it stays with Ruby as one pending all along.
+fn raised_taking_a_turn() -> bool {
+    let ruby = Ruby::get().expect("a Thread Ruby declined to wait under holds the GVL");
+    let Err(raised) = ruby.thread_check_ints() else {
+        return false;
+    };
+    if let Some(exception) = raised.value() {
+        let thread = Opaque::from(ruby.thread_current());
+        let exception = Opaque::from(exception);
+        ruby.thread_create_from_fn(move |ruby| {
+            ruby.get_inner(thread)
+                .funcall::<_, _, Value>("raise", (ruby.get_inner(exception),))
+        });
+    }
+    true
 }
 
 /// Whether Ruby holds an interrupt or a signal for this thread, deferred or
@@ -799,6 +824,36 @@ mod tests {
             (Some(false), true),
             "a Thread interrupted outside any run must still be the interrupted one once it \
              gave the GVL up and took it back, and another Thread must not be"
+        );
+    }
+
+    // @behavior S-282
+    #[ruby_test]
+    fn a_wait_outside_a_run_goes_on_past_what_ruby_holds_that_raises_nothing() {
+        unsafe extern "C" fn nothing(_: *mut c_void) {}
+
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let mut waited = false;
+        let interrupted = run_interruptible(|| {
+            // SAFETY: the job does nothing and takes no argument; triggering
+            // it leaves an interrupt pending on this Thread that raises
+            // nothing, as Ruby's timer asking for a turn does.
+            unsafe {
+                rb_sys::rb_postponed_job_trigger(rb_sys::rb_postponed_job_preregister(
+                    0,
+                    Some(nothing),
+                    ptr::null_mut(),
+                ));
+            }
+            region(true, || waited = true);
+            sched::pending_fatal_signal()
+        });
+        assert_eq!(
+            (waited, interrupted),
+            (true, None),
+            "a wait outside any run, begun while Ruby holds only what raises nothing for the \
+             Thread, must wait without the GVL and not end interrupted"
         );
     }
 

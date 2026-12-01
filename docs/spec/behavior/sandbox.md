@@ -2707,3 +2707,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox whose guest ended, its caller not yet holding the GVL again |
 | When | another Thread raises into the caller |
 | Then | the run holds the exception and raises it in the Host App once it ends |
+
+## `S-282` A wait outside any run goes on past what Ruby holds that raises nothing
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-217` |
+| relates | `RT-405` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread outside any run for which Ruby holds only what raises nothing, as its timer asking for a turn |
+| When | the Thread starts to wait for a lock |
+| Then | it waits without the GVL until the lock is free, as Linux restarts a call a handled signal woke |
