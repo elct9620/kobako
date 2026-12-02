@@ -4,12 +4,16 @@
 //! calls kobako deliberately refuses may fail, and `testsuite-expected.txt`
 //! names them.
 //!
-//! The suite is fetched by `rake crates:testsuite`, which pins its version, so
-//! no gate reaches the network.
+//! `rake crates:testsuite` fetches the suite at the version it pins, so no
+//! test reaches the network. Where the suite was never fetched the test has
+//! nothing to run: it says so and passes, and under CI it fails.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 use std::time::Duration;
 
 use kobako_runtime::filesystem::Bind;
@@ -91,16 +95,54 @@ fn expected_failures() -> BTreeMap<String, String> {
         .collect()
 }
 
+/// What each test of the suite at `suite` that did not exit with zero ended
+/// with, by name. The tests share nothing, so they run on as many threads as
+/// the host has cores.
+fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
+    let scratch = std::env::temp_dir().join(format!("kobako-testsuite-{}", std::process::id()));
+    let next = AtomicUsize::new(0);
+    let failed = Mutex::new(BTreeMap::new());
+    let workers = thread::available_parallelism().map_or(1, usize::from);
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(wasm) = wasms.get(next.fetch_add(1, Ordering::SeqCst)) {
+                    let name = wasm
+                        .file_stem()
+                        .expect("a test has a name")
+                        .to_string_lossy()
+                        .to_string();
+                    let root = scratch.join(&name);
+                    copy_tree(&suite.join("fs-tests.dir"), &root);
+                    let ended = match run(wasm, &root) {
+                        Ok(0) => continue,
+                        Ok(code) => format!("exit {code}"),
+                        Err(why) => why,
+                    };
+                    failed
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(name, ended);
+                }
+            });
+        }
+    });
+    let _ = fs::remove_dir_all(&scratch);
+    failed.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
 // @behavior RT-192
 #[test]
-#[ignore = "run through `rake crates:testsuite`, which fetches the suite"]
 fn only_what_kobako_refuses_fails_wasi_testsuite() {
     let suite = PathBuf::from(SUITE);
-    assert!(
-        suite.exists(),
-        "wasi-testsuite is not at {SUITE}; run `rake crates:testsuite`"
-    );
-    let scratch = std::env::temp_dir().join(format!("kobako-testsuite-{}", std::process::id()));
+    if !suite.exists() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "wasi-testsuite is not at {SUITE} under CI; run `rake crates:testsuite`"
+        );
+        eprintln!("skipped: wasi-testsuite is not at {SUITE}; run `rake crates:testsuite`");
+        return;
+    }
     let mut wasms: Vec<PathBuf> = fs::read_dir(&suite)
         .expect("the suite must list")
         .map(|entry| entry.expect("the suite must list").path())
@@ -108,27 +150,7 @@ fn only_what_kobako_refuses_fails_wasi_testsuite() {
         .collect();
     wasms.sort();
 
-    let mut failed = BTreeMap::new();
-    for wasm in &wasms {
-        let name = wasm
-            .file_stem()
-            .expect("a test has a name")
-            .to_string_lossy()
-            .to_string();
-        let root = scratch.join(&name);
-        copy_tree(&suite.join("fs-tests.dir"), &root);
-        match run(wasm, &root) {
-            Ok(0) => {}
-            Ok(code) => {
-                failed.insert(name, format!("exit {code}"));
-            }
-            Err(why) => {
-                failed.insert(name, why);
-            }
-        }
-    }
-    let _ = fs::remove_dir_all(&scratch);
-
+    let failed = failures(&suite, &wasms);
     let expected = expected_failures();
     let unexpected: Vec<_> = failed
         .iter()

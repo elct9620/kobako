@@ -12,9 +12,10 @@
 #                               in an optimized build, where a race lands
 #                               often enough to be caught in seconds. Not
 #                               in the release gate.
-#   * `rake crates:testsuite` — fetches wasi-testsuite at a pinned commit and
-#                               holds preview1 to it. Not in the release gate,
-#                               which reaches no network.
+#   * `rake crates:testsuite` — fetches wasi-testsuite at a pinned commit,
+#                               which `crates:test` then holds preview1 to.
+#                               The gate reaches no network, so a checkout
+#                               that never fetched it runs nothing there.
 #   * `rake crates:linux_baseline` — compares what the VFS and the built-in
 #                               Filesystems answer with a real Linux, as root in
 #                               a container since overlayfs needs a mount.
@@ -162,12 +163,9 @@ namespace :crates do
     sh "cargo", "test", "--manifest-path", CRATES_MANIFEST, "--workspace", "--release", "--", "--ignored", "stress::"
   end
 
-  desc "Fetch wasi-testsuite and hold preview1 to it in an optimized build (not in release gate)"
+  desc "Fetch wasi-testsuite at the pinned commit, for the preview1 test crates:test runs"
   task :testsuite do
-    abort "cargo not on PATH; install Rust toolchain to run crates:testsuite" unless KobakoWasm.cargo_available?
     fetch_wasi_testsuite
-    sh "cargo", "test", "--manifest-path", CRATES_MANIFEST, "-p", "kobako-wasmtime", "--release", "--lib", "--",
-       "--ignored", "testsuite::"
   end
 
   desc "Hold the VFS and the built-in Filesystems to a real Linux in a container (not in release gate)"

@@ -184,13 +184,14 @@ wasi-testsuite at the pinned commit fails only six tests, all for links. Setting
 
 ## Testsuite Harness
 
-The harness is a Rust test, not wasi-testsuite's Python runner. It stays out of the release gate, which reaches no network.
+The harness is a Rust test, not wasi-testsuite's Python runner. It runs with the crate's other tests, over a suite fetched beforehand, since no test reaches the network.
 
 | Item | Value |
 |---|---|
 | Test | `preview1/testsuite.rs` in `kobako-wasmtime` |
 | Root | a Bind at `/`, one copy per test |
 | Source | `WebAssembly/wasi-testsuite`, pinned commit |
-| Run | `rake crates:testsuite` |
+| Fetch | `rake crates:testsuite` |
+| Run | `rake crates:test` |
 
-The task fetches the prebuilt preview1 tests at the commit `tasks/crates.rake` pins, then runs the ignored test in an optimized build. Only the calls kobako deliberately refuses may fail.
+The fetch takes the prebuilt preview1 tests at the commit `tasks/crates.rake` pins. A checkout that never fetched them runs nothing and says so, and CI fetches them first. Only the calls kobako deliberately refuses may fail.
