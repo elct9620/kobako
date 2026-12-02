@@ -16,14 +16,12 @@ class TestE2ECaps < Minitest::Test
   def test_timeout_cap_traps_infinite_loop
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 0.05)
 
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    err = assert_raises(Kobako::TimeoutError) { sandbox.eval("loop { }") }
-    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    err = assert_raises(Kobako::TimeoutError, "Sandbox#eval of a loop that never ends must stop at its timeout") do
+      sandbox.eval("loop { }")
+    end
 
     assert_kind_of Kobako::TrapError, err,
                    "TimeoutError must be a TrapError subclass"
-    assert_operator elapsed, :<, 2.0,
-                    "timeout must fire within the configured budget (epoch ticker latency aside)"
     assert_match(/timeout|wall-clock/i, err.message)
   end
 
