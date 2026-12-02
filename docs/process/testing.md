@@ -6,7 +6,7 @@ How a test in kobako is judged while it is written: what its verdict may rest on
 |---|---|
 | what a verdict may rest on | Structural Verdicts |
 | which conditions a test does not control | Premises |
-| what a host may not give | Platform Capabilities |
+| why a test may skip | Skips |
 | what a wait owes its reader | Waits |
 | how each proof is run | Proofs |
 
@@ -35,21 +35,20 @@ A premise is a condition the test does not control. Each has a ground a verdict 
 | a background thread | its settled state, awaited first | the gap between two lines |
 | a process-wide amount | a child process the test owns | the suite's own process |
 | a chance arrival | a pause point that places it | repeated runs |
+| a reading the host may not give | its absence, read as absent | a zero |
 
 A deadline stays as a backstop: reaching it means the other side jammed, and it never decides a pass.
 
-## Platform Capabilities
+## Skips
 
-A call whose answer the operating system chooses holds only where it ran. A test or a tool that makes one states what each host gives.
+A skip says why the test did not run here and when it runs again. Two reasons hold.
 
-| The host | The test |
-|---|---|
-| gives the capability | asserts on it |
-| lacks it by design | skips, naming what the host lacks |
-| lacks a build product | skips locally, fails under CI |
-| gives no reading | reads it as absent, never as zero |
+| A skip's reason | The skip names | The test returns |
+|---|---|---|
+| the environment does not support it | what the environment lacks | never |
+| it does not work for now | the defect, and the versions that have it | by the skip's own condition, once those versions pass |
 
-A skip with any other reason is a hole in the suite.
+A build product missing locally skips there and fails under CI. A skip with any other reason is a hole in the suite, and skips stay few.
 
 ## Waits
 
