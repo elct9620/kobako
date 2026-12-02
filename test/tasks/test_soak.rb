@@ -56,6 +56,22 @@ class KobakoSoakTest < Minitest::Test
     refute_predicate outcome, :held?, "a soak that saw no run of a test end must not hold"
   end
 
+  # The run's group holds only a process that ended and was not waited for,
+  # which is what a run ending as its time runs out leaves.
+  def test_a_run_that_ended_as_its_time_ran_out_is_stopped_quietly
+    skip "Windows has no process groups" if Gem.win_platform?
+
+    pid = Process.spawn(RbConfig.ruby, "-e", "", pgroup: true)
+    ends = Soak.clock + BACKSTOP
+    sleep 0.01 until `ps -o stat= -p #{pid}`.start_with?("Z") || Soak.clock > ends
+
+    Soak.stop(-pid)
+
+    pass "stopping a run whose every process already ended must raise nothing"
+  ensure
+    Process.wait(pid) if pid
+  end
+
   private
 
   def command(script) = Soak::Target.new(label: script, command: [RbConfig.ruby, "-e", script], directory: Dir.pwd)

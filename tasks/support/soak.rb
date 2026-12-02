@@ -130,11 +130,20 @@ module Soak
     until Process.wait(pid, Process::WNOHANG)
       next sleep(0.01) if clock < ends
 
-      Process.kill(:KILL, group.empty? ? pid : -pid)
+      stop(group.empty? ? pid : -pid)
       Process.wait(pid)
       return nil
     end
     Process.last_status.success?
+  end
+
+  # Stop the run +target+ names. One that ended as its time ran out has
+  # nothing left to stop, which macOS refuses for a group and Linux reports
+  # as no process.
+  def stop(target)
+    Process.kill(:KILL, target)
+  rescue Errno::EPERM, Errno::ESRCH
+    nil
   end
 
   # The runs a soak's workers share: whose turn is next, and what each ended
