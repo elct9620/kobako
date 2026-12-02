@@ -6,6 +6,7 @@ How code in kobako is judged while it is written: which answer a behavior gives,
 |---|---|
 | which answer a behavior gives | Behavior Judgment |
 | what a difference from a reference owes | Forced Differences |
+| what a value from a platform owes | Platform Values |
 | how an error crosses the layers | Errors |
 | what a contract registers | Contract Registration |
 | how severe a finding is | Finding Severity |
@@ -41,6 +42,18 @@ Each departure from a reference names the step that forced it, so a reader can t
 | an answer that turns on timing | the one fixed answer kobako gives | a `Net::HTTP` timeout, `NW-177` |
 
 A departure only refuses more, never succeeds differently. Its scenario is the only record of it, so the scenario says what the reference would answer.
+
+### Platform Values
+
+A value a host or a Host App's object hands over differs by platform. Its shape on each supported platform is read before the code that takes it.
+
+| Ask of each platform | As in |
+|---|---|
+| how wide the value is, and whether signed | `File::Stat#ino`, 128 signed bits on Windows |
+| which values it gives that others do not | a name no UTF-8 spells, on Linux |
+| what its documentation does not promise | a 64-bit file index, not unique on ReFS |
+
+Read the platform's documentation first, then its source. A test feeds the widest value each platform gives, so no verdict waits for a host that gives one.
 
 ### Errors
 
