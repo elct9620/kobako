@@ -522,55 +522,6 @@ mod tests {
         );
     }
 
-    mod stress {
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        use super::*;
-
-        // Nothing refuses a directory that stands, so a single refusal while it
-        // moves between two names is a dentry the walk let go of. A move met
-        // while the guard asks answers EAGAIN for the caller to ask again, which
-        // refuses nothing.
-        // @behavior RT-234
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_directory_moving_while_calls_start_from_it_stays_reachable_beneath_a_policy() {
-            let tmpfs: Tmpfs = [("p/d/f", "x"), ("q/keep", "x")].into_iter().collect();
-            let (cred, held, plain, guard) =
-                held_beneath_a_policy(Filesystem::new(tmpfs).expect("the instance must stand"));
-            let stop = AtomicBool::new(false);
-            let start = held.path().clone();
-            let refused = std::thread::scope(|scope| {
-                scope.spawn(|| {
-                    let (root, cred) = (
-                        Path::root(plain.mnt()),
-                        restrict_self(&prepare_creds(&[], None), []).expect("every Mount stands"),
-                    );
-                    while !stop.load(Ordering::SeqCst) {
-                        for (from, to) in [("p/d", "q/d"), ("q/d", "p/d")] {
-                            crate::vfs::filename_renameat2(&cred, &root, from, &root, to)
-                                .expect("the move must land");
-                        }
-                    }
-                });
-                let call = || {
-                    guard.check(&start)?;
-                    crate::vfs::vfs_fstatat(&cred, &start, "f", false)
-                };
-                let refused = (0..200_000)
-                    .filter(|_| call().is_err_and(|error| error != Errno::WouldBlock))
-                    .count();
-                stop.store(true, Ordering::SeqCst);
-                refused
-            });
-            assert_eq!(
-                refused, 0,
-                "vfs::vfs_fstatat through a directory another Mount keeps moving, beneath a \
-                 Policy, must always find its file"
-            );
-        }
-    }
-
     // A Bind refuses these itself, so only asking the rule directly shows it
     // holds for a Filesystem that would open them.
     // @behavior RT-197

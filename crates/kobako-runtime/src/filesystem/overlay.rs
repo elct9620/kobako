@@ -405,6 +405,27 @@ impl FileOperations for OverlayDir {
 }
 
 #[cfg(test)]
+mod testing {
+    use crate::sched::testing::PausePoint;
+
+    thread_local! {
+        static ON_LINK: PausePoint = const { PausePoint::new() };
+    }
+
+    /// Runs `stop` the next time a copy up of this thread names its copy, so a
+    /// test holds the copy up there.
+    pub(super) fn on_link(stop: impl FnOnce() + 'static) {
+        ON_LINK.with(|point| point.once(stop));
+    }
+
+    /// Where a copy up of this thread named its copy in the upper, holding
+    /// none of the upper's locks, before it records what it named.
+    pub(super) fn linked() {
+        ON_LINK.with(PausePoint::reach);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -2822,128 +2843,190 @@ mod tests {
         );
     }
 
-    mod stress {
-        use super::*;
-        use crate::mount::{Access, Mount};
-        use crate::vfs::{self, OpenHow, Path};
+    /// An Overlay of a lower file `d/f` whose directory already stands in the
+    /// upper, mounted, with the Filesystem its upper is.
+    fn over_a_lower_file_beside_its_upper() -> (crate::vfs::Path, Arc<Filesystem>) {
+        let lower: Tmpfs = [("d/f", "lower")].into_iter().collect();
+        let upper = Filesystem::new(Tmpfs::new()).expect("the instance must stand");
+        let overlay = Overlay::new(
+            vec![Filesystem::new(lower).expect("the instance must stand")],
+            Some(upper.clone()),
+        )
+        .expect("the Overlay must stack");
+        let mount = crate::mount::Mount::new(
+            "/data",
+            Filesystem::new(overlay).expect("the instance must stand"),
+            crate::mount::Access::ReadWrite,
+        )
+        .expect("/data is a guest path");
+        let root = crate::vfs::Path::root(mount.mnt());
+        let cred = Arc::default();
+        let make = OpenHow {
+            write: true,
+            create: true,
+            ..OpenHow::default()
+        };
+        crate::vfs::kern_path::filp_open(&cred, &root, "d/made", &make)
+            .unwrap_or_else(|_| panic!("a file made beside it must copy the directory up"));
+        crate::vfs::vfs_fstatat(&cred, &root, "d/f", false).expect("the file stands");
+        (root, upper)
+    }
 
-        /// What a removal and an open to write answer racing over one lower file,
-        /// with what the descriptor the open made reports of itself.
-        fn race_removal_with_a_write() -> (Result<(), Errno>, Option<Result<FileType, Errno>>) {
-            let lower: Tmpfs = [("d/f", "lower")].into_iter().collect();
-            let overlay = Overlay::new(
-                vec![Filesystem::new(lower).expect("the instance must stand")],
-                Some(Filesystem::new(Tmpfs::new()).expect("the instance must stand")),
-            )
-            .expect("the Overlay must stack");
-            let mount = Mount::new(
-                "/data",
-                Filesystem::new(overlay).expect("the instance must stand"),
-                Access::ReadWrite,
-            )
-            .expect("/data is a guest path");
-            let root = Path::root(mount.mnt());
-            let cred = Arc::default();
-            let write = OpenHow {
-                write: true,
-                ..OpenHow::default()
-            };
-            let ready = std::sync::atomic::AtomicBool::new(false);
-            std::thread::scope(|scope| {
-                let opening = scope.spawn(|| {
-                    crate::sched::testing::wait_until("the removal starting", || {
-                        ready.load(Ordering::SeqCst)
-                    });
-                    vfs::kern_path::filp_open(&cred, &root, "d/f", &write)
-                        .ok()
-                        .map(|file| file.getattr().map(|metadata| metadata.file_type))
+    /// Makes a directory in `a/b` through a Mount of the upper once a lower
+    /// Layer is asked for `b` by a thread holding the view's `a/b`, as a
+    /// removal asks whether to leave a whiteout once it found the directory
+    /// empty. The walk reaching the directory asks too, holding nothing of it.
+    #[derive(Default)]
+    struct MakesInside {
+        /// The upper's Mount, and the view's `a/b`.
+        armed: Mutex<Option<(crate::vfs::Path, Arc<Dentry>)>>,
+        made: Mutex<Option<Result<(), Errno>>>,
+    }
+
+    impl Hook for MakesInside {
+        fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
+            let mut armed = self.armed.lock().unwrap();
+            let removing = dentry.name() == "b"
+                && armed.as_ref().is_some_and(|(_, removed)| {
+                    removed.inode_lock().err() == Some(Errno::Deadlock)
                 });
-                ready.store(true, Ordering::SeqCst);
-                let removed = crate::sched::testing::within_max_wait(|| {
-                    vfs::filename_unlinkat(&cred, &root, "d/f")
+            let upper = armed.take_if(|_| removing);
+            drop(armed);
+            if let Some((upper, _)) = upper {
+                let made = crate::vfs::filename_mkdirat(&Arc::default(), &upper, "upper/a/b/made");
+                *self.made.lock().unwrap() = Some(made);
+            }
+            inner.lookup(dentry)
+        }
+    }
+
+    // The make holds only the directory it makes in, so only the removal
+    // holding that directory too, and removing it only once empty, keeps
+    // what the make made from going with it. The make lands inside the
+    // removal, once it found the directory empty and before it removes it.
+    // @behavior FS-132
+    #[test]
+    fn a_removal_through_an_overlay_waits_for_a_change_in_that_directory() {
+        use crate::vfs;
+        let hook = Arc::new(MakesInside::default());
+        let upper = Filesystem::new(Tmpfs::new()).expect("the instance must stand");
+        let overlay = Overlay::new(
+            vec![
+                Filesystem::new(Wrap::new(tmpfs_with("a/.keep", ""), hook.clone()))
+                    .expect("the instance must stand"),
+            ],
+            Some(upper.clone()),
+        )
+        .expect("an upper over a lower Layer must make a view");
+        let root = |filesystem| {
+            let mount =
+                crate::mount::Mount::new("/data", filesystem, crate::mount::Access::ReadWrite)
+                    .expect("/data is a guest path");
+            vfs::Path::root(mount.mnt())
+        };
+        let overlay = root(Filesystem::new(overlay).expect("the instance must stand"));
+        let upper = root(upper);
+        let cred = Arc::default();
+        vfs::filename_mkdirat(&cred, &overlay, "a/b").expect("the directory must be made");
+        let read_dir = OpenHow {
+            read: true,
+            directory: true,
+            ..OpenHow::default()
+        };
+        let Ok(removed) = vfs::kern_path::filp_open(&cred, &overlay, "a/b", &read_dir) else {
+            panic!("the directory must open");
+        };
+        *hook.armed.lock().unwrap() = Some((upper.clone(), removed.path().dentry().clone()));
+        drop(removed);
+        let _ = vfs::filename_rmdir(&cred, &overlay, "a/b");
+        let made = hook.made.lock().unwrap().take();
+        assert_eq!(
+            (
+                made,
+                vfs::vfs_fstatat(&cred, &upper, "upper/a/b/made", false).map(|_| ())
+            ),
+            (Some(Ok(())), Ok(())),
+            "vfs::filename_mkdirat in a directory through a Mount of an Overlay's upper Tmpfs, \
+             while vfs::filename_rmdir removes that directory through the Overlay, must leave \
+             the directory it made standing"
+        );
+    }
+
+    // A removal deciding how to hide the name before the copy up landed asked
+    // the rename to find nothing there. The workdir's lock holds the removal
+    // before it builds its whiteout, so the copy up lands in between.
+    // @behavior FS-182
+    #[test]
+    fn a_file_removed_as_it_is_copied_up_goes() {
+        use crate::sched::testing::{count_waits, join_scoped, wait_until, within_max_wait};
+        use crate::vfs;
+        let (root, upper) = over_a_lower_file_beside_its_upper();
+        let cred = Arc::default();
+        let work =
+            vfs::lookup_one_unlocked(&cred, &upper, upper.root().expect(vfs::MADE_ROOT), "work")
+                .expect("the upper must hold the workdir");
+        let held = work.inode_lock().expect("the workdir's lock must be taken");
+        let write = OpenHow {
+            write: true,
+            ..OpenHow::default()
+        };
+        let (counted, counts) = std::sync::mpsc::channel();
+        let (opened, removed) = thread::scope(|scope| {
+            let removing = scope.spawn(|| {
+                counted
+                    .send(count_waits())
+                    .expect("the test takes the count");
+                within_max_wait(|| vfs::filename_unlinkat(&cred, &root, "d/f"))
+            });
+            let waits = counts.recv().expect("the removal counts its waits");
+            wait_until("the removal waiting for the workdir, or ending", || {
+                waits.load(Ordering::SeqCst) > 0 || removing.is_finished()
+            });
+            let opened = vfs::kern_path::filp_open(&cred, &root, "d/f", &write).map(drop);
+            drop(held);
+            (opened, join_scoped("the removal", removing))
+        });
+        assert_eq!(
+            (opened.is_ok(), removed),
+            (true, Ok(())),
+            "vfs::filename_unlinkat of a file another Thread opens to write through an Overlay \
+             must remove it"
+        );
+    }
+
+    // A copy up reading its name back after its lock went found the whiteout
+    // the removal left there. The removal runs whole where the copy up has
+    // named its copy and not yet recorded it.
+    // @behavior FS-180
+    #[test]
+    fn a_file_copied_up_as_its_name_is_removed_stays_a_file() {
+        use crate::sched::testing::{join, within_max_wait};
+        use crate::vfs;
+        let (root, _upper) = over_a_lower_file_beside_its_upper();
+        let cred = Arc::default();
+        let write = OpenHow {
+            write: true,
+            ..OpenHow::default()
+        };
+        let removed = Arc::new(Mutex::new(None));
+        super::testing::on_link({
+            let (root, removed) = (root.clone(), removed.clone());
+            move || {
+                let removing = thread::spawn(move || {
+                    within_max_wait(|| vfs::filename_unlinkat(&Arc::default(), &root, "d/f"))
                 });
-                (
-                    removed,
-                    crate::sched::testing::join_scoped("the open", opening),
-                )
-            })
-        }
-
-        // The make holds only the directory it makes in, so only the removal
-        // holding that directory too, and removing it only once empty, keeps
-        // what the make made from going with it. The two land in the same
-        // instant only a few times in this many tries.
-        // @behavior FS-132
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_removal_through_an_overlay_waits_for_a_change_in_that_directory() {
-            let (overlay, upper) = beside_its_upper([("upper/a/.keep", "")].into_iter().collect());
-            let stop = Arc::new(AtomicBool::new(false));
-            let churning = {
-                let stop = stop.clone();
-                thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        let _ = vfs::filename_mkdirat(&Arc::default(), &overlay, "a/b");
-                        let _ = vfs::filename_rmdir(&Arc::default(), &overlay, "a/b");
-                    }
-                })
-            };
-            let mut lost = 0;
-            for _ in 0..100_000 {
-                if vfs::filename_mkdirat(&Arc::default(), &upper, "upper/a/b/made").is_ok() {
-                    match vfs::vfs_fstatat(&Arc::default(), &upper, "upper/a/b/made", false) {
-                        Ok(_) => {
-                            let _ = vfs::filename_rmdir(&Arc::default(), &upper, "upper/a/b/made");
-                        }
-                        Err(_) => lost += 1,
-                    }
-                }
+                *removed.lock().unwrap() = Some(join("the removal", removing));
             }
-            stop.store(true, Ordering::SeqCst);
-            churning.join().expect("the Overlay's calls must not panic");
-            assert_eq!(
-                lost, 0,
-                "vfs::filename_mkdirat in a directory through a Mount of an Overlay's upper \
-                 Tmpfs, while vfs::filename_rmdir removes that directory through the Overlay, \
-                 must leave every directory it made standing"
-            );
-        }
-
-        // A removal deciding how to hide the name before the copy up landed asked
-        // the rename to find nothing there.
-        // @behavior FS-182
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_file_removed_as_it_is_copied_up_goes() {
-            for _ in 0..50_000 {
-                let (removed, _) = race_removal_with_a_write();
-                assert_eq!(
-                    removed,
-                    Ok(()),
-                    "vfs::filename_unlinkat of a file another Thread opens to write through an \
-                     Overlay must remove it"
-                );
-            }
-        }
-
-        // A copy up reading its name back after its lock went found the whiteout
-        // the removal left there.
-        // @behavior FS-180
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_file_copied_up_as_its_name_is_removed_stays_a_file() {
-            for _ in 0..50_000 {
-                let (_, opened) = race_removal_with_a_write();
-                if let Some(kind) = opened {
-                    assert_eq!(
-                        kind,
-                        Ok(FileType::RegFile),
-                        "File::getattr of a file opened to write through an Overlay as it is \
-                         removed must report a file"
-                    );
-                }
-            }
-        }
+        });
+        let opened = vfs::kern_path::filp_open(&cred, &root, "d/f", &write)
+            .map(|file| file.getattr().map(|metadata| metadata.file_type));
+        let removed = removed.lock().unwrap().take();
+        assert_eq!(
+            (removed, opened.ok()),
+            (Some(Ok(())), Some(Ok(FileType::RegFile))),
+            "File::getattr of a file opened to write through an Overlay as it is removed must \
+             report a file"
+        );
     }
 
     /// A lower Layer whose one entry, `pipe`, is a FIFO, counting each open.

@@ -6002,90 +6002,86 @@ mod tests {
         );
     }
 
-    /// Witnesses of a race, each run only by `rake crates:stress`: the race
-    /// lands a few times in many tries, and only an optimized build makes
-    /// that many in seconds.
-    mod stress {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::{Arc, OnceLock};
-        use std::thread;
+    /// A Filesystem handing one directory's inode for `a` in its root and
+    /// `d` in its directory `c`, whose two lookups answer only once both
+    /// are under way.
+    #[derive(Clone, Default)]
+    struct AnswersAtOnce {
+        shared: Arc<OnceLock<Arc<Inode>>>,
+        asking: Arc<AtomicUsize>,
+    }
 
-        use super::{reach, root_of};
-        use crate::filesystem::{FileType, Filesystem, InodeOperations, Kstat, Lookup};
-        use crate::vfs::{self, Dentry, FileSystemType, Inode};
-        use crate::Errno;
+    impl FileSystemType for AnswersAtOnce {
+        fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
+            sb.d_make_root(Inode::new(&Kstat::new(FileType::Dir, 0), self));
+            Ok(())
+        }
+    }
 
-        /// A Filesystem handing one directory's inode for `a` in its root and
-        /// `d` in its directory `c`, whose two lookups answer only once both
-        /// are under way.
-        #[derive(Clone, Default)]
-        struct AnswersAtOnce {
-            shared: Arc<OnceLock<Arc<Inode>>>,
-            asking: Arc<AtomicUsize>,
+    impl InodeOperations for AnswersAtOnce {
+        fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
+            Ok(Kstat::new(FileType::Dir, 0))
         }
 
-        impl FileSystemType for AnswersAtOnce {
-            fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
-                sb.d_make_root(vfs::Inode::new(
-                    &Kstat::new(crate::filesystem::FileType::Dir, 0),
-                    self,
-                ));
-                Ok(())
-            }
+        fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
+            let dir = Kstat::new(FileType::Dir, 0);
+            Ok(match dentry.name().as_str() {
+                "a" | "d" => {
+                    self.asking.fetch_add(1, Ordering::SeqCst);
+                    crate::sched::testing::wait_until("both lookups under way", || {
+                        self.asking.load(Ordering::SeqCst) == 2
+                    });
+                    let shared = self
+                        .shared
+                        .get_or_init(|| Inode::new(&dir, Arc::new(self.clone())));
+                    Lookup::Found(shared.clone())
+                }
+                "c" => Lookup::Found(Inode::new(&dir, Arc::new(self.clone()))),
+                _ => Lookup::Absent,
+            })
         }
+    }
 
-        impl InodeOperations for AnswersAtOnce {
-            fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
-                Ok(Kstat::new(FileType::Dir, 0))
-            }
-
-            fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
-                let dir = Kstat::new(FileType::Dir, 0);
-                Ok(match dentry.name().as_str() {
-                    "a" | "d" => {
-                        self.asking.fetch_add(1, Ordering::SeqCst);
-                        crate::sched::testing::wait_until("both lookups under way", || {
-                            self.asking.load(Ordering::SeqCst) == 2
-                        });
-                        let shared = self
-                            .shared
-                            .get_or_init(|| Inode::new(&dir, Arc::new(self.clone())));
-                        Lookup::Found(shared.clone())
+    // Each walk finding no alias would record the directory on its own
+    // dentry, giving it two dentries and so two locks. A walk taking the
+    // inode's lock a second time found none under the first, so it is held
+    // there until the other walk found none too.
+    // @behavior RT-319
+    #[test]
+    fn two_walks_finding_one_directory_under_two_names_at_once_hold_one_dentry() {
+        let root =
+            root_of(Filesystem::new(AnswersAtOnce::default()).expect("the instance must stand"));
+        reach(&root, "c").expect("c is reached");
+        let (locking_again, ended) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let walks = ["a", "c/d"].map(|path| {
+            let (root, locking_again, ended) = (root.clone(), locking_again.clone(), ended.clone());
+            thread::spawn(move || {
+                let (mut locks, other_ended) = (0, ended.clone());
+                vfs::inode::testing::on_dentry_lock(move || {
+                    locks += 1;
+                    if locks == 2 {
+                        locking_again.fetch_add(1, Ordering::SeqCst);
+                        crate::sched::testing::wait_until(
+                            "the other walk locking again, or ending",
+                            || {
+                                locking_again.load(Ordering::SeqCst) == 2
+                                    || other_ended.load(Ordering::SeqCst) > 0
+                            },
+                        );
                     }
-                    "c" => Lookup::Found(Inode::new(&dir, Arc::new(self.clone()))),
-                    _ => Lookup::Absent,
-                })
-            }
-        }
-
-        // Each walk finding no alias would record the directory on its own
-        // dentry, giving it two dentries and so two locks.
-        // @behavior RT-319
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn two_walks_finding_one_directory_under_two_names_at_once_hold_one_dentry() {
-            let split = (0..20_000)
-                .filter(|_| {
-                    let root = root_of(
-                        Filesystem::new(AnswersAtOnce::default()).expect("the instance must stand"),
-                    );
-                    reach(&root, "c").expect("c is reached");
-                    let walks = ["a", "c/d"].map(|path| {
-                        let root = root.clone();
-                        thread::spawn(move || reach(&root, path))
-                    });
-                    let [first, second] = walks.map(|walk| {
-                        crate::sched::testing::join("a walk", walk).expect("the walk must reach")
-                    });
-                    !Arc::ptr_eq(&first, &second)
-                })
-                .count();
-            assert_eq!(
-                split, 0,
-                "two walks reaching `a` and `c/d` at once over a Filesystem handing one \
-                 directory inode for both must hold one dentry, as d_splice_alias finds the \
-                 alias and adds the dentry under one i_lock"
-            );
-        }
+                });
+                let reached = reach(&root, path);
+                ended.fetch_add(1, Ordering::SeqCst);
+                reached
+            })
+        });
+        let [first, second] = walks
+            .map(|walk| crate::sched::testing::join("a walk", walk).expect("the walk must reach"));
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "two walks reaching `a` and `c/d` at once over a Filesystem handing one directory \
+             inode for both must hold one dentry, as d_splice_alias finds the alias and adds the \
+             dentry under one i_lock"
+        );
     }
 }

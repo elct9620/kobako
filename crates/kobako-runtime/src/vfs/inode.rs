@@ -366,6 +366,8 @@ impl Inode {
     }
 
     pub(super) fn dentry(&self) -> MutexGuard<'_, Weak<Dentry>> {
+        #[cfg(test)]
+        testing::taking_dentry_lock();
         self.dentry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -421,5 +423,26 @@ impl Inode {
     /// `i_private`.
     pub fn private(&self) -> &OnceLock<Arc<dyn Any + Send + Sync>> {
         &self.private
+    }
+}
+
+#[cfg(test)]
+pub(super) mod testing {
+    use crate::sched::testing::PausePoint;
+
+    thread_local! {
+        static ON_DENTRY_LOCK: PausePoint = const { PausePoint::new() };
+    }
+
+    /// Runs `pause` each time this thread is about to take an inode's lock on
+    /// the dentry it keeps, from here on, so a test holds a walk there.
+    pub(crate) fn on_dentry_lock(pause: impl FnMut() + 'static) {
+        ON_DENTRY_LOCK.with(|point| point.each(pause));
+    }
+
+    /// Where this thread is about to take an inode's lock on the dentry it
+    /// keeps, holding it not yet.
+    pub(super) fn taking_dentry_lock() {
+        ON_DENTRY_LOCK.with(PausePoint::reach);
     }
 }

@@ -3155,82 +3155,77 @@ mod tests {
         );
     }
 
-    mod stress {
-        use std::task::Context;
+    /// A body that never ends, a frame ready at every poll.
+    struct EndlessBody;
 
-        use super::*;
+    impl Body for EndlessBody {
+        type Data = Bytes;
+        type Error = HttpError;
 
-        /// A body that never ends, a frame ready at every poll.
-        struct EndlessBody;
-
-        impl Body for EndlessBody {
-            type Data = Bytes;
-            type Error = HttpError;
-
-            fn poll_frame(
-                self: Pin<&mut Self>,
-                _cx: &mut Context<'_>,
-            ) -> Poll<Option<Result<http_body::Frame<Bytes>, HttpError>>> {
-                Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(
-                    &[0; 1024],
-                )))))
-            }
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, HttpError>>> {
+            Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(
+                &[0; 1024],
+            )))))
         }
+    }
 
-        /// A seam answering each request at once with an endless body.
-        struct StreamsEndlessly;
+    /// A seam answering each request at once with an endless body.
+    struct StreamsEndlessly;
 
-        impl Outbound for StreamsEndlessly {
-            fn send_request(&self, _: OutgoingRequest, _: Connector) -> ResponseFuture {
-                Box::pin(async {
-                    Ok(Response {
-                        head: ResponseHead {
-                            status: 200,
-                            headers: Vec::new(),
-                        },
-                        body: EndlessBody.boxed_unsync(),
-                    })
+    impl Outbound for StreamsEndlessly {
+        fn send_request(&self, _: OutgoingRequest, _: Connector) -> ResponseFuture {
+            Box::pin(async {
+                Ok(Response {
+                    head: ResponseHead {
+                        status: 200,
+                        headers: Vec::new(),
+                    },
+                    body: EndlessBody.boxed_unsync(),
                 })
-            }
+            })
         }
+    }
 
-        // Each look fills a body that never ends, and the guest lets the
-        // exchange go with its body still filling. A request sent after every
-        // one of them must still be answered.
-        // @behavior NW-082
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn an_exchange_let_go_while_its_body_fills_leaves_later_requests_answered() {
-            let mut entry = Builder::default();
-            entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
-            let network = Network::new("api", Arc::new(entry)).unwrap();
-            let namespace = Namespace::for_network(
-                &network,
-                Arc::new(CountsDials::default()),
-                Arc::new(StreamsEndlessly),
-            );
-            let cred = prepare_creds(&[], None);
-            let send = || {
-                crate::net::send(
-                    &namespace,
-                    &cred,
-                    OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
-                )
-                .expect("an endpoint names the authority")
-            };
-            for _ in 0..20_000 {
-                let exchange = send();
-                while exchange.response().is_none() {
-                    std::hint::spin_loop();
-                }
-                let _ = exchange.read(&mut [0; 1]);
-            }
-            let last = send();
-            assert!(
-                crate::sched::testing::holds_within_max_wait(|| last.response().is_some()),
-                "a request sent after 20,000 exchanges let go while their bodies fill must still \
-                 be answered, so no exchange's release leaves anything held"
-            );
-        }
+    // The guest lets the exchange go with a body that never ends still
+    // filling. The exchange held the only place, so the next request is
+    // answered only if nothing of the exchange outlived the guest's hold.
+    // @behavior NW-082
+    #[test]
+    fn an_exchange_let_go_while_its_body_fills_leaves_later_requests_answered() {
+        let mut entry = Builder::default();
+        entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
+        let network = Network::new("api", Arc::new(entry)).unwrap();
+        let family = Arc::new(CountsDials::default());
+        let namespace = Namespace::new(
+            [&network],
+            &crate::net::Backends::new(family.clone(), family),
+            OpenConnections::new(Some(1)),
+            None,
+        )
+        .expect("the endpoints compile")
+        .with_outbound(Arc::new(StreamsEndlessly));
+        let cred = prepare_creds(&[], None);
+        let send = || {
+            crate::net::send(
+                &namespace,
+                &cred,
+                OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
+            )
+        };
+        let status = |exchange: &Exchange| exchange.response().map(|head| head.map(|h| h.status));
+        let exchange = send().unwrap_or_else(|_| panic!("the first request has a place"));
+        let (answered, read) = (status(&exchange), exchange.read(&mut [0; 1]));
+        drop(exchange);
+        let next = send().map(|next| status(&next));
+        assert_eq!(
+            (answered, read, next),
+            (Some(Ok(200)), Ok(1), Ok(Some(Ok(200)))),
+            "with an open_connection_limit of 1, a request sent after the guest dropped an \
+             exchange whose endless body was still filling must be admitted and answered, so \
+             nothing of the exchange outlives the guest's hold"
+        );
     }
 }

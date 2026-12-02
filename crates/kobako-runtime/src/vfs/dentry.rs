@@ -896,6 +896,8 @@ impl Dentries {
             if state.hashed {
                 table.remove(&key(&from, &from_name));
             }
+            #[cfg(test)]
+            testing::left_its_name();
             table.insert(key(&parent, &name), dentry);
             state.hashed = true;
             state.parent = Some(parent.clone());
@@ -936,15 +938,38 @@ fn drop_hashed(table: &mut Hashtable<Key, Dentry>, dentry: &Arc<Dentry>) {
 }
 
 #[cfg(test)]
+mod testing {
+    use crate::sched::testing::PausePoint;
+
+    thread_local! {
+        static ON_MOVE: PausePoint = const { PausePoint::new() };
+    }
+
+    /// Runs `stop` the next time a move of this thread has taken a dentry from
+    /// the name it leaves, so a test holds the move there.
+    pub(super) fn on_move(stop: impl FnOnce() + 'static) {
+        ON_MOVE.with(|point| point.once(stop));
+    }
+
+    /// Where a move of this thread has taken a dentry from the name it leaves
+    /// and has yet to stand it at the next.
+    pub(super) fn left_its_name() {
+        ON_MOVE.with(PausePoint::reach);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::any::Any;
-    use std::sync::Arc;
+    use std::sync::{mpsc, Arc, TryLockError};
+    use std::thread;
 
     use super::{Dentries, Dentry};
     use crate::filesystem::{
         FileOperations, FileType, Filesystem, InodeOperations, Kstat, Lookup, Tmpfs,
     };
     use crate::mount::{Access, Mount};
+    use crate::sched::testing::{join, wait_until, MAX_WAIT};
     use crate::vfs::kern_path::{kern_path, KernPath};
     use crate::vfs::{self, File, Finish, Identity, Inode, OpenHow, Path};
     use crate::Errno;
@@ -963,6 +988,18 @@ mod tests {
             .expect("no other walk holds the name");
         made.add(None);
         made
+    }
+
+    /// The dentry a rename onto `name` in `dir` replaces.
+    fn target(dentries: &Dentries, dir: &Arc<Dentry>, name: &str) -> Arc<Dentry> {
+        dentries
+            .alloc_parallel(dir, name)
+            .expect("no other walk holds the name")
+    }
+
+    /// Whether another thread holds the lock of `dentry` now.
+    fn locked_elsewhere(dentry: &Dentry) -> bool {
+        matches!(dentry.state.try_lock(), Err(TryLockError::WouldBlock))
     }
 
     /// A Filesystem answering each call by the path its dentry stands at,
@@ -1363,133 +1400,119 @@ mod tests {
         );
     }
 
-    /// Witnesses of a race, each run only by `rake crates:stress`: the race
-    /// lands a few times in many tries, and only an optimized build makes
-    /// that many in seconds.
-    mod stress {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Arc;
-        use std::thread;
+    // The read is held between `b` and `mid`, having taken `b`'s parent, while
+    // `b` moves beneath `y` and then `x` is named `z`. `x` is named `z` only
+    // once `b` left it, so `/z/mid/b/leaf` is a path `leaf` never stood at:
+    // only a read pairing what it took before the moves with what it takes
+    // after them answers it.
+    // @behavior RT-172
+    #[test]
+    fn a_path_asked_while_directories_above_it_move_names_one_that_stood() {
+        let dentries = Dentries::new(None);
+        let root = make_dir_root(&dentries);
+        let (x, y) = (
+            negative(&dentries, &root, "x"),
+            negative(&dentries, &root, "y"),
+        );
+        let mid = negative(&dentries, &x, "mid");
+        let b = negative(&dentries, &mid, "b");
+        let leaf = negative(&dentries, &b, "leaf");
+        let held = Arc::strong_count(&mid);
+        let reading = mid.state();
+        let asking = {
+            let leaf = leaf.clone();
+            thread::spawn(move || leaf.path_raw())
+        };
+        wait_until("the path's read reaching the directory above b", || {
+            Arc::strong_count(&mid) > held
+        });
+        dentries.move_dentry(&b, &target(&dentries, &y, "b"));
+        dentries.move_dentry(&x, &target(&dentries, &root, "z"));
+        drop(reading);
+        let answered = join("the path asked", asking);
+        assert!(
+            ["/x/mid/b/leaf", "/y/b/leaf"].contains(&answered.as_str()),
+            "Dentry::path_raw while Dentries::move_dentry moves the directories above it must \
+             answer only a path the dentry stood at, got {answered}"
+        );
+    }
 
-        use super::super::{Dentries, Dentry};
-        use super::{make_dir_root, negative};
+    // `retain` holds the name's lock before the LRU's, so only deciding what
+    // stands beneath the directory before taking the LRU's keeps the two
+    // from each holding what the other waits on. The shrink is held at `gate`
+    // on its way up from `leaf`, with `kept` still to ask, until the keeping
+    // of `kept` holds that name's lock.
+    // @behavior RT-331
+    #[test]
+    fn a_name_kept_while_the_names_beneath_its_directory_go_waits_on_neither() {
+        let dentries = Arc::new(Dentries::new(None));
+        let dir = negative(&dentries, &make_dir_root(&dentries), "dir");
+        let kept = negative(&dentries, &dir, "kept");
+        let gate = negative(&dentries, &kept, "gate");
+        dentries.retain(&negative(&dentries, &gate, "leaf"));
+        let held = Arc::strong_count(&gate);
+        let asking = gate.state();
+        let shrinking = {
+            let dentries = dentries.clone();
+            thread::spawn(move || dentries.shrink_dcache_parent(&dir))
+        };
+        wait_until("the shrink asking what stands above the leaf", || {
+            Arc::strong_count(&gate) > held
+        });
+        let keeping = {
+            let (dentries, kept) = (dentries.clone(), kept.clone());
+            thread::spawn(move || dentries.retain(&kept))
+        };
+        wait_until("the name kept, or held to be kept", || {
+            keeping.is_finished() || locked_elsewhere(&kept)
+        });
+        drop(asking);
+        join(
+            "Dentries::retain racing Dentries::shrink_dcache_parent",
+            keeping,
+        );
+        join(
+            "Dentries::shrink_dcache_parent racing Dentries::retain",
+            shrinking,
+        );
+    }
 
-        /// The dentry a rename onto `name` in `dir` replaces.
-        fn target(dentries: &Dentries, dir: &Arc<Dentry>, name: &str) -> Arc<Dentry> {
-            dentries
-                .alloc_parallel(dir, name)
-                .expect("no other walk holds the name")
-        }
-
-        // `x` is named `z` only while `b` stands beneath `y`, so `z/b/leaf`
-        // is a path `leaf` never stood at: only a read taking `b`'s parent
-        // before the moves and `x`'s name after them answers it.
-        // @behavior RT-172
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_path_asked_while_directories_above_it_move_names_one_that_stood() {
-            let dentries = Arc::new(Dentries::new(None));
-            let root = make_dir_root(&dentries);
-            let (x, y) = (
-                negative(&dentries, &root, "x"),
-                negative(&dentries, &root, "y"),
-            );
-            let b = negative(&dentries, &x, "b");
-            let leaf = negative(&dentries, &b, "leaf");
-            let stop = Arc::new(AtomicBool::new(false));
-            let moving = {
-                let (dentries, stop) = (dentries.clone(), stop.clone());
-                thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        dentries.move_dentry(&b, &target(&dentries, &y, "b"));
-                        dentries.move_dentry(&x, &target(&dentries, &root, "z"));
-                        dentries.move_dentry(&x, &target(&dentries, &root, "x"));
-                        dentries.move_dentry(&b, &target(&dentries, &x, "b"));
-                    }
-                })
-            };
-            let torn = (0..5_000_000)
-                .filter(|_| leaf.path_raw().starts_with("/z/"))
-                .count();
-            stop.store(true, Ordering::SeqCst);
-            moving.join().expect("the moves must not panic");
-            assert_eq!(
-                torn, 0,
-                "Dentry::path_raw while Dentries::move_dentry moves the directories above it must \
-                 answer only a path the dentry stood at"
-            );
-        }
-
-        // `retain` holds the name's lock before the LRU's, so only deciding what
-        // stands beneath the directory before taking the LRU's keeps the two
-        // from each holding what the other waits on.
-        // @behavior RT-331
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_name_kept_while_the_names_beneath_its_directory_go_waits_on_neither() {
-            let dentries = Arc::new(Dentries::new(None));
-            let dir = negative(&dentries, &make_dir_root(&dentries), "dir");
-            let leaf = negative(&dentries, &dir, "leaf");
-            let stop = Arc::new(AtomicBool::new(false));
-            let keeping = {
-                let (dentries, stop, leaf) = (dentries.clone(), stop.clone(), leaf.clone());
-                thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        dentries.retain(&leaf);
-                    }
-                })
-            };
-            let shrinking = {
-                let (dentries, stop) = (dentries.clone(), stop.clone());
-                thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        dentries.shrink_dcache_parent(&dir);
-                    }
-                })
-            };
-            thread::sleep(std::time::Duration::from_secs(2));
-            stop.store(true, Ordering::SeqCst);
-            crate::sched::testing::join(
-                "Dentries::retain racing Dentries::shrink_dcache_parent",
-                keeping,
-            );
-            crate::sched::testing::join(
-                "Dentries::shrink_dcache_parent racing Dentries::retain",
-                shrinking,
-            );
-        }
-
-        // Each move keeps the dentry in the table, so only a read of its parent
-        // before the move and its name after it finds nothing at that key.
-        // @behavior RT-228
-        #[test]
-        #[ignore = "a stress witness; run by rake crates:stress"]
-        fn a_directory_moving_through_the_vfs_is_never_taken_for_unlinked() {
-            let dentries = Arc::new(Dentries::new(None));
-            let root = make_dir_root(&dentries);
-            let (x, y) = (
-                negative(&dentries, &root, "x"),
-                negative(&dentries, &root, "y"),
-            );
-            let moved = negative(&dentries, &x, "a");
-            let stop = Arc::new(AtomicBool::new(false));
-            let moving = {
-                let (dentries, stop, moved) = (dentries.clone(), stop.clone(), moved.clone());
-                thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        dentries.move_dentry(&moved, &target(&dentries, &y, "b"));
-                        dentries.move_dentry(&moved, &target(&dentries, &x, "a"));
-                    }
-                })
-            };
-            let unlinked = (0..5_000_000).filter(|_| dentries.unlinked(&moved)).count();
-            stop.store(true, Ordering::SeqCst);
-            moving.join().expect("the moves must not panic");
-            assert_eq!(
-                unlinked, 0,
-                "Dentries::unlinked while Dentries::move_dentry moves the dentry must answer that \
-                 it still stands"
-            );
-        }
+    // The move is held once the dentry left its old name and has yet to stand
+    // at the next, where only its lock, held through the move, keeps a read
+    // from finding it at neither.
+    // @behavior RT-228
+    #[test]
+    fn a_directory_moving_through_the_vfs_is_never_taken_for_unlinked() {
+        let dentries = Arc::new(Dentries::new(None));
+        let root = make_dir_root(&dentries);
+        let (x, y) = (
+            negative(&dentries, &root, "x"),
+            negative(&dentries, &root, "y"),
+        );
+        let moved = negative(&dentries, &x, "a");
+        let (entered, entering) = mpsc::channel();
+        let (release, releasing) = mpsc::channel::<()>();
+        let moving = {
+            let (dentries, moved) = (dentries.clone(), moved.clone());
+            thread::spawn(move || {
+                super::testing::on_move(move || {
+                    entered.send(()).ok();
+                    releasing.recv_timeout(MAX_WAIT).ok();
+                });
+                dentries.move_dentry(&moved, &target(&dentries, &y, "b"));
+            })
+        };
+        entering
+            .recv_timeout(MAX_WAIT)
+            .expect("the move must leave the old name");
+        let midway = !locked_elsewhere(&moved) && dentries.unlinked(&moved);
+        release.send(()).ok();
+        join("the move", moving);
+        assert_eq!(
+            (midway, dentries.unlinked(&moved)),
+            (false, false),
+            "Dentries::unlinked while Dentries::move_dentry moves the dentry must wait for the \
+             move or answer that it still stands, and answer so once it landed"
+        );
     }
 }

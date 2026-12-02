@@ -626,6 +626,43 @@ pub(crate) mod testing {
     /// the test instead of hanging the suite.
     pub(crate) const MAX_WAIT: Duration = Duration::from_secs(10);
 
+    /// A place in the code a test holds its thread at, kept one per thread: a
+    /// test hands it what to run, and the code runs that on reaching the
+    /// place. A thread handed nothing passes straight through.
+    pub(crate) struct PausePoint(RefCell<Option<Box<dyn FnMut()>>>);
+
+    impl PausePoint {
+        pub(crate) const fn new() -> Self {
+            Self(RefCell::new(None))
+        }
+
+        /// Runs `pause` each time this thread reaches the place, from here on.
+        pub(crate) fn each(&self, pause: impl FnMut() + 'static) {
+            *self.0.borrow_mut() = Some(Box::new(pause));
+        }
+
+        /// Runs `stop` the next time this thread reaches the place, and never
+        /// after.
+        pub(crate) fn once(&self, stop: impl FnOnce() + 'static) {
+            let mut stop = Some(stop);
+            self.each(move || {
+                if let Some(stop) = stop.take() {
+                    stop();
+                }
+            });
+        }
+
+        /// The place itself. What runs is taken out meanwhile, so reaching
+        /// the place again from inside it runs nothing.
+        pub(crate) fn reach(&self) {
+            let pause = self.0.borrow_mut().take();
+            if let Some(mut pause) = pause {
+                pause();
+                self.0.borrow_mut().get_or_insert(pause);
+            }
+        }
+    }
+
     /// Wait until `arrived`, sleeping a millisecond between looks so the thread
     /// awaited has the CPU, and fail the test with `what` past `MAX_WAIT`.
     pub(crate) fn wait_until(what: &str, mut arrived: impl FnMut() -> bool) {
@@ -686,7 +723,7 @@ pub(crate) mod testing {
     thread_local! {
         static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static SIGNALS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
-        static ON_SIGNAL: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+        static ON_SIGNAL: PausePoint = const { PausePoint::new() };
         static NAMED: RefCell<Option<super::Task>> = const { RefCell::new(None) };
         static WAITS_INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
     }
@@ -775,7 +812,7 @@ pub(crate) mod testing {
     /// Runs `stop` the next time a wait of this thread wakes with a signal
     /// pending and sleeps on, so a test holds a waiter there.
     pub(crate) fn on_signal(stop: impl FnOnce() + 'static) {
-        ON_SIGNAL.with(|held| *held.borrow_mut() = Some(Box::new(stop)));
+        ON_SIGNAL.with(|point| point.once(stop));
     }
 
     /// Where a wait of this thread woke with a signal pending that does not
@@ -789,9 +826,7 @@ pub(crate) mod testing {
                 signals.fetch_add(1, Ordering::SeqCst);
             }
         });
-        if let Some(stop) = ON_SIGNAL.with(|stop| stop.borrow_mut().take()) {
-            stop();
-        }
+        ON_SIGNAL.with(PausePoint::reach);
     }
 }
 

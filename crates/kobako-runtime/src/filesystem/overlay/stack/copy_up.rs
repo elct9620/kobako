@@ -123,6 +123,8 @@ impl OverlayFs {
         copy.setattr(&timestamps(&lower));
         let parent_times = target_dir.getattr()?;
         let linked = target_dir.do_link(&copy, &name)?;
+        #[cfg(test)]
+        super::super::testing::linked();
         let _ = target_dir.set_timestamps(&parent_times);
         inode.set_real(target_dir.beneath(linked));
         Ok(())

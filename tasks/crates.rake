@@ -7,11 +7,6 @@
 #                               including the Envelope's golden
 #                               vectors. All members compile host-native,
 #                               so no cross toolchain is involved.
-#   * `rake crates:stress`    — the stress witnesses, each in a `stress`
-#                               test module and skipped by `crates:test`,
-#                               in an optimized build, where a race lands
-#                               often enough to be caught in seconds. Not
-#                               in the release gate.
 #   * `rake crates:testsuite` — fetches wasi-testsuite at a pinned commit,
 #                               which `crates:test` then holds preview1 to.
 #                               The gate reaches no network, so a checkout
@@ -157,12 +152,6 @@ namespace :crates do
   task :test do
     abort "cargo not on PATH; install Rust toolchain to run crates:test" unless KobakoWasm.cargo_available?
     sh "cargo", "test", "--manifest-path", CRATES_MANIFEST, "--workspace"
-  end
-
-  desc "cargo test the crates/ stress witnesses in an optimized build (not in release gate)"
-  task :stress do
-    abort "cargo not on PATH; install Rust toolchain to run crates:stress" unless KobakoWasm.cargo_available?
-    sh "cargo", "test", "--manifest-path", CRATES_MANIFEST, "--workspace", "--release", "--", "--ignored", "stress::"
   end
 
   desc "Fetch wasi-testsuite at the pinned commit, for the preview1 test crates:test runs"

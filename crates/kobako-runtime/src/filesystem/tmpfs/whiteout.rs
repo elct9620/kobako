@@ -101,6 +101,8 @@ impl Tmpfs {
             Some(left) => old_dir.state().exchange(old_name, left),
             None => old_dir.state().take(old_name),
         }
+        #[cfg(test)]
+        super::testing::left();
         new_dir.state().insert(new_name, moving);
         Ok(())
     }
