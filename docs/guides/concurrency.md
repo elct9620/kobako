@@ -141,19 +141,19 @@ Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a Thread between native
 threads. A run follows its Thread wherever Ruby moves it. A Thread waiting
 for its guest or for a lock waits in a wait of Ruby's own.
 
-The scheduler itself fails some processes whose Threads call code that gives
-the GVL up, as reading a file does. It fails once Threads start after others
-ended. kobako adds no such call of its own off Windows.
+The scheduler itself fails some processes, with or without kobako loaded.
+kobako adds no failure of its own and keeps no Thread off the scheduler.
 
-| Ruby | The scheduler's own failure | kobako |
-|---|---|---|
-| 3.3 | a crash, seen without kobako loaded | adds none |
-| 3.4 | a crash or a process stopped for good, seen rarely | adds none |
-| 4.0 | a crash, also as a waiting Thread is woken | keeps a Thread off the scheduler |
-| the development version after 4.0 | none seen | adds none |
+| Ruby | The scheduler's own failure |
+|---|---|
+| 3.3 | a crash as a Thread starts, seen rarely |
+| 3.4 | a crash or a process stopped for good, seen rarely |
+| 4.0.0 to 4.0.10 | a crash as the process ends |
+| the development version after 4.0 | none seen |
 
-On Ruby 4.0 a Thread keeps one native thread once it runs a Sandbox or waits
-for one, as CRuby offers. Your other Threads stay on the scheduler.
+On Ruby 4.0 the crash comes after every run answered. It follows Threads
+started in rounds, or a Thread woken by `Thread#wakeup` as it waited. A
+process that ends through `exit!` showed none.
 
 ## Fiber Schedulers
 
