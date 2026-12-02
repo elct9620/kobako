@@ -296,12 +296,12 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
 
 /// Whether a run the calling Fiber starts now starts under another: nested
 /// in a callback of its own run, or beside a run another Fiber of the Thread
-/// has in progress while no Fiber scheduler takes this one's waits. That run
-/// goes on only once this one returns.
-pub(super) fn starts_under_another(ruby: &Ruby, scheduler_waits: bool) -> bool {
+/// has in progress while no Fiber scheduler takes this one's wait for a guest
+/// thread, as `scheduled` says. That run goes on only once this one returns.
+pub(super) fn starts_under_another(ruby: &Ruby, scheduled: bool) -> bool {
     let fiber = fiber_id();
     with_runs(|runs| runs.by_fiber.contains_key(&fiber))
-        || (!scheduler_waits && run_by_thread(ruby.thread_current().as_raw()).is_some())
+        || (!scheduled && run_by_thread(ruby.thread_current().as_raw()).is_some())
 }
 
 /// A run another Fiber has in progress on `thread`.

@@ -55,9 +55,9 @@ where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
 {
-    let scheduler_waits = release && scheduler_takes_waits();
-    let guest = guest_thread(ruby, waiting, scheduler_waits)?;
-    let run = run::Run::enter(ruby, waiting, scheduler_waits)?;
+    let scheduled = scheduler_takes_waits();
+    let guest = guest_thread(ruby, waiting, scheduled)?;
+    let run = run::Run::enter(ruby, waiting, release && scheduled)?;
     let f = setup()?;
     let (ran, gvl) = serve(ruby, release, waiting, run.state(), guest, f)?;
     // The caller took the GVL back without checking for interrupts, so one
@@ -73,13 +73,14 @@ where
 /// nothing waits its turn where the process keeps no more, counted on
 /// `waiting` meanwhile, and raises what Ruby raises into the wait. One that
 /// starts under another raises `TrapError` there instead, as the run it
-/// starts under keeps a thread until this one returns.
+/// starts under keeps a thread until this one returns. `scheduled` says a
+/// Fiber scheduler takes the wait, whether the run keeps the GVL or not.
 fn guest_thread(
     ruby: &Ruby,
     waiting: &Arc<AtomicUsize>,
-    scheduler_waits: bool,
+    scheduled: bool,
 ) -> Result<handoff::Guest, MagnusError> {
-    if run::starts_under_another(ruby, scheduler_waits) {
+    if run::starts_under_another(ruby, scheduled) {
         return handoff::Guest::take().ok_or_else(|| {
             errors::trap_err(
                 ruby,
@@ -348,9 +349,10 @@ fn timeslice_ms(value: &str) -> Option<u32> {
     u32::try_from(quantum).ok().filter(|&ms| ms > 0)
 }
 
-/// Whether a Fiber scheduler takes the calling Fiber's wait for its guest. Any
-/// scheduler does where the wait is Ruby's own, as Ruby hands a scheduler
-/// each wait on a descriptor. On Windows the wait is a sleep Ruby offers to a
+/// Whether a Fiber scheduler takes the calling Fiber's wait for a guest
+/// thread, and for its guest where the run gives the GVL up. Any scheduler
+/// does where the wait is Ruby's own, as Ruby hands a scheduler each wait on
+/// a descriptor. On Windows the wait is a sleep Ruby offers to a
 /// scheduler that defines `blocking_operation_wait`, from Ruby 3.4 on.
 fn scheduler_takes_waits() -> bool {
     // SAFETY: the caller holds the GVL, and the call only reads the calling

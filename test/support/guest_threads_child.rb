@@ -83,6 +83,31 @@ module GuestThreadsChild
     end
   RUBY
 
+  # Fibers of one Thread under Async sleep in a Service through the scheduler,
+  # one more than the guest threads, so the last finds every thread carrying
+  # a run that only the scheduler can let end. Prints how many runs gave no
+  # answer, and how many were refused a guest thread.
+  NAPPING_FIBERS = <<~RUBY
+    require "async"
+    counted = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
+    waiter = counted.fill
+    counted.release_all(more: 1)
+    (counted.threads + [waiter]).each(&:join)
+    sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym, timeout: 30)
+    sandbox.bind("Host::Nap", -> { sleep 0.3; 1 })
+    runs = counted.threads.size + 1
+    answers = Sync do |task|
+      Array.new(runs) do
+        task.async do
+          sandbox.eval("Host::Nap.call").value
+        rescue Kobako::TrapError => e
+          e.message.include?("no guest thread is free") ? :refused : raise
+        end
+      end.map(&:wait)
+    end
+    print [runs - answers.count(1), answers.count(:refused)].inspect
+  RUBY
+
   # What +script+ prints as a child of its own, after the prelude, run with
   # +args+.
   def run_guest_threads_child(script, *)

@@ -2849,7 +2849,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a process whose guest threads each carry a run, one of them on a Fiber suspended inside a Service |
-| When | another Fiber of that Thread runs a Sandbox, while no Fiber scheduler takes its waits |
+| When | another Fiber of that Thread runs a Sandbox, while no Fiber scheduler takes its wait for a guest thread |
 | Then | that run raises `Kobako::TrapError` saying no guest thread is free. The suspended run goes on only once this Fiber returns |
 
 ## `S-291` A Fiber waiting for a guest thread lets a Fiber scheduler run the Thread's other Fibers
@@ -2861,7 +2861,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Fiber scheduler, on Windows one that runs a blocking operation on another thread |
-| Given | Fibers of one Thread whose runs, releasing the GVL, hold every guest thread, each sleeping in a Service |
+| Given | Fibers of one Thread whose runs, keeping or releasing the GVL, hold every guest thread, each sleeping in a Service |
 | When | another Fiber of that Thread runs such a Sandbox |
 | Then | every run answers, so the scheduler ran the sleeping Fibers while that one waited |
 

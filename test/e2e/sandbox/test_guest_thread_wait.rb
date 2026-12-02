@@ -21,24 +21,6 @@ class TestE2EGuestThreadWait < Minitest::Test
     print late.value.inspect
   RUBY
 
-  # Fibers of one Thread sleep in a Service through the scheduler, one more
-  # than the guest threads, so the last waits for a thread while only the
-  # scheduler can let the others end.
-  SCHEDULER_CHILD = <<~RUBY
-    require "async"
-    counted = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
-    waiter = counted.fill
-    counted.release_all(more: 1)
-    (counted.threads + [waiter]).each(&:join)
-    sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: :release, timeout: 30)
-    sandbox.bind("Host::Nap", -> { sleep 0.3; 1 })
-    runs = counted.threads.size + 1
-    answers = Sync do |task|
-      Array.new(runs) { task.async { sandbox.eval("Host::Nap.call").value } }.map(&:wait)
-    end
-    print [answers.size == runs, answers.uniq].inspect
-  RUBY
-
   # A Thread waiting for a guest thread is raised into; one run then ends,
   # and a run started after takes the thread it left.
   INTERRUPT_CHILD = <<~RUBY
@@ -69,9 +51,11 @@ class TestE2EGuestThreadWait < Minitest::Test
 
   # @behavior S-291
   def test_a_fiber_waiting_for_a_guest_thread_lets_a_fiber_scheduler_run_other_fibers
-    assert_equal "[true, [1]]", run_under_a_scheduler(GuestThreadsChild::PRELUDE + SCHEDULER_CHILD),
-                 "Sandbox#eval runs with gvl: :release on Fibers of one Thread under Async, one more than the " \
-                 "guest threads and each sleeping in a Service, must all answer"
+    %w[hold release].each do |gvl|
+      assert_equal "[0, 0]", run_under_a_scheduler(PRELUDE + NAPPING_FIBERS, gvl),
+                   "Sandbox#eval runs (gvl: #{gvl}) on Fibers of one Thread under Async, one more than the " \
+                   "guest threads and each sleeping in a Service, must all answer, none refused a guest thread"
+    end
   end
 
   # @behavior S-292

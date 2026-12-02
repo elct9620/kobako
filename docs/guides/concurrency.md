@@ -52,9 +52,13 @@ process's, shared by every Sandbox.
 | A run started | While every guest thread carries a run |
 |---|---|
 | by a Thread running nothing else | waits, as for a Ruby `Mutex` |
-| on a Fiber whose waits a Fiber scheduler takes | waits, as the Thread's other Fibers run |
+| on a Fiber under a Fiber scheduler, with either `gvl:` | waits, as the Thread's other Fibers run |
 | inside a Service or a mount's block | raises `Kobako::TrapError` |
-| on another Fiber no scheduler waits for | raises `Kobako::TrapError` |
+| on another Fiber of a Thread with no scheduler | raises `Kobako::TrapError` |
+| on another Fiber, on Windows, under a scheduler without `blocking_operation_wait` | raises `Kobako::TrapError` |
+
+Windows has no wait such a scheduler can take, so a Fiber waiting there would
+keep the Thread's other Fibers from ending their runs.
 
 A run's `timeout` counts from its guest's start, so the wait is no part of it.
 An interrupt ends the wait, and `Sandbox#stat(:runs_waiting)` counts it.

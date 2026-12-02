@@ -83,4 +83,16 @@ class TestE2EGuestThreadRefusal < Minitest::Test
                    "saying no guest thread is free, and the suspended run must answer once resumed"
     end
   end
+
+  # @behavior S-290
+  def test_a_run_under_a_fiber_scheduler_that_cannot_take_its_wait_raises_a_trap_while_no_guest_thread_is_free
+    skip "only Windows has a Fiber scheduler that cannot take a wait for a guest thread" unless Gem.win_platform?
+
+    %w[hold release].each do |gvl|
+      assert_equal "[1, 1]", run_guest_threads_child(NAPPING_FIBERS, gvl),
+                   "Sandbox#eval runs (gvl: #{gvl}) on Fibers of one Thread under Async with no worker pool, one " \
+                   "more than the guest threads and each sleeping in a Service, must refuse the last with " \
+                   "Kobako::TrapError saying no guest thread is free, and answer every other"
+    end
+  end
 end
