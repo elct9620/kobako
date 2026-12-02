@@ -211,6 +211,12 @@ jobs:
           path: data/
       - name: Fetch wasi-testsuite
         run: bundle exec rake crates:testsuite
+      # A Windows runner's volumes are NTFS or ReFS, which name a file by
+      # ids of another width, so a failure there is read against this.
+      - name: Name each volume's file system
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Get-Volume | Format-Table DriveLetter, FileSystemType, FileSystemLabel, Size
       - name: Run the host's checks
         run: bundle exec rake check:host
       - name: cargo fmt --check (every workspace)
