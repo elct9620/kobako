@@ -716,9 +716,8 @@ impl InodeOperations for Bind {
         if how.read {
             may_read_dir(&fid)?;
         }
-        OpenDirFid::set(dentry, &fid);
         Ok(Box::new(BindDir {
-            fid,
+            fid: OpenDirFid::hold(dentry, fid),
             cache: Rdir::default(),
         }))
     }

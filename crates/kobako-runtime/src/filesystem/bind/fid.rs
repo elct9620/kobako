@@ -228,14 +228,24 @@ impl OpenDirFid {
         dir.upgrade()
     }
 
-    /// `dir` is held open on `dentry` from now on.
-    pub(super) fn set(dentry: &Dentry, dir: &Arc<Dir>) {
+    /// The directory held open on `dentry` from now on: the one a guest
+    /// already holds there, else `dir`. Every open of a dentry then holds
+    /// one directory, so it answers for as long as any of them is held.
+    pub(super) fn hold(dentry: &Dentry, dir: Arc<Dir>) -> Arc<Dir> {
         let kept = dentry
             .fsdata()
             .get_or_init(|| Arc::new(Self::default()))
             .clone();
-        if let Ok(kept) = kept.downcast::<Self>() {
-            *kept.0.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(dir);
+        let Ok(kept) = kept.downcast::<Self>() else {
+            return dir;
+        };
+        let mut held = kept.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match held.upgrade() {
+            Some(held) => held,
+            None => {
+                *held = Arc::downgrade(&dir);
+                dir
+            }
         }
     }
 }
@@ -265,6 +275,28 @@ mod tests {
         let dentry = sb.dentries().alloc_pseudo();
         cache.put(owner, &dentry, &host_dir());
         (cache, dentry)
+    }
+
+    // Two opens racing each walk to a host directory of their own; whichever
+    // is held second takes the first's, so closing either leaves the other
+    // answering from the dentry.
+    // @behavior FS-244
+    #[test]
+    fn every_open_of_a_directory_holds_one_host_directory() {
+        let sb = SuperBlock::new(Tmpfs::new()).expect("the instance must stand");
+        let dentry = sb.dentries().alloc_pseudo();
+        let first = OpenDirFid::hold(&dentry, host_dir());
+        let second = OpenDirFid::hold(&dentry, host_dir());
+        let shared = Arc::ptr_eq(&first, &second);
+        drop(second);
+        let after_one_closed = OpenDirFid::get(&dentry).is_some();
+        drop(first);
+        assert_eq!(
+            (shared, after_one_closed, OpenDirFid::get(&dentry).is_some()),
+            (true, true, false),
+            "a Bind's directory opened twice must hold one host directory, answer while either \
+             open is held, and be held no longer once both closed"
+        );
     }
 
     // @behavior FS-217
@@ -299,7 +331,7 @@ mod tests {
         let held_dentry = sb.dentries().alloc_pseudo();
         let held = host_dir();
         cache.put(&owner, &held_dentry, &held);
-        OpenDirFid::set(&held_dentry, &held);
+        let _held = OpenDirFid::hold(&held_dentry, held);
         let mut refused = true;
         let answer = cache.open(|| match std::mem::take(&mut refused) {
             true => Err(Errno::TooManyOpenFiles),

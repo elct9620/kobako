@@ -2631,3 +2631,15 @@ both live in the upper and never show, so no name is reserved
 | Given | a Bind keeping a directory open for walks, on a host that removes none held open, as Windows |
 | When | the guest removes the directory |
 | Then | the Bind lets it go first, so the host removes it |
+
+## `FS-244` Every open of a Bind's directory holds one host directory
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-220`, `FS-243` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest holding one directory of a Bind open twice, and the directory since removed |
+| When | the guest closes either open and stats the other |
+| Then | the stat answers, since both opens hold the one host directory |
