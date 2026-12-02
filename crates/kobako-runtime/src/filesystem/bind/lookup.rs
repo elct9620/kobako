@@ -75,7 +75,8 @@ fn stored_by_inode(
 
 /// The name among `names` sharing the file index of `found`. A listed entry
 /// carries no file index, so each name is stated as `found` was, from a
-/// handle the stat opens.
+/// handle the stat opens. An entry the host names no index for ties to no
+/// listed name.
 #[cfg(not(unix))]
 fn stored_by_inode(
     parent: &Dir,
@@ -83,11 +84,15 @@ fn stored_by_inode(
     found: &cap_std::fs::Metadata,
 ) -> Result<String, Errno> {
     use cap_fs_ext::MetadataExt;
+    let index = super::to_ino(found.ino());
+    if index == 0 {
+        return Err(Errno::PermissionDenied);
+    }
     for entry in names {
         crate::sched::stop_if_fatal()?;
         let name = entry.file_name();
         let listed = parent.symlink_metadata(&name);
-        if listed.is_ok_and(|listed| listed.ino() == found.ino()) {
+        if listed.is_ok_and(|listed| listed.ino() == index) {
             return to_guest_name(name);
         }
     }

@@ -356,6 +356,7 @@ Windows reads some names differently and holds open directories in place.
 | a `\` in a path on a Bind | `Errno::EINVAL`, never asked of the host |
 | a name Windows reads as another on a Bind | `Errno::EINVAL`: a stream, a device, a wildcard, or a trailing dot or space |
 | a directory a Bind holds open | the host cannot move or remove it until the Bind is collected |
+| a file ReFS names by more than 64 bits, on a Bind | no identity: `File.identical?` is false, and another case of its name raises `Errno::EACCES` |
 
 ### Concurrent Invocations
 

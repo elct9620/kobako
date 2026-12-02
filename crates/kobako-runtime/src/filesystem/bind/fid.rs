@@ -93,6 +93,12 @@ impl FidCache {
         drop(replaced);
     }
 
+    /// Keep the directory for `dentry` no longer, handing it over to close
+    /// past the lock.
+    pub(super) fn take(&self, dentry: &Dentry) -> Option<Arc<Dir>> {
+        self.with(|kept| kept.fids.pop(&key(dentry)).map(|fid| fid.dir))
+    }
+
     /// Make room for one more, letting the oldest go when the bound is
     /// reached, so a walk's own keep never closes another's.
     pub(super) fn make_room(&self) {

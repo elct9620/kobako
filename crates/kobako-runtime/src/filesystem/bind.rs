@@ -16,6 +16,7 @@
 //! | spells names and link targets its own way | as a guest spells them | `unicode` |
 //! | folds a name's case | the name the directory stores | `lookup` |
 //! | names an entry by volume and file index | that pair as its identity | `to_kstat` |
+//! | names no 64-bit index for a file, on ReFS | no identity | `to_ino` |
 //! | keeps no time a status changed | no such time | `to_kstat` |
 //! | removes a link to a directory only as a directory | the link removed as itself | `unlink` |
 //! | appends only by one write at the end | one such write | `BindFile::append` |
@@ -254,7 +255,7 @@ fn entries_of(dir: &Dir) -> Result<Vec<DirEntry>, Errno> {
             let listed = match dir.symlink_metadata(&listed.name) {
                 Ok(found) => {
                     use cap_fs_ext::MetadataExt;
-                    listed.with_identity(found.dev(), found.ino())
+                    listed.with_identity(found.dev(), to_ino(found.ino()))
                 }
                 Err(_) => listed,
             };
@@ -278,6 +279,18 @@ fn nofollow_error(dir: &Dir, name: &str, err: io::Error) -> Errno {
     match dir.symlink_metadata(name) {
         Ok(metadata) if metadata.file_type().is_symlink() => Errno::FilesystemLoop,
         _ => to_error(err),
+    }
+}
+
+/// The inode number a Windows file index stands for. A volume naming a file
+/// by more than 64 bits, as ReFS may, answers every bit set for its index,
+/// which Windows documents as a value to ignore. Such a file reports no
+/// identity rather than sharing one with every other.
+#[cfg(any(not(unix), test))]
+fn to_ino(file_index: u64) -> u64 {
+    match file_index {
+        u64::MAX => 0,
+        index => index,
     }
 }
 
@@ -352,7 +365,7 @@ fn to_kstat(metadata: cap_std::fs::Metadata) -> Kstat {
     {
         use cap_fs_ext::MetadataExt;
         Kstat::new(file_type, size)
-            .with_identity(metadata.dev(), metadata.ino())
+            .with_identity(metadata.dev(), to_ino(metadata.ino()))
             .with_nlink(metadata.nlink())
             .with_times(
                 metadata.accessed().ok().map(|at| at.into_std()),
@@ -734,7 +747,10 @@ impl InodeOperations for Bind {
         self.at(dentry, |dir, name| dir.create_dir(name).map_err(to_error))
     }
 
+    /// The directory kept for walks goes first, as 9p's `v9fs_remove` clunks
+    /// the fid it removes: a Windows host removes no directory held open.
     fn rmdir(&self, dentry: &Dentry) -> Result<(), Errno> {
+        drop(FIDS.take(dentry));
         self.at(dentry, |dir, name| dir.remove_dir(name).map_err(to_error))
     }
 
@@ -1252,6 +1268,30 @@ mod tests {
             (kept > 0, FIDS.kept_by(owner)),
             (true, 0),
             "a Bind let go after a walk 8 directories deep must close every directory it kept"
+        );
+    }
+
+    // Only Windows refuses to remove a directory held open, so what every
+    // host shows is whether the Bind still keeps it. Another test may let
+    // every kept directory go, so the walk is made again until its own stays.
+    // @behavior FS-243
+    #[test]
+    fn a_directory_removed_is_kept_open_no_longer() {
+        let host = HostDir::new("removed-fid");
+        let (bind, _) = nested_tree(&host, 1);
+        let owner = bind.fids.id();
+        let root = kern_path(bind);
+        fs::remove_file(host.0.join("d/f")).expect("the host file must go");
+        let kept = (0..1000).any(|_| {
+            root.vfs_lstat("d/f").expect_err("the file is gone");
+            FIDS.kept_by(owner) == 1
+        });
+        let removed = root.vfs_rmdir("d");
+        assert_eq!(
+            (kept, removed, FIDS.kept_by(owner)),
+            (true, Ok(()), 0),
+            "vfs_rmdir of a Bind's directory a walk kept open must remove it and keep it open \
+             no longer"
         );
     }
 
@@ -2110,6 +2150,19 @@ mod tests {
             fs::read(host.0.join("out.txt")).expect("the host file must exist"),
             b"written",
             "a file created through a Bind's open must land in the host directory"
+        );
+    }
+
+    // No host here names a file by more than 64 bits, so the index such a
+    // volume answers is handed over as ReFS documents it.
+    // @behavior FS-242
+    #[test]
+    fn a_file_index_of_every_bit_set_names_no_identity() {
+        assert_eq!(
+            (super::to_ino(u64::MAX), super::to_ino(u64::MAX - 1), super::to_ino(7)),
+            (0, u64::MAX - 1, 7),
+            "a Bind on Windows must report no identity for a file index of every bit set, the value \
+             ReFS answers for a file 64 bits cannot name, and each other index as itself"
         );
     }
 

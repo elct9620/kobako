@@ -2607,3 +2607,27 @@ both live in the upper and never show, so no name is reserved
 | Given | a Bind holding a file and a link to a directory it also holds |
 | When | the file is renamed onto the link |
 | Then | the file stands at the link's name, and the directory and what it holds stay |
+
+## `FS-242` A Bind names no identity for a file its host gives no index
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-167`, `RT-434` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Bind on a Windows volume naming a file by more than 64 bits, as ReFS may |
+| When | the host answers every bit set for the file's index, a value Windows says to ignore |
+| Then | the file reports no identity, rather than one every such file shares |
+
+## `FS-243` A Bind keeps a directory it removes open no longer
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-221` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Bind keeping a directory open for walks, on a host that removes none held open, as Windows |
+| When | the guest removes the directory |
+| Then | the Bind lets it go first, so the host removes it |
