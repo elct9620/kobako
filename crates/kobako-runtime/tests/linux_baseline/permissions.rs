@@ -6,7 +6,7 @@ use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::thread;
 
 use kobako_runtime::filesystem::Filesystem;
@@ -16,7 +16,7 @@ use kobako_runtime::policy::Policy;
 use crate::calls::{Call, Rng};
 use crate::kobako::Kobako;
 use crate::linux::Linux;
-use crate::{assert_named, bind, class, note, seed_directory, Difference, Setup, BASE, SERIAL};
+use crate::{assert_named, bind, class, note, seed_directory, turn, Difference, Setup, BASE};
 
 /// Landlock's right to read a file and to list a directory.
 const LANDLOCK_READ: u64 = (1 << 2) | (1 << 3);
@@ -123,9 +123,8 @@ fn sequence(seed: u64, longest: u64, paths: &[String]) -> Vec<Call> {
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn a_policy_answers_as_the_same_rules_under_landlock() {
-    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(_turn) = turn() else { return };
     let setup = Setup::Bind;
     setup.prepare();
     let paths = setup.paths();
@@ -195,9 +194,8 @@ fn one_succeeded(ours: &str, theirs: &str) -> bool {
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn a_bind_refuses_another_user_as_its_host_does() {
-    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(_turn) = turn() else { return };
     let setup = Setup::Bind;
     setup.prepare();
     fs::set_permissions(BASE, fs::Permissions::from_mode(0o755)).expect("the mode must be set");

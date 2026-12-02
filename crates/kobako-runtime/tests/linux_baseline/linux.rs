@@ -75,6 +75,34 @@ fn kind_of(mode: u32) -> &'static str {
     }
 }
 
+/// What this host lacks of what a test here needs, if anything: root, or the
+/// leave to mount, which a container run without privilege withholds from root.
+pub fn lacking() -> Option<&'static str> {
+    // SAFETY: `geteuid` reads the process's own credentials.
+    if unsafe { libc::geteuid() } != 0 {
+        return Some("root");
+    }
+    let probe = std::env::temp_dir().join(format!("kobako-mount-probe-{}", std::process::id()));
+    fs::create_dir_all(&probe).expect("the probe's directory");
+    let (kind, target) = (c_string("tmpfs"), c_string(&probe.to_string_lossy()));
+    // SAFETY: each pointer is a live NUL-terminated string or null.
+    let mounted = unsafe {
+        libc::mount(
+            kind.as_ptr(),
+            target.as_ptr(),
+            kind.as_ptr(),
+            0,
+            std::ptr::null(),
+        ) == 0
+    };
+    if mounted {
+        // SAFETY: `target` is a live NUL-terminated string.
+        unsafe { libc::umount(target.as_ptr()) };
+    }
+    let _ = fs::remove_dir(&probe);
+    (!mounted).then_some("the leave to mount")
+}
+
 /// Mount `source` at `target`, naming what stopped it, since nothing here is
 /// worth holding if the filesystem the sequence runs on is not the real one.
 pub fn mount(source: &str, target: &str, kind: Option<&str>, flags: u64, data: Option<&str>) {

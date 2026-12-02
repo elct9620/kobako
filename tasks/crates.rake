@@ -20,7 +20,9 @@
 #                               Filesystems answer with a real Linux, as root in
 #                               a container since overlayfs needs a mount.
 #                               Evidence for a change, not the baseline, so not
-#                               in the release gate.
+#                               in the release gate; CI runs it for a change
+#                               to the crate. Elsewhere its tests run nothing
+#                               and say what the host lacks.
 #   * `rake coverage:crates`  — the same suite under `cargo llvm-cov`. Lives
 #                               in the `coverage:` namespace with the other
 #                               line-coverage reports, but here beside the
@@ -179,8 +181,7 @@ namespace :crates do
       sh "docker", "run", "--rm", "--name", name, "--privileged", "-v", "#{root}:/src",
          "-v", "kobako-linux-target:/target", "-v", "kobako-linux-cargo:/usr/local/cargo/registry",
          "-e", "CARGO_TARGET_DIR=/target", "-w", "/src/crates", "rust:1.98-slim",
-         "cargo", "test", "-p", "kobako-runtime", "--release", "--test", "linux_baseline", "--",
-         "--ignored"
+         "cargo", "test", "-p", "kobako-runtime", "--release", "--test", "linux_baseline"
     ensure
       # The container belongs to dockerd, so a run interrupted here would leave it going.
       system("docker", "rm", "--force", name, out: File::NULL, err: File::NULL)

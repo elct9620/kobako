@@ -9,7 +9,7 @@
 //! more. `concurrent` holds calls
 //! racing on one instance, and `permissions` what a Policy and another user are
 //! refused. `rake crates:linux_baseline` runs this as root in a container, since
-//! overlayfs needs a mount.
+//! overlayfs needs a mount; a host that gives neither runs nothing and says so.
 
 #![cfg(target_os = "linux")]
 
@@ -23,14 +23,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use kobako_runtime::filesystem::{Bind, Filesystem, Overlay, Tmpfs};
 use kobako_runtime::mount::Access;
 
 use calls::{Call, Rng};
 use kobako::Kobako;
-use linux::{mount, on_tmpfs, snapshot_into, umount, Linux};
+use linux::{lacking, mount, on_tmpfs, snapshot_into, umount, Linux};
 
 /// Every entry beneath a root, and what it shows.
 pub type Snapshot = BTreeMap<String, String>;
@@ -46,6 +46,20 @@ const OVERLAY_FEATURES_OFF: &str = "redirect_dir=off,metacopy=off,index=off,xino
 
 /// One setup runs at a time, as two sharing its directories would collide.
 static SERIAL: Mutex<()> = Mutex::new(());
+
+/// The turn a test runs in, or nothing where this host cannot run it: every
+/// test here mounts, which takes root and the leave to mount. The test then
+/// says what the host lacks and holds nothing.
+fn turn() -> Option<MutexGuard<'static, ()>> {
+    let turn = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    match lacking() {
+        None => Some(turn),
+        Some(what) => {
+            eprintln!("skipped: this host lacks {what}; run `rake crates:linux_baseline`");
+            None
+        }
+    }
+}
 
 /// What a stat shows, the same on both sides. A directory merged from Layers
 /// reports no size both sides could agree on, and a link's size is where it
@@ -398,7 +412,7 @@ fn assert_holds(setup: Setup, found: &BTreeMap<String, Difference>, succeeded: &
 
 /// Hold `setup` to Linux over `runs` sequences of at most `longest` calls.
 fn holds(setup: Setup, runs: u64, longest: u64) {
-    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(_turn) = turn() else { return };
     assert!(
         on_tmpfs("/dev/shm"),
         "/dev/shm must be a tmpfs, whose answers a Tmpfs is held to; run this through `rake \
@@ -455,7 +469,7 @@ fn holds(setup: Setup, runs: u64, longest: u64) {
 /// Hold `setup` to Linux over `rounds` of racing sequences of at most `longest`
 /// calls each.
 fn holds_racing(setup: Setup, rounds: u64, longest: u64) {
-    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(_turn) = turn() else { return };
     setup.prepare();
     let mut found = concurrent::Found::default();
     for seed in 1..=rounds {
@@ -482,49 +496,41 @@ fn holds_racing(setup: Setup, rounds: u64, longest: u64) {
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn a_tmpfs_answers_as_a_tmpfs_of_linux() {
     holds(Setup::Tmpfs, 40_000, 30);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn an_overlay_answers_as_overlayfs() {
     holds(Setup::Overlay, 8_000, 30);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn an_overlay_without_an_upper_answers_as_overlayfs() {
     holds(Setup::OverlayNoUpper, 8_000, 20);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn a_bind_answers_as_the_directory_it_binds() {
     holds(Setup::Bind, 15_000, 30);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn a_read_only_bind_answers_as_a_read_only_mount() {
     holds(Setup::ReadOnlyBind, 6_000, 15);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn calls_racing_on_a_tmpfs_answer_as_linux() {
     holds_racing(Setup::Tmpfs, 30_000, 40);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn calls_racing_on_an_overlay_answer_as_overlayfs() {
     holds_racing(Setup::Overlay, 30_000, 40);
 }
 
 #[test]
-#[ignore = "needs root and a mount namespace; run by rake crates:linux_baseline"]
 fn calls_racing_on_a_bind_answer_as_linux() {
     holds_racing(Setup::Bind, 30_000, 40);
 }

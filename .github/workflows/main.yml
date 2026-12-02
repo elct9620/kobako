@@ -95,6 +95,41 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # What the VFS and the built-in Filesystems answer is compared with a real
+  # Linux, which takes root and a mount, so the build jobs' own run of these
+  # tests holds nothing. It takes over a minute, so a pull request runs it
+  # only when it changes the crate compared; main runs it on every push.
+  linux-baseline:
+    runs-on: ubuntu-latest
+    name: Linux baseline
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Decide whether this change is compared
+        id: compared
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet "origin/$BASE...HEAD" -- crates/kobako-runtime; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Ruby
+        if: steps.compared.outputs.run == 'true'
+        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+          rubygems: '3.6.9'
+      - name: Hold the VFS and the built-in Filesystems to Linux
+        if: steps.compared.outputs.run == 'true'
+        run: bundle exec rake crates:linux_baseline
+
   # Every Ruby a native gem ships for runs on Linux; each other host the
   # gem ships for runs the newest, since what differs there is the host's
   # own calls a Bind makes, not the Ruby ABI. The Linux jobs keep the
