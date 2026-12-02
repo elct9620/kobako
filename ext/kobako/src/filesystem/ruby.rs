@@ -9,7 +9,9 @@
 //! that code, and any other `StandardError` reaches the guest as `EIO`.
 
 use magnus::value::{Opaque, ReprValue};
-use magnus::{prelude::*, Error as MagnusError, RClass, RModule, RString, Ruby, Value};
+use magnus::{
+    prelude::*, Error as MagnusError, RArray, RClass, RModule, RString, Ruby, TryConvert, Value,
+};
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -21,8 +23,8 @@ use kobako_runtime::filesystem::{
 };
 use kobako_runtime::trace::{errno_exception, Key, Value as TraceValue};
 use kobako_runtime::vfs::{
-    generic_file_llseek, generic_read_dir, generic_write_sync, get_anon_bdev, verify_dirent_name,
-    Dentry, DirContext, Identity, Inode, Whence, NAME_MAX,
+    fileid_to_ino, generic_file_llseek, generic_read_dir, generic_write_sync, get_anon_bdev,
+    verify_dirent_name, Dentry, DirContext, Identity, Inode, Whence, NAME_MAX,
 };
 use kobako_runtime::Errno;
 
@@ -77,7 +79,13 @@ impl RubyFilesystem {
             } else {
                 own_dev
             };
-            with_stat_record(stat, kstat.with_identity(dev, stat.funcall("ino", ())?))
+            // A `File::Stat` on Windows names a file by 128 bits, read as a
+            // signed number.
+            let ino: i128 = stat.funcall("ino", ())?;
+            with_stat_record(
+                stat,
+                kstat.with_identity(dev, fileid_to_ino(ino.cast_unsigned())),
+            )
         })
     }
 }
@@ -98,6 +106,7 @@ fn kind_of(stat: Value) -> Result<FileType, MagnusError> {
         "socket" => FileType::Sock,
         "blockSpecial" => FileType::Blkdev,
         "characterSpecial" => FileType::Chrdev,
+        "unknown" => FileType::Unknown,
         _ => FileType::RegFile,
     })
 }
@@ -292,9 +301,20 @@ impl RubyFilesystem {
     /// any listing is a moment that may have passed.
     fn entries_at(&self, dentry: &Dentry) -> Result<Vec<DirEntry>, Errno> {
         let at = path_of(dentry);
-        let names: Vec<String> = ask(self.object, "children", Errno::Unsupported, |_, fs| {
-            fs.funcall("children", (at.as_str(),))
-        })?;
+        // A name no UTF-8 spells, as `Dir.children` answers one a Linux host
+        // holds, fails the listing as a Bind's does.
+        let names: Vec<Option<String>> =
+            ask(self.object, "children", Errno::Unsupported, |_, fs| {
+                let names: RArray = fs.funcall("children", (at.as_str(),))?;
+                names
+                    .into_iter()
+                    .map(|name| Ok(RString::try_convert(name)?.to_string().ok()))
+                    .collect()
+            })?;
+        let names: Vec<String> = names
+            .into_iter()
+            .collect::<Option<_>>()
+            .ok_or(Errno::IllegalSequence)?;
         names.iter().try_for_each(|name| verify_dirent_name(name))?;
         let mut entries = Vec::with_capacity(names.len());
         for name in names {

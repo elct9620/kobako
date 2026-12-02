@@ -4777,3 +4777,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a thread whose interruptible wait on a held directory a signal ended |
 | When | it takes the signal, as Linux's `exit_to_user_mode` does, and makes the call again |
 | Then | the call waits until the other lets go, then holds the directory |
+
+## `RT-434` A file id wider than an inode number keeps an identity
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-183` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file id no 64 bits hold, as ReFS names a file by 128 bits |
+| When | it is made an inode number |
+| Then | it is one nonzero number each time, another id's differs, and an id 64 bits hold is itself |

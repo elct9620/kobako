@@ -550,3 +550,42 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | Given | a Ruby Filesystem whose file answers `pread` with more bytes than it was asked for |
 | When | the script reads that file |
 | Then | the read raises `Errno::EIO`, as a FUSE reply longer than its request fails the read |
+
+## `RF-043` A Ruby Filesystem's stat names an identity of any width
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RF-017` |
+| relates | `RT-434` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Filesystem whose `stat` answers an `ino` past 64 bits or below zero, as a `File::Stat` on Windows does |
+| When | a permissive guest stats two such files |
+| Then | each reports one inode number that is not zero and not the other's |
+
+## `RF-044` A Ruby Filesystem refuses to list a name that is not UTF-8
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RF-005` |
+| relates | `FS-066` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Filesystem whose `children` answers a name no UTF-8 spells, as `Dir.children` on Linux does |
+| When | the guest lists the directory |
+| Then | the listing raises `Errno::EILSEQ`, as a Bind's does |
+
+## `RF-045` A stat naming no kind keeps its open from reaching Ruby
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RF-030` |
+| relates | `RT-197` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Filesystem whose `stat` answers the `ftype` `unknown`, as a `File::Stat` names an entry of no kind |
+| When | the script opens the file |
+| Then | the open raises `Errno::EACCES`, and the object is not asked to open it |

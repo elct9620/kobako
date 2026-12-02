@@ -85,4 +85,32 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
                    "Errno::EACCES without asking the object to open it"
     end
   end
+
+  # @behavior RF-045
+  def test_a_stat_naming_no_kind_keeps_its_open_from_reaching_ruby
+    assert_equal "refused", opening_a_file_whose_stat_says("unknown"),
+                 "File.open through a Ruby Filesystem whose stat answers the ftype unknown must raise " \
+                 "Errno::EACCES without asking the object to open it"
+  end
+
+  # The inode numbers a permissive guest reads for two files on one device,
+  # the first read twice.
+  def inos_of(first, second)
+    mounted = [first, second].map { |ino| OneFileFilesystem.new(on_device(1).new(directory: false, size: 5, ino: ino)) }
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive).mount("/a", mounted[0]).mount("/b", mounted[1])
+                   .eval('[File.stat("/a/f").ino, File.stat("/a/f").ino, File.stat("/b/f").ino]').value
+  end
+
+  # A File::Stat on Windows answers a file's 128-bit id as a signed number,
+  # which a volume naming files by 64 bits never fills.
+  # @behavior RF-043
+  def test_a_stat_names_an_identity_of_any_width
+    [[(2**64) + 5, (2**64) + 6], [2**100, -1], [-(2**127), (2**127) - 1]].each do |first, second|
+      once, again, other = inos_of(first, second)
+
+      assert_equal [true, false, false], [once == again, once.zero?, once == other],
+                   "File::Stat#ino through a Ruby Filesystem whose stat answers the ino #{first} must read one " \
+                   "number that is not zero and not the one read for the ino #{second}"
+    end
+  end
 end

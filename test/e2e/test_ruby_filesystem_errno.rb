@@ -64,6 +64,28 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
                  "Errno::EIO in the script"
   end
 
+  # A Ruby Filesystem whose root lists +names+.
+  class ListingFilesystem
+    Stat = Data.define(:directory?, :size, :ino)
+
+    def initialize(names) = @names = names
+    def open(path, _flags) = raise(Errno::ENOENT, path)
+    def children(_path) = @names
+    def stat(path) = Stat.new(path.empty?, 0, path.empty? ? 1 : 2)
+  end
+
+  # Dir.children answers a Linux host's name as its bytes, whatever they spell.
+  # @behavior RF-044
+  def test_a_name_that_is_not_utf8_fails_the_listing_as_an_illegal_sequence
+    filesystem = ListingFilesystem.new(["f", "b\xFF".b.force_encoding(Encoding::UTF_8)])
+    listed = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
+                            .eval('begin; Dir.children("/data"); rescue SystemCallError => e; e.class.to_s; end').value
+
+    assert_equal "Errno::EILSEQ", listed,
+                 "Dir.children through Sandbox#eval of a Ruby Filesystem whose children answers a name no UTF-8 " \
+                 "spells must raise Errno::EILSEQ in the script"
+  end
+
   private
 
   def rescued_class(error) = read_class(RaisingFilesystem.new(error))

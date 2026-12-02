@@ -1687,6 +1687,15 @@ returned it, and no host reports it.
 pub fn get_anon_bdev() -> u64 {}
 ```
 
+## `fileid_to_ino`
+
+The inode number a file id stands for. An id 64 bits hold is itself, and a
+wider one is one nonzero number each time.
+
+```rust
+pub fn fileid_to_ino(fileid: u128) -> u64 {}
+```
+
 ## `DirEntry`
 
 One entry of a directory: its name and what it names.

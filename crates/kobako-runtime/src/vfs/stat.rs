@@ -116,6 +116,24 @@ pub fn get_anon_bdev() -> u64 {
     (1 << 63) | NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The inode number a file id stands for. One an inode number holds is that
+/// number. A wider one, as ReFS and a `File::Stat` on Windows name a file by
+/// 128 bits, is hashed into one that is never zero, as Linux's
+/// `cifs_uniqueid_to_ino_t` hashes a server's id into a narrower `ino_t`, so
+/// such a file keeps an identity.
+pub fn fileid_to_ino(fileid: u128) -> u64 {
+    /// Linux's `GOLDEN_RATIO_64`, which `hash_64` multiplies by.
+    const GOLDEN_RATIO_64: u64 = 0x61C8_8646_80B5_83EB;
+    let (high, low) = ((fileid >> 64) as u64, fileid as u64);
+    if high == 0 {
+        return low;
+    }
+    match high.wrapping_mul(GOLDEN_RATIO_64) ^ low {
+        0 => 1,
+        ino => ino,
+    }
+}
+
 /// What `path` beneath `start` names, as Linux's `vfs_fstatat` answers: a
 /// link at its end followed where `follow` asks, and otherwise reported as
 /// itself unless a trailing `/` asks for the directory it leads to, as
@@ -232,7 +250,7 @@ impl InoNamespace {
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{cp_new_stat, ino_of, FileType, Kstat, INO_MAX};
+    use super::{cp_new_stat, fileid_to_ino, ino_of, FileType, Kstat, INO_MAX};
     use crate::cred::Cred;
     use crate::profile::Profile;
     use crate::vfs::Identity;
@@ -359,6 +377,29 @@ mod tests {
             (Err(Errno::ValueTooLarge), Ok(1), Ok(0)),
             "a stat on the hermetic profile after 32,768 inode numbers were given must answer \
              EOVERFLOW for a new entry, the number of an entry already met, and 0 for none"
+        );
+    }
+
+    // An id whose low half is its whole hash would answer zero, the number
+    // naming no identity.
+    // @behavior RT-434
+    #[test]
+    fn a_file_id_wider_than_an_inode_number_keeps_an_identity() {
+        let wide = |high: u64, low: u64| fileid_to_ino((u128::from(high) << 64) | u128::from(low));
+        let hashed_to_zero = 3_u64.wrapping_mul(0x61C8_8646_80B5_83EB);
+        assert_eq!(
+            (
+                fileid_to_ino(0),
+                fileid_to_ino(u128::from(u64::MAX)),
+                wide(1, 7) == wide(1, 7),
+                wide(1, 7) == wide(2, 7),
+                wide(1, 7) == wide(1, 8),
+                wide(1, 7) == 7,
+                wide(3, hashed_to_zero),
+            ),
+            (0, u64::MAX, true, false, false, false, 1),
+            "fileid_to_ino must answer an id 64 bits hold as itself, and a wider one as one \
+             number that differs from another id's and from its own low half, and is never zero"
         );
     }
 
