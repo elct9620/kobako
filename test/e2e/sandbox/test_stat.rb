@@ -24,8 +24,8 @@ class TestE2ESandboxStat < Minitest::Test
     hold_directory
     looker = sandbox_on
     looking = Thread.new { looker.eval('File.exist?("/data/new")').value }
-    wait_until("the looker never waited on the directory") { looker.stat(:runs_waiting) == 1 }
-    waiting = looker.stat
+    waiting = nil
+    wait_until("the looker never waited on the directory") { (waiting = looker.stat)[:runs_waiting] == 1 }
     @release << true
 
     assert_equal [{ runs_waiting: 1 }, true, 0], [waiting, looking.value, looker.stat(:runs_waiting)],

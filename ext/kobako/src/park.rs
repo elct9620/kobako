@@ -128,17 +128,21 @@ impl ThreadParker for RubyParker {
     }
 }
 
-/// What a guest's thread sleeps on: a parker of its own, its caller giving
-/// the GVL up around each sleep where the run keeps the GVL.
-struct GuestParker(Arc<dyn ThreadParker>);
+/// What a guest's thread sleeps on for one wait: a parker of its own, its
+/// caller giving the GVL up around each sleep where the run keeps the GVL.
+struct GuestParker {
+    own: Arc<dyn ThreadParker>,
+    wait: handoff::CountedWait,
+}
 
 impl ThreadParker for GuestParker {
     fn park(&self, until: Option<Instant>) {
-        handoff::wait_releasing(&mut || self.0.park(until));
+        self.wait.sleep();
+        handoff::wait_releasing(&mut || self.own.park(until));
     }
 
     fn unpark(&self) {
-        self.0.unpark();
+        self.own.unpark();
     }
 }
 
@@ -148,7 +152,10 @@ pub(crate) struct RubyThreads;
 impl Parker for RubyThreads {
     fn thread(&self) -> Arc<dyn ThreadParker> {
         if handoff::on_guest() {
-            return Arc::new(GuestParker(sched::own_parker()));
+            return Arc::new(GuestParker {
+                own: sched::own_parker(),
+                wait: handoff::CountedWait::of_guest(),
+            });
         }
         if current::on_ruby_thread() {
             return Arc::new(RubyParker::for_wait());

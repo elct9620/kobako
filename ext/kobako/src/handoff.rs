@@ -268,12 +268,6 @@ impl Line {
         self.to_guest.put(Reply::Answer(None));
     }
 
-    /// Run `wait`, counted among the runs of the caller's Sandbox waiting
-    /// until it returns, whatever way it ends.
-    fn counting(&self, wait: &mut dyn FnMut()) {
-        count_waiting(&self.waiting, wait)
-    }
-
     fn is_abandoned(&self) -> bool {
         self.abandoned.load(Ordering::SeqCst)
     }
@@ -451,11 +445,50 @@ pub(crate) fn on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
 pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
     let line = line().expect("only a guest's thread waits through its caller");
     if !line.keeps_gvl || line.is_abandoned() {
-        return line.counting(sleep);
+        return sleep();
     }
     line.tell_caller(Message::Wait(true));
-    line.counting(sleep);
+    sleep();
     sched::run_delay(|| line.ask(Message::Wait(false)));
+}
+
+/// One wait of a guest's thread, counted among its Sandbox's runs waiting
+/// from its first sleep until it goes. A wait may sleep many times over, as
+/// one for a lock sleeps again once its turn is handed to it, and the run
+/// waits through all of them.
+pub(crate) struct CountedWait {
+    waiting: Arc<AtomicUsize>,
+    slept: AtomicBool,
+}
+
+impl CountedWait {
+    /// A wait of the calling guest's thread, not yet asleep.
+    pub(crate) fn of_guest() -> Self {
+        let line = line().expect("only a guest's thread waits through its caller");
+        Self::among(line.waiting.clone())
+    }
+
+    fn among(waiting: Arc<AtomicUsize>) -> Self {
+        Self {
+            waiting,
+            slept: AtomicBool::new(false),
+        }
+    }
+
+    /// Count the wait from this sleep on, if no sleep of its counted it yet.
+    pub(crate) fn sleep(&self) {
+        if !self.slept.swap(true, Ordering::SeqCst) {
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Drop for CountedWait {
+    fn drop(&mut self) {
+        if *self.slept.get_mut() {
+            self.waiting.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Run `wait`, counted in `waiting`, a Sandbox's runs waiting, until it
@@ -861,6 +894,26 @@ mod tests {
             window,
             open_window(),
             "a wait given up after its spin must shorten the next spin"
+        );
+    }
+
+    #[test]
+    fn a_wait_counts_once_from_its_first_sleep_until_it_goes_however_often_it_sleeps() {
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let counted = || waiting.load(Ordering::SeqCst);
+        let wait = CountedWait::among(waiting.clone());
+        let before = counted();
+        wait.sleep();
+        let asleep = counted();
+        wait.sleep();
+        let asleep_again = counted();
+        drop(wait);
+        drop(CountedWait::among(waiting.clone()));
+        assert_eq!(
+            [before, asleep, asleep_again, counted()],
+            [0, 1, 1, 0],
+            "a wait must count among the runs waiting from its first sleep through each \
+             later one, and no longer once it goes; one that never slept must count nothing"
         );
     }
 
