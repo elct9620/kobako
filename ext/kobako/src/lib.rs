@@ -19,6 +19,7 @@ mod park;
 mod pinned_value;
 mod run;
 mod runtime;
+mod spin;
 #[cfg(test)]
 mod testing;
 mod wire;

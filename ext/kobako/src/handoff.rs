@@ -20,13 +20,13 @@
 //! same step.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::thread;
+use std::thread::{self, LocalKey};
 use std::time::{Duration, Instant};
 
 use kobako_runtime::fork::ProcessLocal;
@@ -35,46 +35,23 @@ use kobako_runtime::Delay;
 use magnus::Error as MagnusError;
 
 use super::park::RubyParker;
+use super::spin::{Spinners, Window};
 
 /// The stack a guest's thread runs on: the Engine's Wasm stack and the host
 /// frames of the calls beneath it.
 const GUEST_STACK: usize = 8 << 20;
 
-/// How often a side looks for what the other hands over before it sleeps, as a
-/// callback is often back sooner than a sleep and a wakeup take.
-const SPINS: u32 = 20_000;
+/// One thread's window for one of the waits it makes, kept from a run to the
+/// next, as a run has too few waits to size one.
+type Kept = &'static LocalKey<Cell<Window>>;
 
-/// The waits of this process spinning at once, at most half its CPUs, as Go's
-/// scheduler keeps its spinning threads to half the busy processors in
-/// `findRunnable`: a spinning wait holds a CPU the side it waits on may need.
-/// A wait past the limit sleeps at once. Unlike Go, the limit counts every CPU
-/// rather than the busy ones, and a wait spins while other threads are ready
-/// to run, as kobako sees no run queue.
-struct Spinners {
-    count: AtomicUsize,
-    limit: usize,
-}
-
-impl Spinners {
-    fn new() -> Self {
-        Self {
-            count: AtomicUsize::new(0),
-            limit: thread::available_parallelism().map_or(1, |cpus| (cpus.get() / 2).max(1)),
-        }
-    }
-
-    /// Look for `filled` within the spin, unless the limit is reached.
-    fn spin(&self, filled: &AtomicBool) {
-        if self.count.fetch_add(1, Ordering::AcqRel) < self.limit {
-            for _ in 0..SPINS {
-                if filled.load(Ordering::Acquire) {
-                    break;
-                }
-                std::hint::spin_loop();
-            }
-        }
-        self.count.fetch_sub(1, Ordering::AcqRel);
-    }
+thread_local! {
+    // A caller's wait for what its guest hands over.
+    static FOR_GUEST: Cell<Window> = const { Cell::new(Window::new()) };
+    // A guest's wait for its caller's reply.
+    static FOR_REPLY: Cell<Window> = const { Cell::new(Window::new()) };
+    // A guest's thread waiting for its next run.
+    static FOR_RUN: Cell<Window> = const { Cell::new(Window::new()) };
 }
 
 /// How long a guest's thread waits idle for the next run before it ends, as
@@ -116,15 +93,18 @@ struct Mailbox<T> {
     filled: AtomicBool,
     arrived: Condvar,
     spinners: Arc<Spinners>,
+    /// The waiting thread's window for this wait.
+    window: Kept,
 }
 
 impl<T> Mailbox<T> {
-    fn new(spinners: Arc<Spinners>) -> Self {
+    fn new(spinners: Arc<Spinners>, window: Kept) -> Self {
         Self {
             values: Mutex::new(VecDeque::new()),
             filled: AtomicBool::new(false),
             arrived: Condvar::new(),
             spinners,
+            window,
         }
     }
 
@@ -136,12 +116,6 @@ impl<T> Mailbox<T> {
         value
     }
 
-    /// What arrives within the spin, or `None` without sleeping.
-    fn take_spinning(&self) -> Option<T> {
-        self.spinners.spin(&self.filled);
-        self.try_take()
-    }
-
     fn put(&self, value: T) {
         let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
         values.push_back(value);
@@ -150,11 +124,13 @@ impl<T> Mailbox<T> {
     }
 
     fn take(&self) -> T {
-        self.spinners.spin(&self.filled);
+        let wait = self.begin_wait();
         let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             if let Some(value) = values.pop_front() {
                 self.filled.store(!values.is_empty(), Ordering::Release);
+                drop(values);
+                self.end_wait(wait);
                 return value;
             }
             values = self
@@ -164,26 +140,63 @@ impl<T> Mailbox<T> {
         }
     }
 
-    /// The next value, or `None` once `limit` passes without one. It spins
-    /// first, as a run often follows the last at once.
+    /// The next value, or `None` once `limit` passes without one.
     fn take_within(&self, limit: Duration) -> Option<T> {
-        if let Some(value) = self.take_spinning() {
-            return Some(value);
-        }
+        let wait = self.begin_wait();
         let ends = Instant::now() + limit;
         let mut values = self.values.lock().unwrap_or_else(PoisonError::into_inner);
-        loop {
+        let value = loop {
             if let Some(value) = values.pop_front() {
                 self.filled.store(!values.is_empty(), Ordering::Release);
-                return Some(value);
+                break Some(value);
             }
-            let left = ends.checked_duration_since(Instant::now())?;
+            let Some(left) = ends.checked_duration_since(Instant::now()) else {
+                break None;
+            };
             values = self
                 .arrived
                 .wait_timeout(values, left)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
+        };
+        drop(values);
+        match value {
+            Some(_) => self.end_wait(wait),
+            // Nothing came for as long as the caller allowed, so no spin
+            // would have met it.
+            None => self.end_wait_unmet(wait),
         }
+        value
+    }
+
+    /// Spin for the waiting thread's window, and answer when the wait began
+    /// where the spin left it unmet. A wait its spin met sizes nothing.
+    fn begin_wait(&self) -> Option<Instant> {
+        let begun = Instant::now();
+        self.spinners
+            .spin(&self.filled, self.window.with(Cell::get));
+        (!self.filled.load(Ordering::Acquire)).then_some(begun)
+    }
+
+    /// Size the waiting thread's window by a wait that went on past its spin
+    /// and was met.
+    fn end_wait(&self, unmet_from: Option<Instant>) {
+        if let Some(begun) = unmet_from {
+            self.size_window(begun.elapsed());
+        }
+    }
+
+    /// Size the waiting thread's window by a wait that went on past its spin
+    /// and was given up.
+    fn end_wait_unmet(&self, unmet_from: Option<Instant>) {
+        if unmet_from.is_some() {
+            self.size_window(Duration::MAX);
+        }
+    }
+
+    fn size_window(&self, waited: Duration) {
+        self.window
+            .with(|window| window.set(window.get().after_sleep(waited)));
     }
 }
 
@@ -690,8 +703,8 @@ pub(crate) fn start(
 ) -> io::Result<Arc<Line>> {
     let spinners = guests(|guests| guests.spinners.clone());
     let line = Arc::new(Line {
-        to_caller: Mailbox::new(spinners.clone()),
-        to_guest: Mailbox::new(spinners.clone()),
+        to_caller: Mailbox::new(spinners.clone(), &FOR_GUEST),
+        to_guest: Mailbox::new(spinners.clone(), &FOR_REPLY),
         caller: Mutex::new(Some(Arc::new(RubyParker::for_run()))),
         parked: AtomicBool::new(false),
         keeps_gvl,
@@ -721,8 +734,10 @@ pub(crate) fn start(
     Ok(line)
 }
 
+/// Start a guest's thread on `first`, which waits for the next once a run
+/// ends.
 fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
-    let jobs = Arc::new(Mailbox::new(spinners));
+    let jobs = Arc::new(Mailbox::new(spinners, &FOR_RUN));
     jobs.put(first);
     thread::Builder::new()
         .name("kobako-guest".into())
@@ -804,6 +819,49 @@ mod tests {
             guest.held = false;
             thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// A mailbox nothing is handed over on, its waiting thread's window
+    /// open for `window`.
+    fn silent_mailbox(window: Window) -> Mailbox<()> {
+        FOR_RUN.with(|kept| kept.set(window));
+        Mailbox::new(Arc::new(Spinners::new()), &FOR_RUN)
+    }
+
+    /// A window five waits met just after their spin opened.
+    fn open_window() -> Window {
+        (0..5).fold(Window::new(), |window, _| {
+            window.after_sleep(Duration::from_micros(190))
+        })
+    }
+
+    #[test]
+    fn a_wait_spins_for_as_long_as_its_threads_last_waits_sized_before_it_sleeps() {
+        let given_up = |window| {
+            let mailbox = silent_mailbox(window);
+            let begun = Instant::now();
+            assert!(mailbox.take_within(Duration::ZERO).is_none());
+            (begun.elapsed(), FOR_RUN.with(Cell::get))
+        };
+        // The first wait also pays for what a thread sets up once.
+        given_up(Window::new());
+        let (unspun, window) = given_up(Window::new());
+        assert_eq!(
+            window,
+            Window::new(),
+            "a wait given up with no spin must leave the next one sleeping at once"
+        );
+        let (spun, window) = given_up(open_window());
+        assert!(
+            spun >= unspun + Duration::from_micros(100),
+            "a wait whose last ones were met soon must spin before it gives up, \
+             and took {spun:?} where one that never spins took {unspun:?}"
+        );
+        assert_ne!(
+            window,
+            open_window(),
+            "a wait given up after its spin must shorten the next spin"
+        );
     }
 
     #[test]
