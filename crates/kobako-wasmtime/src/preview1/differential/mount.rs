@@ -551,11 +551,14 @@ fn predict(call: Call, path: &str, mut oracle: Observation) -> Observation {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "wasmtime-wasi passes on the host's own answer, and kobako answers as Linux does"
-)]
 fn every_path_call_beneath_a_mount_answers_as_a_wasmtime_wasi_preopen() {
+    if !cfg!(target_os = "linux") {
+        eprintln!(
+            "skipped: off Linux wasmtime-wasi passes on the host's own answer, and kobako \
+             answers as Linux does"
+        );
+        return;
+    }
     let paths: Vec<String> = PATHS
         .iter()
         .map(|&path| path.to_string())
