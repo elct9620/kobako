@@ -55,7 +55,6 @@ where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
 {
-    current::settle();
     let scheduler_waits = release && scheduler_takes_waits();
     let guest = guest_thread(ruby, waiting, scheduler_waits)?;
     let run = run::Run::enter(ruby, waiting, scheduler_waits)?;

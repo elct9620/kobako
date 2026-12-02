@@ -151,7 +151,6 @@ impl Parker for RubyThreads {
             return Arc::new(GuestParker(sched::own_parker()));
         }
         if current::on_ruby_thread() {
-            current::settle();
             return Arc::new(RubyParker::for_wait());
         }
         sched::own_parker()

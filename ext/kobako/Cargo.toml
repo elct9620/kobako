@@ -39,7 +39,3 @@ libc = "0.2"
 # Runs a Rust test inside a Ruby VM, so what the ext does around the GVL is
 # tested where a Ruby Thread can interrupt it.
 rb-sys-test-helpers = "0.3"
-
-[build-dependencies]
-# The Ruby version as cfgs, for what one Ruby version alone needs.
-rb-sys-env = "0.2.3"

@@ -1022,7 +1022,6 @@ dependencies = [
  "libc",
  "magnus",
  "rb-sys",
- "rb-sys-env",
  "rb-sys-test-helpers",
 ]
 

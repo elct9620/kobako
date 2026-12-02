@@ -2102,7 +2102,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a process running Threads on Ruby's M:N scheduler, each running a Sandbox whose script calls Services |
 | When | the Threads run many times at once, in rounds of Threads started after the last ended |
-| Then | every run answers. A Thread waits for its guest in a wait of Ruby's own. On Ruby 4.0 it keeps one native thread |
+| Then | every run answers. A Thread waits for its guest in a wait of Ruby's own |
 
 ## `S-229` A trap that raises as the guest computes never reaches a mount's block
 

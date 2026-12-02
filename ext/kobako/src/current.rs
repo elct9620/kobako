@@ -59,32 +59,6 @@ pub(crate) fn task() -> Option<Task> {
         .or_else(|| with_own(thread, |own| own.task.clone()))
 }
 
-/// Have the calling Thread keep what it keeps outside any run, before it
-/// runs a Sandbox or waits for the runtime, which on Ruby 4.0 keeps it on
-/// one native thread.
-pub(crate) fn settle() {
-    if let Some(thread) = thread() {
-        with_own(thread, |_| ());
-    }
-}
-
-/// Keep the calling Thread on the native thread it runs on, for good, as
-/// Go's `LockOSThread` does, on Ruby 4.0 alone. Nothing kobako keeps needs
-/// it. It keeps the Thread off Ruby 4.0's M:N scheduler, which crashes a
-/// process as a Thread it carries gives the GVL up after others ended, or is
-/// woken from a wait on a descriptor: without kobako loaded a few times in a
-/// hundred, and a tenth of the time under the waits of a run. Ruby 3.3, 3.4,
-/// and the version after 4.0 showed neither under those waits. A Thread
-/// asks once, as each ask counts.
-fn keep_native_thread() {
-    // SAFETY: CRuby allows the call from any Ruby thread holding the GVL, and
-    // it only marks that thread's native thread as its own.
-    #[cfg(ruby_eq_4_0)]
-    unsafe {
-        rb_sys::rb_thread_lock_native_thread();
-    }
-}
-
 /// Keep what Ruby raised into a wait of the calling Thread, for the entry
 /// that made the call to raise; the first one kept wins. Ruby raises into a
 /// wait of its own alone, which Windows has none of.
@@ -116,7 +90,6 @@ fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
     if unsafe { rb_sys::rb_during_gc() } != 0 {
         return None;
     }
-    keep_native_thread();
     let own = ThreadTask {
         task: Task::default(),
         raised: Mutex::new(None),
