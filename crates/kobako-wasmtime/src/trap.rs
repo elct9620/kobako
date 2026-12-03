@@ -96,12 +96,12 @@ pub(crate) fn to_trap(err: wasmtime::Error) -> Trap {
 
 /// Arm a Store's wall-clock deadline `limit` from now, or none. The callback
 /// runs every tick either way, as an unbounded run still stops on a fatal
-/// signal.
+/// signal, so the Store is ticked from here until it drops.
 pub(crate) fn arm_deadline(store: &mut Store<Invocation>, limit: Option<Duration>) {
     store.epoch_deadline_callback(epoch_deadline_callback);
     store
         .data_mut()
-        .set_deadline(limit.map(|limit| Instant::now() + limit));
+        .tick_until(limit.map(|limit| Instant::now() + limit));
     store.set_epoch_deadline(1);
 }
 

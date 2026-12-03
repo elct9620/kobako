@@ -29,8 +29,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::thread;
+use std::thread::{self, Thread};
 use std::time::{Duration, SystemTime};
 
 #[cfg(unix)]
@@ -53,7 +54,7 @@ static MODULE_CACHE: OnceLock<Mutex<HashMap<PathBuf, WtModule>>> = OnceLock::new
 /// trap can lag the deadline by at most one tick under nominal
 /// scheduling. 10 ms keeps the lag small enough that it does not skew
 /// short test timeouts while leaving the ticker cheap (one wake-up per
-/// 10 ms across the whole process).
+/// 10 ms across the whole process, while a guest may run).
 const EPOCH_TICK: Duration = Duration::from_millis(10);
 
 /// The exceptions proposal is on because the mruby wasi build emits
@@ -88,22 +89,84 @@ fn catch_traps(config: &mut WtConfig) {
 /// but no thread, starts one of its own, or no deadline would fire in it. A
 /// host with no thread to start for it fails the caller, and the next caller
 /// starts it again.
+///
+/// It ticks while a Store is ticked and sleeps while none is, so a process
+/// whose Sandboxes are idle wakes for nothing.
 fn spawn_epoch_ticker(engine: &WtEngine) -> Result<(), SetupError> {
-    static TICKER: ProcessLocal<()> = ProcessLocal::new();
     TICKER.with(|ticker| {
         if ticker.is_none() {
             let engine = engine.clone();
-            thread::Builder::new()
+            let started = thread::Builder::new()
                 .name("kobako-epoch-ticker".into())
                 .spawn(move || loop {
-                    thread::sleep(EPOCH_TICK);
-                    engine.increment_epoch();
+                    if TICKED.any() {
+                        thread::sleep(EPOCH_TICK);
+                        engine.increment_epoch();
+                    } else {
+                        thread::park();
+                    }
                 })
                 .map_err(|err| SetupError::Dead(format!("can't create Thread: {err}")))?;
-            *ticker = Some(());
+            *ticker = Some(started.thread().clone());
         }
         Ok(())
     })
+}
+
+static TICKER: ProcessLocal<Thread> = ProcessLocal::new();
+
+/// The Stores ticked now. A forked child inherits the count with the memory,
+/// so one a parent's other thread held is counted in the child for good: its
+/// ticker never sleeps, and none of its deadlines goes unticked.
+static TICKED: Count = Count::new();
+
+/// How many Stores the ticker ticks for.
+struct Count(AtomicUsize);
+
+impl Count {
+    const fn new() -> Self {
+        Self(AtomicUsize::new(0))
+    }
+
+    /// Count one more, answering whether it is the first: the one the ticker
+    /// may be asleep for.
+    fn add(&self) -> bool {
+        self.0.fetch_add(1, Ordering::SeqCst) == 0
+    }
+
+    fn remove(&self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    /// Whether the ticker has a Store to tick for.
+    fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+/// One Store the ticker ticks for, from its deadline's arming until it drops:
+/// a guest's code runs in no Store but a ticked one, so each tick that would
+/// stop it comes.
+pub(crate) struct Ticked(());
+
+impl Ticked {
+    /// The first ticked Store wakes the ticker, which reads the count again
+    /// before it sleeps, so it never sleeps past one.
+    pub(crate) fn begin() -> Self {
+        if TICKED.add() {
+            let ticker = TICKER.with(|ticker| ticker.clone());
+            if let Some(ticker) = ticker {
+                ticker.unpark();
+            }
+        }
+        Self(())
+    }
+}
+
+impl Drop for Ticked {
+    fn drop(&mut self) {
+        TICKED.remove();
+    }
 }
 
 /// A missing file answers `SetupError::GuestBinaryNotFound`, the common state of
@@ -286,6 +349,24 @@ mod tests {
     fn entry_name(engine: &WtEngine) -> PathBuf {
         let path = artifact_path(engine, b"\0asm").expect("a cache root");
         PathBuf::from(path.file_name().expect("an entry name"))
+    }
+
+    #[test]
+    fn the_ticker_ticks_only_while_a_store_is_counted_and_only_the_first_wakes_it() {
+        let count = Count::new();
+        let none = count.any();
+        let first = count.add();
+        let second = count.add();
+        let both = count.any();
+        count.remove();
+        let one = count.any();
+        count.remove();
+        assert_eq!(
+            [none, first, second, both, one, count.any()],
+            [false, true, false, true, true, false],
+            "the ticker must sleep with no Store counted, be woken by the first one alone, \
+             and tick until the last one is gone"
+        );
     }
 
     // A custom module version stands in for another wasmtime release:
