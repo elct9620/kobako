@@ -1,48 +1,225 @@
-//! MessagePack ↔ mruby value conversion, the walk beneath
-//! `super::MsgpackCodec`.
+//! MessagePack ↔ mruby values, the walks beneath `super::MsgpackCodec`.
 //!
-//! The methods stay on `Kobako` (so call sites read
-//! `kobako.codec_value_of(val)` rather than
-//! `convert::codec_value_of(&kobako, val)`) via a second `impl` block;
-//! the codec façade frames what they produce into payload positions.
+//! Each direction makes the other side's form once, with no `CodecValue`
+//! tree between: a write walks mruby values straight into an `Encoder`,
+//! and a read builds mruby objects straight from the bytes through
+//! `MrbBuild`.
 //!
-//! Two concerns:
-//!
-//! 1. **Value conversion** (`codec_value_of`) — the single guest→host
-//!    value converter, shared by the `#eval` / `#run` outcome, the
-//!    yield-block result, and the dispatch Call args / kwargs. A value
-//!    with no wire representation yields `None`, never a coerced
-//!    `Object#to_s` string: the outcome caller emits a Panic envelope, the
-//!    yield caller an error Yield Reply, and the dispatch caller
-//!    raises at the guest call site. No guest→host value path performs an
-//!    implicit `inspect` / `to_h` / `to_s` conversion.
-//! 2. **Args / kwargs unpacking** (`extract_hash_kwargs` /
-//!    `unpack_args_kwargs`) — used by the codec's Call encoding, which the
-//!    `method_missing` bridges reach through the codec slot, to
-//!    convert a dispatch call's positional rest slice and its separate
-//!    keyword Hash into wire args and kwargs, running each leaf through
-//!    `codec_value_of` and reporting the first unrepresentable value as an
-//!    `CodecError`.
+//! The write is the single guest→host value walk, shared by the `#eval` /
+//! `#run` outcome, the yield-block result, and the dispatch Call args and
+//! kwargs. A value with no wire representation refuses the whole write,
+//! never coerced through `Object#to_s`: the outcome caller emits a Panic
+//! envelope, the yield caller an error Yield Reply, and the dispatch caller
+//! raises at the guest call site.
 
 use crate::codec::CodecError;
 use crate::runtime::Kobako;
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{ForEach, Integer, Mrb, RArray, RHash, Symbol, Value};
-use kobako_codec::msgpack::codec::Value as CodecValue;
-// The encode-side walk caps at the same depth the decoder enforces; the
-// constant lives in `kobako-codec` so the two guest walks share one bound.
+use beni::{ForEach, Integer, IntoValue, RArray, RHash, RString, Symbol, Value};
+use kobako_codec::msgpack::codec::{Build, Encoder};
+
+// The write caps at the same depth the decoder enforces; the constant lives
+// in `kobako-codec` so the two guest walks share one bound.
 use kobako_codec::msgpack::codec::MAX_NESTING_DEPTH;
 
-/// mruby carries no encoding tag, so validity is the only rule: UTF-8
-/// bytes ride as `str`, any other as `bin`, and no byte is dropped the way
-/// rendering through `Object#to_s` would.
-fn string_to_codec(val: Value) -> Option<CodecValue> {
-    let bytes = Vec::<u8>::from_value(val)?;
-    Some(match String::from_utf8(bytes) {
-        Ok(text) => CodecValue::Str(text),
-        Err(err) => CodecValue::Bin(err.into_bytes()),
-    })
+/// Why a write stopped.
+enum Refusal {
+    /// A value inside has no wire representation.
+    Unrepresentable,
+    /// The encoder refused a value it was handed.
+    Codec,
+}
+
+impl From<kobako_codec::msgpack::codec::Error> for Refusal {
+    fn from(_: kobako_codec::msgpack::codec::Error) -> Self {
+        Refusal::Codec
+    }
+}
+
+impl Refusal {
+    /// Phrase the refusal against `value`, the value the caller handed over.
+    fn into_codec_error(self, kobako: &Kobako, value: Value) -> CodecError {
+        match self {
+            Refusal::Unrepresentable => CodecError::unrepresentable(kobako, value),
+            Refusal::Codec => CodecError::Malformed,
+        }
+    }
+}
+
+impl Kobako {
+    /// Encode one guest value as a sole payload value.
+    pub(crate) fn encode_value(&self, value: Value) -> Result<Vec<u8>, CodecError> {
+        let mut encoder = Encoder::new();
+        self.write_at(&mut encoder, value, 0)
+            .map_err(|refusal| refusal.into_codec_error(self, value))?;
+        Ok(encoder.into_bytes())
+    }
+
+    /// Encode a dispatch Call's arguments as the 2-element `[args, kwargs]`
+    /// frame. An explicit `{...}` Hash literal in `rest` stays positional,
+    /// matching Ruby 3 call semantics. The first argument, keyword value, or
+    /// keyword name with no representation is the one reported.
+    pub(crate) fn encode_call_arguments(
+        &self,
+        rest: &[Value],
+        kwargs: RHash,
+    ) -> Result<Vec<u8>, CodecError> {
+        let mut encoder = Encoder::new();
+        let malformed = |_| CodecError::Malformed;
+        encoder.write_array_len(2).map_err(malformed)?;
+        encoder.write_array_len(rest.len()).map_err(malformed)?;
+        for &arg in rest {
+            self.write_at(&mut encoder, arg, 0)
+                .map_err(|refusal| refusal.into_codec_error(self, arg))?;
+        }
+        encoder.write_map_len(kwargs.len()).map_err(malformed)?;
+        let mut refused = None;
+        let walked = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
+            match self.write_kwarg(&mut encoder, key, value) {
+                Ok(()) => Ok(ForEach::Continue),
+                Err(err) => {
+                    refused = Some(err);
+                    Ok(ForEach::Stop)
+                }
+            }
+        });
+        match (refused, walked) {
+            (Some(err), _) => Err(err),
+            (None, Ok(())) => Ok(encoder.into_bytes()),
+            (None, Err(_)) => Err(CodecError::Malformed),
+        }
+    }
+
+    /// A kwargs name rides as a Symbol (ext 0x00), whose payload the wire
+    /// requires to be UTF-8, so a Symbol or String key reads its own bytes.
+    /// A non-UTF-8 name, or a key of any other class, has no representation.
+    /// The value is judged before the name, so a pair failing both reports
+    /// its value.
+    fn write_kwarg(
+        &self,
+        encoder: &mut Encoder,
+        key: Value,
+        value: Value,
+    ) -> Result<(), CodecError> {
+        let name = self.key_name_of(key);
+        if let Some(name) = &name {
+            encoder.write_sym(name).map_err(|_| CodecError::Malformed)?;
+        }
+        self.write_at(encoder, value, 0)
+            .map_err(|refusal| refusal.into_codec_error(self, value))?;
+        match name {
+            Some(_) => Ok(()),
+            None => Err(CodecError::unrepresentable(self, key)),
+        }
+    }
+
+    fn key_name_of(&self, key: Value) -> Option<String> {
+        if let Some(symbol) = Symbol::from_value(key) {
+            return name_of(self, symbol);
+        }
+        String::from_utf8(Vec::<u8>::from_value(key)?).ok()
+    }
+
+    /// Write `value` and everything inside it, or refuse at the first value
+    /// with no wire representation, a collection nested past
+    /// `MAX_NESTING_DEPTH` included (a reference cycle necessarily is).
+    ///
+    /// A String, Array, or Hash must be an instance of exactly that built-in
+    /// class: the class proves the layout the read relies on, where a name
+    /// would not, since a class takes the name of the constant it is
+    /// assigned to and the guest chooses that.
+    fn write_at(&self, encoder: &mut Encoder, value: Value, depth: usize) -> Result<(), Refusal> {
+        let mrb = self.mrb();
+        // Scalar leaves downcast through the safe `FromValue` seam.
+        if let Some(int) = Integer::from_value(value) {
+            return match int.to_i64(mrb) {
+                Ok(n) => Ok(encoder.write_int(n)?),
+                // msgpack's two integer families together reach from −2⁶³ to
+                // 2⁶⁴−1, so a guest Integer outside both has no wire form.
+                Err(_) => match int.to_u64(mrb) {
+                    Ok(n) => Ok(encoder.write_uint(n)?),
+                    Err(_) => Err(Refusal::Unrepresentable),
+                },
+            };
+        }
+        if let Some(f) = f64::from_value(value) {
+            return Ok(encoder.write_float(f)?);
+        }
+        if value.is_nil() {
+            return Ok(encoder.write_nil()?);
+        }
+        if value.is_instance_of(mrb, mrb.class_true_class()) {
+            return Ok(encoder.write_bool(true)?);
+        }
+        if value.is_instance_of(mrb, mrb.class_false_class()) {
+            return Ok(encoder.write_bool(false)?);
+        }
+        if let Some(symbol) = Symbol::from_value(value) {
+            let name = name_of(self, symbol).ok_or(Refusal::Unrepresentable)?;
+            return Ok(encoder.write_sym(&name)?);
+        }
+        // A Capability Handle the guest received earlier this invocation is
+        // wire-representable: re-emit it as ext 0x01 so the host restores the
+        // original object. Asked by identity, as the dispatch seam asks it of
+        // a receiver; id 0 means a missing or forged ivar, so it is
+        // unrepresentable rather than a wire-violation Handle.
+        if self.is_handle(value) {
+            return match self.handle_id_of(value) {
+                0 => Err(Refusal::Unrepresentable),
+                id => Ok(encoder.write_handle(id)?),
+            };
+        }
+        if value.is_instance_of(mrb, mrb.class_string()) {
+            let string = RString::from_value(value).ok_or(Refusal::Unrepresentable)?;
+            // SAFETY: the slice is consumed by the encoder before any other
+            // mruby call could move or free the string's buffer.
+            let bytes = unsafe { string.as_slice(mrb) };
+            // mruby carries no encoding tag, so validity is the only rule:
+            // UTF-8 bytes ride as `str`, any other as `bin`.
+            return Ok(match core::str::from_utf8(bytes) {
+                Ok(text) => encoder.write_str(text),
+                Err(_) => encoder.write_bin(bytes),
+            }?);
+        }
+        if depth >= MAX_NESTING_DEPTH {
+            return Err(Refusal::Unrepresentable);
+        }
+        if value.is_instance_of(mrb, mrb.class_array()) {
+            let array = RArray::from_value(value).ok_or(Refusal::Unrepresentable)?;
+            let items = array.entries(mrb);
+            encoder.write_array_len(items.len())?;
+            for item in items {
+                self.write_at(encoder, item, depth + 1)?;
+            }
+            return Ok(());
+        }
+        if value.is_instance_of(mrb, mrb.class_hash()) {
+            let hash = RHash::from_value(value).ok_or(Refusal::Unrepresentable)?;
+            encoder.write_map_len(hash.len())?;
+            let mut refused = None;
+            let walked = hash.foreach(mrb, |key: Value, item: Value| {
+                // Keys flow through the same walk, so a `Symbol` key and a
+                // `String` key keep distinct encodings.
+                match self
+                    .write_at(encoder, key, depth + 1)
+                    .and_then(|()| self.write_at(encoder, item, depth + 1))
+                {
+                    Ok(()) => Ok(ForEach::Continue),
+                    Err(refusal) => {
+                        refused = Some(refusal);
+                        Ok(ForEach::Stop)
+                    }
+                }
+            });
+            return match (refused, walked) {
+                (Some(refusal), _) => Err(refusal),
+                (None, Ok(())) => Ok(()),
+                (None, Err(_)) => Err(Refusal::Unrepresentable),
+            };
+        }
+        Err(Refusal::Unrepresentable)
+    }
 }
 
 /// The name rides as ext 0x00, which must be UTF-8; reading the bytes
@@ -51,246 +228,74 @@ fn name_of(kobako: &Kobako, symbol: Symbol) -> Option<String> {
     String::from_utf8(symbol.name_bytes(kobako.mrb()).ok()?).ok()
 }
 
-/// A name the wire cannot carry leaves the value unrepresentable, so the
-/// caller refuses it rather than interning a name the guest never wrote.
-fn symbol_to_codec(kobako: &Kobako, val: Value) -> Option<CodecValue> {
-    name_of(kobako, Symbol::from_value(val)?).map(CodecValue::Sym)
+/// Builds mruby objects straight from the wire bytes, so a decode makes each
+/// guest value once.
+pub(crate) struct MrbBuild<'k> {
+    kobako: &'k Kobako,
 }
-
-/// The unpacked form of a dispatch Call's argument list: positional args
-/// followed by Symbol-keyed kwargs pairs.
-type UnpackedArgs = (
-    Vec<kobako_codec::msgpack::codec::Value>,
-    Vec<(String, kobako_codec::msgpack::codec::Value)>,
-);
 
 impl Kobako {
-    /// A key or value with no wire representation aborts the walk, so the
-    /// caller raises at the guest dispatch call site rather than coercing it.
-    pub(crate) fn extract_hash_kwargs(
-        &self,
-        hash: RHash,
-        out: &mut Vec<(String, kobako_codec::msgpack::codec::Value)>,
-    ) -> Result<(), CodecError> {
-        let mut refusal = None;
-        let walked = hash.foreach(self.mrb(), |key: Value, val: Value| {
-            match self.kwarg_pair(key, val) {
-                Ok(pair) => out.push(pair),
-                Err(err) => {
-                    refusal = Some(err);
-                    return Ok(ForEach::Stop);
-                }
-            }
-            Ok(ForEach::Continue)
-        });
-        match (refusal, walked) {
-            (Some(err), _) => Err(err),
-            (None, Ok(())) => Ok(()),
-            (None, Err(_)) => Err(CodecError::Malformed),
-        }
-    }
-
-    fn kwarg_pair(
-        &self,
-        key: Value,
-        val: Value,
-    ) -> Result<(String, kobako_codec::msgpack::codec::Value), CodecError> {
-        let encoded = self
-            .codec_value_of(val)
-            .ok_or_else(|| CodecError::unrepresentable(self, val))?;
-        let name = self
-            .key_name_of(key)
-            .ok_or_else(|| CodecError::unrepresentable(self, key))?;
-        Ok((name, encoded))
-    }
-
-    /// A kwargs name rides as a Symbol (ext 0x00), whose payload the wire
-    /// requires to be UTF-8, so a Symbol or String key reads its own bytes.
-    /// A non-UTF-8 name, or a key of any other class, has no representation.
-    fn key_name_of(&self, key: Value) -> Option<String> {
-        if let Some(symbol) = Symbol::from_value(key) {
-            return name_of(self, symbol);
-        }
-        String::from_utf8(Vec::<u8>::from_value(key)?).ok()
-    }
-
-    /// An explicit `{...}` Hash literal in `rest` stays positional, matching
-    /// Ruby 3 call semantics.
-    pub(crate) fn unpack_args_kwargs(
-        &self,
-        rest: &[Value],
-        kwargs_hash: RHash,
-    ) -> Result<UnpackedArgs, CodecError> {
-        let mut args: Vec<kobako_codec::msgpack::codec::Value> = Vec::with_capacity(rest.len());
-        for &mrb_val in rest {
-            let encoded = self
-                .codec_value_of(mrb_val)
-                .ok_or_else(|| CodecError::unrepresentable(self, mrb_val))?;
-            args.push(encoded);
-        }
-
-        let mut kwargs: Vec<(String, kobako_codec::msgpack::codec::Value)> = Vec::new();
-        self.extract_hash_kwargs(kwargs_hash, &mut kwargs)?;
-
-        Ok((args, kwargs))
-    }
-
-    fn array_to_codec(
-        &self,
-        ary: RArray,
-        depth: usize,
-    ) -> Vec<Option<kobako_codec::msgpack::codec::Value>> {
-        let entries = ary.entries(self.mrb());
-        let mut items = Vec::with_capacity(entries.len());
-        for elem in entries {
-            items.push(self.codec_value_at_depth(elem, depth + 1));
-        }
-        items
-    }
-
-    /// Keys flow through the value converter too, so a `Symbol` key and a
-    /// `String` key keep distinct encodings.
-    fn hash_to_codec(
-        &self,
-        hash: RHash,
-        depth: usize,
-    ) -> Option<
-        Vec<(
-            kobako_codec::msgpack::codec::Value,
-            kobako_codec::msgpack::codec::Value,
-        )>,
-    > {
-        let mut pairs = Vec::with_capacity(hash.len());
-        let mut representable = true;
-        hash.foreach(self.mrb(), |key: Value, val: Value| {
-            match self
-                .codec_value_at_depth(key, depth + 1)
-                .zip(self.codec_value_at_depth(val, depth + 1))
-            {
-                Some(pair) => pairs.push(pair),
-                None => {
-                    representable = false;
-                    return Ok(ForEach::Stop);
-                }
-            }
-            Ok(ForEach::Continue)
-        })
-        .ok()?;
-        representable.then_some(pairs)
-    }
-
-    /// The single guest→host value converter, so every value path refuses
-    /// the same values the same way.
-    ///
-    /// Returns `None` when `val` has no wire representation, including a
-    /// collection nested past `MAX_NESTING_DEPTH` (a reference cycle
-    /// necessarily is). No path coerces through an implicit `to_s` /
-    /// `inspect`, so the host is never handed a misleading String.
-    pub(crate) fn codec_value_of(&self, val: Value) -> Option<kobako_codec::msgpack::codec::Value> {
-        self.codec_value_at_depth(val, 0)
-    }
-
-    fn codec_value_at_depth(
-        &self,
-        val: Value,
-        depth: usize,
-    ) -> Option<kobako_codec::msgpack::codec::Value> {
-        // Scalar-leaf downcast through the safe `FromValue` seam.
-        if let Some(int) = Integer::from_value(val) {
-            return integer_to_codec(self.mrb(), int);
-        }
-        if let Some(f) = f64::from_value(val) {
-            return Some(CodecValue::Float(f));
-        }
-        // A Capability Handle the guest received earlier this invocation is
-        // wire-representable: re-emit it as ext 0x01 so the host restores the
-        // original object. Asked by identity ahead of the name table, as the
-        // dispatch seam asks it of a receiver; id 0 means a missing or forged
-        // ivar, so it is unrepresentable rather than a wire-violation Handle.
-        if self.is_handle(val) {
-            return match self.handle_id_of(val) {
-                0 => None,
-                id => Some(CodecValue::Handle(id)),
-            };
-        }
-        match val.classname(self.mrb()).as_str() {
-            "NilClass" => Some(CodecValue::Nil),
-            "TrueClass" => Some(CodecValue::Bool(true)),
-            "FalseClass" => Some(CodecValue::Bool(false)),
-            "String" => string_to_codec(val),
-            "Symbol" => symbol_to_codec(self, val),
-            // A single unrepresentable element collapses the whole
-            // collection to `None` — `collect::<Option<Vec<_>>>()`
-            // short-circuits on the first `None`. Past `MAX_NESTING_DEPTH`
-            // (a too-deep structure or a reference cycle) the arm falls
-            // through to `None`, so the caller takes the Panic / error
-            // Yield Reply path rather than overflowing the wasm stack.
-            //
-            // The name keeps the read to an exact list or map and the tag
-            // proves the layout — a class takes the name of the constant it
-            // is assigned to, so the name alone is the guest's to choose.
-            "Array" if depth < MAX_NESTING_DEPTH => RArray::from_value(val).and_then(|ary| {
-                self.array_to_codec(ary, depth)
-                    .into_iter()
-                    .collect::<Option<Vec<_>>>()
-                    .map(CodecValue::Array)
-            }),
-            "Hash" if depth < MAX_NESTING_DEPTH => RHash::from_value(val)
-                .and_then(|hash| self.hash_to_codec(hash, depth))
-                .map(CodecValue::Map),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn mrb_value_of(&self, val: kobako_codec::msgpack::codec::Value) -> Value {
-        use beni::IntoValue;
-        let mrb = self.mrb();
-        match val {
-            CodecValue::Nil => qnil().as_value(),
-            CodecValue::Bool(b) => b.into_value(mrb),
-            CodecValue::Int(n) => n.into_value(mrb),
-            CodecValue::UInt(n) => n.into_value(mrb),
-            CodecValue::Float(f) => f.into_value(mrb),
-            CodecValue::Str(s) => mrb.str_new(s.as_bytes()).as_value(),
-            CodecValue::Handle(id) => self.mint_handle(id),
-            CodecValue::Bin(bytes) => mrb.str_new(&bytes).as_value(),
-            CodecValue::Sym(name) => {
-                // Intern via String#to_sym — mruby's mrb_symbol_value
-                // bit-layout is build-private (we use
-                // MRB_NO_BOXING) so we go through the VM.
-                // `to_sym` on this fresh String cannot raise; degrade to
-                // the String itself.
-                let s = mrb.str_new(name.as_bytes()).as_value();
-                s.funcall(mrb, c"to_sym", ()).unwrap_or(s)
-            }
-            CodecValue::Array(items) => {
-                let ary = mrb.ary_new();
-                for item in items {
-                    let elem = self.mrb_value_of(item);
-                    // Fresh array, never frozen — the push cannot raise.
-                    let _ = ary.push(mrb, elem);
-                }
-                ary.as_value()
-            }
-            CodecValue::Map(pairs) => {
-                let hash = mrb.hash_new();
-                for (k, v) in pairs {
-                    let key = self.mrb_value_of(k);
-                    let val = self.mrb_value_of(v);
-                    // Fresh hash, never frozen — the set cannot raise.
-                    let _ = hash.aset(mrb, key, val);
-                }
-                hash.as_value()
-            }
-        }
+    pub(crate) fn mrb_build(&self) -> MrbBuild<'_> {
+        MrbBuild { kobako: self }
     }
 }
 
-/// msgpack's two integer families together reach from −2⁶³ to 2⁶⁴−1, so a
-/// guest Integer outside both has no wire form.
-fn integer_to_codec(mrb: &Mrb, int: Integer) -> Option<CodecValue> {
-    int.to_i64(mrb)
-        .map(CodecValue::Int)
-        .or_else(|_| int.to_u64(mrb).map(CodecValue::UInt))
-        .ok()
+impl Build for MrbBuild<'_> {
+    type Value = Value;
+    type Array = RArray;
+    type Map = RHash;
+
+    fn nil(&mut self) -> Value {
+        qnil().as_value()
+    }
+    fn bool(&mut self, value: bool) -> Value {
+        value.into_value(self.kobako.mrb())
+    }
+    fn int(&mut self, value: i64) -> Value {
+        value.into_value(self.kobako.mrb())
+    }
+    fn uint(&mut self, value: u64) -> Value {
+        value.into_value(self.kobako.mrb())
+    }
+    fn float(&mut self, value: f64) -> Value {
+        value.into_value(self.kobako.mrb())
+    }
+    fn str(&mut self, text: &str) -> Value {
+        self.kobako.mrb().str_new(text.as_bytes()).as_value()
+    }
+    fn bin(&mut self, bytes: &[u8]) -> Value {
+        self.kobako.mrb().str_new(bytes).as_value()
+    }
+    fn sym(&mut self, name: &str) -> Value {
+        let mrb = self.kobako.mrb();
+        // Only a name past mruby's symbol length limit fails to intern; it
+        // degrades to the String.
+        match mrb.intern(name.as_bytes()) {
+            Ok(id) => id.into_value(mrb),
+            Err(_) => mrb.str_new(name.as_bytes()).as_value(),
+        }
+    }
+    fn handle(&mut self, id: u32) -> Value {
+        self.kobako.mint_handle(id)
+    }
+    fn array(&mut self, capacity: usize) -> RArray {
+        self.kobako.mrb().ary_new_capa(capacity)
+    }
+    fn push(&mut self, array: &mut RArray, item: Value) {
+        // Fresh array, never frozen — the push cannot raise.
+        let _ = array.push(self.kobako.mrb(), item);
+    }
+    fn end_array(&mut self, array: RArray) -> Value {
+        array.as_value()
+    }
+    fn map(&mut self, _capacity: usize) -> RHash {
+        self.kobako.mrb().hash_new()
+    }
+    fn insert(&mut self, map: &mut RHash, key: Value, value: Value) {
+        // Fresh hash, never frozen — the set cannot raise.
+        let _ = map.aset(self.kobako.mrb(), key, value);
+    }
+    fn end_map(&mut self, map: RHash) -> Value {
+        map.as_value()
+    }
 }

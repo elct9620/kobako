@@ -22,7 +22,7 @@ pub mod encoder;
 pub mod error;
 pub mod value;
 
-pub use decoder::{Decode, Decoder};
+pub use decoder::{Build, Decode, Decoder};
 pub use encoder::{Encode, Encoder};
 pub use error::Error;
 pub use value::Value;

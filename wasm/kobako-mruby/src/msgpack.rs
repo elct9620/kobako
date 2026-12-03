@@ -10,9 +10,8 @@
 
 mod convert;
 
-use beni::{FromValue, Value};
-use kobako_codec::msgpack::codec::{Decoder, Encode, Encoder, Value as CodecValue};
-use kobako_codec::msgpack::payload;
+use beni::{ForEach, FromValue, RArray, RHash, Symbol, Value};
+use kobako_codec::msgpack::codec::Decoder;
 
 use crate::codec::{Arguments, CodecError, PayloadCodec};
 use crate::runtime::Kobako;
@@ -24,62 +23,61 @@ impl PayloadCodec for MsgpackCodec {
     fn encode_call_arguments(
         kobako: &Kobako,
         rest: &[Value],
-        kwargs: beni::RHash,
+        kwargs: RHash,
     ) -> Result<Vec<u8>, CodecError> {
-        let (args, kwargs) = kobako.unpack_args_kwargs(rest, kwargs)?;
-        payload::Arguments::new(args, kwargs)
-            .encode()
-            .map_err(|_| CodecError::Malformed)
+        kobako.encode_call_arguments(rest, kwargs)
     }
 
+    /// A Run payload is the 2-element `[args, kwargs]` frame, its keyword
+    /// names all Symbols.
     fn decode_run_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Arguments, CodecError> {
-        use kobako_codec::msgpack::codec::Decode;
-        let arguments = payload::Arguments::decode(bytes).map_err(|_| CodecError::Malformed)?;
-        let args = arguments
-            .args
-            .into_iter()
-            .map(|value| kobako.mrb_value_of(value))
-            .collect();
-        // An empty keyword map stays absent so an entrypoint taking only
-        // positionals never sees a trailing Hash it did not ask for.
-        let kwargs = if arguments.kwargs.is_empty() {
-            None
-        } else {
-            let pairs = arguments
-                .kwargs
-                .into_iter()
-                .map(|(name, value)| (CodecValue::Sym(name), value))
-                .collect();
-            let hash = kobako.mrb_value_of(CodecValue::Map(pairs));
-            beni::RHash::from_value(hash)
-        };
-        Ok(Arguments { args, kwargs })
+        let mrb = kobako.mrb();
+        let frame = RArray::from_value(read_sole(kobako, bytes)?).ok_or(CodecError::Malformed)?;
+        let [args, kwargs] = frame
+            .to_array::<Value, 2>(mrb)
+            .map_err(|_| CodecError::Malformed)?;
+        let args = RArray::from_value(args).ok_or(CodecError::Malformed)?;
+        let kwargs = RHash::from_value(kwargs).ok_or(CodecError::Malformed)?;
+        let mut symbol_keys = true;
+        kwargs
+            .foreach(mrb, |key: Value, _: Value| {
+                symbol_keys = Symbol::from_value(key).is_some();
+                Ok(if symbol_keys {
+                    ForEach::Continue
+                } else {
+                    ForEach::Stop
+                })
+            })
+            .map_err(|_| CodecError::Malformed)?;
+        if !symbol_keys {
+            return Err(CodecError::Malformed);
+        }
+        Ok(Arguments {
+            args: args.entries(mrb).collect(),
+            // An empty keyword map stays absent so an entrypoint taking only
+            // positionals never sees a trailing Hash it did not ask for.
+            kwargs: (!kwargs.is_empty()).then_some(kwargs),
+        })
     }
 
     fn encode_value(kobako: &Kobako, value: Value) -> Result<Vec<u8>, CodecError> {
-        let encoded = kobako
-            .codec_value_of(value)
-            .ok_or_else(|| CodecError::unrepresentable(kobako, value))?;
-        Encoder::encode(&encoded).map_err(|_| CodecError::Malformed)
+        kobako.encode_value(value)
     }
 
     fn decode_reply_value(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
-        let value = Decoder::new(bytes)
-            .read_sole_value()
-            .map_err(|_| CodecError::Malformed)?;
-        Ok(kobako.mrb_value_of(value))
+        read_sole(kobako, bytes)
     }
 
     fn decode_yield_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Vec<Value>, CodecError> {
-        let CodecValue::Array(items) = Decoder::new(bytes)
-            .read_sole_value()
-            .map_err(|_| CodecError::Malformed)?
-        else {
-            return Err(CodecError::Malformed);
-        };
-        Ok(items
-            .into_iter()
-            .map(|value| kobako.mrb_value_of(value))
-            .collect())
+        Decoder::new(bytes)
+            .read_sole_items_into(&mut kobako.mrb_build())
+            .map_err(|_| CodecError::Malformed)
     }
+}
+
+/// Read a sole payload value straight into mruby objects.
+fn read_sole(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
+    Decoder::new(bytes)
+        .read_sole_into(&mut kobako.mrb_build())
+        .map_err(|_| CodecError::Malformed)
 }

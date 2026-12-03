@@ -133,6 +133,23 @@ class TestE2EOutcomeValues < Minitest::Test
                  "the Panic path as Kobako::SandboxError, never an implicit inspect String")
   end
 
+  # A subclass may change what its instances hold, so only an instance of
+  # String, Array, or Hash itself crosses as one.
+  SUBCLASS_OUTCOME_SCRIPT = "class Sub < %<base>s; end; Sub.new"
+
+  # @behavior S-135
+  def test_outcome_of_a_built_in_subclass_raises_sandbox_error
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+
+    %w[String Array Hash].each do |base|
+      err = assert_raises(Kobako::SandboxError) { sandbox.eval(format(SUBCLASS_OUTCOME_SCRIPT, base: base)) }
+
+      assert_match(/not a supported sandbox value type/, err.message,
+                   "an #eval return value whose class inherits from #{base} must take the Panic path " \
+                   "as Kobako::SandboxError, not cross as a #{base}")
+    end
+  end
+
   # ── Native Array / Hash round-trips ─────────────
   #
   # The closed 11-type wire set maps

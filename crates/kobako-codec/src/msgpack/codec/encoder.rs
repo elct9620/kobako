@@ -43,56 +43,100 @@ impl Encoder {
             return Err(Error::Malformed("nesting exceeds maximum depth"));
         }
         match value {
-            Value::Nil => write_nil(&mut self.buf).map_err(|_| Error::Truncated)?,
-            Value::Bool(b) => write_bool(&mut self.buf, *b).map_err(|_| Error::Truncated)?,
-            Value::Int(n) => {
-                write_sint(&mut self.buf, *n).map_err(|_| Error::Truncated)?;
-            }
-            Value::UInt(n) => {
-                write_uint(&mut self.buf, *n).map_err(|_| Error::Truncated)?;
-            }
-            Value::Float(f) => {
-                write_f64(&mut self.buf, *f).map_err(|_| Error::Truncated)?;
-            }
-            // rmp casts a length to `u32` unchecked, so each is checked
-            // first, as an Array's is.
-            Value::Str(s) => {
-                u32::try_from(s.len()).map_err(|_| Error::PayloadTooLarge)?;
-                write_str(&mut self.buf, s).map_err(|_| Error::Truncated)?;
-            }
-            Value::Bin(b) => {
-                u32::try_from(b.len()).map_err(|_| Error::PayloadTooLarge)?;
-                write_bin(&mut self.buf, b).map_err(|_| Error::Truncated)?;
-            }
+            Value::Nil => self.write_nil(),
+            Value::Bool(b) => self.write_bool(*b),
+            Value::Int(n) => self.write_int(*n),
+            Value::UInt(n) => self.write_uint(*n),
+            Value::Float(f) => self.write_float(*f),
+            Value::Str(s) => self.write_str(s),
+            Value::Bin(b) => self.write_bin(b),
             Value::Array(items) => {
-                let len = u32::try_from(items.len()).map_err(|_| Error::PayloadTooLarge)?;
-                write_array_len(&mut self.buf, len).map_err(|_| Error::Truncated)?;
+                self.write_array_len(items.len())?;
                 for item in items {
                     self.write_value_at(item, depth + 1)?;
                 }
+                Ok(())
             }
             Value::Map(pairs) => {
-                let len = u32::try_from(pairs.len()).map_err(|_| Error::PayloadTooLarge)?;
-                write_map_len(&mut self.buf, len).map_err(|_| Error::Truncated)?;
+                self.write_map_len(pairs.len())?;
                 for (k, v) in pairs {
                     self.write_value_at(k, depth + 1)?;
                     self.write_value_at(v, depth + 1)?;
                 }
+                Ok(())
             }
-            Value::Sym(name) => {
-                let bytes = name.as_bytes();
-                let len = u32::try_from(bytes.len()).map_err(|_| Error::PayloadTooLarge)?;
-                write_ext_meta(&mut self.buf, len, EXT_SYMBOL).map_err(|_| Error::Truncated)?;
-                self.buf.extend_from_slice(bytes);
-            }
-            Value::Handle(id) => {
-                if *id == 0 || *id > MAX_HANDLE_ID {
-                    return Err(Error::InvalidHandle);
-                }
-                write_ext_meta(&mut self.buf, 4, EXT_HANDLE).map_err(|_| Error::Truncated)?;
-                self.buf.extend_from_slice(&id.to_be_bytes());
-            }
+            Value::Sym(name) => self.write_sym(name),
+            Value::Handle(id) => self.write_handle(*id),
         }
+    }
+
+    // One value at a time, for an endpoint that writes its own objects
+    // straight to the bytes. Such a caller owns the nesting bound and writes
+    // exactly as many values as each length it declares. rmp casts a length
+    // to `u32` unchecked, so each is checked first.
+
+    pub fn write_nil(&mut self) -> Result<(), Error> {
+        write_nil(&mut self.buf).map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_bool(&mut self, value: bool) -> Result<(), Error> {
+        write_bool(&mut self.buf, value).map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_int(&mut self, value: i64) -> Result<(), Error> {
+        write_sint(&mut self.buf, value)
+            .map(|_| ())
+            .map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_uint(&mut self, value: u64) -> Result<(), Error> {
+        write_uint(&mut self.buf, value)
+            .map(|_| ())
+            .map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_float(&mut self, value: f64) -> Result<(), Error> {
+        write_f64(&mut self.buf, value).map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_str(&mut self, text: &str) -> Result<(), Error> {
+        u32::try_from(text.len()).map_err(|_| Error::PayloadTooLarge)?;
+        write_str(&mut self.buf, text).map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_bin(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        u32::try_from(bytes.len()).map_err(|_| Error::PayloadTooLarge)?;
+        write_bin(&mut self.buf, bytes).map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_array_len(&mut self, len: usize) -> Result<(), Error> {
+        let len = u32::try_from(len).map_err(|_| Error::PayloadTooLarge)?;
+        write_array_len(&mut self.buf, len)
+            .map(|_| ())
+            .map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_map_len(&mut self, len: usize) -> Result<(), Error> {
+        let len = u32::try_from(len).map_err(|_| Error::PayloadTooLarge)?;
+        write_map_len(&mut self.buf, len)
+            .map(|_| ())
+            .map_err(|_| Error::Truncated)
+    }
+
+    pub fn write_sym(&mut self, name: &str) -> Result<(), Error> {
+        let bytes = name.as_bytes();
+        let len = u32::try_from(bytes.len()).map_err(|_| Error::PayloadTooLarge)?;
+        write_ext_meta(&mut self.buf, len, EXT_SYMBOL).map_err(|_| Error::Truncated)?;
+        self.buf.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    pub fn write_handle(&mut self, id: u32) -> Result<(), Error> {
+        if id == 0 || id > MAX_HANDLE_ID {
+            return Err(Error::InvalidHandle);
+        }
+        write_ext_meta(&mut self.buf, 4, EXT_HANDLE).map_err(|_| Error::Truncated)?;
+        self.buf.extend_from_slice(&id.to_be_bytes());
         Ok(())
     }
 }

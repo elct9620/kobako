@@ -1,10 +1,96 @@
-//! Decoder: kobako-codec wire bytes back to a `Value` tree, plus the
-//! `Decode` trait every wire value object implements.
+//! Decoder: kobako-codec wire bytes into what a `Build` makes of each
+//! value, a `Value` tree by default, plus the `Decode` trait every wire
+//! value object implements.
 
 use rmp::decode::{read_marker, RmpRead};
 use rmp::Marker;
 
 use super::{Error, Value, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
+
+/// What a decode makes of each value it reads. The decoder keeps framing,
+/// the nesting bound, the value budget, and the UTF-8 and Handle checks, so
+/// a `Build` receives only values already found valid. An endpoint builds
+/// its own objects straight from the bytes, with no `Value` tree between.
+pub trait Build {
+    type Value;
+    type Array;
+    type Map;
+
+    fn nil(&mut self) -> Self::Value;
+    fn bool(&mut self, value: bool) -> Self::Value;
+    fn int(&mut self, value: i64) -> Self::Value;
+    fn uint(&mut self, value: u64) -> Self::Value;
+    fn float(&mut self, value: f64) -> Self::Value;
+    fn str(&mut self, text: &str) -> Self::Value;
+    fn bin(&mut self, bytes: &[u8]) -> Self::Value;
+    fn sym(&mut self, name: &str) -> Self::Value;
+    fn handle(&mut self, id: u32) -> Self::Value;
+
+    /// `capacity` is the declared length, bounded by the bytes left.
+    fn array(&mut self, capacity: usize) -> Self::Array;
+    fn push(&mut self, array: &mut Self::Array, item: Self::Value);
+    fn end_array(&mut self, array: Self::Array) -> Self::Value;
+
+    /// `capacity` is the declared length, bounded by the bytes left.
+    fn map(&mut self, capacity: usize) -> Self::Map;
+    fn insert(&mut self, map: &mut Self::Map, key: Self::Value, value: Self::Value);
+    fn end_map(&mut self, map: Self::Map) -> Self::Value;
+}
+
+/// Builds the `Value` tree every Rust endpoint shares.
+struct Tree;
+
+impl Build for Tree {
+    type Value = Value;
+    type Array = Vec<Value>;
+    type Map = Vec<(Value, Value)>;
+
+    fn nil(&mut self) -> Value {
+        Value::Nil
+    }
+    fn bool(&mut self, value: bool) -> Value {
+        Value::Bool(value)
+    }
+    fn int(&mut self, value: i64) -> Value {
+        Value::Int(value)
+    }
+    fn uint(&mut self, value: u64) -> Value {
+        Value::UInt(value)
+    }
+    fn float(&mut self, value: f64) -> Value {
+        Value::Float(value)
+    }
+    fn str(&mut self, text: &str) -> Value {
+        Value::Str(text.to_owned())
+    }
+    fn bin(&mut self, bytes: &[u8]) -> Value {
+        Value::Bin(bytes.to_vec())
+    }
+    fn sym(&mut self, name: &str) -> Value {
+        Value::Sym(name.to_owned())
+    }
+    fn handle(&mut self, id: u32) -> Value {
+        Value::Handle(id)
+    }
+    fn array(&mut self, capacity: usize) -> Vec<Value> {
+        Vec::with_capacity(capacity)
+    }
+    fn push(&mut self, array: &mut Vec<Value>, item: Value) {
+        array.push(item);
+    }
+    fn end_array(&mut self, array: Vec<Value>) -> Value {
+        Value::Array(array)
+    }
+    fn map(&mut self, capacity: usize) -> Vec<(Value, Value)> {
+        Vec::with_capacity(capacity)
+    }
+    fn insert(&mut self, map: &mut Vec<(Value, Value)>, key: Value, value: Value) {
+        map.push((key, value));
+    }
+    fn end_map(&mut self, map: Vec<(Value, Value)>) -> Value {
+        Value::Map(map)
+    }
+}
 
 #[derive(Debug)]
 pub struct Decoder<'a> {
@@ -39,9 +125,18 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn read_value(&mut self) -> Result<Value, Error> {
-        let mut cursor = &self.input[self.pos..];
-        let value = read_value_from(&mut cursor, 0, &mut self.budget)?;
-        self.pos = self.input.len() - cursor.len();
+        self.read_into(&mut Tree)
+    }
+
+    /// Read one value into what `build` makes of it.
+    pub fn read_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {
+        let mut reader = Reader {
+            cursor: &self.input[self.pos..],
+            budget: &mut self.budget,
+            build,
+        };
+        let (value, _) = reader.read(0)?;
+        self.pos = self.input.len() - reader.cursor.len();
         Ok(value)
     }
 
@@ -52,185 +147,286 @@ impl<'a> Decoder<'a> {
     /// that here keeps the two wire peers equally strict and fails loud
     /// instead of silently decoding a truncated stream.
     pub fn read_sole_value(&mut self) -> Result<Value, Error> {
-        let value = self.read_value()?;
+        self.read_sole_into(&mut Tree)
+    }
+
+    /// Read a sole value, as `read_sole_value` does, into what `build`
+    /// makes of it.
+    pub fn read_sole_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {
+        let value = self.read_into(build)?;
+        self.expect_end()?;
+        Ok(value)
+    }
+
+    /// Read a sole array, as `read_sole_into` does, into what `build` makes
+    /// of each element, building no array to hold them. Anything else is
+    /// refused as `Malformed`.
+    pub fn read_sole_items_into<B: Build>(
+        &mut self,
+        build: &mut B,
+    ) -> Result<Vec<B::Value>, Error> {
+        let mut reader = Reader {
+            cursor: &self.input[self.pos..],
+            budget: &mut self.budget,
+            build,
+        };
+        let items = reader.items()?;
+        self.pos = self.input.len() - reader.cursor.len();
+        self.expect_end()?;
+        Ok(items)
+    }
+
+    fn expect_end(&self) -> Result<(), Error> {
         if !self.is_at_end() {
             return Err(Error::Malformed("trailing bytes after the payload value"));
         }
-        Ok(value)
+        Ok(())
     }
 }
 
-/// Recursing past `MAX_NESTING_DEPTH` is refused as a clean error, so a
-/// deeply nested payload cannot overflow the wasm stack. Each value read
-/// spends one of `budget`, so a payload cannot build more than it allows.
-fn read_value_from(
-    cursor: &mut &[u8],
-    depth: usize,
-    budget: &mut Option<usize>,
-) -> Result<Value, Error> {
-    if depth > MAX_NESTING_DEPTH {
-        return Err(Error::Malformed("nesting exceeds maximum depth"));
-    }
-    spend(budget, 1)?;
-    let marker = read_marker(cursor).map_err(|_| Error::Truncated)?;
-    match marker {
-        Marker::Null => Ok(Value::Nil),
-        Marker::True => Ok(Value::Bool(true)),
-        Marker::False => Ok(Value::Bool(false)),
+/// One read in progress: the bytes left, the budget left, and what each
+/// value becomes.
+struct Reader<'a, 'b, B> {
+    cursor: &'a [u8],
+    budget: &'b mut Option<usize>,
+    build: &'b mut B,
+}
 
-        Marker::FixPos(n) => Ok(Value::Int(n as i64)),
-        Marker::FixNeg(n) => Ok(Value::Int(n as i64)),
-        Marker::U8 => Ok(Value::Int(cursor.read_data_u8()? as i64)),
-        Marker::U16 => Ok(Value::Int(cursor.read_data_u16()? as i64)),
-        Marker::U32 => Ok(Value::Int(cursor.read_data_u32()? as i64)),
-        Marker::U64 => {
-            let n = cursor.read_data_u64()?;
-            if n <= i64::MAX as u64 {
-                Ok(Value::Int(n as i64))
-            } else {
-                Ok(Value::UInt(n))
+impl<'a, B: Build> Reader<'a, '_, B> {
+    /// Read one value and whether it is a NaN or holds one anywhere inside.
+    ///
+    /// Recursing past `MAX_NESTING_DEPTH` is refused as a clean error, so a
+    /// deeply nested payload cannot overflow the wasm stack. Each value read
+    /// spends one of the budget, so a payload cannot build more than it allows.
+    fn read(&mut self, depth: usize) -> Result<(B::Value, bool), Error> {
+        if depth > MAX_NESTING_DEPTH {
+            return Err(Error::Malformed("nesting exceeds maximum depth"));
+        }
+        spend(self.budget, 1)?;
+        let marker = read_marker(&mut self.cursor).map_err(|_| Error::Truncated)?;
+        let value = match marker {
+            Marker::Null => self.build.nil(),
+            Marker::True => self.build.bool(true),
+            Marker::False => self.build.bool(false),
+
+            Marker::FixPos(n) => self.build.int(n as i64),
+            Marker::FixNeg(n) => self.build.int(n as i64),
+            Marker::U8 => {
+                let n = self.cursor.read_data_u8()?;
+                self.build.int(n as i64)
             }
-        }
-        Marker::I8 => Ok(Value::Int(cursor.read_data_i8()? as i64)),
-        Marker::I16 => Ok(Value::Int(cursor.read_data_i16()? as i64)),
-        Marker::I32 => Ok(Value::Int(cursor.read_data_i32()? as i64)),
-        Marker::I64 => Ok(Value::Int(cursor.read_data_i64()?)),
+            Marker::U16 => {
+                let n = self.cursor.read_data_u16()?;
+                self.build.int(n as i64)
+            }
+            Marker::U32 => {
+                let n = self.cursor.read_data_u32()?;
+                self.build.int(n as i64)
+            }
+            Marker::U64 => {
+                let n = self.cursor.read_data_u64()?;
+                if n <= i64::MAX as u64 {
+                    self.build.int(n as i64)
+                } else {
+                    self.build.uint(n)
+                }
+            }
+            Marker::I8 => {
+                let n = self.cursor.read_data_i8()?;
+                self.build.int(n as i64)
+            }
+            Marker::I16 => {
+                let n = self.cursor.read_data_i16()?;
+                self.build.int(n as i64)
+            }
+            Marker::I32 => {
+                let n = self.cursor.read_data_i32()?;
+                self.build.int(n as i64)
+            }
+            Marker::I64 => {
+                let n = self.cursor.read_data_i64()?;
+                self.build.int(n)
+            }
 
-        Marker::F32 => Ok(Value::Float(cursor.read_data_f32()? as f64)),
-        Marker::F64 => Ok(Value::Float(cursor.read_data_f64()?)),
+            Marker::F32 => {
+                let f = self.cursor.read_data_f32()? as f64;
+                return Ok((self.build.float(f), f.is_nan()));
+            }
+            Marker::F64 => {
+                let f = self.cursor.read_data_f64()?;
+                return Ok((self.build.float(f), f.is_nan()));
+            }
 
-        Marker::FixStr(len) => read_str_body(cursor, len as usize),
-        Marker::Str8 => {
-            let len = cursor.read_data_u8()? as usize;
-            read_str_body(cursor, len)
-        }
-        Marker::Str16 => {
-            let len = cursor.read_data_u16()? as usize;
-            read_str_body(cursor, len)
-        }
-        Marker::Str32 => {
-            let len = cursor.read_data_u32()? as usize;
-            read_str_body(cursor, len)
-        }
+            Marker::FixStr(len) => self.str_body(len as usize)?,
+            Marker::Str8 => {
+                let len = self.cursor.read_data_u8()? as usize;
+                self.str_body(len)?
+            }
+            Marker::Str16 => {
+                let len = self.cursor.read_data_u16()? as usize;
+                self.str_body(len)?
+            }
+            Marker::Str32 => {
+                let len = self.cursor.read_data_u32()? as usize;
+                self.str_body(len)?
+            }
 
-        Marker::Bin8 => {
-            let len = cursor.read_data_u8()? as usize;
-            read_bin_body(cursor, len)
-        }
-        Marker::Bin16 => {
-            let len = cursor.read_data_u16()? as usize;
-            read_bin_body(cursor, len)
-        }
-        Marker::Bin32 => {
-            let len = cursor.read_data_u32()? as usize;
-            read_bin_body(cursor, len)
-        }
+            Marker::Bin8 => {
+                let len = self.cursor.read_data_u8()? as usize;
+                self.bin_body(len)?
+            }
+            Marker::Bin16 => {
+                let len = self.cursor.read_data_u16()? as usize;
+                self.bin_body(len)?
+            }
+            Marker::Bin32 => {
+                let len = self.cursor.read_data_u32()? as usize;
+                self.bin_body(len)?
+            }
 
-        Marker::FixArray(len) => read_array_body(cursor, len as usize, depth, budget),
-        Marker::Array16 => {
-            let len = cursor.read_data_u16()? as usize;
-            read_array_body(cursor, len, depth, budget)
-        }
-        Marker::Array32 => {
-            let len = cursor.read_data_u32()? as usize;
-            read_array_body(cursor, len, depth, budget)
-        }
+            Marker::FixArray(len) => return self.array_body(len as usize, depth),
+            Marker::Array16 => {
+                let len = self.cursor.read_data_u16()? as usize;
+                return self.array_body(len, depth);
+            }
+            Marker::Array32 => {
+                let len = self.cursor.read_data_u32()? as usize;
+                return self.array_body(len, depth);
+            }
 
-        Marker::FixMap(len) => read_map_body(cursor, len as usize, depth, budget),
-        Marker::Map16 => {
-            let len = cursor.read_data_u16()? as usize;
-            read_map_body(cursor, len, depth, budget)
-        }
-        Marker::Map32 => {
-            let len = cursor.read_data_u32()? as usize;
-            read_map_body(cursor, len, depth, budget)
-        }
+            Marker::FixMap(len) => return self.map_body(len as usize, depth),
+            Marker::Map16 => {
+                let len = self.cursor.read_data_u16()? as usize;
+                return self.map_body(len, depth);
+            }
+            Marker::Map32 => {
+                let len = self.cursor.read_data_u32()? as usize;
+                return self.map_body(len, depth);
+            }
 
-        Marker::FixExt1 => read_ext(cursor, 1),
-        Marker::FixExt2 => read_ext(cursor, 2),
-        Marker::FixExt4 => read_ext(cursor, 4),
-        Marker::FixExt8 => read_ext(cursor, 8),
-        Marker::FixExt16 => read_ext(cursor, 16),
-        Marker::Ext8 => {
-            let len = cursor.read_data_u8()? as usize;
-            read_ext(cursor, len)
-        }
-        Marker::Ext16 => {
-            let len = cursor.read_data_u16()? as usize;
-            read_ext(cursor, len)
-        }
-        Marker::Ext32 => {
-            let len = cursor.read_data_u32()? as usize;
-            read_ext(cursor, len)
-        }
+            Marker::FixExt1 => self.ext(1)?,
+            Marker::FixExt2 => self.ext(2)?,
+            Marker::FixExt4 => self.ext(4)?,
+            Marker::FixExt8 => self.ext(8)?,
+            Marker::FixExt16 => self.ext(16)?,
+            Marker::Ext8 => {
+                let len = self.cursor.read_data_u8()? as usize;
+                self.ext(len)?
+            }
+            Marker::Ext16 => {
+                let len = self.cursor.read_data_u16()? as usize;
+                self.ext(len)?
+            }
+            Marker::Ext32 => {
+                let len = self.cursor.read_data_u32()? as usize;
+                self.ext(len)?
+            }
 
-        Marker::Reserved => Err(Error::InvalidType),
+            Marker::Reserved => return Err(Error::InvalidType),
+        };
+        Ok((value, false))
     }
-}
 
-fn take(cursor: &mut &[u8], n: usize) -> Result<Vec<u8>, Error> {
-    if cursor.len() < n {
-        return Err(Error::Truncated);
-    }
-    let (head, tail) = cursor.split_at(n);
-    let out = head.to_vec();
-    *cursor = tail;
-    Ok(out)
-}
-
-fn read_str_body(cursor: &mut &[u8], len: usize) -> Result<Value, Error> {
-    let bytes = take(cursor, len)?;
-    let s = String::from_utf8(bytes).map_err(|_| Error::Utf8)?;
-    Ok(Value::Str(s))
-}
-
-fn read_bin_body(cursor: &mut &[u8], len: usize) -> Result<Value, Error> {
-    Ok(Value::Bin(take(cursor, len)?))
-}
-
-fn read_array_body(
-    cursor: &mut &[u8],
-    len: usize,
-    depth: usize,
-    budget: &mut Option<usize>,
-) -> Result<Value, Error> {
-    // Every msgpack value is at least one byte, so the element count
-    // cannot exceed the bytes remaining; cap the pre-allocation at that
-    // bound so a forged `array 32` length cannot trigger a huge eager
-    // allocation before the read loop reaches the clean `Truncated`.
-    let mut items = Vec::with_capacity(len.min(cursor.len()));
-    for _ in 0..len {
-        items.push(read_value_from(cursor, depth + 1, budget)?);
-    }
-    Ok(Value::Array(items))
-}
-
-fn read_map_body(
-    cursor: &mut &[u8],
-    len: usize,
-    depth: usize,
-    budget: &mut Option<usize>,
-) -> Result<Value, Error> {
-    // A pair is at least two bytes — a key byte and a value byte — so half
-    // the remaining byte count bounds the pair count, the tight analogue of
-    // `read_array_body`'s one-byte-per-element bound. Capping the
-    // pre-allocation here stops a forged `map 32` length from reserving a
-    // huge Vec before the read loop reaches the clean `Truncated`.
-    let mut pairs = Vec::with_capacity(len.min(cursor.len() / 2));
-    // A host keeping the map in a hash table compares each NaN-holding key
-    // with every one before it, as all NaNs hash alike and none equals
-    // another, so each costs one value more for every such key before it.
-    let mut nan_keys = 0;
-    for _ in 0..len {
-        let k = read_value_from(cursor, depth + 1, budget)?;
-        if holds_nan(&k) {
-            spend(budget, nan_keys)?;
-            nan_keys += 1;
+    /// Read an array's elements as the top-level value, spending the budget
+    /// the array itself would.
+    fn items(&mut self) -> Result<Vec<B::Value>, Error> {
+        spend(self.budget, 1)?;
+        let len = match read_marker(&mut self.cursor).map_err(|_| Error::Truncated)? {
+            Marker::FixArray(len) => len as usize,
+            Marker::Array16 => self.cursor.read_data_u16()? as usize,
+            Marker::Array32 => self.cursor.read_data_u32()? as usize,
+            _ => return Err(Error::Malformed("payload must be an array")),
+        };
+        // Bounded by the bytes left, as `array_body` bounds its reservation.
+        let mut items = Vec::with_capacity(len.min(self.cursor.len()));
+        for _ in 0..len {
+            items.push(self.read(1)?.0);
         }
-        let v = read_value_from(cursor, depth + 1, budget)?;
-        pairs.push((k, v));
+        Ok(items)
     }
-    Ok(Value::Map(pairs))
+
+    fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
+        if self.cursor.len() < n {
+            return Err(Error::Truncated);
+        }
+        let (head, tail) = self.cursor.split_at(n);
+        self.cursor = tail;
+        Ok(head)
+    }
+
+    fn str_body(&mut self, len: usize) -> Result<B::Value, Error> {
+        let bytes = self.take(len)?;
+        let text = core::str::from_utf8(bytes).map_err(|_| Error::Utf8)?;
+        Ok(self.build.str(text))
+    }
+
+    fn bin_body(&mut self, len: usize) -> Result<B::Value, Error> {
+        let bytes = self.take(len)?;
+        Ok(self.build.bin(bytes))
+    }
+
+    fn array_body(&mut self, len: usize, depth: usize) -> Result<(B::Value, bool), Error> {
+        // Every msgpack value is at least one byte, so the element count
+        // cannot exceed the bytes remaining; cap the pre-allocation at that
+        // bound so a forged `array 32` length cannot trigger a huge eager
+        // allocation before the read loop reaches the clean `Truncated`.
+        let mut array = self.build.array(len.min(self.cursor.len()));
+        let mut nan = false;
+        for _ in 0..len {
+            let (item, item_nan) = self.read(depth + 1)?;
+            nan |= item_nan;
+            self.build.push(&mut array, item);
+        }
+        Ok((self.build.end_array(array), nan))
+    }
+
+    fn map_body(&mut self, len: usize, depth: usize) -> Result<(B::Value, bool), Error> {
+        // A pair is at least two bytes — a key byte and a value byte — so half
+        // the remaining byte count bounds the pair count, the tight analogue of
+        // `array_body`'s one-byte-per-element bound. Capping the
+        // pre-allocation here stops a forged `map 32` length from reserving a
+        // huge table before the read loop reaches the clean `Truncated`.
+        let mut map = self.build.map(len.min(self.cursor.len() / 2));
+        let mut nan = false;
+        // A host keeping the map in a hash table compares each NaN-holding key
+        // with every one before it, as all NaNs hash alike and none equals
+        // another, so each costs one value more for every such key before it.
+        let mut nan_keys = 0;
+        for _ in 0..len {
+            let (key, key_nan) = self.read(depth + 1)?;
+            if key_nan {
+                spend(self.budget, nan_keys)?;
+                nan_keys += 1;
+            }
+            let (value, value_nan) = self.read(depth + 1)?;
+            nan |= key_nan || value_nan;
+            self.build.insert(&mut map, key, value);
+        }
+        Ok((self.build.end_map(map), nan))
+    }
+
+    fn ext(&mut self, len: usize) -> Result<B::Value, Error> {
+        let ty = *self.take(1)?.first().ok_or(Error::Truncated)? as i8;
+        match ty {
+            EXT_SYMBOL => {
+                let payload = self.take(len)?;
+                let name = core::str::from_utf8(payload).map_err(|_| Error::Utf8)?;
+                Ok(self.build.sym(name))
+            }
+            EXT_HANDLE => {
+                if len != 4 {
+                    return Err(Error::InvalidHandle);
+                }
+                let payload = self.take(4)?;
+                let id = u32::from_be_bytes(payload.try_into().unwrap());
+                if id == 0 || id > MAX_HANDLE_ID {
+                    return Err(Error::InvalidHandle);
+                }
+                Ok(self.build.handle(id))
+            }
+            _ => Err(Error::InvalidType),
+        }
+    }
 }
 
 /// Take `values` from `budget`, or refuse once it has fewer left.
@@ -241,43 +437,6 @@ fn spend(budget: &mut Option<usize>, values: usize) -> Result<(), Error> {
         ))?;
     }
     Ok(())
-}
-
-/// Whether `value` is a NaN or holds one anywhere inside.
-fn holds_nan(value: &Value) -> bool {
-    match value {
-        Value::Float(float) => float.is_nan(),
-        Value::Array(items) => items.iter().any(holds_nan),
-        Value::Map(pairs) => pairs.iter().any(|(k, v)| holds_nan(k) || holds_nan(v)),
-        _ => false,
-    }
-}
-
-fn read_ext(cursor: &mut &[u8], len: usize) -> Result<Value, Error> {
-    if cursor.is_empty() {
-        return Err(Error::Truncated);
-    }
-    let ty = cursor[0] as i8;
-    *cursor = &cursor[1..];
-    match ty {
-        EXT_SYMBOL => {
-            let payload = take(cursor, len)?;
-            let name = String::from_utf8(payload).map_err(|_| Error::Utf8)?;
-            Ok(Value::Sym(name))
-        }
-        EXT_HANDLE => {
-            if len != 4 {
-                return Err(Error::InvalidHandle);
-            }
-            let payload = take(cursor, 4)?;
-            let id = u32::from_be_bytes(payload.try_into().unwrap());
-            if id == 0 || id > MAX_HANDLE_ID {
-                return Err(Error::InvalidHandle);
-            }
-            Ok(Value::Handle(id))
-        }
-        _ => Err(Error::InvalidType),
-    }
 }
 
 /// The decode half of `Encode`: rebuild a payload document from its
