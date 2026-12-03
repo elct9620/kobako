@@ -48,7 +48,7 @@ module Kobako
         # UTF-8 in any str-typed leaf via Boundary.assert_utf8.
         def validate_utf8(value)
           case value
-          when String then Boundary.assert_utf8(value, "str payload") if value.encoding == Encoding::UTF_8
+          when String then Boundary.assert_utf8(value, "str payload") unless value.valid_encoding?
           when Array  then value.each { |v| validate_utf8(v) }
           when Hash
             value.each do |key, val|
