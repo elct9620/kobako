@@ -41,16 +41,16 @@ module Kobako
         parent = @spans[event.parent_id]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
         tracer = event.name == Conventions::GUEST_SPAN ? @guest_tracer : @tracer
-        span = tracer.start_span(Conventions.name(event), with_parent: context, start_timestamp: at(event),
-                                                          kind: Conventions.kind(event),
-                                                          attributes: Conventions.entry_attributes(event))
+        span = tracer.start_span(Conventions.name_of(event), with_parent: context, start_timestamp: at(event),
+                                                             kind: Conventions.kind_of(event),
+                                                             attributes: Conventions.entry_attributes_of(event))
         annotate_root(span) unless event.parent_id
         @spans[event.id] = span
       end
 
       def finish(event)
         span = @spans.delete(event.id)
-        span.add_attributes(Conventions.exit_attributes(event))
+        span.add_attributes(Conventions.exit_attributes_of(event))
         fail_with(span, event)
         span.finish(end_timestamp: at(event))
       end
@@ -65,7 +65,7 @@ module Kobako
           span.add_event("exception", attributes: { "exception.type" => type, "exception.message" => message },
                                       timestamp: at(event))
         else
-          return unless (type = Conventions.error_status(event))
+          return unless (type = Conventions.error_status_of(event))
         end
         span.status = ::OpenTelemetry::Trace::Status.error(message.to_s)
         span.set_attribute("error.type", type)

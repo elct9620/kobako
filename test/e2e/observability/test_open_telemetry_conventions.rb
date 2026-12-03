@@ -12,7 +12,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   include NetworkSandboxes
 
   # A sampler that keeps every span and what each one started with.
-  class Recording
+  class KeepsStarts
     attr_reader :started
 
     def initialize = @started = {}
@@ -22,7 +22,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
       OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name: name, attributes: attributes, **rest)
     end
 
-    def description = "Recording"
+    def description = "KeepsStarts"
   end
 
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
@@ -31,7 +31,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
 
   def setup
     @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
-    @sampler = Recording.new
+    @sampler = KeepsStarts.new
     @provider = OpenTelemetry::SDK::Trace::TracerProvider.new(sampler: @sampler)
     @provider.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(@exporter))
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider)
@@ -94,11 +94,12 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   # @behavior OB-075
   def test_a_signature_in_a_requests_query_stays_out_of_its_span
     with_http_server do |port, _seen|
-      span = span_of(get(port, "/greeting?sig=secret&lang=en"), "GET")
+      span = span_of(get(port, "/greeting?sig=secret&si%67=secret&lang=en"), "GET")
 
-      assert_equal "http://127.0.0.1:#{port}/greeting?sig=REDACTED&lang=en", span&.attributes&.fetch("url.full", nil),
-                   "a guest's Net::HTTP#get of a URL whose query carries sig=secret must record url.full with " \
-                   "sig=REDACTED and the rest as the guest named it"
+      assert_equal "http://127.0.0.1:#{port}/greeting?sig=REDACTED&si%67=REDACTED&lang=en",
+                   span&.attributes&.fetch("url.full", nil),
+                   "a guest's Net::HTTP#get of a URL whose query carries sig=secret, once plain and once with " \
+                   "its key in percent escapes, must record url.full with both REDACTED and the rest as named"
     end
   end
 

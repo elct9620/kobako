@@ -19,31 +19,31 @@ module Kobako
 
       type attributes = Hash[String, untyped]
 
-      def self?.name: (Kobako::Event event) -> String
+      def self?.name_of: (Kobako::Event event) -> String
 
-      def self?.kind: (Kobako::Event event) -> Symbol
+      def self?.kind_of: (Kobako::Event event) -> Symbol
 
-      def self?.entry_attributes: (Kobako::Event event) -> attributes
+      def self?.entry_attributes_of: (Kobako::Event event) -> attributes
 
-      def self?.exit_attributes: (Kobako::Event event) -> attributes
+      def self?.exit_attributes_of: (Kobako::Event event) -> attributes
 
-      def self?.error_status: (Kobako::Event event) -> String?
+      def self?.error_status_of: (Kobako::Event event) -> String?
 
-      def self?.prefixed: (Hash[Symbol, untyped] payload) -> attributes
+      def self?.prefix: (Hash[Symbol, untyped] payload) -> attributes
 
       def self?.known_method: (String method) -> String?
 
-      def self?.request: (String method, String url) -> attributes
+      def self?.request_attributes: (String method, String url) -> attributes
 
-      def self?.target: (String url) -> attributes
+      def self?.target_attributes: (String url) -> attributes
 
-      def self?.redacted: (URI::Generic uri) -> URI::Generic
+      def self?.redact: (URI::Generic uri) -> URI::Generic
 
-      def self?.redacted_pair: (String pair) -> String
+      def self?.redact_pair: (String pair) -> String
 
-      def self?.response: (Integer? status) -> attributes
+      def self?.response_attributes: (Integer? status) -> attributes
 
-      def self?.peer: (String address) -> attributes
+      def self?.peer_attributes: (String address) -> attributes
     end
 
     class Translator

@@ -20,7 +20,8 @@ module Kobako
       # The methods the conventions know; another is recorded as +_OTHER+.
       KNOWN_METHODS = %w[CONNECT DELETE GET HEAD OPTIONS PATCH POST PUT QUERY TRACE].freeze
 
-      # The query keys whose values the conventions keep out of +url.full+.
+      # The query keys whose values stay out of +url.full+: the ones the
+      # conventions name, and the rest of an AWS signature beside them.
       SIGNATURE_KEYS = %w[X-Amz-Signature X-Amz-Credential X-Amz-Security-Token AWSAccessKeyId Signature sig
                           X-Goog-Signature].freeze
 
@@ -28,7 +29,7 @@ module Kobako
 
       module_function
 
-      def name(event)
+      def name_of(event)
         case event.name
         when GUEST_SPAN then event.payload[:label]
         when HTTP_REQUEST then known_method(event.payload[:method]) || "HTTP"
@@ -36,69 +37,73 @@ module Kobako
         end
       end
 
-      def kind(event) = event.name == HTTP_REQUEST ? :client : :internal
+      def kind_of(event) = event.name == HTTP_REQUEST ? :client : :internal
 
       # What a span carries from its entry, given as the span starts so a
       # sampler reads it.
-      def entry_attributes(event)
+      def entry_attributes_of(event)
         case event.name
         when GUEST_SPAN then {}
-        when HTTP_REQUEST then request(event.payload[:method], event.payload[:url])
-        when CONNECT then peer(event.payload[:address])
-        else prefixed(event.payload)
+        when HTTP_REQUEST then request_attributes(event.payload[:method], event.payload[:url])
+        when CONNECT then peer_attributes(event.payload[:address])
+        else prefix(event.payload)
         end
       end
 
       # What a span carries from its exit, its exception apart.
-      def exit_attributes(event)
+      def exit_attributes_of(event)
         payload = event.payload.except(:exception).compact
         case event.name
         when GUEST_SPAN then payload.to_h { |key, value| [key == :forced ? "kobako.forced" : key.to_s, value] }
-        when HTTP_REQUEST then prefixed(payload.except(:status)).merge(response(payload[:status]))
-        else prefixed(payload)
+        when HTTP_REQUEST then prefix(payload.except(:status)).merge(response_attributes(payload[:status]))
+        else prefix(payload)
         end
       end
 
       # The status an HTTP client span failed with, as its +error.type+.
-      def error_status(event)
+      def error_status_of(event)
         status = event.payload[:status]
         status.to_s if event.name == HTTP_REQUEST && status.is_a?(Integer) && status >= 400
       end
 
-      def prefixed(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
+      def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
 
       def known_method(method) = (method if KNOWN_METHODS.include?(method))
 
-      def request(method, url)
+      def request_attributes(method, url)
         known = known_method(method)
         attributes = { "http.request.method" => known || "_OTHER" }
         attributes["http.request.method_original"] = method unless known
-        attributes.merge(target(url))
+        attributes.merge(target_attributes(url))
       end
 
       # Where a request went. A URL that cannot be read is left out whole,
       # since nothing then tells what in it to keep back.
-      def target(url)
+      def target_attributes(url)
         uri = URI.parse(url)
-        { "server.address" => uri.hostname, "server.port" => uri.port, "url.full" => redacted(uri).to_s }
+        { "server.address" => uri.hostname, "server.port" => uri.port, "url.full" => redact(uri).to_s }
       rescue URI::InvalidURIError
         {}
       end
 
-      def redacted(uri)
+      def redact(uri)
         uri.userinfo = "#{REDACTED}:#{REDACTED}" if uri.userinfo
-        uri.query = uri.query&.split("&")&.map { |pair| redacted_pair(pair) }&.join("&")
+        uri.query = uri.query&.split("&")&.map { |pair| redact_pair(pair) }&.join("&")
         uri
       end
 
-      def redacted_pair(pair)
+      # A key is read as the server reads it, so one written in percent
+      # escapes is kept back too.
+      def redact_pair(pair)
         key, = pair.split("=", 2)
-        SIGNATURE_KEYS.include?(key) ? "#{key}=#{REDACTED}" : pair
+        SIGNATURE_KEYS.include?(URI.decode_www_form_component(key.to_s)) ? "#{key}=#{REDACTED}" : pair
+      rescue ArgumentError
+        pair
       end
 
-      def response(status) = status ? { "http.response.status_code" => status } : {}
+      def response_attributes(status) = status ? { "http.response.status_code" => status } : {}
 
-      def peer(address)
+      def peer_attributes(address)
         host, _, port = address.rpartition(":")
         { "network.peer.address" => host.delete_prefix("[").delete_suffix("]"), "network.peer.port" => port.to_i }
       end

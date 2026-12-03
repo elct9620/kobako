@@ -30,7 +30,7 @@ class TestObservabilityHttpRequests < Minitest::Test
   RUBY
 
   # The name of +span+'s parent, and what each of its events carries.
-  def placed(events, span)
+  def placement_of(events, span)
     entry, exit = events.select { |event| event.name == span }
     [events.find { |event| event.id == entry.parent_id }.name, exit.payload]
   end
@@ -41,7 +41,7 @@ class TestObservabilityHttpRequests < Minitest::Test
       sandbox = http_sandbox(port).bind("Host::Audit", ->(&block) { block.call.bytesize })
       events = sandbox.eval(format(HELD_GET, port: port)).events
 
-      assert_equal ["sandbox:guest", {}], placed(events, "service:call"),
+      assert_equal ["sandbox:guest", {}], placement_of(events, "service:call"),
                    "a guest calling a Service inside Net::HTTP#request's block must record the service:call " \
                    "span under sandbox:guest, closed with no forced mark"
     end
