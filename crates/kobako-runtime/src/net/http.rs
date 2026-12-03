@@ -1853,7 +1853,7 @@ mod tests {
         let buffer = Arc::new(TraceBuffer::new());
         let guest = buffer.entry("sandbox:guest", None, &[]).expect("room");
         let recorder: Arc<dyn Recorder> = buffer.clone();
-        let (exchange, _) = crate::sched::run_task(None, Some(recorder), || {
+        let (exchange, _) = crate::sched::run_task(None, None, Some(recorder), || {
             let exchange = crate::net::send(
                 &namespace,
                 &cred,

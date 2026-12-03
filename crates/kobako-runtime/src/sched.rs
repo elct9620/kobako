@@ -1,9 +1,9 @@
 //! Who is running and how it waits, beneath every lock, as Linux's
 //! `kernel/sched` is: a lock asks only for its wait to happen, so nothing
-//! above it knows what waiting means to the frontend. A run past its deadline,
-//! or one its frontend interrupted, stops waiting, as a fatal signal ends
-//! Linux's killable waits, so one Sandbox holding a lock never holds another's
-//! thread past that one's own end.
+//! above it knows what waiting means to the frontend. A run past its deadline
+//! or its cpu timeout, or one its frontend interrupted, stops waiting, as a
+//! fatal signal ends Linux's killable waits, so one Sandbox holding a lock
+//! never holds another's thread past that one's own end.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -264,6 +264,8 @@ struct Shared {
 struct State {
     id: TaskId,
     deadline: Option<Instant>,
+    /// The cpu time the run may take, and when the run started.
+    cpu_timeout: Option<(Instant, Duration)>,
     /// How many killable stretches the task is inside: a frontend's
     /// around its run, and a run within another where a Filesystem's own call
     /// starts another.
@@ -282,6 +284,7 @@ impl State {
         Self {
             id,
             deadline: None,
+            cpu_timeout: None,
             depth: 0,
             recorder: None,
             pausing: 0,
@@ -295,6 +298,14 @@ impl State {
     fn paused(&self) -> Duration {
         let under_way = self.paused_at.map_or(Duration::ZERO, |at| at.elapsed());
         self.pauses.total.saturating_add(under_way)
+    }
+
+    /// Whether the run took its cpu timeout: the time since it started,
+    /// less what it paused for.
+    fn is_past_cpu_timeout(&self) -> bool {
+        self.cpu_timeout.is_some_and(|(started, cpu_timeout)| {
+            started.elapsed().saturating_sub(self.paused()) >= cpu_timeout
+        })
     }
 
     /// Count the pause under way up to now.
@@ -458,13 +469,14 @@ pub(crate) fn prepare_to_wait(waiter: &Arc<Waiter>) -> Waiting {
     }
 }
 
-/// Run `run` as a run that stops waiting once `deadline` passes or its thread
-/// is interrupted, as a Linux task stops a killable wait on a fatal signal,
-/// its tracepoints writing to `recorder`. A run within another keeps the
-/// outer one's interrupt. What the run paused for comes back beside its
-/// answer.
+/// Run `run` as a run that stops waiting once `deadline` passes, it takes
+/// `cpu_timeout` of cpu time, or its thread is interrupted, as a Linux task
+/// stops a killable wait on a fatal signal, its tracepoints writing to
+/// `recorder`. A run within another keeps the outer one's interrupt. What the
+/// run paused for comes back beside its answer.
 pub fn run_task<T>(
     deadline: Option<Instant>,
+    cpu_timeout: Option<Duration>,
     recorder: Option<Arc<dyn Recorder>>,
     run: impl FnOnce() -> T,
 ) -> (T, Pauses) {
@@ -472,6 +484,7 @@ pub fn run_task<T>(
     struct Outer {
         current: Task,
         deadline: Option<Instant>,
+        cpu_timeout: Option<(Instant, Duration)>,
         recorder: Option<Arc<dyn Recorder>>,
         pausing: usize,
         paused_at: Option<Instant>,
@@ -479,17 +492,20 @@ pub fn run_task<T>(
     }
 
     impl Outer {
-        /// Set `deadline` and `recorder` for a run of `current`, keeping
-        /// what the run around it had.
+        /// Set `deadline`, `cpu_timeout`, and `recorder` for a run of
+        /// `current`, keeping what the run around it had.
         fn enter(
             current: Task,
             deadline: Option<Instant>,
+            cpu_timeout: Option<Duration>,
             recorder: Option<Arc<dyn Recorder>>,
         ) -> Self {
+            let cpu_timeout = cpu_timeout.map(|cpu_timeout| (Instant::now(), cpu_timeout));
             let mut state = current.state();
             let outer = Self {
                 current: current.clone(),
                 deadline: std::mem::replace(&mut state.deadline, deadline),
+                cpu_timeout: std::mem::replace(&mut state.cpu_timeout, cpu_timeout),
                 recorder: std::mem::replace(&mut state.recorder, recorder),
                 pausing: std::mem::take(&mut state.pausing),
                 paused_at: state.paused_at.take(),
@@ -509,6 +525,7 @@ pub fn run_task<T>(
         fn drop(&mut self) {
             let mut state = self.current.state();
             state.deadline = self.deadline;
+            state.cpu_timeout = self.cpu_timeout;
             state.recorder = self.recorder.take();
             state.pausing = self.pausing;
             state.paused_at = self.paused_at;
@@ -517,7 +534,7 @@ pub fn run_task<T>(
     }
 
     syscall(|| {
-        let outer = Outer::enter(Task::current(), deadline, recorder);
+        let outer = Outer::enter(Task::current(), deadline, cpu_timeout, recorder);
         let answer = run();
         (answer, outer.pauses())
     })
@@ -556,20 +573,29 @@ pub fn syscall<T>(call: impl FnOnce() -> T) -> T {
 pub enum FatalSignal {
     /// The run passed its deadline.
     Deadline,
+    /// The run took its cpu timeout, as a Linux task past its hard
+    /// `RLIMIT_CPU` is killed.
+    CpuTimeout,
     /// The run's frontend interrupted it.
     Interrupt,
 }
 
 /// The fatal signal pending on the calling thread's run, its deadline read
-/// first; `None` while the run may go on waiting.
+/// first and its cpu timeout next; `None` while the run may go on waiting.
 pub fn fatal_signal() -> Option<FatalSignal> {
     let current = Task::current();
-    if current
-        .state()
-        .deadline
-        .is_some_and(|at| Instant::now() >= at)
-    {
-        Some(FatalSignal::Deadline)
+    let timed_out = {
+        let state = current.state();
+        if state.deadline.is_some_and(|at| Instant::now() >= at) {
+            Some(FatalSignal::Deadline)
+        } else if state.is_past_cpu_timeout() {
+            Some(FatalSignal::CpuTimeout)
+        } else {
+            None
+        }
+    };
+    if timed_out.is_some() {
+        timed_out
     } else if current.0.interrupted.load(Ordering::SeqCst) {
         Some(FatalSignal::Interrupt)
     } else {
@@ -624,8 +650,8 @@ pub fn exit_to_user_mode() -> Option<FatalSignal> {
 
 /// Answer EINTR where the calling thread's run is to stop, as a long loop of
 /// Linux's looks at `fatal_signal_pending` between its steps. A loop beneath a
-/// sleeping lock calls it each step, so a deadline or an interrupt ends the
-/// operation holding the lock.
+/// sleeping lock calls it each step, so a deadline, a cpu timeout, or an
+/// interrupt ends the operation holding the lock.
 pub fn stop_if_fatal() -> Result<(), Errno> {
     match fatal_signal() {
         Some(_) => Err(Errno::Interrupted),
@@ -745,7 +771,7 @@ pub(crate) mod testing {
     /// What `run` answers as a run ending its waits at `deadline`, unrecorded,
     /// for a test that reads only the answer.
     pub(crate) fn run_task<T>(deadline: Option<Instant>, run: impl FnOnce() -> T) -> T {
-        super::run_task(deadline, None, run).0
+        super::run_task(deadline, None, None, run).0
     }
 
     use super::{own_parker, Parker, ThreadParker, PARKER};
@@ -869,11 +895,11 @@ mod tests {
     fn an_interrupt_around_a_run_stops_that_run_alone() {
         let (during_setup, after_teardown) = syscall(|| {
             Task::current().interrupt();
-            let during_setup = run_task(None, None, fatal_signal).0;
+            let during_setup = run_task(None, None, None, fatal_signal).0;
             Task::current().interrupt();
             (during_setup, fatal_signal())
         });
-        let next = run_task(None, None, fatal_signal).0;
+        let next = run_task(None, None, None, fatal_signal).0;
         assert_eq!(
             (during_setup, after_teardown, next),
             (
@@ -883,6 +909,28 @@ mod tests {
             ),
             "an interrupt while a run is set up must stop that run's waits, and \
              one while it is torn down must not stop the thread's next run"
+        );
+    }
+
+    // @behavior RT-437
+    #[test]
+    fn a_run_past_its_cpu_timeout_is_to_stop_and_a_pause_spends_none_of_it() {
+        const CPU_TIMEOUT: Duration = Duration::from_millis(20);
+        let (paused, ran) = run_task(None, Some(CPU_TIMEOUT), None, || {
+            pause(|| std::thread::sleep(CPU_TIMEOUT * 2));
+            let paused = fatal_signal();
+            let started = Instant::now();
+            while started.elapsed() < CPU_TIMEOUT {
+                std::hint::spin_loop();
+            }
+            (paused, fatal_signal())
+        })
+        .0;
+        assert_eq!(
+            (paused, ran, stop_if_fatal()),
+            (None, Some(FatalSignal::CpuTimeout), Ok(())),
+            "a run under a cpu timeout must go on after pausing for twice as long, be to stop \
+             once it ran that long itself, and leave the thread's next call running"
         );
     }
 
@@ -904,7 +952,7 @@ mod tests {
 
     #[test]
     fn a_pause_counts_toward_the_run_it_is_in() {
-        let (_, pauses) = run_task(None, None, || pause(|| std::thread::sleep(NAP)));
+        let (_, pauses) = run_task(None, None, None, || pause(|| std::thread::sleep(NAP)));
         assert!(
             pauses.total >= NAP,
             "a run that paused for {NAP:?} must report at least that, got {:?}",
@@ -915,7 +963,9 @@ mod tests {
     #[test]
     fn a_pause_inside_a_pause_counts_once() {
         let started = Instant::now();
-        let (_, pauses) = run_task(None, None, || pause(|| pause(|| std::thread::sleep(NAP))));
+        let (_, pauses) = run_task(None, None, None, || {
+            pause(|| pause(|| std::thread::sleep(NAP)))
+        });
         assert!(
             pauses.total <= started.elapsed(),
             "nested pauses must count the outermost once, never more than the run took"
@@ -926,7 +976,7 @@ mod tests {
     fn a_resume_inside_a_pause_counts_as_running() {
         let started = Instant::now();
         let mut resumed = Duration::ZERO;
-        let (_, pauses) = run_task(None, None, || {
+        let (_, pauses) = run_task(None, None, None, || {
             pause(|| {
                 std::thread::sleep(NAP);
                 // Timed inside the resume, so the span measured lies wholly
@@ -949,7 +999,7 @@ mod tests {
 
     #[test]
     fn a_wait_on_a_resource_counts_as_its_delay() {
-        let (_, pauses) = run_task(None, None, || {
+        let (_, pauses) = run_task(None, None, None, || {
             wait_on(Some(Resource::Lock), || sleep(|| std::thread::sleep(NAP)))
         });
         assert_eq!(
@@ -964,7 +1014,7 @@ mod tests {
 
     #[test]
     fn a_wait_on_time_alone_is_a_pause_without_a_delay() {
-        let (_, pauses) = run_task(None, None, || {
+        let (_, pauses) = run_task(None, None, None, || {
             wait_on(None, || sleep(|| std::thread::sleep(NAP)))
         });
         assert_eq!(
@@ -978,8 +1028,8 @@ mod tests {
     fn a_run_within_another_writes_to_its_own_recorder_and_gives_the_outer_one_back() {
         let outer: Arc<dyn Recorder> = Arc::new(crate::TraceBuffer::new());
         let inner: Arc<dyn Recorder> = Arc::new(crate::TraceBuffer::new());
-        let ((during, after), _) = run_task(None, Some(outer.clone()), || {
-            let during = run_task(None, Some(inner.clone()), crate::trace::recorder).0;
+        let ((during, after), _) = run_task(None, None, Some(outer.clone()), || {
+            let during = run_task(None, None, Some(inner.clone()), crate::trace::recorder).0;
             (during, crate::trace::recorder())
         });
         assert!(
@@ -995,9 +1045,9 @@ mod tests {
 
     #[test]
     fn a_run_within_another_counts_its_own_pauses() {
-        let (inner, outer) = run_task(None, None, || {
+        let (inner, outer) = run_task(None, None, None, || {
             wait_on(Some(Resource::Lock), || {});
-            run_task(None, None, || wait_on(Some(Resource::Io), || {})).1
+            run_task(None, None, None, || wait_on(Some(Resource::Io), || {})).1
         });
         assert_eq!(
             (outer.delays.lock.count, outer.delays.io.count),

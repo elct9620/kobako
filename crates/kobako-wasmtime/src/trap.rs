@@ -76,8 +76,8 @@ pub(crate) const NO_TIMEOUT_EPOCH_DELTA: u64 = u64::MAX / 2;
 /// Each tick, the guest's run takes its pending signal and stops on a fatal
 /// one, as a Linux task does on its way back to user space: past the
 /// deadline it traps as a timeout, interrupted it traps as `Interrupted`.
-/// A guest that ran past its cpu timeout traps here too, where it runs, as
-/// Linux checks `RLIMIT_CPU` on a tick of the running task.
+/// A guest that took its cpu timeout traps the same way, as Linux checks
+/// `RLIMIT_CPU` on a tick of the running task.
 pub(crate) fn epoch_deadline_callback(
     ctx: StoreHookState<'_, Invocation>,
 ) -> wasmtime::Result<UpdateDeadline> {
@@ -103,6 +103,7 @@ pub(crate) fn epoch_deadline_callback(
 pub(crate) fn fatal_signal_trap() -> Option<wasmtime::Error> {
     sched::exit_to_user_mode().map(|signal| match signal {
         FatalSignal::Deadline => wasmtime::Error::new(TimeoutTrap),
+        FatalSignal::CpuTimeout => wasmtime::Error::new(CpuTimeoutTrap),
         FatalSignal::Interrupt => wasmtime::Error::new(Interrupted),
     })
 }

@@ -2643,3 +2643,16 @@ both live in the upper and never show, so no name is reserved
 | Given | a guest holding one directory of a Bind open twice, and the directory since removed |
 | When | the guest closes either open and stats the other |
 | Then | the stat answers, since both opens hold the one host directory |
+
+## `FS-245` A Tmpfs file's growth stops between steps once its run is to stop
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-022` |
+| relates | `RT-267`, `FS-213` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Tmpfs file, in a run past its deadline |
+| When | it is grown by 4 MiB |
+| Then | the call answers EINTR. The file keeps its size and counts no more space, as `shmem_fallocate` undoes what it made |

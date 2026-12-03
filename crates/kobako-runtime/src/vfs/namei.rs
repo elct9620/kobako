@@ -5755,6 +5755,7 @@ mod tests {
                 run_task(
                     Some(Instant::now() + Duration::from_millis(50)),
                     None,
+                    None,
                     || vfs::filename_mkdirat(&Arc::default(), &root, "late"),
                 )
                 .0
@@ -5764,7 +5765,7 @@ mod tests {
         let interrupted = {
             let root = root.clone();
             thread::spawn(move || {
-                run_task(None, None, || {
+                run_task(None, None, None, || {
                     task.send(Task::current()).ok();
                     vfs::filename_mkdirat(&Arc::default(), &root, "stopped")
                 })
@@ -5803,7 +5804,7 @@ mod tests {
             let root = root.clone();
             thread::spawn(move || {
                 let woken = count_signals();
-                run_task(None, None, || {
+                run_task(None, None, None, || {
                     task.send((Task::current(), woken)).ok();
                     vfs::filename_mkdirat(&Arc::default(), &root, "late")
                 })

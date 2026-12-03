@@ -124,6 +124,7 @@ impl Driver {
         // A wait for a lock the call meets ends at the same deadline the guest's
         // code does, so another Sandbox holding it cannot keep this one past it.
         let deadline = store.data().deadline();
+        let cpu_timeout = store.data().cpu_time_left();
         let guest = recorder.and_then(|(recorder, setup)| {
             if let Some(setup) = setup {
                 recorder.exit(setup, &[]);
@@ -133,10 +134,12 @@ impl Driver {
                 .map(|guest| (recorder, guest))
         });
         store.data_mut().begin_task();
-        let (result, pauses) =
-            kobako_runtime::sched::run_task(deadline, recorder.map(|(r, _)| r.clone()), || {
-                downcall.call(store.as_context_mut(), (ptr, len))
-            });
+        let (result, pauses) = kobako_runtime::sched::run_task(
+            deadline,
+            cpu_timeout,
+            recorder.map(|(r, _)| r.clone()),
+            || downcall.call(store.as_context_mut(), (ptr, len)),
+        );
         if let Some((recorder, guest)) = guest {
             recorder.exit(guest, &[]);
         }

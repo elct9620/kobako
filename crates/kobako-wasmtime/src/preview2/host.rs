@@ -45,7 +45,7 @@ use super::table;
 use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
-use crate::trap::{Interrupted, TimeoutTrap};
+use crate::trap::{CpuTimeoutTrap, Interrupted, TimeoutTrap};
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -174,6 +174,7 @@ impl Invocation {
                 Err(_) => {
                     return Err(match sched::fatal_signal() {
                         Some(FatalSignal::Deadline) => wasmtime::Error::new(TimeoutTrap),
+                        Some(FatalSignal::CpuTimeout) => wasmtime::Error::new(CpuTimeoutTrap),
                         _ => wasmtime::Error::new(Interrupted),
                     })
                 }

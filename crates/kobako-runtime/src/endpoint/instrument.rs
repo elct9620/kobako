@@ -132,7 +132,7 @@ mod tests {
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();
         let mut spans = Spans::default();
-        sched::run_task(None, Some(recorder), || steps(&mut spans, &buffer));
+        sched::run_task(None, None, Some(recorder), || steps(&mut spans, &buffer));
         buffer.finish()
     }
 
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn an_unrecorded_run_answers_each_entry_with_an_id_all_the_same() {
         let mut spans = Spans::default();
-        let ids = sched::run_task(None, None, || {
+        let ids = sched::run_task(None, None, None, || {
             [
                 id_of(spans.enter(0, SpanEntry { label: "a" })),
                 id_of(spans.enter(0, SpanEntry { label: "b" })),

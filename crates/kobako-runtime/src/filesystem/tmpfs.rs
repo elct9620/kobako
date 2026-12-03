@@ -434,20 +434,45 @@ impl Content {
     /// Resize to `len`, refusing a growth past the space left or past what
     /// can be allocated, rather than aborting the host process.
     fn resize(&mut self, len: usize) -> Result<(), Errno> {
-        let growth = len.saturating_sub(self.bytes.len());
+        let held = self.bytes.len();
+        let growth = len.saturating_sub(held);
         if growth > 0 {
             self.space.bytes.take(growth)?;
-            if self.bytes.try_reserve_exact(growth).is_err() {
+            let grown = match self.bytes.try_reserve_exact(growth) {
+                Ok(()) => self.zero_to(len),
+                Err(_) => Err(Errno::StorageFull),
+            };
+            if let Err(errno) = grown {
+                self.bytes.truncate(held);
+                self.bytes.shrink_to(held);
                 self.space.bytes.give(growth);
-                return Err(Errno::StorageFull);
+                return Err(errno);
             }
         }
-        self.space.bytes.give(self.bytes.len().saturating_sub(len));
-        self.bytes.resize(len, 0);
+        self.space.bytes.give(held.saturating_sub(len));
+        self.bytes.truncate(len);
         self.bytes.shrink_to(len);
         Ok(())
     }
+
+    /// Zero the file out to `len`, answering EINTR between two steps once
+    /// the run is to stop, as `shmem_fallocate` looks for a signal between
+    /// two pages. Its caller undoes what was made, as that does.
+    fn zero_to(&mut self, len: usize) -> Result<(), Errno> {
+        loop {
+            let next = self.bytes.len().saturating_add(ZERO_STEP).min(len);
+            self.bytes.resize(next, 0);
+            if next == len {
+                return Ok(());
+            }
+            crate::sched::stop_if_fatal()?;
+        }
+    }
 }
+
+/// The bytes a growing file zeroes between two looks at whether its run is
+/// to stop.
+const ZERO_STEP: usize = 1 << 20;
 
 impl Drop for Content {
     fn drop(&mut self) {
@@ -1109,6 +1134,27 @@ mod tests {
                     Err(Errno::InvalidFilename)
                 ),
             "a name of NAME_MAX bytes must land in a Tmpfs, and one past it answer ENAMETOOLONG"
+        );
+    }
+
+    // @behavior FS-245
+    #[test]
+    fn a_file_growing_in_a_run_that_is_to_stop_answers_eintr_and_keeps_nothing() {
+        let tmpfs = Tmpfs::new();
+        let content = Content::create(&tmpfs.tree).expect("the file must make");
+        let mut data = lock(&content);
+        let grown = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
+            data.resize(4 * ZERO_STEP)
+        });
+        assert_eq!(
+            (
+                grown,
+                data.bytes.len(),
+                tmpfs.tree.space.bytes.used.load(Ordering::Relaxed)
+            ),
+            (Err(Errno::Interrupted), 0, 0),
+            "a Tmpfs file grown by 4 MiB in a run past its deadline must answer EINTR, stay \
+             empty, and count no space"
         );
     }
 

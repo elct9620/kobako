@@ -1333,7 +1333,7 @@ mod tests {
         let exit_of = |to: SocketAddr| {
             let buffer = Arc::new(TraceBuffer::new());
             let recorder: Arc<dyn Recorder> = buffer.clone();
-            crate::sched::run_task(None, Some(recorder), || {
+            crate::sched::run_task(None, None, Some(recorder), || {
                 let sock = TcpSock::new(Arc::new(HostInet));
                 ProtoOps::connect(&*sock, &net, to).expect("the ruleset admits the address");
                 let file = sock_alloc_file(sock.clone(), &Arc::default());

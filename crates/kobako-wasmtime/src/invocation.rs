@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint::{Calls, ABANDONED};
 use kobako_runtime::profile::Profile;
-use kobako_runtime::sched::{self, Pauses};
+use kobako_runtime::sched::Pauses;
 
 use wasmtime::{Engine, Store};
 
@@ -201,17 +201,17 @@ impl Invocation {
         self.cpu_timeout = cpu_timeout;
     }
 
-    /// Whether the invocation ran past its cpu timeout: its wall time so far
-    /// less what its run paused for, as `Usage` reports its cpu time.
+    /// The cpu time left to the invocation: its cpu timeout less its wall
+    /// time so far, as nothing pauses before the guest's run starts.
+    pub(crate) fn cpu_time_left(&self) -> Option<Duration> {
+        let entry = self.wall_entry?;
+        Some(self.cpu_timeout?.saturating_sub(entry.elapsed()))
+    }
+
+    /// Whether the invocation took its cpu timeout before the guest's run
+    /// started. The run itself answers through its fatal signal.
     pub(crate) fn is_past_cpu_timeout(&self) -> bool {
-        let (Some(cpu_timeout), Some(entry)) = (self.cpu_timeout, self.wall_entry) else {
-            return false;
-        };
-        let paused = match self.in_task {
-            true => sched::paused(),
-            false => self.pauses.total,
-        };
-        entry.elapsed().saturating_sub(paused) >= cpu_timeout
+        !self.in_task && self.cpu_time_left().is_some_and(|left| left.is_zero())
     }
 
     /// The guest's run starts on the calling thread, which counts its pauses

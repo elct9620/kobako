@@ -4815,3 +4815,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a run paused for a Host App's code, which reaches a wait |
 | When | another thread wakes the queue and the wait looks again |
 | Then | the run stays paused through each look. None of that code so counts as cpu time |
+
+## `RT-437` A run past its cpu timeout is to stop
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-267`, `S-298` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run under a cpu timeout |
+| When | it pauses for longer than the cpu timeout, then runs that long itself |
+| Then | it goes on after the pause, and is to stop once it ran. A long call thus ends between its steps, as a Linux task past `RLIMIT_CPU` is killed |

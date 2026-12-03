@@ -37,5 +37,5 @@ pub use driver::Driver;
 /// a test that reads only the answer.
 #[cfg(test)]
 fn run_task<T>(deadline: Option<std::time::Instant>, run: impl FnOnce() -> T) -> T {
-    kobako_runtime::sched::run_task(deadline, None, run).0
+    kobako_runtime::sched::run_task(deadline, None, None, run).0
 }
