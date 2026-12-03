@@ -28,7 +28,7 @@ group :development do
 
   # Runs the Ruby suite in one process per available CPU.
   gem "parallel_tests", "~> 5.9", require: false
-  gem "rubocop", "~> 1.92", require: false
+  gem "rubocop", "~> 1.93", require: false
 
   # Static type checker. Signatures live in sig/.
   gem "steep", "~> 2.1", require: false
