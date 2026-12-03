@@ -55,7 +55,7 @@ module Kobako
         return settle(subscribers, outcome) if outcome.is_a?(Kobako::Execution)
 
         failed = notify(subscribers, outcome.execution, outcome)
-        raise outcome, cause: failed || outcome.cause
+        raise outcome, cause: cause_of(outcome, failed)
       end
 
       def settle(subscribers, execution)
@@ -72,12 +72,21 @@ module Kobako
       def emit_held(subscribers, execution, held)
         failed = notify(subscribers, execution, held)
         return unless failed
-        raise held, cause: failed if held
+        raise held, cause: cause_of(held, failed) if held
 
         Warning.warn("kobako: a subscriber raised while a throw left the run: #{failed.class}: #{failed.message}\n")
       end
 
       private
+
+      # What +error+ is raised again with as its cause: the subscriber's
+      # failure, or the cause it had where the failure already names +error+
+      # as its own, since Ruby refuses a cause that leads back.
+      def cause_of(error, failed)
+        chain = failed
+        chain = chain.cause while chain && !chain.equal?(error)
+        chain ? error.cause : failed
+      end
 
       # Each subscriber is called whatever error the ones before it raised;
       # the first failure is answered. What is no StandardError, as an

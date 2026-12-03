@@ -43,6 +43,18 @@ class TestObservabilitySubscriberFailures < Minitest::Test
                  "script's SandboxError with the subscriber's ArgumentError as its cause"
   end
 
+  # @behavior OB-077
+  def test_a_subscriber_raising_with_the_runs_error_as_its_cause_leaves_that_error_raised
+    wrapper = Object.new
+    def wrapper.emit(_execution, error) = raise(ArgumentError, "wrapped", cause: error)
+
+    error = assert_raises(Kobako::SandboxError) { sandbox(wrapper).eval('raise "boom"') }
+
+    assert_equal "boom", error.message,
+                 "a script that raised, on a Sandbox whose subscriber raises an error naming the script's " \
+                 "error as its cause, must still raise the script's SandboxError"
+  end
+
   # @behavior OB-078
   def test_a_subscriber_raising_an_interrupt_ends_the_run_at_once
     interrupter = Object.new

@@ -33,6 +33,8 @@ module Kobako
 
     private
 
+    def self.cause_of: (Exception error, Exception? failed) -> Exception?
+
     def self.settle: (Array[subscriber]? subscribers, Kobako::Execution execution) -> Kobako::Execution
 
     def self.notify: (Array[subscriber]? subscribers, Kobako::Execution? execution, Exception? error) -> Exception?
