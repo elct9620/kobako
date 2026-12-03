@@ -47,7 +47,7 @@ kobako-transport = { version = "0.22.0", path = "../kobako-transport" }
 # `async` still arrive through wasmtime-wasi's `p1`, which builds on `p2`;
 # kobako loads only core Modules, so none of that code is reached. The floor
 # is the first 50 release carrying the engine's security fixes.
-wasmtime = { version = "50.0.1", default-features = false, features = [
+wasmtime = { version = "51.0.0", default-features = false, features = [
     "cranelift",
     "runtime",
     "gc",
