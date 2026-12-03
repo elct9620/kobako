@@ -18,7 +18,7 @@ module MessagePack
   class Factory
     def initialize: () -> void
 
-    def register_type: (Integer ext_type, Class type, ?packer: ^(untyped) -> untyped, ?unpacker: ^(untyped) -> untyped) -> void
+    def register_type: (Integer ext_type, Class type, ?packer: ^(untyped) -> untyped, ?unpacker: ^(untyped) -> untyped, ?optimized_symbols_parsing: bool) -> void
 
     def dump: (untyped value) -> String
 

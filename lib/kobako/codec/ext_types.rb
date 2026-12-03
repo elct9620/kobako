@@ -45,14 +45,6 @@ module Kobako
           symbol.name
         end
 
-        # Refuses the binary-encoding fallback that msgpack-gem's default
-        # unpacker would otherwise apply to invalid bytes.
-        def unpack_symbol(payload)
-          name = payload.b.force_encoding(Encoding::UTF_8)
-          Boundary.assert_utf8(name, "Symbol payload")
-          name.to_sym
-        end
-
         def pack_handle(handle)
           [handle.id].pack("N")
         end
@@ -69,11 +61,14 @@ module Kobako
           Codec::Boundary.within { Kobako::Handle.restore(id) }
         end
 
+        # msgpack-gem interns a Symbol's UTF-8 name itself, with no Ruby
+        # call per Symbol, and raises EncodingError for a name that is not
+        # UTF-8.
         def register_symbol(factory)
           factory.register_type(
             EXT_SYMBOL, Symbol,
             packer: ->(symbol) { pack_symbol(symbol) },
-            unpacker: ->(payload) { unpack_symbol(payload) }
+            optimized_symbols_parsing: true
           )
         end
 

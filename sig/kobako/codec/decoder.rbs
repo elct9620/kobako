@@ -6,6 +6,8 @@ module Kobako
 
       private
 
+      def self.unpack: (String bytes) -> untyped
+
       def self.validate_utf8: (untyped value) -> void
     end
   end
