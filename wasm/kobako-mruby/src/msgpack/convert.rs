@@ -17,7 +17,7 @@ use crate::runtime::Kobako;
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{ForEach, Integer, IntoValue, RArray, RHash, RString, Symbol, Value};
-use kobako_codec::msgpack::codec::{Encoder, Error, MapAccess, SeqAccess, Visitor};
+use kobako_codec::msgpack::codec::{cautious, Encoder, Error, MapAccess, SeqAccess, Visitor};
 
 // The write caps at the same depth the decoder enforces; the constant lives
 // in `kobako-codec` so the two guest walks share one bound.
@@ -279,7 +279,7 @@ impl Visitor for MrbVisitor<'_> {
     }
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
-        let array = mrb.ary_new_capa(seq.size_hint().unwrap_or(0));
+        let array = mrb.ary_new_capa(cautious::<Value>(seq.size_hint()));
         while let Some(item) = seq.next_element_seed(self)? {
             // Fresh array, never frozen — the push cannot raise.
             let _ = array.push(mrb, item);
@@ -306,7 +306,7 @@ impl Visitor for ItemsVisitor<'_> {
     type Value = Vec<Value>;
 
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Vec<Value>, Error> {
-        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        let mut items = Vec::with_capacity(cautious::<Value>(seq.size_hint()));
         while let Some(item) = seq.next_element_seed(self.0)? {
             items.push(item);
         }

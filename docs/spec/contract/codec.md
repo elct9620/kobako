@@ -411,3 +411,12 @@ peers refuse the same boundary.
 ```rust
 pub const MAX_NESTING_DEPTH: usize;
 ```
+
+## `cautious`
+
+The elements to reserve for a hint, at most a mebibyte of them. A hint counts
+what the sender declared, so an overlay reserves through this.
+
+```rust
+pub fn cautious<T>(hint: Option<usize>) -> usize {}
+```

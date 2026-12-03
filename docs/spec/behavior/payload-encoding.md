@@ -840,3 +840,15 @@ Those values are left without a scenario here, since a test that cannot run safe
 | Given | the bytes this writer wrote for a value nesting one step past the wire bound |
 | When | they are read back |
 | Then | the read refuses them |
+
+## `WP-102` A reservation by a hint stops at a mebibyte
+
+| Attribute | Value |
+| --- | --- |
+| relates | `WP-078` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a hint of more 32-byte elements than a mebibyte holds |
+| When | an overlay asks how many to reserve for it |
+| Then | the answer is 32768. A hint counts what the sender declared, so nested lists cannot each reserve by it |

@@ -87,6 +87,22 @@ pub trait MapAccess {
     fn size_hint(&self) -> Option<usize>;
 }
 
+/// The most bytes one reservation takes ahead of the values that fill it,
+/// as serde's `size_hint::cautious` takes.
+const MAX_PREALLOC_BYTES: usize = 1024 * 1024;
+
+/// The elements of `T` to reserve for `hint`, as serde's
+/// `size_hint::cautious` answers. A hint counts what the sender declared,
+/// and the bytes left bound it only by the smallest element, so a
+/// collection reserving by the hint itself takes many times the payload at
+/// each level it nests. Past this many, a collection grows as it fills.
+pub fn cautious<T>(hint: Option<usize>) -> usize {
+    match size_of::<T>() {
+        0 => 0,
+        size => hint.unwrap_or(0).min(MAX_PREALLOC_BYTES / size),
+    }
+}
+
 impl<A: SeqAccess + ?Sized> SeqAccess for &mut A {
     fn next_element_seed<V: Visitor>(&mut self, visitor: V) -> Result<Option<V::Value>, Error> {
         (**self).next_element_seed(visitor)
@@ -561,6 +577,22 @@ mod tests {
         let bytes = [0xdf, 0xff, 0xff, 0xff, 0xff, 0x01, 0x02];
         let mut dec = Decoder::new(&bytes);
         assert_eq!(dec.read_value(), Err(Error::Truncated));
+    }
+
+    // @behavior WP-102
+    #[test]
+    fn a_reservation_by_a_hint_stops_at_a_mebibyte() {
+        assert_eq!(
+            (
+                cautious::<[u8; 32]>(Some(usize::MAX)),
+                cautious::<[u8; 32]>(Some(3)),
+                cautious::<[u8; 32]>(None),
+                cautious::<()>(Some(usize::MAX)),
+            ),
+            (32_768, 3, 0, 0),
+            "cautious must answer a hint past a mebibyte of 32-byte elements with 32768, a hint \
+             of 3 with 3, and no hint or an element without a size with 0"
+        );
     }
 
     // @behavior WP-009 WP-010 WP-011

@@ -2,7 +2,8 @@
 //! back as the codec's `Decode` and `Encode` with its `Visitor`.
 
 use kobako_codec::msgpack::codec::{
-    Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor, MAX_NESTING_DEPTH,
+    cautious, Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor,
+    MAX_NESTING_DEPTH,
 };
 
 /// One value of this schema, restricted to the 11 types the kobako wire
@@ -111,14 +112,14 @@ impl Visitor for Tree {
         Ok(Value::Handle(id))
     }
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
-        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        let mut items = Vec::with_capacity(cautious::<Value>(seq.size_hint()));
         while let Some(item) = seq.next_element_seed(self)? {
             items.push(item);
         }
         Ok(Value::Array(items))
     }
     fn visit_map<A: MapAccess>(self, mut map: A) -> Result<Value, Error> {
-        let mut pairs = Vec::with_capacity(map.size_hint().unwrap_or(0));
+        let mut pairs = Vec::with_capacity(cautious::<(Value, Value)>(map.size_hint()));
         while let Some(key) = map.next_key_seed(self)? {
             pairs.push((key, map.next_value_seed(self)?));
         }

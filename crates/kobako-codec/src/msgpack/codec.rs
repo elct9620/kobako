@@ -24,7 +24,7 @@ pub mod error;
 #[cfg(test)]
 mod value;
 
-pub use decoder::{from_slice, Decode, Decoder, MapAccess, SeqAccess, Visitor};
+pub use decoder::{cautious, from_slice, Decode, Decoder, MapAccess, SeqAccess, Visitor};
 pub use encoder::{to_vec, Encode, Encoder};
 pub use error::Error;
 
