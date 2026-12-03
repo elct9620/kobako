@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 /// sizes a virtual CPU's halt polling: a wait that slept and was met within
 /// `LIMIT` would have been met by a longer spin, so the window doubles; one
 /// met later was never worth a spin, so it halves, and closes below `FLOOR`.
-/// It starts closed.
+/// It starts closed. The window only sizes a spin; `Spinners::spin` keeps
+/// the other half of KVM's rule, that a poll leaves its CPU to other work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Window(Duration);
 
@@ -72,6 +73,15 @@ impl Spinners {
     }
 
     /// Look for `filled` for `window`, unless the limit is reached.
+    ///
+    /// On Linux the spin gives its CPU to whatever else can run there after
+    /// each round of looks, as KVM ends a halt poll once its CPU has another
+    /// task to run: a spin that kept the CPU would hold back the side it
+    /// waits on, and a guest calling out often enough would take the CPUs of
+    /// every other process. A process cannot read a CPU's run queue as KVM
+    /// does, so it yields, which returns at once where nothing else waits.
+    /// Other hosts' schedulers take the CPU from a spin themselves, and a
+    /// yield there costs more than the looks it sits between.
     pub(crate) fn spin(&self, filled: &AtomicBool, window: Window) {
         if window.0.is_zero() {
             return;
@@ -85,6 +95,8 @@ impl Spinners {
                     }
                     std::hint::spin_loop();
                 }
+                #[cfg(target_os = "linux")]
+                thread::yield_now();
             }
         }
         self.count.fetch_sub(1, Ordering::AcqRel);
@@ -179,6 +191,69 @@ mod tests {
             spinners.count.load(Ordering::Acquire),
             0,
             "a spin that ended must no longer count among those spinning"
+        );
+    }
+
+    /// How many times the calling thread has been switched off its CPU.
+    #[cfg(target_os = "linux")]
+    fn switches() -> i64 {
+        // SAFETY: `getrusage` fills the zeroed `rusage` it is handed.
+        unsafe {
+            let mut usage: libc::rusage = std::mem::zeroed();
+            libc::getrusage(libc::RUSAGE_THREAD, &mut usage);
+            usage.ru_nvcsw + usage.ru_nivcsw
+        }
+    }
+
+    /// Keep the calling thread, and each it spawns, to the CPU it runs on.
+    #[cfg(target_os = "linux")]
+    fn keep_to_one_cpu() {
+        // SAFETY: the set is zeroed before one CPU is added to it, and both
+        // calls act on the calling thread alone.
+        unsafe {
+            let mut cpus: libc::cpu_set_t = std::mem::zeroed();
+            libc::CPU_SET(libc::sched_getcpu() as usize, &mut cpus);
+            let kept = libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), &cpus);
+            assert_eq!(kept, 0, "the test could not keep its thread to one CPU");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_spin_gives_its_cpu_to_a_thread_that_can_run_there() {
+        use std::sync::Arc;
+
+        keep_to_one_cpu();
+        let running = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
+        let rival = {
+            let (running, ended) = (Arc::clone(&running), Arc::clone(&ended));
+            thread::spawn(move || {
+                running.store(true, Ordering::Release);
+                while !ended.load(Ordering::Acquire) {
+                    std::hint::spin_loop();
+                }
+            })
+        };
+        while !running.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_millis(1));
+        }
+
+        let spinners = Spinners::new();
+        let filled = AtomicBool::new(false);
+        let given: Vec<i64> = (0..8)
+            .map(|_| {
+                let before = switches();
+                spinners.spin(&filled, Window(Window::LIMIT));
+                switches() - before
+            })
+            .collect();
+        ended.store(true, Ordering::Release);
+        rival.join().expect("the rival thread must end");
+
+        assert!(
+            given.iter().all(|&times| times > 0),
+            "each spin must leave its CPU to a thread waiting to run there, and left it {given:?} times"
         );
     }
 
