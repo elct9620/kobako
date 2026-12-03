@@ -17,5 +17,9 @@ resolver = "2"
 # Strip the local-symbol table from the shipped ext (~22% of the binary).
 # Guest wasm backtraces and Rust panic locations don't depend on it; for
 # native-crash debugging rebuild with `RB_SYS_CARGO_PROFILE=dev`.
+#
+# One codegen unit lets the compiler drop and merge across the whole of each
+# crate, which shrinks the ext by about a sixth for a longer build.
 [profile.release]
 strip = true
+codegen-units = 1
