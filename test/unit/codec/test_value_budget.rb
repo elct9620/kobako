@@ -70,17 +70,32 @@ class TestCodecValueBudget < Minitest::Test
                  "a key holding a NaN inside an array must cost as a NaN key"
   end
 
-  # Whether the count walked +bytes+, rather than the payload's size alone
-  # proving it within +limit+.
-  def counted?(bytes)
-    count = ValueBudget.const_get(:Count)
-    built = 0
-    make = count.method(:new)
-    count.define_singleton_method(:new) { |*args| (built += 1) && make.call(*args) }
+  # Whether holding +bytes+ to the budget called +target+'s method +name+.
+  def calls?(target, name, bytes)
+    original = target.instance_method(name)
+    hidden = target.private_method_defined?(name)
+    called = false
+    target.define_method(name) { |*args| (called = true) && original.bind_call(self, *args) }
     ValueBudget.assert_within(bytes.b, Kobako::Codec::MAX_PAYLOAD_VALUES)
-    built.positive?
+    called
   ensure
-    count.singleton_class.remove_method(:new)
+    target.define_method(name, original)
+    target.send(:private, name) if hidden
+  end
+
+  # Whether +bytes+ took a count to their end, rather than their size
+  # proving them within the budget.
+  def counted?(bytes) = calls?(ValueBudget.const_get(:Count), :run, bytes)
+
+  # Whether every byte of +bytes+ was scanned for what could open a NaN.
+  def scanned?(bytes) = calls?(ValueBudget.singleton_class, :within_by_size?, bytes)
+
+  def test_a_short_payload_of_one_long_string_needs_no_byte_scan
+    # One str 32 of 100,000 bytes: a single value.
+    payload = "\xdb\x00\x01\x86\xa0#{"a" * 100_000}"
+
+    refute scanned?(payload),
+           "a payload of one long string must be judged by its one value, not by reading each of its bytes"
   end
 
   # A payload past the few kilobytes whose every byte could open a NaN key

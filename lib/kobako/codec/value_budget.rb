@@ -7,7 +7,14 @@ module Kobako
     # Counts the values a payload holds before the decoder builds any, so a
     # short payload cannot make the host build a large value. Every value
     # takes at least one byte, so a payload no longer than the budget, and
-    # holding too few NaNs to charge past it, needs no count.
+    # holding too few NaNs to charge past it, needs no full count.
+    #
+    # Proving that by size scans every byte, while a count costs by value,
+    # so a short payload of a few long strings is cheaper to count. Which
+    # one a payload is stays unknown until it is read, so the choice is a
+    # ski rental: count, as renting, until the count has cost what the scan
+    # would, then scan, as buying. No payload then costs more than twice the
+    # cheaper of the two.
     #
     # A map key holding a NaN costs one more value for each such key the
     # map already holds, as a Ruby Hash compares it with each: every NaN
@@ -45,12 +52,20 @@ module Kobako
       # The fewest bytes a NaN key and its value take: a float 32 frame and
       # a one-byte value.
       NAN_ENTRY = 1 + SCALARS.fetch(0xca) + 1
-      private_constant :FLOAT_FORMATS, :NAN_SHAPED, :NAN_ENTRY
+      # The rental's break-even: the bytes the scan reads in the time the
+      # count takes for one value, about 230 on CRuby without YJIT. YJIT
+      # makes the count cheaper and leaves the scan, a regexp, as it is, so
+      # the bound only tightens there.
+      SCANNED_BYTES_PER_COUNTED_VALUE = 256
+      private_constant :FLOAT_FORMATS, :NAN_SHAPED, :NAN_ENTRY, :SCANNED_BYTES_PER_COUNTED_VALUE
 
       def self.assert_within(bytes, budget)
-        return if within_by_size?(bytes, budget)
+        count = Count.new(bytes, budget)
+        size = bytes.bytesize
+        return if size <= budget &&
+                  (count.ends_within?(size / SCANNED_BYTES_PER_COUNTED_VALUE) || within_by_size?(bytes, budget))
 
-        Count.new(bytes, budget).run
+        count.run
       end
 
       # Every value takes at least one byte, so a payload no longer than the
@@ -67,42 +82,70 @@ module Kobako
 
       # One count through +bytes+, walked without recursion so a payload
       # nested past what the decoder allows cannot exhaust the stack first.
+      # A count stopped at a limit resumes where it stopped.
       class Count
         # A container still being read: the values it holds directly,
         # whether it is keyed (a map), how many of them were read, how many
         # of its keys held a NaN, and whether anything in it did.
         OpenContainer = Struct.new(:held, :keyed, :read, :nan_keys, :holds_nan)
 
+        # Marker to how a value opening with it is framed: its kind, then a
+        # width and what the kind reads beside it.
+        STEPS = Array.new(256) do |marker|
+          case marker
+          when 0x00..0x7f, 0xe0..0xff then [:scalar, 0, 0].freeze
+          when 0x80..0x8f then [:fixed, 0, 2].freeze
+          when 0x90..0x9f then [:fixed, 0, 1].freeze
+          when 0xa0..0xbf then [:scalar, marker & 0x1f, 0].freeze
+          when *FLOAT_FORMATS.keys then [:float, SCALARS.fetch(marker), 0].freeze
+          when *SCALARS.keys then [:scalar, SCALARS.fetch(marker), 0].freeze
+          when *COUNTS.keys then [:counted, *COUNTS.fetch(marker)].freeze
+          when *LENGTHS.keys then [:framed, *LENGTHS.fetch(marker)].freeze
+          else [:unframable, 0, 0].freeze
+          end
+        end.freeze
+        # The one marker MessagePack never assigns.
+        NEVER_USED = 0xc1
+
         def initialize(bytes, budget)
           @bytes = bytes
           @budget = budget
           @remaining = budget
+          @pos = 0
           @open = [] # : Array[OpenContainer]
           @ended = false
         end
 
         def run
-          pos = 0
-          loop do
-            after, children, keyed = step(pos)
-            return if after.nil?
+          count_value(@pos) until @ended
+        end
 
-            count_value(pos, children, keyed)
-            return if @ended
+        # Count on, stopping once more than +limit+ further values were
+        # counted; whether the payload ended first.
+        def ends_within?(limit)
+          floor = @remaining - limit
+          until @ended
+            return false if @remaining < floor
 
-            pos = after
+            count_value(@pos)
           end
+          true
         end
 
         private
 
-        # Count the value at +pos+, which holds +children+ directly, keyed
-        # when it is a map.
-        def count_value(pos, children, keyed)
-          spend(1)
-          return close_value(nan?(pos)) unless children.positive?
+        # Count the value at +pos+ and move past its frame. A value the
+        # payload cannot frame, or no value at all, ends the count, left for
+        # the decoder to refuse.
+        def count_value(pos)
+          marker = @bytes.getbyte(pos) || NEVER_USED
+          kind, width, beside = STEPS[marker]
+          children = step(kind, pos + 1, marker, width, beside) or return @ended = true
 
-          @open << OpenContainer.new(children, keyed, 0, 0, false)
+          spend(1)
+          return close_value(kind == :float && nan?(pos)) unless children.positive?
+
+          @open << OpenContainer.new(children, beside == 2, 0, 0, false)
         end
 
         # Count a value that ended, and each container it ends, noting once
@@ -132,36 +175,30 @@ module Kobako
         end
 
         def nan?(pos)
-          marker = @bytes.getbyte(pos)
-          format = FLOAT_FORMATS[marker] or return false
-          float = @bytes.byteslice(pos + 1, SCALARS.fetch(marker)).to_s.unpack1(format)
+          marker = @bytes.getbyte(pos) || 0
+          float = @bytes.byteslice(pos + 1, SCALARS.fetch(marker)).to_s.unpack1(FLOAT_FORMATS.fetch(marker))
           float.is_a?(Float) && float.nan?
         end
 
-        # The position after the value at +pos+, nil for one the payload
-        # cannot frame, the values it holds directly, and whether it is a map.
-        def step(pos)
-          marker = @bytes.getbyte(pos) or return [nil, 0, false]
-          pos += 1
-          case marker
-          when 0x00..0x7f, 0xe0..0xff then [pos, 0, false]
-          when 0x80..0x8f then [pos, (marker & 0x0f) * 2, true]
-          when 0x90..0x9f then [pos, marker & 0x0f, false]
-          when 0xa0..0xbf then [pos + (marker & 0x1f), 0, false]
-          else step_framed(pos, marker)
+        # Move past the frame of a value of +kind+ whose body starts at
+        # +pos+; the values it holds directly, or nil for a kind the payload
+        # cannot frame. A container holds +beside+ values per entry, and a
+        # str, bin, or ext has a type tag +beside+ bytes wide.
+        def step(kind, pos, marker, width, beside)
+          case kind
+          when :scalar, :float then @pos = pos + width
+          when :framed then @pos = pos + width + beside + uint(pos, width)
+          else return step_container(kind, pos, marker, width, beside)
           end
+          0
         end
 
-        def step_framed(pos, marker)
-          return [pos + SCALARS.fetch(marker), 0, false] if SCALARS.key?(marker)
-
-          width, per = COUNTS[marker]
-          return [pos + width, uint(pos, width) * per, per == 2] if width && per
-
-          width, tag = LENGTHS[marker]
-          return [nil, 0, false] unless width && tag
-
-          [pos + width + tag + uint(pos, width), 0, false]
+        def step_container(kind, pos, marker, width, per)
+          @pos = pos + width
+          case kind
+          when :fixed then (marker & 0x0f) * per
+          when :counted then uint(pos, width) * per
+          end
         end
 
         # A length cut short reads as zero, so the count runs off the end and

@@ -15,6 +15,8 @@ module Kobako
 
       NAN_ENTRY: Integer
 
+      SCANNED_BYTES_PER_COUNTED_VALUE: Integer
+
       def self.assert_within: (String bytes, Integer budget) -> void
 
       class Count
@@ -28,9 +30,16 @@ module Kobako
           def self.new: (Integer held, bool keyed, Integer read, Integer nan_keys, bool holds_nan) -> OpenContainer
         end
 
+        type kind = :scalar | :float | :fixed | :counted | :framed | :unframable
+
+        STEPS: Array[[kind, Integer, Integer]]
+
+        NEVER_USED: Integer
+
         @bytes: String
         @budget: Integer
         @remaining: Integer
+        @pos: Integer
         @open: Array[OpenContainer]
 
         @ended: bool
@@ -39,9 +48,11 @@ module Kobako
 
         def run: () -> void
 
+        def ends_within?: (Integer limit) -> bool
+
         private
 
-        def count_value: (Integer pos, Integer children, bool keyed) -> void
+        def count_value: (Integer pos) -> void
 
         def close_value: (bool holds_nan) -> void
 
@@ -51,9 +62,9 @@ module Kobako
 
         def nan?: (Integer pos) -> bool
 
-        def step: (Integer pos) -> [Integer?, Integer, bool]
+        def step: (kind kind, Integer pos, Integer marker, Integer width, Integer beside) -> Integer?
 
-        def step_framed: (Integer pos, Integer marker) -> [Integer?, Integer, bool]
+        def step_container: (kind kind, Integer pos, Integer marker, Integer width, Integer per) -> Integer?
 
         def uint: (Integer pos, Integer width) -> Integer
       end
