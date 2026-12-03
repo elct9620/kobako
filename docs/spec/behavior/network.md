@@ -3228,3 +3228,16 @@ endpoint "api.example.com", port: 443
 | Given | a TCP or UDP socket whose peer sends nothing, with nothing of its own left to send |
 | When | its guest waits on it to read |
 | Then | the wait sleeps until its deadline, woken by nothing in between. Linux wakes its waiters as data arrives, or as room returns to a writer that found none (`SOCK_NOSPACE`) |
+
+## `NW-258` A request that ends before its body is taken answers for itself
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-238` |
+| relates | `NW-230` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server refuses the connect, or resets it |
+| When | the script posts a body past what the host holds, with no `write_timeout` |
+| Then | it raises what the request with a short body raises, `Errno::ECONNREFUSED` or `EOFError`. The write waits for nothing. Linux fails a write to a pipe whose reader closed with `EPIPE` |

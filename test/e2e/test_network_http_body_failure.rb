@@ -54,4 +54,40 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
                  "Net::HTTP#post of a megabyte body nothing takes, with write_timeout 0.01, must raise " \
                  "Net::WriteTimeout once the body fills the buffers, as CRuby's does"
   end
+
+  UNBOUNDED_POST = <<~RUBY
+    begin
+      Net::HTTP.new("127.0.0.1", %<port>d).post("/", "x" * %<size>d).code
+    rescue SystemCallError, IOError => e
+      e.class.to_s
+    end
+  RUBY
+
+  # Port 1 refuses every connect, and no test can bind it meanwhile.
+  # @behavior NW-258
+  def test_a_long_body_to_a_refused_connect_raises_as_a_short_one_does
+    assert_equal %w[Errno::ECONNREFUSED Errno::ECONNREFUSED], [100, 70_000].map { |size| post_of(size, 1) },
+                 "Net::HTTP#post to a port that refuses the connect, with no write_timeout, must raise " \
+                 "Errno::ECONNREFUSED for a 70000-byte body as for a 100-byte one, never waiting on the body"
+  end
+
+  # @behavior NW-258
+  def test_a_long_body_to_a_reset_connection_raises_as_a_short_one_does
+    answers = [100, 1_000_000].map { |size| with_resetting_server { |port| post_of(size, port) } }
+    assert_equal %w[EOFError EOFError], answers,
+                 "Net::HTTP#post to a server that resets the connection, with no write_timeout, must raise " \
+                 "EOFError for a megabyte body as for a 100-byte one, never waiting on the body"
+  end
+
+  private
+
+  # What a script posting +size+ bytes to +port+ answers, or the timeout a
+  # post left waiting ends the run with.
+  def post_of(size, port)
+    sandbox = Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, timeout: 10)
+    sandbox.network(:web) { |net| net.endpoint "127.0.0.1", port: port }
+    sandbox.eval(format(UNBOUNDED_POST, port: port, size: size)).value
+  rescue Kobako::TimeoutError => e
+    e.class.to_s
+  end
 end

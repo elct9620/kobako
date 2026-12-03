@@ -954,31 +954,43 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         None => None,
     };
     let options = parts.timeouts.options();
-    let future = match streaming {
+    let (future, ended) = match streaming {
         None => {
             OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
-            handle(request, Some(options)).map_err(|code| to_error(mrb, parts, code))?
+            let future =
+                handle(request, Some(options)).map_err(|code| to_error(mrb, parts, code))?;
+            (future, None)
         }
         Some((stream, body)) => {
             let future =
                 handle(request, Some(options)).map_err(|code| to_error(mrb, parts, code))?;
-            let written = write_within(&stream, body, parts.timeouts.write)
-                .map_err(|err| socket::from_stream(mrb, err, None))?;
-            if !written {
-                return Err(net_error(mrb, c"WriteTimeout", "Net::WriteTimeout"));
-            }
-            drop(stream);
-            OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
-            future
+            let ended = match write_within(&stream, body, parts.timeouts.write) {
+                Ok(true) => {
+                    drop(stream);
+                    OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
+                    None
+                }
+                Ok(false) => return Err(net_error(mrb, c"WriteTimeout", "Net::WriteTimeout")),
+                // A request that ended before its body answers for itself,
+                // as a refused connect is why nothing took the body.
+                Err(err) => match future.get() {
+                    Some(answer) => Some(answer),
+                    None => return Err(socket::from_stream(mrb, err, None)),
+                },
+            };
+            (future, ended)
         }
     };
-    let response = loop {
-        match future.get() {
-            Some(answer) => break answer,
-            None => {
-                wait_within(&future.subscribe(), None);
+    let response = match ended {
+        Some(answer) => answer,
+        None => loop {
+            match future.get() {
+                Some(answer) => break answer,
+                None => {
+                    wait_within(&future.subscribe(), None);
+                }
             }
-        }
+        },
     };
     let response = response
         .map_err(|()| failed("response taken"))?

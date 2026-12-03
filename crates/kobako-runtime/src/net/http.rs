@@ -340,6 +340,8 @@ enum BodyEnd {
     Finished,
     /// It ended without finishing, which fails its request as the code names.
     Failed(HttpError),
+    /// The seam stopped taking it, as a pipe whose reader closed.
+    Closed,
 }
 
 impl RequestBody {
@@ -473,7 +475,7 @@ impl RequestBody {
             return Poll::Ready(Some(Ok(part)));
         }
         match pipe.end {
-            BodyEnd::Finished => Poll::Ready(None),
+            BodyEnd::Finished | BodyEnd::Closed => Poll::Ready(None),
             BodyEnd::Failed(code) => Poll::Ready(Some(Err(BodyFailed(code)))),
             BodyEnd::Open => {
                 pipe.reader = Some(cx.waker().clone());
@@ -516,6 +518,14 @@ impl std::error::Error for BodyFailed {}
 /// A request body as hyper sends it, one part at a time.
 struct StreamedBody(Arc<RequestBody>);
 
+/// A request that ends before its body does leaves nothing to take the rest,
+/// so a writer waiting for room wakes to `EPIPE`.
+impl Drop for StreamedBody {
+    fn drop(&mut self) {
+        self.0.end(BodyEnd::Closed);
+    }
+}
+
 impl Body for StreamedBody {
     type Data = Bytes;
     type Error = BodyFailed;
@@ -540,7 +550,7 @@ impl Body for StreamedBody {
         let pipe = self.0.pipe();
         match pipe.end {
             BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.queued.len() as u64),
-            BodyEnd::Open | BodyEnd::Failed(_) => http_body::SizeHint::default(),
+            BodyEnd::Open | BodyEnd::Failed(_) | BodyEnd::Closed => http_body::SizeHint::default(),
         }
     }
 }
