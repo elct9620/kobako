@@ -66,6 +66,8 @@ module Soak
   def rust_target(path, root)
     RUST_SOURCES.each do |pattern, manifest|
       next unless (found = pattern.match(path))
+      # A crate that builds only a binary has no unit-test binary to repeat.
+      next unless File.exist?(File.join(root, found[:crate], "src/lib.rs"))
 
       filter = rust_filter(found[:module])
       binary = rust_test_binary(found[:package], File.join(root, manifest))

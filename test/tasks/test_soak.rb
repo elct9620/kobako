@@ -27,6 +27,12 @@ class KobakoSoakTest < Minitest::Test
                  "rake test:soak given no test file, or one that is gone, must soak nothing"
   end
 
+  def test_a_crate_that_builds_only_a_binary_names_none
+    assert_empty Soak.targets(%w[crates/kobako-parity/src/main.rs crates/kobako-parity/src/frame.rs]),
+                 "rake test:soak given a source file of a crate with no library must soak nothing, " \
+                 "as it has no unit tests to build"
+  end
+
   def test_a_rust_module_names_its_own_tests
     assert_equal [["net::tcp::"], ["vfs::"], []], %w[net/tcp vfs/mod lib].map { |source| Soak.rust_filter(source) },
                  "rake test:soak given a Rust source file must run that module's tests, and a crate's root file all"
