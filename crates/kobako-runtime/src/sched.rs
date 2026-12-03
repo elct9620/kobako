@@ -210,13 +210,6 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// How long the calling thread's run paused up to now, so an engine knows
-/// how long its guest ran, as Linux reads a task's `sum_exec_runtime` against
-/// `RLIMIT_CPU` on a tick.
-pub fn paused() -> Duration {
-    Task::current().state().paused()
-}
-
 /// What one run paused for: the time it was not running, and the part of it
 /// each resource took.
 #[derive(Clone, Copy, Debug, Default)]
@@ -915,22 +908,24 @@ mod tests {
     // @behavior RT-437
     #[test]
     fn a_run_past_its_cpu_timeout_is_to_stop_and_a_pause_spends_none_of_it() {
-        const CPU_TIMEOUT: Duration = Duration::from_millis(20);
-        let (paused, ran) = run_task(None, Some(CPU_TIMEOUT), None, || {
-            pause(|| std::thread::sleep(CPU_TIMEOUT * 2));
-            let paused = fatal_signal();
-            let started = Instant::now();
-            while started.elapsed() < CPU_TIMEOUT {
-                std::hint::spin_loop();
+        // The run is placed a minute after its start, so no stall of the test
+        // decides either answer: half a minute stands on each side.
+        const SINCE_START: Duration = Duration::from_secs(60);
+        let (ran, paused) = run_task(None, Some(SINCE_START / 2), None, || {
+            let current = Task::current();
+            if let Some((started, _)) = current.state().cpu_timeout.as_mut() {
+                *started -= SINCE_START;
             }
-            (paused, fatal_signal())
+            let ran = fatal_signal();
+            current.state().pauses.total = SINCE_START;
+            (ran, fatal_signal())
         })
         .0;
         assert_eq!(
-            (paused, ran, stop_if_fatal()),
-            (None, Some(FatalSignal::CpuTimeout), Ok(())),
-            "a run under a cpu timeout must go on after pausing for twice as long, be to stop \
-             once it ran that long itself, and leave the thread's next call running"
+            (ran, paused, stop_if_fatal()),
+            (Some(FatalSignal::CpuTimeout), None, Ok(())),
+            "a run a minute old under a cpu timeout of half a minute must be to stop, go on \
+             where it paused for that whole minute, and leave the thread's next call running"
         );
     }
 

@@ -26,10 +26,10 @@ pub trait ValueIo {
 
 impl ValueIo for Decoder<'_> {
     fn read_value(&mut self) -> Result<Value, Error> {
-        self.read(Tree)
+        self.read(ValueVisitor)
     }
     fn read_sole_value(&mut self) -> Result<Value, Error> {
-        let value = self.read(Tree)?;
+        let value = self.read(ValueVisitor)?;
         self.end()?;
         Ok(value)
     }
@@ -67,9 +67,9 @@ pub fn encode(value: &Value) -> Result<Vec<u8>, Error> {
 }
 
 #[derive(Clone, Copy)]
-struct Tree;
+struct ValueVisitor;
 
-impl Visitor for Tree {
+impl Visitor for ValueVisitor {
     type Value = Value;
 
     fn visit_unit(self) -> Result<Value, Error> {

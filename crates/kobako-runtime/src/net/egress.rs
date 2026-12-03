@@ -60,7 +60,7 @@ pub fn send(
     let sent = start(net, cred, request);
     if let Some(span) = span {
         match &sent {
-            Ok(exchange) => exchange.trace(span.detached()),
+            Ok(exchange) => exchange.trace(span.detach()),
             Err(failed) => span.exit(&[(Key::Borrowed("exception"), http_exception(*failed))]),
         }
     }

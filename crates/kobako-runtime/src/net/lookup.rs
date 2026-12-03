@@ -107,7 +107,7 @@ impl NameLookup {
                 resolver,
                 name,
                 Arc::new(place),
-                span.map(Span::detached),
+                span.map(Span::detach),
             )),
             Err(failed) => {
                 if let Some(span) = span {

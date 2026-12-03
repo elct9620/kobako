@@ -4,7 +4,7 @@
 //! its caller's own frame: a Fiber switch, an interrupt, or a raise there
 //! crosses no Wasm frame, and two Fibers' runs on one Thread each keep their
 //! own guest stack. Whatever the guest needs of Ruby comes back to the caller
-//! as a job, run where the caller waits. The caller requeued only once its
+//! as a job, run where the caller waits. The caller returns only once its
 //! guest has ended, as it holds the Ruby objects the guest reaches; the guest
 //! owns all else it reads, so one whose caller never comes back goes on
 //! without it.
@@ -378,7 +378,7 @@ impl Line {
         let mut result = None;
         let job: Box<dyn FnOnce() + Send + '_> =
             Box::new(AssertSend(|| result = Some(f())).into_fn());
-        // SAFETY: only the lifetime is erased; `serve` requeued only once the
+        // SAFETY: only the lifetime is erased; `serve` returns only once the
         // guest ran the job or caught its panic, so nothing it borrows is gone
         // first.
         let job: Job = unsafe { std::mem::transmute(job) };
@@ -445,7 +445,7 @@ pub(crate) fn on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
     }
     let mut result = None;
     let job: Box<dyn FnOnce() + Send + '_> = Box::new(AssertSend(|| result = Some(f())).into_fn());
-    // SAFETY: only the lifetime is erased; `ask` requeued only once the caller
+    // SAFETY: only the lifetime is erased; `ask` returns only once the caller
     // ran the job, caught its panic, or is gone and never runs it, so nothing
     // it borrows is gone first.
     let job: Job = unsafe { std::mem::transmute(job) };
@@ -507,7 +507,7 @@ impl Drop for CountedWait {
 }
 
 /// Run `wait`, counted in `waiting`, a Sandbox's runs waiting, until it
-/// requeued, whatever way it ends.
+/// returns, whatever way it ends.
 pub(crate) fn count_waiting<R>(waiting: &AtomicUsize, wait: impl FnOnce() -> R) -> R {
     waiting.fetch_add(1, Ordering::SeqCst);
     let _ends = WaitEnd(waiting);
@@ -646,7 +646,7 @@ impl GuestThread {
     }
 
     /// A guest thread for a run that starts under another, which keeps a
-    /// thread until this one requeued: `None` where every thread carries a
+    /// thread until this one returns: `None` where every thread carries a
     /// run, as waiting for one would never end.
     pub(crate) fn take() -> Option<Self> {
         guest_threads(GuestThreads::take)

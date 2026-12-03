@@ -177,7 +177,7 @@ impl Span {
 
     /// The span as its holder keeps it past the call that opened it, so a
     /// span opened meanwhile stands beside it.
-    pub(crate) fn detached(self) -> Self {
+    pub(crate) fn detach(self) -> Self {
         self.0.detach(self.1);
         self
     }
