@@ -9,12 +9,15 @@ module Kobako
     # takes at least one byte, so a payload no longer than the budget, and
     # holding too few NaNs to charge past it, needs no full count.
     #
-    # Proving that by size scans every byte, while a count costs by value,
-    # so a short payload of a few long strings is cheaper to count. Which
-    # one a payload is stays unknown until it is read, so the choice is a
-    # ski rental: count, as renting, until the count has cost what the scan
-    # would, then scan, as buying. No payload then costs more than twice the
-    # cheaper of the two.
+    # A payload of a few kilobytes is too short to frame that many NaN
+    # keys, so its size alone proves it and none of its bytes is read.
+    #
+    # A longer one is proven by a scan of every byte for NaNs, while a
+    # count costs by value, so a payload of a few long strings is cheaper
+    # to count. Which one a payload is stays unknown until it is read, so
+    # the choice is a ski rental: count, as renting, until the count has
+    # cost what the scan would, then scan, as buying. No such payload then
+    # costs more than twice the cheaper of the two.
     #
     # A map key holding a NaN costs one more value for each such key the
     # map already holds, as a Ruby Hash compares it with each: every NaN
@@ -60,24 +63,29 @@ module Kobako
       private_constant :FLOAT_FORMATS, :NAN_SHAPED, :NAN_ENTRY, :SCANNED_BYTES_PER_COUNTED_VALUE
 
       def self.assert_within(bytes, budget)
-        count = Count.new(bytes, budget)
         size = bytes.bytesize
+        return if within_by_size?(size, budget)
+
+        count = Count.new(bytes, budget)
         return if size <= budget &&
-                  (count.ends_within?(size / SCANNED_BYTES_PER_COUNTED_VALUE) || within_by_size?(bytes, budget))
+                  (count.ends_within?(size / SCANNED_BYTES_PER_COUNTED_VALUE) || within_by_scan?(bytes, budget))
 
         count.run
       end
 
-      # Every value takes at least one byte, so a payload no longer than the
-      # budget holds no more values than it, and what its NaN keys could
-      # add is bounded by how many of them its bytes could frame and by how
-      # many NaNs it could hold.
-      def self.within_by_size?(bytes, budget)
-        size = bytes.bytesize
-        return false if size > budget
-
-        nan_keys = [size / NAN_ENTRY, bytes.scan(NAN_SHAPED).size].min
+      # Every value takes at least one byte, so a payload of +size+ bytes
+      # holds no more values than that, and each of its NaN keys adds one
+      # value for each before it. Its bytes frame no more NaN keys than
+      # +nan_keys+.
+      def self.within_by_size?(size, budget, nan_keys = size / NAN_ENTRY)
         size + (nan_keys * (nan_keys - 1) / 2) <= budget
+      end
+
+      # A payload holds no more NaNs than its bytes have NaN-shaped runs,
+      # which bounds its NaN keys closer than its size does.
+      def self.within_by_scan?(bytes, budget)
+        size = bytes.bytesize
+        within_by_size?(size, budget, [size / NAN_ENTRY, bytes.scan(NAN_SHAPED).size].min)
       end
 
       # One count through +bytes+, walked without recursion so a payload
@@ -212,7 +220,7 @@ module Kobako
       end
       private_constant :Count
 
-      private_class_method :within_by_size?
+      private_class_method :within_by_size?, :within_by_scan?
     end
   end
 end

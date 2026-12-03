@@ -88,7 +88,26 @@ class TestCodecValueBudget < Minitest::Test
   def counted?(bytes) = calls?(ValueBudget.const_get(:Count), :run, bytes)
 
   # Whether every byte of +bytes+ was scanned for what could open a NaN.
-  def scanned?(bytes) = calls?(ValueBudget.singleton_class, :within_by_size?, bytes)
+  def scanned?(bytes) = calls?(ValueBudget.singleton_class, :within_by_scan?, bytes)
+
+  # Whether a count of +bytes+ was so much as begun.
+  def count_begun?(bytes) = calls?(ValueBudget.const_get(:Count), :initialize, bytes)
+
+  def test_a_payload_of_a_few_kilobytes_is_read_by_neither_a_scan_nor_a_count
+    # 340 times 300 as uint 16s: 1023 bytes, too few to frame NaN keys past the budget.
+    payload = "\xdc\x01\x54#{"\xcd\x01\x2c" * 340}"
+
+    assert_equal [false, false], [scanned?(payload), count_begun?(payload)],
+                 "a payload too short to hold NaN keys past the budget must be judged by its size, unread"
+  end
+
+  def test_a_few_kilobytes_of_nan_keys_charging_past_the_budget_are_refused
+    # 724 float 32 NaN keys, each answered by 0: 4347 bytes, the keys after the first cost 261,726 more.
+    payload = "\xde\x02\xd4#{"\xca\x7f\xc0\x00\x00\x00" * 724}"
+
+    assert count_refused?(payload, Kobako::Codec::MAX_PAYLOAD_VALUES),
+           "a map of NaN keys must be charged for them however few kilobytes the payload takes"
+  end
 
   def test_a_short_payload_of_one_long_string_needs_no_byte_scan
     # One str 32 of 100,000 bytes: a single value.

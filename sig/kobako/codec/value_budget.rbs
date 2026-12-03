@@ -71,7 +71,9 @@ module Kobako
 
       private
 
-      def self.within_by_size?: (String bytes, Integer budget) -> bool
+      def self.within_by_size?: (Integer size, Integer budget, ?Integer nan_keys) -> bool
+
+      def self.within_by_scan?: (String bytes, Integer budget) -> bool
     end
   end
 end
