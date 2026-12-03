@@ -162,6 +162,8 @@ than read a wrong answer.
 The kind predicates are `file?`, `directory?`, `symlink?`, `chardev?`, and
 `socket?`. A FIFO's and a block device's `ftype` read `"unknown"`, and a
 hermetic guest reads each `ino` as the order its invocation first met the entry.
+One invocation numbers 32,768 entries. A stat or a listing that meets one more
+raises `Errno::EOVERFLOW`, and `profile: :permissive` lifts the bound.
 
 ## Mount Choices
 

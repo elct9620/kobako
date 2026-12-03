@@ -460,12 +460,13 @@ pub(crate) fn readdir(
     if let Some(at) = last_whole {
         write_d_next(mem, start, at, dir.pos())?;
     }
-    // What was listed answers before what stopped the listing, which the next
-    // call meets first, as Linux's `getdents64` answers the bytes it wrote over
-    // `iterate_dir`'s error and `buf.error`.
+    // preview1 reads a count short of the buffer as the directory's end, so a
+    // listing an error stopped answers the error over what it wrote. Linux's
+    // `getdents64` answers the bytes and leaves the error to the next call,
+    // which a preview1 guest never makes.
     match listed.err().map(Into::into).or(failed) {
-        Some(error) if used == 0 => Err(error),
-        _ => Ok(used),
+        Some(error) => Err(error),
+        None => Ok(used),
     }
 }
 
@@ -1317,11 +1318,11 @@ mod tests {
     }
 
     // A built-in Filesystem cannot hold such a name, so only one that hands it
-    // over shows the listing refuses it; Linux's `getdents64` answers what came
-    // before it and leaves the name to the next call, whose cookie stands on it.
-    // @behavior RT-212 RT-269
+    // over shows the listing refuses it. A plain name comes before it, and the
+    // call still answers the error.
+    // @behavior RT-212
     #[test]
-    fn a_listing_stops_at_a_name_no_directory_can_hold() {
+    fn a_listing_refuses_a_name_no_directory_can_hold() {
         let listed = |bad: &'static str| {
             let mount = Mount::new(
                 "/",
@@ -1331,26 +1332,19 @@ mod tests {
             .expect("/ is a guest path");
             let mut wasi = wasi_of(vec![mount], None);
             let mut bytes = vec![0u8; 256];
-            let (first, next) = {
+            let answered = {
                 let mut memory = wiggle::GuestMemory::Unshared(&mut bytes);
                 let mut mem = GuestMemory::new(&mut memory, 256);
-                let buf = GuestPtr::new(0);
-                let first = readdir(&mut wasi, &mut mem, 3, buf, 256, 0).ok();
-                (first, errno(readdir(&mut wasi, &mut mem, 3, buf, 256, 3)))
+                errno(readdir(&mut wasi, &mut mem, 3, GuestPtr::new(0), 256, 0))
             };
             let handed_over = bytes.windows(bad.len().max(1)).any(|w| w == bad.as_bytes());
-            (
-                first.is_some_and(|used| used > 0),
-                next,
-                handed_over && !bad.is_empty(),
-            )
+            (answered, handed_over && !bad.is_empty())
         };
         assert_eq!(
             (listed("../escape"), listed("")),
-            ((true, Some(Errno::Io), false), (true, Some(Errno::Io), false)),
+            ((Some(Errno::Io), false), (Some(Errno::Io), false)),
             "fd_readdir through preview1 of a Filesystem listing `ok` and then a name with a `/` or \
-             an empty one must hand over what came before it, and answer EIO from where it stands, \
-             handing over no such name"
+             an empty one must answer EIO, handing over no such name"
         );
     }
 

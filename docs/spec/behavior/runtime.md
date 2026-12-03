@@ -2949,18 +2949,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a call follows the link, at the end of a path or in its middle |
 | Then | the walk goes on from the directory holding the link, as Linux's `pick_link` takes it as a pure jump |
 
-## `RT-269` A listing hands over what came before a name no directory can hold
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-212` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a Filesystem listing a plain name and then one that holds a `/` |
-| When | the guest lists the directory from its start |
-| Then | the call hands over the names before it, and only a call going on from there answers EIO |
-
 ## `RT-270` An allocation or advice on a FIFO answers ESPIPE
 
 | Attribute | Value |
@@ -3334,17 +3322,17 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest stats the descriptor, or a name beneath it |
 | Then | each call succeeds, as Linux's `fdget_raw` takes `O_PATH` |
 
-## `RT-301` A listing failing once it has handed entries answers those entries
+## `RT-301` A listing failing once it has handed entries answers the error
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-182` |
+| relates | `RT-182`, `RT-430` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a Filesystem whose listing fails after it hands some entries |
-| When | the guest lists the directory, then lists on from where it stopped |
-| Then | the first call answers the entries, and the next the error, as `getdents64` does |
+| When | a preview1 guest lists the directory |
+| Then | the call answers the error. preview1 reads a count short of the buffer as the directory's end |
 
 ## `RT-302` An open standing only for its path opens nothing
 

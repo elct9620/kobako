@@ -1039,19 +1039,17 @@ impl FileSystemType for FailsPastTheDots {
     }
 }
 
-// The dots are written before the Filesystem fails, so only the call going on
-// from them meets the failure with nothing written.
+// The dots are written before the Filesystem fails, and a count short of the
+// buffer would read as the directory's end.
 // @behavior RT-301
 #[test]
-fn a_listing_failing_once_it_has_handed_entries_answers_those_entries() {
+fn a_listing_failing_once_it_has_handed_entries_answers_the_error() {
     let mut guest = Guest::new(&[grant(Arc::new(FailsPastTheDots), Access::Read, None)]);
-    let first = guest.list(0, 4096);
     assert_eq!(
-        (first, guest.call_list(2, 4096)),
-        (vec![".".to_string(), "..".to_string()], ERRNO_IO),
+        guest.call_list(0, 4096),
+        ERRNO_IO,
         "fd_readdir through preview1 of a Filesystem failing after it hands the dots must \
-         answer the dots, and the next call from them the error, as getdents64 answers the \
-         bytes it wrote over iterate_dir's error"
+         answer the error, since a count short of the buffer says the directory ended"
     );
 }
 
