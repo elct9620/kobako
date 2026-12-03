@@ -24,7 +24,7 @@ use kobako_runtime::sched::Pauses;
 
 use wasmtime::{Engine, Store};
 
-use crate::cache::Ticked;
+use crate::cache::TickedStore;
 use crate::exports::Exports;
 use crate::limiter::MemoryLimiter;
 use crate::wasi::Wasi;
@@ -41,7 +41,7 @@ pub(crate) struct Invocation {
     wasi: Wasi,
     calls: Calls<wasmtime::Error>,
     deadline: Option<Instant>,
-    ticked: Option<Ticked>,
+    ticked: Option<TickedStore>,
     limiter: MemoryLimiter,
     wall_entry: Option<Instant>,
     wall_time: Duration,
@@ -147,7 +147,7 @@ impl Invocation {
     /// Have the ticker tick for this Store from now on, towards `deadline`.
     pub(crate) fn tick_until(&mut self, deadline: Option<Instant>) {
         self.deadline = deadline;
-        self.ticked.get_or_insert_with(Ticked::begin);
+        self.ticked.get_or_insert_with(TickedStore::new);
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {

@@ -17,6 +17,9 @@
 //! never across a compile, so threads building Drivers at once do not
 //! wait on each other. Two concurrent misses on one path both compile,
 //! and the later insert wins with an equivalent Module.
+//!
+//! The Engine's epoch ticker is the process's too: one thread, awake only
+//! while a guest may run.
 
 #[cfg(unix)]
 mod unix;
@@ -99,11 +102,11 @@ fn spawn_epoch_ticker(engine: &WtEngine) -> Result<(), SetupError> {
             let started = thread::Builder::new()
                 .name("kobako-epoch-ticker".into())
                 .spawn(move || loop {
-                    if TICKED.any() {
+                    if TICKED.is_empty() {
+                        thread::park();
+                    } else {
                         thread::sleep(EPOCH_TICK);
                         engine.increment_epoch();
-                    } else {
-                        thread::park();
                     }
                 })
                 .map_err(|err| SetupError::Dead(format!("can't create Thread: {err}")))?;
@@ -118,42 +121,42 @@ static TICKER: ProcessLocal<Thread> = ProcessLocal::new();
 /// The Stores ticked now. A forked child inherits the count with the memory,
 /// so one a parent's other thread held is counted in the child for good: its
 /// ticker never sleeps, and none of its deadlines goes unticked.
-static TICKED: Count = Count::new();
+static TICKED: TickedStores = TickedStores::new();
 
 /// How many Stores the ticker ticks for.
-struct Count(AtomicUsize);
+struct TickedStores(AtomicUsize);
 
-impl Count {
+impl TickedStores {
     const fn new() -> Self {
         Self(AtomicUsize::new(0))
     }
 
     /// Count one more, answering whether it is the first: the one the ticker
     /// may be asleep for.
-    fn add(&self) -> bool {
+    fn add_one(&self) -> bool {
         self.0.fetch_add(1, Ordering::SeqCst) == 0
     }
 
-    fn remove(&self) {
+    fn remove_one(&self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
 
-    /// Whether the ticker has a Store to tick for.
-    fn any(&self) -> bool {
-        self.0.load(Ordering::SeqCst) > 0
+    /// Whether the ticker has no Store to tick for.
+    fn is_empty(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == 0
     }
 }
 
 /// One Store the ticker ticks for, from its deadline's arming until it drops:
 /// a guest's code runs in no Store but a ticked one, so each tick that would
 /// stop it comes.
-pub(crate) struct Ticked(());
+pub(crate) struct TickedStore(());
 
-impl Ticked {
+impl TickedStore {
     /// The first ticked Store wakes the ticker, which reads the count again
     /// before it sleeps, so it never sleeps past one.
-    pub(crate) fn begin() -> Self {
-        if TICKED.add() {
+    pub(crate) fn new() -> Self {
+        if TICKED.add_one() {
             let ticker = TICKER.with(|ticker| ticker.clone());
             if let Some(ticker) = ticker {
                 ticker.unpark();
@@ -163,9 +166,9 @@ impl Ticked {
     }
 }
 
-impl Drop for Ticked {
+impl Drop for TickedStore {
     fn drop(&mut self) {
-        TICKED.remove();
+        TICKED.remove_one();
     }
 }
 
@@ -353,17 +356,17 @@ mod tests {
 
     #[test]
     fn the_ticker_ticks_only_while_a_store_is_counted_and_only_the_first_wakes_it() {
-        let count = Count::new();
-        let none = count.any();
-        let first = count.add();
-        let second = count.add();
-        let both = count.any();
-        count.remove();
-        let one = count.any();
-        count.remove();
+        let stores = TickedStores::new();
+        let none = stores.is_empty();
+        let first = stores.add_one();
+        let second = stores.add_one();
+        let both = stores.is_empty();
+        stores.remove_one();
+        let one = stores.is_empty();
+        stores.remove_one();
         assert_eq!(
-            [none, first, second, both, one, count.any()],
-            [false, true, false, true, true, false],
+            [none, first, second, both, one, stores.is_empty()],
+            [true, true, false, false, false, true],
             "the ticker must sleep with no Store counted, be woken by the first one alone, \
              and tick until the last one is gone"
         );
