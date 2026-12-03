@@ -133,18 +133,25 @@ pub(crate) enum Resource {
 
 /// Run `wait`, one wait of the calling thread from its first look to its
 /// last, as Linux's `io_schedule` counts a sleep on I/O around `schedule`.
-/// The run pauses for the whole of it, and a wait on `resource` counts as its
-/// delay, `None` for one that waits on time alone, as a sleep does.
+/// The run pauses for it but where `wait` resumes it, and what it paused on
+/// `resource` counts as that resource's delay, `None` for one that waits on
+/// time alone, as a sleep does.
 pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -> T {
     let current = Task::current();
     current.pause(|| {
-        let (started, before) = (Instant::now(), current.state().run_delay);
+        let (paused, waited_to_run) = {
+            let state = current.state();
+            (state.paused(), state.run_delay)
+        };
         let answer = wait();
         if let Some(resource) = resource {
             let mut state = current.state();
-            let waited_to_run = state.run_delay.saturating_sub(before);
-            let took = started.elapsed().saturating_sub(waited_to_run);
-            state.pauses.delays.add(resource, took);
+            let waited_to_run = state.run_delay.saturating_sub(waited_to_run);
+            let took = state.paused().saturating_sub(paused);
+            state
+                .pauses
+                .delays
+                .add(resource, took.saturating_sub(waited_to_run));
         }
         answer
     })
@@ -270,6 +277,12 @@ impl State {
             pauses: Pauses::default(),
             run_delay: Duration::ZERO,
         }
+    }
+
+    /// How long the task paused up to now, the pause under way included.
+    fn paused(&self) -> Duration {
+        let under_way = self.paused_at.map_or(Duration::ZERO, |at| at.elapsed());
+        self.pauses.total.saturating_add(under_way)
     }
 
     /// Count the pause under way up to now.
@@ -704,6 +717,11 @@ pub(crate) mod testing {
         handle
             .join()
             .unwrap_or_else(|_| panic!("{what} must not panic"))
+    }
+
+    /// Whether `task`'s run is inside a pause.
+    pub(crate) fn is_paused(task: &super::Task) -> bool {
+        task.state().pausing > 0
     }
 
     /// What `run` answers, each wait for a lock in it ending past `MAX_WAIT`, so a

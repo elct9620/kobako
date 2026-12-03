@@ -160,7 +160,9 @@ pub(crate) fn wait_event(
     sleep_polling(&table, Some(resource), || None, poll).map(|_| ())
 }
 
-/// Sleep on `table`'s waiter, asking `poll` each time it wakes.
+/// Sleep on `table`'s waiter, asking `poll` each time it wakes. The run
+/// pauses only while it sleeps: a look runs its own code again, as a Linux
+/// task woken from `schedule` does.
 fn sleep_polling<T>(
     table: &PollTable,
     resource: Option<sched::Resource>,
@@ -177,7 +179,7 @@ fn sleep_polling<T>(
             return Ok(None);
         }
         table.waiter.sleep_until(soonest(end, sched::deadline()));
-        if let Some(ready) = poll(None) {
+        if let Some(ready) = sched::resume(|| poll(None)) {
             return Ok(Some(ready));
         }
     })
@@ -198,7 +200,9 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::sched::testing::{count_waits, join, wait_until, within_max_wait, MAX_WAIT};
+    use crate::sched::testing::{
+        count_waits, is_paused, join, wait_until, within_max_wait, MAX_WAIT,
+    };
     use crate::sched::{run_task, Task};
 
     /// An end `after` from now, the same each time it is read.
@@ -243,6 +247,44 @@ mod tests {
             "do_poll with no timeout over a queue another thread wakes once its event arrives \
              must answer what the poll then finds before its run's deadline ends it with \
              EINTR, and leave the queue, got {answer:?}"
+        );
+    }
+
+    // @behavior RT-435
+    #[test]
+    fn a_wait_pauses_its_run_while_it_sleeps_and_not_while_it_looks() {
+        let queue = Arc::new(WaitQueueHead::default());
+        let slept_paused = Arc::new(AtomicBool::new(false));
+        let waits = count_waits();
+        let task = Task::current();
+        let producer = {
+            let (queue, waits, slept_paused) = (queue.clone(), waits.clone(), slept_paused.clone());
+            let task = task.clone();
+            thread::spawn(move || {
+                wait_until("the poll waiting on its queue", || {
+                    !queue.waiters().is_empty() && waits.load(Ordering::SeqCst) > 0
+                });
+                slept_paused.store(is_paused(&task), Ordering::SeqCst);
+                queue.wake_up();
+            })
+        };
+        let mut looks = Vec::new();
+        let answer = within_max_wait(|| {
+            do_poll(
+                || None,
+                |table| {
+                    poll_wait(&queue, table);
+                    looks.push(is_paused(&task));
+                    (looks.len() > 1).then_some(())
+                },
+            )
+        });
+        join("the producer", producer);
+        assert_eq!(
+            (answer, looks, slept_paused.load(Ordering::SeqCst)),
+            (Ok(Some(())), vec![false, false], true),
+            "do_poll over a queue another thread wakes must pause its run while it sleeps, and \
+             run each look outside the pause, the first and the one the wake brings"
         );
     }
 

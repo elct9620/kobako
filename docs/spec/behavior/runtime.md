@@ -4789,3 +4789,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a file id no 64 bits hold, as ReFS names a file by 128 bits |
 | When | it is made an inode number |
 | Then | it is one nonzero number each time, another id's differs, and an id 64 bits hold is itself |
+
+## `RT-435` A wait pauses its run only while it sleeps
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-335` |
+| relates | `S-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a wait registered on what another thread produces |
+| When | that thread wakes the queue and the wait looks again |
+| Then | the run is paused while the wait sleeps and runs during each look. What a look computes so counts as cpu time, as a Linux task woken from `schedule` runs again |
