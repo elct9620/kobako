@@ -10,7 +10,7 @@
 //! sharing.
 //!
 //! This module is a thin shim: the public surface — `Encoder`, `Decoder`
-//! with its `Build`, `Error` — carries the whole wire byte form, and every
+//! with its `Visitor`, `Error` — carries the whole wire byte form, and every
 //! consumer (the host SDK's and the mruby guest's payload overlays, the
 //! oracle binaries) reaches the bytes only through it, each building its
 //! own objects; the byte-level work is delegated to `rmp::encode` /
@@ -24,7 +24,7 @@ pub mod error;
 #[cfg(test)]
 mod value;
 
-pub use decoder::{Build, Decode, Decoder};
+pub use decoder::{Decode, Decoder, MapAccess, SeqAccess, Visitor};
 pub use encoder::{Encode, Encoder};
 pub use error::Error;
 

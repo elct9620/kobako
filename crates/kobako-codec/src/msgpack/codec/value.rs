@@ -1,7 +1,7 @@
 //! A value tree the codec's own tests read into and write from, so a case
 //! states its input and its answer as one value.
 
-use super::{Build, Decoder, Encoder, Error};
+use super::{Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -26,10 +26,12 @@ pub trait ValueIo {
 
 impl ValueIo for Decoder<'_> {
     fn read_value(&mut self) -> Result<Value, Error> {
-        self.read_into(&mut Tree)
+        self.read(Tree)
     }
     fn read_sole_value(&mut self) -> Result<Value, Error> {
-        self.read_sole_into(&mut Tree)
+        let value = self.read(Tree)?;
+        self.end()?;
+        Ok(value)
     }
 }
 
@@ -64,56 +66,51 @@ pub fn encode(value: &Value) -> Result<Vec<u8>, Error> {
     Ok(encoder.into_bytes())
 }
 
+#[derive(Clone, Copy)]
 struct Tree;
 
-impl Build for Tree {
+impl Visitor for Tree {
     type Value = Value;
-    type Array = Vec<Value>;
-    type Map = Vec<(Value, Value)>;
 
-    fn nil(&mut self) -> Value {
-        Value::Nil
+    fn visit_unit(self) -> Result<Value, Error> {
+        Ok(Value::Nil)
     }
-    fn bool(&mut self, value: bool) -> Value {
-        Value::Bool(value)
+    fn visit_bool(self, value: bool) -> Result<Value, Error> {
+        Ok(Value::Bool(value))
     }
-    fn int(&mut self, value: i64) -> Value {
-        Value::Int(value)
+    fn visit_i64(self, value: i64) -> Result<Value, Error> {
+        Ok(Value::Int(value))
     }
-    fn uint(&mut self, value: u64) -> Value {
-        Value::UInt(value)
+    fn visit_u64(self, value: u64) -> Result<Value, Error> {
+        Ok(Value::UInt(value))
     }
-    fn float(&mut self, value: f64) -> Value {
-        Value::Float(value)
+    fn visit_f64(self, value: f64) -> Result<Value, Error> {
+        Ok(Value::Float(value))
     }
-    fn str(&mut self, text: &str) -> Value {
-        Value::Str(text.to_owned())
+    fn visit_str(self, text: &str) -> Result<Value, Error> {
+        Ok(Value::Str(text.to_owned()))
     }
-    fn bin(&mut self, bytes: &[u8]) -> Value {
-        Value::Bin(bytes.to_vec())
+    fn visit_bytes(self, bytes: &[u8]) -> Result<Value, Error> {
+        Ok(Value::Bin(bytes.to_vec()))
     }
-    fn sym(&mut self, name: &str) -> Value {
-        Value::Sym(name.to_owned())
+    fn visit_sym(self, name: &str) -> Result<Value, Error> {
+        Ok(Value::Sym(name.to_owned()))
     }
-    fn handle(&mut self, id: u32) -> Value {
-        Value::Handle(id)
+    fn visit_handle(self, id: u32) -> Result<Value, Error> {
+        Ok(Value::Handle(id))
     }
-    fn array(&mut self, capacity: usize) -> Vec<Value> {
-        Vec::with_capacity(capacity)
+    fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
+        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        while let Some(item) = seq.next_element_seed(self)? {
+            items.push(item);
+        }
+        Ok(Value::Array(items))
     }
-    fn push(&mut self, array: &mut Vec<Value>, item: Value) {
-        array.push(item);
-    }
-    fn end_array(&mut self, array: Vec<Value>) -> Value {
-        Value::Array(array)
-    }
-    fn map(&mut self, capacity: usize) -> Vec<(Value, Value)> {
-        Vec::with_capacity(capacity)
-    }
-    fn insert(&mut self, map: &mut Vec<(Value, Value)>, key: Value, value: Value) {
-        map.push((key, value));
-    }
-    fn end_map(&mut self, map: Vec<(Value, Value)>) -> Value {
-        Value::Map(map)
+    fn visit_map<A: MapAccess>(self, mut map: A) -> Result<Value, Error> {
+        let mut pairs = Vec::with_capacity(map.size_hint().unwrap_or(0));
+        while let Some(key) = map.next_key_seed(self)? {
+            pairs.push((key, map.next_value_seed(self)?));
+        }
+        Ok(Value::Map(pairs))
     }
 }

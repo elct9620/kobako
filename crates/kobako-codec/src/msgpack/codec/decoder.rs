@@ -1,45 +1,117 @@
-//! Decoder: kobako-codec wire bytes into what a `Build` makes of each
-//! value, plus the `Decode` trait every wire value object implements.
+//! Decoder: kobako-codec wire bytes handed value by value to a `Visitor`,
+//! plus the `Decode` trait every wire value object implements.
 
 use rmp::decode::{read_marker, RmpRead};
 use rmp::Marker;
 
 use super::{Error, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
 
-/// What a decode makes of each value it reads. The decoder keeps framing,
-/// the nesting bound, the value budget, and the UTF-8 and Handle checks, so
-/// a `Build` receives only values already found valid. An endpoint builds
-/// its own objects straight from the bytes, with no tree between.
-pub trait Build {
+/// What an overlay makes of each value the decoder reads, as serde's
+/// `Visitor` is to a `Deserializer`. The decoder keeps framing, the nesting
+/// bound, the value budget, and the UTF-8 and Handle checks, so a visitor
+/// is handed only values already found valid and builds its own objects
+/// from them. A value of a type the visitor does not take is refused.
+pub trait Visitor: Sized {
     type Value;
-    type Array;
-    type Map;
 
-    fn nil(&mut self) -> Self::Value;
-    fn bool(&mut self, value: bool) -> Self::Value;
-    fn int(&mut self, value: i64) -> Self::Value;
-    fn uint(&mut self, value: u64) -> Self::Value;
-    fn float(&mut self, value: f64) -> Self::Value;
-    fn str(&mut self, text: &str) -> Self::Value;
-    fn bin(&mut self, bytes: &[u8]) -> Self::Value;
-    fn sym(&mut self, name: &str) -> Self::Value;
-    fn handle(&mut self, id: u32) -> Self::Value;
+    fn visit_unit(self) -> Result<Self::Value, Error> {
+        Err(UNEXPECTED)
+    }
+    fn visit_bool(self, value: bool) -> Result<Self::Value, Error> {
+        let _ = value;
+        Err(UNEXPECTED)
+    }
+    fn visit_i64(self, value: i64) -> Result<Self::Value, Error> {
+        let _ = value;
+        Err(UNEXPECTED)
+    }
+    /// An integer above `i64::MAX`; every other integer is `visit_i64`'s.
+    fn visit_u64(self, value: u64) -> Result<Self::Value, Error> {
+        let _ = value;
+        Err(UNEXPECTED)
+    }
+    fn visit_f64(self, value: f64) -> Result<Self::Value, Error> {
+        let _ = value;
+        Err(UNEXPECTED)
+    }
+    fn visit_str(self, text: &str) -> Result<Self::Value, Error> {
+        let _ = text;
+        Err(UNEXPECTED)
+    }
+    fn visit_bytes(self, bytes: &[u8]) -> Result<Self::Value, Error> {
+        let _ = bytes;
+        Err(UNEXPECTED)
+    }
+    /// A Symbol by its name: this schema's ext 0x00.
+    fn visit_sym(self, name: &str) -> Result<Self::Value, Error> {
+        let _ = name;
+        Err(UNEXPECTED)
+    }
+    /// A Capability Handle by its id: this schema's ext 0x01.
+    fn visit_handle(self, id: u32) -> Result<Self::Value, Error> {
+        let _ = id;
+        Err(UNEXPECTED)
+    }
+    /// An array, whose every element the visitor reads from `seq`.
+    fn visit_seq<A: SeqAccess>(self, seq: A) -> Result<Self::Value, Error> {
+        let _ = seq;
+        Err(UNEXPECTED)
+    }
+    /// A map, whose every entry the visitor reads from `map`.
+    fn visit_map<A: MapAccess>(self, map: A) -> Result<Self::Value, Error> {
+        let _ = map;
+        Err(UNEXPECTED)
+    }
+}
 
-    /// `capacity` is the declared length, bounded by the bytes left.
-    fn array(&mut self, capacity: usize) -> Self::Array;
-    fn push(&mut self, array: &mut Self::Array, item: Self::Value);
-    fn end_array(&mut self, array: Self::Array) -> Self::Value;
+const UNEXPECTED: Error = Error::Malformed("a value of a type its position does not take");
 
-    /// `capacity` is the declared length, bounded by the bytes left.
-    fn map(&mut self, capacity: usize) -> Self::Map;
-    fn insert(&mut self, map: &mut Self::Map, key: Self::Value, value: Self::Value);
-    fn end_map(&mut self, map: Self::Map) -> Self::Value;
+/// The elements of an array, read one at a time.
+pub trait SeqAccess {
+    /// The next element as `visitor` makes it, or `None` past the last.
+    fn next_element_seed<V: Visitor>(&mut self, visitor: V) -> Result<Option<V::Value>, Error>;
+
+    /// The elements left, bounded by the bytes left to hold them.
+    fn size_hint(&self) -> Option<usize>;
+}
+
+/// The entries of a map, read one at a time, each key before its value.
+pub trait MapAccess {
+    /// The next key as `visitor` makes it, or `None` past the last.
+    fn next_key_seed<K: Visitor>(&mut self, visitor: K) -> Result<Option<K::Value>, Error>;
+
+    /// The value of the key just read, as `visitor` makes it.
+    fn next_value_seed<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error>;
+
+    /// The entries left, bounded by the bytes left to hold them.
+    fn size_hint(&self) -> Option<usize>;
+}
+
+impl<A: SeqAccess + ?Sized> SeqAccess for &mut A {
+    fn next_element_seed<V: Visitor>(&mut self, visitor: V) -> Result<Option<V::Value>, Error> {
+        (**self).next_element_seed(visitor)
+    }
+    fn size_hint(&self) -> Option<usize> {
+        (**self).size_hint()
+    }
+}
+
+impl<A: MapAccess + ?Sized> MapAccess for &mut A {
+    fn next_key_seed<K: Visitor>(&mut self, visitor: K) -> Result<Option<K::Value>, Error> {
+        (**self).next_key_seed(visitor)
+    }
+    fn next_value_seed<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error> {
+        (**self).next_value_seed(visitor)
+    }
+    fn size_hint(&self) -> Option<usize> {
+        (**self).size_hint()
+    }
 }
 
 #[derive(Debug)]
 pub struct Decoder<'a> {
     input: &'a [u8],
-    pos: usize,
+    cursor: &'a [u8],
     budget: Option<usize>,
 }
 
@@ -47,7 +119,7 @@ impl<'a> Decoder<'a> {
     pub fn new(input: &'a [u8]) -> Self {
         Self {
             input,
-            pos: 0,
+            cursor: input,
             budget: None,
         }
     }
@@ -61,222 +133,140 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn position(&self) -> usize {
-        self.pos
+        self.input.len() - self.cursor.len()
     }
 
     pub fn is_at_end(&self) -> bool {
-        self.pos >= self.input.len()
+        self.cursor.is_empty()
     }
 
-    /// Read one value into what `build` makes of it.
-    pub fn read_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {
-        let mut reader = Reader {
-            cursor: &self.input[self.pos..],
-            budget: &mut self.budget,
-            build,
-        };
-        let (value, _) = reader.read(0)?;
-        self.pos = self.input.len() - reader.cursor.len();
-        Ok(value)
+    /// Read the next value, handing it to `visitor`.
+    pub fn read<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error> {
+        self.value(visitor, 0).map(|(value, _)| value)
     }
 
-    /// Read a single value into what `build` makes of it, and require it to
-    /// consume the whole input. Every payload is exactly one msgpack value,
-    /// so bytes left over after it signal a host↔guest framing desync. The
-    /// host codec rejects the same case ("extra bytes after the deserialized
+    /// Refuse any bytes left. Every payload is exactly one msgpack value, so
+    /// bytes left over after it signal a host↔guest framing desync. The host
+    /// codec rejects the same case ("extra bytes after the deserialized
     /// object"); matching that here keeps the two wire peers equally strict
     /// and fails loud instead of silently decoding a truncated stream.
-    pub fn read_sole_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {
-        let value = self.read_into(build)?;
-        self.expect_end()?;
-        Ok(value)
-    }
-
-    /// Read a sole array, as `read_sole_into` does, into what `build` makes
-    /// of each element, building no array to hold them. Anything else is
-    /// refused as `Malformed`.
-    pub fn read_sole_items_into<B: Build>(
-        &mut self,
-        build: &mut B,
-    ) -> Result<Vec<B::Value>, Error> {
-        let mut reader = Reader {
-            cursor: &self.input[self.pos..],
-            budget: &mut self.budget,
-            build,
-        };
-        let items = reader.items()?;
-        self.pos = self.input.len() - reader.cursor.len();
-        self.expect_end()?;
-        Ok(items)
-    }
-
-    fn expect_end(&self) -> Result<(), Error> {
+    pub fn end(&self) -> Result<(), Error> {
         if !self.is_at_end() {
             return Err(Error::Malformed("trailing bytes after the payload value"));
         }
         Ok(())
     }
-}
 
-/// One read in progress: the bytes left, the budget left, and what each
-/// value becomes.
-struct Reader<'a, 'b, B> {
-    cursor: &'a [u8],
-    budget: &'b mut Option<usize>,
-    build: &'b mut B,
-}
-
-impl<'a, B: Build> Reader<'a, '_, B> {
     /// Read one value and whether it is a NaN or holds one anywhere inside.
     ///
     /// Recursing past `MAX_NESTING_DEPTH` is refused as a clean error, so a
     /// deeply nested payload cannot overflow the wasm stack. Each value read
     /// spends one of the budget, so a payload cannot build more than it allows.
-    fn read(&mut self, depth: usize) -> Result<(B::Value, bool), Error> {
+    fn value<V: Visitor>(&mut self, visitor: V, depth: usize) -> Result<(V::Value, bool), Error> {
         if depth > MAX_NESTING_DEPTH {
             return Err(Error::Malformed("nesting exceeds maximum depth"));
         }
-        spend(self.budget, 1)?;
+        spend(&mut self.budget, 1)?;
         let marker = read_marker(&mut self.cursor).map_err(|_| Error::Truncated)?;
         let value = match marker {
-            Marker::Null => self.build.nil(),
-            Marker::True => self.build.bool(true),
-            Marker::False => self.build.bool(false),
+            Marker::Null => visitor.visit_unit()?,
+            Marker::True => visitor.visit_bool(true)?,
+            Marker::False => visitor.visit_bool(false)?,
 
-            Marker::FixPos(n) => self.build.int(n as i64),
-            Marker::FixNeg(n) => self.build.int(n as i64),
-            Marker::U8 => {
-                let n = self.cursor.read_data_u8()?;
-                self.build.int(n as i64)
-            }
-            Marker::U16 => {
-                let n = self.cursor.read_data_u16()?;
-                self.build.int(n as i64)
-            }
-            Marker::U32 => {
-                let n = self.cursor.read_data_u32()?;
-                self.build.int(n as i64)
-            }
+            Marker::FixPos(n) => visitor.visit_i64(n as i64)?,
+            Marker::FixNeg(n) => visitor.visit_i64(n as i64)?,
+            Marker::U8 => visitor.visit_i64(self.cursor.read_data_u8()? as i64)?,
+            Marker::U16 => visitor.visit_i64(self.cursor.read_data_u16()? as i64)?,
+            Marker::U32 => visitor.visit_i64(self.cursor.read_data_u32()? as i64)?,
             Marker::U64 => {
                 let n = self.cursor.read_data_u64()?;
-                if n <= i64::MAX as u64 {
-                    self.build.int(n as i64)
-                } else {
-                    self.build.uint(n)
+                match i64::try_from(n) {
+                    Ok(n) => visitor.visit_i64(n)?,
+                    Err(_) => visitor.visit_u64(n)?,
                 }
             }
-            Marker::I8 => {
-                let n = self.cursor.read_data_i8()?;
-                self.build.int(n as i64)
-            }
-            Marker::I16 => {
-                let n = self.cursor.read_data_i16()?;
-                self.build.int(n as i64)
-            }
-            Marker::I32 => {
-                let n = self.cursor.read_data_i32()?;
-                self.build.int(n as i64)
-            }
-            Marker::I64 => {
-                let n = self.cursor.read_data_i64()?;
-                self.build.int(n)
-            }
+            Marker::I8 => visitor.visit_i64(self.cursor.read_data_i8()? as i64)?,
+            Marker::I16 => visitor.visit_i64(self.cursor.read_data_i16()? as i64)?,
+            Marker::I32 => visitor.visit_i64(self.cursor.read_data_i32()? as i64)?,
+            Marker::I64 => visitor.visit_i64(self.cursor.read_data_i64()?)?,
 
             Marker::F32 => {
                 let f = self.cursor.read_data_f32()? as f64;
-                return Ok((self.build.float(f), f.is_nan()));
+                return Ok((visitor.visit_f64(f)?, f.is_nan()));
             }
             Marker::F64 => {
                 let f = self.cursor.read_data_f64()?;
-                return Ok((self.build.float(f), f.is_nan()));
+                return Ok((visitor.visit_f64(f)?, f.is_nan()));
             }
 
-            Marker::FixStr(len) => self.str_body(len as usize)?,
+            Marker::FixStr(len) => self.str_body(visitor, len as usize)?,
             Marker::Str8 => {
                 let len = self.cursor.read_data_u8()? as usize;
-                self.str_body(len)?
+                self.str_body(visitor, len)?
             }
             Marker::Str16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                self.str_body(len)?
+                self.str_body(visitor, len)?
             }
             Marker::Str32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                self.str_body(len)?
+                self.str_body(visitor, len)?
             }
 
             Marker::Bin8 => {
                 let len = self.cursor.read_data_u8()? as usize;
-                self.bin_body(len)?
+                visitor.visit_bytes(self.take(len)?)?
             }
             Marker::Bin16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                self.bin_body(len)?
+                visitor.visit_bytes(self.take(len)?)?
             }
             Marker::Bin32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                self.bin_body(len)?
+                visitor.visit_bytes(self.take(len)?)?
             }
 
-            Marker::FixArray(len) => return self.array_body(len as usize, depth),
+            Marker::FixArray(len) => return self.seq(visitor, len as usize, depth),
             Marker::Array16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                return self.array_body(len, depth);
+                return self.seq(visitor, len, depth);
             }
             Marker::Array32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                return self.array_body(len, depth);
+                return self.seq(visitor, len, depth);
             }
 
-            Marker::FixMap(len) => return self.map_body(len as usize, depth),
+            Marker::FixMap(len) => return self.map(visitor, len as usize, depth),
             Marker::Map16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                return self.map_body(len, depth);
+                return self.map(visitor, len, depth);
             }
             Marker::Map32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                return self.map_body(len, depth);
+                return self.map(visitor, len, depth);
             }
 
-            Marker::FixExt1 => self.ext(1)?,
-            Marker::FixExt2 => self.ext(2)?,
-            Marker::FixExt4 => self.ext(4)?,
-            Marker::FixExt8 => self.ext(8)?,
-            Marker::FixExt16 => self.ext(16)?,
+            Marker::FixExt1 => self.ext(visitor, 1)?,
+            Marker::FixExt2 => self.ext(visitor, 2)?,
+            Marker::FixExt4 => self.ext(visitor, 4)?,
+            Marker::FixExt8 => self.ext(visitor, 8)?,
+            Marker::FixExt16 => self.ext(visitor, 16)?,
             Marker::Ext8 => {
                 let len = self.cursor.read_data_u8()? as usize;
-                self.ext(len)?
+                self.ext(visitor, len)?
             }
             Marker::Ext16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                self.ext(len)?
+                self.ext(visitor, len)?
             }
             Marker::Ext32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                self.ext(len)?
+                self.ext(visitor, len)?
             }
 
             Marker::Reserved => return Err(Error::InvalidType),
         };
         Ok((value, false))
-    }
-
-    /// Read an array's elements as the top-level value, spending the budget
-    /// the array itself would.
-    fn items(&mut self) -> Result<Vec<B::Value>, Error> {
-        spend(self.budget, 1)?;
-        let len = match read_marker(&mut self.cursor).map_err(|_| Error::Truncated)? {
-            Marker::FixArray(len) => len as usize,
-            Marker::Array16 => self.cursor.read_data_u16()? as usize,
-            Marker::Array32 => self.cursor.read_data_u32()? as usize,
-            _ => return Err(Error::Malformed("payload must be an array")),
-        };
-        // Bounded by the bytes left, as `array_body` bounds its reservation.
-        let mut items = Vec::with_capacity(len.min(self.cursor.len()));
-        for _ in 0..len {
-            items.push(self.read(1)?.0);
-        }
-        Ok(items)
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
@@ -288,78 +278,149 @@ impl<'a, B: Build> Reader<'a, '_, B> {
         Ok(head)
     }
 
-    fn str_body(&mut self, len: usize) -> Result<B::Value, Error> {
-        let bytes = self.take(len)?;
-        let text = core::str::from_utf8(bytes).map_err(|_| Error::Utf8)?;
-        Ok(self.build.str(text))
+    fn str_body<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
+        let text = core::str::from_utf8(self.take(len)?).map_err(|_| Error::Utf8)?;
+        visitor.visit_str(text)
     }
 
-    fn bin_body(&mut self, len: usize) -> Result<B::Value, Error> {
-        let bytes = self.take(len)?;
-        Ok(self.build.bin(bytes))
-    }
-
-    fn array_body(&mut self, len: usize, depth: usize) -> Result<(B::Value, bool), Error> {
-        // Every msgpack value is at least one byte, so the element count
-        // cannot exceed the bytes remaining; cap the pre-allocation at that
-        // bound so a forged `array 32` length cannot trigger a huge eager
-        // allocation before the read loop reaches the clean `Truncated`.
-        let mut array = self.build.array(len.min(self.cursor.len()));
-        let mut nan = false;
-        for _ in 0..len {
-            let (item, item_nan) = self.read(depth + 1)?;
-            nan |= item_nan;
-            self.build.push(&mut array, item);
+    fn seq<V: Visitor>(
+        &mut self,
+        visitor: V,
+        len: usize,
+        depth: usize,
+    ) -> Result<(V::Value, bool), Error> {
+        let mut elements = Elements {
+            decoder: self,
+            left: len,
+            depth,
+            nan: false,
+        };
+        let value = visitor.visit_seq(&mut elements)?;
+        if elements.left > 0 {
+            return Err(Error::Malformed("an array's visitor left elements unread"));
         }
-        Ok((self.build.end_array(array), nan))
+        Ok((value, elements.nan))
     }
 
-    fn map_body(&mut self, len: usize, depth: usize) -> Result<(B::Value, bool), Error> {
-        // A pair is at least two bytes — a key byte and a value byte — so half
-        // the remaining byte count bounds the pair count, the tight analogue of
-        // `array_body`'s one-byte-per-element bound. Capping the
-        // pre-allocation here stops a forged `map 32` length from reserving a
-        // huge table before the read loop reaches the clean `Truncated`.
-        let mut map = self.build.map(len.min(self.cursor.len() / 2));
-        let mut nan = false;
-        // A host keeping the map in a hash table compares each NaN-holding key
-        // with every one before it, as all NaNs hash alike and none equals
-        // another, so each costs one value more for every such key before it.
-        let mut nan_keys = 0;
-        for _ in 0..len {
-            let (key, key_nan) = self.read(depth + 1)?;
-            if key_nan {
-                spend(self.budget, nan_keys)?;
-                nan_keys += 1;
-            }
-            let (value, value_nan) = self.read(depth + 1)?;
-            nan |= key_nan || value_nan;
-            self.build.insert(&mut map, key, value);
+    fn map<V: Visitor>(
+        &mut self,
+        visitor: V,
+        len: usize,
+        depth: usize,
+    ) -> Result<(V::Value, bool), Error> {
+        let mut entries = Entries {
+            decoder: self,
+            left: len,
+            depth,
+            nan: false,
+            nan_keys: 0,
+            value_due: false,
+        };
+        let value = visitor.visit_map(&mut entries)?;
+        if entries.left > 0 || entries.value_due {
+            return Err(Error::Malformed("a map's visitor left entries unread"));
         }
-        Ok((self.build.end_map(map), nan))
+        Ok((value, entries.nan))
     }
 
-    fn ext(&mut self, len: usize) -> Result<B::Value, Error> {
+    fn ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
         let ty = *self.take(1)?.first().ok_or(Error::Truncated)? as i8;
         match ty {
             EXT_SYMBOL => {
-                let payload = self.take(len)?;
-                let name = core::str::from_utf8(payload).map_err(|_| Error::Utf8)?;
-                Ok(self.build.sym(name))
+                let name = core::str::from_utf8(self.take(len)?).map_err(|_| Error::Utf8)?;
+                visitor.visit_sym(name)
             }
             EXT_HANDLE => {
                 if len != 4 {
                     return Err(Error::InvalidHandle);
                 }
-                let payload = self.take(4)?;
-                let id = u32::from_be_bytes(payload.try_into().unwrap());
+                let id = u32::from_be_bytes(self.take(4)?.try_into().unwrap());
                 if id == 0 || id > MAX_HANDLE_ID {
                     return Err(Error::InvalidHandle);
                 }
-                Ok(self.build.handle(id))
+                visitor.visit_handle(id)
             }
             _ => Err(Error::InvalidType),
         }
+    }
+}
+
+/// An array's elements as the decoder hands them out.
+struct Elements<'d, 'a> {
+    decoder: &'d mut Decoder<'a>,
+    left: usize,
+    depth: usize,
+    nan: bool,
+}
+
+impl SeqAccess for Elements<'_, '_> {
+    fn next_element_seed<V: Visitor>(&mut self, visitor: V) -> Result<Option<V::Value>, Error> {
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        let (value, nan) = self.decoder.value(visitor, self.depth + 1)?;
+        self.nan |= nan;
+        Ok(Some(value))
+    }
+
+    // Every msgpack value is at least one byte, so the element count cannot
+    // exceed the bytes left; bounding the hint there keeps a forged `array 32`
+    // length from reserving a huge buffer before the read reaches `Truncated`.
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.left.min(self.decoder.cursor.len()))
+    }
+}
+
+/// A map's entries as the decoder hands them out.
+struct Entries<'d, 'a> {
+    decoder: &'d mut Decoder<'a>,
+    left: usize,
+    depth: usize,
+    nan: bool,
+    nan_keys: usize,
+    /// A key has been read and its value has not.
+    value_due: bool,
+}
+
+impl MapAccess for Entries<'_, '_> {
+    fn next_key_seed<K: Visitor>(&mut self, visitor: K) -> Result<Option<K::Value>, Error> {
+        if self.value_due {
+            return Err(Error::Malformed(
+                "a map's visitor read a key before a value",
+            ));
+        }
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        let (key, nan) = self.decoder.value(visitor, self.depth + 1)?;
+        // A host keeping the map in a hash table compares each NaN-holding key
+        // with every one before it, as all NaNs hash alike and none equals
+        // another, so each costs one value more for every such key before it.
+        if nan {
+            spend(&mut self.decoder.budget, self.nan_keys)?;
+            self.nan_keys += 1;
+        }
+        self.nan |= nan;
+        self.value_due = true;
+        Ok(Some(key))
+    }
+
+    fn next_value_seed<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error> {
+        if !self.value_due {
+            return Err(Error::Malformed("a map's visitor read a value with no key"));
+        }
+        self.value_due = false;
+        let (value, nan) = self.decoder.value(visitor, self.depth + 1)?;
+        self.nan |= nan;
+        Ok(value)
+    }
+
+    // A pair is at least two bytes, a key byte and a value byte, so half the
+    // bytes left bound the entry count, as `Elements` bounds its elements.
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.left.min(self.decoder.cursor.len() / 2))
     }
 }
 
@@ -850,6 +911,76 @@ mod tests {
             (refused_within(&payload, 7), refused_within(&payload, 6)),
             (false, true),
             "a NaN value, or a NaN key in another map, must cost no more than one value"
+        );
+    }
+
+    /// Reads an array's first element and stops.
+    struct FirstOnly;
+
+    impl Visitor for FirstOnly {
+        type Value = ();
+
+        fn visit_i64(self, _: i64) -> Result<(), Error> {
+            Ok(())
+        }
+        fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<(), Error> {
+            seq.next_element_seed(FirstOnly).map(|_| ())
+        }
+    }
+
+    #[test]
+    fn a_visitor_leaving_elements_unread_is_refused() {
+        // [1, 2]: the visitor reads only the 1.
+        let mut decoder = Decoder::new(&[0x92, 0x01, 0x02]);
+        assert!(
+            matches!(decoder.read(FirstOnly), Err(Error::Malformed(_))),
+            "an array whose visitor stops before its last element must be refused, \
+             or the next read would start inside it"
+        );
+    }
+
+    #[test]
+    fn a_type_the_visitor_does_not_take_is_refused() {
+        // "a", a str the visitor has no `visit_str` for.
+        let mut decoder = Decoder::new(&[0xa1, b'a']);
+        assert!(
+            matches!(decoder.read(FirstOnly), Err(Error::Malformed(_))),
+            "a value of a type the visitor does not take must be refused, not dropped"
+        );
+    }
+
+    #[test]
+    fn end_refuses_bytes_left_after_the_value() {
+        let mut decoder = Decoder::new(&[0x01, 0x02]);
+        decoder.read(FirstOnly).expect("the first value reads");
+        assert!(
+            matches!(decoder.end(), Err(Error::Malformed(_))),
+            "bytes left after the payload value must be refused"
+        );
+    }
+
+    /// Reads a map's first key and stops before its value.
+    struct KeyOnly;
+
+    impl Visitor for KeyOnly {
+        type Value = ();
+
+        fn visit_i64(self, _: i64) -> Result<(), Error> {
+            Ok(())
+        }
+        fn visit_map<A: MapAccess>(self, mut map: A) -> Result<(), Error> {
+            map.next_key_seed(KeyOnly).map(|_| ())
+        }
+    }
+
+    #[test]
+    fn a_visitor_leaving_a_value_unread_is_refused() {
+        // {1 => 2}: the visitor reads the key and not its value.
+        let mut decoder = Decoder::new(&[0x81, 0x01, 0x02]);
+        assert!(
+            matches!(decoder.read(KeyOnly), Err(Error::Malformed(_))),
+            "a map whose visitor stops after a key must be refused, \
+             or the next read would start at that key's value"
         );
     }
 }

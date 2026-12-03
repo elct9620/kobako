@@ -42,6 +42,8 @@ An overlay is how one endpoint's Codec speaks to its own objects. It decodes a p
 | mruby guest | `kobako-codec` | `kobako-mruby`'s `msgpack` module |
 | `ext/` | none | none |
 
+A Codec defines the seam an overlay builds through, as serde's `Deserializer` drives a `Visitor`. The Codec keeps the framing and the bounds, and each overlay makes its own objects from the values it is handed.
+
 The Ruby gem writes its Codec itself, so its overlay sits beside it. The transport and the context decode a payload and restore its Handles through the Handle walk. `ext/` holds no objects to bind a Codec to. A Codec kobako does not ship places its overlay wherever its objects live, even outside this repository. An overlay belongs to the wire, unlike the Filesystem's Overlay.
 
 ---

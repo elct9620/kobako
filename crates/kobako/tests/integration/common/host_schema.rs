@@ -2,7 +2,7 @@
 //! the values these tests exchange with the bundled guest, and nothing the
 //! SDK's own value tree adds.
 
-use kobako_codec::msgpack::codec::{Build, Decoder, Encoder, Error};
+use kobako_codec::msgpack::codec::{Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor};
 
 /// What the guest answers, as far as these tests read it.
 #[derive(Debug, Clone, PartialEq)]
@@ -12,8 +12,6 @@ pub enum Plain {
     Str(String),
     List(Vec<Plain>),
     Map(Vec<(Plain, Plain)>),
-    /// Any other type, by name; these tests never expect one.
-    Other(&'static str),
 }
 
 /// The bytes of a `run` or Call payload carrying `args` and no keywords.
@@ -42,7 +40,10 @@ pub fn encode(value: &Plain) -> Vec<u8> {
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Plain, Error> {
-    Decoder::new(bytes).read_sole_into(&mut PlainBuild)
+    let mut decoder = Decoder::new(bytes);
+    let value = decoder.read(PlainVisitor)?;
+    decoder.end()?;
+    Ok(value)
 }
 
 fn write(encoder: &mut Encoder, value: &Plain) -> Result<(), Error> {
@@ -61,60 +62,38 @@ fn write(encoder: &mut Encoder, value: &Plain) -> Result<(), Error> {
                 write(encoder, value)
             })
         }
-        Plain::Other(_) => Err(Error::InvalidType),
     }
 }
 
-struct PlainBuild;
+/// Makes a `Plain` of each value the decoder reads; any other type is
+/// refused, as these tests never expect one.
+#[derive(Clone, Copy)]
+struct PlainVisitor;
 
-impl Build for PlainBuild {
+impl Visitor for PlainVisitor {
     type Value = Plain;
-    type Array = Vec<Plain>;
-    type Map = Vec<(Plain, Plain)>;
 
-    fn nil(&mut self) -> Plain {
-        Plain::Nil
+    fn visit_unit(self) -> Result<Plain, Error> {
+        Ok(Plain::Nil)
     }
-    fn bool(&mut self, _: bool) -> Plain {
-        Plain::Other("bool")
+    fn visit_i64(self, value: i64) -> Result<Plain, Error> {
+        Ok(Plain::Int(value))
     }
-    fn int(&mut self, value: i64) -> Plain {
-        Plain::Int(value)
+    fn visit_str(self, text: &str) -> Result<Plain, Error> {
+        Ok(Plain::Str(text.to_owned()))
     }
-    fn uint(&mut self, value: u64) -> Plain {
-        i64::try_from(value).map_or(Plain::Other("uint"), Plain::Int)
+    fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Plain, Error> {
+        let mut items = Vec::new();
+        while let Some(item) = seq.next_element_seed(self)? {
+            items.push(item);
+        }
+        Ok(Plain::List(items))
     }
-    fn float(&mut self, _: f64) -> Plain {
-        Plain::Other("float")
-    }
-    fn str(&mut self, text: &str) -> Plain {
-        Plain::Str(text.to_owned())
-    }
-    fn bin(&mut self, _: &[u8]) -> Plain {
-        Plain::Other("bin")
-    }
-    fn sym(&mut self, _: &str) -> Plain {
-        Plain::Other("sym")
-    }
-    fn handle(&mut self, _: u32) -> Plain {
-        Plain::Other("handle")
-    }
-    fn array(&mut self, capacity: usize) -> Vec<Plain> {
-        Vec::with_capacity(capacity)
-    }
-    fn push(&mut self, array: &mut Vec<Plain>, item: Plain) {
-        array.push(item);
-    }
-    fn end_array(&mut self, array: Vec<Plain>) -> Plain {
-        Plain::List(array)
-    }
-    fn map(&mut self, capacity: usize) -> Vec<(Plain, Plain)> {
-        Vec::with_capacity(capacity)
-    }
-    fn insert(&mut self, map: &mut Vec<(Plain, Plain)>, key: Plain, value: Plain) {
-        map.push((key, value));
-    }
-    fn end_map(&mut self, map: Vec<(Plain, Plain)>) -> Plain {
-        Plain::Map(map)
+    fn visit_map<A: MapAccess>(self, mut map: A) -> Result<Plain, Error> {
+        let mut pairs = Vec::new();
+        while let Some(key) = map.next_key_seed(self)? {
+            pairs.push((key, map.next_value_seed(self)?));
+        }
+        Ok(Plain::Map(pairs))
     }
 }

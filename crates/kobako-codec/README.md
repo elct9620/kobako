@@ -29,7 +29,7 @@ every target.
 ## Usage
 
 Add the crate, then write a payload value by value and read one into your
-own objects through a `Build`.
+own objects through a `Visitor`.
 
 ```toml
 [dependencies]
@@ -49,8 +49,10 @@ encoder.write_sym("force")?;
 encoder.write_bool(true)?;
 let payload = encoder.into_bytes();
 
-// `MyObjects` implements `Build`, making this endpoint's own objects.
-let decoded = Decoder::new(&payload_from_the_wire).read_sole_into(&mut MyObjects)?;
+// `MyVisitor` implements `Visitor`, making this endpoint's own objects.
+let mut decoder = Decoder::new(&payload_from_the_wire);
+let decoded = decoder.read(MyVisitor)?;
+decoder.end()?;
 ```
 
 ## License

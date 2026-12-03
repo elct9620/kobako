@@ -3,7 +3,7 @@
 //! Each direction makes the other side's form once, with no `CodecValue`
 //! tree between: a write walks mruby values straight into an `Encoder`,
 //! and a read builds mruby objects straight from the bytes through
-//! `MrbBuild`.
+//! `MrbVisitor`.
 //!
 //! The write is the single guest→host value walk, shared by the `#eval` /
 //! `#run` outcome, the yield-block result, and the dispatch Call args and
@@ -17,7 +17,7 @@ use crate::runtime::Kobako;
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{ForEach, Integer, IntoValue, RArray, RHash, RString, Symbol, Value};
-use kobako_codec::msgpack::codec::{Build, Encoder};
+use kobako_codec::msgpack::codec::{Encoder, Error, MapAccess, SeqAccess, Visitor};
 
 // The write caps at the same depth the decoder enforces; the constant lives
 // in `kobako-codec` so the two guest walks share one bound.
@@ -31,8 +31,8 @@ enum Refusal {
     Codec,
 }
 
-impl From<kobako_codec::msgpack::codec::Error> for Refusal {
-    fn from(_: kobako_codec::msgpack::codec::Error) -> Self {
+impl From<Error> for Refusal {
+    fn from(_: Error) -> Self {
         Refusal::Codec
     }
 }
@@ -228,74 +228,88 @@ fn name_of(kobako: &Kobako, symbol: Symbol) -> Option<String> {
     String::from_utf8(symbol.name_bytes(kobako.mrb()).ok()?).ok()
 }
 
-/// Builds mruby objects straight from the wire bytes, so a decode makes each
+/// Makes mruby objects straight from the wire bytes, so a decode makes each
 /// guest value once.
-pub(crate) struct MrbBuild<'k> {
+#[derive(Clone, Copy)]
+pub(crate) struct MrbVisitor<'k> {
     kobako: &'k Kobako,
 }
 
 impl Kobako {
-    pub(crate) fn mrb_build(&self) -> MrbBuild<'_> {
-        MrbBuild { kobako: self }
+    pub(crate) fn mrb_visitor(&self) -> MrbVisitor<'_> {
+        MrbVisitor { kobako: self }
     }
 }
 
-impl Build for MrbBuild<'_> {
+impl Visitor for MrbVisitor<'_> {
     type Value = Value;
-    type Array = RArray;
-    type Map = RHash;
 
-    fn nil(&mut self) -> Value {
-        qnil().as_value()
+    fn visit_unit(self) -> Result<Value, Error> {
+        Ok(qnil().as_value())
     }
-    fn bool(&mut self, value: bool) -> Value {
-        value.into_value(self.kobako.mrb())
+    fn visit_bool(self, value: bool) -> Result<Value, Error> {
+        Ok(value.into_value(self.kobako.mrb()))
     }
-    fn int(&mut self, value: i64) -> Value {
-        value.into_value(self.kobako.mrb())
+    fn visit_i64(self, value: i64) -> Result<Value, Error> {
+        Ok(value.into_value(self.kobako.mrb()))
     }
-    fn uint(&mut self, value: u64) -> Value {
-        value.into_value(self.kobako.mrb())
+    fn visit_u64(self, value: u64) -> Result<Value, Error> {
+        Ok(value.into_value(self.kobako.mrb()))
     }
-    fn float(&mut self, value: f64) -> Value {
-        value.into_value(self.kobako.mrb())
+    fn visit_f64(self, value: f64) -> Result<Value, Error> {
+        Ok(value.into_value(self.kobako.mrb()))
     }
-    fn str(&mut self, text: &str) -> Value {
-        self.kobako.mrb().str_new(text.as_bytes()).as_value()
+    fn visit_str(self, text: &str) -> Result<Value, Error> {
+        Ok(self.kobako.mrb().str_new(text.as_bytes()).as_value())
     }
-    fn bin(&mut self, bytes: &[u8]) -> Value {
-        self.kobako.mrb().str_new(bytes).as_value()
+    fn visit_bytes(self, bytes: &[u8]) -> Result<Value, Error> {
+        Ok(self.kobako.mrb().str_new(bytes).as_value())
     }
-    fn sym(&mut self, name: &str) -> Value {
+    fn visit_sym(self, name: &str) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
         // Only a name past mruby's symbol length limit fails to intern; it
         // degrades to the String.
-        match mrb.intern(name.as_bytes()) {
+        Ok(match mrb.intern(name.as_bytes()) {
             Ok(id) => id.into_value(mrb),
             Err(_) => mrb.str_new(name.as_bytes()).as_value(),
+        })
+    }
+    fn visit_handle(self, id: u32) -> Result<Value, Error> {
+        Ok(self.kobako.mint_handle(id))
+    }
+    fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
+        let mrb = self.kobako.mrb();
+        let array = mrb.ary_new_capa(seq.size_hint().unwrap_or(0));
+        while let Some(item) = seq.next_element_seed(self)? {
+            // Fresh array, never frozen — the push cannot raise.
+            let _ = array.push(mrb, item);
         }
+        Ok(array.as_value())
     }
-    fn handle(&mut self, id: u32) -> Value {
-        self.kobako.mint_handle(id)
+    fn visit_map<A: MapAccess>(self, mut map: A) -> Result<Value, Error> {
+        let mrb = self.kobako.mrb();
+        let hash = mrb.hash_new();
+        while let Some(key) = map.next_key_seed(self)? {
+            let value = map.next_value_seed(self)?;
+            // Fresh hash, never frozen — the set cannot raise.
+            let _ = hash.aset(mrb, key, value);
+        }
+        Ok(hash.as_value())
     }
-    fn array(&mut self, capacity: usize) -> RArray {
-        self.kobako.mrb().ary_new_capa(capacity)
-    }
-    fn push(&mut self, array: &mut RArray, item: Value) {
-        // Fresh array, never frozen — the push cannot raise.
-        let _ = array.push(self.kobako.mrb(), item);
-    }
-    fn end_array(&mut self, array: RArray) -> Value {
-        array.as_value()
-    }
-    fn map(&mut self, _capacity: usize) -> RHash {
-        self.kobako.mrb().hash_new()
-    }
-    fn insert(&mut self, map: &mut RHash, key: Value, value: Value) {
-        // Fresh hash, never frozen — the set cannot raise.
-        let _ = map.aset(self.kobako.mrb(), key, value);
-    }
-    fn end_map(&mut self, map: RHash) -> Value {
-        map.as_value()
+}
+
+/// Makes the elements of an array payload, building no array to hold them;
+/// anything but an array is refused.
+pub(crate) struct ItemsVisitor<'k>(pub(crate) MrbVisitor<'k>);
+
+impl Visitor for ItemsVisitor<'_> {
+    type Value = Vec<Value>;
+
+    fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Vec<Value>, Error> {
+        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        while let Some(item) = seq.next_element_seed(self.0)? {
+            items.push(item);
+        }
+        Ok(items)
     }
 }

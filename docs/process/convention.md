@@ -309,6 +309,7 @@ These names come from another side, and each stays as that side spells it. The s
 | rustc_lexer, for a lexer's methods, each named for the token it lexes | `group`, `brace`, `octal` |
 | fancy-regex, for a value kobako hands it | `BACKTRACK_LIMIT`, for `backtrack_limit` |
 | MessagePack | `ext`, `bin`, `str` |
+| serde, for a Codec's type side and the seam its Overlays build through | `Visitor`, `visit_seq`, `SeqAccess`, `next_element_seed`, `from_slice`, `end` |
 | Minitest | `test_`, `assert_equal` |
 | connection_pool | `Pool#with` |
 | Rails EventReporter, for a run's record | `subscribe`, `emit` |

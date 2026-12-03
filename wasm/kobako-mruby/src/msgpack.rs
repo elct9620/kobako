@@ -10,8 +10,10 @@
 
 mod convert;
 
+use convert::ItemsVisitor;
+
 use beni::{ForEach, FromValue, RArray, RHash, Symbol, Value};
-use kobako_codec::msgpack::codec::Decoder;
+use kobako_codec::msgpack::codec::{Decoder, Visitor};
 
 use crate::codec::{Arguments, CodecError, PayloadCodec};
 use crate::runtime::Kobako;
@@ -32,7 +34,8 @@ impl PayloadCodec for MsgpackCodec {
     /// names all Symbols.
     fn decode_run_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Arguments, CodecError> {
         let mrb = kobako.mrb();
-        let frame = RArray::from_value(read_sole(kobako, bytes)?).ok_or(CodecError::Malformed)?;
+        let frame = RArray::from_value(read_sole(bytes, kobako.mrb_visitor())?)
+            .ok_or(CodecError::Malformed)?;
         let [args, kwargs] = frame
             .to_array::<Value, 2>(mrb)
             .map_err(|_| CodecError::Malformed)?;
@@ -65,19 +68,19 @@ impl PayloadCodec for MsgpackCodec {
     }
 
     fn decode_reply_value(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
-        read_sole(kobako, bytes)
+        read_sole(bytes, kobako.mrb_visitor())
     }
 
     fn decode_yield_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Vec<Value>, CodecError> {
-        Decoder::new(bytes)
-            .read_sole_items_into(&mut kobako.mrb_build())
-            .map_err(|_| CodecError::Malformed)
+        read_sole(bytes, ItemsVisitor(kobako.mrb_visitor()))
     }
 }
 
-/// Read a sole payload value straight into mruby objects.
-fn read_sole(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
-    Decoder::new(bytes)
-        .read_sole_into(&mut kobako.mrb_build())
-        .map_err(|_| CodecError::Malformed)
+/// Read a payload's one value as `visitor` makes it, refusing any bytes
+/// after it.
+fn read_sole<V: Visitor>(bytes: &[u8], visitor: V) -> Result<V::Value, CodecError> {
+    let mut decoder = Decoder::new(bytes);
+    let value = decoder.read(visitor).map_err(|_| CodecError::Malformed)?;
+    decoder.end().map_err(|_| CodecError::Malformed)?;
+    Ok(value)
 }

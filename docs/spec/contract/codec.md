@@ -87,43 +87,209 @@ impl<'a> Decoder<'a> {
 }
 ```
 
-## `Build`
+## `Visitor`
 
-What a read makes of each value, so an endpoint builds its own objects
-straight from the bytes.
+What an overlay makes of each value the decoder reads, as its `Value`.
+It builds its own objects straight from the bytes, and a type it does not
+take is refused.
 
 ```rust
-pub trait Build {}
+pub trait Visitor: Sized {}
 ```
 
-## `Decoder::read_into`
+## `Visitor::visit_unit`
 
-Read the next value into what a `Build` makes of it.
+Make the object for a nil.
 
 ```rust
-impl<'a> Decoder<'a> {
-    pub fn read_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {}
+pub trait Visitor {
+    fn visit_unit(self) -> Result<Self::Value, Error>;
 }
 ```
 
-## `Decoder::read_sole_into`
+## `Visitor::visit_bool`
 
-Read the one value the bytes hold into what a `Build` makes of it,
-refusing any bytes after it.
+Make the object for a boolean.
 
 ```rust
-impl<'a> Decoder<'a> {
-    pub fn read_sole_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {}
+pub trait Visitor {
+    fn visit_bool(self, value: bool) -> Result<Self::Value, Error>;
 }
 ```
 
-## `Decoder::read_sole_items_into`
+## `Visitor::visit_i64`
 
-Read the one array the bytes hold, building each element and no array.
+Make the object for an integer that fits an `i64`.
+
+```rust
+pub trait Visitor {
+    fn visit_i64(self, value: i64) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_u64`
+
+Make the object for an integer above `i64::MAX`.
+
+```rust
+pub trait Visitor {
+    fn visit_u64(self, value: u64) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_f64`
+
+Make the object for a float.
+
+```rust
+pub trait Visitor {
+    fn visit_f64(self, value: f64) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_str`
+
+Make the object for a UTF-8 string.
+
+```rust
+pub trait Visitor {
+    fn visit_str(self, text: &str) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_bytes`
+
+Make the object for a byte string.
+
+```rust
+pub trait Visitor {
+    fn visit_bytes(self, bytes: &[u8]) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_sym`
+
+Make the object for a Symbol, by its name.
+
+```rust
+pub trait Visitor {
+    fn visit_sym(self, name: &str) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_handle`
+
+Make the object for a Capability Handle, by its id.
+
+```rust
+pub trait Visitor {
+    fn visit_handle(self, id: u32) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_seq`
+
+Make the object for an array, reading every element from the access.
+
+```rust
+pub trait Visitor {
+    fn visit_seq<A: SeqAccess>(self, seq: A) -> Result<Self::Value, Error>;
+}
+```
+
+## `Visitor::visit_map`
+
+Make the object for a map, reading every entry from the access.
+
+```rust
+pub trait Visitor {
+    fn visit_map<A: MapAccess>(self, map: A) -> Result<Self::Value, Error>;
+}
+```
+
+## `SeqAccess`
+
+The elements of an array, read one at a time.
+
+```rust
+pub trait SeqAccess {}
+```
+
+## `SeqAccess::next_element_seed`
+
+Read the next element as a visitor makes it, or none past the last.
+
+```rust
+pub trait SeqAccess {
+    fn next_element_seed<V: Visitor>(&mut self, visitor: V) -> Result<Option<V::Value>, Error>;
+}
+```
+
+## `SeqAccess::size_hint`
+
+The elements left, bounded by the bytes left to hold them.
+
+```rust
+pub trait SeqAccess {
+    fn size_hint(&self) -> Option<usize>;
+}
+```
+
+## `MapAccess`
+
+The entries of a map, read one at a time, each key before its value.
+
+```rust
+pub trait MapAccess {}
+```
+
+## `MapAccess::next_key_seed`
+
+Read the next key as a visitor makes it, or none past the last.
+
+```rust
+pub trait MapAccess {
+    fn next_key_seed<K: Visitor>(&mut self, visitor: K) -> Result<Option<K::Value>, Error>;
+}
+```
+
+## `MapAccess::next_value_seed`
+
+Read the value of the key just read, as a visitor makes it.
+
+```rust
+pub trait MapAccess {
+    fn next_value_seed<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error>;
+}
+```
+
+## `MapAccess::size_hint`
+
+The entries left, bounded by the bytes left to hold them.
+
+```rust
+pub trait MapAccess {
+    fn size_hint(&self) -> Option<usize>;
+}
+```
+
+## `Decoder::read`
+
+Read the next value, handing it to a visitor.
 
 ```rust
 impl<'a> Decoder<'a> {
-    pub fn read_sole_items_into<B: Build>(&mut self, build: &mut B) -> Result<Vec<B::Value>, Error> {}
+    pub fn read<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error> {}
+}
+```
+
+## `Decoder::end`
+
+Refuse any bytes left after the payload value.
+
+```rust
+impl<'a> Decoder<'a> {
+    pub fn end(&self) -> Result<(), Error> {}
 }
 ```
 
