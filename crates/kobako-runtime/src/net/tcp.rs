@@ -230,7 +230,7 @@ impl TcpSock {
         let mut state = self.state();
         match (refused.or(state.inet.err.as_ref()), &state.phase) {
             (Some(err), _) => span.close(&[(Key::Borrowed("exception"), errno_exception(err))]),
-            (None, Phase::Connecting) => state.connecting = Some(span),
+            (None, Phase::Connecting) => state.connecting = Some(span.detached()),
             (None, _) => span.close(&[]),
         }
     }

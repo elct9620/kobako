@@ -20,6 +20,33 @@ class TestObservabilityHttpRequests < Minitest::Test
     end
   RUBY
 
+  # A Service called, and its block reading the body, while the guest still
+  # holds the response.
+  HELD_GET = <<~RUBY
+    Net::HTTP.new("127.0.0.1", %<port>d).request(Net::HTTP::Get.new("/greeting")) do |response|
+      Host::Audit.call { response.read_body }
+    end
+    nil
+  RUBY
+
+  # The name of +span+'s parent, and what each of its events carries.
+  def placed(events, span)
+    entry, exit = events.select { |event| event.name == span }
+    [events.find { |event| event.id == entry.parent_id }.name, exit.payload]
+  end
+
+  # @behavior OB-070
+  def test_a_service_called_while_a_response_is_held_is_recorded_beside_the_request
+    with_http_server do |port, _seen|
+      sandbox = http_sandbox(port).bind("Host::Audit", ->(&block) { block.call.bytesize })
+      events = sandbox.eval(format(HELD_GET, port: port)).events
+
+      assert_equal ["sandbox:guest", {}], placed(events, "service:call"),
+                   "a guest calling a Service inside Net::HTTP#request's block must record the service:call " \
+                   "span under sandbox:guest, closed with no forced mark"
+    end
+  end
+
   def span(events)
     entry = events.find { |event| event.name == "net:http_request" && event.phase == :entry }
     [entry, events.find { |event| event.phase == :exit && event.id == entry&.id }]

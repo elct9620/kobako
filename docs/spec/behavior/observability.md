@@ -786,3 +786,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an open guest span |
 | When | the guest closes it with a `label`, `exception`, `forced`, or `kobako.` key among its fields |
 | Then | the span closes with no payload, and the exit counts as dropped. A later span thus never opens inside one its guest already left |
+
+## `OB-070` A Service called while a response is held is recorded beside the request
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-039` |
+| relates | `OB-008`, `OB-043` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| When | the guest calls a Service while it still holds a response |
+| Then | the `service:call` entry names the `sandbox:guest` entry as its parent, and its exit is not forced. The request's exit thus closes nothing that never ran inside it |

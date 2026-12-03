@@ -103,7 +103,12 @@ impl NameLookup {
                     .map_err(|_| LookupError::Again)
             });
         match place {
-            Ok(place) => Ok(Self::query(resolver, name, Arc::new(place), span)),
+            Ok(place) => Ok(Self::query(
+                resolver,
+                name,
+                Arc::new(place),
+                span.map(Span::detached),
+            )),
             Err(failed) => {
                 if let Some(span) = span {
                     span.close(&answer_payload(&Err(failed)));

@@ -26,7 +26,7 @@ kobako splits observation as Linux does. A tracepoint writes events through what
 
 ## Span Tree
 
-An entry and its exit share an id, so a subscriber pairs them into a span. The parent is the innermost span open when an entry is written. Each run is the root of its own record, so a nested run starts its own.
+An entry and its exit share an id, so a subscriber pairs them into a span. The parent is the innermost span open when an entry is written. A request, a lookup, or a connect can outlive the call that started it. It then stops being the innermost, so a span opened meanwhile stands beside it. Each run is the root of its own record, so a nested run starts its own.
 
 ```
 sandbox:invocation
