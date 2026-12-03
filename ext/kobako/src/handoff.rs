@@ -232,9 +232,18 @@ pub(crate) struct Line {
     /// How many times the guest waited for its caller to take the GVL and
     /// take an ask up, and how long in all.
     gvl: Mutex<(u64, Duration)>,
+    /// Whether the caller runs what the guest asked of it, the guest waiting
+    /// for its answer.
+    answering: AtomicBool,
 }
 
 impl Line {
+    /// Whether the guest waits for its caller to answer what it asked, so a
+    /// run the caller starts now nests in this one.
+    pub(crate) fn is_answering(&self) -> bool {
+        self.answering.load(Ordering::SeqCst)
+    }
+
     /// Count the wait from the guest's last ask until now, as the caller,
     /// holding the GVL, takes the ask up.
     pub(crate) fn take_up(&self) {
@@ -347,7 +356,9 @@ impl Line {
 
     /// Run `job` as the guest asked, then answer it.
     pub(crate) fn answer(&self, job: Job) {
+        self.answering.store(true, Ordering::SeqCst);
         let panic = catch_unwind(AssertUnwindSafe(job)).err();
+        self.answering.store(false, Ordering::SeqCst);
         self.to_guest.put(Reply::Answer(panic));
     }
 
@@ -371,8 +382,12 @@ impl Line {
         // guest ran the job or caught its panic, so nothing it borrows is gone
         // first.
         let job: Job = unsafe { std::mem::transmute(job) };
+        // The guest runs again until it answers, then waits as before.
+        let answering = self.answering.swap(false, Ordering::SeqCst);
         self.to_guest.put(Reply::Job(job));
-        if let Some(panic) = serve() {
+        let ended = serve();
+        self.answering.store(answering, Ordering::SeqCst);
+        if let Some(panic) = ended {
             resume_unwind(panic);
         }
         result.expect("an answered job ran")
@@ -749,6 +764,7 @@ pub(crate) fn start(
         waiting,
         asked: Mutex::new(None),
         gvl: Mutex::new((0, Duration::ZERO)),
+        answering: AtomicBool::new(false),
     });
     let guest_line = line.clone();
     let guest_job: GuestJob = Box::new(move || {

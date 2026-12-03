@@ -27,6 +27,7 @@ use magnus::rb_sys::AsRawValue;
 use magnus::value::BoxValue;
 use magnus::{Error as MagnusError, Ruby, Value};
 
+use super::errors;
 use super::gvl;
 use super::handoff::{self, Line};
 
@@ -342,6 +343,23 @@ pub(crate) fn fiber_id() -> FiberId {
     // SAFETY: `rb_fiber_current` reads the calling thread's own execution
     // context, which a thread holding the GVL may.
     unsafe { rb_sys::rb_fiber_current() }
+}
+
+/// Refuse a run the calling Fiber starts while its own run's guest runs, as
+/// what Ruby runs between two callbacks starts one: a trap handler or a
+/// finalizer. The run it would share has a guest going on beside it, so it
+/// nests in nothing, as CRuby refuses a Mutex in a trap handler.
+pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
+    let beside = current_run()
+        .and_then(|state| state.innermost_line())
+        .is_some_and(|line| !line.is_answering());
+    match beside {
+        true => Err(errors::trap_err(
+            ruby,
+            "a run cannot start while its Fiber's run is running its guest",
+        )),
+        false => Ok(()),
+    }
 }
 
 /// The run the calling Fiber is in, asked while holding the GVL.

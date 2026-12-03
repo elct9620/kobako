@@ -78,6 +78,10 @@ So waiting there would never end, and the nested run raises instead. Set the
 limit to the runs your Host App keeps going at once, nested ones counted. A
 limit below two is refused, as one run and its nested run need a thread each.
 
+A trap handler or a finalizer can land while a run's guest computes. A run it
+starts on that Fiber raises `Kobako::TrapError`: no callback holds the guest,
+so the new run has nothing to nest in.
+
 ### Host Limits
 
 A run also takes address space from the process, and the first on a guest

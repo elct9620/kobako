@@ -3008,3 +3008,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | two Sandboxes whose timeouts and cpu timeouts differ |
 | When | each has a run cut short by each cap |
 | Then | each cap's message is the same on both. A message relayed to a script's author so tells nothing of the host |
+
+## `S-303` A run a trap handler starts as the guest computes is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-227`, `S-289` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox on the main Thread, keeping or releasing the GVL, whose trap handler runs another Sandbox |
+| When | the signal arrives as the guest computes |
+| Then | the handler's run raises `Kobako::TrapError`, and the run it landed on answers. No callback holds that run's guest, so the new one nests in nothing. CRuby refuses a Mutex in a trap handler the same way |

@@ -73,6 +73,43 @@ class TestE2ETrapDuringRun < Minitest::Test
     end
   end
 
+  # Prints what a run the handler starts raised and what the run it landed
+  # on answers.
+  NESTING_CHILD = <<~RUBY
+    require "kobako"
+    require "tmpdir"
+    gate = Dir.mktmpdir
+    wasm = ENV.fetch("KOBAKO_WASM")
+    sandbox = Kobako::Sandbox.new(wasm_path: wasm, gvl: ARGV.fetch(0).to_sym)
+                             .mount("/gate", Kobako::Filesystem::Bind.new(gate), access: :read_write)
+    other = Kobako::Sandbox.new(wasm_path: wasm)
+    started = nil
+    trap("USR1") do
+      started = begin
+        other.eval("1").value
+      rescue Kobako::TrapError => e
+        e.message
+      end
+      File.write(File.join(gate, "go"), "1")
+    end
+    Process.detach(spawn("until [ -e \#{gate}/computing ]; do sleep 0.01; done; kill -USR1 \#{Process.pid}"))
+    answered = sandbox.eval('File.write("/gate/computing", "1"); nil until File.exist?("/gate/go"); 2').value
+    print [started, answered, other.eval("3").value].inspect
+  RUBY
+
+  # @behavior S-303
+  def test_a_run_a_trap_handler_starts_as_the_guest_computes_is_refused
+    skip "Windows has no SIGUSR1" if Gem.win_platform?
+
+    %i[hold release].each do |gvl|
+      assert_equal '["Sandbox#eval failed: a run cannot start while its Fiber\'s run is running its guest", 2, 3]',
+                   run_ruby(NESTING_CHILD, gvl.to_s),
+                   "Sandbox#eval inside a trap handler that lands as another Sandbox#eval (gvl: #{gvl}) " \
+                   "computes on the main Thread must raise Kobako::TrapError, the run it landed on must " \
+                   "still answer, and a run after both must answer"
+    end
+  end
+
   private
 
   def run_child(gvl, callback)
