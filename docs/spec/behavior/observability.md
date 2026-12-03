@@ -710,7 +710,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, and an endpoint where nothing listens |
 | When | the guest opens a TCPSocket there and rescues the failure |
-| Then | the `net:connect` exit carries `ECONNREFUSED` as its exception |
+| Then | the `net:connect` exit's exception names the class `Errno::ECONNREFUSED`, the one the guest rescued |
 
 ## `OB-064` A Ruby Filesystem's method is recorded from the call to its answer
 
@@ -723,7 +723,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, with a Ruby Filesystem mounted whose `open` raises `Errno::EPERM` |
 | When | the guest opens a file there and rescues the failure |
-| Then | a `filesystem:call` entry carries the method `open`, and its exit carries the errno as its exception |
+| Then | a `filesystem:call` entry carries the method `open`, and its exit's exception names the class `Errno::EPERM` |
 
 ## `OB-065` A Mount's block is recorded with what it was asked and its answer
 

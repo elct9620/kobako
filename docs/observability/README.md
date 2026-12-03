@@ -58,6 +58,16 @@ Every Wasm Driver writes both of its spans as part of what `invoke` promises. A 
 
 A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`.
 
+An exception is a class and a message. kobako's own failures have no Ruby exception, so each names a class of its own.
+
+| Failure | Class | Message |
+|---|---|---|
+| a run, a Service, or a guest's block | the Ruby exception's class | its message |
+| a system call, as a connect or a Ruby Filesystem's method | the `Errno` class Ruby raises, as `Errno::ECONNREFUSED` | the failure's name |
+| an HTTP request | `HttpError` | the failure's kind, as `Denied` |
+| a name lookup | `LookupError` | the failure's kind, as `NoName` |
+| a credential with no value to send | `CredentialUnavailable` | empty |
+
 ## Tracepoint Placement
 
 A span is written where its work happens, as Linux places a tracepoint in the subsystem doing the work. `kobako-runtime` finds the run's `Recorder` on its task, as a Linux task holds its perf context. So every Frontend records the spans beneath the guest alike.

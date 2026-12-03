@@ -85,9 +85,9 @@ class TestObservabilityNetworkSettles < Minitest::Test
     closed = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
     value, _, exit = connect(loopback_sandbox(closed), closed)
 
-    assert_equal ["Errno::ECONNREFUSED", %w[Errno ConnectionRefused]],
+    assert_equal ["Errno::ECONNREFUSED", %w[Errno::ECONNREFUSED ConnectionRefused]],
                  [value, exit&.payload&.fetch(:exception, nil)],
                  "a guest's TCPSocket.new to an endpoint where nothing listens must close its net:connect span " \
-                 "with the refusal as its exception"
+                 "with the class the guest rescued, Errno::ECONNREFUSED, as its exception's"
   end
 end

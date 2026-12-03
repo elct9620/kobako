@@ -45,10 +45,10 @@ class TestObservabilityCallbacks < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", RefusingFilesystem.new)
     value, entry, exit = rescued(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
 
-    assert_equal ["Errno::EPERM", { method: "open" }, { exception: %w[Errno NotPermitted] }],
+    assert_equal ["Errno::EPERM", { method: "open" }, { exception: %w[Errno::EPERM NotPermitted] }],
                  [value, entry&.payload, exit&.payload],
                  "a guest's File.read through a Ruby Filesystem whose open raises Errno::EPERM must record a " \
-                 "filesystem:call span naming open, closed with the errno as its exception"
+                 "filesystem:call span naming open, closed with Errno::EPERM as its exception's class"
   end
 
   # @behavior OB-065

@@ -72,9 +72,15 @@ impl Value {
 }
 
 /// The `exception` a span closes with when a call it traces failed with
-/// `err`, whichever side of the frontend wrote it.
+/// `err`, whichever side of the frontend wrote it: the class Ruby raises
+/// for its POSIX name, as `Errno::ENOENT`, or `SystemCallError` for one
+/// without a name, as Ruby raises for an errno it has no class for.
 pub fn errno_exception(err: &crate::Errno) -> Value {
-    Value::exception("Errno", format!("{err:?}"))
+    let class = match err.posix_name() {
+        Some(name) => format!("Errno::{name}"),
+        None => "SystemCallError".to_owned(),
+    };
+    Value::exception(class, format!("{err:?}"))
 }
 
 /// The first `max` bytes of `text`, cut on a character boundary.
@@ -490,6 +496,23 @@ mod tests {
             ],
             "closing a span must first close the span still open inside it as forced, then itself \
              with its own payload"
+        );
+    }
+
+    // @behavior OB-063
+    #[test]
+    fn an_errno_is_recorded_under_the_class_ruby_raises_for_it() {
+        assert_eq!(
+            (
+                errno_exception(&crate::Errno::ConnectionRefused),
+                errno_exception(&crate::Errno::Other("odd".into())),
+            ),
+            (
+                Value::exception("Errno::ECONNREFUSED", "ConnectionRefused"),
+                Value::exception("SystemCallError", "Other(\"odd\")"),
+            ),
+            "a refused connect must be recorded as Errno::ECONNREFUSED, and a failure with no \
+             POSIX name as SystemCallError"
         );
     }
 
