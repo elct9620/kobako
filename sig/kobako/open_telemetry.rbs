@@ -9,9 +9,44 @@ module Kobako
       def emit: (Kobako::Execution execution, Exception? _error) -> void
     end
 
-    class Translator
+    module Conventions
       GUEST_SPAN: String
+      HTTP_REQUEST: String
+      CONNECT: String
+      KNOWN_METHODS: Array[String]
+      SIGNATURE_KEYS: Array[String]
+      REDACTED: String
 
+      type attributes = Hash[String, untyped]
+
+      def self?.name: (Kobako::Event event) -> String
+
+      def self?.kind: (Kobako::Event event) -> Symbol
+
+      def self?.entry_attributes: (Kobako::Event event) -> attributes
+
+      def self?.exit_attributes: (Kobako::Event event) -> attributes
+
+      def self?.error_status: (Kobako::Event event) -> String?
+
+      def self?.prefixed: (Hash[Symbol, untyped] payload) -> attributes
+
+      def self?.known_method: (String method) -> String?
+
+      def self?.request: (String method, String url) -> attributes
+
+      def self?.target: (String url) -> attributes
+
+      def self?.redacted: (URI::Generic uri) -> URI::Generic
+
+      def self?.redacted_pair: (String pair) -> String
+
+      def self?.response: (Integer? status) -> attributes
+
+      def self?.peer: (String address) -> attributes
+    end
+
+    class Translator
       @tracer: untyped
       @guest_tracer: untyped
       @execution: Kobako::Execution
@@ -30,7 +65,7 @@ module Kobako
 
       def finish: (Kobako::Event event) -> void
 
-      def fail_with: (untyped span, [String, String] exception, Time time) -> void
+      def fail_with: (untyped span, Kobako::Event event) -> void
 
       def annotate_root: (untyped span) -> void
 

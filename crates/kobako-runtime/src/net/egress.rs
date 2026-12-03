@@ -49,7 +49,13 @@ pub fn send(
 ) -> Result<Arc<Exchange>, HttpError> {
     let span = Span::open(
         "net:http_request",
-        &[(Key::Borrowed("url"), Value::text(url_of(&request)))],
+        &[
+            (
+                Key::Borrowed("method"),
+                Value::text(request.method.as_str()),
+            ),
+            (Key::Borrowed("url"), Value::text(url_of(&request))),
+        ],
     );
     let sent = start(net, cred, request);
     if let Some(span) = span {

@@ -11,4 +11,5 @@ target :lib do
   library "forwardable"
   library "delegate"
   library "ipaddr"
+  library "uri"
 end

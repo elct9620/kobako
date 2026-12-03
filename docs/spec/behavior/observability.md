@@ -36,7 +36,9 @@ A record has a fixed room, so a long run can fill it. A full record keeps its fi
 
 ### OpenTelemetry
 
-kobako ships one subscriber, which turns a record into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it. The rest of an exit says what it says under the `kobako.` prefix.
+kobako ships one subscriber, which turns a record into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it.
+
+A span the semantic conventions name stably takes their words, as an HTTP request does. Any other keeps kobako's under the `kobako.` prefix. A span starts with what its entry carried, since a sampler reads only that.
 
 A guest span is the guest's own, so it keeps the guest's names under a tracer of its own.
 
@@ -430,7 +432,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest sends an HTTP request there and reads the response |
-| Then | a `net:http_request` entry carries the URL, and its exit carries the response status |
+| Then | a `net:http_request` entry carries the method and the URL, and its exit carries the response status |
 
 ## `OB-040` A refused HTTP request closes at once with its failure
 
@@ -799,3 +801,78 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest calls a Service while it still holds a response |
 | Then | the `service:call` entry names the `sandbox:guest` entry as its parent, and its exit is not forced. The request's exit thus closes nothing that never ran inside it |
+
+## `OB-071` An OpenTelemetry span starts with what its entry carried
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+| relates | `OB-009` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber on a tracer provider whose sampler keeps what each span started with |
+| When | a sampled run that called a Service is handed to it |
+| Then | the `service:call` span started with `kobako.target` and `kobako.method` |
+
+## `OB-072` An HTTP request becomes a client span named by its method
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+| relates | `OB-039` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose guest sent a GET that was answered 201 |
+| When | the run is handed to it |
+| Then | a client span named `GET` carries the method, the server's address and port, the full URL, and the status. Its status stays unset |
+
+## `OB-073` A response from 400 up marks its span as an error by its status
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-072` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose guest sent a GET that was answered 404 |
+| When | the run is handed to it |
+| Then | the span ends with an error status without a description and `error.type` `404`. It carries no exception event |
+
+## `OB-074` A failed span carries its exception's class as its error type
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-031` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose script raised `RuntimeError` |
+| When | the run is handed to it |
+| Then | the root span carries `error.type` `RuntimeError` |
+
+## `OB-075` A signature in a request's query stays out of its span
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-072` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose guest sent a GET with `sig=secret` in its query |
+| When | the run is handed to it |
+| Then | the span's `url.full` reads `sig=REDACTED`, and the rest as the guest named it |
+
+## `OB-076` A TCP connect's span carries its peer's address and port
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+| relates | `OB-062` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose guest connected a TCPSocket |
+| When | the run is handed to it |
+| Then | the `net:connect` span carries `network.peer.address` and `network.peer.port` |

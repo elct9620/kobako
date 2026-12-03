@@ -7,5 +7,6 @@ module Kobako
   end
 end
 
+require_relative "open_telemetry/conventions"
 require_relative "open_telemetry/translator"
 require_relative "open_telemetry/subscriber"

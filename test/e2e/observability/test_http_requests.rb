@@ -57,7 +57,7 @@ class TestObservabilityHttpRequests < Minitest::Test
     with_http_server do |port, _seen|
       entry, exit = span(http_sandbox(port).eval(format(GET, port: port)).events)
 
-      assert_equal [{ url: "http://127.0.0.1:#{port}/greeting?lang=en" }, { status: 201 }],
+      assert_equal [{ method: "GET", url: "http://127.0.0.1:#{port}/greeting?lang=en" }, { status: 201 }],
                    [entry&.payload, exit&.payload],
                    "a guest's Net::HTTP#get on a sampled Sandbox must record a net:http_request span from the " \
                    "URL it named to the status it read back"

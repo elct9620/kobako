@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "opentelemetry/sdk"
+
+# E2E — the words the OpenTelemetry subscriber gives a run's spans: an HTTP
+# request as the semantic conventions name a client span, a connect by its
+# peer, a failure by its class, and each entry's payload as the span starts.
+class TestObservabilityOpenTelemetryConventions < Minitest::Test
+  include E2eGuestHelper
+  include NetworkLoopback
+  include NetworkSandboxes
+
+  # A sampler that keeps every span and what each one started with.
+  class Recording
+    attr_reader :started
+
+    def initialize = @started = {}
+
+    def should_sample?(name:, attributes:, **rest)
+      @started[name] = attributes
+      OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name: name, attributes: attributes, **rest)
+    end
+
+    def description = "Recording"
+  end
+
+  GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
+  CONNECT = 'TCPSocket.new("127.0.0.1", %<port>d).close'
+  NOT_FOUND = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n"
+
+  def setup
+    @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
+    @sampler = Recording.new
+    @provider = OpenTelemetry::SDK::Trace::TracerProvider.new(sampler: @sampler)
+    @provider.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(@exporter))
+    @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider)
+  end
+
+  # The span named +name+ that +execution+'s record becomes.
+  def span_of(execution, name)
+    @subscriber.emit(execution, nil)
+    @exporter.finished_spans.find { |span| span.name == name }
+  end
+
+  def get(port, path) = http_sandbox(port).eval(format(GET, port: port, path: path))
+
+  # @behavior OB-071
+  def test_a_span_starts_with_what_its_entry_carried
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).bind("Host::Audit", -> { 1 })
+    span_of(sandbox.eval("Host::Audit.call"), "service:call")
+
+    assert_equal({ "kobako.target" => "Host::Audit", "kobako.method" => "call" }, @sampler.started["service:call"],
+                 "a guest's Host::Audit.call must start its service:call span with kobako.target and " \
+                 "kobako.method, so a sampler reads them")
+  end
+
+  # @behavior OB-072
+  def test_an_http_request_becomes_a_client_span_named_by_its_method
+    with_http_server do |port, _seen|
+      span = span_of(get(port, "/greeting?lang=en"), "GET")
+      expected = { "http.request.method" => "GET", "server.address" => "127.0.0.1", "server.port" => port,
+                   "url.full" => "http://127.0.0.1:#{port}/greeting?lang=en", "http.response.status_code" => 201 }
+
+      assert_equal [:client, expected, OpenTelemetry::Trace::Status::UNSET],
+                   [span&.kind, span&.attributes, span&.status&.code],
+                   "a guest's Net::HTTP#get answered 201 must become a client span named GET carrying the " \
+                   "method, the server, the URL, and the status, with its status unset"
+    end
+  end
+
+  # @behavior OB-073
+  def test_a_response_of_404_marks_its_span_as_an_error_by_its_status
+    with_answering_server(NOT_FOUND) do |port|
+      span = span_of(get(port, "/missing"), "GET")
+
+      assert_equal [OpenTelemetry::Trace::Status::ERROR, "", "404", []],
+                   [span&.status&.code, span&.status&.description, span&.attributes&.fetch("error.type", nil),
+                    span&.events.to_a],
+                   "a guest's Net::HTTP#get answered 404 must end its span with an error status of no " \
+                   "description, error.type 404, and no exception event"
+    end
+  end
+
+  # @behavior OB-074
+  def test_a_failed_span_carries_its_exceptions_class_as_its_error_type
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
+    error = assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }
+
+    assert_equal "RuntimeError", span_of(error.execution, "sandbox:invocation")&.attributes&.fetch("error.type", nil),
+                 "a script raising RuntimeError must end its root span with error.type RuntimeError"
+  end
+
+  # @behavior OB-075
+  def test_a_signature_in_a_requests_query_stays_out_of_its_span
+    with_http_server do |port, _seen|
+      span = span_of(get(port, "/greeting?sig=secret&lang=en"), "GET")
+
+      assert_equal "http://127.0.0.1:#{port}/greeting?sig=REDACTED&lang=en", span&.attributes&.fetch("url.full", nil),
+                   "a guest's Net::HTTP#get of a URL whose query carries sig=secret must record url.full with " \
+                   "sig=REDACTED and the rest as the guest named it"
+    end
+  end
+
+  # @behavior OB-076
+  def test_a_tcp_connect_carries_its_peers_address_and_port
+    with_listening_server do |port|
+      span = span_of(loopback_sandbox(port).eval(format(CONNECT, port: port)), "net:connect")
+
+      assert_equal({ "network.peer.address" => "127.0.0.1", "network.peer.port" => port }, span&.attributes,
+                   "a guest's TCPSocket.new must become a net:connect span carrying network.peer.address and " \
+                   "network.peer.port")
+    end
+  end
+end

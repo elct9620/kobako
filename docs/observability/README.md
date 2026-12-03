@@ -144,3 +144,18 @@ A record has a fixed room, so a long run costs no more than a short one. It keep
 | bytes per text | 4096 | Linux's `trace_marker` write |
 
 An entry is kept only with room for its exit, so every span kept closes. A span still open when the run ends is closed as `forced: true`.
+
+## OpenTelemetry
+
+An event is kobako's own, so it follows no exporter's model. The subscriber kobako ships is the one place a record takes OpenTelemetry's words. A span the semantic conventions name stably takes theirs, and any other keeps kobako's under `kobako.`.
+
+| Span | Becomes | Why |
+|---|---|---|
+| `net:http_request` | a client span named by its method, with `http.request.method`, `server.address`, `server.port`, `url.full`, `http.response.status_code` | the HTTP conventions are stable, and a backend reads a dependency from them |
+| `net:connect` | `network.peer.address`, `network.peer.port` | the network conventions are stable |
+| a lookup, a filesystem call, the rest | `kobako.<key>` | their conventions are still in development |
+| a guest span | the guest's label and keys, under the tracer `kobako.guest` | the names are the guest's own |
+
+A span starts with what its entry carried, since a sampler reads only that. A failure sets an error status and `error.type`: the exception's class, or the status of a response from 400 up. `url.full` keeps back a URL's credentials and the signatures in its query.
+
+A request carries no `traceparent` header. The guest is untrusted and its peers are whatever it reaches, so a trace id is not theirs to learn.
