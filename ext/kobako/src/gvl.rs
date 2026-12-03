@@ -126,7 +126,7 @@ unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
 /// to its answer, as Linux traces a FUSE request from its send to its end:
 /// `entry` says what was asked, and `exit` what `f` answered. A caller gone
 /// leaves the span to close as forced with the run.
-pub(crate) fn callback<R>(
+pub(crate) fn reenter_as_span<R>(
     name: &'static str,
     entry: &Payload,
     f: impl FnOnce() -> R,

@@ -167,7 +167,7 @@ pub(crate) fn sleep<T>(f: impl FnOnce() -> T) -> T {
 /// `sched_info` keeps that as `run_delay`, apart from what the task slept on.
 /// A wait under way counts none of it as its resource's delay, so the
 /// frontend counts it as its own.
-pub fn run_delay<T>(f: impl FnOnce() -> T) -> T {
+pub fn wait_to_run<T>(f: impl FnOnce() -> T) -> T {
     let started = Instant::now();
     let answer = f();
     let current = Task::current();

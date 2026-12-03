@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 /// How long one thread's wait spins, sized by how its last waits ended as KVM
 /// sizes a virtual CPU's halt polling: a wait that slept and was met within
-/// `LIMIT` would have been met by a longer spin, so the window doubles; one
-/// met later was never worth a spin, so it halves, and closes below `FLOOR`.
+/// `MAX` would have been met by a longer spin, so the window doubles; one
+/// met later was never worth a spin, so it halves, and closes below `MIN`.
 /// It starts closed. The window only sizes a spin; `Spinners::spin` keeps
 /// the other half of KVM's rule, that a poll leaves its CPU to other work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,11 +21,11 @@ pub(crate) struct Window(Duration);
 
 impl Window {
     /// The shortest window worth opening, as KVM's `halt_poll_ns_grow_start`.
-    const FLOOR: Duration = Duration::from_micros(10);
+    const MIN: Duration = Duration::from_micros(10);
 
     /// The longest window, as KVM's `halt_poll_ns` on x86: past it a sleep
     /// and a wakeup cost less than the spin.
-    const LIMIT: Duration = Duration::from_micros(200);
+    const MAX: Duration = Duration::from_micros(200);
 
     pub(crate) const fn new() -> Self {
         Self(Duration::ZERO)
@@ -36,15 +36,15 @@ impl Window {
         if waited <= self.0 {
             // The spin was refused or lost a race; a spin this long meets it.
             self
-        } else if waited > Self::LIMIT {
+        } else if waited > Self::MAX {
             let half = self.0 / 2;
-            Self(if half < Self::FLOOR {
+            Self(if half < Self::MIN {
                 Duration::ZERO
             } else {
                 half
             })
-        } else if waited < Self::LIMIT {
-            Self((self.0 * 2).clamp(Self::FLOOR, Self::LIMIT))
+        } else if waited < Self::MAX {
+            Self((self.0 * 2).clamp(Self::MIN, Self::MAX))
         } else {
             self
         }
@@ -131,7 +131,7 @@ mod tests {
         );
         assert_eq!(
             after_near_misses(1),
-            Window(Window::FLOOR),
+            Window(Window::MIN),
             "a wait met soon after it slept must have the next one spin first"
         );
     }
@@ -140,12 +140,12 @@ mod tests {
     fn a_wait_spins_twice_as_long_each_time_one_is_met_soon_after_the_spin() {
         assert_eq!(
             after_near_misses(3),
-            Window(Window::FLOOR * 4),
+            Window(Window::MIN * 4),
             "each wait met soon after its spin must double the next spin"
         );
         assert_eq!(
             after_near_misses(6),
-            Window(Window::LIMIT),
+            Window(Window::MAX),
             "a spin must never grow past its limit"
         );
     }
@@ -155,7 +155,7 @@ mod tests {
         let open = after_near_misses(6);
         assert_eq!(
             open.after_sleep(LATE),
-            Window(Window::LIMIT / 2),
+            Window(Window::MAX / 2),
             "a wait met long after its spin must halve the next spin"
         );
         let closed = (0..12).fold(open, |window, _| window.after_sleep(LATE));
@@ -181,10 +181,10 @@ mod tests {
         let spinners = Spinners::new();
         let filled = AtomicBool::new(false);
         let begun = Instant::now();
-        spinners.spin(&filled, Window(Window::LIMIT));
+        spinners.spin(&filled, Window(Window::MAX));
         let spun = begun.elapsed();
         assert!(
-            spun >= Window::LIMIT,
+            spun >= Window::MAX,
             "a spin must last its window when nothing is handed over, and lasted {spun:?}"
         );
         assert_eq!(
@@ -244,7 +244,7 @@ mod tests {
         let given: Vec<i64> = (0..8)
             .map(|_| {
                 let before = switches();
-                spinners.spin(&filled, Window(Window::LIMIT));
+                spinners.spin(&filled, Window(Window::MAX));
                 switches() - before
             })
             .collect();

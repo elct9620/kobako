@@ -1,0 +1,10 @@
+module Kobako
+  class Sampling
+    @rate: Float?
+    @subscribers: Array[Kobako::Subscribers::subscriber]?
+
+    def initialize: (untyped rate, Array[Kobako::Subscribers::subscriber]? subscribers) -> void
+
+    def draw: () -> Array[Kobako::Subscribers::subscriber]?
+  end
+end

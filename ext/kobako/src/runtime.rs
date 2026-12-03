@@ -53,7 +53,7 @@ use snapshot::Snapshot;
 use trace::Trace;
 
 /// A run's `Snapshot`, and its record when it was sampled.
-type Ran = (Snapshot, Option<Trace>);
+type RunOutput = (Snapshot, Option<Trace>);
 
 /// What the root `sandbox:invocation` exit says ended the run: the Host App's
 /// exception or `throw` held from a callback, the trap, or the guest's own
@@ -199,24 +199,24 @@ fn normalize_caps(caps: RHash) -> Result<RHash, MagnusError> {
 
 /// The most guest threads of this process that carry a run at once.
 fn guest_thread_limit() -> usize {
-    handoff::Guest::limit()
+    handoff::GuestThread::limit()
 }
 
 /// Set the most guest threads of this process that carry a run at once. One
 /// run and a run nested in its callback each stand on one, so fewer than two
 /// is refused as an argument error.
 fn set_guest_thread_limit(limit: usize) -> Result<usize, MagnusError> {
-    if limit < handoff::MIN_GUESTS {
+    if limit < handoff::MIN_GUEST_THREADS {
         let ruby = Ruby::get().expect("Ruby thread");
         return Err(MagnusError::new(
             ruby.exception_arg_error(),
             format!(
                 "guest_thread_limit must be at least {}, got {limit}",
-                handoff::MIN_GUESTS
+                handoff::MIN_GUEST_THREADS
             ),
         ));
     }
-    handoff::Guest::set_limit(limit);
+    handoff::GuestThread::set_limit(limit);
     Ok(limit)
 }
 
@@ -460,7 +460,7 @@ impl Runtime {
         sampled: bool,
         setup: RArray,
         source: RString,
-    ) -> Result<Ran, MagnusError> {
+    ) -> Result<RunOutput, MagnusError> {
         self.invoke(dispatch, emit, sampled, setup, Verb::Eval(to_bytes(source)))
     }
 
@@ -472,7 +472,7 @@ impl Runtime {
         setup: RArray,
         entrypoint: String,
         payload: RString,
-    ) -> Result<Ran, MagnusError> {
+    ) -> Result<RunOutput, MagnusError> {
         self.invoke(
             dispatch,
             emit,
@@ -498,7 +498,7 @@ impl Runtime {
         sampled: bool,
         setup: RArray,
         verb: Verb,
-    ) -> Result<Ran, MagnusError> {
+    ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let name = verb.name();
         let handler = build_handler(dispatch);

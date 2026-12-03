@@ -11,29 +11,4 @@ module Kobako
 
     def self.new: (name: String, phase: phase, id: Integer, parent_id: Integer?, time: Float, payload: Hash[Symbol, untyped]) -> Event
   end
-
-  class Events
-    @trace: Kobako::Trace
-    @to_a: Array[Kobako::Event]?
-    @started_at: Time?
-
-    def initialize: (Kobako::Trace trace) -> void
-
-    def to_a: () -> Array[Kobako::Event]
-
-    def dropped: () -> Integer
-
-    def started_at: () -> Time
-
-    def self.deep_freeze: (untyped value) -> untyped
-  end
-
-  # A sampled run's finished record, held natively.
-  class Trace
-    def events: () -> Array[[String, Kobako::Event::phase, Integer, Integer?, Float, Hash[Symbol, untyped]]]
-
-    def dropped: () -> Integer
-
-    def started_at: () -> Float
-  end
 end

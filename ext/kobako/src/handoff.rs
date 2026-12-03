@@ -4,7 +4,7 @@
 //! its caller's own frame: a Fiber switch, an interrupt, or a raise there
 //! crosses no Wasm frame, and two Fibers' runs on one Thread each keep their
 //! own guest stack. Whatever the guest needs of Ruby comes back to the caller
-//! as a job, run where the caller waits. The caller returns only once its
+//! as a job, run where the caller waits. The caller requeued only once its
 //! guest has ended, as it holds the Ruby objects the guest reaches; the guest
 //! owns all else it reads, so one whose caller never comes back goes on
 //! without it.
@@ -43,7 +43,7 @@ const GUEST_STACK: usize = 8 << 20;
 
 /// One thread's window for one of the waits it makes, kept from a run to the
 /// next, as a run has too few waits to size one.
-type Kept = &'static LocalKey<Cell<Window>>;
+type KeptWindow = &'static LocalKey<Cell<Window>>;
 
 thread_local! {
     // A caller's wait for what its guest hands over.
@@ -94,11 +94,11 @@ struct Mailbox<T> {
     arrived: Condvar,
     spinners: Arc<Spinners>,
     /// The waiting thread's window for this wait.
-    window: Kept,
+    window: KeptWindow,
 }
 
 impl<T> Mailbox<T> {
-    fn new(spinners: Arc<Spinners>, window: Kept) -> Self {
+    fn new(spinners: Arc<Spinners>, window: KeptWindow) -> Self {
         Self {
             values: Mutex::new(VecDeque::new()),
             filled: AtomicBool::new(false),
@@ -378,7 +378,7 @@ impl Line {
         let mut result = None;
         let job: Box<dyn FnOnce() + Send + '_> =
             Box::new(AssertSend(|| result = Some(f())).into_fn());
-        // SAFETY: only the lifetime is erased; `serve` returns only once the
+        // SAFETY: only the lifetime is erased; `serve` requeued only once the
         // guest ran the job or caught its panic, so nothing it borrows is gone
         // first.
         let job: Job = unsafe { std::mem::transmute(job) };
@@ -445,7 +445,7 @@ pub(crate) fn on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
     }
     let mut result = None;
     let job: Box<dyn FnOnce() + Send + '_> = Box::new(AssertSend(|| result = Some(f())).into_fn());
-    // SAFETY: only the lifetime is erased; `ask` returns only once the caller
+    // SAFETY: only the lifetime is erased; `ask` requeued only once the caller
     // ran the job, caught its panic, or is gone and never runs it, so nothing
     // it borrows is gone first.
     let job: Job = unsafe { std::mem::transmute(job) };
@@ -464,7 +464,7 @@ pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
     }
     line.tell_caller(Message::Wait(true));
     sleep();
-    sched::run_delay(|| line.ask(Message::Wait(false)));
+    sched::wait_to_run(|| line.ask(Message::Wait(false)));
 }
 
 /// One wait of a guest's thread, counted among its Sandbox's runs waiting
@@ -507,7 +507,7 @@ impl Drop for CountedWait {
 }
 
 /// Run `wait`, counted in `waiting`, a Sandbox's runs waiting, until it
-/// returns, whatever way it ends.
+/// requeued, whatever way it ends.
 pub(crate) fn count_waiting<R>(waiting: &AtomicUsize, wait: impl FnOnce() -> R) -> R {
     waiting.fetch_add(1, Ordering::SeqCst);
     let _ends = WaitEnd(waiting);
@@ -551,12 +551,12 @@ struct Worker {
 
 /// The fewest guest threads a process keeps: one Thread's run and a run
 /// nested in its callback each stand on one.
-pub(crate) const MIN_GUESTS: usize = 2;
+pub(crate) const MIN_GUEST_THREADS: usize = 2;
 
 /// This process's own guest threads: those waiting for a run, the runs
 /// waiting for one, and the waits spinning on either side of a run, so a
 /// forked child counts none of its parent's.
-struct Guests {
+struct GuestThreads {
     idle: Vec<Worker>,
     /// The threads started and not ended, with those a run is about to start.
     started: usize,
@@ -564,18 +564,18 @@ struct Guests {
     /// process may use, until the Host App sets another.
     limit: usize,
     /// The runs waiting for a thread, the first to come first.
-    turns: VecDeque<Arc<Turn>>,
+    queued: VecDeque<Arc<QueuedRun>>,
     spinners: Arc<Spinners>,
 }
 
-impl Guests {
+impl GuestThreads {
     fn new() -> Self {
         Self {
             idle: Vec::new(),
             started: 0,
             limit: thread::available_parallelism()
-                .map_or(MIN_GUESTS, |cpus| cpus.get().max(MIN_GUESTS)),
-            turns: VecDeque::new(),
+                .map_or(MIN_GUEST_THREADS, |cpus| cpus.get().max(MIN_GUEST_THREADS)),
+            queued: VecDeque::new(),
             spinners: Arc::new(Spinners::new()),
         }
     }
@@ -583,7 +583,7 @@ impl Guests {
     /// A thread for one run, while fewer than the limit carry one: an idle
     /// thread, or leave to start one. A limit set lower leaves the threads
     /// past it idle, and each ends as an idle thread does.
-    fn take(&mut self) -> Option<Guest> {
+    fn take(&mut self) -> Option<GuestThread> {
         if self.started - self.idle.len() >= self.limit {
             return None;
         }
@@ -591,33 +591,33 @@ impl Guests {
         if worker.is_none() {
             self.started += 1;
         }
-        Some(Guest::holding(worker))
+        Some(GuestThread::holding(worker))
     }
 
     /// Hand a thread to each run waiting for one, the first to come first,
     /// while the limit has room, and answer the runs to wake.
-    fn serve_turns(&mut self) -> Vec<Arc<Turn>> {
+    fn serve_queued(&mut self) -> Vec<Arc<QueuedRun>> {
         let mut served = Vec::new();
-        while !self.turns.is_empty() {
+        while !self.queued.is_empty() {
             let Some(guest) = self.take() else { break };
-            let turn = self.turns.pop_front().expect("a run waits");
-            *turn.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(guest);
-            served.push(turn);
+            let run = self.queued.pop_front().expect("a run waits");
+            *run.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(guest);
+            served.push(run);
         }
         served
     }
 }
 
-static GUESTS: ProcessLocal<Guests> = ProcessLocal::new();
+static GUEST_THREADS: ProcessLocal<GuestThreads> = ProcessLocal::new();
 
 /// Run `f` on this process's guest threads.
-fn guests<R>(f: impl FnOnce(&mut Guests) -> R) -> R {
-    GUESTS.with(|guests| f(guests.get_or_insert_with(Guests::new)))
+fn guest_threads<R>(f: impl FnOnce(&mut GuestThreads) -> R) -> R {
+    GUEST_THREADS.with(|guests| f(guests.get_or_insert_with(GuestThreads::new)))
 }
 
 /// One guest thread taken for a run. A run that never starts on it gives it
 /// back as it lets go.
-pub(crate) struct Guest {
+pub(crate) struct GuestThread {
     /// The thread waiting for the run's job, or none where the run has
     /// leave to start one, counted among the threads started.
     worker: Option<Worker>,
@@ -625,55 +625,55 @@ pub(crate) struct Guest {
     held: bool,
 }
 
-impl Guest {
+impl GuestThread {
     fn holding(worker: Option<Worker>) -> Self {
         Self { worker, held: true }
     }
 
     /// The most guest threads that carry a run at once.
     pub(crate) fn limit() -> usize {
-        guests(|guests| guests.limit)
+        guest_threads(|guests| guests.limit)
     }
 
     /// Set the most guest threads that carry a run at once, no fewer than
-    /// `MIN_GUESTS`. A higher limit starts the runs waiting that it has room
+    /// `MIN_GUEST_THREADS`. A higher limit starts the runs waiting that it has room
     /// for at once; a lower one ends no run, and the next one waits.
     pub(crate) fn set_limit(limit: usize) {
-        wake(guests(|guests| {
+        wake(guest_threads(|guests| {
             guests.limit = limit;
-            guests.serve_turns()
+            guests.serve_queued()
         }));
     }
 
     /// A guest thread for a run that starts under another, which keeps a
-    /// thread until this one returns: `None` where every thread carries a
+    /// thread until this one requeued: `None` where every thread carries a
     /// run, as waiting for one would never end.
     pub(crate) fn take() -> Option<Self> {
-        guests(Guests::take)
+        guest_threads(GuestThreads::take)
     }
 
-    /// A guest thread for a run that holds nothing yet, or its turn among
+    /// A guest thread for a run that holds nothing yet, or its place among
     /// those waiting where every thread carries a run. Taking a thread and
     /// standing behind the others are one step, so a thread left meanwhile
     /// is never missed.
-    pub(crate) fn take_or_turn() -> Result<Self, Arc<Turn>> {
+    pub(crate) fn take_or_queue() -> Result<Self, Arc<QueuedRun>> {
         if let Some(guest) = Self::take() {
             return Ok(guest);
         }
-        let turn = Arc::new(Turn {
+        let run = Arc::new(QueuedRun {
             caller: RubyParker::for_run(),
             guest: Mutex::new(None),
         });
-        guests(|guests| {
+        guest_threads(|guests| {
             guests.take().ok_or_else(|| {
-                guests.turns.push_back(turn.clone());
-                turn
+                guests.queued.push_back(run.clone());
+                run
             })
         })
     }
 }
 
-impl Drop for Guest {
+impl Drop for GuestThread {
     fn drop(&mut self) {
         if self.held {
             give(self.worker.take());
@@ -685,36 +685,36 @@ impl Drop for Guest {
 /// has room for to the runs waiting: both are one step under the threads'
 /// lock, so no run that comes later takes a thread first.
 fn give(worker: Option<Worker>) {
-    wake(guests(|guests| {
+    wake(guest_threads(|guests| {
         match worker {
             Some(worker) => guests.idle.push(worker),
             None => guests.started -= 1,
         }
-        guests.serve_turns()
+        guests.serve_queued()
     }));
 }
 
 /// Wake each run handed a thread, the threads' lock let go.
-fn wake(served: Vec<Arc<Turn>>) {
-    for turn in served {
-        turn.caller.unpark();
+fn wake(served: Vec<Arc<QueuedRun>>) {
+    for run in served {
+        run.caller.unpark();
     }
 }
 
 /// A run's place among those waiting for a guest thread.
-pub(crate) struct Turn {
+pub(crate) struct QueuedRun {
     /// What the run's caller sleeps on, as Ruby has a Thread wait, so a
     /// Fiber scheduler runs the Thread's other Fibers meanwhile.
     caller: RubyParker,
     /// The thread handed to the run, until it takes it.
-    guest: Mutex<Option<Guest>>,
+    guest: Mutex<Option<GuestThread>>,
 }
 
-impl Turn {
+impl QueuedRun {
     /// The thread handed to the run, the caller sleeping until there is one
     /// or Ruby wakes it. `None` where Ruby woke it first, and `Err` with what
     /// Ruby raised into the sleep.
-    pub(crate) fn wait(&self) -> Result<Option<Guest>, MagnusError> {
+    pub(crate) fn wait(&self) -> Result<Option<GuestThread>, MagnusError> {
         if let Some(guest) = self.handed() {
             return Ok(Some(guest));
         }
@@ -722,7 +722,7 @@ impl Turn {
         Ok(self.handed())
     }
 
-    fn handed(&self) -> Option<Guest> {
+    fn handed(&self) -> Option<GuestThread> {
         self.guest
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -732,7 +732,7 @@ impl Turn {
     /// Give the run's place up, as its caller waits no more. A thread handed
     /// to it meanwhile and not taken goes to the next run waiting.
     pub(crate) fn leave(self: &Arc<Self>) {
-        guests(|guests| guests.turns.retain(|turn| !Arc::ptr_eq(turn, self)));
+        guest_threads(|guests| guests.queued.retain(|run| !Arc::ptr_eq(run, self)));
         drop(self.handed());
     }
 }
@@ -742,14 +742,14 @@ impl Turn {
 /// may never come back for it. A host with no thread to start for it answers
 /// why, and the run never starts.
 pub(crate) fn start(
-    mut guest: Guest,
+    mut guest: GuestThread,
     task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
     waiting: Arc<AtomicUsize>,
     run: impl FnOnce() + Send + 'static,
 ) -> io::Result<Arc<Line>> {
-    let spinners = guests(|guests| guests.spinners.clone());
+    let spinners = guest_threads(|guests| guests.spinners.clone());
     let line = Arc::new(Line {
         to_caller: Mailbox::new(spinners.clone(), &FOR_GUEST),
         to_guest: Mailbox::new(spinners.clone(), &FOR_REPLY),
@@ -809,7 +809,7 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
 /// Take the thread waiting on `jobs` off the idle list, unless a caller took
 /// it first; both happen under the list's lock, so never both.
 fn leave_idle(jobs: &Arc<Mailbox<GuestJob>>) -> bool {
-    guests(|guests| {
+    guest_threads(|guests| {
         let idle = &mut guests.idle;
         match idle
             .iter()
@@ -833,14 +833,14 @@ mod tests {
 
     #[ruby_test]
     fn a_guest_thread_no_run_started_on_is_there_for_the_next_run() {
-        let taken: Vec<Guest> = std::iter::from_fn(Guest::take).collect();
+        let taken: Vec<GuestThread> = std::iter::from_fn(GuestThread::take).collect();
         assert!(
-            Guest::take().is_none(),
+            GuestThread::take().is_none(),
             "a run starting under another must find no guest thread once every one is taken"
         );
         let kept = taken.len();
         drop(taken);
-        let again: Vec<Guest> = std::iter::from_fn(Guest::take).collect();
+        let again: Vec<GuestThread> = std::iter::from_fn(GuestThread::take).collect();
         assert_eq!(
             again.len(),
             kept,
@@ -852,10 +852,10 @@ mod tests {
     /// An idle guest thread taken for a run, one started first where the
     /// process has none. It needs no Ruby, and runs longer than a Ruby test
     /// may, so it stands beside them.
-    fn idle_guest() -> Guest {
+    fn idle_guest() -> GuestThread {
         let give_up = Instant::now() + IDLE_LIMIT;
         loop {
-            let mut guest = Guest::take().expect("a guest thread is free for the test");
+            let mut guest = GuestThread::take().expect("a guest thread is free for the test");
             if guest.worker.is_some() {
                 return guest;
             }
@@ -863,7 +863,7 @@ mod tests {
                 Instant::now() < give_up,
                 "no started guest thread went idle"
             );
-            let spinners = guests(|guests| guests.spinners.clone());
+            let spinners = guest_threads(|guests| guests.spinners.clone());
             spawn(Box::new(|| Box::new(|| {})), spinners).expect("the host starts a guest thread");
             guest.held = false;
             thread::sleep(Duration::from_millis(50));

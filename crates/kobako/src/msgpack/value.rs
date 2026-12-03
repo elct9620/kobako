@@ -73,15 +73,15 @@ impl Encode for Value {
 
 impl Decode for Value {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, Error> {
-        decoder.read(Tree)
+        decoder.read(ValueVisitor)
     }
 }
 
 /// Makes a `Value` of each value the decoder reads.
 #[derive(Clone, Copy)]
-struct Tree;
+struct ValueVisitor;
 
-impl Visitor for Tree {
+impl Visitor for ValueVisitor {
     type Value = Value;
 
     fn visit_unit(self) -> Result<Value, Error> {

@@ -3,7 +3,7 @@
 require_relative "capture"
 require_relative "codec"
 require_relative "errors"
-require_relative "event"
+require_relative "events"
 require_relative "execution"
 require_relative "outcome"
 require_relative "usage"

@@ -85,7 +85,7 @@ impl Policy<MountRequest<'_>> for RubyPolicy {
                     false
                 })
         };
-        gvl::callback("mount:policy", &asked, called, |allowed| {
+        gvl::reenter_as_span("mount:policy", &asked, called, |allowed| {
             vec![(Key::Borrowed("allowed"), TraceValue::Bool(*allowed))]
         })
         .unwrap_or(false)

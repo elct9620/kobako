@@ -17,7 +17,7 @@ pub const MAX_LABEL: usize = 64;
 
 /// The bytes a span exit's fields keep together, as Linux caps one write
 /// to `trace_marker`.
-pub const MAX_FIELDS: usize = MAX_TEXT;
+pub const MAX_FIELD_BYTES: usize = MAX_TEXT;
 
 /// The guest spans open at once, as many as the guest's room can keep.
 const MAX_OPEN: usize = MAX_GUEST_EVENTS / 2;
@@ -89,7 +89,7 @@ fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
         .iter()
         .map_while(|&(key, field)| {
             kept += size_of_field(key, field);
-            (kept <= MAX_FIELDS).then(|| (Key::Owned(key.to_owned()), value_of(field)))
+            (kept <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
     if let Some((class, message)) = exit.exception {
@@ -264,7 +264,7 @@ mod tests {
         });
         assert_eq!(
             guest_exit(&trace).map(|e| e.payload.len()),
-            Some(MAX_FIELDS / size_of::<(Key, Value)>()),
+            Some(MAX_FIELD_BYTES / size_of::<(Key, Value)>()),
             "a guest exit with 10000 fields of an empty key and no value must keep only as many \
              as 4096 bytes hold"
         );

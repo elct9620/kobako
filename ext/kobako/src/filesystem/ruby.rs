@@ -157,7 +157,7 @@ fn ask_or<T>(
             Ok(()) => Errno::Other(String::new()),
         })
     };
-    gvl::callback(
+    gvl::reenter_as_span(
         "filesystem:call",
         &[method],
         called,

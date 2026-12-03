@@ -80,22 +80,22 @@ fn guest_thread(
     ruby: &Ruby,
     waiting: &Arc<AtomicUsize>,
     scheduled: bool,
-) -> Result<handoff::Guest, MagnusError> {
+) -> Result<handoff::GuestThread, MagnusError> {
     if run::starts_under_another(ruby, scheduled) {
-        return handoff::Guest::take().ok_or_else(|| {
+        return handoff::GuestThread::take().ok_or_else(|| {
             errors::trap_err(
                 ruby,
                 "no guest thread is free for a run started under another",
             )
         });
     }
-    let turn = match handoff::Guest::take_or_turn() {
+    let queued = match handoff::GuestThread::take_or_queue() {
         Ok(guest) => return Ok(guest),
-        Err(turn) => turn,
+        Err(queued) => queued,
     };
     waiting.fetch_add(1, Ordering::SeqCst);
     let waiter = ruby.obj_wrap(RunWaiter {
-        turn,
+        queued,
         waiting: waiting.clone(),
         ended: AtomicBool::new(false),
     });
@@ -103,7 +103,7 @@ fn guest_thread(
         // Ruby woke the Thread with no thread handed over: what it woke it
         // for is taken here, where the wait gave the GVL up itself and Ruby
         // raised nothing into it.
-        let woken = waiter.turn.wait().and_then(|handed| match handed {
+        let woken = waiter.queued.wait().and_then(|handed| match handed {
             Some(guest) => Ok(Some(guest)),
             None => keeping_held_jump(|| ruby.thread_check_ints()).map(|()| None),
         });
@@ -126,7 +126,7 @@ fn guest_thread(
 #[derive(TypedData)]
 #[magnus(class = "Kobako::RunWaiter", free_immediately, size)]
 struct RunWaiter {
-    turn: Arc<handoff::Turn>,
+    queued: Arc<handoff::QueuedRun>,
     waiting: Arc<AtomicUsize>,
     ended: AtomicBool,
 }
@@ -137,7 +137,7 @@ impl RunWaiter {
     fn end(&self) {
         if !self.ended.swap(true, Ordering::SeqCst) {
             self.waiting.fetch_sub(1, Ordering::SeqCst);
-            self.turn.leave();
+            self.queued.leave();
         }
     }
 }
@@ -159,7 +159,7 @@ fn serve<R: Send + 'static>(
     release: bool,
     waiting: &Arc<AtomicUsize>,
     state: &Arc<run::RunState>,
-    guest: handoff::Guest,
+    guest: handoff::GuestThread,
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
     let ran = Arc::new(Mutex::new(None));

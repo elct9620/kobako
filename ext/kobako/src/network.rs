@@ -107,7 +107,7 @@ impl RubyPolicy {
                     false
                 })
         };
-        gvl::callback("network:policy", &entry, called, |allowed| {
+        gvl::reenter_as_span("network:policy", &entry, called, |allowed| {
             vec![(Key::Borrowed("allowed"), TraceValue::Bool(*allowed))]
         })
         .unwrap_or(false)
@@ -156,7 +156,7 @@ impl CredentialSource for RubyCredential {
                 })
         };
         // The exit never carries the value, only whether one came.
-        gvl::callback(
+        gvl::reenter_as_span(
             "network:credential",
             &[],
             called,

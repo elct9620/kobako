@@ -5,15 +5,6 @@ module Kobako
 
   def self.sample_rate=: (Integer | Float rate) -> void
 
-  class Sampling
-    @rate: Float?
-    @subscribers: Array[Kobako::Subscribers::subscriber]?
-
-    def initialize: (untyped rate, Array[Kobako::Subscribers::subscriber]? subscribers) -> void
-
-    def draw: () -> Array[Kobako::Subscribers::subscriber]?
-  end
-
   class Subscribers
     interface _Subscriber
       def emit: (Kobako::Execution? execution, Exception? error) -> void
