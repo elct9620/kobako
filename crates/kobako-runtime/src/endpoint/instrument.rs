@@ -65,10 +65,11 @@ impl Spans {
             if !innermost {
                 recorder.count_dropped();
             } else if let Some(event) = self.open.pop().and_then(|open| open.event) {
-                match payload_of(&exit) {
-                    Some(payload) => recorder.exit(event, &payload),
-                    None => recorder.count_dropped(),
+                let payload = payload_of(&exit);
+                if payload.is_none() {
+                    recorder.count_dropped();
                 }
+                recorder.exit(event, &payload.unwrap_or_default());
             }
         }
         CallReply::Ok(Vec::new())
@@ -76,7 +77,8 @@ impl Spans {
 }
 
 /// What `exit` records: its fields while they fit, then its exception.
-/// `None` when a field names a key kobako writes itself.
+/// `None` when a field names a key kobako writes itself, so the span
+/// closes with nothing the guest sent.
 fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
     if exit.fields.iter().any(|(key, _)| span::is_reserved(key)) {
         return None;
@@ -86,7 +88,7 @@ fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
         .fields
         .iter()
         .map_while(|&(key, field)| {
-            kept += key.len() + size_of_field(field);
+            kept += size_of_field(key, field);
             (kept <= MAX_FIELDS).then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
@@ -96,13 +98,15 @@ fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
     Some(payload)
 }
 
-fn size_of_field(field: Field<'_>) -> usize {
-    match field {
-        Field::Nil => 0,
-        Field::Bool(_) => 1,
-        Field::Integer(_) | Field::Float(_) => 8,
+/// The bytes the record spends keeping one field: the pair itself, its
+/// key, and its text. A field with neither still costs its pair, so the
+/// fields an exit keeps are bounded in number as well as in size.
+fn size_of_field(key: &str, field: Field<'_>) -> usize {
+    let text = match field {
         Field::Text(text) => text.len(),
-    }
+        Field::Nil | Field::Bool(_) | Field::Integer(_) | Field::Float(_) => 0,
+    };
+    size_of::<(Key, Value)>() + key.len() + text
 }
 
 fn value_of(field: Field<'_>) -> Value {
@@ -250,18 +254,38 @@ mod tests {
         );
     }
 
+    // @behavior OB-068
     #[test]
-    fn a_payload_naming_a_key_kobako_writes_is_not_recorded() {
+    fn an_exit_keeps_no_more_fields_than_its_room_holds() {
+        let fields = vec![("", Field::Nil); 10_000];
+        let trace = recorded(|spans, _| {
+            let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
+            spans.exit(0, exit(id, fields));
+        });
+        assert_eq!(
+            guest_exit(&trace).map(|e| e.payload.len()),
+            Some(MAX_FIELDS / size_of::<(Key, Value)>()),
+            "a guest exit with 10000 fields of an empty key and no value must keep only as many \
+             as 4096 bytes hold"
+        );
+    }
+
+    // @behavior OB-069
+    #[test]
+    fn an_exit_naming_a_key_kobako_writes_closes_its_span_with_no_payload() {
         for key in ["label", "exception", "forced", "kobako.event"] {
             let trace = recorded(|spans, _| {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
-                spans.exit(0, exit(id, vec![(key, Field::Nil)]));
+                spans.exit(
+                    0,
+                    exit(id, vec![("rows", Field::Integer(2)), (key, Field::Nil)]),
+                );
             });
             assert_eq!(
                 (guest_exit(&trace).map(|e| e.payload.clone()), trace.dropped),
-                (Some(vec![(Key::Borrowed("forced"), Value::Bool(true))]), 1),
-                "a guest exit carrying the key {key:?} must be counted as dropped, leaving the \
-                 span for finishing to close as forced"
+                (Some(Vec::new()), 1),
+                "a guest exit carrying the key {key:?} must close its span with no payload and be \
+                 counted as dropped"
             );
         }
     }

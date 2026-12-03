@@ -762,3 +762,27 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, with a bearer credential whose block answers a value |
 | When | the guest sends a bound HTTPS request |
 | Then | a `network:credential` exit carries `sent: true`, and no event carries the value |
+
+## `OB-068` A guest span's exit keeps no more fields than its room holds
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-051` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open guest span |
+| When | the guest closes it with 10000 fields, each an empty key without a value |
+| Then | the exit keeps only as many as 4096 bytes hold. Each field takes room of its own, so a guest cannot fill the record with empty ones |
+
+## `OB-069` A guest exit naming a key kobako writes closes its span without a payload
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-049` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open guest span |
+| When | the guest closes it with a `label`, `exception`, `forced`, or `kobako.` key among its fields |
+| Then | the span closes with no payload, and the exit counts as dropped. A later span thus never opens inside one its guest already left |
