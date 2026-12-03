@@ -62,6 +62,8 @@ A deadline or an interrupt stops a run at these points.
 | a deadline, or the run's interrupt | at its next wait, or within an epoch tick as it computes |
 | what Ruby raises into the caller | as the run's interrupt, once the caller holds the GVL |
 
+One thread per process ticks the epoch, and only while a run is in progress. It sleeps holding nothing, and the first run to start wakes it.
+
 Some contention shows only under `:release` or a long `:hold` run, such as a `..` meeting a rename on a shared Filesystem. It is a lock's scope showing, not the GVL's.
 
 #### Lock Owners
