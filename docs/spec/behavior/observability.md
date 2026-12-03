@@ -151,7 +151,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one and whose timeout is short |
 | When | the Host App evaluates a script that loops forever |
-| Then | the root's exit carries the timeout error's class and message as its exception |
+| Then | the root's exit carries the timeout error's class and the reason the run ended as its exception |
 
 ## `OB-012` A guest failure closes the root with the guest's exception
 

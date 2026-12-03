@@ -52,24 +52,27 @@ class TestObservabilitySubscribers < Minitest::Test
     script = <<~RUBY
       require "kobako"
       Kobako.sample_rate = 0.5
-      (Kobako.sample_rate = 1.5) rescue print(Kobako.sample_rate) # rubocop:disable Style/RescueModifier
+      refused = begin Kobako.sample_rate = 1.5; rescue ArgumentError => e then e.class end
+      print refused, " ", Kobako.sample_rate
     RUBY
 
-    assert_equal "0.5", run_ruby(script),
+    assert_equal "ArgumentError 0.5", run_ruby(script),
                  "Kobako.sample_rate = 1.5 must raise ArgumentError and leave the earlier rate of 0.5 in place"
   end
 
   # @behavior OB-013
   def test_a_subscriber_receives_each_sampled_run_once_it_ends
     script = <<~RUBY
-      #{KEEPER}
-      keeper = Kobako.subscribe(Keeper.new)
-      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).eval("1")
-      print keeper.count
+      require "kobako"
+      emits = []
+      Kobako.subscribe(Object.new.tap { |keeper| keeper.define_singleton_method(:emit) { |*given| emits << given } })
+      execution = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).eval("1")
+      print emits.size, " ", emits.first.first.equal?(execution), " ", emits.first.last.inspect
     RUBY
 
-    assert_equal "1", run_ruby(script),
-                 "a subscriber Kobako.subscribe added must have emit called once for one #eval at the default rate"
+    assert_equal "1 true nil", run_ruby(script),
+                 "a subscriber Kobako.subscribe added must have emit called once for one #eval at the default " \
+                 "rate, with the Execution #eval returned and nil"
   end
 
   # @behavior OB-014

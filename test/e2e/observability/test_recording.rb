@@ -83,9 +83,10 @@ class TestObservabilityRecording < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.05)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") }
 
-    class_name, = error.execution.events.last.payload.fetch(:exception)
-    assert_equal "Kobako::TimeoutError", class_name,
-                 "a sampled run past its timeout must close sandbox:invocation with the timeout error's class"
+    assert_equal ["Kobako::TimeoutError", "wall-clock deadline exceeded"],
+                 error.execution.events.last.payload.fetch(:exception),
+                 "a sampled run past its timeout must close sandbox:invocation with the timeout error's class " \
+                 "and the reason the run ended"
   end
 
   # @behavior OB-012
