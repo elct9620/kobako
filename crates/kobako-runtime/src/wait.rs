@@ -178,8 +178,8 @@ fn sleep_polling<T>(
         if end.is_some_and(|end| Instant::now() >= end) {
             return Ok(None);
         }
-        table.waiter.sleep_until(soonest(end, sched::deadline()));
-        if let Some(ready) = sched::resume(|| poll(None)) {
+        sched::sleep(|| table.waiter.sleep_until(soonest(end, sched::deadline())));
+        if let Some(ready) = poll(None) {
             return Ok(Some(ready));
         }
     })
@@ -253,6 +253,31 @@ mod tests {
     // @behavior RT-435
     #[test]
     fn a_wait_pauses_its_run_while_it_sleeps_and_not_while_it_looks() {
+        assert_eq!(
+            looks_of_a_woken_wait(|wait| wait()),
+            (Ok(Some(())), vec![false, false], true),
+            "do_poll over a queue another thread wakes must pause its run while it sleeps, and \
+             run each look outside the pause, the first and the one the wake brings"
+        );
+    }
+
+    // @behavior RT-436
+    #[test]
+    fn a_wait_inside_a_pause_leaves_its_run_paused() {
+        assert_eq!(
+            looks_of_a_woken_wait(|wait| crate::sched::pause(wait)),
+            (Ok(Some(())), vec![true, true], true),
+            "do_poll inside a pause, as a Host App's code reaches it, must leave its run paused \
+             through each look, so none of that code counts as cpu time"
+        );
+    }
+
+    /// What a `do_poll` that `around` runs answers once another thread wakes
+    /// its queue, whether its run was paused at each look, and whether it was
+    /// while the wait slept.
+    fn looks_of_a_woken_wait(
+        around: impl FnOnce(&mut dyn FnMut() -> Result<Option<()>, Errno>) -> Result<Option<()>, Errno>,
+    ) -> (Result<Option<()>, Errno>, Vec<bool>, bool) {
         let queue = Arc::new(WaitQueueHead::default());
         let slept_paused = Arc::new(AtomicBool::new(false));
         let waits = count_waits();
@@ -270,22 +295,19 @@ mod tests {
         };
         let mut looks = Vec::new();
         let answer = within_max_wait(|| {
-            do_poll(
-                || None,
-                |table| {
-                    poll_wait(&queue, table);
-                    looks.push(is_paused(&task));
-                    (looks.len() > 1).then_some(())
-                },
-            )
+            around(&mut || {
+                do_poll(
+                    || None,
+                    |table| {
+                        poll_wait(&queue, table);
+                        looks.push(is_paused(&task));
+                        (looks.len() > 1).then_some(())
+                    },
+                )
+            })
         });
         join("the producer", producer);
-        assert_eq!(
-            (answer, looks, slept_paused.load(Ordering::SeqCst)),
-            (Ok(Some(())), vec![false, false], true),
-            "do_poll over a queue another thread wakes must pause its run while it sleeps, and \
-             run each look outside the pause, the first and the one the wake brings"
-        );
+        (answer, looks, slept_paused.load(Ordering::SeqCst))
     }
 
     // A guest may list one source many times over, each through a handle of

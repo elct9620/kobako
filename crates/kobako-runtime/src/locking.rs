@@ -325,7 +325,7 @@ impl RwSemaphore {
                     until = wait::soonest(until, Some(timeout));
                 }
                 drop(state);
-                sleeper.sleep_until(until);
+                sched::sleep(|| sleeper.sleep_until(until));
                 state = self.state();
             };
             state.sleepers.retain(|other| !Arc::ptr_eq(other, &sleeper));

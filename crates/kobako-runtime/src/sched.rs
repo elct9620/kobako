@@ -133,28 +133,33 @@ pub(crate) enum Resource {
 
 /// Run `wait`, one wait of the calling thread from its first look to its
 /// last, as Linux's `io_schedule` counts a sleep on I/O around `schedule`.
-/// The run pauses for it but where `wait` resumes it, and what it paused on
+/// The run pauses where `wait` sleeps, through `sleep`, and what it paused on
 /// `resource` counts as that resource's delay, `None` for one that waits on
 /// time alone, as a sleep does.
 pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -> T {
     let current = Task::current();
-    current.pause(|| {
-        let (paused, waited_to_run) = {
-            let state = current.state();
-            (state.paused(), state.run_delay)
-        };
-        let answer = wait();
-        if let Some(resource) = resource {
-            let mut state = current.state();
-            let waited_to_run = state.run_delay.saturating_sub(waited_to_run);
-            let took = state.paused().saturating_sub(paused);
-            state
-                .pauses
-                .delays
-                .add(resource, took.saturating_sub(waited_to_run));
-        }
-        answer
-    })
+    let (paused, waited_to_run) = {
+        let state = current.state();
+        (state.paused(), state.run_delay)
+    };
+    let answer = wait();
+    if let Some(resource) = resource {
+        let mut state = current.state();
+        let waited_to_run = state.run_delay.saturating_sub(waited_to_run);
+        let took = state.paused().saturating_sub(paused);
+        state
+            .pauses
+            .delays
+            .add(resource, took.saturating_sub(waited_to_run));
+    }
+    answer
+}
+
+/// Run `f`, in which a wait of the calling thread sleeps, as a Linux task in
+/// `schedule` accrues no CPU time. Each look around it runs the task's own
+/// code, so a wait inside a pause leaves that pause as it found it.
+pub(crate) fn sleep<T>(f: impl FnOnce() -> T) -> T {
+    Task::current().pause(f)
 }
 
 /// Run `f`, in which the calling thread waits for its frontend to let it run
@@ -945,7 +950,7 @@ mod tests {
     #[test]
     fn a_wait_on_a_resource_counts_as_its_delay() {
         let (_, pauses) = run_task(None, None, || {
-            wait_on(Some(Resource::Lock), || std::thread::sleep(NAP))
+            wait_on(Some(Resource::Lock), || sleep(|| std::thread::sleep(NAP)))
         });
         assert_eq!(
             pauses.delays.lock.count, 1,
@@ -959,7 +964,9 @@ mod tests {
 
     #[test]
     fn a_wait_on_time_alone_is_a_pause_without_a_delay() {
-        let (_, pauses) = run_task(None, None, || wait_on(None, || std::thread::sleep(NAP)));
+        let (_, pauses) = run_task(None, None, || {
+            wait_on(None, || sleep(|| std::thread::sleep(NAP)))
+        });
         assert_eq!(
             (pauses.delays, pauses.total >= NAP),
             (Delays::default(), true),

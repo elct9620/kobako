@@ -4802,3 +4802,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a wait registered on what another thread produces |
 | When | that thread wakes the queue and the wait looks again |
 | Then | the run is paused while the wait sleeps and runs during each look. What a look computes so counts as cpu time, as a Linux task woken from `schedule` runs again |
+
+## `RT-436` A wait inside a pause leaves its run paused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-435` |
+| relates | `S-270` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run paused for a Host App's code, which reaches a wait |
+| When | another thread wakes the queue and the wait looks again |
+| Then | the run stays paused through each look. None of that code so counts as cpu time |
