@@ -7,10 +7,8 @@ module Kobako
   #     returning, the span the +timeout+ deadline governs; Service callbacks
   #     count, reading the result and the captures afterwards does not.
   #   * +memory_peak+ — Integer bytes of memory the invocation grew,
-  #     against the same baseline as +memory_limit+. It can pass the cap by
-  #     what a network queue had to take to move on or to keep a write's
-  #     promised room, at most one read and one write per open connection,
-  #     as Linux's +memory.peak+ records a forced charge.
+  #     against the same baseline as +memory_limit+, and so never past it:
+  #     a growth the cap refused raises no peak.
   #   * +cpu_time+ — Float seconds of the wall time the guest ran, with
   #     kobako's work for it. It adds up wall time, so a thread the OS put
   #     aside still counts; it is not the OS's CPU time.

@@ -74,7 +74,7 @@ pub enum Completion {
 /// and `delays` names the resource each pause waited on, as Linux's delay
 /// accounting does; a guest's own sleep and the host's code wait on none.
 /// `memory_peak` is the most `memory_limit` counted at once, in bytes: the
-/// guest's growth past the entry-time baseline and what the host held for it.
+/// guest's growth past the entry-time baseline, never past the limit.
 /// `Default` (all zeros) is the pre-invocation sentinel.
 #[derive(Clone, Copy, Default)]
 #[non_exhaustive]

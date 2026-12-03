@@ -54,6 +54,8 @@ sandbox:invocation
 | `guest:instrument` | a block the guest marked with `Kobako.instrument` | `kobako-runtime`, at the guest's request |
 | `filesystem:call` and the rest of its row | one call into the Host App's Ruby, until it answers | the Ruby frontend |
 
+A span's prefix names who did the work. `net:` is `kobako-runtime`'s own network stack moving bytes. `network:` and `mount:` are the Host App's objects being asked, as `filesystem:` is.
+
 Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way.
 
 A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`.
