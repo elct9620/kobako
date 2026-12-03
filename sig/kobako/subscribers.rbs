@@ -30,6 +30,8 @@ module Kobako
 
     def self.add: (subscriber subscriber) -> void
 
+    def self.validate: (untyped subscriber) -> subscriber
+
     def self.sample_rate=: (Integer | Float rate) -> void
 
     def self.validate_rate: (untyped rate, String name) -> Float
@@ -39,6 +41,8 @@ module Kobako
     def self.emit_held: (Array[subscriber]? subscribers, Kobako::Execution execution, Exception? held) -> void
 
     private
+
+    def self.settle: (Array[subscriber]? subscribers, Kobako::Execution execution) -> Kobako::Execution
 
     def self.notify: (Array[subscriber]? subscribers, Kobako::Execution? execution, Exception? error) -> Exception?
   end

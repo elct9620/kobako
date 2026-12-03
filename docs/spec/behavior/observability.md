@@ -876,3 +876,40 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a sampled run whose guest connected a TCPSocket |
 | When | the run is handed to it |
 | Then | the `net:connect` span carries `network.peer.address` and `network.peer.port` |
+
+## `OB-077` A subscriber failing after a failed run is that run's error's cause
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-016` |
+| relates | `OB-020` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that raises, and a script that raises |
+| When | the Host App evaluates the script |
+| Then | the caller rescues the run's `SandboxError`, whose cause is the subscriber's error |
+
+## `OB-078` A subscriber raising an `Interrupt` ends the run at once
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-018` |
+
+| Step | Statement |
+| --- | --- |
+| Given | two subscribers, the first of which raises `Interrupt` |
+| When | the Host App evaluates a script |
+| Then | the caller rescues the `Interrupt`, and the second subscriber is not called |
+
+## `OB-079` An object answering no `emit` is refused as a subscriber
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-013`, `OB-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an object that answers no `emit` |
+| When | the Host App hands it to `Kobako.subscribe`, or to a Sandbox as one of its subscribers |
+| Then | each raises `ArgumentError` |

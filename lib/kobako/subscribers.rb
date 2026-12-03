@@ -17,7 +17,13 @@ module Kobako
       attr_reader :list, :sample_rate
 
       def add(subscriber)
-        @list = [*@list, subscriber].freeze
+        @list = [*@list, validate(subscriber)].freeze
+      end
+
+      def validate(subscriber)
+        return subscriber if subscriber.respond_to?(:emit)
+
+        raise ArgumentError, "a subscriber must answer emit, got #{subscriber.class}"
       end
 
       def sample_rate=(rate)
@@ -38,15 +44,21 @@ module Kobako
       # to +subscribers+, +nil+ for a run left out of the sample. A
       # subscriber failing leaves the run's own error raised, with that
       # failure as its cause, and is raised itself after a run that
-      # succeeded.
+      # succeeded. The subscribers are called once the run's error is no
+      # longer being handled, so a failure of theirs takes no cause from it.
       def observe(subscribers)
-        execution = yield
-      rescue Kobako::TrapError, Kobako::SandboxError, Kobako::ServiceError => e
-        failed = notify(subscribers, e.execution, e)
-        raise e, cause: failed if failed
+        outcome = begin
+          yield
+        rescue Kobako::TrapError, Kobako::SandboxError, Kobako::ServiceError => e
+          e
+        end
+        return settle(subscribers, outcome) if outcome.is_a?(Kobako::Execution)
 
-        raise
-      else
+        failed = notify(subscribers, outcome.execution, outcome)
+        raise outcome, cause: failed || outcome.cause
+      end
+
+      def settle(subscribers, execution)
         failed = notify(subscribers, execution, nil)
         raise failed if failed
 
@@ -67,15 +79,16 @@ module Kobako
 
       private
 
-      # Each subscriber is called whatever the ones before it raised; the
-      # first failure is answered.
+      # Each subscriber is called whatever error the ones before it raised;
+      # the first failure is answered. What is no StandardError, as an
+      # Interrupt, is the process's to hear and so passes at once.
       def notify(subscribers, execution, error)
         return if subscribers.nil?
 
         subscribers.filter_map do |subscriber|
           subscriber.emit(execution, error)
           nil
-        rescue Exception => e # rubocop:disable Lint/RescueException
+        rescue StandardError => e
           e
         end.first
       end
@@ -87,7 +100,7 @@ module Kobako
   class Sampling # :nodoc:
     def initialize(rate, subscribers)
       @rate = rate && Subscribers.validate_rate(rate, "sample_rate")
-      @subscribers = subscribers&.dup&.freeze
+      @subscribers = subscribers&.map { |subscriber| Subscribers.validate(subscriber) }&.freeze
     end
 
     # Who one run's record reaches, or +nil+ for a run left out of the
@@ -100,7 +113,7 @@ module Kobako
   end
 
   # Add +subscriber+ for every Sandbox built without its own +subscribers+.
-  # Returns +subscriber+.
+  # Returns +subscriber+. Raises ArgumentError for one that answers no +emit+.
   def self.subscribe(subscriber)
     Subscribers.add(subscriber)
     subscriber

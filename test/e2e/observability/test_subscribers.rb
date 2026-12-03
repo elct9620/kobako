@@ -117,14 +117,4 @@ class TestObservabilitySubscribers < Minitest::Test
     assert_raises(RuntimeError) { sandbox.eval("1") }
     assert_empty keeper.emits, "a run whose Extension backend raised before the guest ran must reach no subscriber"
   end
-
-  # @behavior OB-018
-  def test_a_subscriber_that_raises_leaves_the_others_to_run
-    keeper = Keeper.new
-    error = assert_raises(ArgumentError) { sandbox(Raiser.new, keeper).eval("1") }
-
-    assert_equal "subscriber failed", error.message,
-                 "a run after which a subscriber raised must raise that subscriber's error to the caller"
-    assert_equal 1, keeper.emits.size, "the subscriber after one that raised must still be called"
-  end
 end

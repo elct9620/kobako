@@ -1,0 +1,67 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — what a subscriber's own failure does to the run it was handed and
+# to the subscribers after it, through the real Guest Binary.
+class TestObservabilitySubscriberFailures < Minitest::Test
+  include E2eGuestHelper
+
+  # A subscriber that keeps every record handed to it.
+  class Keeper
+    attr_reader :emits
+
+    def initialize = @emits = []
+
+    def emit(execution, error) = @emits << [execution, error]
+  end
+
+  # A subscriber that raises on every record handed to it.
+  class Raiser
+    def emit(*) = raise(ArgumentError, "subscriber failed")
+  end
+
+  def sandbox(*subscribers, **) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers:, **)
+
+  # @behavior OB-018
+  def test_a_subscriber_that_raises_leaves_the_others_to_run
+    keeper = Keeper.new
+    error = assert_raises(ArgumentError) { sandbox(Raiser.new, keeper).eval("1") }
+
+    assert_equal "subscriber failed", error.message,
+                 "a run after which a subscriber raised must raise that subscriber's error to the caller"
+    assert_equal 1, keeper.emits.size, "the subscriber after one that raised must still be called"
+  end
+
+  # @behavior OB-077
+  def test_a_subscriber_failing_after_a_failed_run_is_that_runs_errors_cause
+    error = assert_raises(Kobako::SandboxError) { sandbox(Raiser.new).eval('raise "boom"') }
+
+    assert_equal ["boom", ArgumentError, "subscriber failed"],
+                 [error.message, error.cause.class, error.cause&.message],
+                 "a script that raised, on a Sandbox whose subscriber raises ArgumentError, must raise the " \
+                 "script's SandboxError with the subscriber's ArgumentError as its cause"
+  end
+
+  # @behavior OB-078
+  def test_a_subscriber_raising_an_interrupt_ends_the_run_at_once
+    interrupter = Object.new
+    def interrupter.emit(*) = raise(Interrupt, "stop")
+    keeper = Keeper.new
+
+    assert_raises(Interrupt, "#eval must raise the Interrupt a subscriber raised") do
+      sandbox(interrupter, keeper).eval("1")
+    end
+    assert_empty keeper.emits, "the subscriber after one that raised Interrupt must not be called"
+  end
+
+  # @behavior OB-079
+  def test_an_object_answering_no_emit_is_refused_as_a_subscriber
+    process = assert_raises(ArgumentError) { Kobako.subscribe(Object.new) }
+    own = assert_raises(ArgumentError) { sandbox(Object.new) }
+
+    assert_equal ["a subscriber must answer emit, got Object"] * 2, [process.message, own.message],
+                 "Kobako.subscribe and Sandbox.new(subscribers:) must each raise ArgumentError for an Object " \
+                 "that answers no emit"
+  end
+end

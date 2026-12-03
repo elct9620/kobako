@@ -131,7 +131,7 @@ Every way a run ends reaches the subscribers once it is back in Ruby. What ended
 | Host App exception | that exception | its class and message |
 | `throw` | `nil` | `aborted: "throw"` |
 
-A run the Host App ends never returns its Snapshot to Ruby, so the ext ends the run and calls the subscribers before raising. A subscriber's own run is then a run of its own, and a `throw` keeps its target. A subscriber failing never stops the others. It becomes the run's error's cause, a warning after a `throw`, or the raised error after a success.
+A run the Host App ends never returns its Snapshot to Ruby, so the ext ends the run and calls the subscribers before raising. A subscriber's own run is then a run of its own, and a `throw` keeps its target. A subscriber failing with a `StandardError` never stops the others. It becomes the run's error's cause, a warning after a `throw`, or the raised error after a success. Anything else, as an `Interrupt`, is the process's to hear, so it is raised at once.
 
 ## Record Capacity
 

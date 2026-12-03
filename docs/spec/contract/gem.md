@@ -611,6 +611,7 @@ end
 ## `Kobako.subscribe`
 
 Add a subscriber that every Sandbox without its own list hands its records to.
+A subscriber answers `emit`, and any other object is refused.
 
 ```ruby
 module Kobako
