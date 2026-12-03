@@ -2501,7 +2501,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose Service answers each Call and yields to each block it is given |
-| When | a run makes 20,000 Calls, or 60,000, each one yielding once |
+| When | a run makes 180,000 Calls, or 540,000, each one yielding once |
 | Then | both runs report the same memory peak, as the host's Reply and the guest's answer are freed once read |
 
 ## `S-263` A run that let go of what it built goes on past a refused growth

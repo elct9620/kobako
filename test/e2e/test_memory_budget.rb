@@ -108,17 +108,19 @@ class TestE2EMemoryBudget < Minitest::Test
 
   # Each call leaves a reply the host wrote and each yield an answer the
   # guest wrote; both kept would grow the peak with the count, a page at a
-  # time, so three times the calls would show.
+  # time, so three times the calls would show. The guest's heap grows to
+  # its working size within the first 180,000 round trips, so both counts
+  # start there.
   # @behavior S-262
   def test_a_call_or_a_yield_once_answered_keeps_none_of_the_memory_budget
-    peaks = [20_000, 60_000].map do |calls|
+    peaks = [180_000, 540_000].map do |calls|
       Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: nil).bind("Echo", Echo.new)
                      .eval(format(ROUND_TRIPS, calls: calls)).usage.memory_peak
     end
 
     assert_equal peaks.first, peaks.last,
-                 "a run calling a Service 60,000 times, each Call yielding once, must report the memory peak " \
-                 "a run making 20,000 such Calls reports"
+                 "a run calling a Service 540,000 times, each Call yielding once, must report the memory peak " \
+                 "a run making 180,000 such Calls reports"
   end
 
   # Each String is dropped as the next is built, but mruby collects by its
