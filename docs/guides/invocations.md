@@ -91,6 +91,7 @@ Each subclass narrows one of the three roots.
 | Class | Parent | Raised when |
 |---|---|---|
 | `TimeoutError` | `TrapError` | `timeout` ran out |
+| `CpuTimeoutError` | `TimeoutError` | `cpu_timeout` ran out |
 | `MemoryLimitError` | `TrapError` | `memory_limit` ran out |
 | `NoServiceError` | `ServiceError` | nothing callable is bound there |
 | `ServiceArgumentError` | `ServiceError` | the call would not bind |
@@ -144,7 +145,7 @@ let _ = (execution.stdout(), execution.usage());
 
 | Ruby | Rust `Error` |
 |---|---|
-| `TimeoutError`, `MemoryLimitError`, `TrapError` | `Timeout`, `MemoryLimit`, `Trap` |
+| `TimeoutError`, `CpuTimeoutError`, `MemoryLimitError`, `TrapError` | `Timeout`, `CpuTimeout`, `MemoryLimit`, `Trap` |
 | `SandboxError`, `BytecodeError`, `UnsupportedFlagError` | `Sandbox`, `Bytecode`, `UnsupportedFlag` |
 | `ServiceError` | `Service` |
 | `TypeError`, `ArgumentError`, `RangeError` before the run | `Argument` |

@@ -27,6 +27,9 @@ static TRAP_ERROR: Lazy<ExceptionClass> =
 static TIMEOUT_ERROR: Lazy<ExceptionClass> =
     Lazy::new(|ruby| crate::constant_by_path(ruby, &["TimeoutError"]));
 
+static CPU_TIMEOUT_ERROR: Lazy<ExceptionClass> =
+    Lazy::new(|ruby| crate::constant_by_path(ruby, &["CpuTimeoutError"]));
+
 static MEMORY_LIMIT_ERROR: Lazy<ExceptionClass> =
     Lazy::new(|ruby| crate::constant_by_path(ruby, &["MemoryLimitError"]));
 
@@ -48,6 +51,7 @@ pub(super) fn trap_err(ruby: &Ruby, msg: impl Into<String>) -> MagnusError {
 pub(super) fn trap_class(ruby: &Ruby, trap: &Trap) -> ExceptionClass {
     match trap {
         Trap::Timeout(_) => ruby.get_inner(&TIMEOUT_ERROR),
+        Trap::CpuTimeout(_) => ruby.get_inner(&CPU_TIMEOUT_ERROR),
         Trap::MemoryLimit(_) => ruby.get_inner(&MEMORY_LIMIT_ERROR),
         // A cap with no named subclass here is still an engine fault, so it
         // takes the base class rather than borrowing another cap's name.

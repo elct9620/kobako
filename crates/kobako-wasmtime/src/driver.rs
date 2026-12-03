@@ -73,6 +73,9 @@ impl Driver {
         let declared = limiter::declared(self.instance_pre.module());
         store.data_mut().arm_memory_budget(declared);
         trap::arm_deadline(&mut store, self.config.limits.timeout);
+        store
+            .data_mut()
+            .set_cpu_timeout(self.config.limits.cpu_timeout);
         store.data_mut().start_wall_clock();
         Ok(store)
     }
@@ -129,6 +132,7 @@ impl Driver {
                 .entry("sandbox:guest", None, &[])
                 .map(|guest| (recorder, guest))
         });
+        store.data_mut().begin_task();
         let (result, pauses) =
             kobako_runtime::sched::run_task(deadline, recorder.map(|(r, _)| r.clone()), || {
                 downcall.call(store.as_context_mut(), (ptr, len))
@@ -136,7 +140,7 @@ impl Driver {
         if let Some((recorder, guest)) = guest {
             recorder.exit(guest, &[]);
         }
-        store.data_mut().set_pauses(pauses);
+        store.data_mut().end_task(pauses);
         disarm_caps(store);
         Ok(result)
     }

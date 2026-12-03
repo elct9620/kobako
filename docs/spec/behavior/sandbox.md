@@ -14,6 +14,8 @@ Captures are read after failures as often as after successes. So the trap paths 
 
 A run's usage splits its wall time as Linux's rusage and delay accounting do. The cpu time is the time the guest ran, with kobako's work for it. The rest is a pause, and a delay names the resource a pause waited on. A guest's own sleep and the Host App's code are pauses that wait on no resource.
 
+A cpu timeout caps the cpu time alone, as Linux's `RLIMIT_CPU` caps what a process runs. The timeout beside it still caps the whole run, so a wait ends there.
+
 ### Raised refusals
 
 Everything that raises is a behavior too. It settles on the class a Host App rescues and where the failure is attributed. The option checks belong to the runtime that performs them and are specified there. The entrypoint, snippet, preload and flag refusals are here, each witnessed at whatever level shows it.
@@ -56,6 +58,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/test_io_streams.rb`
 - `test/e2e/test_io_dispatch.rb`
 - `test/e2e/sandbox/test_deadline_host_time.rb`
+- `test/e2e/sandbox/test_cpu_timeout.rb`
 - `test/e2e/sandbox/test_first_run_interrupt.rb`
 - `test/e2e/sandbox/test_interrupted_run.rb`
 - `test/e2e/sandbox/test_service_throw.rb`
@@ -2941,3 +2944,67 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a process whose guest thread limit is four |
 | When | the Host App sets `Kobako.guest_thread_limit` to one, or to `nil` |
 | Then | it raises `ArgumentError`, or `TypeError`, and the limit stays four. A run and a run nested in its callback each stand on a thread |
+
+## `S-298` A cpu timeout ends a guest that computes past it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+| relates | `S-128` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose cpu timeout is shorter than its timeout |
+| When | an invocation loops until it is cut short and its usage is read off the raised error's Execution |
+| Then | it raises `Kobako::CpuTimeoutError`, a `Kobako::TimeoutError`. The cpu time is at least the cpu timeout |
+
+## `S-299` A pause spends none of the cpu timeout
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-298` |
+| relates | `S-268`, `S-270` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox at the weaker profile, its Service and its guest's sleep together longer than its cpu timeout |
+| When | guest code calls the Service, sleeps, and answers |
+| Then | the run answers, and its wall time is more than the cpu timeout |
+
+## `S-300` A block a Service yields to spends the cpu timeout
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-298` |
+| relates | `S-271` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a cpu timeout, and a Service that yields to a block and rescues what it raises |
+| When | the block loops without end |
+| Then | the run raises `Kobako::CpuTimeoutError`, and the guest runs nothing after the block |
+
+## `S-301` A timeout still ends a run under a cpu timeout
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-298` |
+| relates | `S-170` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a cpu timeout, and a Service that runs past its timeout |
+| When | guest code calls it |
+| Then | the run raises a `Kobako::TimeoutError` that is no `Kobako::CpuTimeoutError` |
+
+## `S-302` A timeout's message carries no quantity
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-298` |
+
+| Step | Statement |
+| --- | --- |
+| Given | two Sandboxes whose timeouts and cpu timeouts differ |
+| When | each has a run cut short by each cap |
+| Then | each cap's message is the same on both. A message relayed to a script's author so tells nothing of the host |

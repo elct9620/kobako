@@ -6,6 +6,7 @@ stops that run alone, and the Sandbox serves the next one unharmed.
 ```ruby
 sandbox = Kobako::Sandbox.new(
   timeout: 5.0,                   # seconds
+  cpu_timeout: 1.0,               # seconds
   setup_timeout: 2.0,             # seconds
   memory_limit: 10 * 1024 * 1024, # bytes
   stdout_limit: 64 * 1024,        # bytes
@@ -17,6 +18,24 @@ sandbox = Kobako::Sandbox.new(
 Pass `nil` to any cap to switch it off. [Security Model](security.md) says
 which caps stay uncapped either way.
 
+## Two Timeouts
+
+`timeout` caps the whole run, and `cpu_timeout` caps only the time the guest
+itself runs. Set both: a short `cpu_timeout` stops a script that computes too
+long, and a longer `timeout` leaves room for a slow Service or network.
+
+| Time spent | `timeout` | `cpu_timeout` |
+|---|---|---|
+| the guest computing, a block a Service yields to included | counts | counts |
+| starting the guest, and a built-in Filesystem's work | counts | counts |
+| a guest's sleep, and a wait on the network or a lock | counts | does not |
+| a Service, a Ruby Filesystem, a Mount block, a network Policy | counts | does not |
+
+Only `timeout` ends a guest that waits, so a run with `cpu_timeout` alone can
+wait without end. Both end the run at once, and the guest rescues neither.
+Neither message carries a quantity. Relay one message for both to a script's
+author, so the cap that ended a run tells them nothing of the host.
+
 ## Cap Defaults
 
 Each cap has a default and its own way to end a run.
@@ -24,6 +43,7 @@ Each cap has a default and its own way to end a run.
 | Cap | Default | Reached |
 |---|---|---|
 | `timeout` | 60.0 s | `Kobako::TimeoutError` |
+| `cpu_timeout` | none | `Kobako::CpuTimeoutError`, a `Kobako::TimeoutError` |
 | `setup_timeout` | 10.0 s | `Kobako::SetupError` at `new` |
 | `memory_limit` | 4 MiB | `Kobako::MemoryLimitError`, once the guest cannot free room |
 | `stdout_limit`, `stderr_limit` | 1 MiB each | output clipped, no raise |
@@ -39,6 +59,7 @@ global budget.
 | Cap | Measures |
 |---|---|
 | `timeout` | wall time inside the guest, Service calls included |
+| `cpu_timeout` | the run's `usage.cpu_time` |
 | `setup_timeout` | instantiating a Guest Binary and reading its ABI version, not compiling it |
 | `memory_limit` | memory, table, and GC heap growth past what the Guest Binary declares |
 | `open_file_limit` | each descriptor, socket, lookup, HTTP request, and header list one run holds |
@@ -190,7 +211,7 @@ let sandbox = Sandbox::new("kobako.wasm", options)?;
 
 | Ruby | Rust |
 |---|---|
-| `TimeoutError`, `MemoryLimitError` | `Error::Timeout`, `Error::MemoryLimit` |
+| `TimeoutError`, `CpuTimeoutError`, `MemoryLimitError` | `Error::Timeout`, `Error::CpuTimeout`, `Error::MemoryLimit` |
 | `SetupError` | `Error::Setup` |
 | `usage.wall_time`, `usage.memory_peak`, `usage.cpu_time` | `execution.usage().wall_time`, `.memory_peak`, `.cpu_time` |
 | `usage.delays[:io]`, `[:lock]` | `.delays.io`, `.delays.lock` |

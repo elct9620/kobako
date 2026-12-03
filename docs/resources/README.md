@@ -298,6 +298,7 @@ The host app's code is outside the order, as `HostMutex.tla` shows for locking. 
 | a lock a callback needs, held around a run | the host app's |
 | host I/O that never returns | the host's |
 | time in the host that a timeout does not count | the host app's |
+| a wait under a cpu timeout and no timeout | the host app's |
 | runs that never end, as many as the guest threads | the host app's |
 | content a filesystem instance keeps | the host app's, up to the instance's own size |
 | forks overlapping for ever | the host app's |

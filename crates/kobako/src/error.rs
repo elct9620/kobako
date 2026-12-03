@@ -72,6 +72,8 @@ impl fmt::Display for Failure {
 pub enum Error {
     /// The wall-clock cap fired (Ruby: `Kobako::TimeoutError`).
     Timeout(String),
+    /// The cpu time cap fired (Ruby: `Kobako::CpuTimeoutError`).
+    CpuTimeout(String),
     /// The linear-memory cap fired (Ruby: `Kobako::MemoryLimitError`).
     MemoryLimit(String),
     /// Any other engine trap, or an absent / corrupt result
@@ -183,7 +185,10 @@ impl From<crate::handles::HandleExhaustedError> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Timeout(msg) | Error::MemoryLimit(msg) | Error::Trap(msg) => f.write_str(msg),
+            Error::Timeout(msg)
+            | Error::CpuTimeout(msg)
+            | Error::MemoryLimit(msg)
+            | Error::Trap(msg) => f.write_str(msg),
             Error::Argument { message, .. } => f.write_str(message),
             Error::Sandbox(failure)
             | Error::Bytecode(failure)
@@ -230,6 +235,7 @@ impl From<kobako_runtime::error::Trap> for Error {
     fn from(trap: kobako_runtime::error::Trap) -> Self {
         match trap {
             kobako_runtime::error::Trap::Timeout(msg) => Error::Timeout(msg),
+            kobako_runtime::error::Trap::CpuTimeout(msg) => Error::CpuTimeout(msg),
             kobako_runtime::error::Trap::MemoryLimit(msg) => Error::MemoryLimit(msg),
             // A cap with no variant of its own here is still an engine
             // fault, so it takes the base arm rather than another cap's.
@@ -250,6 +256,10 @@ mod tests {
         assert!(matches!(
             Error::from(kobako_runtime::error::Trap::Timeout("t".into())),
             Error::Timeout(_)
+        ));
+        assert!(matches!(
+            Error::from(kobako_runtime::error::Trap::CpuTimeout("c".into())),
+            Error::CpuTimeout(_)
         ));
         assert!(matches!(
             Error::from(kobako_runtime::error::Trap::MemoryLimit("m".into())),

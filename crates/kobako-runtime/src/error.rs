@@ -13,8 +13,8 @@ use crate::network::EntryError;
 /// A guest invocation that faulted in the wasm engine, or a host-detected
 /// runtime corruption during invocation, classified into the host-facing
 /// kinds a frontend surfaces distinctly: the wall-clock cap (`Timeout`),
-/// the linear-memory cap (`MemoryLimit`), and every other engine fault
-/// (`Other`).
+/// the cpu time cap (`CpuTimeout`), the linear-memory cap (`MemoryLimit`),
+/// and every other engine fault (`Other`).
 ///
 /// Non-exhaustive: a frontend matches this to reach its own error classes,
 /// and a later kind must not break that match. `Other` is where an
@@ -23,6 +23,7 @@ use crate::network::EntryError;
 #[non_exhaustive]
 pub enum Trap {
     Timeout(String),
+    CpuTimeout(String),
     MemoryLimit(String),
     Other(String),
 }
@@ -102,7 +103,10 @@ impl fmt::Display for InvokeError {
 
 impl fmt::Display for Trap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Trap::Timeout(msg) | Trap::MemoryLimit(msg) | Trap::Other(msg)) = self;
+        let (Trap::Timeout(msg)
+        | Trap::CpuTimeout(msg)
+        | Trap::MemoryLimit(msg)
+        | Trap::Other(msg)) = self;
         f.write_str(msg)
     }
 }

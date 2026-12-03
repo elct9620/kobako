@@ -205,6 +205,13 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// How long the calling thread's run paused up to now, so an engine knows
+/// how long its guest ran, as Linux reads a task's `sum_exec_runtime` against
+/// `RLIMIT_CPU` on a tick.
+pub fn paused() -> Duration {
+    Task::current().state().paused()
+}
+
 /// What one run paused for: the time it was not running, and the part of it
 /// each resource took.
 #[derive(Clone, Copy, Debug, Default)]

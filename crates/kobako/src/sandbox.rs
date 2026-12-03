@@ -468,6 +468,7 @@ fn ended_by(snapshot: &Snapshot) -> Vec<(Key, Value)> {
     };
     match &snapshot.completion {
         Completion::Trap(Trap::Timeout(message)) => exception("Timeout", message),
+        Completion::Trap(Trap::CpuTimeout(message)) => exception("CpuTimeout", message),
         Completion::Trap(Trap::MemoryLimit(message)) => exception("MemoryLimit", message),
         Completion::Trap(trap) => exception("Trap", &trap.to_string()),
         Completion::Outcome(Outcome::Panic(panic)) => {

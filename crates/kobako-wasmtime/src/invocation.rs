@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint::{Calls, ABANDONED};
 use kobako_runtime::profile::Profile;
-use kobako_runtime::sched::Pauses;
+use kobako_runtime::sched::{self, Pauses};
 
 use wasmtime::{Engine, Store};
 
@@ -41,10 +41,12 @@ pub(crate) struct Invocation {
     wasi: Wasi,
     calls: Calls<wasmtime::Error>,
     deadline: Option<Instant>,
+    cpu_timeout: Option<Duration>,
     ticked: Option<TickedStore>,
     limiter: MemoryLimiter,
     wall_entry: Option<Instant>,
     wall_time: Duration,
+    in_task: bool,
     pauses: Pauses,
     exports: Option<Exports>,
     hostcall_fuel: usize,
@@ -60,10 +62,12 @@ impl Invocation {
             wasi,
             calls: Calls::default(),
             deadline: None,
+            cpu_timeout: None,
             ticked: None,
             limiter,
             wall_entry: None,
             wall_time: Duration::ZERO,
+            in_task: false,
             pauses: Pauses::default(),
             exports: None,
             hostcall_fuel: 0,
@@ -191,8 +195,34 @@ impl Invocation {
         self.wall_time
     }
 
-    /// What the guest's run paused for within the wall time.
-    pub(crate) fn set_pauses(&mut self, pauses: Pauses) {
+    /// The cpu time the invocation may take, counted from where its wall
+    /// clock starts.
+    pub(crate) fn set_cpu_timeout(&mut self, cpu_timeout: Option<Duration>) {
+        self.cpu_timeout = cpu_timeout;
+    }
+
+    /// Whether the invocation ran past its cpu timeout: its wall time so far
+    /// less what its run paused for, as `Usage` reports its cpu time.
+    pub(crate) fn is_past_cpu_timeout(&self) -> bool {
+        let (Some(cpu_timeout), Some(entry)) = (self.cpu_timeout, self.wall_entry) else {
+            return false;
+        };
+        let paused = match self.in_task {
+            true => sched::paused(),
+            false => self.pauses.total,
+        };
+        entry.elapsed().saturating_sub(paused) >= cpu_timeout
+    }
+
+    /// The guest's run starts on the calling thread, which counts its pauses
+    /// from here.
+    pub(crate) fn begin_task(&mut self) {
+        self.in_task = true;
+    }
+
+    /// The guest's run ended, having paused for `pauses` within the wall time.
+    pub(crate) fn end_task(&mut self, pauses: Pauses) {
+        self.in_task = false;
         self.pauses = pauses;
     }
 

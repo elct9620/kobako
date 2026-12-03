@@ -162,6 +162,7 @@ Kobako::Sandbox.new(timeout: 5.0, memory_limit: 10 * 1024 * 1024)
 | Cap | Default |
 |---|---|
 | `timeout` | 60 s |
+| `cpu_timeout` | none |
 | `memory_limit` | 4 MiB |
 | `stdout_limit`, `stderr_limit` | 1 MiB |
 | `open_file_limit` | 16 |

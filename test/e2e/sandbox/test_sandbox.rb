@@ -32,14 +32,14 @@ class TestSandbox < Minitest::Test
   # Literal values, since the runtime is where every default comes from.
   # @behavior S-004 S-203 S-205 RT-009 RT-018
   def test_options_left_out_take_the_runtime_defaults
-    defaults = { timeout: 60.0, setup_timeout: 10.0, memory_limit: 4 << 20, stdout_limit: 1 << 20,
-                 stderr_limit: 1 << 20, open_file_limit: 16, open_connection_limit: 6, connection_limit: 50,
-                 profile: :hermetic, gvl: :hold, network: nil }
+    defaults = { timeout: 60.0, cpu_timeout: nil, setup_timeout: 10.0, memory_limit: 4 << 20,
+                 stdout_limit: 1 << 20, stderr_limit: 1 << 20, open_file_limit: 16, open_connection_limit: 6,
+                 connection_limit: 50, profile: :hermetic, gvl: :hold, network: nil }
 
     assert_equal defaults, Kobako::Sandbox.new(wasm_path: FIXTURE_PATH).options.to_h,
-                 "each option left out of Sandbox.new must take its default: a 60 s deadline, 10 s to set up, " \
-                 "4 MiB of memory, 1 MiB per output, 16 files, 6 open connections and 50 in all, the " \
-                 "hermetic profile, holding the GVL, and the host's own network"
+                 "each option left out of Sandbox.new must take its default: a 60 s deadline, no cpu_timeout, " \
+                 "10 s to set up, 4 MiB of memory, 1 MiB per output, 16 files, 6 open connections and 50 in " \
+                 "all, the hermetic profile, holding the GVL, and the host's own network"
   end
 
   # Sandbox.new delegates cap normalization to SandboxOptions, whose

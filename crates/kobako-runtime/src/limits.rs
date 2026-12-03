@@ -11,6 +11,10 @@ pub struct Limits {
     /// Wall-clock cap for one guest `#eval` / `#run`; the invocation traps
     /// once it passes.
     pub timeout: Option<Duration>,
+    /// Cap on the cpu time of one guest `#eval` / `#run`, the time it ran
+    /// with the host's work for it and none it paused for, as `RLIMIT_CPU`
+    /// counts no sleep; the invocation traps once it passes.
+    pub cpu_timeout: Option<Duration>,
     /// Wall-clock cap for setting the Guest Binary up the first time its
     /// path is loaded; past it, construction fails.
     pub setup_timeout: Option<Duration>,
@@ -38,16 +42,18 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// A 60-second deadline, 10 seconds to set the Guest Binary up, 4 MiB of
-    /// memory growth, 1 MiB for each output channel, 16 open files, and 6 open connections
-    /// and 50 in all, as a Cloudflare Worker may hold 6 waiting and make 50
-    /// subrequests on its free plan. The open files are far below the 1024
+    /// A 60-second deadline with no cap on cpu time apart from it, 10 seconds
+    /// to set the Guest Binary up, 4 MiB of memory growth, 1 MiB for each
+    /// output channel, 16 open files, and 6 open connections and 50 in all,
+    /// as a Cloudflare Worker may hold 6 waiting and make 50 subrequests on
+    /// its free plan. The open files are far below the 1024
     /// Linux gives a process (`INR_OPEN_CUR`), since every invocation shares
     /// one process's descriptors: 16 leaves room for 6 files with every
     /// connection open beside the standard descriptors and the root.
     fn default() -> Self {
         Limits {
             timeout: Some(Duration::from_secs(60)),
+            cpu_timeout: None,
             setup_timeout: Some(Duration::from_secs(10)),
             memory_limit: Some(4 << 20),
             stdout_limit: Some(1 << 20),
@@ -62,9 +68,10 @@ impl Default for Limits {
 impl Limits {
     /// Each cap, named by the option a Host App sets it with, so every
     /// frontend reads and writes the caps from this one list.
-    pub fn caps_mut(&mut self) -> [(&'static str, Cap<'_>); 8] {
+    pub fn caps_mut(&mut self) -> [(&'static str, Cap<'_>); 9] {
         [
             ("timeout", Cap::Deadline(&mut self.timeout)),
+            ("cpu_timeout", Cap::Deadline(&mut self.cpu_timeout)),
             ("setup_timeout", Cap::Deadline(&mut self.setup_timeout)),
             ("memory_limit", Cap::Count(&mut self.memory_limit)),
             ("stdout_limit", Cap::Count(&mut self.stdout_limit)),
@@ -129,6 +136,7 @@ mod tests {
             Limits::default(),
             Limits {
                 timeout: Some(Duration::from_secs(60)),
+                cpu_timeout: None,
                 setup_timeout: Some(Duration::from_secs(10)),
                 memory_limit: Some(4 * 1024 * 1024),
                 stdout_limit: Some(1024 * 1024),
@@ -137,8 +145,9 @@ mod tests {
                 open_connection_limit: Some(6),
                 connection_limit: Some(50),
             },
-            "a Sandbox given no caps must start under a 60 s deadline, 10 s of setup, 4 MiB of \
-             memory, 1 MiB per output channel, 16 open files, and 6 open connections of 50"
+            "a Sandbox given no caps must start under a 60 s deadline, no cpu timeout, 10 s of \
+             setup, 4 MiB of memory, 1 MiB per output channel, 16 open files, and 6 open \
+             connections of 50"
         );
     }
 

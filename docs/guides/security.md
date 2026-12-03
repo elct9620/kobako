@@ -82,6 +82,7 @@ leaves the host exposed in its own way.
 |---|---|
 | `timeout` | a thread held for as long as the guest runs |
 | `timeout`, with a network | a socket a silent peer holds open as long as the run |
+| `timeout`, with `cpu_timeout` set | the same: `cpu_timeout` ends no guest that waits |
 | `setup_timeout` | `Sandbox.new` held for as long as the Guest Binary takes to start |
 | `memory_limit` | 4 GiB of memory, 128 MiB per host call |
 | `stdout_limit`, `stderr_limit` | host memory without bound, read back after the run ends |

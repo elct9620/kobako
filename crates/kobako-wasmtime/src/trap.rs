@@ -2,9 +2,10 @@
 //! instantiation answers.
 //!
 //! Classifies a `wasmtime` run error into the engine-neutral `Trap`
-//! kind (`Timeout` / `MemoryLimit` / `Other`) that each frontend maps
-//! onto its own error surface, and hosts the epoch-deadline callback
-//! that raises the wall-clock `TimeoutTrap`. The classification is a
+//! kind (`Timeout` / `CpuTimeout` / `MemoryLimit` / `Other`) that each
+//! frontend maps onto its own error surface, and hosts the epoch-deadline
+//! callback that raises the wall-clock `TimeoutTrap` and the
+//! `CpuTimeoutTrap`. The classification is a
 //! pure function over the error's downcast chain so it can be exercised
 //! from `cargo test` without any frontend.
 
@@ -34,6 +35,20 @@ impl std::fmt::Display for TimeoutTrap {
 
 impl std::error::Error for TimeoutTrap {}
 
+/// Marker error returned from the epoch-deadline callback when the guest ran
+/// past its cpu timeout. Its message names no quantity, as the deadline's
+/// names none, so one relayed to a script's author tells nothing of the host.
+#[derive(Debug)]
+pub(crate) struct CpuTimeoutTrap;
+
+impl std::fmt::Display for CpuTimeoutTrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cpu timeout exceeded")
+    }
+}
+
+impl std::error::Error for CpuTimeoutTrap {}
+
 /// Marker error a run ends with when its frontend interrupts it before the
 /// deadline: a preview1 wait answers it EINTR, as a signal ends Linux's
 /// `poll`; preview2, which has no EINTR, traps with it, and so does a guest
@@ -61,6 +76,8 @@ pub(crate) const NO_TIMEOUT_EPOCH_DELTA: u64 = u64::MAX / 2;
 /// Each tick, the guest's run takes its pending signal and stops on a fatal
 /// one, as a Linux task does on its way back to user space: past the
 /// deadline it traps as a timeout, interrupted it traps as `Interrupted`.
+/// A guest that ran past its cpu timeout traps here too, where it runs, as
+/// Linux checks `RLIMIT_CPU` on a tick of the running task.
 pub(crate) fn epoch_deadline_callback(
     ctx: StoreHookState<'_, Invocation>,
 ) -> wasmtime::Result<UpdateDeadline> {
@@ -70,6 +87,9 @@ pub(crate) fn epoch_deadline_callback(
         .is_some_and(|deadline| Instant::now() >= deadline)
     {
         return Err(wasmtime::Error::new(TimeoutTrap));
+    }
+    if ctx.data().is_past_cpu_timeout() {
+        return Err(wasmtime::Error::new(CpuTimeoutTrap));
     }
     match fatal_signal_trap() {
         Some(trap) => Err(trap),
@@ -137,6 +157,8 @@ pub(crate) fn completion_of(outcome: Outcome, limiter: &MemoryLimiter) -> Comple
 pub(crate) fn cap_trap_of(err: &wasmtime::Error) -> Option<Trap> {
     if let Some(t) = err.downcast_ref::<TimeoutTrap>() {
         Some(Trap::Timeout(t.to_string()))
+    } else if let Some(t) = err.downcast_ref::<CpuTimeoutTrap>() {
+        Some(Trap::CpuTimeout(t.to_string()))
     } else {
         err.downcast_ref::<MemoryLimitExceeded>()
             .map(|t| Trap::MemoryLimit(t.to_string()))
@@ -166,7 +188,7 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 
 #[cfg(test)]
 mod tests {
-    use super::{other_trap_message, to_trap, TimeoutTrap, NO_TIMEOUT_EPOCH_DELTA};
+    use super::{other_trap_message, to_trap, CpuTimeoutTrap, TimeoutTrap, NO_TIMEOUT_EPOCH_DELTA};
     use kobako_runtime::error::Trap;
     use kobako_runtime::memcg::MemoryLimitExceeded;
 
@@ -192,6 +214,18 @@ mod tests {
         let err = wasmtime::Error::new(TimeoutTrap);
         let expected = TimeoutTrap.to_string();
         assert!(matches!(to_trap(err), Trap::Timeout(msg) if msg == expected));
+    }
+
+    // @behavior S-298
+    #[test]
+    fn to_trap_routes_cpu_timeout_trap_to_cpu_timeout() {
+        let err = wasmtime::Error::new(CpuTimeoutTrap);
+        let expected = CpuTimeoutTrap.to_string();
+        assert!(
+            matches!(to_trap(err), Trap::CpuTimeout(msg) if msg == expected),
+            "a run cut short by its cpu timeout must end as the cpu timeout's own trap, \
+             apart from the timeout's"
+        );
     }
 
     // @behavior OC-033

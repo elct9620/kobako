@@ -32,6 +32,10 @@ module Kobako
   # The invocation ran past its +timeout+.
   class TimeoutError < TrapError; end
 
+  # The invocation's guest ran past its +cpu_timeout+, however long the whole
+  # run took.
+  class CpuTimeoutError < TimeoutError; end
+
   # The invocation grew guest memory past its +memory_limit+.
   class MemoryLimitError < TrapError; end
 

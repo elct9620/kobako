@@ -12,6 +12,7 @@ module Kobako
 
     def self.default_options: () -> {
       timeout: Float?,
+      cpu_timeout: Float?,
       setup_timeout: Float?,
       memory_limit: Integer?,
       stdout_limit: Integer?,
@@ -26,6 +27,7 @@ module Kobako
 
     def self.normalize_caps: (Hash[Symbol, untyped] caps) -> {
       timeout: Float?,
+      cpu_timeout: Float?,
       setup_timeout: Float?,
       memory_limit: Integer?,
       stdout_limit: Integer?,
@@ -38,6 +40,7 @@ module Kobako
     def self.from_path: (
       String path,
       timeout: (Float | Integer)?,
+      cpu_timeout: (Float | Integer)?,
       setup_timeout: (Float | Integer)?,
       memory_limit: Integer?,
       stdout_limit: Integer?,

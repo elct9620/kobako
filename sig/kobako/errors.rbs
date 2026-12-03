@@ -15,6 +15,9 @@ module Kobako
   class TimeoutError < TrapError
   end
 
+  class CpuTimeoutError < TimeoutError
+  end
+
   class MemoryLimitError < TrapError
   end
 

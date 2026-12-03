@@ -25,7 +25,7 @@ module Kobako
     # readable on the Sandbox itself, as in #timeout.
     attr_reader :options
 
-    def_delegators :@options, :timeout, :setup_timeout, :memory_limit, :stdout_limit, :stderr_limit,
+    def_delegators :@options, :timeout, :cpu_timeout, :setup_timeout, :memory_limit, :stdout_limit, :stderr_limit,
                    :open_file_limit, :open_connection_limit, :connection_limit, :profile, :gvl
 
     # Build a Sandbox on the Guest Binary at +wasm_path+, the one bundled

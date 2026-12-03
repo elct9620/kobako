@@ -757,7 +757,7 @@ fn late_bind(sandbox: &mut Sandbox, invocation: &Json) -> Result<Result<Value, E
 /// loud parity mismatch instead of a silent bucket.
 fn classify(error: &Error) -> (&'static str, Option<&kobako::Failure>) {
     match error {
-        Error::Timeout(_) => ("timeout", None),
+        Error::Timeout(_) | Error::CpuTimeout(_) => ("timeout", None),
         Error::MemoryLimit(_) => ("memory_limit", None),
         Error::Trap(_) => ("trap", None),
         Error::Sandbox(failure) => ("sandbox", Some(failure)),

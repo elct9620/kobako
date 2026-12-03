@@ -9,6 +9,9 @@ module Kobako
   # cap off.
   #
   # [+timeout+]       Float seconds one invocation may run; 60.
+  # [+cpu_timeout+]   Float seconds one invocation's guest may run, counting
+  #                   no time it waits or spends in the Host App's code;
+  #                   +nil+.
   # [+setup_timeout+] Float seconds the Guest Binary may take to be set up
   #                   the first time its path is loaded; 10.
   # [+memory_limit+]  Integer bytes one invocation may grow guest memory by;
@@ -43,15 +46,16 @@ module Kobako
   # what the host counts, and ArgumentError for another value outside these
   # shapes. The runtime judges every cap, and +profile+, +gvl+, and
   # +network+ as Sandbox.new builds it.
-  class SandboxOptions < Data.define(:timeout, :setup_timeout, :memory_limit, :stdout_limit, :stderr_limit,
-                                     :open_file_limit, :open_connection_limit, :connection_limit, :profile, :gvl,
-                                     :network)
+  class SandboxOptions < Data.define(:timeout, :cpu_timeout, :setup_timeout, :memory_limit, :stdout_limit,
+                                     :stderr_limit, :open_file_limit, :open_connection_limit, :connection_limit,
+                                     :profile, :gvl, :network)
     # Every option is required; Sandbox.new fills each one left out from
     # the runtime's defaults.
-    def initialize(timeout:, setup_timeout:, memory_limit:, stdout_limit:, stderr_limit:, open_file_limit:,
-                   open_connection_limit:, connection_limit:, profile:, gvl:, network:)
-      caps = Kobako::Runtime.normalize_caps({ timeout:, setup_timeout:, memory_limit:, stdout_limit:, stderr_limit:,
-                                              open_file_limit:, open_connection_limit:, connection_limit: })
+    def initialize(timeout:, cpu_timeout:, setup_timeout:, memory_limit:, stdout_limit:, stderr_limit:,
+                   open_file_limit:, open_connection_limit:, connection_limit:, profile:, gvl:, network:)
+      caps = Kobako::Runtime.normalize_caps({ timeout:, cpu_timeout:, setup_timeout:, memory_limit:, stdout_limit:,
+                                              stderr_limit:, open_file_limit:, open_connection_limit:,
+                                              connection_limit: })
       super(**caps.merge(profile:, gvl:, network:))
     end
   end

@@ -943,6 +943,17 @@ module Kobako
 end
 ```
 
+## `Kobako::CpuTimeoutError`
+
+A timeout the invocation's cpu time caused, apart from one its whole run did.
+
+```ruby
+module Kobako
+  class CpuTimeoutError
+  end
+end
+```
+
 ## `Kobako::MemoryLimitError`
 
 A trap the invocation's memory budget caused.

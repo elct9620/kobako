@@ -8,14 +8,14 @@ require "test_helper"
 class TestSandboxOptions < Minitest::Test
   # Every option SandboxOptions.new requires, so a test names only the one
   # it is about.
-  GIVEN = { timeout: 60.0, setup_timeout: 10.0, memory_limit: 4 << 20, stdout_limit: 1 << 20,
+  GIVEN = { timeout: 60.0, cpu_timeout: nil, setup_timeout: 10.0, memory_limit: 4 << 20, stdout_limit: 1 << 20,
             stderr_limit: 1 << 20, open_file_limit: 1024, open_connection_limit: 6, connection_limit: 50,
             profile: :hermetic, gvl: :hold, network: nil }.freeze
 
   # @behavior S-005
   def test_explicit_nil_disables_each_cap
-    caps = %i[timeout setup_timeout memory_limit stdout_limit stderr_limit open_file_limit open_connection_limit
-              connection_limit].to_h { |cap| [cap, nil] }
+    caps = %i[timeout cpu_timeout setup_timeout memory_limit stdout_limit stderr_limit open_file_limit
+              open_connection_limit connection_limit].to_h { |cap| [cap, nil] }
 
     assert_equal caps, options(**caps).to_h.slice(*caps.keys),
                  "an explicit nil must switch each cap off, leaving its bound unenforced"
@@ -23,8 +23,8 @@ class TestSandboxOptions < Minitest::Test
 
   # @behavior S-006
   def test_set_caps_pass_through_normalized
-    caps = { timeout: 1.5, memory_limit: 2 << 20, stdout_limit: 100, stderr_limit: 200, open_file_limit: 8,
-             open_connection_limit: 3, connection_limit: 9 }
+    caps = { timeout: 1.5, cpu_timeout: 0.5, memory_limit: 2 << 20, stdout_limit: 100, stderr_limit: 200,
+             open_file_limit: 8, open_connection_limit: 3, connection_limit: 9 }
 
     assert_equal caps, options(**caps).to_h.slice(*caps.keys),
                  "each cap set on SandboxOptions.new must read back as it was given"
@@ -43,8 +43,11 @@ class TestSandboxOptions < Minitest::Test
   # by side so an asymmetry cannot creep in unnoticed. A deadline that
   # never arrives is refused too: the way to ask for none is nil.
   COUNT_REFUSALS = { ArgumentError => [0, -1], TypeError => [1.5, "100"], RangeError => [2**64] }.freeze
+  DEADLINE_REFUSALS = { ArgumentError => [0, -1.0, Float::INFINITY, Float::NAN], TypeError => ["60"],
+                        RangeError => [1e300] }.freeze
   INVALID_CAP_VALUES = {
-    timeout: { ArgumentError => [0, -1.0, Float::INFINITY, Float::NAN], TypeError => ["60"], RangeError => [1e300] },
+    timeout: DEADLINE_REFUSALS,
+    cpu_timeout: DEADLINE_REFUSALS,
     memory_limit: COUNT_REFUSALS,
     stdout_limit: COUNT_REFUSALS,
     stderr_limit: COUNT_REFUSALS,
