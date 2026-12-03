@@ -70,6 +70,54 @@ class TestCodecValueBudget < Minitest::Test
                  "a key holding a NaN inside an array must cost as a NaN key"
   end
 
+  # Whether the count walked +bytes+, rather than the payload's size alone
+  # proving it within +limit+.
+  def counted?(bytes)
+    count = ValueBudget.const_get(:Count)
+    built = 0
+    make = count.method(:new)
+    count.define_singleton_method(:new) { |*args| (built += 1) && make.call(*args) }
+    ValueBudget.assert_within(bytes.b, Kobako::Codec::MAX_PAYLOAD_VALUES)
+    built.positive?
+  ensure
+    count.singleton_class.remove_method(:new)
+  end
+
+  # A payload past the few kilobytes whose every byte could open a NaN key
+  # charging more than the budget.
+  ITEMS = 5000
+
+  def test_a_short_payload_whose_integers_hold_float_marker_bytes_needs_no_count
+    # 5000 times 203: each a uint 8 whose body is 0xcb, a float 64 marker's byte.
+    payload = "\xdc\x13\x88#{"\xcc\xcb" * ITEMS}"
+
+    refute counted?(payload),
+           "a payload no longer than the budget and holding no float must be judged by its size alone"
+  end
+
+  def test_a_short_payload_holding_floats_but_no_nan_needs_no_count
+    # 5000 times 0.5 as float 64s.
+    payload = "\xdc\x13\x88#{"\xcb\x3f\xe0\x00\x00\x00\x00\x00\x00" * ITEMS}"
+
+    refute counted?(payload),
+           "a payload no longer than the budget and holding no NaN must be judged by its size alone"
+  end
+
+  # Signalling NaNs of either sign and width: the least significant mantissa
+  # bit set, the quiet bit clear.
+  SIGNALLING_NANS = ["\xcb\x7f\xf0\x00\x00\x00\x00\x00\x01", "\xcb\xff\xf0\x00\x00\x00\x00\x00\x01",
+                     "\xca\x7f\x80\x00\x01", "\xca\xff\x80\x00\x01"].freeze
+
+  def test_a_short_payload_of_signalling_nan_keys_is_still_charged
+    # Forty NaN keys, ten of each signalling NaN, each answered by 0.
+    # 283 bytes and 81 values; the keys after the first cost 780 more.
+    payload = "\xde\x00\x28#{SIGNALLING_NANS.map { |nan| "#{nan}\x00" * 10 }.join}"
+
+    assert count_refused?(payload, 500),
+           "a map of signalling NaN keys, negative and float 32 ones among them, must be charged " \
+           "for its NaN keys however short the payload"
+  end
+
   def test_a_nan_as_a_value_or_in_another_map_costs_nothing_more
     # [{NaN => NaN}, {NaN => 0}]: seven values, each map holding one NaN key.
     payload = "\x92\x81#{NAN64}#{NAN64}\x81#{NAN64}\x00"

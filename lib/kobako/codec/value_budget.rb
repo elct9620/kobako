@@ -7,7 +7,7 @@ module Kobako
     # Counts the values a payload holds before the decoder builds any, so a
     # short payload cannot make the host build a large value. Every value
     # takes at least one byte, so a payload no longer than the budget, and
-    # holding no float, needs no count.
+    # holding too few NaNs to charge past it, needs no count.
     #
     # A map key holding a NaN costs one more value for each such key the
     # map already holds, as a Ruby Hash compares it with each: every NaN
@@ -37,12 +37,15 @@ module Kobako
 
       # A float frame's marker to how its body unpacks.
       FLOAT_FORMATS = { 0xca => "g", 0xcb => "G" }.freeze
-      # A float frame's marker; a payload without one holds no NaN.
-      FLOATS = Regexp.union(FLOAT_FORMATS.keys.map(&:chr))
+      # The start of a float frame whose exponent is all ones, as every NaN's
+      # is. A match spans fewer bytes than a float frame, so one that
+      # swallows a NaN's marker swallows no other: no payload holds more NaNs
+      # than it has matches.
+      NAN_SHAPED = /\xca[\x7f\xff][\x80-\xff]|\xcb[\x7f\xff][\xf0-\xff]/n
       # The fewest bytes a NaN key and its value take: a float 32 frame and
       # a one-byte value.
       NAN_ENTRY = 1 + SCALARS.fetch(0xca) + 1
-      private_constant :FLOAT_FORMATS, :FLOATS, :NAN_ENTRY
+      private_constant :FLOAT_FORMATS, :NAN_SHAPED, :NAN_ENTRY
 
       def self.assert_within(bytes, budget)
         return if within_by_size?(bytes, budget)
@@ -52,13 +55,13 @@ module Kobako
 
       # Every value takes at least one byte, so a payload no longer than the
       # budget holds no more values than it, and what its NaN keys could
-      # add is bounded by how many of them its bytes could frame.
+      # add is bounded by how many of them its bytes could frame and by how
+      # many NaNs it could hold.
       def self.within_by_size?(bytes, budget)
         size = bytes.bytesize
         return false if size > budget
-        return true unless bytes.match?(FLOATS)
 
-        nan_keys = size / NAN_ENTRY
+        nan_keys = [size / NAN_ENTRY, bytes.scan(NAN_SHAPED).size].min
         size + (nan_keys * (nan_keys - 1) / 2) <= budget
       end
 
