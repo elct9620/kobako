@@ -9,7 +9,7 @@
 
 use kobako_transport::envelope::{span, CallReply, Field, SpanEntry, SpanExit};
 
-use crate::trace::{self, EventId, Key, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT};
+use crate::trace::{self, Key, SpanId, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT};
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
 /// bytes.
@@ -34,7 +34,7 @@ pub struct Spans {
 struct Open {
     id: u32,
     frame: u32,
-    event: Option<EventId>,
+    event: Option<SpanId>,
 }
 
 impl Spans {
@@ -45,7 +45,7 @@ impl Spans {
         if let Some(recorder) = trace::recorder() {
             if self.open.len() < MAX_OPEN {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL));
-                let event = recorder.entry(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
+                let event = recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
                 self.open.push(Open { id, frame, event });
             } else {
                 recorder.count_dropped();
@@ -205,8 +205,8 @@ mod tests {
     fn an_exit_sent_inside_a_services_yield_is_refused() {
         let trace = recorded(|spans, buffer| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
-            buffer.entry("service:call", None, &[]);
-            buffer.entry("service:yield", None, &[]);
+            buffer.enter("service:call", None, &[]);
+            buffer.enter("service:yield", None, &[]);
             spans.exit(1, exit(id, Vec::new()));
         });
         let exits: Vec<_> = trace

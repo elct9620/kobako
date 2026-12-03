@@ -11,7 +11,7 @@ module Kobako
     #   exception: [class, message]  Status error, an "exception" event, and
     #                                the class as "error.type"
     #   the run's usage              "kobako.usage.<field>" on the root span
-    #   events_dropped               "kobako.events_dropped" on the root span
+    #   dropped_events               "kobako.dropped_events" on the root span
     #
     # A guest span is the guest's own, so it stands under the tracer
     # "kobako.guest" and no label passes for kobako's.
@@ -73,7 +73,7 @@ module Kobako
 
       def annotate_root(span)
         attributes("kobako.usage", @execution.usage.to_h).each { |key, value| span.set_attribute(key, value) }
-        span.set_attribute("kobako.events_dropped", @execution.events_dropped)
+        span.set_attribute("kobako.dropped_events", @execution.dropped_events)
       end
 
       # An attribute holds a scalar alone, so each nested Hash, as the usage's

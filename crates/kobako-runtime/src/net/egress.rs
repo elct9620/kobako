@@ -47,7 +47,7 @@ pub fn send(
     cred: &Arc<Cred>,
     request: OutgoingRequest,
 ) -> Result<Arc<Exchange>, HttpError> {
-    let span = Span::open(
+    let span = Span::enter(
         "net:http_request",
         &[
             (
@@ -61,7 +61,7 @@ pub fn send(
     if let Some(span) = span {
         match &sent {
             Ok(exchange) => exchange.trace(span.detached()),
-            Err(failed) => span.close(&[(Key::Borrowed("exception"), http_exception(*failed))]),
+            Err(failed) => span.exit(&[(Key::Borrowed("exception"), http_exception(*failed))]),
         }
     }
     sent

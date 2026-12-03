@@ -13,7 +13,7 @@ module Kobako
 
     def events: () -> Array[Kobako::Event]?
 
-    def events_dropped: () -> Integer?
+    def dropped_events: () -> Integer?
 
     def started_at: () -> Time?
 

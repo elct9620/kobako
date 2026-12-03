@@ -9,14 +9,14 @@ class KobakoBenchSegmentsTest < Minitest::Test
   SEGMENTS = Kobako::Bench::Segments
   Event = Struct.new(:name, :phase, :id, :parent_id, :time)
   Usage = Struct.new(:wall_time, :cpu_time, :delays)
-  Run = Struct.new(:events, :events_dropped, :usage)
+  Run = Struct.new(:events, :dropped_events, :usage)
 
   def span(name, id, parent, from, to)
     [Event.new(name, :entry, id, parent, from), Event.new(name, :exit, id, nil, to)]
   end
 
   def recorded(dropped: 0)
-    events = [*span("sandbox:invocation", 0, nil, 0.0, 10.0), *span("sandbox:setup", 1, 0, 0.0, 1.0),
+    events = [*span("sandbox:invocation", 0, nil, 0.0, 10.0), *span("sandbox:instantiate", 1, 0, 0.0, 1.0),
               *span("sandbox:guest", 2, 0, 1.0, 9.0), *span("service:call", 3, 2, 2.0, 6.0),
               *span("service:yield", 4, 3, 3.0, 5.0), *span("service:call", 5, 4, 3.5, 4.0),
               *span("mount:policy", 6, 2, 7.0, 7.5)]

@@ -933,7 +933,7 @@ impl Exchange {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(span) = span {
-            span.close(outcome.as_slice());
+            span.exit(outcome.as_slice());
         }
     }
 
@@ -1851,7 +1851,7 @@ mod tests {
             .with_addresses(vec![crate::network::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
         let buffer = Arc::new(TraceBuffer::new());
-        let guest = buffer.entry("sandbox:guest", None, &[]).expect("room");
+        let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
         let recorder: Arc<dyn Recorder> = buffer.clone();
         let (exchange, _) = crate::sched::run_task(None, None, Some(recorder), || {
             let exchange = crate::net::send(

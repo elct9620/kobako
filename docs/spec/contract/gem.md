@@ -571,14 +571,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Execution#events_dropped`
+## `Kobako::Execution#dropped_events`
 
 How many events a sampled run could not keep.
 
 ```ruby
 module Kobako
   class Execution
-    def events_dropped
+    def dropped_events
     end
   end
 end

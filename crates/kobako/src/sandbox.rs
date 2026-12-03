@@ -386,7 +386,7 @@ impl Sandbox {
         let buffer = sampled(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()
-            .and_then(|buffer| buffer.entry("sandbox:invocation", None, &[]));
+            .and_then(|buffer| buffer.enter("sandbox:invocation", None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let snapshot = self
             .runtime

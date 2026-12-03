@@ -3,7 +3,7 @@
 require "test_helper"
 
 # E2E — what a sampled run records of itself through the real Guest Binary:
-# its invocation as the root, its setup and its guest beneath it, and what a
+# its invocation as the root, its instantiation and its guest beneath it, and what a
 # failure leaves on the root's exit. A run left out of the sample carries no
 # record at all, which differs from a record that holds nothing.
 class TestObservabilityRecording < Minitest::Test
@@ -25,21 +25,22 @@ class TestObservabilityRecording < Minitest::Test
   end
 
   # @behavior OB-002
-  def test_a_sampled_run_records_its_setup_and_its_guest_under_the_root
+  def test_a_sampled_run_records_its_instantiation_and_its_guest_under_the_root
     events = sampled.eval("1 + 1").events
     root = events.first.id
     parents = events.select { |event| event.phase == :entry }.to_h { |event| [event.name, event.parent_id] }
 
-    assert_equal({ "sandbox:setup" => root, "sandbox:guest" => root }, parents.slice("sandbox:setup", "sandbox:guest"),
-                 "a sampled #eval must record sandbox:setup and sandbox:guest entries naming the root as parent")
+    assert_equal({ "sandbox:instantiate" => root, "sandbox:guest" => root },
+                 parents.slice("sandbox:instantiate", "sandbox:guest"),
+                 "a sampled #eval must record sandbox:instantiate and sandbox:guest entries naming the root as parent")
   end
 
   # @behavior OB-004
   def test_a_run_left_out_of_the_sample_carries_no_record
     execution = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0).eval("1 + 1")
 
-    assert_equal [nil, nil, nil], [execution.events, execution.events_dropped, execution.started_at],
-                 "a run on a Sandbox with sample_rate: 0 must answer nil for events, events_dropped and started_at"
+    assert_equal [nil, nil, nil], [execution.events, execution.dropped_events, execution.started_at],
+                 "a run on a Sandbox with sample_rate: 0 must answer nil for events, dropped_events and started_at"
   end
 
   # @behavior OB-007

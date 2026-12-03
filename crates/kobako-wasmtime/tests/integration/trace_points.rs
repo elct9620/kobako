@@ -1,5 +1,5 @@
 //! The two spans every Driver writes for a run it is handed a Recorder for:
-//! its setup, from entering `invoke` to calling the export, and its guest,
+//! its instantiation, from entering `invoke` to calling the export, and its guest,
 //! while the export runs.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use kobako_transport::envelope::Preamble;
 
 // @behavior OB-003
 #[test]
-fn the_setup_closes_before_the_guest_starts() {
+fn the_instantiation_closes_before_the_guest_starts() {
     let Some(driver) = support::bundled_driver() else {
         return;
     };
@@ -35,11 +35,11 @@ fn the_setup_closes_before_the_guest_starts() {
     assert_eq!(
         points,
         [
-            ("sandbox:setup", Phase::Entry),
-            ("sandbox:setup", Phase::Exit),
+            ("sandbox:instantiate", Phase::Entry),
+            ("sandbox:instantiate", Phase::Exit),
             ("sandbox:guest", Phase::Entry),
             ("sandbox:guest", Phase::Exit),
         ],
-        "a Driver handed a Recorder must close sandbox:setup before it opens sandbox:guest"
+        "a Driver handed a Recorder must close sandbox:instantiate before it opens sandbox:guest"
     );
 }

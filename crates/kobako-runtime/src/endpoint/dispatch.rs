@@ -94,12 +94,12 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
     fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
         // A yield opens under its frame's `service:call`, the innermost span
         // open as the Service yields.
-        let span = Span::open("service:yield", &[]);
+        let span = Span::enter("service:yield", &[]);
         // The block is the guest's own code, so the run runs again for it
         // inside the Service's pause.
         let driven = sched::resume(|| drive_yield(self.guest, frame, args));
         if let Some(span) = span {
-            span.close(&[]);
+            span.exit(&[]);
         }
         let bytes = driven.map_err(|msg| Trap::Other(msg.to_string()))?;
         YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
@@ -227,7 +227,7 @@ fn reply_to<G: GuestInstance>(
     // A Service is the Host App's code, so the run pauses while it answers.
     // A handler that raised leaves its span open, for the record's finish to
     // close as forced.
-    let span = Span::open("service:call", &call_payload(&call));
+    let span = Span::enter("service:call", &call_payload(&call));
     let answer = {
         let mut yielder = FrameYielder { guest, frame };
         sched::pause(|| handler.dispatch(call, &mut yielder))
@@ -238,11 +238,11 @@ fn reply_to<G: GuestInstance>(
     )?;
     if let Some(span) = span {
         match &answer.exception {
-            Some(failed) => span.close(&[(
+            Some(failed) => span.exit(&[(
                 Key::Borrowed("exception"),
                 Value::exception(failed.class.as_str(), failed.message.as_str()),
             )]),
-            None => span.close(&[]),
+            None => span.exit(&[]),
         }
     }
     Ok(answer.reply)

@@ -30,7 +30,7 @@ An entry and its exit share an id, so a subscriber pairs them into a span. The p
 
 ```
 sandbox:invocation
-├─ sandbox:setup
+├─ sandbox:instantiate
 └─ sandbox:guest
    ├─ service:call
    │  └─ service:yield
@@ -44,7 +44,7 @@ sandbox:invocation
 | Span | Covers | Written by |
 |---|---|---|
 | `sandbox:invocation` | the whole run, as the frontend sees it | the frontend |
-| `sandbox:setup` | entering `invoke` to calling the export | every Wasm Driver |
+| `sandbox:instantiate` | entering `invoke` to calling the export | every Wasm Driver |
 | `sandbox:guest` | the export running | every Wasm Driver |
 | `service:call` | a Service answering one Call | `kobako-runtime` |
 | `service:yield` | the guest's block a Service yields to | `kobako-runtime` |

@@ -26,7 +26,7 @@ use std::time::SystemTime;
 use kobako_runtime::snapshot::Capture;
 use kobako_runtime::trace::Trace;
 // What a sampled run recorded, read as the runtime records it.
-pub use kobako_runtime::trace::{Event, EventId, Key, Phase, Value};
+pub use kobako_runtime::trace::{Event, Key, Phase, SpanId, Value};
 // The observables the contract already expresses frontend-free: `usage`
 // returns this type, so it is re-exported from here rather than restated.
 pub use kobako_runtime::snapshot::{Delay, Delays, Usage};
@@ -82,7 +82,7 @@ impl Execution {
     /// How many events the run could not keep: past its record's room, or
     /// a guest's exit the record refused; `None` for a run left out of the
     /// sample.
-    pub fn events_dropped(&self) -> Option<usize> {
+    pub fn dropped_events(&self) -> Option<usize> {
         self.trace.as_ref().map(|trace| trace.dropped)
     }
 

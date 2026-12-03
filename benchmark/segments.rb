@@ -13,11 +13,11 @@ module Kobako
       module_function
 
       def of(execution)
-        return { "wait" => off_cpu(execution.usage) } unless execution.events_dropped.zero?
+        return { "wait" => off_cpu(execution.usage) } unless execution.dropped_events.zero?
 
         spans = spans(execution.events)
         {
-          "setup" => named(spans, "sandbox:setup"),
+          "setup" => named(spans, "sandbox:instantiate"),
           "guest" => named(spans, "sandbox:guest"),
           "service" => total(spans) { |span| top_level_service?(span, spans) },
           "wait" => waits(execution.usage),

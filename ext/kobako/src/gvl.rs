@@ -133,7 +133,7 @@ pub(crate) fn callback<R>(
     exit: impl FnOnce(&R) -> Vec<(Key, TraceValue)>,
 ) -> Option<R> {
     let span =
-        trace::recorder().and_then(|recorder| Some((recorder.entry(name, None, entry)?, recorder)));
+        trace::recorder().and_then(|recorder| Some((recorder.enter(name, None, entry)?, recorder)));
     let answer = reenter(f);
     if let (Some((id, recorder)), Some(answer)) = (span, &answer) {
         recorder.exit(id, &exit(answer));

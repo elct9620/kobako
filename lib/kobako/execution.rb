@@ -34,7 +34,7 @@ module Kobako
 
     # How many events the run could not keep: past its record's room, or a
     # guest's exit the record refused; +nil+ for a run left out of the sample.
-    def events_dropped = @events&.dropped
+    def dropped_events = @events&.dropped
 
     # The wall-clock Time each Event#time counts from; +nil+ for a run left
     # out of the sample.

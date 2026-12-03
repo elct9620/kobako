@@ -507,7 +507,7 @@ impl Runtime {
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()
-            .and_then(|buffer| buffer.entry("sandbox:invocation", None, &[]));
+            .and_then(|buffer| buffer.enter("sandbox:invocation", None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let (ran, held, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;

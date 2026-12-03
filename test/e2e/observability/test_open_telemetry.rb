@@ -36,10 +36,10 @@ class TestObservabilityOpenTelemetry < Minitest::Test
     sandbox.eval("1 + 1")
     root = spans.fetch("sandbox:invocation")
 
-    assert_equal({ "sandbox:setup" => root.span_id, "sandbox:guest" => root.span_id },
+    assert_equal({ "sandbox:instantiate" => root.span_id, "sandbox:guest" => root.span_id },
                  spans.except("sandbox:invocation").transform_values(&:parent_span_id),
                  "a sampled #eval handed to the OpenTelemetry subscriber must end a sandbox:invocation span " \
-                 "whose children are sandbox:setup and sandbox:guest")
+                 "whose children are sandbox:instantiate and sandbox:guest")
   end
 
   # @behavior OB-028
@@ -102,7 +102,7 @@ class TestObservabilityOpenTelemetry < Minitest::Test
 
   # @behavior OB-033
   def test_a_subscriber_built_without_a_tracer_provider_takes_the_global_one
-    assert_equal "sandbox:guest,sandbox:invocation,sandbox:setup", run_ruby(GLOBAL_PROVIDER),
+    assert_equal "sandbox:guest,sandbox:instantiate,sandbox:invocation", run_ruby(GLOBAL_PROVIDER),
                  "a subscriber built with no tracer_provider must end a run's spans on the global tracer provider"
   end
 

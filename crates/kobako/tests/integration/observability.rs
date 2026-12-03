@@ -1,5 +1,5 @@
 //! What a run on the Rust SDK records of itself, read off its `Execution`:
-//! the invocation as the root around its setup and its guest, and nothing at
+//! the invocation as the root around its instantiation and its guest, and nothing at
 //! all for a run its Sandbox's `sample_rate` left out.
 
 #![cfg(feature = "wasmtime")]
@@ -128,9 +128,9 @@ fn a_run_left_out_of_the_sample_carries_no_record() {
 
     assert!(
         execution.events().is_none()
-            && execution.events_dropped().is_none()
+            && execution.dropped_events().is_none()
             && execution.started_at().is_none(),
-        "Sandbox::eval with Options::sample_rate 0.0 must answer None for events, events_dropped and started_at"
+        "Sandbox::eval with Options::sample_rate 0.0 must answer None for events, dropped_events and started_at"
     );
 }
 

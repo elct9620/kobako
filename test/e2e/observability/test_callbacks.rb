@@ -67,16 +67,16 @@ class TestObservabilityCallbacks < Minitest::Test
   end
 
   # @behavior OB-066
-  def test_a_network_policy_is_recorded_with_the_decision_it_judged_and_its_answer
+  def test_a_network_policy_is_recorded_with_the_hook_it_answered_and_its_answer
     with_listening_server do |port|
       sandbox = loopback_sandbox(port)
       sandbox = sandbox.network(:refusing) { |net| net.policy(:connect) { false } }
       value, entry, exit = rescued(sandbox, %(TCPSocket.new("127.0.0.1", #{port})), "network:policy")
 
-      assert_equal ["Errno::EACCES", { decision: "connect", method: "call" }, { allowed: false }],
+      assert_equal ["Errno::EACCES", { hook: "connect", method: "call" }, { allowed: false }],
                    [value, entry&.payload, exit&.payload],
                    "a guest's TCPSocket.new refused by a policy(:connect) block must record a network:policy span " \
-                   "naming the connect decision, closed with allowed: false"
+                   "naming the connect hook, closed with allowed: false"
     end
   end
 

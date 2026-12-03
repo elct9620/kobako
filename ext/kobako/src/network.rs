@@ -85,15 +85,15 @@ impl RubyPolicy {
         }
     }
 
-    /// Ask the `decision` this policy judges, `resolve`, `connect`, or
+    /// Ask the `hook` this policy answers, `resolve`, `connect`, or
     /// `request`, of what `asked` builds.
     fn ask(
         &self,
-        decision: &'static str,
+        hook: &'static str,
         asked: impl FnOnce(&Ruby) -> Result<Value, MagnusError>,
     ) -> bool {
         let entry = [
-            (Key::Borrowed("decision"), TraceValue::text(decision)),
+            (Key::Borrowed("hook"), TraceValue::text(hook)),
             (Key::Borrowed("method"), TraceValue::text(self.method)),
         ];
         let called = || {

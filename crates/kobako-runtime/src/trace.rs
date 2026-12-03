@@ -27,9 +27,9 @@ pub const MAX_TEXT: usize = 4096;
 
 /// What a `Recorder` answers an entry with, so the matching exit names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct EventId(u32);
+pub struct SpanId(u32);
 
-impl EventId {
+impl SpanId {
     /// The number a frontend shows for this id.
     pub fn get(self) -> u32 {
         self.0
@@ -110,8 +110,8 @@ pub type Payload = [(Key, Value)];
 pub struct Event {
     pub name: &'static str,
     pub phase: Phase,
-    pub id: EventId,
-    pub parent: Option<EventId>,
+    pub id: SpanId,
+    pub parent: Option<SpanId>,
     pub time: Duration,
     pub payload: Vec<(Key, Value)>,
 }
@@ -127,21 +127,21 @@ pub trait Recorder: Send + Sync {
     /// Open a span named `name` under `parent`, or under the innermost span
     /// still open when `parent` is `None`. `None` back means the entry was
     /// not kept, so no exit follows it.
-    fn entry(
+    fn enter(
         &self,
         name: &'static str,
-        parent: Option<EventId>,
+        parent: Option<SpanId>,
         payload: &Payload,
-    ) -> Option<EventId>;
+    ) -> Option<SpanId>;
 
     /// Close the span `id` opened.
-    fn exit(&self, id: EventId, payload: &Payload);
+    fn exit(&self, id: SpanId, payload: &Payload);
 
     /// Leave the span `id` open while no later entry opens under it, as
     /// OpenTelemetry detaches a span from the current context: the call
     /// that opened it returned, and its exit comes after spans that never
     /// ran inside it.
-    fn detach(&self, id: EventId);
+    fn detach(&self, id: SpanId);
 
     /// Count one event the run could not keep, though no entry was
     /// refused: a guest's exit the endpoint would not write.
@@ -160,18 +160,18 @@ pub fn recorder() -> Option<Arc<dyn Recorder>> {
 /// A span still open: the id its entry took and the recorder its exit goes
 /// to, as `tracing`'s `Span` holds its id and its subscriber. A tracepoint
 /// whose exit comes later, or elsewhere, keeps one until it closes.
-pub(crate) struct Span(Arc<dyn Recorder>, EventId);
+pub(crate) struct Span(Arc<dyn Recorder>, SpanId);
 
 impl Span {
     /// Open `name` under the innermost span open on the calling thread's run,
     /// when the run is recorded and its record keeps the entry.
-    pub(crate) fn open(name: &'static str, payload: &Payload) -> Option<Self> {
+    pub(crate) fn enter(name: &'static str, payload: &Payload) -> Option<Self> {
         let recorder = recorder()?;
-        let id = recorder.entry(name, None, payload)?;
+        let id = recorder.enter(name, None, payload)?;
         Some(Self(recorder, id))
     }
 
-    pub(crate) fn close(&self, payload: &Payload) {
+    pub(crate) fn exit(&self, payload: &Payload) {
         self.0.exit(self.1, payload);
     }
 
@@ -208,10 +208,10 @@ pub struct TraceBuffer {
 struct State {
     events: Vec<Event>,
     /// The spans still open, outermost first, each with its name.
-    open: Vec<(EventId, &'static str)>,
+    open: Vec<(SpanId, &'static str)>,
     /// The spans still open that no entry opens under, each with its name
     /// and the span it ends with.
-    detached: Vec<(EventId, &'static str, Option<EventId>)>,
+    detached: Vec<(SpanId, &'static str, Option<SpanId>)>,
     /// The entries kept of kobako's spans and of the guest's, each with
     /// room for its exit.
     kept: usize,
@@ -275,7 +275,7 @@ impl State {
     }
 
     /// Close as forced every detached span that ends with `parent`.
-    fn force_under(&mut self, parent: Option<EventId>, time: Duration) {
+    fn force_under(&mut self, parent: Option<SpanId>, time: Duration) {
         let (ending, staying) = std::mem::take(&mut self.detached)
             .into_iter()
             .partition(|&(_, _, under)| under == parent || parent.is_none());
@@ -293,12 +293,12 @@ impl Default for TraceBuffer {
 }
 
 impl Recorder for TraceBuffer {
-    fn entry(
+    fn enter(
         &self,
         name: &'static str,
-        parent: Option<EventId>,
+        parent: Option<SpanId>,
         payload: &Payload,
-    ) -> Option<EventId> {
+    ) -> Option<SpanId> {
         let time = self.started.elapsed();
         let mut state = self.state();
         // Each kept entry holds room for itself and its exit, so the entry
@@ -314,7 +314,7 @@ impl Recorder for TraceBuffer {
             return None;
         }
         *kept += 1;
-        let id = EventId(state.next_id);
+        let id = SpanId(state.next_id);
         state.next_id += 1;
         let parent = parent.or_else(|| state.open.last().map(|&(open, _)| open));
         state.events.push(Event {
@@ -331,7 +331,7 @@ impl Recorder for TraceBuffer {
 
     /// A span still open inside the one closing ends with it, closed as
     /// forced first, innermost first, as `finish` closes what the run left.
-    fn exit(&self, id: EventId, payload: &Payload) {
+    fn exit(&self, id: SpanId, payload: &Payload) {
         let time = self.started.elapsed();
         let mut state = self.state();
         if let Some(at) = state.detached.iter().position(|&(open, _, _)| open == id) {
@@ -348,7 +348,7 @@ impl Recorder for TraceBuffer {
         state.events.push(exit_event(id, name, time, payload));
     }
 
-    fn detach(&self, id: EventId) {
+    fn detach(&self, id: SpanId) {
         let mut state = self.state();
         let Some(at) = state.open.iter().rposition(|&(open, _)| open == id) else {
             return;
@@ -369,7 +369,7 @@ fn forced() -> [(Key, Value); 1] {
 }
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
-fn exit_event(id: EventId, name: &'static str, time: Duration, payload: &Payload) -> Event {
+fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload) -> Event {
     Event {
         name,
         phase: Phase::Exit,
@@ -393,7 +393,7 @@ mod tests {
     fn a_full_buffer_keeps_its_first_events_and_counts_the_rest() {
         let buffer = TraceBuffer::with_capacity(4);
         for name in ["first", "second", "third"] {
-            if let Some(id) = buffer.entry(name, None, &[]) {
+            if let Some(id) = buffer.enter(name, None, &[]) {
                 buffer.exit(id, &[]);
             }
         }
@@ -413,8 +413,8 @@ mod tests {
     #[test]
     fn an_entry_is_kept_only_with_room_for_its_exit() {
         let buffer = TraceBuffer::with_capacity(3);
-        let outer = buffer.entry("outer", None, &[]);
-        let inner = buffer.entry("inner", None, &[]);
+        let outer = buffer.enter("outer", None, &[]);
+        let inner = buffer.enter("inner", None, &[]);
         assert!(
             outer.is_some(),
             "the first entry fits with its exit in room for three events"
@@ -434,9 +434,9 @@ mod tests {
     #[test]
     fn a_full_guest_room_leaves_kobakos_room_free() {
         let buffer = TraceBuffer::with_capacity(2);
-        let guest = buffer.entry(GUEST_SPAN, None, &[]);
-        let refused = buffer.entry(GUEST_SPAN, None, &[]);
-        let kobako = buffer.entry("service:call", None, &[]);
+        let guest = buffer.enter(GUEST_SPAN, None, &[]);
+        let refused = buffer.enter(GUEST_SPAN, None, &[]);
+        let kobako = buffer.enter("service:call", None, &[]);
         assert_eq!(
             (guest.is_some(), refused.is_none()),
             (true, true),
@@ -452,8 +452,8 @@ mod tests {
     #[test]
     fn finishing_closes_each_open_event_as_forced() {
         let buffer = TraceBuffer::new();
-        let outer = buffer.entry("outer", None, &[]).expect("room");
-        let inner = buffer.entry("inner", None, &[]).expect("room");
+        let outer = buffer.enter("outer", None, &[]).expect("room");
+        let inner = buffer.enter("inner", None, &[]).expect("room");
         let trace = buffer.finish();
         let exits: Vec<_> = trace
             .events
@@ -475,8 +475,8 @@ mod tests {
     #[test]
     fn an_exit_closes_each_span_still_open_inside_it_as_forced() {
         let buffer = TraceBuffer::new();
-        let outer = buffer.entry("outer", None, &[]).expect("room");
-        let inner = buffer.entry("inner", None, &[]).expect("room");
+        let outer = buffer.enter("outer", None, &[]).expect("room");
+        let inner = buffer.enter("inner", None, &[]).expect("room");
         buffer.exit(outer, &[(Key::Borrowed("aborted"), Value::text("throw"))]);
         let trace = buffer.finish();
         let exits: Vec<_> = trace
@@ -520,10 +520,10 @@ mod tests {
     #[test]
     fn a_span_opened_while_a_detached_one_is_open_stands_beside_it() {
         let buffer = TraceBuffer::new();
-        let guest = buffer.entry("sandbox:guest", None, &[]).expect("room");
-        let request = buffer.entry("net:http_request", None, &[]).expect("room");
+        let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
+        let request = buffer.enter("net:http_request", None, &[]).expect("room");
         buffer.detach(request);
-        let call = buffer.entry("service:call", None, &[]).expect("room");
+        let call = buffer.enter("service:call", None, &[]).expect("room");
         buffer.exit(request, &[]);
         buffer.exit(call, &[]);
         let trace = buffer.finish();
@@ -552,9 +552,9 @@ mod tests {
     #[test]
     fn a_detached_span_ends_with_the_span_it_opened_under() {
         let buffer = TraceBuffer::new();
-        let guest = buffer.entry("sandbox:guest", None, &[]).expect("room");
-        let block = buffer.entry(GUEST_SPAN, None, &[]).expect("room");
-        let request = buffer.entry("net:http_request", None, &[]).expect("room");
+        let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
+        let block = buffer.enter(GUEST_SPAN, None, &[]).expect("room");
+        let request = buffer.enter("net:http_request", None, &[]).expect("room");
         buffer.detach(request);
         buffer.exit(block, &[]);
         buffer.exit(request, &[]);
@@ -581,8 +581,8 @@ mod tests {
     #[test]
     fn an_entry_without_a_parent_opens_under_the_innermost_open_span() {
         let buffer = TraceBuffer::new();
-        let root = buffer.entry("root", None, &[]).expect("room");
-        let child = buffer.entry("child", None, &[]).expect("room");
+        let root = buffer.enter("root", None, &[]).expect("room");
+        let child = buffer.enter("child", None, &[]).expect("room");
         buffer.exit(child, &[]);
         buffer.exit(root, &[]);
         let trace = buffer.finish();

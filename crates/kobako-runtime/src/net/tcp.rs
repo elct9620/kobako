@@ -229,9 +229,9 @@ impl TcpSock {
     fn trace_connect(&self, span: Span, refused: Option<&Errno>) {
         let mut state = self.state();
         match (refused.or(state.inet.err.as_ref()), &state.phase) {
-            (Some(err), _) => span.close(&[(Key::Borrowed("exception"), errno_exception(err))]),
+            (Some(err), _) => span.exit(&[(Key::Borrowed("exception"), errno_exception(err))]),
             (None, Phase::Connecting) => state.connecting = Some(span.detached()),
-            (None, _) => span.close(&[]),
+            (None, _) => span.exit(&[]),
         }
     }
 
@@ -331,7 +331,7 @@ impl TcpSock {
     /// connect or a reset: `tcp_done`, with the failure pending.
     fn done_with_error(state: &mut State, err: Errno) {
         if let Some(span) = state.connecting.take() {
-            span.close(&[(Key::Borrowed("exception"), errno_exception(&err))]);
+            span.exit(&[(Key::Borrowed("exception"), errno_exception(&err))]);
         }
         Self::done(state);
         state.inet.err = Some(err);
@@ -464,7 +464,7 @@ impl TcpSock {
                 state.phase = Phase::Connected;
                 state.inet.buffers.sndbuf_expand();
                 if let Some(span) = state.connecting.take() {
-                    span.close(&[]);
+                    span.exit(&[]);
                 }
                 return;
             }
@@ -638,7 +638,7 @@ impl ProtoOps for TcpSock {
         self.check_state()?;
         let dest = connect4(net, addr)?;
         self.connect_from_port(net.ports_of(Protocol::Tcp), || {
-            let span = Span::open(
+            let span = Span::enter(
                 "net:connect",
                 &[(Key::Borrowed("address"), Value::text(addr.to_string()))],
             );

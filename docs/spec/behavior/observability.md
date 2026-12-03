@@ -61,7 +61,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the Host App evaluates a script |
 | Then | the Execution's events start with a `sandbox:invocation` entry without a parent and end with its exit |
 
-## `OB-002` A sampled run records its setup and its guest under the root
+## `OB-002` A sampled run records its instantiation and its guest under the root
 
 | Attribute | Value |
 | --- | --- |
@@ -71,9 +71,9 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one |
 | When | the Host App evaluates a script |
-| Then | a `sandbox:setup` entry and a `sandbox:guest` entry each name the root as their parent |
+| Then | a `sandbox:instantiate` entry and a `sandbox:guest` entry each name the root as their parent |
 
-## `OB-003` The setup closes before the guest starts
+## `OB-003` The instantiation closes before the guest starts
 
 | Attribute | Value |
 | --- | --- |
@@ -83,7 +83,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one |
 | When | the Host App evaluates a script |
-| Then | the `sandbox:setup` exit comes before the `sandbox:guest` entry |
+| Then | the `sandbox:instantiate` exit comes before the `sandbox:guest` entry |
 
 ## `OB-004` A run left out of the sample carries no record
 
@@ -295,7 +295,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an OpenTelemetry subscriber on a tracer provider, and a Sandbox whose sample rate is one |
 | When | the Host App evaluates a script |
-| Then | the provider ends a `sandbox:invocation` span whose children are `sandbox:setup` and `sandbox:guest` |
+| Then | the provider ends a `sandbox:invocation` span whose children are `sandbox:instantiate` and `sandbox:guest` |
 
 ## `OB-028` Each span keeps the times its run recorded
 
@@ -331,7 +331,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
 | When | the Host App evaluates a script |
-| Then | the root span carries `kobako.usage.wall_time` and `kobako.usage.cpu_time` in seconds, `kobako.usage.memory_peak` in bytes, and `kobako.events_dropped` |
+| Then | the root span carries `kobako.usage.wall_time` and `kobako.usage.cpu_time` in seconds, `kobako.usage.memory_peak` in bytes, and `kobako.dropped_events` |
 
 ## `OB-031` A failed run's root span carries an error status and an exception event
 
@@ -739,7 +739,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest reads a file there and rescues the failure |
 | Then | a `mount:policy` entry carries the path and the access asked, and its exit carries `allowed: false` |
 
-## `OB-066` A network policy is recorded with the decision it judged and its answer
+## `OB-066` A network policy is recorded with the hook it answered and its answer
 
 | Attribute | Value |
 | --- | --- |
@@ -750,7 +750,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, with a `policy(:connect)` block that refuses |
 | When | the guest opens a TCPSocket the endpoints allow and rescues the failure |
-| Then | a `network:policy` entry carries the decision `connect`, and its exit carries `allowed: false` |
+| Then | a `network:policy` entry carries the hook `connect`, and its exit carries `allowed: false` |
 
 ## `OB-067` A credential's value is recorded without the value
 

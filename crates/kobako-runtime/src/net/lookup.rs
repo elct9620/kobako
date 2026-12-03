@@ -90,7 +90,7 @@ impl NameLookup {
         open_connections: &Arc<OpenConnections>,
         budget: &ConnectionBudget,
     ) -> Result<Arc<Self>, LookupError> {
-        let span = Span::open(
+        let span = Span::enter(
             "net:name_lookup",
             &[(Key::Borrowed("name"), Value::text(name.as_str()))],
         );
@@ -111,7 +111,7 @@ impl NameLookup {
             )),
             Err(failed) => {
                 if let Some(span) = span {
-                    span.close(&answer_payload(&Err(failed)));
+                    span.exit(&answer_payload(&Err(failed)));
                 }
                 Err(failed)
             }
@@ -155,7 +155,7 @@ impl NameLookup {
                     failed => failed,
                 };
                 if let Some(span) = span {
-                    span.close(&answer_payload(&found));
+                    span.exit(&answer_payload(&found));
                 }
                 *answering.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
                 waking.wake_up();

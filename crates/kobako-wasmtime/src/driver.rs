@@ -25,7 +25,7 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
-use kobako_runtime::trace::{EventId, Recorder};
+use kobako_runtime::trace::{Recorder, SpanId};
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
@@ -103,13 +103,13 @@ impl Driver {
     /// `Err`, the call's own the inner one. Disarm runs whether the call returns or traps, so
     /// the `wall_time` bracket and the memory budget always close.
     ///
-    /// `recorder` closes `setup` as the call starts and records the call as
+    /// `recorder` closes `instantiate` as the call starts and records the call as
     /// `sandbox:guest`.
     fn downcall(
         &self,
         store: &mut WtStore<Invocation>,
         request: &[u8],
-        recorder: Option<(&Arc<dyn Recorder>, Option<EventId>)>,
+        recorder: Option<(&Arc<dyn Recorder>, Option<SpanId>)>,
     ) -> Result<wasmtime::Result<u32>, InvokeError> {
         let exports = self.instantiate(store)?;
         let downcall = exports::require(exports.downcall.as_ref())?;
@@ -125,12 +125,12 @@ impl Driver {
         // code does, so another Sandbox holding it cannot keep this one past it.
         let deadline = store.data().deadline();
         let cpu_timeout = store.data().cpu_time_left();
-        let guest = recorder.and_then(|(recorder, setup)| {
-            if let Some(setup) = setup {
-                recorder.exit(setup, &[]);
+        let guest = recorder.and_then(|(recorder, instantiate)| {
+            if let Some(instantiate) = instantiate {
+                recorder.exit(instantiate, &[]);
             }
             recorder
-                .entry("sandbox:guest", None, &[])
+                .enter("sandbox:guest", None, &[])
                 .map(|guest| (recorder, guest))
         });
         store.data_mut().begin_task();
@@ -175,7 +175,8 @@ impl ContractRuntime for Driver {
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         let recorder = recorder.as_ref();
-        let setup = recorder.and_then(|recorder| recorder.entry("sandbox:setup", None, &[]));
+        let instantiate =
+            recorder.and_then(|recorder| recorder.enter("sandbox:instantiate", None, &[]));
         let preamble =
             endpoint::preamble_bytes(preamble).map_err(|msg| Trap::Other(msg.to_string()))?;
         let wasi = Wasi::for_invocation(&self.config, grants)?;
@@ -187,7 +188,7 @@ impl ContractRuntime for Driver {
         let called = self.downcall(
             &mut store,
             &endpoint::request_of(entry),
-            recorder.map(|recorder| (recorder, setup)),
+            recorder.map(|recorder| (recorder, instantiate)),
         )?;
         let read = match called {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),

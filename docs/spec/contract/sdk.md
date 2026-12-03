@@ -66,13 +66,13 @@ impl Execution {
 }
 ```
 
-## `Execution::events_dropped`
+## `Execution::dropped_events`
 
 How many events a sampled run could not keep.
 
 ```rust
 impl Execution {
-    pub fn events_dropped(&self) -> Option<usize> {}
+    pub fn dropped_events(&self) -> Option<usize> {}
 }
 ```
 

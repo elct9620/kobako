@@ -24,7 +24,7 @@ class TestObservabilityOpenTelemetryUsage < Minitest::Test
   # @behavior OB-030
   def test_the_root_span_carries_the_runs_usage_and_drop_count
     assert_equal({ "kobako.usage.wall_time" => @usage.wall_time, "kobako.usage.memory_peak" => @usage.memory_peak,
-                   "kobako.usage.cpu_time" => @usage.cpu_time, "kobako.events_dropped" => 0 },
+                   "kobako.usage.cpu_time" => @usage.cpu_time, "kobako.dropped_events" => 0 },
                  root.reject { |key, _| key.start_with?(DELAY) },
                  "the root span must carry the Execution's usage in seconds and bytes, and its drop count")
   end
