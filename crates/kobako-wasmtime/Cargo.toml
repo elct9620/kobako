@@ -45,9 +45,8 @@ kobako-transport = { version = "0.22.0", path = "../kobako-transport" }
 # `cache` / `parallel-compilation` / `pooling` are intentionally off —
 # kobako runs short-lived synchronous sandboxes. `component-model` and
 # `async` still arrive through wasmtime-wasi's `p1`, which builds on `p2`;
-# kobako loads only core Modules, so none of that code is reached. The floor
-# is the first 50 release carrying the engine's security fixes.
-wasmtime = { version = "50.0.1", default-features = false, features = [
+# kobako loads only core Modules, so none of that code is reached.
+wasmtime = { version = "51.0.0", default-features = false, features = [
     "cranelift",
     "runtime",
     "gc",
@@ -60,7 +59,7 @@ wasmtime = { version = "50.0.1", default-features = false, features = [
 # (args, environ, clocks, random); kobako answers every call that reads
 # its own descriptor table. `p1` is the only feature kobako asks for; it
 # enables `p2` itself, while `p0` and `p3` stay off.
-wasmtime-wasi = { version = "50.0.1", default-features = false, features = ["p1"] }
+wasmtime-wasi = { version = "51.0.0", default-features = false, features = ["p1"] }
 # rand names the generator wasmtime-wasi takes for a guest's entropy;
 # `sys_rng` asks the OS on each draw, so a forked child holds no state that
 # repeats its parent's draws, as a thread's ThreadRng does.
@@ -68,7 +67,7 @@ rand = { version = "0.10.1", default-features = false, features = ["sys_rng"] }
 # wiggle generates the preview1 calls kobako answers from `witx/`, as it
 # generates wasmtime-wasi's, so each takes its arguments and writes its answer
 # as wasmtime-wasi does. It rides wasmtime's release train.
-wiggle = { version = "50.0.1", default-features = false, features = ["wasmtime"] }
+wiggle = { version = "51.0.0", default-features = false, features = ["wasmtime"] }
 # sha2 keys the on-disk compiled-module cache by Guest Binary content
 # (see cache.rs); a collision would load the wrong artifact, so the
 # hash must be cryptographic.

@@ -132,8 +132,11 @@ mod tests {
         let engine = crate::cache::load_engine().expect("the shared Engine must be built");
         let mut store = Store::new(engine, MemoryLimiter::new(budget.clone()));
         store.limiter(|limiter| limiter);
-        let memory = Memory::new(&mut store, MemoryType::new(1, Some(2)))
-            .expect("a memory of one page within its maximum must be made");
+        let memory = Memory::new(
+            &mut store,
+            MemoryType::new(1, Some(2)).expect("memory type"),
+        )
+        .expect("a memory of one page within its maximum must be made");
         let failed = memory.grow(&mut store, 2).is_err();
         let peak = budget.peak();
         let regrown = budget.charge_growth(2 * PAGE).is_ok();
