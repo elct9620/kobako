@@ -129,8 +129,8 @@ impl DispatchHandler for CatalogHandler {
 // against the real guest in `tests/byte_surface.rs`.
 #[cfg(all(test, feature = "msgpack"))]
 mod tests {
-    use kobako_codec::msgpack::codec::{Decoder, Encode, Encoder, Value, MAX_NESTING_DEPTH};
-    use kobako_codec::msgpack::payload::Arguments;
+    use crate::msgpack::{Arguments, Value};
+    use kobako_codec::msgpack::codec::{Decode, Encode, MAX_NESTING_DEPTH};
     use kobako_transport::envelope::{ErrorRecord, YieldReply};
 
     use crate::msgpack::ValueReceiver;
@@ -166,7 +166,7 @@ mod tests {
 
     /// A value-carrying Yield Reply arm over a codec-encoded payload.
     fn arm(make: fn(Vec<u8>) -> YieldReply, value: Value) -> YieldReply {
-        make(Encoder::encode(&value).unwrap())
+        make(value.encode().unwrap())
     }
 
     impl RawYielder for ScriptedYielder {
@@ -271,8 +271,7 @@ mod tests {
                         .encode()
                         .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))?;
                     let body = object.call("label", &payload, None, handles)?;
-                    Decoder::new(&body)
-                        .read_sole_value()
+                    Value::decode(&body)
                         .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
                 }
                 _ => Err(Fault::new(FaultKind::Undefined, "no such method")),
@@ -331,7 +330,7 @@ mod tests {
 
     fn answer(answered: DispatchAnswer) -> Answer {
         match answered.reply {
-            CallReply::Ok(body) => Answer::Ok(Decoder::new(&body).read_sole_value().unwrap()),
+            CallReply::Ok(body) => Answer::Ok(Value::decode(&body).unwrap()),
             CallReply::Fault(fault) => Answer::Fault(fault),
             CallReply::Break => Answer::Break,
             CallReply::Unsupported(_) => unreachable!("a dispatch handler serves every Call"),

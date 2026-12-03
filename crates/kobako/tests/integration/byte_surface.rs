@@ -19,22 +19,17 @@ use std::sync::{Arc, Mutex};
 
 use kobako::handles::DetachedHandles;
 use kobako::{Error, Execution, Fault, FaultKind, Handles, Receiver, RunPayload, Yielder};
-use kobako_codec::msgpack::codec::{Decode, Decoder, Encode, Encoder, Value};
-use kobako_codec::msgpack::payload::Arguments;
 
+use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox;
 
 /// The host's own encode of a `run` payload — one positional argument.
-fn run_args(value: Value) -> Vec<u8> {
-    Arguments::new(vec![value], Vec::new())
-        .encode()
-        .expect("a single-argument payload always encodes")
+fn run_args(value: Plain) -> Vec<u8> {
+    host_schema::arguments(&[value])
 }
 
-fn decode(bytes: &[u8]) -> Value {
-    Decoder::new(bytes)
-        .read_sole_value()
-        .expect("the guest answered with readable bytes")
+fn decode(bytes: &[u8]) -> Plain {
+    host_schema::decode(bytes).expect("the guest answered with readable bytes")
 }
 
 /// A Receiver on the byte seam: it records the payload bytes it was handed
@@ -64,11 +59,10 @@ impl Receiver for ByteEcho {
             .lock()
             .expect("never poisoned")
             .push(payload.to_vec());
-        let arguments = Arguments::decode(payload)
+        let args = host_schema::positional(payload)
             .map_err(|err| Fault::new(FaultKind::Runtime, format!("unreadable payload: {err}")))?;
-        let answer = arguments.args.first().cloned().unwrap_or(Value::Nil);
-        Encoder::encode(&answer)
-            .map_err(|err| Fault::new(FaultKind::Runtime, format!("unencodable: {err}")))
+        let answer = args.first().cloned().unwrap_or(Plain::Nil);
+        Ok(host_schema::encode(&answer))
     }
 }
 
@@ -85,7 +79,7 @@ fn a_run_carries_the_host_s_own_bytes_and_payload_hands_them_back() {
     let execution = sandbox
         .run(
             "Echo",
-            RunPayload::from_bytes(run_args(Value::Str("hi".into()))),
+            RunPayload::from_bytes(run_args(Plain::Str("hi".into()))),
         )
         .expect("the invocation runs");
 
@@ -94,7 +88,7 @@ fn a_run_carries_the_host_s_own_bytes_and_payload_hands_them_back() {
         .expect("the guest returned rather than failing");
     assert_eq!(
         decode(bytes),
-        Value::Str("hi".into()),
+        Plain::Str("hi".into()),
         "a run payload the host encoded itself must reach the entrypoint, and its \
          answer must reach the host as bytes the host decodes itself"
     );
@@ -112,12 +106,12 @@ fn a_receiver_answers_through_a_detached_handle_table() {
     let table = DetachedHandles::new();
 
     let answer = echo
-        .call("call", &run_args(Value::Int(7)), None, &table.as_handles())
+        .call("call", &run_args(Plain::Int(7)), None, &table.as_handles())
         .expect("the Receiver answers");
 
     assert_eq!(
         decode(&answer),
-        Value::Int(7),
+        Plain::Int(7),
         "a Receiver reached with a detached Handle table must answer the same call the \
          dispatch handler would have made, so an implementation outside this crate is \
          unit-testable without a guest"
@@ -141,7 +135,7 @@ fn a_byte_seam_receiver_sees_the_payload_the_guest_sent() {
 
     assert_eq!(
         decode(execution.payload().expect("the guest returned")),
-        Value::Int(7),
+        Plain::Int(7),
         "a Receiver answering on the byte seam must round-trip the dispatch through \
          the host's own encode"
     );
@@ -152,8 +146,8 @@ fn a_byte_seam_receiver_sees_the_payload_the_guest_sent() {
         "the Receiver must be handed the dispatch exactly once"
     );
     assert_eq!(
-        Arguments::decode(&seen[0]).expect("readable").args,
-        vec![Value::Int(7)],
+        host_schema::positional(&seen[0]).expect("readable"),
+        vec![Plain::Int(7)],
         "the bytes handed to the Receiver must be the Call's payload, undecoded by the SDK"
     );
 }
@@ -171,8 +165,7 @@ impl Receiver for ByteYielder {
         _handles: &Handles<'_>,
     ) -> Result<Vec<u8>, Fault> {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
-        let args = Encoder::encode(&Value::Array(vec![Value::Int(20)]))
-            .map_err(|err| Fault::new(FaultKind::Runtime, format!("unencodable: {err}")))?;
+        let args = host_schema::encode(&Plain::List(vec![Plain::Int(20)]));
         let answered = block
             .call_payload(&args)
             .map_err(|err| Fault::new(FaultKind::Runtime, format!("yield failed: {err}")))?;
@@ -237,7 +230,7 @@ fn call_payload_yields_with_host_encoded_bytes_and_returns_the_block_s_own() {
 
     assert_eq!(
         decode(execution.payload().expect("the guest returned")),
-        Value::Int(21),
+        Plain::Int(21),
         "a yield driven on the byte seam must carry the host's encoded arguments into \
          the block and hand back the block's answer as bytes"
     );
@@ -260,7 +253,7 @@ fn a_built_run_payload_past_the_handle_ceiling_fails_the_run_before_the_guest_st
             for _ in 0..=1_000_000 {
                 handles.alloc(object.clone())?;
             }
-            Ok(run_args(Value::Nil))
+            Ok(run_args(Plain::Nil))
         }),
     );
 
@@ -278,8 +271,8 @@ fn a_built_run_payload_past_the_handle_ceiling_fails_the_run_before_the_guest_st
 fn read_label(execution: &Execution) -> Result<String, Error> {
     let bytes = execution.payload().map_err(Clone::clone)?;
     match decode(bytes) {
-        Value::Str(text) => Ok(text),
-        Value::Int(id) => {
+        Plain::Str(text) => Ok(text),
+        Plain::Int(id) => {
             let id = u32::try_from(id).map_err(Error::invalid_result)?;
             execution
                 .resolve(id)

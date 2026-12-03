@@ -9,23 +9,24 @@
 //! keeps the two implementations byte-aligned without any cross-language
 //! sharing.
 //!
-//! This module is a thin shim: the public surface — `Value`, `Encoder`,
-//! `Decoder`, `Error` — carries the whole wire byte form, and every
+//! This module is a thin shim: the public surface — `Encoder`, `Decoder`
+//! with its `Build`, `Error` — carries the whole wire byte form, and every
 //! consumer (the host SDK's and the mruby guest's payload overlays, the
-//! oracle binaries) reaches the bytes only through it; the byte-level
-//! work is delegated to `rmp::encode` / `rmp::decode`. One file per responsibility — `error`, `value`,
-//! `encoder`, `decoder` — each re-exported at this root so call sites
-//! name it `codec::Value` etc.
+//! oracle binaries) reaches the bytes only through it, each building its
+//! own objects; the byte-level work is delegated to `rmp::encode` /
+//! `rmp::decode`. One file per responsibility — `error`, `encoder`,
+//! `decoder` — each re-exported at this root so call sites name it
+//! `codec::Encoder` etc.
 
 pub mod decoder;
 pub mod encoder;
 pub mod error;
-pub mod value;
+#[cfg(test)]
+mod value;
 
 pub use decoder::{Build, Decode, Decoder};
 pub use encoder::{Encode, Encoder};
 pub use error::Error;
-pub use value::Value;
 
 use kobako_transport::envelope::MAX_HANDLE_ID;
 
@@ -38,13 +39,14 @@ const EXT_SYMBOL: i8 = 0x00;
 /// encoder/decoder that needs it lives inside this module.
 const EXT_HANDLE: i8 = 0x01;
 
-/// Maximum structural nesting depth the guest codec walks on both the
-/// encode and decode paths. The cap keeps a reference cycle or a pathologically deep
-/// payload from overflowing the wasm stack and hard-trapping the guest;
-/// it sits far below that overflow threshold and matches the limit the
-/// host's MessagePack library imposes, so both sides reject the same
-/// boundary. Shared with `kobako-mruby`'s walk from mruby values to this
-/// codec's, so the two guest walks cannot drift apart.
+/// Maximum structural nesting depth a payload may reach. The decoder
+/// refuses deeper bytes, and each writer refuses a deeper object before
+/// writing it: `kobako-mruby`'s walk of mruby values and the SDK's value
+/// tree share this one cap, so no walk drifts from the others. The cap keeps
+/// a reference cycle or a pathologically deep payload from overflowing the
+/// wasm stack and hard-trapping the guest; it sits far below that overflow
+/// threshold and matches the limit the host's MessagePack library imposes,
+/// so both sides reject the same boundary.
 pub const MAX_NESTING_DEPTH: usize = 128;
 
 /// The most values one guest payload may make the host build, whatever the

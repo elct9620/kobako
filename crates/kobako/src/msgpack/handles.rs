@@ -39,10 +39,9 @@ fn resolve_as<V: ValueReceiver>(receiver: Arc<dyn crate::receiver::Receiver>) ->
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::codec::Value;
-
     use super::*;
     use crate::handles::DetachedHandles;
+    use crate::msgpack::Value;
     use crate::receiver::{Fault, Probe, Receiver};
     use crate::yielder::Yielder;
 

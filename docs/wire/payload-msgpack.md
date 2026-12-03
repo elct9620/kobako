@@ -58,7 +58,7 @@ These 11 types are the complete, closed set this Codec carries ([payload-encodin
 | ext 0x00 | `Symbol` | `Symbol` | `Sym` |
 | ext 0x01 | `Kobako::Handle` | `Kobako::Handle` | `Handle` |
 
-Any other ext code is refused. `Value` is `kobako_codec::msgpack::Value`, the decoded form the Guest Binary and the Rust SDK share; the Rust SDK re-exports it as `kobako::msgpack::Value`.
+Any other ext code is refused. `Value` is the Rust SDK's `kobako::msgpack::Value`; the Guest Binary builds its mruby objects straight from the bytes instead.
 
 ---
 

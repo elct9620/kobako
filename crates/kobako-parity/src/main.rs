@@ -15,14 +15,13 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::{Decoder, Encode};
-use kobako_codec::msgpack::payload::Arguments;
+use kobako_codec::msgpack::codec::{Decode, Encode};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value as Json};
 
 use kobako::filesystem::Tmpfs;
-use kobako::msgpack::{RunArg, Value, ValueReceiver};
+use kobako::msgpack::{Arguments, RunArg, Value, ValueReceiver};
 use kobako::{
     network, Access, Backend, Error, Execution, Extension, Fault, FaultKind, Filesystem, Handles,
     Lifetime, Options, Profile, Receiver, RunPayload, Sandbox, Yielder,
@@ -542,9 +541,7 @@ fn read_label(args: &[Value], handles: &Handles<'_>) -> Result<Value, Fault> {
         .encode()
         .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))?;
     let body = object.call("label", &payload, None, handles)?;
-    Decoder::new(&body)
-        .read_sole_value()
-        .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
+    Value::decode(&body).map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
 }
 
 /// A call without a block mirrors the Ruby stub's `nil.call` crash — a

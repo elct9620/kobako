@@ -1,16 +1,15 @@
 //! Decoder: kobako-codec wire bytes into what a `Build` makes of each
-//! value, a `Value` tree by default, plus the `Decode` trait every wire
-//! value object implements.
+//! value, plus the `Decode` trait every wire value object implements.
 
 use rmp::decode::{read_marker, RmpRead};
 use rmp::Marker;
 
-use super::{Error, Value, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
+use super::{Error, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
 
 /// What a decode makes of each value it reads. The decoder keeps framing,
 /// the nesting bound, the value budget, and the UTF-8 and Handle checks, so
 /// a `Build` receives only values already found valid. An endpoint builds
-/// its own objects straight from the bytes, with no `Value` tree between.
+/// its own objects straight from the bytes, with no tree between.
 pub trait Build {
     type Value;
     type Array;
@@ -35,61 +34,6 @@ pub trait Build {
     fn map(&mut self, capacity: usize) -> Self::Map;
     fn insert(&mut self, map: &mut Self::Map, key: Self::Value, value: Self::Value);
     fn end_map(&mut self, map: Self::Map) -> Self::Value;
-}
-
-/// Builds the `Value` tree every Rust endpoint shares.
-struct Tree;
-
-impl Build for Tree {
-    type Value = Value;
-    type Array = Vec<Value>;
-    type Map = Vec<(Value, Value)>;
-
-    fn nil(&mut self) -> Value {
-        Value::Nil
-    }
-    fn bool(&mut self, value: bool) -> Value {
-        Value::Bool(value)
-    }
-    fn int(&mut self, value: i64) -> Value {
-        Value::Int(value)
-    }
-    fn uint(&mut self, value: u64) -> Value {
-        Value::UInt(value)
-    }
-    fn float(&mut self, value: f64) -> Value {
-        Value::Float(value)
-    }
-    fn str(&mut self, text: &str) -> Value {
-        Value::Str(text.to_owned())
-    }
-    fn bin(&mut self, bytes: &[u8]) -> Value {
-        Value::Bin(bytes.to_vec())
-    }
-    fn sym(&mut self, name: &str) -> Value {
-        Value::Sym(name.to_owned())
-    }
-    fn handle(&mut self, id: u32) -> Value {
-        Value::Handle(id)
-    }
-    fn array(&mut self, capacity: usize) -> Vec<Value> {
-        Vec::with_capacity(capacity)
-    }
-    fn push(&mut self, array: &mut Vec<Value>, item: Value) {
-        array.push(item);
-    }
-    fn end_array(&mut self, array: Vec<Value>) -> Value {
-        Value::Array(array)
-    }
-    fn map(&mut self, capacity: usize) -> Vec<(Value, Value)> {
-        Vec::with_capacity(capacity)
-    }
-    fn insert(&mut self, map: &mut Vec<(Value, Value)>, key: Value, value: Value) {
-        map.push((key, value));
-    }
-    fn end_map(&mut self, map: Vec<(Value, Value)>) -> Value {
-        Value::Map(map)
-    }
 }
 
 #[derive(Debug)]
@@ -124,10 +68,6 @@ impl<'a> Decoder<'a> {
         self.pos >= self.input.len()
     }
 
-    pub fn read_value(&mut self) -> Result<Value, Error> {
-        self.read_into(&mut Tree)
-    }
-
     /// Read one value into what `build` makes of it.
     pub fn read_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {
         let mut reader = Reader {
@@ -140,18 +80,12 @@ impl<'a> Decoder<'a> {
         Ok(value)
     }
 
-    /// Read a single value and require it to consume the whole input. Every
-    /// payload is exactly one msgpack value, so bytes left over after it
-    /// signal a host↔guest framing desync. The host codec rejects
-    /// the same case ("extra bytes after the deserialized object"); matching
-    /// that here keeps the two wire peers equally strict and fails loud
-    /// instead of silently decoding a truncated stream.
-    pub fn read_sole_value(&mut self) -> Result<Value, Error> {
-        self.read_sole_into(&mut Tree)
-    }
-
-    /// Read a sole value, as `read_sole_value` does, into what `build`
-    /// makes of it.
+    /// Read a single value into what `build` makes of it, and require it to
+    /// consume the whole input. Every payload is exactly one msgpack value,
+    /// so bytes left over after it signal a host↔guest framing desync. The
+    /// host codec rejects the same case ("extra bytes after the deserialized
+    /// object"); matching that here keeps the two wire peers equally strict
+    /// and fails loud instead of silently decoding a truncated stream.
     pub fn read_sole_into<B: Build>(&mut self, build: &mut B) -> Result<B::Value, Error> {
         let value = self.read_into(build)?;
         self.expect_end()?;
@@ -443,9 +377,9 @@ fn spend(budget: &mut Option<usize>, values: usize) -> Result<(), Error> {
 /// kobako-codec bytes. Returns `Error::Malformed` when the bytes parse
 /// as a value but do not match the document's expected shape. The two
 /// halves are separate traits so an implementation carries only the
-/// direction its side needs; this crate serves both sides, which is why
-/// `payload::Arguments` carries both. Like `Encode`, it is open to a
-/// schema's own documents.
+/// direction its side needs; a document read and written on the same
+/// side carries both. Like `Encode`, it is open to a schema's own
+/// documents.
 pub trait Decode: Sized {
     fn decode(bytes: &[u8]) -> Result<Self, Error>;
 }
@@ -454,8 +388,8 @@ pub trait Decode: Sized {
 mod tests {
     use super::*;
     // The round-trip cases exercise the decoder's reconstruction of what
-    // the encoder wrote, so the sibling `Encoder` rides in as a fixture.
-    use crate::msgpack::codec::Encoder;
+    // the encoder wrote, so the test value tree rides in as a fixture.
+    use crate::msgpack::codec::value::{self, Value, ValueIo};
 
     fn roundtrip(v: Value) -> Value {
         let bytes = encode(&v);
@@ -466,7 +400,7 @@ mod tests {
     }
 
     fn encode(v: &Value) -> Vec<u8> {
-        Encoder::encode(v).expect("encode")
+        value::encode(v).expect("encode")
     }
 
     // @behavior WP-074
@@ -524,10 +458,7 @@ mod tests {
     fn decoder_rejects_nesting_past_max_depth() {
         // One level past the cap fails as a clean wire error instead of
         // recursing until the wasm stack overflows and hard-traps the
-        // guest. The bytes are hand-built — `0x91` is a one-element fixarray, `0xc0` the
-        // innermost nil — because the encoder refuses to emit an
-        // over-deep tree (encoder_rejects_nesting_past_max_depth), so it
-        // cannot serialize this input for us.
+        // guest. `0x91` is a one-element fixarray, `0xc0` the innermost nil.
         let mut bytes = vec![0x91u8; MAX_NESTING_DEPTH + 1];
         bytes.push(0xc0);
         let mut dec = Decoder::new(&bytes);

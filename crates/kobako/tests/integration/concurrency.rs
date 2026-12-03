@@ -11,18 +11,16 @@ use std::sync::Arc;
 use std::thread;
 
 // The schema read here is the guest's, not this crate's: the bundled
-// binary answers in MessagePack however the SDK was built, so the codec
-// comes from the crate that owns that schema rather than from a feature.
-use kobako_codec::msgpack::codec::{Decoder, Value};
-
+// binary answers in MessagePack however the SDK was built, so the bytes
+// are read as a host owning that schema reads them rather than through a
+// feature.
+use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox;
 
 /// Read one outcome the way a host owning its own schema does — off the
 /// bytes, with the decoder for the schema the guest speaks.
-fn decode(bytes: &[u8]) -> Value {
-    Decoder::new(bytes)
-        .read_sole_value()
-        .expect("the guest answers in the schema it was built with")
+fn decode(bytes: &[u8]) -> Plain {
+    host_schema::decode(bytes).expect("the guest answers in the schema it was built with")
 }
 
 // @behavior RT-057
@@ -53,7 +51,7 @@ fn arc_sandbox_drives_concurrent_evals_shared_nothing() {
         let (n, value) = thread.join().expect("a concurrent eval thread panicked");
         assert_eq!(
             value,
-            Value::Int(i64::from(n * n)),
+            Plain::Int(i64::from(n * n)),
             "each concurrent eval on a shared Arc<Sandbox> must return its own result, \
              proving per-invocation state never crosses threads"
         );

@@ -1,6 +1,8 @@
 //! The outcome position: a run's result read back as a value tree.
 
-use kobako_codec::msgpack::codec::{Decoder, Value, MAX_PAYLOAD_VALUES};
+use kobako_codec::msgpack::codec::{Decoder, MAX_PAYLOAD_VALUES};
+
+use super::Value;
 
 use crate::error::Error;
 use crate::execution::Execution;
@@ -39,9 +41,7 @@ impl Execution {
 /// schema's: a sandbox-origin wire violation with the codec detail kept for
 /// operator triage.
 fn decode_value(body: &[u8]) -> Result<Value, Error> {
-    Decoder::new(body)
-        .with_value_budget(Some(MAX_PAYLOAD_VALUES))
-        .read_sole_value()
+    Value::read_sole(&mut Decoder::new(body).with_value_budget(Some(MAX_PAYLOAD_VALUES)))
         .map_err(Error::invalid_result)
 }
 
@@ -49,7 +49,7 @@ fn decode_value(body: &[u8]) -> Result<Value, Error> {
 mod tests {
     use std::sync::Arc;
 
-    use kobako_codec::msgpack::codec::Encoder;
+    use kobako_codec::msgpack::codec::Encode;
     use kobako_runtime::snapshot::Capture;
     use kobako_transport::envelope::{Outcome, TRANSPORT_ERROR};
 
@@ -59,7 +59,7 @@ mod tests {
     // @behavior OC-006
     #[test]
     fn the_ok_arm_yields_payload_bytes_the_codec_reads_back() {
-        let outcome = Outcome::Ok(Encoder::encode(&Value::Int(42)).unwrap());
+        let outcome = Outcome::Ok(Value::Int(42).encode().unwrap());
 
         assert_eq!(
             decode_value(&classify(outcome, "eval").unwrap()).unwrap(),
@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn a_value_naming_a_handle_never_issued_is_a_sandbox_failure() {
         let execution = Execution::new(
-            Ok(Encoder::encode(&Value::Handle(5)).unwrap()),
+            Ok(Value::Handle(5).encode().unwrap()),
             Arc::default(),
             (Capture::default(), Capture::default()),
             Usage::default(),

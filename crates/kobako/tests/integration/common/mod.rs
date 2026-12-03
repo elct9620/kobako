@@ -6,6 +6,8 @@ use std::path::Path;
 
 use kobako::{Options, Sandbox};
 
+pub mod host_schema;
+
 #[path = "../../../../kobako-wasmtime/src/guest_binary.rs"]
 mod guest_binary;
 

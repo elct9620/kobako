@@ -3,8 +3,9 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::{Encoder, Value, MAX_PAYLOAD_VALUES};
-use kobako_codec::msgpack::payload::Arguments;
+use kobako_codec::msgpack::codec::{Encode, MAX_PAYLOAD_VALUES};
+
+use super::{Arguments, Value};
 
 use crate::handles::Handles;
 use crate::receiver::{Fault, FaultKind, Receiver};
@@ -91,7 +92,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
         let value = self
             .0
             .call(method, &arguments.args, &arguments.kwargs, block, handles)?;
-        Encoder::encode(&value).map_err(|err| {
+        value.encode().map_err(|err| {
             Fault::new(
                 FaultKind::Runtime,
                 format!("Sandbox could not write the Service's answer: {err}"),
@@ -106,8 +107,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::codec::{Encode, Encoder, MAX_NESTING_DEPTH};
-    use kobako_codec::msgpack::payload::Arguments;
+    use kobako_codec::msgpack::codec::MAX_NESTING_DEPTH;
 
     use super::*;
     use crate::handles::DetachedHandles;
@@ -148,7 +148,7 @@ mod tests {
 
         assert_eq!(
             answer,
-            Encoder::encode(&Value::Int(42)).unwrap(),
+            Value::Int(42).encode().unwrap(),
             "an encodable payload through into_receiver must reach the receiver as values \
              and come back as this schema's bytes"
         );

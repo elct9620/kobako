@@ -27,16 +27,16 @@
 //! it sent). A '?' frame answers one `<tag> <type name>` line per kind,
 //! so the host can hold its own payload types to the same set.
 //!
-//! No deps beyond the codec under test and `std`.
+//! No deps beyond the codec under test, the SDK value tree it reads into, and `std`.
 
 #[path = "../frame.rs"]
 mod frame;
 
 use std::io;
 
+use kobako::msgpack::Arguments;
 use kobako_codec::msgpack::codec;
 use kobako_codec::msgpack::codec::{Decode, Encode};
-use kobako_codec::msgpack::payload::Arguments;
 
 const LIST_KINDS: u8 = b'?';
 

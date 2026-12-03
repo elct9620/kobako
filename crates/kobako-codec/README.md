@@ -13,7 +13,9 @@ this crate holds it, one namespace per schema.
 |---|---|
 | `msgpack` | the default schema, on by default |
 | `msgpack::codec` | the MessagePack wire codec over a closed 11-entry type set |
-| `msgpack::payload` | the `[args, kwargs]` shape a Call or a Run payload carries |
+
+Each endpoint reads and writes its own objects one value at a time, as the
+kobako SDK's `msgpack::Value` does.
 
 Two of the codec's 11 types are ext codes. The codec is byte-for-byte
 symmetric with the host gem's independent Ruby codec, which bidirectional
@@ -26,7 +28,8 @@ every target.
 
 ## Usage
 
-Add the crate, then encode and decode a payload through its schema.
+Add the crate, then write a payload value by value and read one into your
+own objects through a `Build`.
 
 ```toml
 [dependencies]
@@ -34,15 +37,20 @@ kobako-codec = "0.22.0" # x-release-please-version
 ```
 
 ```rust
-use kobako_codec::msgpack::codec::{Decode, Encode, Value};
-use kobako_codec::msgpack::payload::Arguments;
+use kobako_codec::msgpack::{Decoder, Encoder};
 
-let arguments = Arguments {
-    args: vec![Value::Int(42)],
-    kwargs: vec![("force".to_string(), Value::Bool(true))],
-};
-let payload = arguments.encode()?;
-let decoded = Arguments::decode(&payload_from_the_wire)?;
+// A Call's `[[42], {force: true}]`.
+let mut encoder = Encoder::new();
+encoder.write_array_len(2)?;
+encoder.write_array_len(1)?;
+encoder.write_int(42)?;
+encoder.write_map_len(1)?;
+encoder.write_sym("force")?;
+encoder.write_bool(true)?;
+let payload = encoder.into_bytes();
+
+// `MyObjects` implements `Build`, making this endpoint's own objects.
+let decoded = Decoder::new(&payload_from_the_wire).read_sole_into(&mut MyObjects)?;
 ```
 
 ## License

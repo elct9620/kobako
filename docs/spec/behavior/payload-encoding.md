@@ -36,10 +36,10 @@ Those values are left without a scenario here, since a test that cannot run safe
 - `test/unit/codec/test_ext_types.rb`
 - `test/unit/codec/test_malformed.rb`
 - `test/unit/codec/test_golden_vectors.rb`
-- `crates/kobako-codec/src/msgpack/payload.rs`
 - `crates/kobako-codec/src/msgpack/codec/decoder.rs`
 - `crates/kobako-codec/src/msgpack/codec/encoder.rs`
-- `crates/kobako-codec/src/msgpack/codec/value.rs`
+- `crates/kobako/src/msgpack/arguments.rs`
+- `crates/kobako/src/msgpack/value.rs`
 
 ## `WP-001` An invocation's arguments cross in both positions
 

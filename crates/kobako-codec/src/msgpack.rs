@@ -8,11 +8,9 @@
 //! second one an addition rather than a rename.
 
 pub mod codec;
-pub mod payload;
 
-// The schema's own names, one level up: `msgpack::codec::Value` repeats
+// The schema's own names, one level up: `msgpack::codec::Decoder` repeats
 // this crate's name in the middle of the path, and a caller naming the
-// schema has already said which codec they mean. The modules stay, so a
+// schema has already said which codec they mean. The module stays, so a
 // second schema is still an addition rather than a reshuffle.
-pub use codec::{Decode, Decoder, Encode, Encoder, Error, Value};
-pub use payload::Arguments;
+pub use codec::{Build, Decode, Decoder, Encode, Encoder, Error};

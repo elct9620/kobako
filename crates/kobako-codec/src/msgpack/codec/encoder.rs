@@ -1,12 +1,12 @@
-//! Encoder: a `Value` tree to its kobako-codec wire bytes, plus the
-//! `Encode` trait every wire value object implements.
+//! Encoder: values written one at a time to their kobako-codec wire
+//! bytes, plus the `Encode` trait every wire value object implements.
 
 use rmp::encode::{
     write_array_len, write_bin, write_bool, write_ext_meta, write_f64, write_map_len, write_nil,
     write_sint, write_str, write_uint,
 };
 
-use super::{Error, Value, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
+use super::{Error, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID};
 
 #[derive(Debug, Default)]
 pub struct Encoder {
@@ -18,56 +18,8 @@ impl Encoder {
         Self { buf: Vec::new() }
     }
 
-    /// Encode one `Value` to its wire bytes — the single-value entry the
-    /// transport envelopes share, peer of the Ruby codec's `Encoder.encode`.
-    pub fn encode(value: &Value) -> Result<Vec<u8>, Error> {
-        let mut enc = Encoder::new();
-        enc.write_value(value)?;
-        Ok(enc.into_bytes())
-    }
-
     pub fn into_bytes(self) -> Vec<u8> {
         self.buf
-    }
-
-    pub fn write_value(&mut self, value: &Value) -> Result<(), Error> {
-        self.write_value_at(value, 0)
-    }
-
-    /// Encode one `Value` at nesting level `depth`. Recursing past
-    /// `MAX_NESTING_DEPTH` is refused as a clean error, mirroring the
-    /// decoder's `read_value_from` guard so an over-deep `Value` tree cannot
-    /// overflow the wasm stack on the way out either.
-    fn write_value_at(&mut self, value: &Value, depth: usize) -> Result<(), Error> {
-        if depth > MAX_NESTING_DEPTH {
-            return Err(Error::Malformed("nesting exceeds maximum depth"));
-        }
-        match value {
-            Value::Nil => self.write_nil(),
-            Value::Bool(b) => self.write_bool(*b),
-            Value::Int(n) => self.write_int(*n),
-            Value::UInt(n) => self.write_uint(*n),
-            Value::Float(f) => self.write_float(*f),
-            Value::Str(s) => self.write_str(s),
-            Value::Bin(b) => self.write_bin(b),
-            Value::Array(items) => {
-                self.write_array_len(items.len())?;
-                for item in items {
-                    self.write_value_at(item, depth + 1)?;
-                }
-                Ok(())
-            }
-            Value::Map(pairs) => {
-                self.write_map_len(pairs.len())?;
-                for (k, v) in pairs {
-                    self.write_value_at(k, depth + 1)?;
-                    self.write_value_at(v, depth + 1)?;
-                }
-                Ok(())
-            }
-            Value::Sym(name) => self.write_sym(name),
-            Value::Handle(id) => self.write_handle(*id),
-        }
     }
 
     // One value at a time, for an endpoint that writes its own objects
@@ -142,10 +94,8 @@ impl Encoder {
 }
 
 /// A wire value object that encodes itself to its kobako-codec bytes.
-/// Implemented by every payload document the codec carries — the
-/// invocation `payload::Arguments` today — which is why the trait
-/// lives here at the codec tier rather than under `payload`. A schema
-/// built on this codec implements it for its own documents too; the
+/// Implemented by each payload document a schema built on this codec
+/// carries, the SDK's invocation arguments among them; the
 /// trait is graded stable, so its signature changes only with this
 /// crate's version increment. It is the
 /// Rust-native expression of the contract the Ruby host gets via duck
@@ -161,9 +111,10 @@ pub trait Encode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::msgpack::codec::value::{self, Value};
 
     fn encode(v: &Value) -> Vec<u8> {
-        Encoder::encode(v).expect("encode")
+        value::encode(v).expect("encode")
     }
 
     // @behavior WP-076
@@ -184,40 +135,6 @@ mod tests {
     #[test]
     fn handle_id_cap_matches_spec() {
         assert_eq!(MAX_HANDLE_ID, (1u32 << 31) - 1);
-    }
-
-    // @behavior WP-037
-    #[test]
-    fn encoder_accepts_nesting_at_max_depth() {
-        // The encode-side guard mirrors the decode-side boundary: a value
-        // nested exactly to the cap must encode, so the two paths agree on
-        // which structures are legal.
-        let mut v = Value::Nil;
-        for _ in 0..MAX_NESTING_DEPTH {
-            v = Value::Array(vec![v]);
-        }
-        let mut enc = Encoder::new();
-        assert!(
-            enc.write_value(&v).is_ok(),
-            "a value nested to the cap must encode, matching the decoder's accepted boundary"
-        );
-    }
-
-    // @behavior WP-087
-    #[test]
-    fn encoder_rejects_nesting_past_max_depth() {
-        // One level past the cap fails as a clean wire error instead of
-        // recursing until the wasm stack overflows and hard-traps the guest
-        // — the encode-side twin of decoder_rejects_nesting_past_max_depth.
-        let mut v = Value::Nil;
-        for _ in 0..(MAX_NESTING_DEPTH + 1) {
-            v = Value::Array(vec![v]);
-        }
-        let mut enc = Encoder::new();
-        assert_eq!(
-            enc.write_value(&v),
-            Err(Error::Malformed("nesting exceeds maximum depth"))
-        );
     }
 
     // @behavior WP-058
@@ -372,12 +289,9 @@ mod tests {
     fn encode_handle_outside_id_range_returns_invalid_handle() {
         // The encoder refuses to emit what the decoder would reject, so
         // an invalid Handle value fails at its origin, not at the peer.
+        assert_eq!(Encoder::new().write_handle(0), Err(Error::InvalidHandle));
         assert_eq!(
-            Encoder::encode(&Value::Handle(0)),
-            Err(Error::InvalidHandle)
-        );
-        assert_eq!(
-            Encoder::encode(&Value::Handle(MAX_HANDLE_ID + 1)),
+            Encoder::new().write_handle(MAX_HANDLE_ID + 1),
             Err(Error::InvalidHandle)
         );
     }

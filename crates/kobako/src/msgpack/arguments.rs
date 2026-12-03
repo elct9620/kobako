@@ -1,19 +1,16 @@
-//! The MessagePack payload codec — what rides inside the Envelope's
-//! opaque `payload` field.
-//!
-//! The envelope routes a message; this decides what the resolved method
-//! receives. Splitting them is what lets an endpoint with its own schema
-//! replace this module and keep the envelope, so nothing here may reach
-//! for a routing field.
+//! The invocation arguments a Run or a Call carries, in this schema's
+//! shape.
 
-use super::codec::{self, Decode, Decoder, Encode, Encoder, Value};
+use kobako_codec::msgpack::codec::{self, Decode, Decoder, Encode};
+
+use super::Value;
 
 /// The invocation arguments a Call or a Run carries: a 2-element msgpack
 /// array, `args` then `kwargs`. Both elements are always present, so field
 /// positions stay stable when either is empty.
 ///
 /// The positional-versus-keyword split lives here rather than in the
-/// envelope because it is Ruby's call semantics, not the wire's: an
+/// envelope because it is Ruby's call semantics, not the wire's: a
 /// codec for a language without them carries whatever shape it needs and
 /// the envelope is unchanged.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -37,10 +34,7 @@ impl Encode for Arguments {
             .iter()
             .map(|(name, value)| (Value::Sym(name.clone()), value.clone()))
             .collect();
-        Encoder::encode(&Value::Array(vec![
-            Value::Array(self.args.clone()),
-            Value::Map(kwargs),
-        ]))
+        Value::Array(vec![Value::Array(self.args.clone()), Value::Map(kwargs)]).encode()
     }
 }
 
@@ -58,7 +52,7 @@ impl Arguments {
         budget: Option<usize>,
     ) -> Result<Self, codec::Error> {
         let mut decoder = Decoder::new(bytes).with_value_budget(budget);
-        let frame = decoder.read_sole_value()?;
+        let frame = Value::read_sole(&mut decoder)?;
         // `try_into` on a Vec succeeds iff the length matches, which the
         // guard establishes.
         let [args_value, kwargs_value]: [Value; 2] = match frame {
@@ -136,8 +130,7 @@ mod tests {
         let encoded = Arguments::new(Vec::new(), vec![("name".into(), Value::Nil)])
             .encode()
             .unwrap();
-        let frame = Decoder::new(&encoded).read_sole_value().unwrap();
-        let kwargs = match frame {
+        let kwargs = match Value::decode(&encoded).unwrap() {
             Value::Array(items) => items[1].clone(),
             other => panic!("expected a 2-element frame, got {other:?}"),
         };
@@ -151,10 +144,11 @@ mod tests {
     // @behavior WP-003
     #[test]
     fn a_string_kwargs_key_is_refused() {
-        let bytes = Encoder::encode(&Value::Array(vec![
+        let bytes = Value::Array(vec![
             Value::Array(Vec::new()),
             Value::Map(vec![(Value::Str("name".into()), Value::Nil)]),
-        ]))
+        ])
+        .encode()
         .unwrap();
         assert!(
             Arguments::decode(&bytes).is_err(),
@@ -165,7 +159,9 @@ mod tests {
     // @behavior WP-005
     #[test]
     fn a_frame_of_the_wrong_arity_is_refused() {
-        let bytes = Encoder::encode(&Value::Array(vec![Value::Array(Vec::new())])).unwrap();
+        let bytes = Value::Array(vec![Value::Array(Vec::new())])
+            .encode()
+            .unwrap();
         assert!(
             Arguments::decode(&bytes).is_err(),
             "an invocation payload that is not a 2-element array must be rejected"

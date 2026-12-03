@@ -15,20 +15,20 @@
 //! same reason the guest tiers carry one namespace per schema — turning
 //! the `msgpack` feature off removes this module whole.
 
+//!
+//! `Value` is this overlay's own object model: the codec beneath reads and
+//! writes the schema's bytes, and each endpoint builds its own objects
+//! from them, as the guest builds mruby's.
+
+mod arguments;
 mod execution;
 mod handles;
 mod payload;
 mod receiver;
+mod value;
 mod yielder;
 
+pub use arguments::Arguments;
 pub use payload::RunArg;
 pub use receiver::{IntoReceiver, ValueReceiver};
-
-/// The value tree this overlay speaks.
-///
-/// Its variant set is this schema's type mapping — a byte-string family
-/// apart from text, a signed / unsigned split, an ext code for a Symbol
-/// and another for a Handle. A schema shaped the same way can reuse it;
-/// one that is not (JSON has no byte string and no ext) cannot, and its
-/// host implements `Receiver` and owns its own bytes instead.
-pub use kobako_codec::msgpack::Value;
+pub use value::Value;

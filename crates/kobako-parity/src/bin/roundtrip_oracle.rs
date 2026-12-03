@@ -25,13 +25,14 @@
 //! EOF on stdin is the normal exit path (clean shutdown, status 0). Any
 //! IO error is fatal (status 1).
 //!
-//! No deps beyond the codec under test and `std`.
+//! No deps beyond the codec under test, the SDK value tree it reads into, and `std`.
 
 #[path = "../frame.rs"]
 mod frame;
 
 use std::io;
 
+use kobako::msgpack::Value;
 use kobako_codec::msgpack::codec::{self, Decoder, Encoder};
 
 fn main() {
@@ -67,12 +68,12 @@ fn run() -> io::Result<()> {
 /// input bytes (narrowest-encoding rule).
 fn roundtrip_once(input: &[u8]) -> Result<Vec<u8>, (u8, String)> {
     let mut dec = Decoder::new(input);
-    let value = dec.read_value().map_err(codec_to_tag)?;
+    let value = Value::read(&mut dec).map_err(codec_to_tag)?;
     if !dec.is_at_end() {
         return Err((b'X', format!("trailing bytes at offset {}", dec.position())));
     }
     let mut enc = Encoder::new();
-    enc.write_value(&value).map_err(codec_to_tag)?;
+    value.write(&mut enc).map_err(codec_to_tag)?;
     Ok(enc.into_bytes())
 }
 
