@@ -36,7 +36,7 @@ use std::io;
 
 use kobako::msgpack::Arguments;
 use kobako_codec::msgpack::codec;
-use kobako_codec::msgpack::codec::{Decode, Encode};
+use kobako_codec::msgpack::codec::{from_slice, to_vec, Decode, Encode};
 
 const LIST_KINDS: u8 = b'?';
 
@@ -87,9 +87,8 @@ fn answer(kind: u8, body: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn roundtrip_as<T: Decode + Encode>(body: &[u8]) -> Result<Vec<u8>, String> {
-    T::decode(body)
-        .map_err(stringify)?
-        .encode()
+    from_slice::<T>(body)
+        .and_then(|value| to_vec(&value))
         .map_err(stringify)
 }
 

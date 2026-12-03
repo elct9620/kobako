@@ -1,5 +1,5 @@
 //! The value tree this overlay speaks, built from payload bytes and written
-//! back through the codec's `Visitor` and `write_*` surface.
+//! back as the codec's `Decode` and `Encode` with its `Visitor`.
 
 use kobako_codec::msgpack::codec::{
     Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor, MAX_NESTING_DEPTH,
@@ -30,25 +30,9 @@ pub enum Value {
 }
 
 impl Value {
-    /// Read the next value `decoder` holds.
-    pub fn read(decoder: &mut Decoder<'_>) -> Result<Value, Error> {
-        decoder.read(Tree)
-    }
-
-    /// Read the one value `decoder` holds, refusing any bytes after it.
-    pub fn read_sole(decoder: &mut Decoder<'_>) -> Result<Value, Error> {
-        let value = decoder.read(Tree)?;
-        decoder.end()?;
-        Ok(value)
-    }
-
-    /// Append this value to what `encoder` has written, refusing one
-    /// nested past `MAX_NESTING_DEPTH`, as the decoder does.
-    pub fn write(&self, encoder: &mut Encoder) -> Result<(), Error> {
-        self.write_at(encoder, 0)
-    }
-
-    fn write_at(&self, encoder: &mut Encoder, depth: usize) -> Result<(), Error> {
+    /// Write this value as one nested `depth` levels into a payload,
+    /// refusing it past `MAX_NESTING_DEPTH`, as the decoder does.
+    pub(super) fn encode_at(&self, encoder: &mut Encoder, depth: usize) -> Result<(), Error> {
         if depth > MAX_NESTING_DEPTH {
             return Err(Error::Malformed("nesting exceeds maximum depth"));
         }
@@ -64,13 +48,13 @@ impl Value {
                 encoder.write_array_len(items.len())?;
                 items
                     .iter()
-                    .try_for_each(|item| item.write_at(encoder, depth + 1))
+                    .try_for_each(|item| item.encode_at(encoder, depth + 1))
             }
             Value::Map(pairs) => {
                 encoder.write_map_len(pairs.len())?;
                 pairs.iter().try_for_each(|(key, value)| {
-                    key.write_at(encoder, depth + 1)?;
-                    value.write_at(encoder, depth + 1)
+                    key.encode_at(encoder, depth + 1)?;
+                    value.encode_at(encoder, depth + 1)
                 })
             }
             Value::Sym(name) => encoder.write_sym(name),
@@ -80,16 +64,15 @@ impl Value {
 }
 
 impl Encode for Value {
-    fn encode(&self) -> Result<Vec<u8>, Error> {
-        let mut encoder = Encoder::new();
-        self.write(&mut encoder)?;
-        Ok(encoder.into_bytes())
+    /// Refuses a value nested past `MAX_NESTING_DEPTH`, as the decoder does.
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), Error> {
+        self.encode_at(encoder, 0)
     }
 }
 
 impl Decode for Value {
-    fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        Value::read_sole(&mut Decoder::new(bytes))
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, Error> {
+        decoder.read(Tree)
     }
 }
 
@@ -146,6 +129,7 @@ impl Visitor for Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kobako_codec::msgpack::codec::{from_slice, to_vec};
 
     fn nested(levels: usize) -> Value {
         (0..levels).fold(Value::Nil, |inner, _| Value::Array(vec![inner]))
@@ -174,7 +158,7 @@ mod tests {
         // paths agree on which structures are legal.
         let value = nested(MAX_NESTING_DEPTH);
         assert_eq!(
-            value.encode().and_then(|bytes| Value::decode(&bytes)),
+            to_vec(&value).and_then(|bytes| from_slice(&bytes)),
             Ok(value),
             "a Value nested to the cap must be written and read back as it was"
         );
@@ -186,7 +170,7 @@ mod tests {
         // One level past the cap fails as a clean wire error instead of
         // recursing until the stack overflows.
         assert_eq!(
-            nested(MAX_NESTING_DEPTH + 1).encode(),
+            to_vec(&nested(MAX_NESTING_DEPTH + 1)),
             Err(Error::Malformed("nesting exceeds maximum depth")),
             "a value nested one past the cap must be refused before it is written"
         );
@@ -202,7 +186,7 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            Value::decode(&value.encode().unwrap()),
+            from_slice(&to_vec(&value).unwrap()),
             Ok(value),
             "a Value must read back from the bytes it wrote"
         );

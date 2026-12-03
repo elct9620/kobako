@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::{Decode, Encode};
+use kobako_codec::msgpack::codec::{from_slice, to_vec};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value as Json};
@@ -537,11 +537,10 @@ fn read_label(args: &[Value], handles: &Handles<'_>) -> Result<Value, Fault> {
     // Reaching another Receiver means speaking its schema: every stub
     // here stands at the value seam, so encode the empty argument payload and
     // decode what it answers with.
-    let payload = Arguments::default()
-        .encode()
+    let payload = to_vec(&Arguments::default())
         .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))?;
     let body = object.call("label", &payload, None, handles)?;
-    Value::decode(&body).map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
+    from_slice::<Value>(&body).map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
 }
 
 /// A call without a block mirrors the Ruby stub's `nil.call` crash — a

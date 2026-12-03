@@ -13,4 +13,6 @@ pub mod codec;
 // this crate's name in the middle of the path, and a caller naming the
 // schema has already said which codec they mean. The module stays, so a
 // second schema is still an addition rather than a reshuffle.
-pub use codec::{Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor};
+pub use codec::{
+    from_slice, to_vec, Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor,
+};

@@ -1,7 +1,7 @@
 //! The invocation arguments a Run or a Call carries, in this schema's
 //! shape.
 
-use kobako_codec::msgpack::codec::{self, Decode, Decoder, Encode};
+use kobako_codec::msgpack::codec::{self, Decode, Decoder, Encode, Encoder};
 
 use super::Value;
 
@@ -26,33 +26,26 @@ impl Arguments {
 }
 
 impl Encode for Arguments {
-    /// `kwargs` keys are Symbols (ext 0x00) on the wire, so every key slot
-    /// is emitted as `Value::Sym`.
-    fn encode(&self) -> Result<Vec<u8>, codec::Error> {
-        let kwargs = self
-            .kwargs
-            .iter()
-            .map(|(name, value)| (Value::Sym(name.clone()), value.clone()))
-            .collect();
-        Value::Array(vec![Value::Array(self.args.clone()), Value::Map(kwargs)]).encode()
+    /// `kwargs` keys are Symbols (ext 0x00) on the wire. Each argument
+    /// sits two levels into the frame, and its nesting counts from there.
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), codec::Error> {
+        encoder.write_array_len(2)?;
+        encoder.write_array_len(self.args.len())?;
+        for arg in &self.args {
+            arg.encode_at(encoder, 2)?;
+        }
+        encoder.write_map_len(self.kwargs.len())?;
+        for (name, value) in &self.kwargs {
+            encoder.write_sym(name)?;
+            value.encode_at(encoder, 2)?;
+        }
+        Ok(())
     }
 }
 
 impl Decode for Arguments {
-    fn decode(bytes: &[u8]) -> Result<Self, codec::Error> {
-        Arguments::decode_with_value_budget(bytes, None)
-    }
-}
-
-impl Arguments {
-    /// Decode as `Decode::decode` does, refusing a payload that holds more
-    /// than `budget` values in all.
-    pub fn decode_with_value_budget(
-        bytes: &[u8],
-        budget: Option<usize>,
-    ) -> Result<Self, codec::Error> {
-        let mut decoder = Decoder::new(bytes).with_value_budget(budget);
-        let frame = Value::read_sole(&mut decoder)?;
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, codec::Error> {
+        let frame = Value::decode(decoder)?;
         // `try_into` on a Vec succeeds iff the length matches, which the
         // guard establishes.
         let [args_value, kwargs_value]: [Value; 2] = match frame {
@@ -92,6 +85,7 @@ impl Arguments {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kobako_codec::msgpack::codec::{from_slice, to_vec};
 
     // @behavior WP-001
     #[test]
@@ -100,9 +94,9 @@ mod tests {
             vec![Value::Int(1), Value::Str("two".into())],
             vec![("force".into(), Value::Bool(true))],
         );
-        let encoded = arguments.encode().unwrap();
+        let encoded = to_vec(&arguments).unwrap();
         assert_eq!(
-            Arguments::decode(&encoded),
+            from_slice::<Arguments>(&encoded),
             Ok(arguments),
             "an invocation payload must survive an encode and decode with both argument kinds"
         );
@@ -111,14 +105,14 @@ mod tests {
     // @behavior WP-002
     #[test]
     fn an_empty_payload_keeps_both_positions() {
-        let encoded = Arguments::default().encode().unwrap();
+        let encoded = to_vec(&Arguments::default()).unwrap();
         assert_eq!(
             encoded,
             vec![0x92, 0x90, 0x80],
             "a call with no arguments must still emit both the args array and the kwargs map"
         );
         assert_eq!(
-            Arguments::decode(&encoded),
+            from_slice::<Arguments>(&encoded),
             Ok(Arguments::default()),
             "an empty invocation payload must decode as empty rather than as a malformed frame"
         );
@@ -127,10 +121,12 @@ mod tests {
     // @behavior WP-094
     #[test]
     fn kwargs_keys_ride_as_symbols() {
-        let encoded = Arguments::new(Vec::new(), vec![("name".into(), Value::Nil)])
-            .encode()
-            .unwrap();
-        let kwargs = match Value::decode(&encoded).unwrap() {
+        let encoded = to_vec(&Arguments::new(
+            Vec::new(),
+            vec![("name".into(), Value::Nil)],
+        ))
+        .unwrap();
+        let kwargs = match from_slice::<Value>(&encoded).unwrap() {
             Value::Array(items) => items[1].clone(),
             other => panic!("expected a 2-element frame, got {other:?}"),
         };
@@ -144,26 +140,48 @@ mod tests {
     // @behavior WP-003
     #[test]
     fn a_string_kwargs_key_is_refused() {
-        let bytes = Value::Array(vec![
+        let bytes = to_vec(&Value::Array(vec![
             Value::Array(Vec::new()),
             Value::Map(vec![(Value::Str("name".into()), Value::Nil)]),
-        ])
-        .encode()
+        ]))
         .unwrap();
         assert!(
-            Arguments::decode(&bytes).is_err(),
+            from_slice::<Arguments>(&bytes).is_err(),
             "a kwargs key that is not a Symbol must be rejected as a wire violation"
+        );
+    }
+
+    #[test]
+    fn an_argument_counts_its_nesting_from_inside_the_frame() {
+        use kobako_codec::msgpack::codec::{Error, MAX_NESTING_DEPTH};
+
+        // Each argument sits two levels into the `[args, kwargs]` frame.
+        let nested =
+            |levels: usize| (0..levels).fold(Value::Nil, |inner, _| Value::Array(vec![inner]));
+        let at_cap = Arguments::new(vec![nested(MAX_NESTING_DEPTH - 2)], Vec::new());
+        let past_cap = Arguments::new(
+            Vec::new(),
+            vec![("deep".into(), nested(MAX_NESTING_DEPTH - 1))],
+        );
+        assert_eq!(
+            to_vec(&at_cap).and_then(|bytes| from_slice::<Arguments>(&bytes)),
+            Ok(at_cap),
+            "an argument reaching the cap inside the frame must be written and read back"
+        );
+        assert_eq!(
+            to_vec(&past_cap),
+            Err(Error::Malformed("nesting exceeds maximum depth")),
+            "an argument past the cap inside the frame must be refused before it is written, \
+             as the decoder would refuse the payload"
         );
     }
 
     // @behavior WP-005
     #[test]
     fn a_frame_of_the_wrong_arity_is_refused() {
-        let bytes = Value::Array(vec![Value::Array(Vec::new())])
-            .encode()
-            .unwrap();
+        let bytes = to_vec(&Value::Array(vec![Value::Array(Vec::new())])).unwrap();
         assert!(
-            Arguments::decode(&bytes).is_err(),
+            from_slice::<Arguments>(&bytes).is_err(),
             "an invocation payload that is not a 2-element array must be rejected"
         );
     }

@@ -32,3 +32,14 @@ pub use arguments::Arguments;
 pub use payload::RunArg;
 pub use receiver::{IntoReceiver, ValueReceiver};
 pub use value::Value;
+
+use kobako_codec::msgpack::codec::{Decode, Decoder, Error, MAX_PAYLOAD_VALUES};
+
+/// The one `T` a guest payload holds, read within the value budget every
+/// guest payload has and refusing any bytes after it.
+fn from_payload<T: Decode>(bytes: &[u8]) -> Result<T, Error> {
+    let mut decoder = Decoder::new(bytes).with_value_budget(Some(MAX_PAYLOAD_VALUES));
+    let value = T::decode(&mut decoder)?;
+    decoder.end()?;
+    Ok(value)
+}

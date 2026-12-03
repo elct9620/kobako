@@ -682,37 +682,6 @@ One MessagePack value, restricted to the types the wire carries.
 pub enum Value {}
 ```
 
-## `Value::read`
-
-Read the next value a Decoder holds.
-
-```rust
-impl Value {
-    pub fn read(decoder: &mut Decoder<'_>) -> Result<Value, Error> {}
-}
-```
-
-## `Value::read_sole`
-
-Read the one value a Decoder holds, refusing any bytes after it.
-
-```rust
-impl Value {
-    pub fn read_sole(decoder: &mut Decoder<'_>) -> Result<Value, Error> {}
-}
-```
-
-## `Value::write`
-
-Append this value to what an Encoder has written, refusing one nested too
-deep.
-
-```rust
-impl Value {
-    pub fn write(&self, encoder: &mut Encoder) -> Result<(), Error> {}
-}
-```
-
 ## `Arguments::new`
 
 A Run's or a Call's positional and keyword arguments, kept apart.
@@ -720,16 +689,6 @@ A Run's or a Call's positional and keyword arguments, kept apart.
 ```rust
 impl Arguments {
     pub fn new(args: Vec<Value>, kwargs: Vec<(String, Value)>) -> Self {}
-}
-```
-
-## `Arguments::decode_with_value_budget`
-
-Decode a Run's or a Call's arguments, refusing a payload past a value budget.
-
-```rust
-impl Arguments {
-    pub fn decode_with_value_budget(bytes: &[u8], budget: Option<usize>) -> Result<Self, Error> {}
 }
 ```
 

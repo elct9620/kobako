@@ -130,7 +130,7 @@ impl DispatchHandler for CatalogHandler {
 #[cfg(all(test, feature = "msgpack"))]
 mod tests {
     use crate::msgpack::{Arguments, Value};
-    use kobako_codec::msgpack::codec::{Decode, Encode, MAX_NESTING_DEPTH};
+    use kobako_codec::msgpack::codec::{from_slice, to_vec, MAX_NESTING_DEPTH};
     use kobako_transport::envelope::{ErrorRecord, YieldReply};
 
     use crate::msgpack::ValueReceiver;
@@ -166,7 +166,7 @@ mod tests {
 
     /// A value-carrying Yield Reply arm over a codec-encoded payload.
     fn arm(make: fn(Vec<u8>) -> YieldReply, value: Value) -> YieldReply {
-        make(value.encode().unwrap())
+        make(to_vec(&value).unwrap())
     }
 
     impl RawYielder for ScriptedYielder {
@@ -267,11 +267,10 @@ mod tests {
                     // Reaching another Receiver means speaking its schema:
                     // this one stands at the value seam, so encode the empty
                     // argument payload and decode what it answers with.
-                    let payload = Arguments::default()
-                        .encode()
+                    let payload = to_vec(&Arguments::default())
                         .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))?;
                     let body = object.call("label", &payload, None, handles)?;
-                    Value::decode(&body)
+                    from_slice::<Value>(&body)
                         .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
                 }
                 _ => Err(Fault::new(FaultKind::Undefined, "no such method")),
@@ -306,9 +305,7 @@ mod tests {
 
     impl Sent {
         fn encode(&self) -> Vec<u8> {
-            let payload = Arguments::new(self.args.clone(), self.kwargs.clone())
-                .encode()
-                .unwrap();
+            let payload = to_vec(&Arguments::new(self.args.clone(), self.kwargs.clone())).unwrap();
             Call {
                 target: self.target,
                 method: &self.method,
@@ -330,7 +327,7 @@ mod tests {
 
     fn answer(answered: DispatchAnswer) -> Answer {
         match answered.reply {
-            CallReply::Ok(body) => Answer::Ok(Value::decode(&body).unwrap()),
+            CallReply::Ok(body) => Answer::Ok(from_slice::<Value>(&body).unwrap()),
             CallReply::Fault(fault) => Answer::Fault(fault),
             CallReply::Break => Answer::Break,
             CallReply::Unsupported(_) => unreachable!("a dispatch handler serves every Call"),

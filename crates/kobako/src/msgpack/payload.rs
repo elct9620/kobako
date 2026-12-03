@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::Encode as _;
+use kobako_codec::msgpack::codec::to_vec;
 
 use super::{Arguments, Value};
 
@@ -48,7 +48,7 @@ fn encode_values(
         .into_iter()
         .map(|(key, arg)| Ok((key, wrap(handles, arg)?)))
         .collect::<Result<_, Error>>()?;
-    Arguments::new(args, kwargs).encode().map_err(|err| {
+    to_vec(&Arguments::new(args, kwargs)).map_err(|err| {
         Error::argument(
             ArgumentKind::Unencodable,
             format!("arguments are not wire-encodable: {err}"),

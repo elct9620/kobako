@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::{Encode, MAX_PAYLOAD_VALUES};
+use kobako_codec::msgpack::codec::to_vec;
 
 use super::{Arguments, Value};
 
@@ -82,17 +82,16 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
         block: Option<&mut Yielder<'_>>,
         handles: &Handles<'_>,
     ) -> Result<Vec<u8>, Fault> {
-        let arguments = Arguments::decode_with_value_budget(payload, Some(MAX_PAYLOAD_VALUES))
-            .map_err(|err| {
-                Fault::new(
-                    FaultKind::Internal,
-                    format!("Sandbox could not read the request: {err}"),
-                )
-            })?;
+        let arguments = super::from_payload::<Arguments>(payload).map_err(|err| {
+            Fault::new(
+                FaultKind::Internal,
+                format!("Sandbox could not read the request: {err}"),
+            )
+        })?;
         let value = self
             .0
             .call(method, &arguments.args, &arguments.kwargs, block, handles)?;
-        value.encode().map_err(|err| {
+        to_vec(&value).map_err(|err| {
             Fault::new(
                 FaultKind::Runtime,
                 format!("Sandbox could not write the Service's answer: {err}"),
@@ -107,7 +106,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::codec::MAX_NESTING_DEPTH;
+    use kobako_codec::msgpack::codec::{MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
 
     use super::*;
     use crate::handles::DetachedHandles;
@@ -136,9 +135,7 @@ mod tests {
     // @behavior T-171
     #[test]
     fn the_seam_decodes_the_payload_and_encodes_the_answer() {
-        let payload = Arguments::new(vec![Value::Int(42)], Vec::new())
-            .encode()
-            .unwrap();
+        let payload = to_vec(&Arguments::new(vec![Value::Int(42)], Vec::new())).unwrap();
         let table = DetachedHandles::new();
 
         let answer = Echo
@@ -148,7 +145,7 @@ mod tests {
 
         assert_eq!(
             answer,
-            Value::Int(42).encode().unwrap(),
+            to_vec(&Value::Int(42)).unwrap(),
             "an encodable payload through into_receiver must reach the receiver as values \
              and come back as this schema's bytes"
         );
@@ -218,7 +215,7 @@ mod tests {
 
     #[test]
     fn an_answer_this_schema_cannot_write_is_the_services_failure() {
-        let payload = Arguments::new(Vec::new(), Vec::new()).encode().unwrap();
+        let payload = to_vec(&Arguments::new(Vec::new(), Vec::new())).unwrap();
         let table = DetachedHandles::new();
 
         let refusal = TooDeep

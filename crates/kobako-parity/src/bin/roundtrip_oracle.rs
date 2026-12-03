@@ -33,7 +33,7 @@ mod frame;
 use std::io;
 
 use kobako::msgpack::Value;
-use kobako_codec::msgpack::codec::{self, Decoder, Encoder};
+use kobako_codec::msgpack::codec::{self, Decode, Decoder, Encode, Encoder};
 
 fn main() {
     if let Err(e) = run() {
@@ -68,12 +68,12 @@ fn run() -> io::Result<()> {
 /// input bytes (narrowest-encoding rule).
 fn roundtrip_once(input: &[u8]) -> Result<Vec<u8>, (u8, String)> {
     let mut dec = Decoder::new(input);
-    let value = Value::read(&mut dec).map_err(codec_to_tag)?;
+    let value = Value::decode(&mut dec).map_err(codec_to_tag)?;
     if !dec.is_at_end() {
         return Err((b'X', format!("trailing bytes at offset {}", dec.position())));
     }
     let mut enc = Encoder::new();
-    value.write(&mut enc).map_err(codec_to_tag)?;
+    value.encode(&mut enc).map_err(codec_to_tag)?;
     Ok(enc.into_bytes())
 }
 

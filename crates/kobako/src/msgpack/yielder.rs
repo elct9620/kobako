@@ -1,6 +1,6 @@
 //! The yield position: a block's arguments and answer as value trees.
 
-use kobako_codec::msgpack::codec::{Decoder, Encode, MAX_PAYLOAD_VALUES};
+use kobako_codec::msgpack::codec::{Encoder, Error};
 
 use super::Value;
 
@@ -19,16 +19,24 @@ impl Yielder<'_> {
 /// Positional yield arguments ride as one msgpack array, the same
 /// shape the Ruby Yielder encodes.
 fn encode_args(args: &[Value]) -> Result<Vec<u8>, YieldError> {
-    Value::Array(args.to_vec())
-        .encode()
+    let mut encoder = Encoder::new();
+    write_args(&mut encoder, args)
+        .map(|()| encoder.into_bytes())
         .map_err(|err| YieldError::Refused(format!("yield arguments are not encodable: {err}")))
+}
+
+/// Each argument sits one level into the array, and its nesting counts
+/// from there.
+fn write_args(encoder: &mut Encoder, args: &[Value]) -> Result<(), Error> {
+    encoder.write_array_len(args.len())?;
+    args.iter().try_for_each(|arg| arg.encode_at(encoder, 1))
 }
 
 /// Decode a value-carrying arm's payload. The envelope framed it, so a
 /// fault here is the codec's — the guest answered with bytes this
 /// endpoint's schema cannot read.
 fn decode_body(body: &[u8]) -> Result<Value, YieldError> {
-    Value::read_sole(&mut Decoder::new(body).with_value_budget(Some(MAX_PAYLOAD_VALUES)))
+    super::from_payload(body)
         .map_err(|err| YieldError::Aborted(format!("malformed Yield Reply payload: {err}")))
 }
 
@@ -36,6 +44,7 @@ fn decode_body(body: &[u8]) -> Result<Value, YieldError> {
 mod tests {
     use std::collections::VecDeque;
 
+    use kobako_codec::msgpack::codec::{to_vec, MAX_PAYLOAD_VALUES};
     use kobako_runtime::error::Trap;
     use kobako_runtime::yielder::Yielder as RawYielder;
     use kobako_transport::envelope::YieldReply;
@@ -70,7 +79,7 @@ mod tests {
     // @behavior T-172
     #[test]
     fn call_ships_the_args_as_one_msgpack_array() {
-        let reply = YieldReply::Ok(Value::Int(42).encode().unwrap());
+        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
         let mut raw = script(vec![reply]);
 
         Yielder::new(&mut raw)
@@ -88,7 +97,7 @@ mod tests {
     // @behavior T-268
     #[test]
     fn call_reads_the_answer_back() {
-        let reply = YieldReply::Ok(Value::Int(42).encode().unwrap());
+        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
         let mut raw = script(vec![reply]);
 
         let answer = Yielder::new(&mut raw)

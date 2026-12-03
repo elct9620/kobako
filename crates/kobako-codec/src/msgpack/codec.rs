@@ -24,8 +24,8 @@ pub mod error;
 #[cfg(test)]
 mod value;
 
-pub use decoder::{Decode, Decoder, MapAccess, SeqAccess, Visitor};
-pub use encoder::{Encode, Encoder};
+pub use decoder::{from_slice, Decode, Decoder, MapAccess, SeqAccess, Visitor};
+pub use encoder::{to_vec, Encode, Encoder};
 pub use error::Error;
 
 use kobako_transport::envelope::MAX_HANDLE_ID;

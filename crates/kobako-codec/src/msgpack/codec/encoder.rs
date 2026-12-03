@@ -93,19 +93,24 @@ impl Encoder {
     }
 }
 
-/// A wire value object that encodes itself to its kobako-codec bytes.
-/// Implemented by each payload document a schema built on this codec
-/// carries, the SDK's invocation arguments among them; the
-/// trait is graded stable, so its signature changes only with this
-/// crate's version increment. It is the
-/// Rust-native expression of the contract the Ruby host gets via duck
-/// typing (`#encode` on each value object). The value object's own
-/// invariants are the contract; this does not re-validate the shape.
-/// Faults surface as `Error` — the same type the byte-level codec
-/// raises — so a value object is encoded as a whole under one error
-/// type.
+/// A wire value object that writes itself to an `Encoder`, as serde's
+/// `Serialize` does to a `Serializer`. Implemented by each payload document
+/// a schema built on this codec carries; one document writes another inside
+/// it through the same encoder. The trait is graded stable, so its
+/// signature changes only with this crate's version increment. The value
+/// object's own invariants are the contract; this does not re-validate the
+/// shape.
 pub trait Encode {
-    fn encode(&self) -> Result<Vec<u8>, Error>;
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), Error>;
+}
+
+/// The kobako-codec bytes of `value`, as serde_json's `to_vec` makes them.
+/// It is the Rust-native expression of the contract the Ruby host gets via
+/// duck typing (`#encode` on each value object).
+pub fn to_vec<T: Encode + ?Sized>(value: &T) -> Result<Vec<u8>, Error> {
+    let mut encoder = Encoder::new();
+    value.encode(&mut encoder)?;
+    Ok(encoder.into_bytes())
 }
 
 #[cfg(test)]

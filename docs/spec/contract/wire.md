@@ -17,7 +17,7 @@ them for its own documents.
 
 ## `Encode`
 
-A payload document that writes itself to the codec's bytes.
+A payload document that writes itself to an Encoder.
 
 ```rust
 pub trait Encode {}
@@ -25,17 +25,17 @@ pub trait Encode {}
 
 ## `Encode::encode`
 
-Write the document to the codec's bytes.
+Write the document to what an Encoder has written.
 
 ```rust
 pub trait Encode {
-    fn encode(&self) -> Result<Vec<u8>, Error>;
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), Error>;
 }
 ```
 
 ## `Decode`
 
-A payload document that reads itself back from the codec's bytes.
+A payload document that reads itself back from a Decoder.
 
 ```rust
 pub trait Decode {}
@@ -43,10 +43,26 @@ pub trait Decode {}
 
 ## `Decode::decode`
 
-Read a document from the codec's bytes.
+Read a document from the next value a Decoder holds.
 
 ```rust
 pub trait Decode {
-    fn decode(bytes: &[u8]) -> Result<Self, Error>;
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, Error>;
 }
+```
+
+## `to_vec`
+
+The codec's bytes for a payload document.
+
+```rust
+pub fn to_vec<T: Encode + ?Sized>(value: &T) -> Result<Vec<u8>, Error> {}
+```
+
+## `from_slice`
+
+The one payload document the codec's bytes hold, refusing any bytes after it.
+
+```rust
+pub fn from_slice<T: Decode>(bytes: &[u8]) -> Result<T, Error> {}
 ```

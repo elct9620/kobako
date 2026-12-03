@@ -434,15 +434,25 @@ fn spend(budget: &mut Option<usize>, values: usize) -> Result<(), Error> {
     Ok(())
 }
 
-/// The decode half of `Encode`: rebuild a payload document from its
-/// kobako-codec bytes. Returns `Error::Malformed` when the bytes parse
-/// as a value but do not match the document's expected shape. The two
-/// halves are separate traits so an implementation carries only the
-/// direction its side needs; a document read and written on the same
-/// side carries both. Like `Encode`, it is open to a schema's own
-/// documents.
+/// The decode half of `Encode`: read a payload document from a `Decoder`,
+/// as serde's `Deserialize` does from a `Deserializer`. Returns
+/// `Error::Malformed` when the bytes parse as a value but do not match the
+/// document's expected shape. The two halves are separate traits so an
+/// implementation carries only the direction its side needs; a document
+/// read and written on the same side carries both. Like `Encode`, it is
+/// open to a schema's own documents.
 pub trait Decode: Sized {
-    fn decode(bytes: &[u8]) -> Result<Self, Error>;
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, Error>;
+}
+
+/// The one `T` that `bytes` hold, refusing any bytes after it, as
+/// serde_json's `from_slice` reads. A caller bounding the read with a value
+/// budget reads through its own `Decoder` and calls `Decoder::end`.
+pub fn from_slice<T: Decode>(bytes: &[u8]) -> Result<T, Error> {
+    let mut decoder = Decoder::new(bytes);
+    let value = T::decode(&mut decoder)?;
+    decoder.end()?;
+    Ok(value)
 }
 
 #[cfg(test)]
