@@ -889,7 +889,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a subscriber that raises, and a script that raises |
 | When | the Host App evaluates the script |
-| Then | the caller rescues the run's `SandboxError`, whose cause is the subscriber's error |
+| Then | the caller rescues the run's `SandboxError`, whose cause is the subscriber's error. An error already caused by the run's keeps the run's error as it was |
 
 ## `OB-078` A subscriber raising an `Interrupt` ends the run at once
 
@@ -964,3 +964,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a subscriber that `Kobako.subscribe` added, and a Sandbox whose sample rate is one |
 | When | the Host App hands it to `Kobako.unsubscribe`, then evaluates a script |
 | Then | `Kobako.unsubscribe` returns the subscriber, and its `emit` is not called. Handed one no longer added, it returns `nil` |
+
+## `OB-084` A subscriber failing after another has failed is warned of
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-018` |
+
+| Step | Statement |
+| --- | --- |
+| Given | three subscribers, the first two of which raise |
+| When | the Host App evaluates a script |
+| Then | the first one's error reaches the caller, and a warning names the second one's error |

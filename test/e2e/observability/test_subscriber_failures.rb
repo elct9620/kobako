@@ -33,6 +33,20 @@ class TestObservabilitySubscriberFailures < Minitest::Test
     assert_equal 1, keeper.emits.size, "the subscriber after one that raised must still be called"
   end
 
+  # @behavior OB-084
+  def test_a_subscriber_failing_after_another_has_failed_is_warned_of
+    second = Object.new
+    def second.emit(*) = raise(TypeError, "second failed")
+
+    failing_twice = sandbox(Raiser.new, second, Keeper.new)
+    error = nil
+    _, warned = capture_io { error = assert_raises(ArgumentError) { failing_twice.eval("1") } }
+
+    assert_equal ["subscriber failed", true], [error.message, warned.include?("TypeError: second failed")],
+                 "a run whose first two subscribers raise must raise the first one's error and warn of the " \
+                 "second one's TypeError, got the warning #{warned.inspect}"
+  end
+
   # @behavior OB-077
   def test_a_subscriber_failing_after_a_failed_run_is_that_runs_errors_cause
     error = assert_raises(Kobako::SandboxError) { sandbox(Raiser.new).eval('raise "boom"') }

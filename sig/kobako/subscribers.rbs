@@ -42,5 +42,7 @@ module Kobako
     def self.settle: (Array[subscriber]? subscribers, Kobako::Execution execution) -> Kobako::Execution
 
     def self.notify: (Array[subscriber]? subscribers, Kobako::Execution? execution, Exception? error) -> Exception?
+
+    def self.warn_of: (Exception failed, String when_raised) -> void
   end
 end

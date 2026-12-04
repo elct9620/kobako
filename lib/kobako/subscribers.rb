@@ -81,7 +81,7 @@ module Kobako
         return unless failed
         raise held, cause: cause_of(held, failed) if held
 
-        Warning.warn("kobako: a subscriber raised while a throw left the run: #{failed.class}: #{failed.message}\n")
+        warn_of(failed, "while a throw left the run")
       end
 
       private
@@ -96,17 +96,24 @@ module Kobako
       end
 
       # Each subscriber is called whatever error the ones before it raised;
-      # the first failure is answered. What is no StandardError, as an
+      # the first failure is answered, and each later one is warned of, since
+      # only one can reach the caller. What is no StandardError, as an
       # Interrupt, is the process's to hear and so passes at once.
       def notify(subscribers, execution, error)
         return if subscribers.nil?
 
-        subscribers.filter_map do |subscriber|
+        first, *rest = subscribers.filter_map do |subscriber|
           subscriber.emit(execution, error)
           nil
         rescue StandardError => e
           e
-        end.first
+        end
+        rest.each { |failed| warn_of(failed, "after another had") }
+        first
+      end
+
+      def warn_of(failed, when_raised)
+        Warning.warn("kobako: a subscriber raised #{when_raised}: #{failed.class}: #{failed.message}\n")
       end
     end
   end
