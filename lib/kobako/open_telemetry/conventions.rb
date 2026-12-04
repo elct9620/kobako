@@ -59,7 +59,7 @@ module Kobako
 
       # What a span carries from its exit, its exception apart.
       def exit_attributes_of(event)
-        payload = event.payload.except(:exception).compact
+        payload = event.payload.except(:exception)
         case event.name
         when GUEST_SPAN then guest_attributes(payload)
         when HTTP_REQUEST_SPAN then prefix(payload.except(:status)).merge(response_attributes(payload[:status]))
@@ -77,13 +77,14 @@ module Kobako
       def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
 
       # A guest's keys stay its own, all but the ones kobako adds. An empty
-      # key names no attribute OpenTelemetry allows, so its field is left out
-      # and counted with the ones the guest left out.
+      # key names no attribute OpenTelemetry allows, and its Ruby SDK takes no
+      # +nil+ value, so such a field is left out and counted with the ones the
+      # guest left out.
       def guest_attributes(payload)
-        kept = payload.reject { |key, _| key.empty? }
-        left_out = payload.size - kept.size
-        kept[:dropped_fields] = kept.fetch(:dropped_fields, 0) + left_out if left_out.positive?
-        kept.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
+        fields = payload.reject { |key, value| key.empty? || value.nil? }
+        dropped_fields = payload.size - fields.size
+        fields[:dropped_fields] = fields.fetch(:dropped_fields, 0) + dropped_fields if dropped_fields.positive?
+        fields.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
       end
 
       def known_method(method) = (method if known_methods.include?(method))

@@ -132,13 +132,13 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   end
 
   # @behavior OB-104
-  def test_a_guest_field_with_an_empty_key_is_left_out_and_counted
+  def test_a_guest_field_with_an_empty_key_or_no_value_is_left_out_and_counted
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
-    execution = sandbox.eval(%(Kobako.instrument("parse", "" => 1, rows: 2) { 1 }))
+    execution = sandbox.eval(%(Kobako.instrument("parse", "" => 1, gone: nil, rows: 2) { 1 }))
     attributes = span_of(execution, "parse")&.attributes
 
-    assert_equal({ "rows" => 2, "kobako.dropped_fields" => 1 }, attributes,
-                 "a guest's Kobako.instrument(\"parse\") with a field under the empty key and rows: 2 must become a " \
-                 "span carrying rows and kobako.dropped_fields 1, and no attribute with an empty key")
+    assert_equal({ "rows" => 2, "kobako.dropped_fields" => 2 }, attributes,
+                 "a guest's Kobako.instrument(\"parse\") with a field under the empty key, gone: nil, and rows: 2 " \
+                 "must become a span carrying rows and kobako.dropped_fields 2")
   end
 end
