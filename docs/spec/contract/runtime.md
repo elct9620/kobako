@@ -96,14 +96,6 @@ Whether an event opens a span or closes one.
 pub enum Phase {}
 ```
 
-## `Value`
-
-One value an event carries.
-
-```rust
-pub enum Value {}
-```
-
 ## `Profile`
 
 The isolation profile an engine declares, ordered so a floor can be compared
