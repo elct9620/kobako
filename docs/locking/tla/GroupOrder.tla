@@ -46,8 +46,10 @@ Groups == [
   \* A fork's gate, closed from its check to its return. Asking at it is no
   \* edge: a fork never waits for it, and a run waits holding nothing.
   gate     |-> {"fork_gate"},
-  \* The runs in progress, which a fork checks and a run enters.
-  runs     |-> {"RUNS"},
+  \* The runs in progress, which a fork checks and a run enters, and each
+  \* run's own: what it holds for the host, its depth, the lines to its
+  \* guests, and the Ruby objects it pins.
+  runs     |-> {"RUNS", "run_held", "run_depth", "run_lines", "run_pins"},
   \* A sampled run's record, written by its tracepoints, which call nothing
   \* while they hold it.
   trace    |-> {"trace_buffer"}
@@ -132,6 +134,9 @@ Edges ==
   \* runs: a run enters under the GVL, a waiter queueing on the gate
   \cup E("GVL", {"RUNS"})
   \cup E("RUNS", {"wq_waiters"})
+  \* runs: a run's caller reads and writes its own state holding the GVL,
+  \* and takes nothing while it holds one of them
+  \cup E("GVL", {"run_held", "run_depth", "run_lines", "run_pins"})
   \* trace: a frontend writes a run's root holding the GVL, and a guest under
   \* :hold writes its setup and its guest span with it held
   \cup E("GVL", {"trace_buffer"})
