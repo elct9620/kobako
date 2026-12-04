@@ -652,6 +652,9 @@ impl ProtoOps for TcpSock {
                 &[(Key::Borrowed("address"), Value::text(addr.to_string()))],
             );
             let dialed = filter(net, &dest, Protocol::Tcp).and_then(|real| {
+                if let Some(span) = &span {
+                    span.record(&[(Key::Borrowed("real_address"), Value::text(real.to_string()))]);
+                }
                 self.dial(real, addr, net.open_connections(), net.connection_budget())
             });
             if let Some(span) = span {
@@ -1361,15 +1364,20 @@ mod tests {
                 .find(|event| event.name == "net:connect" && event.phase == TracePhase::Exit)
                 .map(|exit| exit.payload.clone())
         };
-        let refused = vec![(
-            Key::Borrowed("exception"),
-            errno_exception(&Errno::ConnectionRefused),
-        )];
+        let dialed = |to: SocketAddr| (Key::Borrowed("real_address"), Value::text(to.to_string()));
+        let refused = vec![
+            dialed(closed),
+            (
+                Key::Borrowed("exception"),
+                errno_exception(&Errno::ConnectionRefused),
+            ),
+        ];
         assert_eq!(
             (exit_of(open), exit_of(closed)),
-            (Some(vec![]), Some(refused)),
-            "a guest's TCP connect must close its net:connect span as the connect settles: with \
-             no exception once connected, and with ECONNREFUSED once refused"
+            (Some(vec![dialed(open)]), Some(refused)),
+            "a guest's TCP connect must close its net:connect span as the connect settles, with \
+             the real address it dialed: with no exception once connected, and with ECONNREFUSED \
+             once refused"
         );
     }
 

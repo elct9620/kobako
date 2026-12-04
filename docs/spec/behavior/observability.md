@@ -701,7 +701,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, and an endpoint where a server listens |
 | When | the guest opens a TCPSocket there |
-| Then | a `net:connect` entry carries the address the guest named, and its exit carries no exception |
+| Then | a `net:connect` entry carries the address the guest named. Its exit carries the real address it dialed and no exception |
 
 ## `OB-063` A TCP connect the peer refuses closes with its errno
 
@@ -865,7 +865,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the run is handed to it |
 | Then | the span's `url.full` reads `sig=REDACTED`, and the rest as the guest named it |
 
-## `OB-076` A TCP connect's span carries its peer's address and port
+## `OB-076` A TCP connect's span carries its real peer's address and port
 
 | Attribute | Value |
 | --- | --- |
@@ -876,7 +876,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an OpenTelemetry subscriber, and a sampled run whose guest connected a TCPSocket |
 | When | the run is handed to it |
-| Then | the `net:connect` span carries `network.peer.address` and `network.peer.port` |
+| Then | the `net:connect` span carries the real address it dialed as `network.peer.address` and `network.peer.port`. The address the guest named is `kobako.address` |
 
 ## `OB-077` A subscriber failing after a failed run is that run's error's cause
 

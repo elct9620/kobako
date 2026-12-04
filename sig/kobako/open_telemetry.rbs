@@ -31,6 +31,8 @@ module Kobako
 
       def self?.prefix: (Hash[Symbol, untyped] payload) -> attributes
 
+      def self?.guest_attributes: (Hash[Symbol, untyped] payload) -> attributes
+
       def self?.known_method: (String method) -> String?
 
       def self?.request_attributes: (String method, String url) -> attributes
@@ -43,7 +45,7 @@ module Kobako
 
       def self?.response_attributes: (Integer? status) -> attributes
 
-      def self?.peer_attributes: (String address) -> attributes
+      def self?.peer_attributes: (String? address) -> attributes
     end
 
     class Translator

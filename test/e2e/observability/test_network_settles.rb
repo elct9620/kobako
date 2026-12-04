@@ -23,7 +23,7 @@ class TestObservabilityNetworkSettles < Minitest::Test
 
   CONNECT = <<~RUBY
     begin
-      TCPSocket.new("127.0.0.1", %<port>d).close
+      TCPSocket.new(%<address>p, %<port>d).close
       :connected
     rescue SystemCallError => e
       e.class.to_s
@@ -40,8 +40,10 @@ class TestObservabilityNetworkSettles < Minitest::Test
     [execution.value, *span(execution.events, "net:name_lookup")]
   end
 
-  def connect(sandbox, port)
-    execution = sandbox.eval(format(CONNECT, port: port))
+  def connect(sandbox, port, address: "127.0.0.1", lookup: false)
+    script = format(CONNECT, address: address, port: port)
+    script = "Addrinfo.getaddrinfo(\"localhost\", nil, nil, :STREAM)\n#{script}" if lookup
+    execution = sandbox.eval(script)
     [execution.value, *span(execution.events, "net:connect")]
   end
 
@@ -69,12 +71,14 @@ class TestObservabilityNetworkSettles < Minitest::Test
   # @behavior OB-062
   def test_a_guests_tcp_connect_is_recorded_from_its_address_until_it_connects
     with_listening_server do |port|
-      value, entry, exit = connect(loopback_sandbox(port), port)
+      virtual = localhost_virtual_address("127.0.0.1")
+      value, entry, exit = connect(localhost_sandbox(port), port, address: virtual, lookup: true)
 
-      assert_equal [:connected, { address: "127.0.0.1:#{port}" }, {}],
+      assert_equal [:connected, { address: "#{virtual}:#{port}" }, { real_address: "127.0.0.1:#{port}" }],
                    [value, entry&.payload, exit&.payload],
-                   "a guest's TCPSocket.new to a listening endpoint must record a net:connect span from the " \
-                   "address it named that closes with no exception once it connects"
+                   "a guest's TCPSocket.new to the address its lookup of localhost handed out must record a " \
+                   "net:connect span from the address it named that closes with the real address it dialed " \
+                   "and no exception once it connects"
     end
   end
 

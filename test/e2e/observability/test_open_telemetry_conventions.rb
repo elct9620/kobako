@@ -26,7 +26,10 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   end
 
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
-  CONNECT = 'TCPSocket.new("127.0.0.1", %<port>d).close'
+  CONNECT = <<~RUBY
+    Addrinfo.getaddrinfo("localhost", nil, nil, :STREAM)
+    TCPSocket.new(%<address>p, %<port>d).close
+  RUBY
   NOT_FOUND = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n"
 
   def setup
@@ -104,13 +107,17 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   end
 
   # @behavior OB-076
-  def test_a_tcp_connect_carries_its_peers_address_and_port
+  def test_a_tcp_connect_carries_its_real_peers_address_and_port
     with_listening_server do |port|
-      span = span_of(loopback_sandbox(port).eval(format(CONNECT, port: port)), "net:connect")
+      virtual = localhost_virtual_address("127.0.0.1")
+      execution = localhost_sandbox(port).eval(format(CONNECT, address: virtual, port: port))
+      span = span_of(execution, "net:connect")
 
-      assert_equal({ "network.peer.address" => "127.0.0.1", "network.peer.port" => port }, span&.attributes,
-                   "a guest's TCPSocket.new must become a net:connect span carrying network.peer.address and " \
-                   "network.peer.port")
+      assert_equal({ "kobako.address" => "#{virtual}:#{port}", "network.peer.address" => "127.0.0.1",
+                     "network.peer.port" => port }, span&.attributes,
+                   "a guest's TCPSocket.new to the address its lookup of localhost handed out must become a " \
+                   "net:connect span carrying the real address it dialed as network.peer.address and " \
+                   "network.peer.port, and the address the guest named as kobako.address")
     end
   end
 end

@@ -8,7 +8,8 @@ module Kobako
     # conventions. A span the conventions name stably takes their words:
     #
     #   net:http_request   an HTTP client span, named by its method
-    #   net:connect        network.peer.address and network.peer.port
+    #   net:connect        network.peer.address and network.peer.port of
+    #                      the real address it dialed
     #
     # Every other span keeps kobako's words under the "kobako." prefix, and a
     # guest span keeps the guest's own.
@@ -45,7 +46,6 @@ module Kobako
         case event.name
         when GUEST_SPAN then {}
         when HTTP_REQUEST then request_attributes(event.payload[:method], event.payload[:url])
-        when CONNECT then peer_attributes(event.payload[:address])
         else prefix(event.payload)
         end
       end
@@ -54,8 +54,9 @@ module Kobako
       def exit_attributes_of(event)
         payload = event.payload.except(:exception).compact
         case event.name
-        when GUEST_SPAN then payload.to_h { |key, value| [key == :forced ? "kobako.forced" : key.to_s, value] }
+        when GUEST_SPAN then guest_attributes(payload)
         when HTTP_REQUEST then prefix(payload.except(:status)).merge(response_attributes(payload[:status]))
+        when CONNECT then prefix(payload.except(:real_address)).merge(peer_attributes(payload[:real_address]))
         else prefix(payload)
         end
       end
@@ -67,6 +68,9 @@ module Kobako
       end
 
       def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
+
+      # A guest's keys stay its own, all but the one kobako adds.
+      def guest_attributes(payload) = payload.to_h { |key, value| [key == :forced ? "kobako.forced" : key.to_s, value] }
 
       def known_method(method) = (method if KNOWN_METHODS.include?(method))
 
@@ -104,6 +108,8 @@ module Kobako
       def response_attributes(status) = status ? { "http.response.status_code" => status } : {}
 
       def peer_attributes(address)
+        return {} unless address
+
         host, _, port = address.rpartition(":")
         { "network.peer.address" => host.delete_prefix("[").delete_suffix("]"), "network.peer.port" => port.to_i }
       end

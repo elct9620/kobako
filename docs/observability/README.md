@@ -160,7 +160,7 @@ An event is kobako's own, so it follows no exporter's model. The subscriber koba
 | Span | Becomes | Why |
 |---|---|---|
 | `net:http_request` | a client span named by its method, with `http.request.method`, `server.address`, `server.port`, `url.full`, `http.response.status_code` | the HTTP conventions are stable, and a backend reads a dependency from them |
-| `net:connect` | `network.peer.address`, `network.peer.port` | the network conventions are stable |
+| `net:connect` | `network.peer.address`, `network.peer.port` of the real address it dialed, and the guest's as `kobako.address` | the network conventions are stable, and name the socket the host holds |
 | a lookup, a filesystem call, the rest | `kobako.<key>` | their conventions are still in development |
 | a guest span | the guest's label and keys, under the tracer `kobako.guest` | the names are the guest's own |
 
