@@ -443,9 +443,9 @@ impl Recorder for TraceBuffer {
     }
 }
 
-/// What an exit carries when the trace closes its span for it.
-pub(crate) const FORCED_EXIT: [(Key, Value); 1] =
-    [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
+/// What an exit carries when the trace closes its span for it, or a frontend
+/// closes one for what is no exception.
+pub const FORCED_EXIT: [(Key, Value); 1] = [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
 fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload) -> Event {

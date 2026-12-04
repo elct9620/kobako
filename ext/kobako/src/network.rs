@@ -29,6 +29,7 @@ use kobako_runtime::trace::{Key, Value as TraceValue, EXCEPTION};
 pub(super) use mock::MockNet;
 
 use super::pinned_value::PinnedValue;
+use super::runtime::exception_of;
 use super::{gvl, name_of, run, symbol_name_of, value_by_name};
 
 /// A Ruby entry as one invocation reads it: its endpoints, its own
@@ -140,8 +141,9 @@ impl CredentialSource for RubyCredential {
             answer
                 .map(|value| value.map(|value| Secret::new(crate::to_bytes(value))))
                 .map_err(|error| {
+                    let raised = exception_of(&ruby, &error);
                     let _ = run::hold(&ruby, error);
-                    CredentialUnavailable
+                    raised
                 })
         };
         // The exit never carries the value, only whether one came.
@@ -151,13 +153,14 @@ impl CredentialSource for RubyCredential {
             called,
             |answered| match answered {
                 Ok(value) => vec![(Key::Borrowed("sent"), TraceValue::Bool(value.is_some()))],
-                Err(_) => vec![(
-                    EXCEPTION,
-                    TraceValue::exception("CredentialUnavailable", ""),
-                )],
+                Err(raised) => raised
+                    .iter()
+                    .map(|raised| (EXCEPTION, TraceValue::from(raised)))
+                    .collect(),
             },
         )
-        .unwrap_or(Err(CredentialUnavailable))
+        .unwrap_or(Err(None))
+        .map_err(|_| CredentialUnavailable)
     }
 }
 

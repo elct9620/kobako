@@ -1193,3 +1193,29 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one |
 | When | the guest's instrument block adds a key and a String value, each holding a byte UTF-8 cannot spell |
 | Then | the `guest:instrument` exit carries that field in UTF-8, each such byte replaced and the rest kept |
+
+## `OB-102` A callback into Ruby that ends the run closes its span with what ended it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-085` |
+| relates | `OB-099`, `OB-100`, `OB-103` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox, with a Ruby Filesystem, a Mount's block, or a credential that raises `Interrupt` or throws |
+| When | the guest reaches it |
+| Then | its span's exit carries `Interrupt` as its exception, as the run's root does. One that throws closes as forced |
+
+## `OB-103` A credential that raises closes its span with what it raised
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-067` |
+| relates | `OB-100` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, with a bearer credential whose block raises `RuntimeError` |
+| When | the guest sends a bound HTTPS request and rescues the failure |
+| Then | the request is refused, and the `network:credential` exit carries the `RuntimeError`'s class and message |

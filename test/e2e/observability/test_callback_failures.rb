@@ -64,6 +64,21 @@ class TestObservabilityCallbackFailures < Minitest::Test
                  "and close mount:policy with allowed: false and the RuntimeError's class and message"
   end
 
+  # @behavior OB-103
+  def test_a_credential_that_raises_closes_its_span_with_what_it_raised
+    sandbox = mock_sandbox(mock_resolving({ "api.test" => "93.184.216.34" }), sample_rate: 1.0) do |net|
+      net.endpoint "api.test", port: 443
+      net.credential(:bearer, placeholder: "kobako-token") { raise "vault down" }
+    end
+    script = 'Net::HTTP.start("api.test", 443, use_ssl: true) { |http| http.get("/", { "Authorization" => ' \
+             '"Bearer kobako-token" }) }'
+
+    assert_equal ["Errno::EACCES", { exception: ["RuntimeError", "vault down"] }],
+                 rescued(sandbox, script, "network:credential"),
+                 "a guest's bound HTTPS request whose credential raises RuntimeError 'vault down' must be refused, " \
+                 "and close network:credential with the RuntimeError's class and message"
+  end
+
   # @behavior OB-100
   def test_a_network_policy_that_raises_closes_its_span_with_what_it_raised
     with_listening_server do |port|

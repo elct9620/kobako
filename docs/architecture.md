@@ -227,6 +227,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
 | a Frontend's own tracepoint beneath a run, as a callback into the Host App | `trace::recorder` |
+| a Frontend's tracepoint closed for what is no exception, as a throw | `trace::FORCED_EXIT` |
 | a sampled run's trace, back to its Frontend | the `Trace` a `TraceBuffer` finishes into |
 | an Engine's memory and exports | a `GuestInstance` |
 

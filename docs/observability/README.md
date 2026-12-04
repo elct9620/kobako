@@ -64,19 +64,18 @@ Every Wasm Driver writes both of its spans as part of what `invoke` promises. A 
 
 ### Span Endings
 
-A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. One that ends the run reports the exception the host keeps, as the root records it, and one whose block the guest trapped in reports that trap. A span still open when the one around it closes ends with it, as `forced: true`, keeping what its call learned first, as a request's status. So does one whose call the guest gave up, as it gives up, and a yield that failed on the host's side before its block answered.
+A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. One that ends the run reports the exception the host keeps, as the root records it, and a throw closes it as forced. This holds for a Service and for every other call into Ruby. One whose block the guest trapped in reports that trap. A span still open when the one around it closes ends with it, as `forced: true`, keeping what its call learned first, as a request's status. So does a call the guest gave up, as it gives up, and a yield that failed on the host before its block answered.
 
 An exception is a class and a message. kobako's own failures have no Ruby exception, so each names a class of its own.
 
 | Failure | Class | Message |
 |---|---|---|
-| a run, a Service, or a guest's block | the Ruby exception's class | its message |
+| a run, a Service, a Ruby callback, or a guest's block | the Ruby exception's class | its message |
 | a system call, as a connect or a Ruby Filesystem's method | the `Errno` class Ruby raises, as `Errno::ECONNREFUSED` | the failure's name |
-| a system call failing with no errno, as a Ruby Filesystem raising `RuntimeError` | `Errno::EIO`, the class the guest rescues | what the host knows of it, as the Host App's exception, which the guest never reads |
+| a system call failing with no errno, as a Ruby Filesystem raising `RuntimeError` | `Errno::EIO`, the class the guest rescues | what the host knows, as the Host App's exception, unread by the guest |
 | an HTTP request | `HttpError` | the failure's kind, as `Denied` |
 | a name lookup | `LookupError` | the failure's kind, as `NoName` |
 | a yield the guest does not serve | `YieldError` | `Unsupported` |
-| a credential with no value to send | `CredentialUnavailable` | empty |
 
 ## Tracepoint Placement
 

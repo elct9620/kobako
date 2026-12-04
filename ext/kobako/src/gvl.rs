@@ -3,7 +3,7 @@
 //!
 //! What the guest asks of Ruby is traced as a span here, as its answer
 //! crosses back: `reenter_as_span` for any call, and `ask_policy` for a
-//! policy, which allows only on `true` and refuses on what it raises.
+//! policy, which allows on a truthy answer and refuses on what it raises.
 //!
 //! `reenter` is how the guest's thread asks, and runs inline where the GVL is
 //! already held, so a callback takes interrupts as the Host App's own mask
@@ -159,8 +159,10 @@ pub(crate) fn ask_policy(
 
 /// Run `f` as `reenter` does, recorded as a span named `name` from the call
 /// to its answer, as Linux traces a FUSE request from its send to its end:
-/// `entry` says what was asked, and `exit` what `f` answered. A caller gone
-/// leaves the span to close as forced with the run.
+/// `entry` says what was asked, and `exit` what `f` answered. A call that
+/// ends the run closes with what the run holds, as the root records it: its
+/// exception, or as forced for what is no exception. A caller gone leaves
+/// the span to close as forced with the run.
 pub(crate) fn reenter_as_span<R>(
     name: &'static str,
     entry: &Payload,
@@ -169,11 +171,30 @@ pub(crate) fn reenter_as_span<R>(
 ) -> Option<R> {
     let span =
         trace::recorder().and_then(|recorder| Some((recorder.enter(name, None, entry)?, recorder)));
-    let answer = reenter(f);
-    if let (Some((id, recorder)), Some(answer)) = (span, &answer) {
-        recorder.exit(id, &exit(answer));
+    let answered = reenter(|| {
+        let held_before = run::pending();
+        let answer = f();
+        let ending = (!held_before)
+            .then(|| {
+                let ruby = Ruby::get().expect("Ruby handle unavailable in a callback");
+                run::peek_held(|error| exception_of(&ruby, error))
+            })
+            .flatten();
+        (answer, ending)
+    });
+    if let (Some((id, recorder)), Some((answer, ending))) = (span, &answered) {
+        match ending {
+            None => recorder.exit(id, &exit(answer)),
+            Some(Some(held)) => {
+                let mut payload = exit(answer);
+                payload.retain(|(key, _)| *key != EXCEPTION);
+                payload.push((EXCEPTION, TraceValue::from(held)));
+                recorder.exit(id, &payload);
+            }
+            Some(None) => recorder.exit(id, &trace::FORCED_EXIT),
+        }
     }
-    answer
+    answered.map(|(answer, _)| answer)
 }
 
 /// Run `f`, which calls Ruby, holding the GVL: on the run's caller when a

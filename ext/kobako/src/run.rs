@@ -376,6 +376,11 @@ pub(super) fn take_held() -> Option<Escape> {
     current_run().and_then(|state| take(&state))
 }
 
+/// Read what the run holds for the host, leaving it held.
+pub(super) fn peek_held<T>(read: impl FnOnce(&MagnusError) -> T) -> Option<T> {
+    current_run().and_then(|state| lock(&state.held).as_ref().map(|held| read(held.error())))
+}
+
 fn take(state: &RunState) -> Option<Escape> {
     let held = lock(&state.held).take();
     state.pending.store(false, Ordering::SeqCst);
