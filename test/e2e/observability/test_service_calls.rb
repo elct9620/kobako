@@ -25,7 +25,11 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.eval(script).events
   end
 
-  def yield_exit_of(events) = exit_of(events, entry(events, "service:yield"))&.payload
+  def yield_exit_of(events)
+    yielded = entry(events, "service:yield") or flunk("the run recorded no service:yield entry: the Service never " \
+                                                      "yielded to the guest's block, or the yield went unrecorded")
+    exit_of(events, yielded)&.payload
+  end
 
   def entry(events, name) = events.find { |event| event.name == name && event.phase == :entry }
 
