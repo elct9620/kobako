@@ -69,11 +69,11 @@ struct RubyPolicy {
 impl Policy<MountRequest<'_>> for RubyPolicy {
     fn allows(&self, request: &MountRequest<'_>) -> bool {
         let access = name_of(&ACCESS_NAMES, &request.access).expect("every access has a name");
-        let asked = [
+        let entry = [
             (Key::Borrowed("path"), TraceValue::text(request.path)),
             (Key::Borrowed("access"), TraceValue::text(access)),
         ];
-        gvl::ask_policy("mount:policy", &asked, |ruby| {
+        gvl::ask_policy("mount:policy", &entry, |ruby| {
             let block: Value = ruby.get_inner(self.block);
             let access = to_access_name(ruby, request.access);
             block.funcall("call", (ruby.str_new(request.path), access))

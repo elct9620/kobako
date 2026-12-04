@@ -138,9 +138,9 @@ impl<'y> Yielder<'y> {
     pub fn call_payload(&mut self, args: &[u8]) -> Result<Vec<u8>, YieldError> {
         let frame = self.raw.frame();
         let reply = self.raw.yield_to_block(frame, args).map_err(|trap| {
-            let aborted = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
-            self.trap = Some((trap, Fault::from(aborted.clone())));
-            aborted
+            let error = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
+            self.trap = Some((trap, Fault::from(error.clone())));
+            error
         })?;
         match reply {
             YieldReply::Ok(body) => Ok(body),

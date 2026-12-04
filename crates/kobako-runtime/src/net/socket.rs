@@ -536,14 +536,14 @@ fn connect_outcome(
     peer: io::Result<SocketAddr>,
     take_error: impl FnOnce() -> io::Result<Option<io::Error>>,
 ) -> Option<io::Result<()>> {
-    let unnamed = match peer {
+    let peer_error = match peer {
         Ok(_) => return Some(Ok(())),
-        Err(unnamed) => unnamed,
+        Err(err) => err,
     };
     match take_error() {
         Ok(Some(err)) | Err(err) => Some(Err(err)),
-        Ok(None) if unnamed.kind() == io::ErrorKind::NotConnected => None,
-        Ok(None) => Some(Err(unnamed)),
+        Ok(None) if peer_error.kind() == io::ErrorKind::NotConnected => None,
+        Ok(None) => Some(Err(peer_error)),
     }
 }
 

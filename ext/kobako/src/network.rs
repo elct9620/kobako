@@ -131,7 +131,7 @@ struct RubyCredential {
 
 impl CredentialSource for RubyCredential {
     fn value_of(&self, request: &Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> {
-        let called = || {
+        let ask = || {
             let ruby = Ruby::get().expect("Ruby handle unavailable in a credential's value");
             let credential: Value = ruby.get_inner(self.credential);
             let answer = to_request(&ruby, request).and_then(|request| {
@@ -142,18 +142,13 @@ impl CredentialSource for RubyCredential {
                 .map_err(|error| gvl::hold_raised(&ruby, error))
         };
         // The exit never carries the value, only whether one came.
-        gvl::reenter_as_span(
-            "network:credential",
-            &[],
-            called,
-            |answered| match answered {
-                Ok(value) => vec![(Key::Borrowed("sent"), TraceValue::Bool(value.is_some()))],
-                Err(raised) => raised
-                    .iter()
-                    .map(|raised| (EXCEPTION, TraceValue::from(raised)))
-                    .collect(),
-            },
-        )
+        gvl::reenter_as_span("network:credential", &[], ask, |answer| match answer {
+            Ok(value) => vec![(Key::Borrowed("sent"), TraceValue::Bool(value.is_some()))],
+            Err(exception) => exception
+                .iter()
+                .map(|exception| (EXCEPTION, TraceValue::from(exception)))
+                .collect(),
+        })
         .unwrap_or(Err(None))
         .map_err(|_| CredentialUnavailable)
     }

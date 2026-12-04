@@ -60,14 +60,14 @@ where
     let guest = take_guest_thread(ruby, waiting_runs, scheduled)?;
     let run = run::Run::enter(ruby, waiting_runs, release && scheduled)?;
     let f = setup()?;
-    let (ran, gvl) = serve(ruby, release, waiting_runs, run.state(), guest, f)?;
+    let (value, gvl) = serve(ruby, release, waiting_runs, run.state(), guest, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
     // Ruby, where it would raise and be lost or panic; it is held as the run
     // holds any other, and raised again once the run settles.
     run::hold_interrupts();
     fork::tell_pitchfork_past_trust(ruby);
-    Ok((ran, run.end(), gvl))
+    Ok((value, run.end(), gvl))
 }
 
 /// A guest thread for the run the calling Fiber starts. A run that holds
@@ -162,8 +162,8 @@ fn serve<R: Send + 'static>(
     guest: handoff::GuestThread,
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
-    let ran = Arc::new(Mutex::new(None));
-    let answered = ran.clone();
+    let slot = Arc::new(Mutex::new(None));
+    let guest_slot = slot.clone();
     let line = handoff::start(
         guest,
         state.task(),
@@ -172,7 +172,7 @@ fn serve<R: Send + 'static>(
         waiting_runs.clone(),
         move || {
             let value = f();
-            *answered.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
+            *guest_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
         },
     )
     .map_err(|err| errors::trap_err(ruby, format!("can't create Thread: {err}")))?;
@@ -182,14 +182,14 @@ fn serve<R: Send + 'static>(
         run: state.clone(),
         served: AtomicBool::new(false),
     });
-    let ended = state.lend_line(&line, || sched::run_syscall(|| serve_line(&line)));
+    let panic = state.lend_line(&line, || sched::run_syscall(|| serve_line(&line)));
     line.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);
-    if let Some(panic) = ended {
+    if let Some(panic) = panic {
         resume_unwind(panic);
     }
-    let value = ran.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let value = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
     Ok((
         value.expect("a run that ended without a panic answered"),
         line.gvl_delay(),
@@ -300,7 +300,7 @@ fn take_in_turn(line: &handoff::Line, task: &Task) -> Message {
 /// `rb_thread_schedule` does, which gives nothing up when no Thread waits. What
 /// that raises is the run's, held, and ends the guest as an interrupt does.
 fn yield_turn(task: &Task) {
-    let scheduled = keep_held_jump(|| {
+    let outcome = keep_held_jump(|| {
         magnus::rb_sys::protect(|| {
             // SAFETY: the caller holds the GVL, which `rb_thread_schedule`
             // gives up and takes back; it raises only into this `protect`.
@@ -308,8 +308,8 @@ fn yield_turn(task: &Task) {
             rb_sys::Qnil as rb_sys::VALUE
         })
     });
-    if let Err(raised) = scheduled {
-        run::keep(raised);
+    if let Err(error) = outcome {
+        run::keep(error);
     }
     if run::pending() {
         task.interrupt();

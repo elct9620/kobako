@@ -572,13 +572,13 @@ impl Runtime {
         };
         if let Some(trace) = trace {
             let exception = held.error().value();
-            let emitted = gvl::keep_jump(|| {
+            let outcome = gvl::keep_jump(|| {
                 on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception))
             });
             // A subscriber failing after a Host App exception comes back as
             // that exception, its cause set; a `throw` has no cause to carry.
-            if let (Err(chained), Some(_)) = (emitted, exception) {
-                return Err(chained);
+            if let (Err(error), Some(_)) = (outcome, exception) {
+                return Err(error);
             }
         }
         Err(held.into_error())

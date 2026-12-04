@@ -90,8 +90,8 @@ module Kobako
       def known_method(method) = (method if known_methods.include?(method))
 
       def known_methods
-        listed = ENV.fetch(KNOWN_METHODS_VARIABLE, "").split(",").map(&:strip).reject(&:empty?)
-        listed.empty? ? KNOWN_METHODS : listed
+        names = ENV.fetch(KNOWN_METHODS_VARIABLE, "").split(",").map(&:strip).reject(&:empty?)
+        names.empty? ? KNOWN_METHODS : names
       end
 
       def request_attributes(method, url)

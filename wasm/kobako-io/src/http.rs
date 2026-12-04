@@ -954,7 +954,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         None => None,
     };
     let options = parts.timeouts.options();
-    let (future, ended) = match streaming {
+    let (future, early_answer) = match streaming {
         None => {
             OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
             let future =
@@ -964,7 +964,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         Some((stream, body)) => {
             let future =
                 handle(request, Some(options)).map_err(|code| to_error(mrb, parts, code))?;
-            let ended = match write_within(&stream, body, parts.timeouts.write) {
+            let early_answer = match write_within(&stream, body, parts.timeouts.write) {
                 Ok(true) => {
                     drop(stream);
                     OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
@@ -978,10 +978,10 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
                     None => return Err(socket::from_stream(mrb, err, None)),
                 },
             };
-            (future, ended)
+            (future, early_answer)
         }
     };
-    let response = match ended {
+    let response = match early_answer {
         Some(answer) => answer,
         None => loop {
             match future.get() {

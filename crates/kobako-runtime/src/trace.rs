@@ -342,11 +342,11 @@ impl State {
 
     /// Close as forced every detached span that ends with `parent`.
     fn force_under(&mut self, parent: Option<SpanId>, time: Duration) {
-        let (ending, staying) = std::mem::take(&mut self.detached_spans)
+        let (to_close, to_keep) = std::mem::take(&mut self.detached_spans)
             .into_iter()
             .partition(|&(_, _, under)| under == parent || parent.is_none());
-        self.detached_spans = staying;
-        for (id, name, _) in ending {
+        self.detached_spans = to_keep;
+        for (id, name, _) in to_close {
             self.close(id, name, time, &FORCED_EXIT);
         }
     }
@@ -370,16 +370,16 @@ impl Recorder for TraceBuffer {
         // Each kept entry holds room for itself and its exit, so the entry
         // fits while its room has two events left.
         let state = &mut *state;
-        let (kept, capacity) = if name == GUEST_SPAN {
+        let (kept_entries, capacity) = if name == GUEST_SPAN {
             (&mut state.kept_guest_entries, self.guest_capacity)
         } else {
             (&mut state.kept_entries, self.capacity)
         };
-        if state.finished || 2 * (*kept + 1) > capacity {
+        if state.finished || 2 * (*kept_entries + 1) > capacity {
             state.dropped_events += 1;
             return None;
         }
-        *kept += 1;
+        *kept_entries += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
         let parent = parent.or_else(|| state.open_spans.last().map(|&(open, _)| open));

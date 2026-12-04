@@ -21,9 +21,9 @@ module Kobako
       end
 
       def remove(subscriber)
-        kept = @list.reject { |added| named_by?(added, subscriber) }
-        removed = kept.size < @list.size
-        @list = kept.freeze
+        rest = @list.reject { |added| named_by?(added, subscriber) }
+        removed = rest.size < @list.size
+        @list = rest.freeze
         subscriber if removed
       end
 
@@ -68,13 +68,13 @@ module Kobako
         end
         return settle(subscribers, outcome) if outcome.is_a?(Kobako::Execution)
 
-        failed = notify(subscribers, outcome.execution, outcome)
-        raise outcome, cause: cause_of(outcome, failed)
+        failure = notify(subscribers, outcome.execution, outcome)
+        raise outcome, cause: cause_of(outcome, failure)
       end
 
       def settle(subscribers, execution)
-        failed = notify(subscribers, execution, nil)
-        raise failed if failed
+        failure = notify(subscribers, execution, nil)
+        raise failure if failure
 
         execution
       end
@@ -84,11 +84,11 @@ module Kobako
       # A subscriber failing becomes +held+'s cause; a +throw+ carries no
       # cause, so a warning says so instead.
       def emit_held(subscribers, execution, held)
-        failed = notify(subscribers, execution, held)
-        return unless failed
-        raise held, cause: cause_of(held, failed) if held
+        failure = notify(subscribers, execution, held)
+        return unless failure
+        raise held, cause: cause_of(held, failure) if held
 
-        warn_of(failed, "while a throw left the run")
+        warn_of(failure, "while a throw left the run")
       end
 
       private
@@ -96,10 +96,10 @@ module Kobako
       # What +error+ is raised again with as its cause: the subscriber's
       # failure, or the cause it had where the failure already names +error+
       # as its own, since Ruby refuses a cause that leads back.
-      def cause_of(error, failed)
-        chain = failed
+      def cause_of(error, failure)
+        chain = failure
         chain = chain.cause while chain && !chain.equal?(error)
-        chain ? error.cause : failed
+        chain ? error.cause : failure
       end
 
       # Each subscriber is called whatever error the ones before it raised;
@@ -115,12 +115,12 @@ module Kobako
         rescue StandardError => e
           e
         end
-        rest.each { |failed| warn_of(failed, "after another had") }
+        rest.each { |failure| warn_of(failure, "after another had") }
         first
       end
 
-      def warn_of(failed, when_raised)
-        Warning.warn("kobako: a subscriber raised #{when_raised}: #{failed.class}: #{failed.message}\n")
+      def warn_of(failure, when_raised)
+        Warning.warn("kobako: a subscriber raised #{when_raised}: #{failure.class}: #{failure.message}\n")
       end
     end
   end

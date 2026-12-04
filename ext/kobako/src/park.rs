@@ -222,12 +222,11 @@ mod pipe {
 
         /// Take what was written, so the next wait sleeps.
         fn drain(&self) -> bool {
-            let mut taken = [0u8; 64];
+            let mut buf = [0u8; 64];
             let mut written = false;
-            // SAFETY: `taken` is a buffer of its own length, and the read end
+            // SAFETY: `buf` is a buffer of its own length, and the read end
             // never waits.
-            while unsafe { libc::read(self.read, taken.as_mut_ptr().cast::<c_void>(), taken.len()) }
-                > 0
+            while unsafe { libc::read(self.read, buf.as_mut_ptr().cast::<c_void>(), buf.len()) } > 0
             {
                 written = true;
             }
@@ -246,8 +245,8 @@ mod pipe {
             if until.is_some_and(|at| at <= Instant::now()) {
                 return Ok(true);
             }
-            let armed = until.and_then(|at| timer::arm(at, self.write));
-            let mut left = until.filter(|_| armed.is_none()).map(|at| {
+            let timer = until.and_then(|at| timer::arm(at, self.write));
+            let mut left = until.filter(|_| timer.is_none()).map(|at| {
                 let left = at.saturating_duration_since(Instant::now());
                 rb_sys::timeval {
                     tv_sec: left.as_secs() as _,
@@ -256,7 +255,7 @@ mod pipe {
             });
             let timeout = left.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
             let read = self.read;
-            let waited = keep_held_jump(|| {
+            let outcome = keep_held_jump(|| {
                 magnus::rb_sys::protect(|| {
                     // SAFETY: the caller holds the GVL, `read` is open, and
                     // `timeout` is null or points at `left`, alive across the
@@ -265,9 +264,9 @@ mod pipe {
                     rb_sys::Qnil as rb_sys::VALUE
                 })
             });
-            drop(armed);
+            drop(timer);
             let written = self.drain();
-            waited.map(|_| written || until.is_some_and(|at| at <= Instant::now()))
+            outcome.map(|_| written || until.is_some_and(|at| at <= Instant::now()))
         }
 
         fn wake(&self) {
@@ -357,13 +356,13 @@ mod pipe {
         pub(super) fn arm(at: Instant, write: c_int) -> Option<ArmedTimer> {
             let timers = TIMERS.with(|timers| {
                 if timers.is_none() {
-                    let started = Arc::<Timers>::default();
-                    let running = started.clone();
+                    let new_timers = Arc::<Timers>::default();
+                    let thread_timers = new_timers.clone();
                     thread::Builder::new()
                         .name("kobako-timer".into())
-                        .spawn(move || running.run())
+                        .spawn(move || thread_timers.run())
                         .ok()?;
-                    *timers = Some(started);
+                    *timers = Some(new_timers);
                 }
                 timers.clone()
             })?;

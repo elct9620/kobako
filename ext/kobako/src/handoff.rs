@@ -247,12 +247,12 @@ impl Line {
     /// Count the wait from the guest's last ask until now, as the caller,
     /// holding the GVL, takes the ask up.
     pub(crate) fn count_gvl_wait(&self) {
-        let asked = self
+        let asked_at = self
             .asked_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some(at) = asked {
+        if let Some(at) = asked_at {
             let mut waits = self
                 .gvl_waits
                 .lock()
@@ -391,9 +391,9 @@ impl Line {
         // The guest runs again until it answers, then waits as before.
         let answering = self.answering.swap(false, Ordering::SeqCst);
         self.to_guest.put(Reply::Job(job));
-        let ended = serve();
+        let panic = serve();
         self.answering.store(answering, Ordering::SeqCst);
-        if let Some(panic) = ended {
+        if let Some(panic) = panic {
             resume_unwind(panic);
         }
         result.expect("an answered job ran")
@@ -604,14 +604,14 @@ impl GuestThreads {
     /// Hand a thread to each run waiting for one, the first to come first,
     /// while the most has room, and answer the runs to wake.
     fn serve_queued(&mut self) -> Vec<Arc<QueuedRun>> {
-        let mut served = Vec::new();
+        let mut to_wake = Vec::new();
         while !self.queued_runs.is_empty() {
             let Some(guest) = self.take() else { break };
             let run = self.queued_runs.pop_front().expect("a run waits");
             *run.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(guest);
-            served.push(run);
+            to_wake.push(run);
         }
-        served
+        to_wake
     }
 }
 
@@ -702,8 +702,8 @@ fn give(worker: Option<Worker>) {
 }
 
 /// Wake each run handed a thread, the threads' lock let go.
-fn wake(served: Vec<Arc<QueuedRun>>) {
-    for run in served {
+fn wake(runs: Vec<Arc<QueuedRun>>) {
+    for run in runs {
         run.caller.unpark();
     }
 }

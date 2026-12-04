@@ -297,9 +297,9 @@ impl DispatchHandler for RubyDispatchHandler {
             let (arm, body, kind, exception) = match answer {
                 Ok(answer) => answer,
                 Err(error) => {
-                    let kept = super::exception_of(&ruby, &error);
+                    let exception = super::exception_of(&ruby, &error);
                     crate::run::keep(error);
-                    return Err(kept);
+                    return Err(exception);
                 }
             };
             answer_of(&ruby, arm, body, kind, exception).ok_or(None)

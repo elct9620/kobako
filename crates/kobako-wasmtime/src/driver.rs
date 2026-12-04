@@ -196,15 +196,14 @@ impl ContractRuntime for Driver {
             store.data_mut().bind_on_dispatch(handler);
         }
         let request = endpoint::request_of(entry);
-        let (called, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
+        let (outcome, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
             self.downcall(
                 store,
                 &request,
                 recorder.map(|recorder| (recorder, instantiate)),
             )
         });
-        let called = called?;
-        let read = match called {
+        let read = match outcome? {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(&e)),
         };
@@ -239,10 +238,10 @@ impl ContractRuntime for Driver {
         let wasi = Wasi::for_compile(&self.config).ok()?;
         let mut store = self.new_store(wasi).ok()?;
         store.data_mut().set_preamble(bytes);
-        let (called, _) = self.run_under_caps(&mut store, None, |store| {
+        let (outcome, _) = self.run_under_caps(&mut store, None, |store| {
             self.downcall(store, &endpoint::compile_request(), None)
         });
-        let ret = called.ok()?.ok()?;
+        let ret = outcome.ok()?.ok()?;
         let reply = endpoint::read_compile_reply(&mut guest_of(&mut store), ret).ok()?;
         endpoint::compiled_bytecodes(preamble, reply)
     }

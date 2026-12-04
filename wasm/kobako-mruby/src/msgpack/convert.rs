@@ -74,17 +74,17 @@ impl Kobako {
                 .map_err(|refusal| refusal.into_codec_error(self, arg))?;
         }
         encoder.write_map_len(kwargs.len()).map_err(malformed)?;
-        let mut refused = None;
-        let walked = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
+        let mut first_refusal = None;
+        let walk = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
             match self.write_kwarg(&mut encoder, key, value) {
                 Ok(()) => Ok(ForEach::Continue),
                 Err(err) => {
-                    refused = Some(err);
+                    first_refusal = Some(err);
                     Ok(ForEach::Stop)
                 }
             }
         });
-        match (refused, walked) {
+        match (first_refusal, walk) {
             (Some(err), _) => Err(err),
             (None, Ok(())) => Ok(encoder.into_bytes()),
             (None, Err(_)) => Err(CodecError::Malformed),
@@ -197,8 +197,8 @@ impl Kobako {
         if value.is_instance_of(mrb, mrb.class_hash()) {
             let hash = RHash::from_value(value).ok_or(Refusal::Unrepresentable)?;
             encoder.write_map_len(hash.len())?;
-            let mut refused = None;
-            let walked = hash.foreach(mrb, |key: Value, item: Value| {
+            let mut first_refusal = None;
+            let walk = hash.foreach(mrb, |key: Value, item: Value| {
                 // Keys flow through the same walk, so a `Symbol` key and a
                 // `String` key keep distinct encodings.
                 match self
@@ -207,12 +207,12 @@ impl Kobako {
                 {
                     Ok(()) => Ok(ForEach::Continue),
                     Err(refusal) => {
-                        refused = Some(refusal);
+                        first_refusal = Some(refusal);
                         Ok(ForEach::Stop)
                     }
                 }
             });
-            return match (refused, walked) {
+            return match (first_refusal, walk) {
                 (Some(refusal), _) => Err(refusal),
                 (None, Ok(())) => Ok(()),
                 (None, Err(_)) => Err(Refusal::Unrepresentable),

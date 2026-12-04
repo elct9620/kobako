@@ -62,7 +62,7 @@ pub(crate) fn region(
     let data = ptr::addr_of!(sleeper).cast_mut().cast::<c_void>();
     let flags = RB_NOGVL_INTR_FAIL | if offload { RB_NOGVL_OFFLOAD_SAFE } else { 0 };
     let mut slept = false;
-    let entered = magnus::rb_sys::protect(|| {
+    let outcome = magnus::rb_sys::protect(|| {
         // SAFETY: `func` and `closure` come from `call_via`, which keeps the
         // closure alive across the call; `sleeper` outlives it on this frame,
         // and Ruby calls `wake_sleeper` with it only while the region runs.
@@ -78,7 +78,7 @@ pub(crate) fn region(
             task.signal();
         }
     }
-    entered.map(drop)
+    outcome.map(drop)
 }
 
 /// `rb_nogvl` declines to run its function while Ruby holds anything for the
@@ -137,31 +137,31 @@ pub(crate) fn ask_policy(
     entry: &Payload,
     call: impl FnOnce(&Ruby) -> Result<Value, MagnusError>,
 ) -> bool {
-    let called = || {
+    let ask = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a policy");
         call(&ruby)
             .map(|answer| answer.to_bool())
             .map_err(|error| hold_raised(&ruby, error))
     };
-    let answered = reenter_as_span(name, entry, called, |answered| {
-        let allowed = (
+    let answer = reenter_as_span(name, entry, ask, |answer| {
+        let decision = (
             Key::Borrowed("allowed"),
-            TraceValue::Bool(matches!(answered, Ok(true))),
+            TraceValue::Bool(matches!(answer, Ok(true))),
         );
-        match answered {
-            Err(Some(raised)) => vec![allowed, (EXCEPTION, TraceValue::from(raised))],
-            _ => vec![allowed],
+        match answer {
+            Err(Some(exception)) => vec![decision, (EXCEPTION, TraceValue::from(exception))],
+            _ => vec![decision],
         }
     });
-    matches!(answered, Some(Ok(true)))
+    matches!(answer, Some(Ok(true)))
 }
 
 /// What a callback raised, as its span records it, holding anything but a
 /// `StandardError` for the host; a throw records nothing.
 pub(crate) fn hold_raised(ruby: &Ruby, error: MagnusError) -> Option<Exception> {
-    let raised = exception_of(ruby, &error);
+    let exception = exception_of(ruby, &error);
     let _ = run::hold(ruby, error);
-    raised
+    exception
 }
 
 /// Run `f` as `reenter` does, recorded as a span named `name` from the call
@@ -177,7 +177,7 @@ pub(crate) fn reenter_as_span<R>(
     exit: impl FnOnce(&R) -> Vec<(Key, TraceValue)>,
 ) -> Option<R> {
     let span = Span::enter(name, entry);
-    let answered = reenter(|| {
+    let outcome = reenter(|| {
         let held_before = run::pending();
         let answer = f();
         let ending = (!held_before)
@@ -188,7 +188,7 @@ pub(crate) fn reenter_as_span<R>(
             .flatten();
         (answer, ending)
     });
-    if let (Some(span), Some((answer, ending))) = (span, &answered) {
+    if let (Some(span), Some((answer, ending))) = (span, &outcome) {
         match ending {
             None => span.exit(&exit(answer)),
             Some(Some(held)) => {
@@ -198,7 +198,7 @@ pub(crate) fn reenter_as_span<R>(
             Some(None) => drop(span),
         }
     }
-    answered.map(|(answer, _)| answer)
+    outcome.map(|(answer, _)| answer)
 }
 
 /// Run `f`, which calls Ruby, holding the GVL: on the run's caller when a

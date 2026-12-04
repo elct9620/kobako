@@ -138,15 +138,15 @@ pub(crate) enum Resource {
 /// time alone, as a sleep does.
 pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -> T {
     let current = Task::current();
-    let (paused, waited_to_run) = {
+    let (paused_before, run_delay_before) = {
         let state = current.state();
         (state.paused_time(), state.run_delay)
     };
     let answer = wait();
     if let Some(resource) = resource {
         let mut state = current.state();
-        let waited_to_run = state.run_delay.saturating_sub(waited_to_run);
-        let took = state.paused_time().saturating_sub(paused);
+        let waited_to_run = state.run_delay.saturating_sub(run_delay_before);
+        let took = state.paused_time().saturating_sub(paused_before);
         state
             .pauses
             .delays
@@ -168,11 +168,11 @@ pub(crate) fn sleep<T>(f: impl FnOnce() -> T) -> T {
 /// A wait under way counts none of it as its resource's delay, so the
 /// frontend counts it as its own.
 pub fn wait_to_run<T>(f: impl FnOnce() -> T) -> T {
-    let started = Instant::now();
+    let start = Instant::now();
     let answer = f();
     let current = Task::current();
     let mut state = current.state();
-    state.run_delay = state.run_delay.saturating_add(started.elapsed());
+    state.run_delay = state.run_delay.saturating_add(start.elapsed());
     answer
 }
 
@@ -568,9 +568,9 @@ pub fn run_syscall<T>(call: impl FnOnce() -> T) -> T {
 
     impl Drop for SyscallGuard {
         fn drop(&mut self) {
-            let mut running = self.0.state();
-            running.depth -= 1;
-            if running.depth == 0 {
+            let mut state = self.0.state();
+            state.depth -= 1;
+            if state.depth == 0 {
                 self.0 .0.interrupted.store(false, Ordering::SeqCst);
                 self.0 .0.signalled.store(false, Ordering::SeqCst);
             }

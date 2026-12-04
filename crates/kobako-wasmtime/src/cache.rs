@@ -99,7 +99,7 @@ fn spawn_epoch_ticker(engine: &WtEngine) -> Result<(), SetupError> {
     TICKER.with(|ticker| {
         if ticker.is_none() {
             let engine = engine.clone();
-            let started = thread::Builder::new()
+            let handle = thread::Builder::new()
                 .name("kobako-epoch-ticker".into())
                 .spawn(move || loop {
                     if TICKED_STORES.is_empty() {
@@ -110,7 +110,7 @@ fn spawn_epoch_ticker(engine: &WtEngine) -> Result<(), SetupError> {
                     }
                 })
                 .map_err(|err| SetupError::Dead(format!("can't create Thread: {err}")))?;
-            *ticker = Some(started.thread().clone());
+            *ticker = Some(handle.thread().clone());
         }
         Ok(())
     })

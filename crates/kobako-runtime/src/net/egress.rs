@@ -57,14 +57,14 @@ pub fn send(
             (Key::Borrowed("url"), Value::text(url_of(&request))),
         ],
     );
-    let sent = start(net, cred, request);
+    let outcome = start(net, cred, request);
     if let Some(span) = span {
-        match &sent {
+        match &outcome {
             Ok(exchange) => exchange.trace(span.detach()),
             Err(failed) => span.exit(&[(EXCEPTION, http_exception(*failed))]),
         }
     }
-    sent
+    outcome
 }
 
 /// The URL the guest asked for, as it named it.

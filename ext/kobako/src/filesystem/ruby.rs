@@ -146,7 +146,7 @@ fn ask_or<T>(
     answer: impl FnOnce(&Ruby, Value) -> Result<T, MagnusError>,
 ) -> Result<T, Errno> {
     let method = (Key::Borrowed("method"), TraceValue::text(name));
-    let called = || {
+    let ask = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a Filesystem call");
         let object: Value = ruby.get_inner(object);
         if !object.respond_to(name, false).unwrap_or(false) {
@@ -158,15 +158,10 @@ fn ask_or<T>(
             Ok(()) => Errno::Other(String::new()),
         })
     };
-    gvl::reenter_as_span(
-        "filesystem:call",
-        &[method],
-        called,
-        |answered| match answered {
-            Ok(_) => Vec::new(),
-            Err(err) => vec![(EXCEPTION, TraceValue::errno_exception(err))],
-        },
-    )
+    gvl::reenter_as_span("filesystem:call", &[method], ask, |answer| match answer {
+        Ok(_) => Vec::new(),
+        Err(err) => vec![(EXCEPTION, TraceValue::errno_exception(err))],
+    })
     // Nothing of the run's caller is left to ask.
     .unwrap_or_else(|| Err(Errno::Other(String::new())))
 }

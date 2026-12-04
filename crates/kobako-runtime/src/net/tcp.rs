@@ -651,16 +651,16 @@ impl ProtoOps for TcpSock {
                 "net:connect",
                 &[(Key::Borrowed("address"), Value::text(addr.to_string()))],
             );
-            let dialed = filter(net, &dest, Protocol::Tcp).and_then(|real| {
+            let connection = filter(net, &dest, Protocol::Tcp).and_then(|real| {
                 if let Some(span) = &span {
                     span.record(&[(Key::Borrowed("real_address"), Value::text(real.to_string()))]);
                 }
                 self.dial(real, addr, net.open_connections(), net.connection_budget())
             });
             if let Some(span) = span {
-                self.trace_connect(span, dialed.as_ref().err());
+                self.trace_connect(span, connection.as_ref().err());
             }
-            dialed
+            connection
         })
     }
 
