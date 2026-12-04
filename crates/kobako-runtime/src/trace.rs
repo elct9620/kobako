@@ -16,21 +16,21 @@ use kobako_transport::envelope::span;
 /// together. 1024 spans, the most Cloudflare's tail workers keep open at
 /// once, held as the run's total, so a long run costs no more than a short
 /// one.
-pub const MAX_EVENTS: usize = 2048;
+pub(crate) const MAX_EVENTS: usize = 2048;
 
 /// The events one run keeps of the guest's own spans, in a room apart from
 /// kobako's, so a guest marking spans never crowds out kobako's.
-pub const MAX_GUEST_EVENTS: usize = 2048;
+pub(crate) const MAX_GUEST_EVENTS: usize = 2048;
 
 /// The name of every span a guest marks itself.
-pub const GUEST_SPAN: &str = "guest:instrument";
+pub(crate) const GUEST_SPAN: &str = "guest:instrument";
 
 /// The name of the span a Frontend opens around a whole run.
 pub const ROOT_SPAN: &str = "sandbox:invocation";
 
 /// The bytes one text value keeps, as Linux caps one write to `trace_marker`
 /// at 4096 bytes.
-pub const MAX_TEXT_BYTES: usize = 4096;
+pub(crate) const MAX_TEXT_BYTES: usize = 4096;
 
 /// What a `Recorder` answers an entry with, so the matching exit names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

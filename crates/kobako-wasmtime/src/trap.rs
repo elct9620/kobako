@@ -87,11 +87,16 @@ pub(crate) fn epoch_deadline_callback(
 /// and finds a fatal one, as the guest's code meets on each tick and a long
 /// host call meets between its steps.
 pub(crate) fn fatal_signal_trap() -> Option<wasmtime::Error> {
-    sched::exit_to_user_mode().map(|signal| match signal {
+    sched::exit_to_user_mode().map(trap_of)
+}
+
+/// The trap a run ends with for the fatal `signal` it took.
+pub(crate) fn trap_of(signal: FatalSignal) -> wasmtime::Error {
+    match signal {
         FatalSignal::Deadline => wasmtime::Error::new(TimeoutTrap),
         FatalSignal::CpuTimeout => wasmtime::Error::new(CpuTimeoutTrap),
         FatalSignal::Interrupt => wasmtime::Error::new(Interrupted),
-    })
+    }
 }
 
 /// The message leaves out the ABI export symbol, so the Sandbox layer can

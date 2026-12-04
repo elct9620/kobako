@@ -15,7 +15,7 @@ use kobako_runtime::net::{
     resolve, sock_alloc_file, sys_bind, sys_connect, AddressFamily, Namespace, ProtoOps, SockOpt,
     TcpSock, UdpSock, MAX_DATAGRAM, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL,
 };
-use kobako_runtime::sched::{self, FatalSignal};
+use kobako_runtime::sched;
 use kobako_runtime::vfs::PollMask;
 use kobako_runtime::wait::{do_poll, PollTable};
 use kobako_runtime::Errno;
@@ -45,7 +45,7 @@ use super::table;
 use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
-use crate::trap::{CpuTimeoutTrap, Interrupted, TimeoutTrap};
+use crate::trap::{trap_of, Interrupted};
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -172,11 +172,8 @@ impl Invocation {
                     }
                 }
                 Err(_) => {
-                    return Err(match sched::fatal_signal() {
-                        Some(FatalSignal::Deadline) => wasmtime::Error::new(TimeoutTrap),
-                        Some(FatalSignal::CpuTimeout) => wasmtime::Error::new(CpuTimeoutTrap),
-                        _ => wasmtime::Error::new(Interrupted),
-                    })
+                    return Err(sched::fatal_signal()
+                        .map_or_else(|| wasmtime::Error::new(Interrupted), trap_of))
                 }
             }
         }
