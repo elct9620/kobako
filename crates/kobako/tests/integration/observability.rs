@@ -242,3 +242,54 @@ fn a_guest_block_a_trap_ends_closes_the_yielding_call_with_what_ended_it() {
          service:call span with the exception the sandbox:invocation root carries"
     );
 }
+
+/// A Service that yields once and goes on whatever its block did.
+struct GoesOn;
+
+impl Receiver for GoesOn {
+    fn call(
+        &self,
+        _method: &str,
+        _payload: &[u8],
+        block: Option<&mut Yielder<'_>>,
+        _handles: &Handles<'_>,
+    ) -> Result<Vec<u8>, Fault> {
+        let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
+        let _ = block.call_payload(&host_schema::encode(&Plain::List(Vec::new())));
+        Ok(host_schema::encode(&Plain::Nil))
+    }
+}
+
+// @behavior OB-094
+#[test]
+fn a_service_that_rescues_its_blocks_trap_closes_its_call_as_it_returned() {
+    let mut options = with_rate(1.0);
+    options.limits.timeout = Some(std::time::Duration::from_millis(100));
+    let Some(mut sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    sandbox
+        .bind("Host::GoesOn", Arc::new(GoesOn))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("Host::GoesOn.call { loop {} }")
+        .expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let call = events
+        .iter()
+        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
+        .expect("the run records a service:call entry");
+    let exit = events
+        .iter()
+        .find(|e| e.phase == Phase::Exit && e.id == call.id)
+        .map(|e| e.payload.clone());
+
+    assert_eq!(
+        exit,
+        Some(Vec::new()),
+        "a Rust Service that goes on after a guest block looping until a 100 ms timeout must close \
+         its service:call span with no exception"
+    );
+}

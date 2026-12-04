@@ -1074,7 +1074,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, a timeout, and a Service that yields to a block |
+| Given | a sampled Sandbox with a timeout, and a Service that yields to a block and lets its failure escape |
 | When | the guest's block loops until the timeout |
 | Then | the yielding Service's `service:call` exit carries the exception the run's root carries. A gRPC client span records the deadline its call ran out on the same way |
 
@@ -1090,3 +1090,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sampled Sandbox whose Guest Binary supports no block, and a Service that yields to a block |
 | When | the Service yields |
 | Then | the `service:yield` exit carries `YieldError` with `Unsupported` as its exception |
+
+## `OB-094` A Service that rescues its block's trap closes its call as it returned
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-085` |
+| relates | `OB-092`, `T-391` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox with a timeout, and a Service that rescues its yield's failure and returns |
+| When | the guest's block loops until the timeout |
+| Then | the `service:call` exit carries no exception, as the Service ended without one. The run's root still carries the timeout |

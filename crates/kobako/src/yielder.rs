@@ -166,8 +166,8 @@ impl<'y> Yielder<'y> {
         self.broken
     }
 
-    /// The trap the guest raised in its block, which ends the run, read by
-    /// the dispatch frame once the receiver returns.
+    /// The trap a yield failed with, read by the dispatch frame once the
+    /// receiver returns.
     pub(crate) fn trap(&self) -> Option<&Trap> {
         self.trap.as_ref()
     }

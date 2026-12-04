@@ -31,6 +31,15 @@ class TestObservabilityServiceCalls < Minitest::Test
     end
   end
 
+  # A Service that rescues its yield's failure and goes on.
+  class GoesOn
+    def call
+      yield
+    rescue Kobako::TrapError
+      :went_on
+    end
+  end
+
   def events_of(script)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
     sandbox.bind("Host::Store", Store.new)
@@ -132,5 +141,19 @@ class TestObservabilityServiceCalls < Minitest::Test
     assert_equal ["Kobako::TimeoutError", root], [root&.first, exception_of(events, "service:call")],
                  "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close the " \
                  "service:call span with Kobako::TimeoutError, the exception the sandbox:invocation root carries"
+  end
+
+  # @behavior OB-094
+  def test_a_service_that_rescues_its_blocks_trap_closes_its_call_as_it_returned
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
+    sandbox.bind("Host::GoesOn", GoesOn.new)
+    events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::GoesOn.call { loop {} }") }.execution.events
+
+    assert_equal [{}, "Kobako::TimeoutError"],
+                 [exit_of(events, entry(events, "service:call"))&.payload,
+                  exception_of(events, "sandbox:invocation")&.first],
+                 "a Service rescuing Kobako::TrapError around a guest block looping until timeout: 0.1 must close " \
+                 "its service:call span with no exception, while the sandbox:invocation root carries " \
+                 "Kobako::TimeoutError"
   end
 end

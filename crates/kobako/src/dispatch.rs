@@ -53,13 +53,13 @@ impl CatalogHandler {
     fn answer(&self, call: &Call<'_>, yielder: &mut dyn RawYielder) -> DispatchAnswer {
         let object = match self.resolve_target(&call.target) {
             Ok(object) => object,
-            Err(fault) => return failed(fault),
+            Err(fault) => return fault_answer(fault),
         };
         // The target's own narrowing predicate answers before any
         // method runs; the rejection shares the `undefined` fault kind
         // of an unresolved target and the Ruby frontend's wording.
         if !object.responds_to_guest(call.method) {
-            return failed(Fault::new(
+            return fault_answer(Fault::new(
                 FaultKind::Undefined,
                 format!("method :{} is not exposed to the guest", call.method),
             ));
@@ -72,15 +72,15 @@ impl CatalogHandler {
         if block.as_ref().is_some_and(Yielder::broken) {
             return DispatchAnswer::new(CallReply::Break);
         }
-        // A block the guest trapped in ends the run, so the call records
-        // the trap that ends it, as the run's root does.
-        if let Some(trap) = block.as_ref().and_then(Yielder::trap) {
-            let reply = result.map_or_else(CallReply::Fault, CallReply::Ok);
-            return DispatchAnswer::with_exception(reply, exception_of_trap(trap));
-        }
-        match result {
-            Ok(body) => DispatchAnswer::new(CallReply::Ok(body)),
-            Err(fault) => failed(fault),
+        // A Service that lets a failed yield escape fails as the trap the
+        // yield failed with, as a Ruby Service raises it; one that goes on
+        // answers as it returned.
+        match (result, block.as_ref().and_then(Yielder::trap)) {
+            (Ok(body), _) => DispatchAnswer::new(CallReply::Ok(body)),
+            (Err(fault), Some(trap)) => {
+                DispatchAnswer::with_exception(CallReply::Fault(fault), exception_of_trap(trap))
+            }
+            (Err(fault), None) => fault_answer(fault),
         }
     }
 
@@ -127,7 +127,7 @@ impl DispatchHandler for CatalogHandler {
 /// A Service's failure: the Fault the guest reads, which the run records by
 /// its kind. The Fault is an envelope shape, so it goes on as itself rather
 /// than encoded, leaving every other position to the host's schema.
-fn failed(fault: Fault) -> DispatchAnswer {
+fn fault_answer(fault: Fault) -> DispatchAnswer {
     let exception = Exception::new(fault.kind.name(), fault.message.as_str());
     DispatchAnswer::with_exception(CallReply::Fault(fault), exception)
 }
