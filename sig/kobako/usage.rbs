@@ -2,10 +2,6 @@ module Kobako
   class Usage < Data
     type delay = { count: Integer, total: Float }
 
-    NO_DELAY: delay
-
-    EMPTY: Usage
-
     attr_reader wall_time: Float
     attr_reader memory_peak: Integer
     attr_reader cpu_time: Float

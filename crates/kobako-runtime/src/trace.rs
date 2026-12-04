@@ -272,7 +272,7 @@ impl TraceBuffer {
 
     /// A buffer keeping `capacity` events of kobako's, and as many of the
     /// guest's.
-    pub fn with_capacity(capacity: usize) -> Self {
+    fn with_capacity(capacity: usize) -> Self {
         Self {
             started: Instant::now(),
             started_at: SystemTime::now(),

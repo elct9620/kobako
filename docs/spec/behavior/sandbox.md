@@ -916,25 +916,17 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | the capture that stands for a stream nothing was written to |
-| When | its bytes are read |
-| Then | they are empty text |
+| Given | a stream nothing was written to, under a cap |
+| When | its capture's bytes are read |
+| Then | they are empty |
 
 ## `S-101` A capture of nothing is not marked truncated
 
 | Step | Statement |
 | --- | --- |
-| Given | the capture that stands for a stream nothing was written to |
-| When | its truncation mark is read |
+| Given | a stream nothing was written to, under a cap |
+| When | its capture's truncation mark is read |
 | Then | it is not set |
-
-## `S-102` That capture cannot be changed
-
-| Step | Statement |
-| --- | --- |
-| Given | the capture that stands for a stream nothing was written to |
-| When | it is asked whether it is frozen |
-| Then | it is |
 
 ## `S-103` A capture answers the bytes and the mark it was made with
 

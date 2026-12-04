@@ -82,8 +82,6 @@ class TestSandboxUsage < Minitest::Test
 
     assert_operator error.execution.usage.wall_time, :>=, 0.2,
                     "wall_time after TimeoutError must reflect at least the configured timeout"
-    refute_same Kobako::Usage::EMPTY, error.execution.usage,
-                "a timed-out invocation's carried Execution must report the real usage, not the pre-run sentinel"
   end
 
   # On `MemoryLimitError`, `memory_peak` reports the last
@@ -116,8 +114,6 @@ class TestSandboxUsage < Minitest::Test
 
     error = assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }
 
-    refute_same Kobako::Usage::EMPTY, error.execution.usage,
-                "a SandboxError's carried Execution must report the real usage, not the pre-run sentinel"
     assert_operator error.execution.usage.wall_time, :>, 0.0
   end
 
@@ -133,8 +129,6 @@ class TestSandboxUsage < Minitest::Test
 
     error = assert_raises(Kobako::ServiceError) { sandbox.eval('Log::Sink.call("x")') }
 
-    refute_same Kobako::Usage::EMPTY, error.execution.usage,
-                "a ServiceError's carried Execution must report the real usage, not the pre-run sentinel"
     assert_operator error.execution.usage.wall_time, :>, 0.0
   end
 end

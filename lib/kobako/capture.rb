@@ -17,8 +17,5 @@ module Kobako
 
     # Whether the invocation wrote past this channel's cap.
     def truncated? = @truncated
-
-    # The capture before any invocation has written anything.
-    EMPTY = new(bytes: "", truncated: false)
   end
 end

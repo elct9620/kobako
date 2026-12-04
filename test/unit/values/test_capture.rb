@@ -7,22 +7,6 @@ require "test_helper"
 # WASI pipe sets when the guest wrote past the configured cap. Sandbox stores
 # one Capture per channel between runs.
 class TestCapture < Minitest::Test
-  # @behavior S-100
-  def test_empty_constant_carries_utf8_empty_bytes
-    assert_equal "", Kobako::Capture::EMPTY.bytes
-    assert_equal Encoding::UTF_8, Kobako::Capture::EMPTY.bytes.encoding
-  end
-
-  # @behavior S-101
-  def test_empty_constant_is_not_truncated
-    refute Kobako::Capture::EMPTY.truncated?
-  end
-
-  # @behavior S-102
-  def test_empty_constant_is_frozen
-    assert_predicate Kobako::Capture::EMPTY, :frozen?
-  end
-
   # @behavior S-103
   def test_initialize_exposes_bytes_and_truncated_predicate
     capture = Kobako::Capture.new(bytes: "hello", truncated: true)
