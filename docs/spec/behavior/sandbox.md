@@ -2894,7 +2894,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | its Thread ends and the collector frees the Fiber |
 | Then | the Sandbox counts that run waiting no more, and the runs after it each take a thread in turn |
 
-
 ## `S-294` A Host App sets how many guest threads carry a run at once
 
 | Attribute | Value |
@@ -2906,7 +2905,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a process whose Host App set `Kobako.max_guest_threads` to three |
 | When | Threads run a Sandbox at once, each run standing in a Service |
 | Then | three runs stand there at once, and the next one waits. `Kobako.max_guest_threads` answers three |
-
 
 ## `S-295` A higher `Kobako.max_guest_threads` starts the waiting runs at once
 
