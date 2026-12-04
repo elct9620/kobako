@@ -136,7 +136,12 @@ Edges ==
   \cup E("RUNS", {"wq_waiters"})
   \* runs: a run's caller reads and writes its own state holding the GVL,
   \* and takes nothing while it holds one of them
-  \cup E("GVL", {"run_held", "run_depth", "run_lines", "run_pins"})
+  \cup E("GVL", {"run_held", "run_depth", "run_lines"})
+  \* runs: a Ruby object a run pins lets go of its pin as it drops, with no
+  \* GVL needed, under whichever Filesystem, dentry, or GVL lock its holder
+  \* drops under, and takes nothing more
+  \cup UNION {E(l, {"run_pins"}) :
+              l \in (Groups.vfs \cup Groups.dcache \cup Groups.fsi \cup {"GVL"})}
   \* trace: a frontend writes a run's root holding the GVL, and a guest under
   \* :hold writes its setup and its guest span with it held
   \cup E("GVL", {"trace_buffer"})
