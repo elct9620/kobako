@@ -22,7 +22,7 @@ use std::ptr;
 
 use kobako_runtime::dispatch::Exception;
 use kobako_runtime::sched::{self, Task, ThreadParker};
-use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue, EXCEPTION};
+use kobako_runtime::trace::{Key, Payload, Span, Value as TraceValue, EXCEPTION};
 use kobako_runtime::Errno;
 
 use magnus::{prelude::*, Error as MagnusError, Ruby, Value};
@@ -168,16 +168,15 @@ pub(crate) fn hold_raised(ruby: &Ruby, error: MagnusError) -> Option<Exception> 
 /// to its answer, as Linux traces a FUSE request from its send to its end:
 /// `entry` says what was asked, and `exit` what `f` answered. A call that
 /// ends the run closes with what the run holds, as the root records it: its
-/// exception, or as forced for what is no exception. A caller gone leaves
-/// the span to close as forced with the run.
+/// exception, or as forced for what is no exception. A caller gone lets the
+/// span go there, so it closes as forced where the call was given up.
 pub(crate) fn reenter_as_span<R>(
     name: &'static str,
     entry: &Payload,
     f: impl FnOnce() -> R,
     exit: impl FnOnce(&R) -> Vec<(Key, TraceValue)>,
 ) -> Option<R> {
-    let span =
-        trace::recorder().and_then(|recorder| Some((recorder.enter(name, None, entry)?, recorder)));
+    let span = Span::enter(name, entry);
     let answered = reenter(|| {
         let held_before = run::pending();
         let answer = f();
@@ -189,14 +188,14 @@ pub(crate) fn reenter_as_span<R>(
             .flatten();
         (answer, ending)
     });
-    if let (Some((id, recorder)), Some((answer, ending))) = (span, &answered) {
+    if let (Some(span), Some((answer, ending))) = (span, &answered) {
         match ending {
-            None => recorder.exit(id, &exit(answer)),
+            None => span.exit(&exit(answer)),
             Some(Some(held)) => {
-                recorder.record(id, &exit(answer));
-                recorder.exit(id, &[(EXCEPTION, TraceValue::from(held))]);
+                span.record(&exit(answer));
+                span.exit(&[(EXCEPTION, TraceValue::from(held))]);
             }
-            Some(None) => recorder.exit(id, &trace::FORCED_EXIT),
+            Some(None) => drop(span),
         }
     }
     answered.map(|(answer, _)| answer)

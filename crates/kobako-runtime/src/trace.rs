@@ -178,10 +178,8 @@ pub trait Recorder: Send + Sync {
 
 /// Where the calling thread's run writes its tracepoints, `None` for a run
 /// left out of the sample. The run's task holds it, as a Linux task holds
-/// its perf context, and the run hands it over as it starts. A frontend
-/// asks it where a tracepoint of its own fires beneath a run, as a callback
-/// into the Host App does.
-pub fn recorder() -> Option<Arc<dyn Recorder>> {
+/// its perf context, and the run hands it over as it starts.
+pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
     crate::sched::Task::current().recorder()
 }
 
@@ -189,26 +187,28 @@ pub fn recorder() -> Option<Arc<dyn Recorder>> {
 /// to, as `tracing`'s `Span` holds its id and its subscriber. A tracepoint
 /// whose exit comes later, or elsewhere, keeps one until it closes; one its
 /// holder lets go of unclosed closes then as forced, as `tracing` closes a
-/// span on drop, so a call the guest gave up ends where it was given up.
-pub(crate) struct Span(Option<(Arc<dyn Recorder>, SpanId)>);
+/// span on drop, so a call the guest gave up ends where it was given up. A
+/// frontend opens one where a tracepoint of its own fires beneath a run, as
+/// a callback into the Host App does.
+pub struct Span(Option<(Arc<dyn Recorder>, SpanId)>);
 
 impl Span {
     /// Open `name` under the innermost span open on the calling thread's run,
     /// when the run is recorded and its trace keeps the entry.
-    pub(crate) fn enter(name: &'static str, payload: &Payload) -> Option<Self> {
+    pub fn enter(name: &'static str, payload: &Payload) -> Option<Self> {
         let recorder = recorder()?;
         let id = recorder.enter(name, None, payload)?;
         Some(Self(Some((recorder, id))))
     }
 
-    pub(crate) fn exit(mut self, payload: &Payload) {
+    pub fn exit(mut self, payload: &Payload) {
         if let Some((recorder, id)) = self.0.take() {
             recorder.exit(id, payload);
         }
     }
 
     /// Keep `payload` for the exit to carry however the span closes.
-    pub(crate) fn record(&self, payload: &Payload) {
+    pub fn record(&self, payload: &Payload) {
         if let Some((recorder, id)) = &self.0 {
             recorder.record(*id, payload);
         }
@@ -443,9 +443,10 @@ impl Recorder for TraceBuffer {
     }
 }
 
-/// What an exit carries when the trace closes its span for it, or a frontend
-/// closes one for what is no exception.
-pub const FORCED_EXIT: [(Key, Value); 1] = [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
+/// What an exit carries when its span closes as forced: the trace closing
+/// it for it, or its holder letting it go.
+pub(crate) const FORCED_EXIT: [(Key, Value); 1] =
+    [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
 fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload) -> Event {

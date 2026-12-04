@@ -228,8 +228,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | the failure a Frontend's verb raises for a run's Outcome | `snapshot::failure_of`, `snapshot::unsupported_failure` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
-| a Frontend's own tracepoint beneath a run, as a callback into the Host App | `trace::recorder` |
-| a Frontend's tracepoint closed for what is no exception, as a throw | `trace::FORCED_EXIT` |
+| a Frontend's own tracepoint beneath a run, as a callback into the Host App, closed as forced when let go | `trace::Span` |
+| the root span a Frontend opens, and the exception a span of its closes with | `trace::ROOT_SPAN`, `trace::EXCEPTION`, `trace::Value::from`, `trace::Value::errno_exception` |
 | a sampled run's trace, back to its Frontend | the `Trace` a `TraceBuffer` finishes into |
 | an Engine's memory and exports | a `GuestInstance` |
 
