@@ -8,6 +8,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use wasmtime::{AsContextMut, InstancePre as WtInstancePre, ResourceLimiter, Store as WtStore};
 
@@ -24,6 +25,7 @@ use kobako_runtime::error::{InvokeError, SetupError, Trap};
 use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
+use kobako_runtime::sched::{self, Pauses};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, SpanId};
 use kobako_transport::envelope::Preamble;
@@ -54,13 +56,12 @@ impl Driver {
         })
     }
 
-    /// The deadline, the `wall_time` bracket, and the memory budget open with
-    /// the Store, so instantiating the guest and writing its request count
-    /// against the caps as the export call does. The GC heap's first page is
-    /// made before the budget opens, a fixed cost like what the Guest Binary
-    /// declares, so a run that filled its budget can still raise and rescue.
-    /// A host with no thread or memory for it stops the run before the guest
-    /// starts, as instantiating does.
+    /// The memory budget opens with the Store, so instantiating the guest and
+    /// writing its request count against it as the export call does. The GC
+    /// heap's first page is made before the budget opens, a fixed cost like
+    /// what the Guest Binary declares, so a run that filled its budget can
+    /// still raise and rescue. A host with no thread or memory for it stops
+    /// the run before the guest starts, as instantiating does.
     fn new_store(&self, wasi: Wasi) -> Result<WtStore<Invocation>, Trap> {
         let engine = load_engine().map_err(|err| Trap::Other(err.to_string()))?;
         let mut store = Invocation::new(wasi)
@@ -72,12 +73,27 @@ impl Driver {
             .map_err(|err| Trap::Other(format!("failed to create the Sandbox's GC heap: {err}")))?;
         let declared = limiter::declared(self.instance_pre.module());
         store.data_mut().arm_memory_budget(declared);
-        trap::arm_deadline(&mut store, self.config.limits.timeout);
-        store
-            .data_mut()
-            .set_cpu_timeout(self.config.limits.cpu_timeout);
-        store.data_mut().start_wall_clock();
+        trap::arm_ticks(&mut store);
         Ok(store)
+    }
+
+    /// Run `run` on `store` as the run the caps bound: its deadline and cpu
+    /// timeout count from where its wall clock starts, so instantiating the
+    /// guest and writing its request count against them as the export call
+    /// does, and its tracepoints write to `recorder`. What the run paused for
+    /// comes back beside its answer.
+    fn run_under_caps<T>(
+        &self,
+        store: &mut WtStore<Invocation>,
+        recorder: Option<Arc<dyn Recorder>>,
+        run: impl FnOnce(&mut WtStore<Invocation>) -> T,
+    ) -> (T, Pauses) {
+        let limits = &self.config.limits;
+        let deadline = limits.timeout.map(|limit| Instant::now() + limit);
+        sched::run_task(deadline, limits.cpu_timeout, recorder, || {
+            store.data_mut().start_wall_clock();
+            run(store)
+        })
     }
 
     /// Failing here is an engine fault — a `Trap` — unlike the
@@ -98,10 +114,10 @@ impl Driver {
     }
 
     /// Instantiate the guest in `store`, write `request` into it, and call
-    /// the downcall under the invocation's caps, answering the return area
-    /// that names its answer. A fault before the call starts is the outer
-    /// `Err`, the call's own the inner one. Disarm runs whether the call returns or traps, so
-    /// the `wall_time` bracket and the memory budget always close.
+    /// the downcall, answering the return area that names its answer. A fault
+    /// before the call starts is the outer `Err`, the call's own the inner
+    /// one. Disarm runs whether the call returns or traps, so the `wall_time`
+    /// bracket and the memory budget always close.
     ///
     /// `recorder` closes `instantiate` as the call starts and records the call as
     /// `sandbox:guest`.
@@ -121,10 +137,6 @@ impl Driver {
                 )),
                 other => other,
             })?;
-        // A wait for a lock the call meets ends at the same deadline the guest's
-        // code does, so another Sandbox holding it cannot keep this one past it.
-        let deadline = store.data().deadline();
-        let cpu_timeout = store.data().cpu_time_left();
         let guest = recorder.and_then(|(recorder, instantiate)| {
             if let Some(instantiate) = instantiate {
                 recorder.exit(instantiate, &[]);
@@ -133,30 +145,28 @@ impl Driver {
                 .enter("sandbox:guest", None, &[])
                 .map(|guest| (recorder, guest))
         });
-        store.data_mut().begin_task();
-        let (result, pauses) = kobako_runtime::sched::run_task(
-            deadline,
-            cpu_timeout,
-            recorder.map(|(r, _)| r.clone()),
-            || downcall.call(store.as_context_mut(), (ptr, len)),
-        );
+        let result = downcall.call(store.as_context_mut(), (ptr, len));
         if let Some((recorder, guest)) = guest {
             recorder.exit(guest, &[]);
         }
-        store.data_mut().end_task(pauses);
         disarm_caps(store);
         Ok(result)
     }
 
     /// Built the same for every `completion`: captures and usage must
     /// survive a trap just as they do an outcome.
-    fn build_snapshot(&self, store: &WtStore<Invocation>, completion: Completion) -> Snapshot {
+    fn build_snapshot(
+        &self,
+        store: &WtStore<Invocation>,
+        completion: Completion,
+        pauses: Pauses,
+    ) -> Snapshot {
         let data = store.data();
         Snapshot::new(
             completion,
             Capture::new(data.wasi().stdout_bytes(), self.config.limits.stdout_limit),
             Capture::new(data.wasi().stderr_bytes(), self.config.limits.stderr_limit),
-            Usage::new(data.wall_time(), data.memory_peak(), data.pauses()),
+            Usage::new(data.wall_time(), data.memory_peak(), pauses),
         )
     }
 }
@@ -185,11 +195,15 @@ impl ContractRuntime for Driver {
         if let Some(handler) = handler {
             store.data_mut().bind_on_dispatch(handler);
         }
-        let called = self.downcall(
-            &mut store,
-            &endpoint::request_of(entry),
-            recorder.map(|recorder| (recorder, instantiate)),
-        )?;
+        let request = endpoint::request_of(entry);
+        let (called, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
+            self.downcall(
+                store,
+                &request,
+                recorder.map(|recorder| (recorder, instantiate)),
+            )
+        });
+        let called = called?;
         let read = match called {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(&e)),
@@ -199,7 +213,7 @@ impl ContractRuntime for Driver {
             Ok(outcome) => trap::completion_of(outcome, limiter),
             Err(failed) => Completion::Trap(trap::charged_to_budget(failed, limiter)),
         };
-        Ok(self.build_snapshot(&store, completion))
+        Ok(self.build_snapshot(&store, completion, pauses))
     }
 
     /// Exactly the profile `Config` requested. `Hermetic` freezes ambient time
@@ -225,10 +239,10 @@ impl ContractRuntime for Driver {
         let wasi = Wasi::for_compile(&self.config).ok()?;
         let mut store = self.new_store(wasi).ok()?;
         store.data_mut().set_preamble(bytes);
-        let ret = self
-            .downcall(&mut store, &endpoint::compile_request(), None)
-            .ok()?
-            .ok()?;
+        let (called, _) = self.run_under_caps(&mut store, None, |store| {
+            self.downcall(store, &endpoint::compile_request(), None)
+        });
+        let ret = called.ok()?.ok()?;
         let reply = endpoint::read_compile_reply(&mut guest_of(&mut store), ret).ok()?;
         endpoint::compiled_bytecodes(preamble, reply)
     }

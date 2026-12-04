@@ -8,11 +8,9 @@
 //! and the WASI imports read the invocation's `Wasi` context, which the
 //! Store is created with.
 //!
-//! The slot also carries the per-invocation wall-clock deadline and the
-//! `MemoryLimiter` charging the guest's growth to the memory budget its
-//! Cred carries, both read from the wasmtime
-//! `epoch_deadline_callback` / `ResourceLimiter` callbacks installed in
-//! `Driver::new_store`.
+//! The slot also carries the `MemoryLimiter` charging the guest's growth to
+//! the memory budget its Cred carries, read from the wasmtime
+//! `ResourceLimiter` callback installed in `Driver::new_store`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,7 +18,6 @@ use std::time::{Duration, Instant};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint::{Calls, ABANDONED};
 use kobako_runtime::profile::Profile;
-use kobako_runtime::sched::Pauses;
 
 use wasmtime::{Engine, Store};
 
@@ -40,14 +37,10 @@ use crate::wasi::Wasi;
 pub(crate) struct Invocation {
     wasi: Wasi,
     calls: Calls<wasmtime::Error>,
-    deadline: Option<Instant>,
-    cpu_timeout: Option<Duration>,
     ticked: Option<TickedStore>,
     limiter: MemoryLimiter,
     wall_entry: Option<Instant>,
     wall_time: Duration,
-    in_task: bool,
-    pauses: Pauses,
     exports: Option<Exports>,
     hostcall_fuel: usize,
     preamble: Arc<[u8]>,
@@ -61,14 +54,10 @@ impl Invocation {
         Self {
             wasi,
             calls: Calls::default(),
-            deadline: None,
-            cpu_timeout: None,
             ticked: None,
             limiter,
             wall_entry: None,
             wall_time: Duration::ZERO,
-            in_task: false,
-            pauses: Pauses::default(),
             exports: None,
             hostcall_fuel: 0,
             preamble: Arc::from([]),
@@ -142,20 +131,9 @@ impl Invocation {
         &mut self.wasi
     }
 
-    /// A deadline for a test's Store, which no tick reaches.
-    #[cfg(test)]
-    pub(crate) fn set_deadline(&mut self, deadline: Option<Instant>) {
-        self.deadline = deadline;
-    }
-
-    /// Have the ticker tick for this Store from now on, towards `deadline`.
-    pub(crate) fn tick_until(&mut self, deadline: Option<Instant>) {
-        self.deadline = deadline;
+    /// Have the ticker tick for this Store from now on.
+    pub(crate) fn tick(&mut self) {
         self.ticked.get_or_insert_with(TickedStore::new);
-    }
-
-    pub(crate) fn deadline(&self) -> Option<Instant> {
-        self.deadline
     }
 
     pub(crate) fn profile(&self) -> Profile {
@@ -193,41 +171,6 @@ impl Invocation {
 
     pub(crate) fn wall_time(&self) -> Duration {
         self.wall_time
-    }
-
-    /// The cpu time the invocation may take, counted from where its wall
-    /// clock starts.
-    pub(crate) fn set_cpu_timeout(&mut self, cpu_timeout: Option<Duration>) {
-        self.cpu_timeout = cpu_timeout;
-    }
-
-    /// The cpu time left to the invocation: its cpu timeout less its wall
-    /// time so far, as nothing pauses before the guest's run starts.
-    pub(crate) fn cpu_time_left(&self) -> Option<Duration> {
-        let entry = self.wall_entry?;
-        Some(self.cpu_timeout?.saturating_sub(entry.elapsed()))
-    }
-
-    /// Whether the invocation took its cpu timeout before the guest's run
-    /// started. The run itself answers through its fatal signal.
-    pub(crate) fn is_past_cpu_timeout(&self) -> bool {
-        !self.in_task && self.cpu_time_left().is_some_and(|left| left.is_zero())
-    }
-
-    /// The guest's run starts on the calling thread, which counts its pauses
-    /// from here.
-    pub(crate) fn begin_task(&mut self) {
-        self.in_task = true;
-    }
-
-    /// The guest's run ended, having paused for `pauses` within the wall time.
-    pub(crate) fn end_task(&mut self, pauses: Pauses) {
-        self.in_task = false;
-        self.pauses = pauses;
-    }
-
-    pub(crate) fn pauses(&self) -> Pauses {
-        self.pauses
     }
 
     pub(crate) fn memory_peak(&self) -> usize {

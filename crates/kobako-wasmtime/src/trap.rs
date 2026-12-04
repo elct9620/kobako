@@ -9,8 +9,6 @@
 //! pure function over the error's downcast chain so it can be exercised
 //! from `cargo test` without any frontend.
 
-use std::time::{Duration, Instant};
-
 use wasmtime::{Store, StoreHookState, UpdateDeadline};
 
 use crate::invocation::Invocation;
@@ -74,23 +72,11 @@ impl std::error::Error for Interrupted {}
 pub(crate) const NO_TIMEOUT_EPOCH_DELTA: u64 = u64::MAX / 2;
 
 /// Each tick, the guest's run takes its pending signal and stops on a fatal
-/// one, as a Linux task does on its way back to user space: past the
-/// deadline it traps as a timeout, interrupted it traps as `Interrupted`.
-/// A guest that took its cpu timeout traps the same way, as Linux checks
+/// one, as a Linux task does on its way back to user space and checks
 /// `RLIMIT_CPU` on a tick of the running task.
 pub(crate) fn epoch_deadline_callback(
-    ctx: StoreHookState<'_, Invocation>,
+    _: StoreHookState<'_, Invocation>,
 ) -> wasmtime::Result<UpdateDeadline> {
-    if ctx
-        .data()
-        .deadline()
-        .is_some_and(|deadline| Instant::now() >= deadline)
-    {
-        return Err(wasmtime::Error::new(TimeoutTrap));
-    }
-    if ctx.data().is_past_cpu_timeout() {
-        return Err(wasmtime::Error::new(CpuTimeoutTrap));
-    }
     match fatal_signal_trap() {
         Some(trap) => Err(trap),
         None => Ok(UpdateDeadline::Continue(1)),
@@ -115,14 +101,12 @@ pub(crate) fn to_trap(err: &wasmtime::Error) -> Trap {
     cap_trap_of(err).unwrap_or_else(|| Trap::Other(other_trap_message(err)))
 }
 
-/// Arm a Store's wall-clock deadline `limit` from now, or none. The callback
-/// runs every tick either way, as an unbounded run still stops on a fatal
-/// signal, so the Store is ticked from here until it drops.
-pub(crate) fn arm_deadline(store: &mut Store<Invocation>, limit: Option<Duration>) {
+/// Have a Store's guest take its run's fatal signal on every tick, so it
+/// stops past its deadline or cpu timeout, or on an interrupt. The Store is
+/// ticked from here until it drops.
+pub(crate) fn arm_ticks(store: &mut Store<Invocation>) {
     store.epoch_deadline_callback(epoch_deadline_callback);
-    store
-        .data_mut()
-        .tick_until(limit.map(|limit| Instant::now() + limit));
+    store.data_mut().tick();
     store.set_epoch_deadline(1);
 }
 

@@ -7,7 +7,7 @@
 //! alongside the `InstancePre` it guards (`crate::instance_pre`) and is
 //! amortised with it, rather than once per `Driver::from_file`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use wasmtime::{AsContextMut, InstancePre, Store as WtStore};
 
@@ -17,6 +17,7 @@ use crate::trap;
 use crate::wasi::Wasi;
 use kobako_runtime::endpoint;
 use kobako_runtime::error::{SetupError, Trap};
+use kobako_runtime::sched;
 
 /// An absent or unequal version is a deterministic artifact fault, so
 /// every failure is a `SetupError`. `setup_timeout` bounds instantiating
@@ -31,7 +32,8 @@ pub(crate) fn verify(
     // none.
     let mut store = WtStore::try_new(load_engine()?, Invocation::new(wasi))
         .map_err(|err| SetupError::Dead(format!("failed to create the probe's store: {err}")))?;
-    trap::arm_deadline(&mut store, setup_timeout);
+    trap::arm_ticks(&mut store);
+    let deadline = setup_timeout.map(|limit| Instant::now() + limit);
     let past_deadline = |err: &wasmtime::Error| {
         matches!(trap::cap_trap_of(err), Some(Trap::Timeout(_))).then(|| {
             SetupError::Dead(format!(
@@ -40,8 +42,11 @@ pub(crate) fn verify(
             ))
         })
     };
-    pre.instantiate(store.as_context_mut())
-        .map_err(|e| past_deadline(&e).unwrap_or_else(|| trap::to_setup_error(e)))?;
+    sched::run_task(deadline, None, None, || {
+        pre.instantiate(store.as_context_mut())
+    })
+    .0
+    .map_err(|e| past_deadline(&e).unwrap_or_else(|| trap::to_setup_error(e)))?;
     endpoint::verify_abi_version(pre.module().exports().map(|export| export.name()))
 }
 

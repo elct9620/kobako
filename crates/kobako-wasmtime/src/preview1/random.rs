@@ -82,7 +82,6 @@ mod tests {
             .get_typed_func::<i32, i32>(&mut store, "read_two_pages")
             .expect("read export must resolve");
         let deadline = past_deadline.then(Instant::now);
-        store.data_mut().set_deadline(deadline);
         let ended = run_task(deadline, || read.call(&mut store, at));
         let memory = instance
             .get_memory(&mut store, "memory")

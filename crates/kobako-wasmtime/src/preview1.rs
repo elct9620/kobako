@@ -577,7 +577,6 @@ mod tests {
             .get_typed_func::<(), i32>(&mut store, "read_nothing")
             .expect("call export must resolve");
         let deadline = Some(Instant::now());
-        store.data_mut().set_deadline(deadline);
         let ended = run_task(deadline, || read.call(&mut store, ()));
         assert!(
             ended

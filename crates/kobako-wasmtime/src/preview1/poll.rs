@@ -262,7 +262,6 @@ mod tests {
             .expect("wait export must resolve");
         let started = Instant::now();
         let deadline = deadline.map(|left| started + left);
-        store.data_mut().set_deadline(deadline);
         let ended = run_task(deadline, || {
             if let Some(interrupted) = interrupted {
                 interrupted(Task::current());

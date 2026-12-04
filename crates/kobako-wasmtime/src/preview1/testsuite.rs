@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kobako_runtime::filesystem::Bind;
 use kobako_runtime::filesystem::Filesystem;
@@ -28,7 +28,7 @@ use crate::cache::load_engine;
 use crate::config::Config;
 use crate::imports;
 use crate::invocation::Invocation;
-use crate::trap::arm_deadline;
+use crate::trap::arm_ticks;
 use crate::wasi::Wasi;
 
 const SUITE: &str = concat!(
@@ -64,7 +64,8 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     let wasi =
         Wasi::for_invocation(&config, &[Grant::Mount(mount)]).map_err(|err| err.to_string())?;
     let mut store = Store::new(engine, Invocation::new(wasi));
-    arm_deadline(&mut store, Some(Duration::from_secs(30)));
+    arm_ticks(&mut store);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let module = Module::from_file(engine, wasm).map_err(|err| err.to_string())?;
     let instance = imports::linker()
         .map_err(|err| err.to_string())?
@@ -73,7 +74,10 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     let start = instance
         .get_typed_func::<(), ()>(&mut store, "_start")
         .map_err(|err| err.to_string())?;
-    match start.call(&mut store, ()) {
+    let started =
+        kobako_runtime::sched::run_task(Some(deadline), None, None, || start.call(&mut store, ()))
+            .0;
+    match started {
         Ok(()) => Ok(0),
         Err(err) => match err.downcast_ref::<I32Exit>() {
             Some(exit) => Ok(exit.0),
