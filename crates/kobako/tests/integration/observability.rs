@@ -160,7 +160,7 @@ impl Receiver for YieldsOnce {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         block
             .call_payload(&host_schema::encode(&Plain::List(Vec::new())))
-            .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
+            .map_err(Fault::from)
     }
 }
 
@@ -291,5 +291,57 @@ fn a_service_that_rescues_its_blocks_trap_closes_its_call_as_it_returned() {
         Some(Vec::new()),
         "a Rust Service that goes on after a guest block looping until a 100 ms timeout must close \
          its service:call span with no exception"
+    );
+}
+
+/// A Service that yields once, sets aside whatever its block did, and fails
+/// with a failure of its own.
+struct FailsOnItsOwn;
+
+impl Receiver for FailsOnItsOwn {
+    fn call(
+        &self,
+        _method: &str,
+        _payload: &[u8],
+        block: Option<&mut Yielder<'_>>,
+        _handles: &Handles<'_>,
+    ) -> Result<Vec<u8>, Fault> {
+        let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
+        let _ = block.call_payload(&host_schema::encode(&Plain::List(Vec::new())));
+        Err(Fault::new(FaultKind::Runtime, "own failure"))
+    }
+}
+
+// @behavior OB-095
+#[test]
+fn a_service_that_rescues_its_blocks_trap_and_fails_on_its_own_closes_its_call_with_its_own_failure(
+) {
+    let mut options = with_rate(1.0);
+    options.limits.timeout = Some(std::time::Duration::from_millis(100));
+    let Some(mut sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    sandbox
+        .bind("Host::Fails", Arc::new(FailsOnItsOwn))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("Host::Fails.call { loop {} }")
+        .expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let call = events
+        .iter()
+        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
+        .expect("the run records a service:call entry");
+    let exit = events
+        .iter()
+        .find(|e| e.phase == Phase::Exit && e.id == call.id)
+        .map(|e| e.payload.clone());
+
+    assert!(
+        matches!(&exit, Some(payload) if matches!(payload.first(), Some((_, Value::List(pair))) if pair.get(1) == Some(&Value::Text("own failure".into())))),
+        "a Rust Service that sets aside a guest block looping until a 100 ms timeout and fails with \
+         'own failure' must close its service:call span with 'own failure', not the timeout; got {exit:?}"
     );
 }

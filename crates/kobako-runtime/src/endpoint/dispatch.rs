@@ -105,8 +105,10 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
                 YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
             });
         // A block that raised closes its span with the exception, as does a
-        // yield the guest does not serve; one the run ended drops it,
-        // closing it as forced.
+        // yield the guest does not serve. A yield that failed drops it,
+        // closing it as forced: one the run ended, and one that failed on
+        // the host's side before the block answered, which the guest goes
+        // on from.
         if let (Some(span), Ok(reply)) = (span, &reply) {
             match reply {
                 YieldReply::Error(record) => span.exit(&[(

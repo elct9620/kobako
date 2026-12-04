@@ -1103,3 +1103,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sampled Sandbox with a timeout, and a Service that rescues its yield's failure and returns |
 | When | the guest's block loops until the timeout |
 | Then | the `service:call` exit carries no exception, as the Service ended without one. The run's root still carries the timeout |
+
+## `OB-095` A Service that rescues its block's trap and fails on its own closes its call with its own failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+| relates | `OB-092`, `OB-094` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox with a timeout, and a Service that rescues its yield's failure and then fails with a failure of its own |
+| When | the guest's block loops until the timeout |
+| Then | the `service:call` exit carries the Service's own failure, not the timeout. The run's root still carries the timeout |

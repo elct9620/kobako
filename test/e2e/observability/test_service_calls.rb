@@ -40,6 +40,17 @@ class TestObservabilityServiceCalls < Minitest::Test
     end
   end
 
+  class FailsOnItsOwn
+    def call
+      begin
+        yield
+      rescue Kobako::TrapError
+        nil
+      end
+      raise ArgumentError, "own failure"
+    end
+  end
+
   def events_of(script)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
     sandbox.bind("Host::Store", Store.new)
@@ -155,5 +166,17 @@ class TestObservabilityServiceCalls < Minitest::Test
                  "a Service rescuing Kobako::TrapError around a guest block looping until timeout: 0.1 must close " \
                  "its service:call span with no exception, while the sandbox:invocation root carries " \
                  "Kobako::TimeoutError"
+  end
+
+  # @behavior OB-095
+  def test_a_service_that_rescues_its_blocks_trap_and_fails_on_its_own_closes_its_call_with_its_own_failure
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
+    sandbox.bind("Host::Fails", FailsOnItsOwn.new)
+    events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Fails.call { loop {} }") }.execution.events
+
+    assert_equal ["ArgumentError", "own failure"], exception_of(events, "service:call"),
+                 "a Service rescuing Kobako::TrapError around a guest block looping until timeout: 0.1 and then " \
+                 "raising ArgumentError, 'own failure' must close its service:call span with that ArgumentError, " \
+                 "not the timeout"
   end
 end

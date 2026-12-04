@@ -112,7 +112,7 @@ impl From<YieldError> for Fault {
 pub struct Yielder<'y> {
     raw: &'y mut dyn RawYielder,
     broken: bool,
-    trap: Option<Trap>,
+    trap: Option<(Trap, Fault)>,
 }
 
 impl<'y> Yielder<'y> {
@@ -139,7 +139,7 @@ impl<'y> Yielder<'y> {
         let frame = self.raw.frame();
         let reply = self.raw.yield_to_block(frame, args).map_err(|trap| {
             let aborted = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
-            self.trap = Some(trap);
+            self.trap = Some((trap, Fault::from(aborted.clone())));
             aborted
         })?;
         match reply {
@@ -166,10 +166,12 @@ impl<'y> Yielder<'y> {
         self.broken
     }
 
-    /// The trap a yield failed with, read by the dispatch frame once the
-    /// receiver returns.
-    pub(crate) fn trap(&self) -> Option<&Trap> {
-        self.trap.as_ref()
+    /// The trap a yield failed with, when `fault` is that failure as the
+    /// receiver propagated it; read by the dispatch frame once the receiver
+    /// returns.
+    pub(crate) fn trap_of(&self, fault: &Fault) -> Option<&Trap> {
+        let (trap, failed) = self.trap.as_ref()?;
+        (failed == fault).then_some(trap)
     }
 }
 

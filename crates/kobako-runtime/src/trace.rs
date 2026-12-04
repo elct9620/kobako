@@ -106,8 +106,8 @@ pub type Payload = [(Key, Value)];
 /// One point a run recorded: the entry or the exit of a span. An entry and
 /// its exit share `id`; only an entry names its `parent`. `time` counts from
 /// the moment the run's record began. An exit's `payload` carries
-/// `exception` for a failure, `forced` for a span the run ended before it
-/// closed, `aborted` for a run a `throw` left, and `dropped_fields` for a
+/// `exception` for a failure, `forced` for a span closed before its call
+/// answered, `aborted` for a run a `throw` left, and `dropped_fields` for a
 /// guest span that left fields out.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

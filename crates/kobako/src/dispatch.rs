@@ -74,13 +74,16 @@ impl CatalogHandler {
         }
         // A Service that lets a failed yield escape fails as the trap the
         // yield failed with, as a Ruby Service raises it; one that goes on
-        // answers as it returned.
-        match (result, block.as_ref().and_then(Yielder::trap)) {
-            (Ok(body), _) => DispatchAnswer::new(CallReply::Ok(body)),
-            (Err(fault), Some(trap)) => {
-                DispatchAnswer::with_exception(CallReply::Fault(fault), exception_of_trap(trap))
-            }
-            (Err(fault), None) => fault_answer(fault),
+        // answers as it returned, and one that fails on its own fails as
+        // that.
+        match result {
+            Ok(body) => DispatchAnswer::new(CallReply::Ok(body)),
+            Err(fault) => match block.as_ref().and_then(|block| block.trap_of(&fault)) {
+                Some(trap) => {
+                    DispatchAnswer::with_exception(CallReply::Fault(fault), exception_of_trap(trap))
+                }
+                None => fault_answer(fault),
+            },
         }
     }
 
