@@ -201,3 +201,44 @@ fn a_guest_block_that_raises_closes_its_yield_with_the_exception() {
          service:yield span with that exception"
     );
 }
+
+// @behavior OB-092
+#[test]
+fn a_guest_block_a_trap_ends_closes_the_yielding_call_with_what_ended_it() {
+    let mut options = with_rate(1.0);
+    options.limits.timeout = Some(std::time::Duration::from_millis(100));
+    let Some(mut sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    sandbox
+        .bind("Host::Once", Arc::new(YieldsOnce))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("Host::Once.call { loop {} }")
+        .expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let exit_of = |name: &str| {
+        let entry = events
+            .iter()
+            .find(|e| e.name == name && e.phase == Phase::Entry)
+            .unwrap_or_else(|| panic!("the run records a {name} entry"));
+        events
+            .iter()
+            .find(|e| e.phase == Phase::Exit && e.id == entry.id)
+            .map(|e| e.payload.clone())
+    };
+    let root = exit_of("sandbox:invocation");
+
+    assert!(
+        matches!(&root, Some(payload) if matches!(payload.first(), Some((_, Value::List(pair))) if pair.first() == Some(&Value::Text("Timeout".into())))),
+        "a guest block looping until a 100 ms timeout must end the run as Timeout on its root; got {root:?}"
+    );
+    assert_eq!(
+        exit_of("service:call"),
+        root,
+        "a guest block looping inside a Rust Service's yield until a 100 ms timeout must close the \
+         service:call span with the exception the sandbox:invocation root carries"
+    );
+}

@@ -64,7 +64,7 @@ Every Wasm Driver writes both of its spans as part of what `invoke` promises. A 
 
 ### Span Endings
 
-A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. One that ends the run reports the exception the host keeps, as the root records it. A span still open when the one around it closes ends with it, as `forced: true`, keeping what its call learned first, as a request's status. So does one whose call the guest gave up, as it gives up.
+A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. One that ends the run reports the exception the host keeps, as the root records it, and one whose block the guest trapped in reports that trap. A span still open when the one around it closes ends with it, as `forced: true`, keeping what its call learned first, as a request's status. So does one whose call the guest gave up, as it gives up.
 
 An exception is a class and a message. kobako's own failures have no Ruby exception, so each names a class of its own.
 
@@ -74,6 +74,7 @@ An exception is a class and a message. kobako's own failures have no Ruby except
 | a system call, as a connect or a Ruby Filesystem's method | the `Errno` class Ruby raises, as `Errno::ECONNREFUSED` | the failure's name |
 | an HTTP request | `HttpError` | the failure's kind, as `Denied` |
 | a name lookup | `LookupError` | the failure's kind, as `NoName` |
+| a yield the guest does not serve | `YieldError` | `Unsupported` |
 | a credential with no value to send | `CredentialUnavailable` | empty |
 
 ## Tracepoint Placement

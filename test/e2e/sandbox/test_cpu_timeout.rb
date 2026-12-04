@@ -49,8 +49,8 @@ class TestSandboxCpuTimeout < Minitest::Test
                   "raises, must raise Kobako::CpuTimeoutError") do
       sandbox.eval("Host::Yields.call { loop {} }; Host::After.call")
     end
-    assert_equal [[Kobako::TrapError], []], [rescued, entries],
-                 "the Service must see the block fail as a Kobako::TrapError that names no cap, and the " \
+    assert_equal [[Kobako::CpuTimeoutError], []], [rescued, entries],
+                 "the Service must see the block fail as Kobako::CpuTimeoutError, the run's own trap, and the " \
                  "guest must run nothing after the block"
   end
 

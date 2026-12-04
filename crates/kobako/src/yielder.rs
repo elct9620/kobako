@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use kobako_runtime::error::Trap;
 use kobako_runtime::yielder::Yielder as RawYielder;
 use kobako_transport::envelope::YieldReply;
 
@@ -111,11 +112,16 @@ impl From<YieldError> for Fault {
 pub struct Yielder<'y> {
     raw: &'y mut dyn RawYielder,
     broken: bool,
+    trap: Option<Trap>,
 }
 
 impl<'y> Yielder<'y> {
     pub(crate) fn new(raw: &'y mut dyn RawYielder) -> Self {
-        Yielder { raw, broken: false }
+        Yielder {
+            raw,
+            broken: false,
+            trap: None,
+        }
     }
 
     /// Run the guest block once with `args` and return its value.
@@ -131,10 +137,11 @@ impl<'y> Yielder<'y> {
     /// as a yield from a Ruby `ensure` does.
     pub fn call_payload(&mut self, args: &[u8]) -> Result<Vec<u8>, YieldError> {
         let frame = self.raw.frame();
-        let reply = self
-            .raw
-            .yield_to_block(frame, args)
-            .map_err(|trap| YieldError::Aborted(format!("yield re-entry trapped: {trap:?}")))?;
+        let reply = self.raw.yield_to_block(frame, args).map_err(|trap| {
+            let aborted = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
+            self.trap = Some(trap);
+            aborted
+        })?;
         match reply {
             YieldReply::Ok(body) => Ok(body),
             YieldReply::Break => {
@@ -158,13 +165,18 @@ impl<'y> Yielder<'y> {
     pub(crate) fn broken(&self) -> bool {
         self.broken
     }
+
+    /// The trap the guest raised in its block, which ends the run, read by
+    /// the dispatch frame once the receiver returns.
+    pub(crate) fn trap(&self) -> Option<&Trap> {
+        self.trap.as_ref()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
 
-    use kobako_runtime::error::Trap;
     use kobako_transport::envelope::ErrorRecord;
 
     use super::*;

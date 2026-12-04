@@ -192,7 +192,7 @@ impl ContractRuntime for Driver {
         )?;
         let read = match called {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
-            Err(e) => Err(trap::to_trap(e)),
+            Err(e) => Err(trap::to_trap(&e)),
         };
         let limiter = store.data_mut().limiter_mut();
         let completion = match read {

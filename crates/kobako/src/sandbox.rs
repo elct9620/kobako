@@ -13,6 +13,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use kobako_runtime::dispatch::Exception;
 use kobako_runtime::error::Trap;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
@@ -467,10 +468,10 @@ fn root_exit_of(snapshot: &Snapshot) -> Vec<(Key, Value)> {
         vec![(Key::Borrowed("exception"), Value::exception(class, message))]
     };
     match &snapshot.completion {
-        Completion::Trap(Trap::Timeout(message)) => exception("Timeout", message),
-        Completion::Trap(Trap::CpuTimeout(message)) => exception("CpuTimeout", message),
-        Completion::Trap(Trap::MemoryLimit(message)) => exception("MemoryLimit", message),
-        Completion::Trap(trap) => exception("Trap", &trap.to_string()),
+        Completion::Trap(trap) => {
+            let trapped = exception_of_trap(trap);
+            exception(&trapped.class, &trapped.message)
+        }
         Completion::Outcome(Outcome::Panic(panic)) => {
             exception(&panic.error.name, &panic.error.message)
         }
@@ -479,6 +480,16 @@ fn root_exit_of(snapshot: &Snapshot) -> Vec<(Key, Value)> {
             SANDBOX_ERROR,
             "the Sandbox runtime does not support this invocation",
         ),
+    }
+}
+
+/// `trap` as a run's record names it, by the `Error` it becomes.
+pub(crate) fn exception_of_trap(trap: &Trap) -> Exception {
+    match trap {
+        Trap::Timeout(message) => Exception::new("Timeout", message.as_str()),
+        Trap::CpuTimeout(message) => Exception::new("CpuTimeout", message.as_str()),
+        Trap::MemoryLimit(message) => Exception::new("MemoryLimit", message.as_str()),
+        trap => Exception::new("Trap", trap.to_string()),
     }
 }
 

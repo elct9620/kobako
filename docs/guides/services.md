@@ -88,6 +88,7 @@ exception back, and the others fail the Service call.
 | `Kobako::BlockError` | the guest block raised |
 | `Kobako::YieldValueError` | an argument cannot cross to the guest |
 | `Kobako::UnsupportedError` | the Guest Binary supports no block |
+| `Kobako::TrapError` | the guest trapped in the block, by the run's own subclass, as `Kobako::TimeoutError` |
 | `ThreadError` | the block runs off the calling Fiber |
 
 ### Block Fiber

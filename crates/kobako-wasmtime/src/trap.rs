@@ -111,8 +111,8 @@ pub(crate) fn fatal_signal_trap() -> Option<wasmtime::Error> {
 /// The message leaves out the ABI export symbol, so the Sandbox layer can
 /// attach the caller's verb instead. A cap trap carries its own message,
 /// since wasmtime's backtrace framing is noise there.
-pub(crate) fn to_trap(err: wasmtime::Error) -> Trap {
-    cap_trap_of(&err).unwrap_or_else(|| Trap::Other(other_trap_message(&err)))
+pub(crate) fn to_trap(err: &wasmtime::Error) -> Trap {
+    cap_trap_of(err).unwrap_or_else(|| Trap::Other(other_trap_message(err)))
 }
 
 /// Arm a Store's wall-clock deadline `limit` from now, or none. The callback
@@ -214,7 +214,7 @@ mod tests {
     fn to_trap_routes_timeout_trap_to_timeout() {
         let err = wasmtime::Error::new(TimeoutTrap);
         let expected = TimeoutTrap.to_string();
-        assert!(matches!(to_trap(err), Trap::Timeout(msg) if msg == expected));
+        assert!(matches!(to_trap(&err), Trap::Timeout(msg) if msg == expected));
     }
 
     // @behavior S-298
@@ -223,7 +223,7 @@ mod tests {
         let err = wasmtime::Error::new(CpuTimeoutTrap);
         let expected = CpuTimeoutTrap.to_string();
         assert!(
-            matches!(to_trap(err), Trap::CpuTimeout(msg) if msg == expected),
+            matches!(to_trap(&err), Trap::CpuTimeout(msg) if msg == expected),
             "a run cut short by its cpu timeout must end as the cpu timeout's own trap, \
              apart from the timeout's"
         );
@@ -235,14 +235,14 @@ mod tests {
         let trap = MemoryLimitExceeded::new(1 << 20, 1 << 19);
         let expected = trap.to_string();
         let err = wasmtime::Error::new(trap);
-        assert!(matches!(to_trap(err), Trap::MemoryLimit(msg) if msg == expected));
+        assert!(matches!(to_trap(&err), Trap::MemoryLimit(msg) if msg == expected));
     }
 
     // @behavior OC-028
     #[test]
     fn to_trap_falls_back_to_other_for_unknown_errors() {
         let err = wasmtime::Error::msg("some other wasmtime fault");
-        assert!(matches!(to_trap(err), Trap::Other(_)));
+        assert!(matches!(to_trap(&err), Trap::Other(_)));
     }
 
     // A guest hard trap reaches the host as a wasmtime error whose Display is

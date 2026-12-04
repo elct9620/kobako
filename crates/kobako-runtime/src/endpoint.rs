@@ -96,6 +96,9 @@ pub trait GuestInstance {
     /// The cap `fault` carries, if one of the invocation's caps fired, which
     /// names itself rather than the step it fired during.
     fn cap_trap_of(fault: &Self::Fault) -> Option<Trap>;
+
+    /// The trap `fault` ends the invocation with, as its completion names it.
+    fn trap_of(&mut self, fault: &Self::Fault) -> Trap;
 }
 
 #[cfg(test)]
@@ -136,6 +139,10 @@ mod tests {
 
         fn cap_trap_of(_fault: &String) -> Option<Trap> {
             None
+        }
+
+        fn trap_of(&mut self, fault: &String) -> Trap {
+            Trap::Other(fault.clone())
         }
     }
 

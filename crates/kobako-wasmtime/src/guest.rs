@@ -41,4 +41,8 @@ impl GuestInstance for Guest<'_> {
     fn cap_trap_of(fault: &wasmtime::Error) -> Option<Trap> {
         trap::cap_trap_of(fault)
     }
+
+    fn trap_of(&mut self, fault: &wasmtime::Error) -> Trap {
+        trap::charged_to_budget(trap::to_trap(fault), self.0.data_mut().limiter_mut())
+    }
 }

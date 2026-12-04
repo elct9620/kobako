@@ -97,23 +97,45 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         let span = Span::enter("service:yield", &[]);
         // The block is the guest's own code, so the run runs again for it
         // inside the Service's pause.
+        // A block the guest trapped in fails the yield as the trap that
+        // ends the run, so the Service meets the cap that fired.
         let reply = sched::resume(|| drive_yield(self.guest, frame, args))
-            .map_err(|msg| Trap::Other(msg.to_string()))
+            .map_err(|msg| self.trap_ending(msg))
             .and_then(|bytes| {
                 YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
             });
-        // A block that raised closes its span with the exception; one the
-        // run ended drops it, closing it as forced.
+        // A block that raised closes its span with the exception, as does a
+        // yield the guest does not serve; one the run ended drops it,
+        // closing it as forced.
         if let (Some(span), Ok(reply)) = (span, &reply) {
             match reply {
                 YieldReply::Error(record) => span.exit(&[(
                     Key::Borrowed("exception"),
                     Value::exception(record.name.as_str(), record.message.as_str()),
                 )]),
+                YieldReply::Unsupported(_) => span.exit(&[(
+                    Key::Borrowed("exception"),
+                    Value::exception("YieldError", "Unsupported"),
+                )]),
                 _ => span.exit(&[]),
             }
         }
         reply
+    }
+}
+
+impl<G: GuestInstance> FrameYielder<'_, G> {
+    /// The trap a failed yield ends the run with: the one the guest raised
+    /// in its block, or `reason` for a yield that failed on the host's side.
+    fn trap_ending(&mut self, reason: &str) -> Trap {
+        match self.guest.calls().reentry_trap.take() {
+            Some(fault) => {
+                let trap = self.guest.trap_of(&fault);
+                self.guest.calls().reentry_trap = Some(fault);
+                trap
+            }
+            None => Trap::Other(reason.to_string()),
+        }
     }
 }
 

@@ -1064,3 +1064,29 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | two subscribers of one class that a dependency added with `Kobako.subscribe`, and a Sandbox whose sample rate is one |
 | When | the Host App hands that class to `Kobako.unsubscribe`, then evaluates a script |
 | Then | `Kobako.unsubscribe` returns the class, and neither subscriber's `emit` is called. Rails's reporters remove a subscriber the same way |
+
+## `OB-092` A guest block a trap ends closes the yielding call with what ended it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-085` |
+| relates | `OB-088`, `T-391` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, a timeout, and a Service that yields to a block |
+| When | the guest's block loops until the timeout |
+| Then | the yielding Service's `service:call` exit carries the exception the run's root carries. A gRPC client span records the deadline its call ran out on the same way |
+
+## `OB-093` A yield the guest does not serve closes its yield with the failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-038` |
+| relates | `T-278` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox whose Guest Binary supports no block, and a Service that yields to a block |
+| When | the Service yields |
+| Then | the `service:yield` exit carries `YieldError` with `Unsupported` as its exception |

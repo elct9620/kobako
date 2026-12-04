@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "English"
 require "test_helper"
 
 # E2E — a yield spends the invocation's own budgets, through real mruby.
@@ -61,6 +62,29 @@ class TestE2EYieldBudget < Minitest::Test
                   "a Service rescuing a trapped yield through #eval must not hide the trap") do
       sandbox.eval(TRAPPING_BLOCK)
     end
+  end
+
+  # A Service that yields once and keeps the trap its yield raised.
+  class TrapKeeper
+    attr_reader :raised
+
+    def call
+      yield
+    rescue Kobako::TrapError => e
+      @raised = e
+    end
+  end
+
+  # @behavior T-391
+  def test_a_block_the_guest_traps_in_fails_the_yield_as_the_runs_own_trap
+    keeper = TrapKeeper.new
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 0.1)
+    sandbox.bind("Probe::Yields", keeper)
+
+    assert_raises(Kobako::TimeoutError) { sandbox.eval("Probe::Yields.call { loop {} }") }
+    assert_instance_of Kobako::TimeoutError, keeper.raised,
+                       "a guest block looping until timeout: 0.1 inside a Service's yield must raise " \
+                       "Kobako::TimeoutError at that yield, the error the run fails with"
   end
 
   TRAPPING_BLOCK = "Probe::Yields.call { Probe::Enter.call; Array.new(4) { 'a' * 900_000 }.size }"

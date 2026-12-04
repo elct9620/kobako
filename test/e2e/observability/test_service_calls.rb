@@ -19,6 +19,18 @@ class TestObservabilityServiceCalls < Minitest::Test
     end
   end
 
+  # A hand-written guest that answers every yield as unsupported, and the
+  # Service it calls, which yields once and lets the failure go.
+  UNSUPPORTED_GUEST = TestPaths.fixture("minimal_unsupported_guest.wat")
+
+  class Each
+    def each
+      yield
+    rescue Kobako::UnsupportedError
+      nil
+    end
+  end
+
   def events_of(script)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
     sandbox.bind("Host::Store", Store.new)
@@ -34,6 +46,8 @@ class TestObservabilityServiceCalls < Minitest::Test
   def entry(events, name) = events.find { |event| event.name == name && event.phase == :entry }
 
   def exit_of(events, entry) = events.find { |event| event.phase == :exit && event.id == entry.id }
+
+  def exception_of(events, name) = exit_of(events, entry(events, name))&.payload&.dig(:exception)
 
   # @behavior OB-035
   def test_a_service_call_is_recorded_under_the_guest
@@ -95,5 +109,28 @@ class TestObservabilityServiceCalls < Minitest::Test
     assert_equal({ forced: true }, yield_exit_of(error.execution.events),
                  "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close its " \
                  "service:yield span as forced")
+  end
+
+  # @behavior OB-093
+  def test_a_yield_the_guest_does_not_serve_closes_its_yield_with_the_failure
+    require_fixture(UNSUPPORTED_GUEST)
+    sandbox = Kobako::Sandbox.new(wasm_path: UNSUPPORTED_GUEST, sample_rate: 1.0)
+    sandbox.bind("S", Each.new)
+
+    assert_equal({ exception: %w[YieldError Unsupported] }, yield_exit_of(sandbox.run(:Anything).events),
+                 "a yield a Guest Binary answers as unsupported through a sampled Sandbox#run must close its " \
+                 "service:yield span with YieldError and Unsupported as the exception")
+  end
+
+  # @behavior OB-092
+  def test_a_guest_block_a_trap_ends_closes_the_yielding_call_with_what_ended_it
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
+    sandbox.bind("Host::Store", Store.new)
+    events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }.execution.events
+    root = exception_of(events, "sandbox:invocation")
+
+    assert_equal ["Kobako::TimeoutError", root], [root&.first, exception_of(events, "service:call")],
+                 "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close the " \
+                 "service:call span with Kobako::TimeoutError, the exception the sandbox:invocation root carries"
   end
 end

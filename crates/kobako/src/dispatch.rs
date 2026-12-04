@@ -15,6 +15,7 @@ use kobako_transport::envelope::{Call, CallReply, Target};
 use crate::catalog::Catalog;
 use crate::handles::{HandleTable, Handles};
 use crate::receiver::{Fault, FaultKind, Receiver};
+use crate::sandbox::exception_of_trap;
 use crate::yielder::Yielder;
 
 /// Per-invocation path→object resolutions the handler answers ahead of the
@@ -49,16 +50,16 @@ impl CatalogHandler {
     /// Routes a Call to its Receiver and hands the payload through
     /// untouched: what the bytes mean is the Receiver's own schema, so
     /// this layer never decodes them.
-    fn answer(&self, call: &Call<'_>, yielder: &mut dyn RawYielder) -> CallReply {
+    fn answer(&self, call: &Call<'_>, yielder: &mut dyn RawYielder) -> DispatchAnswer {
         let object = match self.resolve_target(&call.target) {
             Ok(object) => object,
-            Err(fault) => return CallReply::Fault(fault),
+            Err(fault) => return failed(fault),
         };
         // The target's own narrowing predicate answers before any
         // method runs; the rejection shares the `undefined` fault kind
         // of an unresolved target and the Ruby frontend's wording.
         if !object.responds_to_guest(call.method) {
-            return CallReply::Fault(Fault::new(
+            return failed(Fault::new(
                 FaultKind::Undefined,
                 format!("method :{} is not exposed to the guest", call.method),
             ));
@@ -69,13 +70,17 @@ impl CatalogHandler {
         // A block exit unwinds the receiver transparently: the guest kept
         // the exit and continues it no matter what the receiver returned.
         if block.as_ref().is_some_and(Yielder::broken) {
-            return CallReply::Break;
+            return DispatchAnswer::new(CallReply::Break);
+        }
+        // A block the guest trapped in ends the run, so the call records
+        // the trap that ends it, as the run's root does.
+        if let Some(trap) = block.as_ref().and_then(Yielder::trap) {
+            let reply = result.map_or_else(CallReply::Fault, CallReply::Ok);
+            return DispatchAnswer::with_exception(reply, exception_of_trap(trap));
         }
         match result {
-            Ok(body) => CallReply::Ok(body),
-            // The Fault is an envelope shape, so it goes on as itself rather
-            // than encoded, leaving every other position to the host's schema.
-            Err(fault) => CallReply::Fault(fault),
+            Ok(body) => DispatchAnswer::new(CallReply::Ok(body)),
+            Err(fault) => failed(fault),
         }
     }
 
@@ -115,15 +120,16 @@ impl DispatchHandler for CatalogHandler {
         call: Call<'_>,
         yielder: &mut dyn RawYielder,
     ) -> Result<DispatchAnswer, Option<Exception>> {
-        let reply = self.answer(&call, yielder);
-        Ok(match &reply {
-            CallReply::Fault(fault) => {
-                let exception = Exception::new(fault.kind.name(), fault.message.as_str());
-                DispatchAnswer::with_exception(reply, exception)
-            }
-            _ => DispatchAnswer::new(reply),
-        })
+        Ok(self.answer(&call, yielder))
     }
+}
+
+/// A Service's failure: the Fault the guest reads, which the run records by
+/// its kind. The Fault is an envelope shape, so it goes on as itself rather
+/// than encoded, leaving every other position to the host's schema.
+fn failed(fault: Fault) -> DispatchAnswer {
+    let exception = Exception::new(fault.kind.name(), fault.message.as_str());
+    DispatchAnswer::with_exception(CallReply::Fault(fault), exception)
 }
 
 // The handler routes bytes, but a test needs a Service with behaviour to

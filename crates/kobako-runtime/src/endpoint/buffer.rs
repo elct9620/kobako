@@ -174,6 +174,10 @@ mod tests {
         fn cap_trap_of(_fault: &String) -> Option<Trap> {
             None
         }
+
+        fn trap_of(&mut self, fault: &String) -> Trap {
+            Trap::Other(fault.clone())
+        }
     }
 
     // @behavior WE-059

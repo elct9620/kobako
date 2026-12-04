@@ -499,7 +499,7 @@ mod tests {
             wait_ten_seconds(Profile::Permissive, Some(Duration::from_millis(50)), None);
         let trap = ended.expect_err("a wait past the deadline must not return to the guest");
         assert!(
-            matches!(to_trap(trap), Trap::Timeout(_)),
+            matches!(to_trap(&trap), Trap::Timeout(_)),
             "a clock wait past the deadline through a permissive guest's poll_oneoff must end \
              as a timeout"
         );

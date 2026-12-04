@@ -649,3 +649,15 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a Sandbox with a bound Service whose ensure clause yields again |
 | When | guest code's block breaks on the first yield and answers on the second |
 | Then | the second yield receives the answer, and the call answers the first break's value |
+
+## `T-391` A block the guest traps in fails the Service's yield as the run's own trap
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-165` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a timeout, and a Service yielding to a block |
+| When | the guest's block loops until the timeout |
+| Then | the Service's yield fails as the trap the run fails with, here the Sandbox's timeout. CRuby's `Timeout` raises in whatever code is running |
