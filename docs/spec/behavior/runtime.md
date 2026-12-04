@@ -4815,3 +4815,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a run under a cpu timeout |
 | When | it pauses for longer than the cpu timeout, then runs that long itself |
 | Then | it goes on after the pause, and is to stop once it ran. A long call thus ends between its steps, as a Linux task past `RLIMIT_CPU` is killed |
+
+## `RT-438` A run within another ends the signals it took
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-403` |
+| relates | `S-306` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run, and another run within it on the same task |
+| When | the inner run is interrupted and signalled, and ends |
+| Then | the outer run waits as usual. An interrupt of the outer run still stops the run within it |

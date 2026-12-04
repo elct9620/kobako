@@ -263,6 +263,8 @@ struct State {
     /// around its run, and a run within another where a Filesystem's own call
     /// starts another.
     depth: usize,
+    /// How many runs the task carries out, one within another.
+    runs: usize,
     recorder: Option<Arc<dyn Recorder>>,
     /// How many pauses the task is inside, and when the outermost began.
     pause_depth: usize,
@@ -279,6 +281,7 @@ impl State {
             deadline: None,
             cpu_timeout: None,
             depth: 0,
+            runs: 0,
             recorder: None,
             pause_depth: 0,
             paused_at: None,
@@ -465,8 +468,9 @@ pub(crate) fn prepare_to_wait(waiter: &Arc<Waiter>) -> WaitEntry {
 /// Run `run` as a run that stops waiting once `deadline` passes, it takes
 /// `cpu_timeout` of cpu time, or its thread is interrupted, as a Linux task
 /// stops a killable wait on a fatal signal, its tracepoints writing to
-/// `recorder`. A run within another keeps the outer one's interrupt. What the
-/// run paused for comes back beside its answer.
+/// `recorder`. A run within another keeps the outer one's signals, and the
+/// signals it takes end with it, so the outer one gets its own back. What
+/// the run paused for comes back beside its answer.
 pub fn run_task<T>(
     deadline: Option<Instant>,
     cpu_timeout: Option<Duration>,
@@ -482,6 +486,10 @@ pub fn run_task<T>(
         pause_depth: usize,
         paused_at: Option<Instant>,
         pauses: Pauses,
+        /// The signals pending on the run around this one, `interrupted` and
+        /// `signalled`; the outermost run's hold until its frontend's call
+        /// ends.
+        signals: Option<(bool, bool)>,
     }
 
     impl Outer {
@@ -503,7 +511,14 @@ pub fn run_task<T>(
                 pause_depth: std::mem::take(&mut state.pause_depth),
                 paused_at: state.paused_at.take(),
                 pauses: std::mem::take(&mut state.pauses),
+                signals: (state.runs > 0).then(|| {
+                    (
+                        current.0.interrupted.load(Ordering::SeqCst),
+                        current.0.signalled.load(Ordering::SeqCst),
+                    )
+                }),
             };
+            state.runs += 1;
             drop(state);
             outer
         }
@@ -523,6 +538,14 @@ pub fn run_task<T>(
             state.pause_depth = self.pause_depth;
             state.paused_at = self.paused_at;
             state.pauses = self.pauses;
+            state.runs -= 1;
+            if let Some((interrupted, signalled)) = self.signals {
+                self.current
+                    .0
+                    .interrupted
+                    .store(interrupted, Ordering::SeqCst);
+                self.current.0.signalled.store(signalled, Ordering::SeqCst);
+            }
         }
     }
 
@@ -902,6 +925,28 @@ mod tests {
             ),
             "an interrupt while a run is set up must stop that run's waits, and \
              one while it is torn down must not stop the thread's next run"
+        );
+    }
+
+    // @behavior RT-438
+    #[test]
+    fn a_run_within_another_ends_the_signals_it_took_and_keeps_the_outer_ones() {
+        let (inner_after, inner_kept) = run_task(None, None, None, || {
+            run_task(None, None, None, || {
+                Task::current().interrupt();
+                Task::current().signal();
+            });
+            let inner_after = (fatal_signal(), signal_pending());
+            Task::current().interrupt();
+            let inner_kept = run_task(None, None, None, fatal_signal).0;
+            (inner_after, inner_kept)
+        })
+        .0;
+        assert_eq!(
+            (inner_after, inner_kept),
+            ((None, false), Some(FatalSignal::Interrupt)),
+            "the signals a run within another takes must end with it, and the outer \
+             run's interrupt must stop the run within it too"
         );
     }
 

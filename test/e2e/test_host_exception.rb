@@ -12,6 +12,7 @@ class TestE2EHostException < Minitest::Test
 
   RESCUING_OPEN = 'begin; File.read("/data/note.txt"); rescue Exception; end; Host::Mark.call'
   RESCUING_STOP = "begin; Host::Stop.call; rescue Exception; end; Host::Mark.call"
+  RESCUED_OPEN = 'begin; File.read("/data/note.txt"); rescue => e; e.class.to_s; end'
 
   # A Ruby Filesystem whose open raises what it is handed.
   class RaisingFilesystem
@@ -97,7 +98,43 @@ class TestE2EHostException < Minitest::Test
                  "Sandbox#eval after a run a Service's Interrupt ended must run the next script"
   end
 
+  %i[hold release].each do |gvl|
+    # @behavior S-306
+    define_method(:"test_a_ruby_filesystem_that_rescues_a_nested_runs_interrupt_lets_its_run_go_on_under_#{gvl}") do
+      filesystem = RaisingFilesystem.new { rescue_nested_interrupt(gvl) and raise Errno::ENOENT }
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl).mount("/data", filesystem)
+
+      assert_equal "Errno::ENOENT", sandbox.eval(RESCUED_OPEN).value,
+                   "under gvl: :#{gvl}, a Ruby Filesystem's open that rescues the Interrupt ending a run it " \
+                   "started must answer the outer guest, not end its run"
+    end
+
+    # @behavior S-306
+    define_method(:"test_a_mount_block_that_rescues_a_nested_runs_interrupt_lets_its_run_go_on_under_#{gvl}") do
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
+                               .mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => "kept")) do
+        rescue_nested_interrupt(gvl)
+        true
+      end
+
+      assert_equal "kept", sandbox.eval('File.read("/data/note.txt")').value,
+                   "under gvl: :#{gvl}, a mount's block that rescues the Interrupt ending a run it started " \
+                   "must answer the outer guest, not end its run"
+    end
+  end
+
   private
+
+  # Run a nested Sandbox whose Ruby Filesystem raises Interrupt, and rescue
+  # what that run raises; whether it raised Interrupt.
+  def rescue_nested_interrupt(gvl)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
+                   .mount("/data", RaisingFilesystem.new { raise Interrupt })
+                   .eval('File.read("/data/note.txt")')
+    false
+  rescue Interrupt
+    true
+  end
 
   # Say on +entered+ that the open began, then wait for what is raised into it.
   def wait_in_open(entered)

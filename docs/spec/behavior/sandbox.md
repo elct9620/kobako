@@ -43,6 +43,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_run_as_eval.rb`
 - `test/e2e/sandbox/test_run_preflight.rb`
 - `test/e2e/sandbox/test_host_app_errors.rb`
+- `test/e2e/test_host_exception.rb`
 - `test/e2e/sandbox/test_run_envelope.rb`
 - `test/e2e/sandbox/test_value_budget.rb`
 - `test/e2e/sandbox/test_preload.rb`
@@ -3036,3 +3037,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block and rescues `Exception`. The block calls a Service that raises `Interrupt` |
 | When | the guest calls the yielding Service with that block |
 | Then | the yielding Service rescues the `Interrupt`, as Ruby passes it through the frames between. The run still ends, as a `Kobako::TrapError`, since the guest cannot go on |
+
+## `S-306` A callback that rescues what ended a run nested in it lets its own run go on
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-438`, `S-289`, `S-305` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Ruby Filesystem or mount's block runs another Sandbox |
+| When | that nested run ends with `Interrupt`, which the callback rescues before it answers |
+| Then | the outer run goes on with the callback's answer. The nested run's ending stays its own |
