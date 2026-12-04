@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
 use kobako_runtime::snapshot::{failure_of, Completion, Snapshot};
-use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value};
+use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION};
 use kobako_transport::envelope::name::is_constant_name;
 #[cfg(feature = "wasmtime")]
 use kobako_wasmtime::{Config, Driver};
@@ -466,12 +466,7 @@ fn root_exit_of(snapshot: &Snapshot, verb: &str) -> Vec<(Key, Value)> {
         Completion::Outcome(outcome) => failure_of(outcome, verb),
     };
     failure
-        .map(|failure| {
-            vec![(
-                Key::Borrowed("exception"),
-                Value::exception(failure.class, failure.message),
-            )]
-        })
+        .map(|failure| vec![(EXCEPTION, Value::exception(failure.class, failure.message))])
         .unwrap_or_default()
 }
 

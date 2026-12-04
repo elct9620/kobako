@@ -70,19 +70,23 @@ impl Value {
     pub fn exception(class: impl Into<String>, message: impl Into<String>) -> Self {
         Self::List(vec![Self::text(class), Self::text(message)])
     }
+
+    /// The failure a call failing with `err` records, whichever side of the
+    /// frontend wrote it: the class Ruby raises for its POSIX name, as
+    /// `Errno::ENOENT`, or `SystemCallError` for one without a name, as Ruby
+    /// raises for an errno it has no class for.
+    pub fn errno_exception(err: &crate::Errno) -> Self {
+        let class = match err.posix_name() {
+            Some(name) => format!("Errno::{name}"),
+            None => "SystemCallError".to_owned(),
+        };
+        Self::exception(class, format!("{err:?}"))
+    }
 }
 
-/// The `exception` a span closes with when a call it traces failed with
-/// `err`, whichever side of the frontend wrote it: the class Ruby raises
-/// for its POSIX name, as `Errno::ENOENT`, or `SystemCallError` for one
-/// without a name, as Ruby raises for an errno it has no class for.
-pub fn errno_exception(err: &crate::Errno) -> Value {
-    let class = match err.posix_name() {
-        Some(name) => format!("Errno::{name}"),
-        None => "SystemCallError".to_owned(),
-    };
-    Value::exception(class, format!("{err:?}"))
-}
+/// The key an exit carries a failure under, the one `Value::exception`
+/// shapes.
+pub const EXCEPTION: Key = Key::Borrowed("exception");
 
 /// The first `max` bytes of `text`, cut on a character boundary.
 pub(crate) fn truncate(text: &str, max: usize) -> &str {
@@ -561,8 +565,8 @@ mod tests {
     fn an_errno_is_recorded_under_the_class_ruby_raises_for_it() {
         assert_eq!(
             (
-                errno_exception(&crate::Errno::ConnectionRefused),
-                errno_exception(&crate::Errno::Other("odd".into())),
+                Value::errno_exception(&crate::Errno::ConnectionRefused),
+                Value::errno_exception(&crate::Errno::Other("odd".into())),
             ),
             (
                 Value::exception("Errno::ECONNREFUSED", "ConnectionRefused"),

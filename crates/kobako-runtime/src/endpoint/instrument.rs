@@ -9,7 +9,9 @@
 
 use kobako_transport::envelope::{span, CallReply, Field, SpanEntry, SpanExit};
 
-use crate::trace::{self, Key, SpanId, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES};
+use crate::trace::{
+    self, Key, SpanId, Value, EXCEPTION, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES,
+};
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
 /// bytes.
@@ -94,7 +96,7 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
         payload.push((Key::Borrowed("dropped_fields"), Value::Integer(count)));
     }
     if let Some((class, message)) = exit.exception {
-        payload.push((Key::Borrowed("exception"), Value::exception(class, message)));
+        payload.push((EXCEPTION, Value::exception(class, message)));
     }
     payload
 }

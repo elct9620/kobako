@@ -22,7 +22,7 @@ use super::socket::{
     Buffers, Destination, InetSock, ProtoOps, SkState, SockOpt,
 };
 use crate::network::{Protocol, Ruleset};
-use crate::trace::{errno_exception, Key, Span, Value};
+use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::vfs::PollMask;
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
@@ -229,7 +229,7 @@ impl TcpSock {
     fn trace_connect(&self, span: Span, refused: Option<&Errno>) {
         let mut state = self.state();
         match (refused.or(state.inet.err.as_ref()), &state.phase) {
-            (Some(err), _) => span.exit(&[(Key::Borrowed("exception"), errno_exception(err))]),
+            (Some(err), _) => span.exit(&[(EXCEPTION, Value::errno_exception(err))]),
             (None, Phase::Connecting) => state.connecting = Some(span.detach()),
             (None, _) => span.exit(&[]),
         }
@@ -373,7 +373,7 @@ impl TcpSock {
     /// `inet_sock_set_state` fires as the socket leaves `SYN_SENT`.
     fn end_connect_span(state: &mut State, err: &Errno) {
         if let Some(span) = state.connecting.take() {
-            span.exit(&[(Key::Borrowed("exception"), errno_exception(err))]);
+            span.exit(&[(EXCEPTION, Value::errno_exception(err))]);
         }
     }
 
@@ -1336,7 +1336,7 @@ mod tests {
     // @behavior OB-063
     #[test]
     fn a_guests_connect_closes_its_span_as_it_settles() {
-        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer};
+        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer, EXCEPTION};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open = listener.local_addr().unwrap();
         let closed = TcpListener::bind("127.0.0.1:0")
@@ -1367,10 +1367,7 @@ mod tests {
         let dialed = |to: SocketAddr| (Key::Borrowed("real_address"), Value::text(to.to_string()));
         let refused = vec![
             dialed(closed),
-            (
-                Key::Borrowed("exception"),
-                errno_exception(&Errno::ConnectionRefused),
-            ),
+            (EXCEPTION, Value::errno_exception(&Errno::ConnectionRefused)),
         ];
         assert_eq!(
             (exit_of(open), exit_of(closed)),
@@ -1727,7 +1724,7 @@ mod tests {
     // @behavior OB-080
     #[test]
     fn a_connect_the_guest_gives_up_closes_its_span_as_it_gives_up() {
-        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer, FORCED};
+        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer, EXCEPTION, FORCED};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let exit_of = |give_up: fn(&TcpSock)| {
             let sock = dial(listener.local_addr().unwrap());
@@ -1756,10 +1753,7 @@ mod tests {
                 .find(|e| e.name == "net:connect" && e.phase == TracePhase::Exit)
                 .map(|exit| exit.payload.clone())
         };
-        let reset = vec![(
-            Key::Borrowed("exception"),
-            errno_exception(&Errno::ConnectionReset),
-        )];
+        let reset = vec![(EXCEPTION, Value::errno_exception(&Errno::ConnectionReset))];
         assert_eq!(
             (
                 given_up(exit_of(|sock| {

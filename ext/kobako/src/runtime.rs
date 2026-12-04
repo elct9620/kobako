@@ -39,7 +39,7 @@ use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{failure_of, Completion, Snapshot as RuntimeSnapshot};
-use kobako_runtime::trace::{Key, Recorder, TraceBuffer, Value as TraceValue};
+use kobako_runtime::trace::{Key, Recorder, TraceBuffer, Value as TraceValue, EXCEPTION};
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
 
@@ -63,12 +63,8 @@ fn root_exit_of(
     verb: &str,
     held: Option<&run::Escape>,
 ) -> Vec<(Key, TraceValue)> {
-    let exception = |class: String, message: String| {
-        vec![(
-            Key::Borrowed("exception"),
-            TraceValue::exception(class, message),
-        )]
-    };
+    let exception =
+        |class: String, message: String| vec![(EXCEPTION, TraceValue::exception(class, message))];
     if let Some(held) = held {
         if let ErrorType::Jump(tag) = held.error().error_type() {
             return vec![(

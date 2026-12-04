@@ -25,7 +25,7 @@ use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
 use crate::dispatch::{Answer, DispatchHandler};
 use crate::error::Trap;
 use crate::sched;
-use crate::trace::{Key, Span, Value};
+use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::yielder::Yielder;
 
 /// The message of the trap ending an invocation its host gave up on.
@@ -112,13 +112,12 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         if let (Some(span), Ok(reply)) = (span, &reply) {
             match reply {
                 YieldReply::Error(record) => span.exit(&[(
-                    Key::Borrowed("exception"),
+                    EXCEPTION,
                     Value::exception(record.name.as_str(), record.message.as_str()),
                 )]),
-                YieldReply::Unsupported(_) => span.exit(&[(
-                    Key::Borrowed("exception"),
-                    Value::exception("YieldError", "Unsupported"),
-                )]),
+                YieldReply::Unsupported(_) => {
+                    span.exit(&[(EXCEPTION, Value::exception("YieldError", "Unsupported"))])
+                }
                 _ => span.exit(&[]),
             }
         }
@@ -278,7 +277,7 @@ fn reply_to<G: GuestInstance>(
     if let Some(span) = span {
         match (&failed, &answer) {
             (Some(failed), _) => span.exit(&[(
-                Key::Borrowed("exception"),
+                EXCEPTION,
                 Value::exception(failed.class.as_str(), failed.message.as_str()),
             )]),
             (None, Ok(_)) => span.exit(&[]),

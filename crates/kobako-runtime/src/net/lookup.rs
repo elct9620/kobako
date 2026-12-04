@@ -18,7 +18,7 @@ use super::Namespace;
 use crate::cred::Cred;
 use crate::filesystem::anon_inode_getfile;
 use crate::network::{Host, Name};
-use crate::trace::{Key, Span, Value};
+use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::vfs::{FMode, File, FileOperations, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 
@@ -264,7 +264,7 @@ fn answer_payload(answer: &Result<Vec<IpAddr>, LookupError>) -> Vec<(Key, Value)
             ),
         )],
         Err(failed) => vec![(
-            Key::Borrowed("exception"),
+            EXCEPTION,
             Value::exception("LookupError", format!("{failed:?}")),
         )],
     }

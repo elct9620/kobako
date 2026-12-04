@@ -24,7 +24,7 @@ use kobako_runtime::network::{
     Secret,
 };
 use kobako_runtime::policy::Policy;
-use kobako_runtime::trace::{Key, Value as TraceValue};
+use kobako_runtime::trace::{Key, Value as TraceValue, EXCEPTION};
 
 pub(super) use mock::MockNet;
 
@@ -163,7 +163,7 @@ impl CredentialSource for RubyCredential {
             |answered| match answered {
                 Ok(value) => vec![(Key::Borrowed("sent"), TraceValue::Bool(value.is_some()))],
                 Err(_) => vec![(
-                    Key::Borrowed("exception"),
+                    EXCEPTION,
                     TraceValue::exception("CredentialUnavailable", ""),
                 )],
             },

@@ -29,7 +29,7 @@ use super::{new_platform_tls, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
-use crate::trace::{Key, Span, Value as TraceValue};
+use crate::trace::{Key, Span, Value as TraceValue, EXCEPTION};
 use crate::vfs::{FMode, File, FileOperations, Kiocb, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
@@ -953,7 +953,7 @@ fn outcome_of(phase: &Phase) -> Option<(Key, TraceValue)> {
             Key::Borrowed("status"),
             TraceValue::Integer(head.status.into()),
         )),
-        Phase::Failed(failed) => Some((Key::Borrowed("exception"), http_exception(*failed))),
+        Phase::Failed(failed) => Some((EXCEPTION, http_exception(*failed))),
         Phase::Sending => None,
     }
 }
