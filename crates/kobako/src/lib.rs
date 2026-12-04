@@ -54,12 +54,18 @@ pub mod yielder;
 // names stay in `msgpack`, since a name that vanishes from the root when a
 // feature goes off was never a root name.
 pub use error::{ArgumentKind, Error, Failure};
-pub use execution::{Delay, Delays, Event, Execution, Key, Phase, SpanId, Usage, Value};
+pub use execution::{Delay, Delays, Event, Execution, Usage};
 pub use extension::{Backend, Extension, Lifetime};
 pub use handles::{HandleExhaustedError, Handles};
 pub use kobako_runtime::filesystem::Filesystem;
 pub use kobako_runtime::mount::{Access, MountRequest};
 pub use kobako_runtime::policy::Policy;
+
+/// What an `Event` a sampled run recorded is made of, so reading one needs no
+/// crate but this.
+pub mod trace {
+    pub use kobako_runtime::trace::{Event, Key, Phase, SpanId, Value};
+}
 
 /// The Filesystems a Sandbox mounts, and what a Host App's own one is
 /// written against, so mounting or writing one needs no crate but this.

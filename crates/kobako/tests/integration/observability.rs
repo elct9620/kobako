@@ -8,10 +8,8 @@ use std::sync::Arc;
 
 use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox_with;
-use kobako::{
-    ArgumentKind, Error, Fault, FaultKind, Handles, Key, Options, Phase, Receiver, Sandbox, Value,
-    Yielder,
-};
+use kobako::trace::{Key, Phase, Value};
+use kobako::{ArgumentKind, Error, Fault, FaultKind, Handles, Options, Receiver, Sandbox, Yielder};
 
 /// A Service that fails every call, as a Rust Service fails: with a Fault.
 struct Refuses;

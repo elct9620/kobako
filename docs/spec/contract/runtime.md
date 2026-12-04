@@ -70,6 +70,40 @@ One point a run recorded: the entry or the exit of a span.
 pub struct Event {}
 ```
 
+## `SpanId`
+
+What an entry and its exit share, so an exit names the span it closes.
+
+```rust
+pub struct SpanId {}
+```
+
+## `SpanId::get`
+
+The number a frontend shows for the id.
+
+```rust
+impl SpanId {
+    pub fn get(self) -> u32 {}
+}
+```
+
+## `Phase`
+
+Whether an event opens a span or closes one.
+
+```rust
+pub enum Phase {}
+```
+
+## `Value`
+
+One value an event carries.
+
+```rust
+pub enum Value {}
+```
+
 ## `Profile`
 
 The isolation profile an engine declares, ordered so a floor can be compared
