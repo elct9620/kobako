@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::to_vec;
+use kobako_codec::msgpack::to_vec;
 
 use super::{Arguments, Value};
 
@@ -106,7 +106,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::codec::{MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
+    use kobako_codec::msgpack::{MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
 
     use super::*;
     use crate::handles::DetachedHandles;

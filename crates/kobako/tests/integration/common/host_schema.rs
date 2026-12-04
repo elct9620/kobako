@@ -2,7 +2,7 @@
 //! the values these tests exchange with the bundled guest, and nothing the
 //! SDK's own value tree adds.
 
-use kobako_codec::msgpack::codec::{Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor};
+use kobako_codec::msgpack::{Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor};
 
 /// What the guest answers, as far as these tests read it.
 #[derive(Debug, Clone, PartialEq)]

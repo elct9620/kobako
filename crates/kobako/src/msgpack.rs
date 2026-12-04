@@ -33,7 +33,7 @@ pub use payload::RunArg;
 pub use receiver::{IntoReceiver, ValueReceiver};
 pub use value::Value;
 
-use kobako_codec::msgpack::codec::{Decode, Decoder, Error, MAX_PAYLOAD_VALUES};
+use kobako_codec::msgpack::{Decode, Decoder, Error, MAX_PAYLOAD_VALUES};
 
 /// The one `T` a guest payload holds, read within the value budget every
 /// guest payload has and refusing any bytes after it.

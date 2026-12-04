@@ -17,7 +17,7 @@
 //!       value the oracle produced after a decode + re-encode cycle.
 //!     - `length` with the high bit set (0x8000_0000): error frame. The
 //!       low 31 bits give the payload length; the first payload byte is a
-//!       single-character tag identifying the `codec::Error` variant
+//!       single-character tag identifying the `Error` variant
 //!       (`'T'`, `'I'`, `'U'`, `'H'`, `'P'`); remaining bytes are
 //!       a UTF-8 diagnostic. The Ruby side asserts no error frame is ever
 //!       emitted during a clean fuzz run.
@@ -33,7 +33,7 @@ mod frame;
 use std::io;
 
 use kobako::msgpack::Value;
-use kobako_codec::msgpack::codec::{self, Decode, Decoder, Encode, Encoder};
+use kobako_codec::msgpack::{Decode, Decoder, Encode, Encoder, Error};
 
 fn main() {
     if let Err(e) = run() {
@@ -77,20 +77,20 @@ fn roundtrip_once(input: &[u8]) -> Result<Vec<u8>, (u8, String)> {
     Ok(enc.into_bytes())
 }
 
-fn codec_to_tag(e: codec::Error) -> (u8, String) {
+fn codec_to_tag(e: Error) -> (u8, String) {
     let tag = match e {
-        codec::Error::Truncated => b'T',
-        codec::Error::InvalidType => b'I',
-        codec::Error::Utf8 => b'U',
-        codec::Error::InvalidHandle => b'H',
-        codec::Error::PayloadTooLarge => b'P',
+        Error::Truncated => b'T',
+        Error::InvalidType => b'I',
+        Error::Utf8 => b'U',
+        Error::InvalidHandle => b'H',
+        Error::PayloadTooLarge => b'P',
         // Structural faults are produced by the envelope layer, not by
         // the value-level round-trip this oracle drives; unreachable here.
-        codec::Error::Malformed(_) => b'M',
+        Error::Malformed(_) => b'M',
         // A kind added since this mapping was written. Folding it into an
         // existing tag would let the differential agree on two refusals
         // that are not the same one, so it stops here instead.
-        ref other => panic!("codec::Error kind has no differential tag: {other:?}"),
+        ref other => panic!("Error kind has no differential tag: {other:?}"),
     };
     (tag, e.to_string())
 }

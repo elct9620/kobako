@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::{from_slice, to_vec};
+use kobako_codec::msgpack::{from_slice, to_vec};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value as Json};

@@ -46,7 +46,7 @@ fn decode_value(body: &[u8]) -> Result<Value, Error> {
 mod tests {
     use std::sync::Arc;
 
-    use kobako_codec::msgpack::codec::to_vec;
+    use kobako_codec::msgpack::to_vec;
     use kobako_runtime::snapshot::Capture;
     use kobako_transport::envelope::{Outcome, TRANSPORT_ERROR};
 

@@ -1,7 +1,7 @@
 //! The invocation arguments a Run or a Call carries, in this schema's
 //! shape.
 
-use kobako_codec::msgpack::codec::{self, Decode, Decoder, Encode, Encoder};
+use kobako_codec::msgpack::{Decode, Decoder, Encode, Encoder, Error};
 
 use super::Value;
 
@@ -28,7 +28,7 @@ impl Arguments {
 impl Encode for Arguments {
     /// `kwargs` keys are Symbols (ext 0x00) on the wire. Each argument
     /// sits two levels into the frame, and its nesting counts from there.
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), codec::Error> {
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), Error> {
         encoder.write_array_len(2)?;
         encoder.write_array_len(self.args.len())?;
         for arg in &self.args {
@@ -44,14 +44,14 @@ impl Encode for Arguments {
 }
 
 impl Decode for Arguments {
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, codec::Error> {
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, Error> {
         let frame = Value::decode(decoder)?;
         // `try_into` on a Vec succeeds iff the length matches, which the
         // guard establishes.
         let [args_value, kwargs_value]: [Value; 2] = match frame {
             Value::Array(items) if items.len() == 2 => items.try_into().unwrap(),
             _ => {
-                return Err(codec::Error::Malformed(
+                return Err(Error::Malformed(
                     "an invocation payload must be a 2-element array of args and kwargs",
                 ))
             }
@@ -59,7 +59,7 @@ impl Decode for Arguments {
 
         let args = match args_value {
             Value::Array(items) => items,
-            _ => return Err(codec::Error::Malformed("payload args must be an array")),
+            _ => return Err(Error::Malformed("payload args must be an array")),
         };
         let kwargs = match kwargs_value {
             Value::Map(pairs) => {
@@ -68,7 +68,7 @@ impl Decode for Arguments {
                     match key {
                         Value::Sym(name) => out.push((name, value)),
                         _ => {
-                            return Err(codec::Error::Malformed(
+                            return Err(Error::Malformed(
                                 "payload kwargs keys must be Symbol (ext 0x00)",
                             ))
                         }
@@ -76,7 +76,7 @@ impl Decode for Arguments {
                 }
                 out
             }
-            _ => return Err(codec::Error::Malformed("payload kwargs must be a map")),
+            _ => return Err(Error::Malformed("payload kwargs must be a map")),
         };
         Ok(Arguments { args, kwargs })
     }
@@ -85,7 +85,7 @@ impl Decode for Arguments {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kobako_codec::msgpack::codec::{from_slice, to_vec};
+    use kobako_codec::msgpack::{from_slice, to_vec};
 
     // @behavior WP-001
     #[test]
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn an_argument_counts_its_nesting_from_inside_the_frame() {
-        use kobako_codec::msgpack::codec::{Error, MAX_NESTING_DEPTH};
+        use kobako_codec::msgpack::{Error, MAX_NESTING_DEPTH};
 
         // Each argument sits two levels into the `[args, kwargs]` frame.
         let nested =

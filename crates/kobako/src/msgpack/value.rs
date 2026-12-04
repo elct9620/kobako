@@ -1,7 +1,7 @@
 //! The value tree this overlay speaks, built from payload bytes and written
 //! back as the codec's `Decode` and `Encode` with its `Visitor`.
 
-use kobako_codec::msgpack::codec::{
+use kobako_codec::msgpack::{
     cautious, Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor,
     MAX_NESTING_DEPTH,
 };
@@ -130,7 +130,7 @@ impl Visitor for ValueVisitor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kobako_codec::msgpack::codec::{from_slice, to_vec};
+    use kobako_codec::msgpack::{from_slice, to_vec};
 
     fn nested(levels: usize) -> Value {
         (0..levels).fold(Value::Nil, |inner, _| Value::Array(vec![inner]))

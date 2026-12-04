@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kobako_codec::msgpack::codec::to_vec;
+use kobako_codec::msgpack::to_vec;
 
 use super::{Arguments, Value};
 

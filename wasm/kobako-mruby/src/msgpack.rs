@@ -13,7 +13,7 @@ mod convert;
 use convert::ElementsVisitor;
 
 use beni::{ForEach, FromValue, RArray, RHash, Symbol, Value};
-use kobako_codec::msgpack::codec::{Decoder, Visitor};
+use kobako_codec::msgpack::{Decoder, Visitor};
 
 use crate::codec::{Arguments, CodecError, PayloadCodec};
 use crate::runtime::Kobako;

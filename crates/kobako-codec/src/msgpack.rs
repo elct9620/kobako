@@ -15,5 +15,5 @@ pub mod codec;
 // second schema is still an addition rather than a reshuffle.
 pub use codec::{
     cautious, from_slice, to_vec, Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess,
-    Visitor,
+    Visitor, MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES,
 };

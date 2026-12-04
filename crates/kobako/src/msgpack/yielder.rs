@@ -1,6 +1,6 @@
 //! The yield position: a block's arguments and answer as value trees.
 
-use kobako_codec::msgpack::codec::{Encoder, Error};
+use kobako_codec::msgpack::{Encoder, Error};
 
 use super::Value;
 
@@ -44,7 +44,7 @@ fn decode_body(body: &[u8]) -> Result<Value, YieldError> {
 mod tests {
     use std::collections::VecDeque;
 
-    use kobako_codec::msgpack::codec::{to_vec, MAX_PAYLOAD_VALUES};
+    use kobako_codec::msgpack::{to_vec, MAX_PAYLOAD_VALUES};
     use kobako_runtime::error::Trap;
     use kobako_runtime::yielder::Yielder as RawYielder;
     use kobako_transport::envelope::YieldReply;

@@ -35,8 +35,7 @@ mod frame;
 use std::io;
 
 use kobako::msgpack::Arguments;
-use kobako_codec::msgpack::codec;
-use kobako_codec::msgpack::codec::{from_slice, to_vec, Decode, Encode};
+use kobako_codec::msgpack::{from_slice, to_vec, Decode, Encode, Error};
 
 const LIST_KINDS: u8 = b'?';
 
@@ -101,6 +100,6 @@ fn list_kinds() -> Vec<u8> {
         .into_bytes()
 }
 
-fn stringify(e: codec::Error) -> String {
+fn stringify(e: Error) -> String {
     e.to_string()
 }
