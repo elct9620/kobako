@@ -14,7 +14,7 @@ use kobako_runtime::trace::{Key, Value as TraceValue};
 
 use super::to_filesystem;
 use crate::pinned_value::PinnedValue;
-use crate::{gvl, name_of, run, symbol_name_of, value_by_name};
+use crate::{gvl, name_of, symbol_name_of, value_by_name};
 
 /// Refuse a Mount at `mount` time by the same rules an invocation builds
 /// it with, so a mistake raises where it was made.
@@ -73,22 +73,11 @@ impl Policy<MountRequest<'_>> for RubyPolicy {
             (Key::Borrowed("path"), TraceValue::text(request.path)),
             (Key::Borrowed("access"), TraceValue::text(access)),
         ];
-        let called = || {
-            let ruby = Ruby::get().expect("Ruby handle unavailable in a mount's block");
+        gvl::ask_policy("mount:policy", &asked, |ruby| {
             let block: Value = ruby.get_inner(self.block);
-            let access = to_access_name(&ruby, request.access);
-            block
-                .funcall::<_, _, Value>("call", (ruby.str_new(request.path), access))
-                .map(|answer| answer.to_bool())
-                .unwrap_or_else(|error| {
-                    let _ = run::hold(&ruby, error);
-                    false
-                })
-        };
-        gvl::reenter_as_span("mount:policy", &asked, called, |allowed| {
-            vec![(Key::Borrowed("allowed"), TraceValue::Bool(*allowed))]
+            let access = to_access_name(ruby, request.access);
+            block.funcall("call", (ruby.str_new(request.path), access))
         })
-        .unwrap_or(false)
     }
 }
 

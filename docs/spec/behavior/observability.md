@@ -1166,3 +1166,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sampled Sandbox, with a Ruby Filesystem mounted whose `open` raises `RuntimeError` |
 | When | the guest opens a file there and rescues the failure |
 | Then | the guest rescues `Errno::EIO`, and the `filesystem:call` exit names `Errno::EIO` with the `RuntimeError`'s class and message |
+
+## `OB-100` A policy that raises closes its span with what it raised
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-065` |
+| relates | `OB-066` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, with a Mount's block or a `policy(:connect)` block that raises `RuntimeError` |
+| When | the guest reaches it and rescues the failure |
+| Then | the guest's call is refused, and the policy's exit carries `allowed: false` and the `RuntimeError`'s class and message |

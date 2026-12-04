@@ -17,14 +17,15 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::ptr;
 
 use kobako_runtime::sched::{self, Task, ThreadParker};
-use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue};
+use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue, EXCEPTION};
 use kobako_runtime::Errno;
 
-use magnus::{Error as MagnusError, Ruby};
+use magnus::{prelude::*, Error as MagnusError, Ruby, Value};
 
 use super::current;
 use super::handoff;
 use super::run;
+use super::runtime::exception_of;
 
 /// What Ruby's unblocking function reaches while a region sleeps.
 struct Sleeper<'a> {
@@ -120,6 +121,42 @@ unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
         task.signal();
     }
     sleeper.parker.unpark();
+}
+
+/// Ask a Host App's policy what `call` hands it, recorded as `reenter_as_span`
+/// records a span named `name`. A policy that raises refuses, so the guest's
+/// call fails and its script goes on; the span keeps what it raised, and
+/// anything but a `StandardError` is held for the host.
+pub(crate) fn ask_policy(
+    name: &'static str,
+    entry: &Payload,
+    call: impl FnOnce(&Ruby) -> Result<Value, MagnusError>,
+) -> bool {
+    let called = || {
+        let ruby = Ruby::get().expect("Ruby handle unavailable in a policy");
+        call(&ruby).map(|answer| answer.to_bool()).map_err(|error| {
+            let raised = exception_of(&ruby, &error);
+            let _ = run::hold(&ruby, error);
+            raised
+        })
+    };
+    let answered = reenter_as_span(name, entry, called, |answered| {
+        let allowed = (
+            Key::Borrowed("allowed"),
+            TraceValue::Bool(matches!(answered, Ok(true))),
+        );
+        match answered {
+            Err(Some(raised)) => vec![
+                allowed,
+                (
+                    EXCEPTION,
+                    TraceValue::exception(raised.class.clone(), raised.message.clone()),
+                ),
+            ],
+            _ => vec![allowed],
+        }
+    });
+    matches!(answered, Some(Ok(true)))
 }
 
 /// Run `f` as `reenter` does, recorded as a span named `name` from the call

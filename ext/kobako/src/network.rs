@@ -96,21 +96,10 @@ impl RubyPolicy {
             (Key::Borrowed("hook"), TraceValue::text(hook)),
             (Key::Borrowed("method"), TraceValue::text(self.method)),
         ];
-        let called = || {
-            let ruby = Ruby::get().expect("Ruby handle unavailable in an entry's policy");
+        gvl::ask_policy("network:policy", &entry, |ruby| {
             let receiver: Value = ruby.get_inner(self.receiver);
-            asked(&ruby)
-                .and_then(|asked| receiver.funcall::<_, _, Value>(self.method, (asked,)))
-                .map(|answer| answer.to_bool())
-                .unwrap_or_else(|error| {
-                    let _ = run::hold(&ruby, error);
-                    false
-                })
-        };
-        gvl::reenter_as_span("network:policy", &entry, called, |allowed| {
-            vec![(Key::Borrowed("allowed"), TraceValue::Bool(*allowed))]
+            asked(ruby).and_then(|asked| receiver.funcall(self.method, (asked,)))
         })
-        .unwrap_or(false)
     }
 }
 
