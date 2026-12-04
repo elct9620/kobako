@@ -148,7 +148,7 @@ A record has a fixed room, so a long run costs no more than a short one. It keep
 
 | Limit | Value | Precedent |
 |---|---|---|
-| events per run | 2048 | Cloudflare's 1024 open spans |
+| events per run | 2048 | Cloudflare's 1024 open spans, as a run's total |
 | guest events per run | 2048 | the same, in a room of their own |
 | bytes per text | 4096 | Linux's `trace_marker` write |
 

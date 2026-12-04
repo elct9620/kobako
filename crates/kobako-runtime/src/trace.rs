@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 /// The events one run keeps of kobako's own spans, entries and exits
-/// together. 1024 spans, as Cloudflare's tail workers keep at most 1024 open
-/// spans.
+/// together. 1024 spans, the most Cloudflare's tail workers keep open at
+/// once, held as the run's total, so a long run costs no more than a short
+/// one.
 pub const MAX_EVENTS: usize = 2048;
 
 /// The events one run keeps of the guest's own spans, in a room apart from
