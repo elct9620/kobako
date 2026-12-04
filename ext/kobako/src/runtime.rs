@@ -97,7 +97,6 @@ fn ended_by(
     }
 }
 
-/// The name `Module#name` gives `class`, empty for an anonymous one.
 /// `error` as the run's record names an exception, by its class and
 /// message; `None` for what is no exception, as a `throw`.
 pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
@@ -116,6 +115,7 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
     }
 }
 
+/// The name `Module#name` gives `class`, empty for an anonymous one.
 fn class_name(ruby: &Ruby, class: impl IntoValue) -> String {
     class
         .into_value_with(ruby)

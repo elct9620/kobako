@@ -294,13 +294,19 @@ impl TraceBuffer {
     }
 }
 
+/// Put `payload` over `kept`, each key it gives replacing the value `kept`
+/// had for it.
+fn put_over(kept: &mut Vec<(Key, Value)>, payload: &Payload) {
+    kept.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
+    kept.extend_from_slice(payload);
+}
+
 impl State {
     /// Write the exit closing `id`, carrying what it recorded under what
     /// `payload` gives.
     fn close(&mut self, id: SpanId, name: &'static str, time: Duration, payload: &Payload) {
         let mut kept = self.recorded.remove(&id).unwrap_or_default();
-        kept.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
-        kept.extend_from_slice(payload);
+        put_over(&mut kept, payload);
         self.events.push(exit_event(id, name, time, &kept));
     }
 
@@ -405,9 +411,7 @@ impl Recorder for TraceBuffer {
         if !open {
             return;
         }
-        let kept = state.recorded.entry(id).or_default();
-        kept.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
-        kept.extend_from_slice(payload);
+        put_over(state.recorded.entry(id).or_default(), payload);
     }
 
     fn count_dropped(&self) {

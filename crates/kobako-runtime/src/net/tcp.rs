@@ -1737,7 +1737,7 @@ mod tests {
             let buffer = Arc::new(TraceBuffer::new());
             let recorder: Arc<dyn Recorder> = buffer.clone();
             crate::sched::run_task(None, None, Some(recorder), || {
-                // Held connecting as RT-377 holds it, its span open.
+                // Held connecting, as a socket shut down mid-connect is, its span open.
                 let mut state = sock.state();
                 state.phase = Phase::Connecting;
                 state.connecting = Span::enter("net:connect", &[]).map(Span::detach);

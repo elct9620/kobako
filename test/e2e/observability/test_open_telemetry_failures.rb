@@ -33,7 +33,8 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
     thread = Thread.new { stall_body(server.accept) }
     yield server.addr[1]
   ensure
-    thread&.value&.close
+    held = thread&.join(10)&.value
+    held&.close
     server&.close
   end
 
