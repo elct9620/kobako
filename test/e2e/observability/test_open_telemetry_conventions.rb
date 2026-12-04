@@ -130,4 +130,15 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
                  "a guest's Kobako.instrument(\"parse\") with two 3000-byte text fields must become a span " \
                  "carrying the first field and kobako.dropped_fields 1"
   end
+
+  # @behavior OB-104
+  def test_a_guest_field_with_an_empty_key_is_left_out_and_counted
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
+    execution = sandbox.eval(%(Kobako.instrument("parse", "" => 1, rows: 2) { 1 }))
+    attributes = span_of(execution, "parse")&.attributes
+
+    assert_equal({ "rows" => 2, "kobako.dropped_fields" => 1 }, attributes,
+                 "a guest's Kobako.instrument(\"parse\") with a field under the empty key and rows: 2 must become a " \
+                 "span carrying rows and kobako.dropped_fields 1, and no attribute with an empty key")
+  end
 end

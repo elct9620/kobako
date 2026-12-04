@@ -1219,3 +1219,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, with a bearer credential whose block raises `RuntimeError` |
 | When | the guest sends a bound HTTPS request and rescues the failure |
 | Then | the request is refused, and the `network:credential` exit carries the `RuntimeError`'s class and message |
+
+## `OB-104` An OpenTelemetry subscriber leaves out a guest field with an empty key
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-090` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the guest calls `Kobako.instrument` with a field under an empty key and the field `rows` |
+| Then | the span carries `rows` and `kobako.dropped_fields` of 1. OpenTelemetry allows no attribute with an empty key |

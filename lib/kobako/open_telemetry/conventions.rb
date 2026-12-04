@@ -76,9 +76,14 @@ module Kobako
 
       def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
 
-      # A guest's keys stay its own, all but the ones kobako adds.
+      # A guest's keys stay its own, all but the ones kobako adds. An empty
+      # key names no attribute OpenTelemetry allows, so its field is left out
+      # and counted with the ones the guest left out.
       def guest_attributes(payload)
-        payload.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
+        kept = payload.reject { |key, _| key.empty? }
+        left_out = payload.size - kept.size
+        kept[:dropped_fields] = kept.fetch(:dropped_fields, 0) + left_out if left_out.positive?
+        kept.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
       end
 
       def known_method(method) = (method if known_methods.include?(method))
