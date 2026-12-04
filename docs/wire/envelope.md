@@ -141,6 +141,7 @@ A span request marks a span of the guest's own. The host records it without call
 | Span Exit | `failed` | `u8` | `0`, or `1` when `class` and `message` follow |
 | Span Exit | `class`, `message` | `bytes` each | the exception, UTF-8 |
 | Span Exit | `fields` | `u32` count, then each field | the payload, in order |
+| Span Exit | `dropped_fields` | `u32` | the fields the guest could not read and left out |
 
 Each field is a `bytes` UTF-8 key, a `u8` kind, then its value.
 

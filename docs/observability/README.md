@@ -109,7 +109,7 @@ Guest                     Endpoint                  Recorder
 
 - (a) The label, cut to 64 bytes, as Cloudflare cuts a span name.
 - (b) Every entry gets an id, so the guest never learns whether its run is recorded.
-- (c) An exit that does not close the guest's innermost span, at the frame that opened it, counts as dropped. One that does carries `dropped_fields` when it kept only some fields, as OTLP counts a span's dropped attributes on that span.
+- (c) An exit that does not close the guest's innermost span, at the frame that opened it, counts as dropped. One that does carries `dropped_fields` when it kept only some fields, as OTLP counts a span's dropped attributes on that span. A field the guest cannot read counts there too, while the rest stand, as OpenTelemetry keeps each attribute apart.
 
 | Guard | Why |
 |---|---|

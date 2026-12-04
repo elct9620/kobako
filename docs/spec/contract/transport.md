@@ -218,7 +218,7 @@ pub struct SpanEntry {}
 
 ## `SpanExit`
 
-A guest's request that the host close the span an entry opened, with its payload.
+A guest's request to close the span an entry opened, with its payload and the fields it left out.
 
 ```rust
 pub struct SpanExit {}

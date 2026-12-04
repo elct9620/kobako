@@ -653,17 +653,18 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest calls `Kobako.instrument("parse", rows: 2)` with a block |
 | Then | a span named `parse` from the tracer `kobako.guest` carries the attribute `rows` |
 
-## `OB-059` An instrument block whose payload cannot be read still answers its value
+## `OB-059` An instrument field that cannot be read is left out and counted
 
 | Attribute | Value |
 | --- | --- |
 | refines | `OB-045` |
+| relates | `OB-051` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose sample rate is one |
-| When | the guest's instrument block adds a payload key whose `to_s` raises, then returns 42 |
-| Then | the script answers 42, and the `guest:instrument` exit carries no payload |
+| When | the guest's instrument block adds `ok: 1` and a key whose `to_s` raises, then returns 42 |
+| Then | the script answers 42, and the `guest:instrument` exit carries `ok: 1` and `dropped_fields: 1` |
 
 ## `OB-060` A guest's name lookup is recorded from the name to its addresses
 
@@ -1179,3 +1180,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, with a Mount's block or a `policy(:connect)` block that raises `RuntimeError` |
 | When | the guest reaches it and rescues the failure |
 | Then | the guest's call is refused, and the policy's exit carries `allowed: false` and the `RuntimeError`'s class and message |
+
+## `OB-101` An instrument field UTF-8 cannot spell keeps its text
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-045` |
+| relates | `OB-097` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one |
+| When | the guest's instrument block adds a key and a String value, each holding a byte UTF-8 cannot spell |
+| Then | the `guest:instrument` exit carries that field in UTF-8, each such byte replaced and the rest kept |

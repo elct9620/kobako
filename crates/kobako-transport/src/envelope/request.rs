@@ -169,6 +169,7 @@ mod tests {
                     id: 3,
                     exception: None,
                     fields: Vec::new(),
+                    dropped_fields: 0,
                 })
                 .encode(),
             ),
@@ -191,6 +192,7 @@ mod tests {
                     0, 0, 0, 3, // id
                     0, // failed
                     0, 0, 0, 0, // fields
+                    0, 0, 0, 0, // dropped fields
                 ],
             ),
             "each request through Downcall and Upcall must open with its operation's tag \

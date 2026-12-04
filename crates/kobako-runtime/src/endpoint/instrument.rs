@@ -75,7 +75,8 @@ impl Spans {
 }
 
 /// What `exit` records: its exception, then its fields while they fit, and
-/// how many it left out. The exception takes its room first, so the whole
+/// how many it left out, the guest's own count of what it could not read
+/// among them. The exception takes its room first, so the whole
 /// exit stays within `MAX_FIELD_BYTES`. A field naming a key kobako writes
 /// itself leaves every field out, so the span closes with none the guest
 /// sent. The count rides the span, as OTLP counts a span's dropped
@@ -97,7 +98,7 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
             (kept <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
-    let dropped = exit.fields.len() - payload.len();
+    let dropped = exit.fields.len() - payload.len() + exit.dropped_fields as usize;
     if dropped > 0 {
         let count = i64::try_from(dropped).unwrap_or(i64::MAX);
         payload.push((Key::Borrowed("dropped_fields"), Value::Integer(count)));
@@ -166,6 +167,7 @@ mod tests {
             id,
             exception: None,
             fields,
+            dropped_fields: 0,
         }
     }
 
@@ -228,6 +230,27 @@ mod tests {
             (vec!["a", "dropped_fields"], Some(1), 0),
             "a guest exit with two 3000-byte text fields must keep the first and count the second \
              as one dropped field on its span, losing no event"
+        );
+    }
+
+    // @behavior OB-059
+    #[test]
+    fn the_fields_a_guest_left_out_count_on_its_span() {
+        let trace = recorded(|spans, _| {
+            let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
+            spans.exit(
+                0,
+                SpanExit {
+                    dropped_fields: 2,
+                    ..exit(id, vec![("a", FieldValue::Integer(1))])
+                },
+            );
+        });
+        assert_eq!(
+            (dropped_fields_of(&trace), trace.dropped_events),
+            (Some(2), 0),
+            "a guest exit carrying one field and saying it left two out must count two dropped \
+             fields on its span, losing no event"
         );
     }
 
@@ -298,6 +321,7 @@ mod tests {
                         id,
                         exception: Some(("RuntimeError", message)),
                         fields: vec![("a", FieldValue::Text(&field))],
+                        dropped_fields: 0,
                     },
                 );
             });

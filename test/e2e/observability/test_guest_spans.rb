@@ -41,18 +41,28 @@ class TestObservabilityGuestSpans < Minitest::Test
     Kobako.instrument("x") do |payload|
       key = Object.new
       def key.to_s = raise("unreadable")
+      payload[:ok] = 1
       payload[key] = 1
       42
     end
   RUBY
 
   # @behavior OB-059
-  def test_an_instrument_block_whose_payload_cannot_be_read_still_answers_its_value
+  def test_an_instrument_field_that_cannot_be_read_is_left_out_and_counted
     execution = sampled.eval(UNREADABLE)
 
-    assert_equal [42, {}], [execution.value, exit_of(execution.events)&.payload],
-                 "a guest's instrument block adding a key whose to_s raises must still answer 42 and close its " \
-                 "guest:instrument span with no payload"
+    assert_equal [42, { ok: 1, dropped_fields: 1 }], [execution.value, exit_of(execution.events)&.payload],
+                 "a guest's instrument block adding ok: 1 and a key whose to_s raises must still answer 42 and " \
+                 "close its guest:instrument span with ok: 1 and dropped_fields: 1"
+  end
+
+  # @behavior OB-101
+  def test_an_instrument_field_utf8_cannot_spell_keeps_its_text
+    script = 'Kobako.instrument("x") { |payload| payload["k\xff"] = "v\xff"; 42 }'
+
+    assert_equal({ k�: "v�" }, exit_of(sampled.eval(script).events)&.payload,
+                 "a guest's instrument block adding the key \"k\\xff\" with the value \"v\\xff\" must close its " \
+                 "guest:instrument span with that field in UTF-8, each byte UTF-8 cannot spell replaced")
   end
 
   # @behavior OB-046

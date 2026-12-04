@@ -34,12 +34,14 @@ pub struct SpanEntry<'a> {
 }
 
 /// The guest's request that the host close the span `id` names, with the
-/// exception that ended its block, if one did, and its payload in order.
+/// exception that ended its block, if one did, its payload in order, and
+/// how many of its fields the guest could not read and left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpanExit<'a> {
     pub id: u32,
     pub exception: Option<(&'a str, &'a str)>,
     pub fields: Vec<(&'a str, FieldValue<'a>)>,
+    pub dropped_fields: u32,
 }
 
 /// One payload value a span exit carries. A float travels as the bits of
@@ -91,11 +93,13 @@ impl<'a> SpanExit<'a> {
             let key = reader.read_text()?;
             fields.push((key, read_field_value(&mut reader)?));
         }
+        let dropped_fields = reader.read_u32()?;
         reader.finish()?;
         Ok(SpanExit {
             id,
             exception,
             fields,
+            dropped_fields,
         })
     }
 
@@ -117,7 +121,7 @@ impl<'a> SpanExit<'a> {
             writer.bytes(key.as_bytes());
             write_field_value(writer, *field);
         }
-        writer
+        writer.u32(self.dropped_fields)
     }
 }
 
@@ -160,6 +164,7 @@ mod tests {
             id: 7,
             exception: Some(("RuntimeError", "boom")),
             fields,
+            dropped_fields: 2,
         }
     }
 
@@ -190,6 +195,7 @@ mod tests {
         expected.extend_from_slice(&[0, 0, 0, 1, b'f', 3]);
         expected.extend_from_slice(&[0x3f, 0xf8, 0, 0, 0, 0, 0, 0]);
         expected.extend_from_slice(&[0, 0, 0, 1, b't', 4, 0, 0, 0, 1, b'x']);
+        expected.extend_from_slice(&[0, 0, 0, 2]); // two fields left out
         let encoded = Upcall::SpanExit(exit.clone()).encode();
         assert_eq!(
             encoded, expected,
@@ -224,7 +230,8 @@ mod tests {
     #[test]
     fn a_field_kind_the_registry_lacks_is_refused() {
         let mut bytes = Upcall::SpanExit(exit_with(vec![("k", FieldValue::Nil)])).encode();
-        *bytes.last_mut().unwrap() = 5;
+        let kind = bytes.len() - 5;
+        bytes[kind] = 5;
         assert!(
             Upcall::decode(&bytes).is_err(),
             "a span exit holding a field of kind 5 must be refused"
@@ -237,10 +244,11 @@ mod tests {
             id: 1,
             exception: None,
             fields: Vec::new(),
+            dropped_fields: 0,
         })
         .encode();
-        let count = bytes.len() - 4;
-        bytes[count..].copy_from_slice(&u32::MAX.to_be_bytes());
+        let count = bytes.len() - 8;
+        bytes[count..count + 4].copy_from_slice(&u32::MAX.to_be_bytes());
         assert!(
             Upcall::decode(&bytes).is_err(),
             "a span exit counting more fields than its bytes hold must be refused before it \

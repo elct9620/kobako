@@ -3,12 +3,14 @@
 //!
 //! The block form alone closes every span it opens. The payload is yielded
 //! to the block and sent with the exit, so what the block adds reaches the
-//! record. The guest never learns whether its run is recorded: a host that
+//! trace. The guest never learns whether its run is recorded: a host that
 //! serves no spans and a run left out of the sample both run the block the
 //! same way.
 
+use std::ffi::CStr;
+
 use beni::prelude::*;
-use beni::{Error, Mrb, Proc, RHash, Symbol, Value};
+use beni::{Error, Mrb, Proc, RHash, Value};
 use kobako_core::{enter_span, exit_span};
 use kobako_transport::envelope::{span, FieldValue, SpanExit};
 
@@ -61,9 +63,10 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
         )),
         _ => None,
     };
-    // A payload that cannot be read still closes the span, and what the
-    // block did stands either way.
-    let fields = fields_of(mrb, payload).unwrap_or_default();
+    // A field that cannot be read is left out and counted, as OpenTelemetry
+    // keeps each attribute apart; the span closes and what the block did
+    // stands either way.
+    let (fields, dropped_fields) = fields_of(mrb, payload);
     exit_span(SpanExit {
         id,
         exception: exception
@@ -73,32 +76,52 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
             .iter()
             .map(|(key, value)| (key.as_str(), field_value_of(value)))
             .collect(),
+        dropped_fields,
     });
     ran
 }
 
-/// A payload key as the exit names it: a Symbol by its name, anything
-/// else by its `to_s`.
+/// A payload key as the exit names it: its `to_s`, which names a Symbol by
+/// its name.
 fn key_name_of(mrb: &Mrb, key: Value) -> Result<String, Error> {
-    match Symbol::from_value(key) {
-        Some(symbol) => symbol.name(mrb),
-        None => key.funcall(mrb, c"to_s", ()),
+    text_of(mrb, key, c"to_s")
+}
+
+/// What `method` answers of `value`, in UTF-8: a byte UTF-8 cannot spell is
+/// replaced, as an exception's message is, so its text still reaches the
+/// trace.
+fn text_of(mrb: &Mrb, value: Value, method: &CStr) -> Result<String, Error> {
+    let text: Value = value.funcall(mrb, method, ())?;
+    match Vec::<u8>::from_value(text) {
+        Some(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        None => Err(Error::new(
+            mrb,
+            mrb.exception_type_error()?,
+            "a payload's text is not a String",
+        )),
     }
 }
 
-/// The payload's pairs in order, each value as the exit carries it.
-fn fields_of(mrb: &Mrb, payload: RHash) -> Result<Vec<(String, ExitValue)>, Error> {
+/// The payload's pairs in order, each value as the exit carries it, and how
+/// many pairs it left out because reading one raised.
+fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, ExitValue)>, u32) {
     let keys = payload.keys(mrb).entries(mrb).collect::<Vec<_>>();
-    keys.into_iter()
-        .map(|key| {
-            let value: Value = payload.aref(mrb, key)?;
-            Ok((key_name_of(mrb, key)?, exit_value_of(mrb, value)?))
+    let mut dropped = 0;
+    let fields = keys
+        .into_iter()
+        .filter_map(|key| {
+            let field = payload
+                .aref(mrb, key)
+                .and_then(|value: Value| Ok((key_name_of(mrb, key)?, exit_value_of(mrb, value)?)));
+            dropped += u32::from(field.is_err());
+            field.ok()
         })
-        .collect()
+        .collect();
+    (fields, dropped)
 }
 
 /// `value` as the exit carries it. A Symbol travels as its name; a value
-/// the wire has no kind for travels as its `inspect`, so the record still
+/// the wire has no kind for travels as its `inspect`, so the trace still
 /// says what it was.
 fn exit_value_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
     if let Some(int) = i64::from_value(value) {
@@ -111,9 +134,8 @@ fn exit_value_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
         "NilClass" => ExitValue::Nil,
         "TrueClass" => ExitValue::Bool(true),
         "FalseClass" => ExitValue::Bool(false),
-        "String" => ExitValue::Text(value.funcall(mrb, c"to_s", ())?),
-        "Symbol" => ExitValue::Text(key_name_of(mrb, value)?),
-        _ => ExitValue::Text(value.funcall(mrb, c"inspect", ())?),
+        "String" | "Symbol" => ExitValue::Text(text_of(mrb, value, c"to_s")?),
+        _ => ExitValue::Text(text_of(mrb, value, c"inspect")?),
     })
 }
 
