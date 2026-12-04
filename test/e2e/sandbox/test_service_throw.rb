@@ -46,7 +46,31 @@ class TestE2EServiceThrow < Minitest::Test
     print caught, " ensured=", $ensured
   RUBY
 
+  RESCUING = <<~RUBY
+    require "kobako"
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym)
+    each = lambda do |&block|
+      block.call
+    rescue Exception => e
+      $rescued = e.class
+    end
+    sandbox.bind("Host::Each", each)
+    sandbox.bind("Host::Interrupt", -> { raise Interrupt })
+    begin
+      sandbox.eval("Host::Each.call { Host::Interrupt.call }")
+    rescue Exception => e
+      print $rescued, " ", e.class
+    end
+  RUBY
+
   %i[hold release].each do |gvl|
+    # @behavior S-305
+    define_method(:"test_a_service_rescuing_an_interrupt_through_its_yield_keeps_it_under_#{gvl}") do
+      assert_equal "Interrupt Kobako::TrapError", run_ruby(RESCUING, gvl.to_s),
+                   "a Service rescuing Exception around a yield whose block calls a Service raising Interrupt " \
+                   "must rescue the Interrupt, while Sandbox#eval with gvl: :#{gvl} still raises Kobako::TrapError"
+    end
+
     # @behavior S-304
     define_method(:"test_a_throw_from_a_service_a_guest_block_calls_reaches_its_catch_under_#{gvl}") do
       assert_equal "42 ensured=1", run_ruby(YIELDING, gvl.to_s),
