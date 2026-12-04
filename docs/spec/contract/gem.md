@@ -573,7 +573,7 @@ end
 
 ## `Kobako::Execution#dropped_events`
 
-How many events a sampled run could not keep.
+How many events a sampled run could not keep whole.
 
 ```ruby
 module Kobako

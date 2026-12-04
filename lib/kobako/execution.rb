@@ -32,8 +32,10 @@ module Kobako
     # Sandbox's +sample_rate+ left out, which records nothing.
     def events = @events&.to_a
 
-    # How many events the run could not keep: past its record's room, or a
-    # guest's exit the record refused; +nil+ for a run left out of the sample.
+    # How many events the run could not keep whole: each entry past its
+    # record's room, counted once for it and its exit, and each guest exit
+    # the record refused or cut short; +nil+ for a run left out of the
+    # sample.
     def dropped_events = @events&.dropped
 
     # The wall-clock Time each Event#time counts from; +nil+ for a run left

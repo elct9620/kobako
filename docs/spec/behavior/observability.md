@@ -575,7 +575,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an open guest span |
 | When | the guest closes it with two text fields of 3000 bytes each |
-| Then | the exit keeps the first field and leaves out the second |
+| Then | the exit keeps the first field and leaves out the second. The exit counts as dropped, as it was not kept whole |
 
 ## `OB-052` A guest's spans fill a room apart from kobako's
 

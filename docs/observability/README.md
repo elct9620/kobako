@@ -107,7 +107,7 @@ Guest                     Endpoint                  Recorder
 
 - (a) The label, cut to 64 bytes, as Cloudflare cuts a span name.
 - (b) Every entry gets an id, so the guest never learns whether its run is recorded.
-- (c) The exit counts as dropped unless it closes the guest's innermost span, at the frame that opened it.
+- (c) The exit counts as dropped unless it closes the guest's innermost span, at the frame that opened it, and keeps every field.
 
 | Guard | Why |
 |---|---|

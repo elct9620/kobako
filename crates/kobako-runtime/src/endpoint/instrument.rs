@@ -66,7 +66,10 @@ impl Spans {
                 recorder.count_dropped();
             } else if let Some(event) = self.open.pop().and_then(|open| open.event) {
                 let payload = payload_of(&exit);
-                if payload.is_none() {
+                if payload
+                    .as_ref()
+                    .is_none_or(|kept| kept.len() < sent_of(&exit))
+                {
                     recorder.count_dropped();
                 }
                 recorder.exit(event, &payload.unwrap_or_default());
@@ -96,6 +99,11 @@ fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
         payload.push((Key::Borrowed("exception"), Value::exception(class, message)));
     }
     Some(payload)
+}
+
+/// How many pairs `exit` sent: its fields, and its exception if it has one.
+fn sent_of(exit: &SpanExit<'_>) -> usize {
+    exit.fields.len() + usize::from(exit.exception.is_some())
 }
 
 /// The bytes the record spends keeping one field: the pair itself, its
@@ -193,10 +201,10 @@ mod tests {
             .map(|(key, _)| key.as_ref())
             .collect();
         assert_eq!(
-            keys,
-            ["a"],
-            "a guest exit with two 3000-byte text fields must keep the first and leave out the \
-             second"
+            (keys, trace.dropped),
+            (vec!["a"], 1),
+            "a guest exit with two 3000-byte text fields must keep the first, leave out the \
+             second, and count as dropped"
         );
     }
 
