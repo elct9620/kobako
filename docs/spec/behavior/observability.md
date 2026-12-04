@@ -1140,3 +1140,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sampled Sandbox, and a Service that raises with a binary message holding a byte UTF-8 cannot spell |
 | When | the guest calls the Service and rescues the failure |
 | Then | the `service:call` exit carries the message in UTF-8, the byte replaced and the rest kept |
+
+## `OB-098` A guest span's exception takes its room from its exit's 4096 bytes
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-051` |
+| relates | `OB-047` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open guest span |
+| When | the guest closes it with an exception whose message is 3000 bytes, and a text field of 3000 bytes |
+| Then | the exit carries the exception whole and `dropped_fields: 1`, as the exception takes its room first. A longer message keeps only what the room holds |

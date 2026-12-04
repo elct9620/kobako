@@ -74,13 +74,20 @@ impl Spans {
     }
 }
 
-/// What `exit` records: its fields while they fit, how many it left out,
-/// and its exception. A field naming a key kobako writes itself leaves
-/// every field out, so the span closes with none the guest sent. The count
-/// rides the span, as OTLP counts a span's dropped attributes on it.
+/// What `exit` records: its exception, then its fields while they fit, and
+/// how many it left out. The exception takes its room first, so the whole
+/// exit stays within `MAX_FIELD_BYTES`. A field naming a key kobako writes
+/// itself leaves every field out, so the span closes with none the guest
+/// sent. The count rides the span, as OTLP counts a span's dropped
+/// attributes on it.
 fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
     let refused = exit.fields.iter().any(|(key, _)| span::is_reserved(key));
     let mut kept = 0;
+    let exception = exit.exception.map(|(class, message)| {
+        kept = size_of::<(Key, Value)>();
+        let class = charged(class, &mut kept);
+        Value::exception(class, charged(message, &mut kept))
+    });
     let mut payload: Vec<(Key, Value)> = exit
         .fields
         .iter()
@@ -95,10 +102,18 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
         let count = i64::try_from(dropped).unwrap_or(i64::MAX);
         payload.push((Key::Borrowed("dropped_fields"), Value::Integer(count)));
     }
-    if let Some((class, message)) = exit.exception {
-        payload.push((EXCEPTION, Value::exception(class, message)));
+    if let Some(exception) = exception {
+        payload.push((EXCEPTION, exception));
     }
     payload
+}
+
+/// The first bytes of `text` the exit's room still holds after `kept`,
+/// charged to it.
+fn charged<'a>(text: &'a str, kept: &mut usize) -> &'a str {
+    let charged = trace::truncate(text, MAX_FIELD_BYTES.saturating_sub(*kept));
+    *kept += charged.len();
+    charged
 }
 
 /// The bytes the record spends keeping one field: the pair itself, its
@@ -264,6 +279,49 @@ mod tests {
         assert_eq!(
             trace.dropped_events, 1,
             "the refused guest exit must be counted as dropped"
+        );
+    }
+
+    // @behavior OB-098
+    #[test]
+    fn an_exception_takes_its_room_from_its_exits_4096_bytes() {
+        let closed = |message: &str| {
+            let field = "y".repeat(3000);
+            let trace = recorded(|spans, _| {
+                let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
+                spans.exit(
+                    0,
+                    SpanExit {
+                        id,
+                        exception: Some(("RuntimeError", message)),
+                        fields: vec![("a", Field::Text(&field))],
+                    },
+                );
+            });
+            let exception = guest_exit(&trace)
+                .expect("the span closes")
+                .payload
+                .iter()
+                .find_map(|(key, value)| match (key.as_ref(), value) {
+                    ("exception", Value::List(pair)) => match pair.as_slice() {
+                        [_, Value::Text(message)] => Some(message.len()),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+            (exception, dropped_fields_of(&trace))
+        };
+        assert_eq!(
+            closed(&"x".repeat(3000)),
+            (Some(3000), Some(1)),
+            "a guest exit with an exception of a 3000-byte message and a 3000-byte text field \
+             must keep the exception whole and count the field as one dropped field"
+        );
+        let (kept, _) = closed(&"x".repeat(5000));
+        assert!(
+            kept.is_some_and(|kept| kept < MAX_FIELD_BYTES),
+            "a guest exit with an exception of a 5000-byte message must keep only what the \
+             exit's 4096 bytes hold"
         );
     }
 
