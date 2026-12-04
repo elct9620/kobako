@@ -276,10 +276,7 @@ fn reply_to<G: GuestInstance>(
     };
     if let Some(span) = span {
         match (&failed, &answer) {
-            (Some(failed), _) => span.exit(&[(
-                EXCEPTION,
-                Value::exception(failed.class.as_str(), failed.message.as_str()),
-            )]),
+            (Some(failed), _) => span.exit(&[(EXCEPTION, Value::from(failed))]),
             (None, Ok(_)) => span.exit(&[]),
             (None, Err(_)) => drop(span),
         }

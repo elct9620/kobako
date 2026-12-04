@@ -146,13 +146,7 @@ pub(crate) fn ask_policy(
             TraceValue::Bool(matches!(answered, Ok(true))),
         );
         match answered {
-            Err(Some(raised)) => vec![
-                allowed,
-                (
-                    EXCEPTION,
-                    TraceValue::exception(raised.class.clone(), raised.message.clone()),
-                ),
-            ],
+            Err(Some(raised)) => vec![allowed, (EXCEPTION, TraceValue::from(raised))],
             _ => vec![allowed],
         }
     });
@@ -287,7 +281,6 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use kobako_runtime::wait::do_poll;
-    use magnus::{prelude::*, Value};
     use rb_sys_test_helpers::ruby_test;
 
     use super::*;

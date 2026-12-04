@@ -25,6 +25,9 @@ pub const MAX_GUEST_EVENTS: usize = 2048;
 /// The name of every span a guest marks itself.
 pub const GUEST_SPAN: &str = "guest:instrument";
 
+/// The name of the span a Frontend opens around a whole run.
+pub const ROOT_SPAN: &str = "sandbox:invocation";
+
 /// The bytes one text value keeps, as Linux caps one write to `trace_marker`
 /// at 4096 bytes.
 pub const MAX_TEXT_BYTES: usize = 4096;
@@ -85,6 +88,12 @@ impl Value {
             crate::Errno::Other(known) => Self::exception(class, known.clone()),
             _ => Self::exception(class, format!("{err:?}")),
         }
+    }
+}
+
+impl From<&crate::dispatch::Exception> for Value {
+    fn from(exception: &crate::dispatch::Exception) -> Self {
+        Self::exception(exception.class.as_str(), exception.message.as_str())
     }
 }
 

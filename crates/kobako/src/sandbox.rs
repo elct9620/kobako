@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
 use kobako_runtime::snapshot::{failure_of, Completion, Snapshot};
-use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION};
+use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION, ROOT_SPAN};
 use kobako_transport::envelope::name::is_constant_name;
 #[cfg(feature = "wasmtime")]
 use kobako_wasmtime::{Config, Driver};
@@ -384,7 +384,7 @@ impl Sandbox {
         let buffer = draw_sample(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()
-            .and_then(|buffer| buffer.enter("sandbox:invocation", None, &[]));
+            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let snapshot = self
             .runtime
@@ -466,7 +466,7 @@ fn root_exit_of(snapshot: &Snapshot, verb: &str) -> Vec<(Key, Value)> {
         Completion::Outcome(outcome) => failure_of(outcome, verb),
     };
     failure
-        .map(|failure| vec![(EXCEPTION, Value::exception(failure.class, failure.message))])
+        .map(|failure| vec![(EXCEPTION, Value::from(&failure))])
         .unwrap_or_default()
 }
 

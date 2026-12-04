@@ -39,7 +39,9 @@ use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{failure_of, Completion, Snapshot as RuntimeSnapshot};
-use kobako_runtime::trace::{Key, Recorder, TraceBuffer, Value as TraceValue, EXCEPTION};
+use kobako_runtime::trace::{
+    Key, Recorder, TraceBuffer, Value as TraceValue, EXCEPTION, ROOT_SPAN,
+};
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
 
@@ -63,8 +65,7 @@ fn root_exit_of(
     verb: &str,
     held: Option<&run::Escape>,
 ) -> Vec<(Key, TraceValue)> {
-    let exception =
-        |class: String, message: String| vec![(EXCEPTION, TraceValue::exception(class, message))];
+    let exception = |failure: Exception| vec![(EXCEPTION, TraceValue::from(&failure))];
     if let Some(held) = held {
         if let ErrorType::Jump(tag) = held.error().error_type() {
             return vec![(
@@ -73,17 +74,17 @@ fn root_exit_of(
             )];
         }
         return exception_of(ruby, held.error())
-            .map(|raised| exception(raised.class, raised.message))
+            .map(exception)
             .unwrap_or_default();
     }
     match &snapshot.completion {
-        Completion::Trap(trap) => exception(
+        Completion::Trap(trap) => exception(Exception::new(
             class_name(ruby, errors::trap_class(ruby, trap)),
             trap.to_string(),
-        ),
-        Completion::Outcome(outcome) => failure_of(outcome, verb)
-            .map(|failure| exception(failure.class, failure.message))
-            .unwrap_or_default(),
+        )),
+        Completion::Outcome(outcome) => {
+            failure_of(outcome, verb).map(exception).unwrap_or_default()
+        }
     }
 }
 
@@ -525,7 +526,7 @@ impl Runtime {
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()
-            .and_then(|buffer| buffer.enter("sandbox:invocation", None, &[]));
+            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let (ran, held, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
