@@ -9,6 +9,9 @@ module Kobako
     #
     # The root span is a child of whatever span is current where the run was
     # called, so a run inside a request's span joins that request's trace.
+    # An HTTP request's span is named by its method when the method is known,
+    # and +OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS+, a comma-separated list,
+    # replaces the methods the conventions know.
     class Subscriber
       # A subscriber on +tracer_provider+, or on the global
       # <tt>OpenTelemetry.tracer_provider</tt> when none is given. Raises

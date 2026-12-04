@@ -940,3 +940,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, and a guest name lookup its resolver has not answered |
 | When | the guest drops the lookup |
 | Then | the `net:name_lookup` span closes then as forced |
+
+## `OB-082` The known HTTP methods a Host App lists replace the conventions' list
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-072` |
+
+| Step | Statement |
+| --- | --- |
+| Given | `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` set to `POST`, and a sampled run whose guest sent a GET |
+| When | the run is handed to an OpenTelemetry subscriber |
+| Then | the span is named `HTTP`. It carries `http.request.method` `_OTHER` and `http.request.method_original` `GET` |

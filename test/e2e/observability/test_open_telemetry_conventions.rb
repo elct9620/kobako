@@ -48,6 +48,15 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
 
   def get(port, path) = http_sandbox(port).eval(format(GET, port: port, path: path))
 
+  # Run the block with the known methods listed as +methods+, then as they were.
+  def with_known_methods(methods)
+    original = ENV.fetch("OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS", nil)
+    ENV["OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS"] = methods
+    yield
+  ensure
+    ENV["OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS"] = original
+  end
+
   # @behavior OB-071
   def test_a_span_starts_with_what_its_entry_carried
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).bind("Host::Audit", -> { 1 })
@@ -69,6 +78,19 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
                    [span&.kind, span&.attributes, span&.status&.code],
                    "a guest's Net::HTTP#get answered 201 must become a client span named GET carrying the " \
                    "method, the server, the URL, and the status, with its status unset"
+    end
+  end
+
+  # @behavior OB-082
+  def test_the_known_methods_a_host_app_lists_replace_the_conventions_list
+    with_http_server do |port, _seen|
+      execution = get(port, "/")
+      span = with_known_methods("POST") { span_of(execution, "HTTP") }
+
+      assert_equal({ "http.request.method" => "_OTHER", "http.request.method_original" => "GET" },
+                   span&.attributes&.slice("http.request.method", "http.request.method_original"),
+                   "a guest's Net::HTTP#get handed to the subscriber while OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS " \
+                   "lists only POST must become a span named HTTP carrying _OTHER and the original GET")
     end
   end
 

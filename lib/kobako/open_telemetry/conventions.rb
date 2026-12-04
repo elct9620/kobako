@@ -21,6 +21,10 @@ module Kobako
       # The methods the conventions know; another is recorded as +_OTHER+.
       KNOWN_METHODS = %w[CONNECT DELETE GET HEAD OPTIONS PATCH POST PUT QUERY TRACE].freeze
 
+      # The variable the conventions name for a comma-separated list of
+      # methods that replaces KNOWN_METHODS whole; empty, it is unset.
+      KNOWN_METHODS_VARIABLE = "OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS"
+
       # The query keys whose values stay out of +url.full+: the ones the
       # conventions name, and the rest of an AWS signature beside them.
       SIGNATURE_KEYS = %w[X-Amz-Signature X-Amz-Credential X-Amz-Security-Token AWSAccessKeyId Signature sig
@@ -72,7 +76,12 @@ module Kobako
       # A guest's keys stay its own, all but the one kobako adds.
       def guest_attributes(payload) = payload.to_h { |key, value| [key == :forced ? "kobako.forced" : key.to_s, value] }
 
-      def known_method(method) = (method if KNOWN_METHODS.include?(method))
+      def known_method(method) = (method if known_methods.include?(method))
+
+      def known_methods
+        listed = ENV.fetch(KNOWN_METHODS_VARIABLE, "").split(",").map(&:strip).reject(&:empty?)
+        listed.empty? ? KNOWN_METHODS : listed
+      end
 
       def request_attributes(method, url)
         known = known_method(method)

@@ -14,6 +14,7 @@ module Kobako
       HTTP_REQUEST: String
       CONNECT: String
       KNOWN_METHODS: Array[String]
+      KNOWN_METHODS_VARIABLE: String
       SIGNATURE_KEYS: Array[String]
       REDACTED: String
 
@@ -34,6 +35,8 @@ module Kobako
       def self?.guest_attributes: (Hash[Symbol, untyped] payload) -> attributes
 
       def self?.known_method: (String method) -> String?
+
+      def self?.known_methods: () -> Array[String]
 
       def self?.request_attributes: (String method, String url) -> attributes
 
