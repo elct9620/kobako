@@ -27,8 +27,9 @@ module Kobako
         subscriber if removed
       end
 
-      # Whether +added+ is +subscriber+ itself, or of it when it is a class,
-      # as Rails's reporters match a subscriber to remove.
+      # Whether +added+ is +subscriber+ itself, or of it when it is a class.
+      # A Host App rarely holds a subscriber a dependency added, so it names
+      # one by its class, as Rails's reporters take either.
       def named_by?(added, subscriber)
         subscriber.equal?(added) || (subscriber.is_a?(Module) && added.is_a?(subscriber))
       end
