@@ -15,11 +15,11 @@ use crate::trace::{
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
 /// bytes.
-pub const MAX_LABEL_BYTES: usize = 64;
+pub(crate) const MAX_LABEL_BYTES: usize = 64;
 
 /// The bytes a span exit's fields keep together, as Linux caps one write
 /// to `trace_marker`.
-pub const MAX_FIELD_BYTES: usize = MAX_TEXT_BYTES;
+pub(crate) const MAX_FIELD_BYTES: usize = MAX_TEXT_BYTES;
 
 /// The guest spans open at once, as many as the guest's room can keep.
 const MAX_OPEN_SPANS: usize = MAX_GUEST_EVENTS / 2;

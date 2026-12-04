@@ -15,8 +15,8 @@
 //! oracle binaries) reaches the bytes only through it, each building its
 //! own objects; the byte-level work is delegated to `rmp::encode` /
 //! `rmp::decode`. One file per responsibility — `error`, `encoder`,
-//! `decoder` — each re-exported at this root so call sites name it
-//! `codec::Encoder` etc.
+//! `decoder` — each re-exported at this root, and again at `msgpack`, so
+//! call sites name it `msgpack::Encoder` etc.
 
 pub mod decoder;
 pub mod encoder;
