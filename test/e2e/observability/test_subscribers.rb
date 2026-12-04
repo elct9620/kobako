@@ -102,6 +102,19 @@ class TestObservabilitySubscribers < Minitest::Test
     Kobako.unsubscribe(keeper)
   end
 
+  # @behavior OB-091
+  def test_a_subscriber_class_the_host_app_removes_takes_every_subscriber_of_it
+    added = [Kobako.subscribe(Keeper.new), Kobako.subscribe(Keeper.new)]
+    removed = Kobako.unsubscribe(Keeper)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
+
+    assert_equal [Keeper, [[], []]], [removed, added.map(&:emits)],
+                 "Kobako.unsubscribe handed the class of two subscribers Kobako.subscribe added must return that " \
+                 "class and leave both subscribers' emit uncalled for a later #eval"
+  ensure
+    added&.each { |subscriber| Kobako.unsubscribe(subscriber) }
+  end
+
   # @behavior OB-016
   def test_a_failed_run_hands_its_error_to_the_subscribers
     keeper = Keeper.new

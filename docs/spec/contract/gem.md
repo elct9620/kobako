@@ -622,7 +622,7 @@ end
 
 ## `Kobako.unsubscribe`
 
-Remove a subscriber that `Kobako.subscribe` added, so no later run reaches it.
+Remove a subscriber that `Kobako.subscribe` added, or every one of a class, so no later run reaches it.
 
 ```ruby
 module Kobako

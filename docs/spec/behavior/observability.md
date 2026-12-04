@@ -1052,3 +1052,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
 | When | the guest calls `Kobako.instrument` with two text fields of 3000 bytes each |
 | Then | the span carries the first field and `kobako.dropped_fields` of 1. OTLP counts a span's dropped attributes on the span, and the SDK gives no way to set that count |
+
+## `OB-091` A subscriber class the Host App removes takes every subscriber of it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-083` |
+
+| Step | Statement |
+| --- | --- |
+| Given | two subscribers of one class that a dependency added with `Kobako.subscribe`, and a Sandbox whose sample rate is one |
+| When | the Host App hands that class to `Kobako.unsubscribe`, then evaluates a script |
+| Then | `Kobako.unsubscribe` returns the class, and neither subscriber's `emit` is called. Rails's reporters remove a subscriber the same way |

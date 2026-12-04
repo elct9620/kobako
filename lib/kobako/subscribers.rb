@@ -21,10 +21,16 @@ module Kobako
       end
 
       def remove(subscriber)
-        kept = @list.reject { |added| subscriber.equal?(added) }
+        kept = @list.reject { |added| named_by?(added, subscriber) }
         removed = kept.size < @list.size
         @list = kept.freeze
         subscriber if removed
+      end
+
+      # Whether +added+ is +subscriber+ itself, or of it when it is a class,
+      # as Rails's reporters match a subscriber to remove.
+      def named_by?(added, subscriber)
+        subscriber.equal?(added) || (subscriber.is_a?(Module) && added.is_a?(subscriber))
       end
 
       def validate(subscriber)
@@ -125,8 +131,9 @@ module Kobako
     subscriber
   end
 
-  # Remove +subscriber+, the very object Kobako.subscribe added, so no later
-  # run reaches it. Returns +subscriber+, or +nil+ when it was not added.
+  # Remove +subscriber+, an object Kobako.subscribe added, so no later run
+  # reaches it; handed a class, remove every subscriber of it, as one a
+  # dependency added. Returns +subscriber+, or +nil+ when nothing matched.
   def self.unsubscribe(subscriber)
     Subscribers.remove(subscriber)
   end
