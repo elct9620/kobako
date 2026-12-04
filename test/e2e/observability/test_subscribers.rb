@@ -3,9 +3,9 @@
 require "test_helper"
 
 # E2E — who a sampled run's record reaches once the run ends, through the
-# real Guest Binary. The process-wide sample rate and subscriber list are
-# process state, so each scenario that sets one runs in a child process and
-# leaves the rest of the suite's runs as they were.
+# real Guest Binary. The process-wide sample rate is process state with no
+# way back to unset, so each scenario that sets it runs in a child process; a
+# subscriber added to the process list is removed once its scenario ends.
 class TestObservabilitySubscribers < Minitest::Test
   include E2eGuestHelper
   include ChildProcess
@@ -26,14 +26,12 @@ class TestObservabilitySubscribers < Minitest::Test
 
   def sandbox(*subscribers, **) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers:, **)
 
-  KEEPER = <<~RUBY
-    require "kobako"
-    class Keeper
-      attr_reader :count
-      def initialize = @count = 0
-      def emit(_execution, _error) = @count += 1
-    end
-  RUBY
+  # Run the block with +subscriber+ on the process list, then remove it.
+  def subscribed(subscriber)
+    yield Kobako.subscribe(subscriber)
+  ensure
+    Kobako.unsubscribe(subscriber)
+  end
 
   # @behavior OB-005
   def test_a_sandbox_sample_rate_replaces_the_process_default
@@ -62,44 +60,46 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-013
   def test_a_subscriber_receives_each_sampled_run_once_it_ends
-    script = <<~RUBY
-      require "kobako"
-      emits = []
-      Kobako.subscribe(Object.new.tap { |keeper| keeper.define_singleton_method(:emit) { |*given| emits << given } })
-      execution = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).eval("1")
-      print emits.size, " ", emits.first.first.equal?(execution), " ", emits.first.last.inspect
-    RUBY
+    subscribed(Keeper.new) do |keeper|
+      execution = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
-    assert_equal "1 true nil", run_ruby(script),
-                 "a subscriber Kobako.subscribe added must have emit called once for one #eval at the default " \
-                 "rate, with the Execution #eval returned and nil"
+      assert_equal [[execution, nil]], keeper.emits,
+                   "a subscriber Kobako.subscribe added must have emit called once for one #eval, with the " \
+                   "Execution #eval returned and nil"
+    end
   end
 
   # @behavior OB-014
   def test_a_subscriber_hears_nothing_of_a_run_left_out_of_the_sample
-    script = <<~RUBY
-      #{KEEPER}
-      keeper = Kobako.subscribe(Keeper.new)
-      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), sample_rate: 0).eval("1")
-      print keeper.count
-    RUBY
+    subscribed(Keeper.new) do |keeper|
+      Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0).eval("1")
 
-    assert_equal "0", run_ruby(script),
-                 "a subscriber must not have emit called for a run on a Sandbox with sample_rate: 0"
+      assert_empty keeper.emits, "a subscriber must not have emit called for a run on a Sandbox with sample_rate: 0"
+    end
   end
 
   # @behavior OB-015
   def test_a_sandboxs_subscribers_replace_the_process_list
-    script = <<~RUBY
-      #{KEEPER}
-      process = Kobako.subscribe(Keeper.new)
+    subscribed(Keeper.new) do |process|
       own = Keeper.new
-      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), subscribers: [own]).eval("1")
-      print process.count, own.count
-    RUBY
+      sandbox(own).eval("1")
 
-    assert_equal "01", run_ruby(script),
-                 "a Sandbox built with subscribers: [own] must hand its run to own alone, not to Kobako.subscribe's"
+      assert_equal [0, 1], [process.emits.size, own.emits.size],
+                   "a Sandbox built with subscribers: [own] must hand its run to own alone, not to Kobako.subscribe's"
+    end
+  end
+
+  # @behavior OB-083
+  def test_a_subscriber_the_host_app_removes_hears_no_later_run
+    keeper = Kobako.subscribe(Keeper.new)
+    removed = Kobako.unsubscribe(keeper)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
+
+    assert_equal [keeper, [], nil], [removed, keeper.emits, Kobako.unsubscribe(keeper)],
+                 "Kobako.unsubscribe must return the subscriber Kobako.subscribe added, leave its emit uncalled " \
+                 "for a later #eval, and return nil when handed it again"
+  ensure
+    Kobako.unsubscribe(keeper)
   end
 
   # @behavior OB-016

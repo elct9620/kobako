@@ -1,6 +1,8 @@
 module Kobako
   def self.subscribe: [S < Kobako::Subscribers::_Subscriber] (S subscriber) -> S
 
+  def self.unsubscribe: [S < Object] (S subscriber) -> S?
+
   def self.sample_rate: () -> Float
 
   def self.sample_rate=: (Integer | Float rate) -> void
@@ -20,6 +22,8 @@ module Kobako
     def self.sample_rate: () -> Float
 
     def self.add: (subscriber subscriber) -> void
+
+    def self.remove: [S < Object] (S subscriber) -> S?
 
     def self.validate: (untyped subscriber) -> subscriber
 

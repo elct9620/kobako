@@ -952,3 +952,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` set to `POST`, and a sampled run whose guest sent a GET |
 | When | the run is handed to an OpenTelemetry subscriber |
 | Then | the span is named `HTTP`. It carries `http.request.method` `_OTHER` and `http.request.method_original` `GET` |
+
+## `OB-083` A subscriber the Host App removes hears no later run
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-013` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that `Kobako.subscribe` added, and a Sandbox whose sample rate is one |
+| When | the Host App hands it to `Kobako.unsubscribe`, then evaluates a script |
+| Then | `Kobako.unsubscribe` returns the subscriber, and its `emit` is not called. Handed one no longer added, it returns `nil` |

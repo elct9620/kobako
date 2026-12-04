@@ -20,6 +20,13 @@ module Kobako
         @list = [*@list, validate(subscriber)].freeze
       end
 
+      def remove(subscriber)
+        kept = @list.reject { |added| subscriber.equal?(added) }
+        removed = kept.size < @list.size
+        @list = kept.freeze
+        subscriber if removed
+      end
+
       def validate(subscriber)
         return subscriber if subscriber.respond_to?(:emit)
 
@@ -109,6 +116,12 @@ module Kobako
   def self.subscribe(subscriber)
     Subscribers.add(subscriber)
     subscriber
+  end
+
+  # Remove +subscriber+, the very object Kobako.subscribe added, so no later
+  # run reaches it. Returns +subscriber+, or +nil+ when it was not added.
+  def self.unsubscribe(subscriber)
+    Subscribers.remove(subscriber)
   end
 
   # The share of runs, from 0 to 1, a Sandbox built without its own

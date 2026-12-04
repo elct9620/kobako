@@ -620,6 +620,17 @@ module Kobako
 end
 ```
 
+## `Kobako.unsubscribe`
+
+Remove a subscriber that `Kobako.subscribe` added, so no later run reaches it.
+
+```ruby
+module Kobako
+  def self.unsubscribe(subscriber)
+  end
+end
+```
+
 ## `Kobako::OpenTelemetry::Subscriber`
 
 The subscriber kobako ships, which turns each record into OpenTelemetry spans.
