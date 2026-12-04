@@ -25,7 +25,7 @@ Groups == [
                 "OpenRubyFile", "open_fids", "open_dir_fid",
                 "ovl_level", "ovl_real", "ovl_unfinished"},
   mem      |-> {"memcg", "ino_ns"},
-  sched    |-> {"task_sleeping", "waiter_woken", "wq_waiters", "wq_tasks"},
+  sched    |-> {"task_sleepers", "waiter_woken", "wq_waiters", "wq_tasks"},
   \* The process's caches: the wasmtime ones, and the directories Binds keep.
   cache    |-> {"module_cache", "instance_pre_cache", "ticker", "fid_cache"},
   \* An initializer one thread runs while the rest wait for it, as a
@@ -47,9 +47,9 @@ Groups == [
   \* edge: a fork never waits for it, and a run waits holding nothing.
   gate     |-> {"fork_gate"},
   \* The runs in progress, which a fork checks and a run enters, and each
-  \* run's own: what it holds for the host, its depth, the lines to its
-  \* guests, and the Ruby objects it pins.
-  runs     |-> {"RUNS", "run_held", "run_depth", "run_lines", "run_pins"},
+  \* run's own: what it holds for the host, the task of each run within it,
+  \* the lines to its guests, and the Ruby objects it pins.
+  runs     |-> {"RUNS", "run_escape", "run_tasks", "run_lines", "run_pins"},
   \* A sampled run's trace, written by its tracepoints, which call nothing
   \* while they hold it.
   trace    |-> {"trace_buffer"}
@@ -91,10 +91,10 @@ Edges ==
   \cup E("GVL", {"rwsem_state", "inode_dentry", "dentry_hashtable",
                  "in_lookup_hashtable", "rename_lock", "dentry_state", "lru",
                  "tmpfs_state", "tmpfs_content", "OpenRubyFile", "module_cache",
-                 "instance_pre_cache", "ticker", "task_sleeping", "platform_once",
+                 "instance_pre_cache", "ticker", "task_sleepers", "platform_once",
                  "mnt_once", "whiteout_times", "pipe_state", "fid_cache", "open_fids",
                  "open_dir_fid", "ovl_level", "ovl_real", "ovl_unfinished"})
-  \cup E("interrupt_lock", {"task_sleeping"})
+  \cup E("interrupt_lock", {"task_sleepers"})
   \* ruby: a guest under :hold makes every network call with the GVL held
   \cup E("GVL", {"SharedFile", "translations", "fields_list", "request_body",
                  "exchange_task", "task_future", "exchange_state", "exchange_place",
@@ -108,7 +108,7 @@ Edges ==
   \cup E("in_lookup_hashtable", {"dentry_state"})
   \cup E("dentry_state", {"lru"})
   \* sched and wait: an interrupt or a wake_up reaching a sleeping waiter
-  \cup E("task_sleeping", {"waiter_woken"})
+  \cup E("task_sleepers", {"waiter_woken"})
   \cup E("wq_waiters", {"waiter_woken"})
   \* netg: the guest thread's side
   \cup E("SharedFile", {"tcp_state", "udp_state", "exchange_state", "lookup_answer",
@@ -136,7 +136,7 @@ Edges ==
   \cup E("RUNS", {"wq_waiters"})
   \* runs: a run's caller reads and writes its own state holding the GVL,
   \* and takes nothing while it holds one of them
-  \cup E("GVL", {"run_held", "run_depth", "run_lines"})
+  \cup E("GVL", {"run_escape", "run_tasks", "run_lines"})
   \* runs: a Ruby object a run pins lets go of its pin as it drops, with no
   \* GVL needed, under whichever Filesystem, dentry, or GVL lock its holder
   \* drops under, and takes nothing more

@@ -1203,7 +1203,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Ruby Filesystem, block, or policy that raises `Interrupt` or throws |
+| Given | a sampled Sandbox, and a Ruby Filesystem, Mount block, network policy, or credential that raises `Interrupt` or throws |
 | When | the guest reaches it |
 | Then | its span's exit carries `Interrupt` as its exception, as the run's root does. One that throws closes as forced |
 

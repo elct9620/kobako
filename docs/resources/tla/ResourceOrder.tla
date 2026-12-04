@@ -21,7 +21,7 @@ TierOfLock(l) == CASE Group(l) = "gate" -> "gate"
 Resources ==
   \* fork gate: the gate and the runs' registry
      E("fork_gate", {"GVL", "runs", "fid_cache"})
-  \cup E("runs", {"task_sleeping"})
+  \cup E("runs", {"task_sleepers"})
   \* sleeping locks: a callback's nested run reaches the network
   \cup UNION {E(l, {"SharedFile", "task_future", "tcp_state"}) : l \in Groups.vfs}
   \* reactor: a guest's poll wakes itself
