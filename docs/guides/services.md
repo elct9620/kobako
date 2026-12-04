@@ -93,8 +93,8 @@ exception back, and the others fail the Service call.
 
 ### Block Fiber
 
-A block runs only on the Fiber that called the Service. The guest's Wasm stack
-lives on that Fiber's native stack, so kobako narrows what CRuby allows.
+A block runs only on the Fiber that called the Service. The guest's open call
+belongs to that Fiber, so kobako narrows what CRuby allows.
 
 ```
 calling Fiber
