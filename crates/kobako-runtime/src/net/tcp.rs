@@ -330,9 +330,7 @@ impl TcpSock {
     /// End the socket on `err`, as `tcp_done_with_error` does after a failed
     /// connect or a reset: `tcp_done`, with the failure pending.
     fn done_with_error(state: &mut State, err: Errno) {
-        if let Some(span) = state.connecting.take() {
-            span.exit(&[(Key::Borrowed("exception"), errno_exception(&err))]);
-        }
+        Self::end_connect_span(state, &err);
         Self::done(state);
         state.inet.err = Some(err);
     }
@@ -369,6 +367,14 @@ impl TcpSock {
             Phase::Connected => Phase::Done,
             _ => Phase::Failed,
         };
+    }
+
+    /// Close the span of a connect under way with `err`, as
+    /// `inet_sock_set_state` fires as the socket leaves `SYN_SENT`.
+    fn end_connect_span(state: &mut State, err: &Errno) {
+        if let Some(span) = state.connecting.take() {
+            span.exit(&[(Key::Borrowed("exception"), errno_exception(err))]);
+        }
     }
 
     /// Return a socket whose connect failed or was given up to one never
@@ -505,6 +511,9 @@ impl TcpSock {
     /// Give back the socket's place and memory and close the host socket,
     /// answering the hold an orphan kept on itself.
     fn let_go(state: &mut State) -> Option<Arc<TcpSock>> {
+        // A connect under way ends with the socket, as `tcp_close` takes one
+        // in `SYN_SENT` straight to `TCP_CLOSE`; its span closes as forced.
+        state.connecting = None;
         state.write_queue.purge();
         state.inet.release();
         Self::close_host(state);
@@ -744,6 +753,7 @@ impl ProtoOps for TcpSock {
         if state.phase == Phase::Connecting {
             Self::close_host(&mut state);
             Self::disconnect(&mut state);
+            Self::end_connect_span(&mut state, &Errno::ConnectionReset);
             state.inet.err = Some(Errno::ConnectionReset);
             drop(state);
             self.wait.wake_up();
@@ -1703,6 +1713,57 @@ mod tests {
              answers ECONNRESET once and then ENOTCONN, mark neither side, and keep its place \
              until released, as inet_shutdown disconnects a socket in TCP_SYN_SENT and \
              tcp_disconnect sets sk_err"
+        );
+    }
+
+    // @behavior OB-080
+    #[test]
+    fn a_connect_the_guest_gives_up_closes_its_span_as_it_gives_up() {
+        use crate::trace::{forced, Phase as TracePhase, Recorder, TraceBuffer};
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let exit_of = |give_up: fn(&TcpSock)| {
+            let sock = dial(listener.local_addr().unwrap());
+            crate::sched::testing::wait_until("the reactor settling the loopback connect", || {
+                !sock.is_connecting()
+            });
+            let buffer = Arc::new(TraceBuffer::new());
+            let recorder: Arc<dyn Recorder> = buffer.clone();
+            crate::sched::run_task(None, None, Some(recorder), || {
+                // Held connecting as RT-377 holds it, its span open.
+                let mut state = sock.state();
+                state.phase = Phase::Connecting;
+                state.connecting = Span::enter("net:connect", &[]).map(Span::detach);
+                drop(state);
+                give_up(&sock);
+                buffer.enter("after", None, &[]);
+                buffer.finish().events
+            })
+            .0
+        };
+        // The exit the record holds before the entry the test opens after giving up.
+        let given_up = |events: Vec<crate::trace::Event>| {
+            events
+                .iter()
+                .take_while(|e| e.name != "after")
+                .find(|e| e.name == "net:connect" && e.phase == TracePhase::Exit)
+                .map(|exit| exit.payload.clone())
+        };
+        let reset = vec![(
+            Key::Borrowed("exception"),
+            errno_exception(&Errno::ConnectionReset),
+        )];
+        assert_eq!(
+            (
+                given_up(exit_of(|sock| {
+                    sock.shutdown(Shutdown::Both)
+                        .expect("a connecting socket shuts down");
+                })),
+                given_up(exit_of(|sock| sock.release())),
+            ),
+            (Some(reset), Some(forced().to_vec())),
+            "a guest's TCP connect still under way must close its net:connect span as the guest \
+             gives it up: with ECONNRESET as the shutdown sets it, and as forced as the socket \
+             is closed"
         );
     }
 

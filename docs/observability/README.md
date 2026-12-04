@@ -41,6 +41,10 @@ sandbox:invocation
    └─ filesystem:call, mount:policy, network:policy, network:credential
 ```
 
+### Span Names
+
+Each span covers one piece of work, and the table names who writes it.
+
 | Span | Covers | Written by |
 |---|---|---|
 | `sandbox:invocation` | the whole run, as the frontend sees it | the frontend |
@@ -49,8 +53,8 @@ sandbox:invocation
 | `service:call` | a Service answering one Call | `kobako-runtime` |
 | `service:yield` | the guest's block a Service yields to | `kobako-runtime` |
 | `net:http_request` | sending a request until the guest lets its exchange go | `kobako-runtime` |
-| `net:name_lookup` | one query a guest's lookup sends, until it answers | `kobako-runtime` |
-| `net:connect` | a guest's TCP connect, until its handshake settles | `kobako-runtime` |
+| `net:name_lookup` | one query a guest's lookup sends, until it answers or the guest drops it | `kobako-runtime` |
+| `net:connect` | a guest's TCP connect, until its handshake settles or the guest gives it up | `kobako-runtime` |
 | `guest:instrument` | a block the guest marked with `Kobako.instrument` | `kobako-runtime`, at the guest's request |
 | `filesystem:call` and the rest of its row | one call into the Host App's Ruby, until it answers | the Ruby frontend |
 
@@ -58,7 +62,9 @@ A span's prefix names who did the work. `net:` is `kobako-runtime`'s own network
 
 Every Wasm Driver writes both of its spans as part of what `invoke` promises. A span tree that differed by Engine could not be read the same way.
 
-A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`.
+### Span Endings
+
+A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. A span still open when the one around it closes ends with it, as `forced: true`. So does one whose call the guest gave up, as it gives up.
 
 An exception is a class and a message. kobako's own failures have no Ruby exception, so each names a class of its own.
 

@@ -225,8 +225,8 @@ fn reply_to<G: GuestInstance>(
         calls.open - 1
     };
     // A Service is the Host App's code, so the run pauses while it answers.
-    // A handler that raised leaves its span open, for the record's finish to
-    // close as forced.
+    // A handler that raised lets its span go unclosed, which closes it as
+    // forced.
     let span = Span::enter("service:call", &call_payload(&call));
     let answer = {
         let mut yielder = FrameYielder { guest, frame };

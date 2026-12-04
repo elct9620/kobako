@@ -159,8 +159,10 @@ pub fn recorder() -> Option<Arc<dyn Recorder>> {
 
 /// A span still open: the id its entry took and the recorder its exit goes
 /// to, as `tracing`'s `Span` holds its id and its subscriber. A tracepoint
-/// whose exit comes later, or elsewhere, keeps one until it closes.
-pub(crate) struct Span(Arc<dyn Recorder>, SpanId);
+/// whose exit comes later, or elsewhere, keeps one until it closes; one its
+/// holder lets go of unclosed closes then as forced, as `tracing` closes a
+/// span on drop, so a call the guest gave up ends where it was given up.
+pub(crate) struct Span(Option<(Arc<dyn Recorder>, SpanId)>);
 
 impl Span {
     /// Open `name` under the innermost span open on the calling thread's run,
@@ -168,18 +170,30 @@ impl Span {
     pub(crate) fn enter(name: &'static str, payload: &Payload) -> Option<Self> {
         let recorder = recorder()?;
         let id = recorder.enter(name, None, payload)?;
-        Some(Self(recorder, id))
+        Some(Self(Some((recorder, id))))
     }
 
-    pub(crate) fn exit(&self, payload: &Payload) {
-        self.0.exit(self.1, payload);
+    pub(crate) fn exit(mut self, payload: &Payload) {
+        if let Some((recorder, id)) = self.0.take() {
+            recorder.exit(id, payload);
+        }
     }
 
     /// The span as its holder keeps it past the call that opened it, so a
     /// span opened meanwhile stands beside it.
     pub(crate) fn detach(self) -> Self {
-        self.0.detach(self.1);
+        if let Some((recorder, id)) = &self.0 {
+            recorder.detach(*id);
+        }
         self
+    }
+}
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        if let Some((recorder, id)) = self.0.take() {
+            recorder.exit(id, &forced());
+        }
     }
 }
 
@@ -364,7 +378,7 @@ impl Recorder for TraceBuffer {
 }
 
 /// What an exit carries when the record closes its span for it.
-fn forced() -> [(Key, Value); 1] {
+pub(crate) fn forced() -> [(Key, Value); 1] {
     [(Key::Borrowed("forced"), Value::Bool(true))]
 }
 

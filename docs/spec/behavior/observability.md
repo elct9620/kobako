@@ -47,6 +47,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 - `test/e2e/observability/test_*.rb`
 - `crates/kobako-runtime/src/trace.rs`
 - `crates/kobako-runtime/src/net/http.rs`
+- `crates/kobako-runtime/src/net/lookup.rs`
 - `crates/kobako-runtime/src/net/tcp.rs`
 - `crates/kobako-runtime/src/endpoint/instrument.rs`
 - `wasm/kobako-core/src/proxy.rs`
@@ -913,3 +914,29 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an object that answers no `emit` |
 | When | the Host App hands it to `Kobako.subscribe`, or to a Sandbox as one of its subscribers |
 | Then | each raises `ArgumentError` |
+
+## `OB-080` A TCP connect the guest gives up closes its span as it gives up
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-062` |
+| relates | `RT-377` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a guest TCP connect still under way |
+| When | the guest shuts the socket down, or closes it |
+| Then | the `net:connect` span closes then: with `Errno::ECONNRESET` as its exception for the shutdown, as forced for the close |
+
+## `OB-081` A name lookup the guest gives up closes its span as forced as it gives up
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-060` |
+| relates | `NW-085` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a guest name lookup its resolver has not answered |
+| When | the guest drops the lookup |
+| Then | the `net:name_lookup` span closes then as forced |

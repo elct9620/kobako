@@ -365,6 +365,39 @@ mod tests {
         );
     }
 
+    // @behavior OB-081
+    #[test]
+    fn a_lookup_the_guest_gives_up_closes_its_span_as_forced_as_it_gives_up() {
+        use crate::trace::{forced, Phase, Recorder, TraceBuffer};
+        let (started, _) = mpsc::channel();
+        let buffer = Arc::new(TraceBuffer::new());
+        let recorder: Arc<dyn Recorder> = buffer.clone();
+        crate::sched::run_task(None, None, Some(recorder), || {
+            let lookup = NameLookup::start(
+                Arc::new(StallsLookups::new(started)),
+                "slow.test".into(),
+                &OpenConnections::new(None),
+                &ConnectionBudget::new(None),
+            )
+            .expect("an uncapped lookup starts");
+            drop(lookup);
+            buffer.enter("after", None, &[]);
+        });
+        let exit = buffer
+            .finish()
+            .events
+            .into_iter()
+            .take_while(|e| e.name != "after")
+            .find(|e| e.name == "net:name_lookup" && e.phase == Phase::Exit)
+            .map(|exit| exit.payload);
+        assert_eq!(
+            exit,
+            Some(forced().to_vec()),
+            "a guest's lookup dropped before its resolver answered must close its \
+             net:name_lookup span as forced as it is dropped"
+        );
+    }
+
     /// A resolver whose query holds each poll until the test lets it go, as a
     /// slow certificate check holds the thread polling it, telling as it
     /// starts.
