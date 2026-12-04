@@ -222,12 +222,19 @@ impl From<kobako_runtime::error::InvokeError> for Error {
 
 /// `trap` as a run's trace names it, by the `Error` it becomes.
 pub(crate) fn exception_of_trap(trap: &kobako_runtime::error::Trap) -> Exception {
+    Exception::new(variant_of(trap).0, trap.to_string())
+}
+
+/// The `Error` variant `trap` becomes, and its name in a run's trace. A cap
+/// with no variant of its own here is still an engine fault, so it takes the
+/// base arm rather than another cap's.
+fn variant_of(trap: &kobako_runtime::error::Trap) -> (&'static str, fn(String) -> Error) {
     use kobako_runtime::error::Trap;
     match trap {
-        Trap::Timeout(message) => Exception::new("Timeout", message.as_str()),
-        Trap::CpuTimeout(message) => Exception::new("CpuTimeout", message.as_str()),
-        Trap::MemoryLimit(message) => Exception::new("MemoryLimit", message.as_str()),
-        trap => Exception::new("Trap", trap.to_string()),
+        Trap::Timeout(_) => ("Timeout", Error::Timeout),
+        Trap::CpuTimeout(_) => ("CpuTimeout", Error::CpuTimeout),
+        Trap::MemoryLimit(_) => ("MemoryLimit", Error::MemoryLimit),
+        _ => ("Trap", Error::Trap),
     }
 }
 
@@ -245,14 +252,7 @@ impl From<kobako_runtime::network::EntryError> for Error {
 
 impl From<kobako_runtime::error::Trap> for Error {
     fn from(trap: kobako_runtime::error::Trap) -> Self {
-        match trap {
-            kobako_runtime::error::Trap::Timeout(msg) => Error::Timeout(msg),
-            kobako_runtime::error::Trap::CpuTimeout(msg) => Error::CpuTimeout(msg),
-            kobako_runtime::error::Trap::MemoryLimit(msg) => Error::MemoryLimit(msg),
-            // A cap with no variant of its own here is still an engine
-            // fault, so it takes the base arm rather than another cap's.
-            other => Error::Trap(other.to_string()),
-        }
+        variant_of(&trap).1(trap.to_string())
     }
 }
 
