@@ -57,12 +57,15 @@ class TestObservabilityGuestSpans < Minitest::Test
   end
 
   # @behavior OB-101
-  def test_an_instrument_field_utf8_cannot_spell_keeps_its_text
-    script = 'Kobako.instrument("x") { |payload| payload["k\xff"] = "v\xff"; 42 }'
+  def test_an_instrument_label_or_field_utf8_cannot_spell_keeps_its_text
+    execution = sampled.eval('Kobako.instrument("x\xff") { |payload| payload["k\xff"] = "v\xff"; 42 }')
+    entry = guest_spans(execution.events).find { |event| event.phase == :entry }
 
-    assert_equal({ k�: "v�" }, exit_of(sampled.eval(script).events)&.payload,
-                 "a guest's instrument block adding the key \"k\\xff\" with the value \"v\\xff\" must close its " \
-                 "guest:instrument span with that field in UTF-8, each byte UTF-8 cannot spell replaced")
+    assert_equal [42, { label: "x�" }, { k�: "v�" }],
+                 [execution.value, entry&.payload, exit_of(execution.events)&.payload],
+                 "a guest's Kobako.instrument(\"x\\xff\") whose block adds the key \"k\\xff\" with the value " \
+                 "\"v\\xff\" must answer 42, and its guest:instrument span carry that label and field in UTF-8, " \
+                 "each byte UTF-8 cannot spell replaced"
   end
 
   # @behavior OB-046

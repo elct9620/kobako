@@ -37,7 +37,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
             "Kobako.instrument needs a block",
         ));
     };
-    let label: String = name.funcall(mrb, c"to_s", ())?;
+    let label = text_of(mrb, name, c"to_s")?;
     let payload = payload.unwrap_or_else(|| mrb.hash_new());
     for key in payload.keys(mrb).entries(mrb) {
         let key = key_name_of(mrb, key)?;
@@ -97,7 +97,7 @@ fn text_of(mrb: &Mrb, value: Value, method: &CStr) -> Result<String, Error> {
         None => Err(Error::new(
             mrb,
             mrb.exception_type_error()?,
-            "a payload's text is not a String",
+            "a span's text is not a String",
         )),
     }
 }

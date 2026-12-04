@@ -1181,7 +1181,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest reaches it and rescues the failure |
 | Then | the guest's call is refused, and the policy's exit carries `allowed: false` and the `RuntimeError`'s class and message |
 
-## `OB-101` An instrument field UTF-8 cannot spell keeps its text
+## `OB-101` An instrument label or field UTF-8 cannot spell keeps its text
 
 | Attribute | Value |
 | --- | --- |
@@ -1191,8 +1191,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose sample rate is one |
-| When | the guest's instrument block adds a key and a String value, each holding a byte UTF-8 cannot spell |
-| Then | the `guest:instrument` exit carries that field in UTF-8, each such byte replaced and the rest kept |
+| When | the guest instruments a label, its block adding a key and String value, each with a byte UTF-8 cannot spell |
+| Then | the block runs, and the `guest:instrument` span carries that label and field in UTF-8, each such byte replaced |
 
 ## `OB-102` A callback into Ruby that ends the run closes its span with what ended it
 
