@@ -9,6 +9,7 @@ class TestObservabilityCallbackFailures < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
   include NetworkSandboxes
+  include CallbackSpans
 
   # A Ruby Filesystem whose open fails with no errno.
   class FailingFilesystem
@@ -16,35 +17,13 @@ class TestObservabilityCallbackFailures < Minitest::Test
     def stat(_path) = File.stat(__FILE__)
   end
 
-  RESCUED = <<~RUBY
-    begin
-      %<script>s
-    rescue SystemCallError => e
-      e.class.to_s
-    end
-  RUBY
-
-  # What the guest rescued running +script+, and the exit payload of the
-  # first +name+ span whose entry holds each of +asked+.
-  def rescued(sandbox, script, name, **asked)
-    execution = sandbox.eval(format(RESCUED, script: script))
-    [execution.value, exit_of(execution.events, entry_of(execution.events, name, asked))&.payload]
-  end
-
-  def entry_of(events, name, asked)
-    events.find { |event| event.name == name && event.phase == :entry && asked <= event.payload }
-  end
-
-  def exit_of(events, entry)
-    events.find { |event| event.phase == :exit && event.id == entry&.id }
-  end
-
   # @behavior OB-099
   def test_a_ruby_filesystems_failure_with_no_errno_records_the_host_apps_exception
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", FailingFilesystem.new)
 
-    assert_equal ["Errno::EIO", { exception: ["Errno::EIO", "RuntimeError: no disk"] }],
-                 rescued(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open"),
+    value, _, exit = eval_rescuing(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
+
+    assert_equal ["Errno::EIO", { exception: ["Errno::EIO", "RuntimeError: no disk"] }], [value, exit&.payload],
                  "a guest's File.read through a Ruby Filesystem whose open raises RuntimeError 'no disk' must " \
                  "rescue Errno::EIO, and close filesystem:call with Errno::EIO and the RuntimeError's class " \
                  "and message"
@@ -58,8 +37,10 @@ class TestObservabilityCallbackFailures < Minitest::Test
                                                                                 &policy)
     script = 'File.write("/data/a.txt", "x"); File.read("/data/a.txt")'
 
+    value, _, exit = eval_rescuing(sandbox, script, "mount:policy", access: "read")
+
     assert_equal ["Errno::EACCES", { allowed: false, exception: ["RuntimeError", "no policy"] }],
-                 rescued(sandbox, script, "mount:policy", access: "read"),
+                 [value, exit&.payload],
                  "a guest's File.read under a Mount whose block raises RuntimeError 'no policy' must be refused, " \
                  "and close mount:policy with allowed: false and the RuntimeError's class and message"
   end
@@ -70,11 +51,10 @@ class TestObservabilityCallbackFailures < Minitest::Test
       net.endpoint "api.test", port: 443
       net.credential(:bearer, placeholder: "kobako-token") { raise "vault down" }
     end
-    script = 'Net::HTTP.start("api.test", 443, use_ssl: true) { |http| http.get("/", { "Authorization" => ' \
-             '"Bearer kobako-token" }) }'
 
-    assert_equal ["Errno::EACCES", { exception: ["RuntimeError", "vault down"] }],
-                 rescued(sandbox, script, "network:credential"),
+    value, _, exit = eval_rescuing(sandbox, BOUND_HTTPS, "network:credential")
+
+    assert_equal ["Errno::EACCES", { exception: ["RuntimeError", "vault down"] }], [value, exit&.payload],
                  "a guest's bound HTTPS request whose credential raises RuntimeError 'vault down' must be refused, " \
                  "and close network:credential with the RuntimeError's class and message"
   end
@@ -84,8 +64,10 @@ class TestObservabilityCallbackFailures < Minitest::Test
     with_listening_server do |port|
       sandbox = loopback_sandbox(port).network(:raising) { |net| net.policy(:connect) { raise "no policy" } }
 
+      value, _, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{port})), "network:policy")
+
       assert_equal ["Errno::EACCES", { allowed: false, exception: ["RuntimeError", "no policy"] }],
-                   rescued(sandbox, %(TCPSocket.new("127.0.0.1", #{port})), "network:policy"),
+                   [value, exit&.payload],
                    "a guest's TCPSocket.new under a policy(:connect) block raising RuntimeError 'no policy' must " \
                    "be refused, and close network:policy with allowed: false and the RuntimeError's class and message"
     end
