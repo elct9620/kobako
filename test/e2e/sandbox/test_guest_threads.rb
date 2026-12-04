@@ -13,10 +13,10 @@ class TestE2EGuestThreads < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym)
     standing = Standing.new(sandbox)
     waiter = standing.fill
-    waiting = sandbox.stat(:runs_waiting)
+    waiting = sandbox.stat(:waiting_runs)
     standing.release
     arrived = standing.await_arrival
-    started = sandbox.stat(:runs_waiting)
+    started = sandbox.stat(:waiting_runs)
     standing.release_all
     answers = (standing.threads + [waiter]).map(&:value).uniq
     print [standing.threads.size >= 2, waiting, arrived, started, answers].inspect
@@ -56,7 +56,7 @@ class TestE2EGuestThreads < Minitest::Test
   # @behavior S-287
   def test_a_sandbox_counts_a_run_waiting_for_a_guest_thread
     assert_equal "[true, 1, true, 0, [1]]", run_guest_threads_child(WAITS_CHILD, "release"),
-                 "Sandbox#stat(:runs_waiting) must answer 1 while a Sandbox#eval waits for a guest thread, and " \
+                 "Sandbox#stat(:waiting_runs) must answer 1 while a Sandbox#eval waits for a guest thread, and " \
                  "0 once that run reached its Service"
   end
 

@@ -33,7 +33,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
 
       if (asked += 1) == 1
         asking << true
-        ChildHandshake.wait_until("the looker never waited on the directory") { looker&.stat(:runs_waiting) == 1 }
+        ChildHandshake.wait_until("the looker never waited on the directory") { looker&.stat(:waiting_runs) == 1 }
       end
       raise Errno::ENOENT, path
     end
@@ -59,7 +59,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
     block = lambda do |_path, access|
       if access == :read_write
         asking << true
-        ChildHandshake.wait_until("the looker never waited on the directory") { looker&.stat(:runs_waiting) == 1 }
+        ChildHandshake.wait_until("the looker never waited on the directory") { looker&.stat(:waiting_runs) == 1 }
       end
       true
     end
@@ -99,7 +99,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
     rescue Timeout::Error
       :timed_out
     end
-    ChildHandshake.wait_until("the run never waited on the directory") { waiting.stat(:runs_waiting) == 1 }
+    ChildHandshake.wait_until("the run never waited on the directory") { waiting.stat(:waiting_runs) == 1 }
     waiter.raise(Timeout::Error)
     interrupted = waiter.value
     release << true

@@ -12,14 +12,14 @@ class TestE2EForkUnderWay < Minitest::Test
     waiting = sandbox
     forking = pause_a_fork
     run = Thread.new { waiting.eval("1").value }
-    ChildHandshake.wait_until("the run never waited on the fork") { waiting.stat(:runs_waiting) == 1 }
+    ChildHandshake.wait_until("the run never waited on the fork") { waiting.stat(:waiting_runs) == 1 }
     beside = fork_within(2)
     interrupted = Thread.new do
       waiting.eval("2").value
     rescue ArgumentError => e
       e.message
     end
-    ChildHandshake.wait_until("the second run never waited on the fork") { waiting.stat(:runs_waiting) == 2 }
+    ChildHandshake.wait_until("the second run never waited on the fork") { waiting.stat(:waiting_runs) == 2 }
     interrupted.raise(ArgumentError, "stop")
     held = run.alive?
     $resume << 1
@@ -54,7 +54,7 @@ class TestE2EForkUnderWay < Minitest::Test
     print(Array.new(20) do
       forking = pause_a_fork
       run = Thread.new { blocked.eval("Blocker.wait; :ended").value }
-      ChildHandshake.wait_until("the run never waited on the fork") { blocked.stat(:runs_waiting) == 1 }
+      ChildHandshake.wait_until("the run never waited on the fork") { blocked.stat(:waiting_runs) == 1 }
       $again = true
       $resume << 1
       forking.value

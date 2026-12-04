@@ -91,7 +91,7 @@ class TestSandboxUsageDelays < Minitest::Test
     holder = hold_directory(tmpfs, release)
     looker = on(tmpfs)
     looking = Thread.new { looker.eval('File.exist?("/data/new")') }
-    wait_until("the looker never waited on the directory") { looker.stat(:runs_waiting) == 1 }
+    wait_until("the looker never waited on the directory") { looker.stat(:waiting_runs) == 1 }
     release << true
     holder.join
     looking.value

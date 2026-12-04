@@ -25,12 +25,12 @@ class TestE2ESandboxStat < Minitest::Test
     looker = sandbox_on
     looking = Thread.new { looker.eval('File.exist?("/data/new")').value }
     waiting = nil
-    wait_until("the looker never waited on the directory") { (waiting = looker.stat)[:runs_waiting] == 1 }
+    wait_until("the looker never waited on the directory") { (waiting = looker.stat)[:waiting_runs] == 1 }
     @release << true
 
-    assert_equal [{ runs_waiting: 1 }, true, 0], [waiting, looking.value, looker.stat(:runs_waiting)],
+    assert_equal [{ waiting_runs: 1 }, true, 0], [waiting, looking.value, looker.stat(:waiting_runs)],
                  "Sandbox#stat must count a run waiting on a directory another run holds, and " \
-                 "Sandbox#stat(:runs_waiting) no run once it ends"
+                 "Sandbox#stat(:waiting_runs) no run once it ends"
   end
 
   private

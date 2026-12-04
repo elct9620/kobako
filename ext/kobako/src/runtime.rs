@@ -565,7 +565,7 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let stat = ruby.hash_new();
         stat.aset(
-            ruby.to_symbol("runs_waiting"),
+            ruby.to_symbol("waiting_runs"),
             self.waiting.load(Ordering::SeqCst),
         )?;
         Ok(stat)

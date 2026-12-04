@@ -2527,7 +2527,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose run waits on a directory another run holds |
 | When | the Host App reads `Sandbox#stat` while it waits, and after it ends |
-| Then | `:runs_waiting` counts that run while it waits, and no run once it ends. `Sandbox#stat(:runs_waiting)` answers the count alone, as `GC.stat` does |
+| Then | `:waiting_runs` counts that run while it waits, and no run once it ends. `Sandbox#stat(:waiting_runs)` answers the count alone, as `GC.stat` does |
 
 ## `S-265` A Sandbox counts a run waiting on a fork
 
@@ -2539,7 +2539,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose run waits on a fork under way |
-| When | the Host App reads `Sandbox#stat(:runs_waiting)` while it waits, and after the fork returns |
+| When | the Host App reads `Sandbox#stat(:waiting_runs)` while it waits, and after the fork returns |
 | Then | the count holds that run while it waits, and no run once it enters |
 
 ## `S-266` A run on a Fiber a Fiber scheduler takes the wait of holds locks as a run of its own
@@ -2815,7 +2815,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose run waits for a guest thread |
-| When | the Host App reads `Sandbox#stat(:runs_waiting)` while it waits, and after it starts |
+| When | the Host App reads `Sandbox#stat(:waiting_runs)` while it waits, and after it starts |
 | Then | the count holds that run while it waits, and no run once it starts |
 
 ## `S-288` A wait for a guest thread is no part of a run's timeout

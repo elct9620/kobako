@@ -15,7 +15,7 @@ class TestE2EGuestThreadWait < Minitest::Test
     waiter = standing.fill
     timed = Kobako::Sandbox.new(wasm_path: WASM, timeout: 0.2)
     late = Thread.new { timed.eval("1 + 1").value }
-    sleep 0.001 until timed.stat(:runs_waiting) == 1
+    sleep 0.001 until timed.stat(:waiting_runs) == 1
     sleep 0.6
     standing.release_all(more: 1)
     print late.value.inspect
@@ -34,7 +34,7 @@ class TestE2EGuestThreadWait < Minitest::Test
     rescue RuntimeError => e
       e.message
     end
-    waiting = sandbox.stat(:runs_waiting)
+    waiting = sandbox.stat(:waiting_runs)
     standing.release
     after = Thread.new { sandbox.eval("1 + 1").value }.value
     standing.release_all

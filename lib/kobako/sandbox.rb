@@ -204,7 +204,7 @@ module Kobako
     end
 
     # What this Sandbox's runs are doing now, as a Hash, or the one value
-    # +key+ names, as GC.stat answers: +:runs_waiting+ counts the runs waiting
+    # +key+ names, as GC.stat answers: +:waiting_runs+ counts the runs waiting
     # on a lock, an event, or a guest thread, a sleep included, now; how long a finished run
     # waited on each resource is its usage's +delays+. Raises ArgumentError
     # for a key it does not hold.

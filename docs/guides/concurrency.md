@@ -61,7 +61,7 @@ Windows has no wait such a scheduler can take, so a Fiber waiting there would
 keep the Thread's other Fibers from ending their runs.
 
 A run's `timeout` counts from its guest's start, so the wait is no part of it.
-An interrupt ends the wait, and `Sandbox#stat(:runs_waiting)` counts it.
+An interrupt ends the wait, and `Sandbox#stat(:waiting_runs)` counts it.
 
 ### Held Threads
 

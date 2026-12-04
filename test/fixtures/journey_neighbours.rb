@@ -224,7 +224,7 @@ run = Thread.new { victim_run.eval(VICTIM).value }
 asking.pop(timeout: WAITED) or abort "the run never reached the parked directory; it failed first"
 forked = fork_beside
 # The gate opens once the run waits on the parked directory.
-ChildHandshake.wait_until("the run never waited on the parked directory") { victim_run.stat(:runs_waiting) == 1 }
+ChildHandshake.wait_until("the run never waited on the parked directory") { victim_run.stat(:waiting_runs) == 1 }
 gate << true
 answer = run.value
 

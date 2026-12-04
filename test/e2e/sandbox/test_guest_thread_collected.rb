@@ -32,13 +32,13 @@ class TestE2EGuestThreadCollected < Minitest::Test
       Fiber.set_scheduler(Abandons.new)
       Fiber.schedule { sandbox.eval("1") }
     end.join
-    behind = sandbox.stat(:runs_waiting)
+    behind = sandbox.stat(:waiting_runs)
     20.times do
-      break if sandbox.stat(:runs_waiting) == 1
+      break if sandbox.stat(:waiting_runs) == 1
 
       GC.start(full_mark: true, immediate_sweep: true)
     end
-    collected = sandbox.stat(:runs_waiting)
+    collected = sandbox.stat(:waiting_runs)
     kept = standing.threads.size
     standing.release_all(more: 1)
     (standing.threads + [waiter]).each(&:join)
@@ -53,7 +53,7 @@ class TestE2EGuestThreadCollected < Minitest::Test
   def test_a_fiber_collected_as_it_waits_for_a_guest_thread_gives_its_place_up
     assert_equal "[2, 1, true]", run_guest_threads_child(COLLECTED_CHILD),
                  "a Fiber suspended as its Sandbox#eval waits for a guest thread, on a Thread that ended, must " \
-                 "leave Sandbox#stat(:runs_waiting) at the one run still waiting once collected, and later runs " \
+                 "leave Sandbox#stat(:waiting_runs) at the one run still waiting once collected, and later runs " \
                  "must stand on as many guest threads as before"
   end
 end

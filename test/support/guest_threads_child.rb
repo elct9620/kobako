@@ -52,7 +52,7 @@ module GuestThreadsChild
       # Thread once the Sandbox counts +waiting+ runs waiting.
       def start_waiting(waiting)
         thread = Thread.new { @sandbox.eval("Host::Stand.call").value }
-        sleep 0.001 until @sandbox.stat(:runs_waiting) == waiting
+        sleep 0.001 until @sandbox.stat(:waiting_runs) == waiting
         thread
       end
 
@@ -69,7 +69,7 @@ module GuestThreadsChild
         give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
         loop do
           return true unless @arrived.empty?
-          return false if @sandbox.stat(:runs_waiting) == 1
+          return false if @sandbox.stat(:waiting_runs) == 1
           abort "a run neither stood in its Service nor waited" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > give_up
 
           sleep 0.001
