@@ -325,7 +325,7 @@ pub struct RequestBody {
 }
 
 struct Pipe {
-    queued: BytesMut,
+    buffer: BytesMut,
     end: BodyEnd,
     /// The seam's task waiting for what is written next.
     reader: Option<Waker>,
@@ -349,7 +349,7 @@ impl RequestBody {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             pipe: Mutex::new(Pipe {
-                queued: BytesMut::new(),
+                buffer: BytesMut::new(),
                 end: BodyEnd::Open,
                 reader: None,
                 refuses_content: false,
@@ -372,7 +372,7 @@ impl RequestBody {
         let body = Self::new();
         {
             let mut pipe = body.pipe();
-            pipe.queued.extend_from_slice(bytes);
+            pipe.buffer.extend_from_slice(bytes);
             pipe.end = BodyEnd::Finished;
         }
         body
@@ -395,12 +395,12 @@ impl RequestBody {
 
     /// How many bytes a write takes now: what the buffer has left.
     pub fn room(&self) -> usize {
-        MAX_SOCKET_BUFFER.saturating_sub(self.pipe().queued.len())
+        MAX_SOCKET_BUFFER.saturating_sub(self.pipe().buffer.len())
     }
 
     /// Whether the seam took everything written, so a flush is done.
     pub fn is_drained(&self) -> bool {
-        self.pipe().queued.is_empty()
+        self.pipe().buffer.is_empty()
     }
 
     /// Append what of `buf` the buffer has room for: `EAGAIN` while it has
@@ -410,11 +410,11 @@ impl RequestBody {
         if pipe.end != BodyEnd::Open || (pipe.refuses_content && !buf.is_empty()) {
             return Err(Errno::BrokenPipe);
         }
-        let take = buf.len().min(MAX_SOCKET_BUFFER - pipe.queued.len());
+        let take = buf.len().min(MAX_SOCKET_BUFFER - pipe.buffer.len());
         if take == 0 && !buf.is_empty() {
             return Err(Errno::WouldBlock);
         }
-        pipe.queued.extend_from_slice(&buf[..take]);
+        pipe.buffer.extend_from_slice(&buf[..take]);
         let reader = pipe.reader.take();
         drop(pipe);
         if let Some(reader) = reader {
@@ -456,7 +456,7 @@ impl RequestBody {
     /// Whether the guest wrote content the seam has not taken, as a request
     /// policy judges before anything is sent.
     pub(crate) fn has_content(&self) -> bool {
-        !self.pipe().queued.is_empty()
+        !self.pipe().buffer.is_empty()
     }
 
     /// Refuse any content written from now on, as a TRACE carries none.
@@ -468,8 +468,8 @@ impl RequestBody {
     /// frees.
     fn poll_part(&self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, BodyFailed>>> {
         let mut pipe = self.pipe();
-        if !pipe.queued.is_empty() {
-            let part = pipe.queued.split().freeze();
+        if !pipe.buffer.is_empty() {
+            let part = pipe.buffer.split().freeze();
             drop(pipe);
             self.wait.wake_up();
             return Poll::Ready(Some(Ok(part)));
@@ -488,7 +488,7 @@ impl RequestBody {
 impl std::fmt::Debug for RequestBody {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RequestBody")
-            .field("queued", &self.pipe().queued.len())
+            .field("buffered", &self.pipe().buffer.len())
             .finish_non_exhaustive()
     }
 }
@@ -541,7 +541,7 @@ impl Body for StreamedBody {
 
     fn is_end_stream(&self) -> bool {
         let pipe = self.0.pipe();
-        pipe.end == BodyEnd::Finished && pipe.queued.is_empty()
+        pipe.end == BodyEnd::Finished && pipe.buffer.is_empty()
     }
 
     /// Exact once the guest finished the body, so hyper frames it by its
@@ -549,7 +549,7 @@ impl Body for StreamedBody {
     fn size_hint(&self) -> http_body::SizeHint {
         let pipe = self.0.pipe();
         match pipe.end {
-            BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.queued.len() as u64),
+            BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.buffer.len() as u64),
             BodyEnd::Open | BodyEnd::Failed(_) | BodyEnd::Closed => http_body::SizeHint::default(),
         }
     }
@@ -571,7 +571,7 @@ impl FileOperations for RequestBodyFile {
         }
         poll_wait(&self.0.wait, table);
         let pipe = self.0.pipe();
-        match pipe.end != BodyEnd::Open || pipe.queued.len() < MAX_SOCKET_BUFFER {
+        match pipe.end != BodyEnd::Open || pipe.buffer.len() < MAX_SOCKET_BUFFER {
             true => PollMask::OUT,
             false => PollMask::default(),
         }

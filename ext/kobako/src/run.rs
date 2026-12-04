@@ -42,21 +42,21 @@ struct Runs {
     by_fiber: HashMap<FiberId, Arc<RunState>>,
     /// The guests of runs whose caller was collected, in progress until each
     /// ends. The Fiber's address is free for another run once collected.
-    ending: Vec<Arc<Line>>,
+    ending_lines: Vec<Arc<Line>>,
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return.
-    waiting: Vec<(FiberId, Arc<RunState>)>,
+    waiting_runs: Vec<(FiberId, Arc<RunState>)>,
     /// Woken as the last fork under way returns.
-    opened: Arc<WaitQueueHead>,
+    gate_wait: Arc<WaitQueueHead>,
 }
 
 impl Runs {
     /// Whether a run is in progress, one whose caller was collected included
     /// until its guest ends.
     fn in_progress(&mut self) -> bool {
-        self.ending.retain(|line| !line.has_ended());
-        !self.by_fiber.is_empty() || !self.ending.is_empty()
+        self.ending_lines.retain(|line| !line.has_ended());
+        !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
     }
 }
 
@@ -76,7 +76,7 @@ fn remove(fiber: FiberId) {
 fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
     let entered = |table: Option<&mut PollTable>| {
         with_runs(|runs| {
-            poll_wait(&runs.opened, table);
+            poll_wait(&runs.gate_wait, table);
             runs.by_fiber.contains_key(&fiber).then_some(())
         })
     };
@@ -86,7 +86,7 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
             Ok(_) => {}
             Err(interrupt) => {
                 with_runs(|runs| {
-                    runs.waiting.retain(|(waiting, _)| *waiting != fiber);
+                    runs.waiting_runs.retain(|(waiting, _)| *waiting != fiber);
                     runs.by_fiber.remove(&fiber);
                 });
                 return Err(interrupt);
@@ -112,15 +112,15 @@ pub(super) fn hold_runs_back() -> bool {
 /// enters every waiting run in the same step, so no fork closes the gate
 /// before they do. A forked child held none back.
 pub(super) fn let_runs_in() {
-    let opened = with_runs(|runs| {
+    let gate_wait = with_runs(|runs| {
         runs.forks = runs.forks.saturating_sub(1);
         if runs.forks == 0 {
-            let waiting = std::mem::take(&mut runs.waiting);
+            let waiting = std::mem::take(&mut runs.waiting_runs);
             runs.by_fiber.extend(waiting);
         }
-        runs.opened.clone()
+        runs.gate_wait.clone()
     });
-    opened.wake_up();
+    gate_wait.wake_up();
 }
 
 /// One outermost run on a Fiber and the runs nested in its callbacks.
@@ -231,7 +231,7 @@ impl Run {
                     if runs.forks == 0 {
                         runs.by_fiber.insert(fiber, state.clone());
                     } else {
-                        runs.waiting.push((fiber, state.clone()));
+                        runs.waiting_runs.push((fiber, state.clone()));
                     }
                     runs.forks == 0
                 });
@@ -326,7 +326,7 @@ pub(super) fn forget(fiber: FiberId, line: &Arc<Line>) {
     with_runs(|runs| {
         runs.by_fiber.remove(&fiber);
         if !line.has_ended() {
-            runs.ending.push(line.clone());
+            runs.ending_lines.push(line.clone());
         }
     });
 }

@@ -20,6 +20,7 @@ use std::os::raw::c_void;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::ptr;
 
+use kobako_runtime::dispatch::Exception;
 use kobako_runtime::sched::{self, Task, ThreadParker};
 use kobako_runtime::trace::{self, Key, Payload, Value as TraceValue, EXCEPTION};
 use kobako_runtime::Errno;
@@ -138,11 +139,9 @@ pub(crate) fn ask_policy(
 ) -> bool {
     let called = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a policy");
-        call(&ruby).map(|answer| answer.to_bool()).map_err(|error| {
-            let raised = exception_of(&ruby, &error);
-            let _ = run::hold(&ruby, error);
-            raised
-        })
+        call(&ruby)
+            .map(|answer| answer.to_bool())
+            .map_err(|error| hold_raised(&ruby, error))
     };
     let answered = reenter_as_span(name, entry, called, |answered| {
         let allowed = (
@@ -155,6 +154,14 @@ pub(crate) fn ask_policy(
         }
     });
     matches!(answered, Some(Ok(true)))
+}
+
+/// What a callback raised, as its span records it, holding anything but a
+/// `StandardError` for the host; a throw records nothing.
+pub(crate) fn hold_raised(ruby: &Ruby, error: MagnusError) -> Option<Exception> {
+    let raised = exception_of(ruby, &error);
+    let _ = run::hold(ruby, error);
+    raised
 }
 
 /// Run `f` as `reenter` does, recorded as a span named `name` from the call
