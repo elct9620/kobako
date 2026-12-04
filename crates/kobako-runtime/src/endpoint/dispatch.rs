@@ -100,7 +100,7 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         // A block the guest trapped in fails the yield as the trap that
         // ends the run, so the Service meets the cap that fired.
         let reply = sched::resume(|| drive_yield(self.guest, frame, args))
-            .map_err(|msg| self.trap_ending(msg))
+            .map_err(|msg| self.ending_trap(msg))
             .and_then(|bytes| {
                 YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
             });
@@ -127,7 +127,7 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
 impl<G: GuestInstance> FrameYielder<'_, G> {
     /// The trap a failed yield ends the run with: the one the guest raised
     /// in its block, or `reason` for a yield that failed on the host's side.
-    fn trap_ending(&mut self, reason: &str) -> Trap {
+    fn ending_trap(&mut self, reason: &str) -> Trap {
         match self.guest.calls().reentry_trap.take() {
             Some(fault) => {
                 let trap = self.guest.trap_of(&fault);

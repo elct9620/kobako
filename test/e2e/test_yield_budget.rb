@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "English"
 require "test_helper"
 
 # E2E — a yield spends the invocation's own budgets, through real mruby.
