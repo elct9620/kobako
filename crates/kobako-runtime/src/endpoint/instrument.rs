@@ -85,8 +85,8 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
     let mut kept = 0;
     let exception = exit.exception.map(|(class, message)| {
         kept = size_of::<(Key, Value)>();
-        let class = charged(class, &mut kept);
-        Value::exception(class, charged(message, &mut kept))
+        let class = charge(class, &mut kept);
+        Value::exception(class, charge(message, &mut kept))
     });
     let mut payload: Vec<(Key, Value)> = exit
         .fields
@@ -110,7 +110,7 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
 
 /// The first bytes of `text` the exit's room still holds after `kept`,
 /// charged to it.
-fn charged<'a>(text: &'a str, kept: &mut usize) -> &'a str {
+fn charge<'a>(text: &'a str, kept: &mut usize) -> &'a str {
     let charged = trace::truncate(text, MAX_FIELD_BYTES.saturating_sub(*kept));
     *kept += charged.len();
     charged
@@ -320,11 +320,12 @@ mod tests {
             "a guest exit with an exception of a 3000-byte message and a 3000-byte text field \
              must keep the exception whole and count the field as one dropped field"
         );
-        let (kept, _) = closed(&"x".repeat(5000));
-        assert!(
-            kept.is_some_and(|kept| kept < MAX_FIELD_BYTES),
-            "a guest exit with an exception of a 5000-byte message must keep only what the \
-             exit's 4096 bytes hold"
+        let room = MAX_FIELD_BYTES - size_of::<(Key, Value)>() - "RuntimeError".len();
+        assert_eq!(
+            closed(&"x".repeat(5000)),
+            (Some(room), Some(1)),
+            "a guest exit with an exception of a 5000-byte message must keep as much of the \
+             message as the exit's 4096 bytes hold after its class"
         );
     }
 

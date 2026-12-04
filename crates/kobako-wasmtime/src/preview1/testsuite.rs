@@ -67,16 +67,17 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     arm_ticks(&mut store);
     let deadline = Instant::now() + Duration::from_secs(30);
     let module = Module::from_file(engine, wasm).map_err(|err| err.to_string())?;
-    let instance = imports::linker()
-        .map_err(|err| err.to_string())?
-        .instantiate(&mut store, &module)
-        .map_err(|err| err.to_string())?;
-    let start = instance
-        .get_typed_func::<(), ()>(&mut store, "_start")
-        .map_err(|err| err.to_string())?;
-    let started =
-        kobako_runtime::sched::run_task(Some(deadline), None, None, || start.call(&mut store, ()))
-            .0;
+    let linker = imports::linker().map_err(|err| err.to_string())?;
+    let started = kobako_runtime::sched::run_task(Some(deadline), None, None, || {
+        let instance = linker
+            .instantiate(&mut store, &module)
+            .map_err(|err| err.to_string())?;
+        let start = instance
+            .get_typed_func::<(), ()>(&mut store, "_start")
+            .map_err(|err| err.to_string())?;
+        Ok::<_, String>(start.call(&mut store, ()))
+    })
+    .0?;
     match started {
         Ok(()) => Ok(0),
         Err(err) => match err.downcast_ref::<I32Exit>() {

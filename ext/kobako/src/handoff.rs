@@ -253,12 +253,12 @@ impl Line {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(at) = asked {
-            let mut gvl = self
+            let mut waits = self
                 .gvl_waits
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            gvl.0 += 1;
-            gvl.1 += at.elapsed();
+            waits.0 += 1;
+            waits.1 += at.elapsed();
         }
     }
 
