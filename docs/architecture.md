@@ -217,6 +217,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend stopping a run, or ending one wait of it | `Task::interrupt`, `Task::signal` |
 | a wait no Frontend schedules, sleeping on its own | `sched::own_parker` |
 | a Frontend's state a forked child must not inherit | `fork::ProcessLocal` |
+| what a process lets go of, or refuses, before it forks | `Bind::drop_kept_directories`, `net::first_trusted_host` |
 | a Frontend's own call into the runtime, its signals held until the call returns | `sched::run_syscall` |
 | a Frontend's thread waiting for its Frontend to let it run again | `sched::wait_to_run` |
 | where a Frontend or an Engine takes its run's fatal signal | `sched::exit_to_user_mode` |
@@ -224,6 +225,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend's own wait on the runtime's queues | `wait::poll_wait`, `wait::do_poll` |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the trace | an `Exception` beside the Reply in an `Answer` |
+| the failure a Frontend's verb raises for a run's Outcome | `snapshot::failure_of`, `snapshot::unsupported_failure` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
 | a Frontend's own tracepoint beneath a run, as a callback into the Host App | `trace::recorder` |
