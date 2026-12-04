@@ -158,9 +158,17 @@ impl GuestYielder {
             .guest
             .as_ref()
             .expect("a guest block is made inside a run");
+        // A block the run ended for what it holds raises that in the
+        // yielding Service, as Ruby passes a `throw` or an interrupt through
+        // the frames between it and its target.
         let reply =
             crate::caller::on_guest_stack(guest, || yielder.yield_to_block(self.frame, &bytes))
-                .map_err(|t| crate::errors::from_trap(&ruby, t))?;
+                .map_err(|t| {
+                    crate::run::take_held().map_or_else(
+                        || crate::errors::from_trap(&ruby, t),
+                        |held| held.into_error(),
+                    )
+                })?;
         Ok(match reply {
             YieldReply::Ok(body) => (ruby.to_symbol(ARM_OK), ruby.str_from_slice(&body), None),
             YieldReply::Break => (ruby.to_symbol(ARM_BREAK), ruby.str_from_slice(&[]), None),

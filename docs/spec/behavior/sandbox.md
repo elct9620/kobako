@@ -2881,7 +2881,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | another Thread raises into it |
 | Then | the run raises that exception and never starts. A run after it takes the next free thread |
 
-
 ## `S-293` A Fiber collected as it waits for a guest thread gives its place up
 
 | Attribute | Value |
@@ -2907,6 +2906,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a process whose Host App set `Kobako.max_guest_threads` to three |
 | When | Threads run a Sandbox at once, each run standing in a Service |
 | Then | three runs stand there at once, and the next one waits. `Kobako.max_guest_threads` answers three |
+
 
 ## `S-295` A higher `Kobako.max_guest_threads` starts the waiting runs at once
 
@@ -3021,3 +3021,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox on the main Thread, keeping or releasing the GVL, whose trap handler runs another Sandbox |
 | When | the signal arrives as the guest computes |
 | Then | the handler's run raises `Kobako::TrapError`, and the run it landed on answers. No callback holds that run's guest, so the new one nests in nothing. CRuby refuses a Mutex in a trap handler the same way |
+
+## `S-304` A `throw` from a Service a guest block calls reaches its `catch` through the yielding Service
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-221` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block. The block calls a Service that throws |
+| When | the guest calls the yielding Service with that block, inside a `catch` around the invocation |
+| Then | that `catch` answers the thrown value. The `throw` passes through the yielding Service as Ruby would pass it, so the Service's `ensure` runs |

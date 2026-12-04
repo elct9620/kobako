@@ -12,9 +12,10 @@
 //! callbacks come back on that Fiber whatever native thread it is on, and
 //! another Fiber's run on the same Thread is a run of its own. A nested
 //! invocation takes what its own run held before the outer callback sees it,
-//! so the outer one holds it next. What a run held belongs to it alone: one
-//! ending by a panic drops it, and a Fiber outside any run holds nothing,
-//! since no run would raise it again.
+//! so the outer one holds it next; a guest block a Service yields to hands
+//! it back to that Service the same way. What a run held belongs to it
+//! alone: one ending by a panic drops it, and a Fiber outside any run holds
+//! nothing, since no run would raise it again.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -366,6 +367,13 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
 pub(super) fn current_run() -> Option<Arc<RunState>> {
     let fiber = fiber_id();
     with_runs(|runs| runs.by_fiber.get(&fiber).cloned())
+}
+
+/// Take back what the calling Fiber's run holds, so the callback a guest
+/// block returns into raises it and holds it next, as a nested invocation's
+/// end does.
+pub(super) fn take_held() -> Option<Escape> {
+    current_run().and_then(|state| take(&state))
 }
 
 fn take(state: &RunState) -> Option<Escape> {
