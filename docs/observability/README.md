@@ -164,6 +164,17 @@ An event is kobako's own, so it follows no exporter's model. The subscriber koba
 | a lookup, a filesystem call, the rest | `kobako.<key>` | their conventions are still in development |
 | a guest span | the guest's label and keys, under the tracer `kobako.guest` | the names are the guest's own |
 
-A request's span takes its method's name only when the method is known: the conventions' list, or the one `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` sets in its place. A span starts with what its entry carried, since a sampler reads only that. A failure sets an error status and `error.type`: the exception's class, or the status of a response from 400 up. `url.full` keeps back a URL's credentials and the signatures in its query.
+A request's span takes its method's name only when the method is known: the conventions' list, or the one `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` sets in its place. A span starts with what its entry carried, since a sampler reads only that. `url.full` keeps back a URL's credentials and the signatures in its query.
 
 A request carries no `traceparent` header. The guest is untrusted and its peers are whatever it reaches, so a trace id is not theirs to learn.
+
+### Failed Spans
+
+A failure sets an error status, and `error.type` names what failed.
+
+| A span failed by | `error.type` | Also |
+|---|---|---|
+| an exception | its class | an `exception` event |
+| a response from 400 up | the status | nothing more |
+
+The `exception` event carries no `exception.stacktrace`, since a record's exception is a class and a message alone.

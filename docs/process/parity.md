@@ -156,9 +156,13 @@ behavior is decided.
 | Guest-internal | Regexp, JSON, guest proxies, guest methods a capability gem calls back | guest E2E suites and codec oracles |
 | Unshipped codec | a payload position the guest's own codec does not serve | `wasm/kobako-mruby`'s refusal table |
 | Wire corners | malformed envelopes and outcome bytes with no deterministic trigger | nothing yet |
-| Run record | a sampled run's events, which carry timing; calls into Ruby only Ruby records; a failure's class, which each Frontend names as its own error, so a timeout reads `Kobako::TimeoutError` in Ruby and `Timeout` in Rust | each Frontend's observability tests |
+| Run record | a sampled run's events, which carry timing | each Frontend's observability tests |
+| Ruby calls | the spans of calls into Ruby, which only Ruby records | Ruby's observability tests |
+| Record delivery | subscribers and the OpenTelemetry subscriber, which only Ruby has | Ruby's observability tests |
+| Failure class | the class each Frontend names its own error by | each Frontend's observability tests |
 
-Every codec kobako ships serves every position, so a refusing codec
+A timeout's class thus reads `Kobako::TimeoutError` in Ruby and `Timeout` in
+Rust. Every codec kobako ships serves every position, so a refusing codec
 shipping here moves that row into the compared set. Wire corners are
 revisited if a legitimate trigger appears; parallel fixture guests stay
 off the table.

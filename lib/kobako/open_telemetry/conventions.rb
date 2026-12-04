@@ -25,8 +25,8 @@ module Kobako
       # methods that replaces KNOWN_METHODS whole; empty, it is unset.
       KNOWN_METHODS_VARIABLE = "OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS"
 
-      # The query keys whose values stay out of +url.full+: the ones the
-      # conventions name, and the rest of an AWS signature beside them.
+      # The query keys whose values stay out of +url.full+, as the
+      # conventions name them.
       SIGNATURE_KEYS = %w[X-Amz-Signature X-Amz-Credential X-Amz-Security-Token AWSAccessKeyId Signature sig
                           X-Goog-Signature].freeze
 
