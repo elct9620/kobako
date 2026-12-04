@@ -989,3 +989,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, and a Service that raises `Interrupt` |
 | When | the guest calls the Service |
 | Then | the `service:call` exit carries `Interrupt` as its exception, as the run's root does. A Service that throws closes it as forced |
+
+## `OB-086` A request the run cuts off carries its status without failing
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-072` |
+| relates | `OB-041` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a run whose timeout passed while its guest read a body answered 200 |
+| When | the run is handed to it |
+| Then | the span carries the status and `kobako.forced`. Its status stays unset, with no `error.type` |

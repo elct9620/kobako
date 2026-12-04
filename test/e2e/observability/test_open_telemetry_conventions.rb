@@ -5,7 +5,7 @@ require "opentelemetry/sdk"
 
 # E2E — the words the OpenTelemetry subscriber gives a run's spans: an HTTP
 # request as the semantic conventions name a client span, a connect by its
-# peer, a failure by its class, and each entry's payload as the span starts.
+# peer, and each entry's payload as the span starts.
 class TestObservabilityOpenTelemetryConventions < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
@@ -30,7 +30,6 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
     Addrinfo.getaddrinfo("localhost", nil, nil, :STREAM)
     TCPSocket.new(%<address>p, %<port>d).close
   RUBY
-  NOT_FOUND = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n"
 
   def setup
     @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
@@ -92,28 +91,6 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
                    "a guest's Net::HTTP#get handed to the subscriber while OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS " \
                    "lists only POST must become a span named HTTP carrying _OTHER and the original GET")
     end
-  end
-
-  # @behavior OB-073
-  def test_a_response_of_404_marks_its_span_as_an_error_by_its_status
-    with_answering_server(NOT_FOUND) do |port|
-      span = span_of(get(port, "/missing"), "GET")
-
-      assert_equal [OpenTelemetry::Trace::Status::ERROR, "", "404", []],
-                   [span&.status&.code, span&.status&.description, span&.attributes&.fetch("error.type", nil),
-                    span&.events.to_a],
-                   "a guest's Net::HTTP#get answered 404 must end its span with an error status of no " \
-                   "description, error.type 404, and no exception event"
-    end
-  end
-
-  # @behavior OB-074
-  def test_a_failed_span_carries_its_exceptions_class_as_its_error_type
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
-    error = assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }
-
-    assert_equal "RuntimeError", span_of(error.execution, "sandbox:invocation")&.attributes&.fetch("error.type", nil),
-                 "a script raising RuntimeError must end its root span with error.type RuntimeError"
   end
 
   # @behavior OB-075

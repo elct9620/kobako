@@ -10,9 +10,10 @@ module NetworkSandboxes
     end
   end
 
-  # A Sandbox whose one entry reaches +port+ on loopback over HTTP.
-  def http_sandbox(port)
-    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).network(:web) do |net|
+  # A Sandbox built with +options+ whose one entry reaches +port+ on loopback
+  # over HTTP.
+  def http_sandbox(port, **options)
+    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, **options).network(:web) do |net|
       net.endpoint "127.0.0.1", port: port
     end
   end
