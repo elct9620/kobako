@@ -663,7 +663,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose sample rate is one |
-| When | the guest's instrument block adds `ok: 1` and a key whose `to_s` raises, then returns 42 |
+| When | the guest hands an instrument `ok: 1` and a key whose `to_s` raises, or its block adds them, then returns 42 |
 | Then | the script answers 42, and the `guest:instrument` exit carries `ok: 1` and `dropped_fields: 1` |
 
 ## `OB-060` A guest's name lookup is recorded from the name to its addresses

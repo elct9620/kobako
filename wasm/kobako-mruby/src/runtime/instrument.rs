@@ -39,8 +39,12 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
     };
     let label = text_of(mrb, name, c"to_s")?;
     let payload = payload.unwrap_or_else(|| mrb.hash_new());
+    // A key that cannot be read names no field kobako writes; the exit leaves
+    // it out and counts it.
     for key in payload.keys(mrb).entries(mrb) {
-        let key = key_name_of(mrb, key)?;
+        let Ok(key) = key_name_of(mrb, key) else {
+            continue;
+        };
         if span::is_reserved(&key) {
             return Err(Error::new(
                 mrb,

@@ -37,23 +37,22 @@ class TestObservabilityGuestSpans < Minitest::Test
                  "close its guest:instrument span carrying all three")
   end
 
-  UNREADABLE = <<~RUBY
-    Kobako.instrument("x") do |payload|
-      key = Object.new
-      def key.to_s = raise("unreadable")
-      payload[:ok] = 1
-      payload[key] = 1
-      42
-    end
-  RUBY
+  # A key whose +to_s+ raises, handed in the payload or added in the block.
+  UNREADABLE = {
+    payload: 'Kobako.instrument("x", ok: 1, key => 1) { 42 }',
+    block: 'Kobako.instrument("x") { |payload| payload[:ok] = 1; payload[key] = 1; 42 }'
+  }.transform_values { |script| %(key = Object.new; def key.to_s = raise("unreadable"); #{script}) }
 
   # @behavior OB-059
   def test_an_instrument_field_that_cannot_be_read_is_left_out_and_counted
-    execution = sampled.eval(UNREADABLE)
+    answers = UNREADABLE.transform_values do |script|
+      execution = sampled.eval(script)
+      [execution.value, exit_of(execution.events)&.payload]
+    end
 
-    assert_equal [42, { ok: 1, dropped_fields: 1 }], [execution.value, exit_of(execution.events)&.payload],
-                 "a guest's instrument block adding ok: 1 and a key whose to_s raises must still answer 42 and " \
-                 "close its guest:instrument span with ok: 1 and dropped_fields: 1"
+    assert_equal({ payload: [42, { ok: 1, dropped_fields: 1 }], block: [42, { ok: 1, dropped_fields: 1 }] }, answers,
+                 "a guest's Kobako.instrument whose payload, or block, holds ok: 1 and a key whose to_s raises must " \
+                 "still run the block, answer 42, and close its guest:instrument span with ok: 1 and dropped_fields: 1")
   end
 
   # @behavior OB-101
