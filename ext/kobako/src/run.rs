@@ -46,7 +46,7 @@ struct Runs {
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return.
-    waiting_runs: Vec<(FiberId, Arc<RunState>)>,
+    fork_waiters: Vec<(FiberId, Arc<RunState>)>,
     /// Woken as the last fork under way returns.
     gate_wait: Arc<WaitQueueHead>,
 }
@@ -86,7 +86,7 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
             Ok(_) => {}
             Err(interrupt) => {
                 with_runs(|runs| {
-                    runs.waiting_runs.retain(|(waiting, _)| *waiting != fiber);
+                    runs.fork_waiters.retain(|(waiter, _)| *waiter != fiber);
                     runs.by_fiber.remove(&fiber);
                 });
                 return Err(interrupt);
@@ -115,8 +115,8 @@ pub(super) fn let_runs_in() {
     let gate_wait = with_runs(|runs| {
         runs.forks = runs.forks.saturating_sub(1);
         if runs.forks == 0 {
-            let waiting = std::mem::take(&mut runs.waiting_runs);
-            runs.by_fiber.extend(waiting);
+            let fork_waiters = std::mem::take(&mut runs.fork_waiters);
+            runs.by_fiber.extend(fork_waiters);
         }
         runs.gate_wait.clone()
     });
@@ -237,7 +237,7 @@ impl Run {
                     if runs.forks == 0 {
                         runs.by_fiber.insert(fiber, state.clone());
                     } else {
-                        runs.waiting_runs.push((fiber, state.clone()));
+                        runs.fork_waiters.push((fiber, state.clone()));
                     }
                     runs.forks == 0
                 });

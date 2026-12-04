@@ -3,7 +3,7 @@
 # The spans a sampled run records for its calls into the Host App's Ruby, as
 # the observability journeys under test/e2e/ read them back.
 module CallbackSpans
-  RESCUING = <<~RUBY
+  RESCUING_SCRIPT = <<~RUBY
     begin
       %<script>s
     rescue SystemCallError => e
@@ -28,7 +28,7 @@ module CallbackSpans
   # Evaluate +script+ in +sandbox+, answering the class of the SystemCallError
   # it raised, with the entry and exit of the +name+ span #span finds.
   def eval_rescuing(sandbox, script, name, **asked)
-    execution = sandbox.eval(format(RESCUING, script: script))
+    execution = sandbox.eval(format(RESCUING_SCRIPT, script: script))
     [execution.value, *span(execution.events, name, **asked)]
   end
 end

@@ -474,14 +474,14 @@ impl Runtime {
 
     fn eval(
         &self,
-        dispatch: Value,
+        on_dispatch: Value,
         on_held: Value,
         sampled: bool,
         setup: RArray,
         source: RString,
     ) -> Result<RunOutput, MagnusError> {
         self.invoke(
-            dispatch,
+            on_dispatch,
             on_held,
             sampled,
             setup,
@@ -491,7 +491,7 @@ impl Runtime {
 
     fn run(
         &self,
-        dispatch: Value,
+        on_dispatch: Value,
         on_held: Value,
         sampled: bool,
         setup: RArray,
@@ -499,7 +499,7 @@ impl Runtime {
         payload: RString,
     ) -> Result<RunOutput, MagnusError> {
         self.invoke(
-            dispatch,
+            on_dispatch,
             on_held,
             sampled,
             setup,
@@ -518,7 +518,7 @@ impl Runtime {
     /// a run of its own, and a `throw` keeps its target across it.
     fn invoke(
         &self,
-        dispatch: Value,
+        on_dispatch: Value,
         on_held: Value,
         sampled: bool,
         setup: RArray,
@@ -526,7 +526,7 @@ impl Runtime {
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let name = verb.name();
-        let handler = build_handler(dispatch);
+        let handler = build_handler(on_dispatch);
         let preamble = to_preamble(&ruby, setup)?;
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new()));
@@ -643,12 +643,12 @@ fn to_profile_name(ruby: &Ruby, profile: Profile) -> Symbol {
 /// The Proc stays GC-rooted for the synchronous `#eval` / `#run` call as a
 /// live method argument on the Ruby stack, so the runtime only borrows it
 /// (the safety contract on `kobako_runtime::runtime::Runtime`).
-fn build_handler(dispatch: Value) -> Option<Arc<dyn DispatchHandler>> {
-    if dispatch.is_nil() {
+fn build_handler(on_dispatch: Value) -> Option<Arc<dyn DispatchHandler>> {
+    if on_dispatch.is_nil() {
         return None;
     }
     Some(
-        Arc::new(bridge::RubyDispatchHandler::new(Opaque::from(dispatch)))
+        Arc::new(bridge::RubyDispatchHandler::new(Opaque::from(on_dispatch)))
             as Arc<dyn DispatchHandler>,
     )
 }

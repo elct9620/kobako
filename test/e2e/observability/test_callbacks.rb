@@ -65,7 +65,7 @@ class TestObservabilityCallbacks < Minitest::Test
       net.endpoint "api.test", port: 443
       net.credential(:bearer, placeholder: "kobako-token") { "s3cret" }
     end
-    execution = sandbox.eval(format(RESCUING, script: BOUND_HTTPS))
+    execution = sandbox.eval(format(RESCUING_SCRIPT, script: BOUND_HTTPS))
     _, exit = span(execution.events, "network:credential")
 
     assert_equal [{ sent: true }, false], [exit&.payload, execution.events.inspect.include?("s3cret")],

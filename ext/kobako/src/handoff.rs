@@ -563,7 +563,8 @@ pub(crate) const MIN_GUEST_THREADS: usize = 2;
 /// waiting for one, and the waits spinning on either side of a run, so a
 /// forked child counts none of its parent's.
 struct GuestThreads {
-    idle: Vec<Worker>,
+    /// The threads waiting for a run.
+    idle_workers: Vec<Worker>,
     /// The threads started and not ended, with those a run is about to start.
     started_threads: usize,
     /// The most threads that carry a run at once: one for each CPU the
@@ -577,7 +578,7 @@ struct GuestThreads {
 impl GuestThreads {
     fn new() -> Self {
         Self {
-            idle: Vec::new(),
+            idle_workers: Vec::new(),
             started_threads: 0,
             max: thread::available_parallelism()
                 .map_or(MIN_GUEST_THREADS, |cpus| cpus.get().max(MIN_GUEST_THREADS)),
@@ -590,10 +591,10 @@ impl GuestThreads {
     /// thread, or leave to start one. Lowering the most leaves the threads
     /// past it idle, and each ends as an idle thread does.
     fn take(&mut self) -> Option<GuestThread> {
-        if self.started_threads - self.idle.len() >= self.max {
+        if self.started_threads - self.idle_workers.len() >= self.max {
             return None;
         }
-        let worker = self.idle.pop();
+        let worker = self.idle_workers.pop();
         if worker.is_none() {
             self.started_threads += 1;
         }
@@ -693,7 +694,7 @@ impl Drop for GuestThread {
 fn give(worker: Option<Worker>) {
     wake(with_guest_threads(|guests| {
         match worker {
-            Some(worker) => guests.idle.push(worker),
+            Some(worker) => guests.idle_workers.push(worker),
             None => guests.started_threads -= 1,
         }
         guests.serve_queued()
@@ -816,13 +817,13 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
 /// it first; both happen under the list's lock, so never both.
 fn leave_idle(jobs: &Arc<Mailbox<GuestJob>>) -> bool {
     with_guest_threads(|guests| {
-        let idle = &mut guests.idle;
-        match idle
+        let idle_workers = &mut guests.idle_workers;
+        match idle_workers
             .iter()
             .position(|worker| Arc::ptr_eq(&worker.jobs, jobs))
         {
             Some(at) => {
-                idle.swap_remove(at);
+                idle_workers.swap_remove(at);
                 guests.started_threads -= 1;
                 true
             }

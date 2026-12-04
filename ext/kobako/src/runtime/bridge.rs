@@ -99,7 +99,7 @@ impl OpenFrames {
 #[magnus::wrap(class = "Kobako::GuestYielder", free_immediately, size)]
 struct GuestYielder {
     frame: u32,
-    open: Arc<OpenFrames>,
+    open_frames: Arc<OpenFrames>,
     live: Cell<bool>,
     fiber: crate::run::FiberId,
     /// The line to the guest whose frames the block re-enters, whose own
@@ -115,10 +115,10 @@ unsafe impl Send for GuestYielder {}
 unsafe impl Sync for GuestYielder {}
 
 impl GuestYielder {
-    fn new(frame: u32, open: Arc<OpenFrames>) -> Self {
+    fn new(frame: u32, open_frames: Arc<OpenFrames>) -> Self {
         Self {
             frame,
-            open,
+            open_frames,
             live: Cell::new(true),
             fiber: crate::run::fiber_id(),
             guest: crate::run::current_run().and_then(|run| run.innermost_line()),
@@ -135,7 +135,7 @@ impl GuestYielder {
     /// `Transport::Yielder` decodes only a payload.
     fn call(&self, args: RString) -> Result<(Symbol, RString, Option<String>), MagnusError> {
         let ruby = Ruby::get().expect("Ruby handle unavailable in the block bridge");
-        let innermost = self.open.innermost().filter(|_| self.live.get());
+        let innermost = self.open_frames.innermost().filter(|_| self.live.get());
         let Some(mut ptr) = innermost else {
             return Err(MagnusError::new(
                 ruby.exception_local_jump_error(),
@@ -231,14 +231,14 @@ fn answer_of(
 
 pub(super) struct RubyDispatchHandler {
     on_dispatch: Opaque<Value>,
-    open: Arc<OpenFrames>,
+    open_frames: Arc<OpenFrames>,
 }
 
 impl RubyDispatchHandler {
     pub(super) fn new(on_dispatch: Opaque<Value>) -> Self {
         Self {
             on_dispatch,
-            open: Arc::default(),
+            open_frames: Arc::default(),
         }
     }
 }
@@ -276,8 +276,8 @@ impl DispatchHandler for RubyDispatchHandler {
             // invalidate it the instant the Proc returns, so a guest block that
             // escapes the dispatch frame never re-enters the guest.
             let guest_yielder =
-                ruby.obj_wrap(GuestYielder::new(yielder.frame(), self.open.clone()));
-            let answer: Result<ProcAnswer, magnus::Error> = self.open.lend(yielder, || {
+                ruby.obj_wrap(GuestYielder::new(yielder.frame(), self.open_frames.clone()));
+            let answer: Result<ProcAnswer, magnus::Error> = self.open_frames.lend(yielder, || {
                 proc_value.funcall(
                     "call",
                     (

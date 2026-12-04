@@ -37,7 +37,7 @@ class TestE2EAnswerValueRefusal < Minitest::Test
 
   # The guest may rescue it like any other Service failure, which is what
   # separates it from a trap: the invocation goes on to produce a value.
-  RESCUING = <<~RUBY
+  RESCUING_SCRIPT = <<~RUBY
     begin
       Probe::Answer.call
       :unreached
@@ -48,7 +48,7 @@ class TestE2EAnswerValueRefusal < Minitest::Test
 
   # @behavior CD-020
   def test_the_guest_may_rescue_an_unwritable_answer_and_carry_on
-    seen = cyclic_sandbox.eval(RESCUING).value
+    seen = cyclic_sandbox.eval(RESCUING_SCRIPT).value
 
     assert_equal :rescued, seen,
                  "a guest rescuing a Service answer the host could not write must go on to " \

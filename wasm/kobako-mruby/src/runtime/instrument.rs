@@ -115,7 +115,10 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, OwnedFieldValue)>, u32)
         .into_iter()
         .filter_map(|key| {
             let field = payload.aref(mrb, key).and_then(|value: Value| {
-                Ok((key_name_of(mrb, key)?, owned_field_value_of(mrb, value)?))
+                Ok((
+                    key_name_of(mrb, key)?,
+                    OwnedFieldValue::from_value(mrb, value)?,
+                ))
             });
             dropped_fields += u32::from(field.is_err());
             field.ok()
@@ -124,26 +127,26 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, OwnedFieldValue)>, u32)
     (fields, dropped_fields)
 }
 
-/// `value` as the exit carries it. A Symbol travels as its name; a value
-/// the wire has no kind for travels as its `inspect`, so the trace still
-/// says what it was.
-fn owned_field_value_of(mrb: &Mrb, value: Value) -> Result<OwnedFieldValue, Error> {
-    if let Some(int) = i64::from_value(value) {
-        return Ok(OwnedFieldValue::Integer(int));
-    }
-    if let Some(float) = f64::from_value(value) {
-        return Ok(OwnedFieldValue::Float(float));
-    }
-    Ok(match value.classname(mrb).as_str() {
-        "NilClass" => OwnedFieldValue::Nil,
-        "TrueClass" => OwnedFieldValue::Bool(true),
-        "FalseClass" => OwnedFieldValue::Bool(false),
-        "String" | "Symbol" => OwnedFieldValue::Text(text_of(mrb, value, c"to_s")?),
-        _ => OwnedFieldValue::Text(text_of(mrb, value, c"inspect")?),
-    })
-}
-
 impl OwnedFieldValue {
+    /// `value` as the exit carries it. A Symbol travels as its name; a value
+    /// the wire has no kind for travels as its `inspect`, so the trace still
+    /// says what it was.
+    fn from_value(mrb: &Mrb, value: Value) -> Result<Self, Error> {
+        if let Some(int) = i64::from_value(value) {
+            return Ok(Self::Integer(int));
+        }
+        if let Some(float) = f64::from_value(value) {
+            return Ok(Self::Float(float));
+        }
+        Ok(match value.classname(mrb).as_str() {
+            "NilClass" => Self::Nil,
+            "TrueClass" => Self::Bool(true),
+            "FalseClass" => Self::Bool(false),
+            "String" | "Symbol" => Self::Text(text_of(mrb, value, c"to_s")?),
+            _ => Self::Text(text_of(mrb, value, c"inspect")?),
+        })
+    }
+
     /// The field value an exit borrows from this one.
     fn as_field_value(&self) -> FieldValue<'_> {
         match self {
