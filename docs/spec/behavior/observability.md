@@ -448,7 +448,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest sends an HTTP request and rescues the failure |
 | Then | the `net:http_request` exit carries the failure as its exception |
 
-## `OB-041` An HTTP request the guest never lets go closes as forced with the guest
+## `OB-041` An HTTP request the guest never lets go closes as forced with the guest, keeping its status
 
 | Attribute | Value |
 | --- | --- |
@@ -459,7 +459,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest sends an HTTP request there and ends without letting go of the response |
-| Then | the `net:http_request` exit is marked `forced: true`, before the `sandbox:guest` exit |
+| Then | the `net:http_request` exit carries the status it received and is marked `forced: true`, before the `sandbox:guest` exit |
 
 ## `OB-042` The root span carries each delay as its count and its total
 

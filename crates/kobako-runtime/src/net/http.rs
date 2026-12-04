@@ -675,9 +675,21 @@ struct State {
     last_part: Option<Instant>,
     /// The task waiting for room in the body's buffer.
     filler: Option<Waker>,
+    /// The `net:http_request` span a recorded run traces it in, closed as
+    /// the guest lets the exchange go.
+    span: Option<Span>,
 }
 
 impl State {
+    /// Move to `phase`, recording on the span what it settled, so a span
+    /// the run closes first still carries the status or the failure.
+    fn settle(&mut self, phase: Phase) {
+        self.phase = phase;
+        if let (Some(span), Some(outcome)) = (&self.span, outcome_of(&self.phase)) {
+            span.record(&[outcome]);
+        }
+    }
+
     /// Whether the body holds nothing yet and may still bring a part: it
     /// neither ended, failed, nor waited past its timeout.
     fn is_awaiting_body(&self) -> bool {
@@ -698,9 +710,6 @@ pub struct Exchange {
     /// When the connector's connect opened, which starts the wait for the
     /// head.
     connected: Arc<OnceLock<Instant>>,
-    /// The `net:http_request` span a recorded run traces it in, closed as
-    /// the guest lets the exchange go.
-    span: Mutex<Option<Span>>,
 }
 
 impl Exchange {
@@ -728,6 +737,7 @@ impl Exchange {
                 body_timed_out: false,
                 last_part: None,
                 filler: None,
+                span: None,
             })),
             wait: Arc::default(),
             task: Mutex::new(None),
@@ -735,7 +745,6 @@ impl Exchange {
             timeouts: request.timeouts,
             started: Instant::now(),
             connected: connector.connected.clone(),
-            span: Mutex::new(None),
         });
         // The task holds what it answers into, never the exchange, so the
         // exchange's last hold, which cancels the task, is never the task's.
@@ -754,14 +763,14 @@ impl Exchange {
                         if answered.phase != Phase::Sending {
                             return;
                         }
-                        answered.phase = Phase::Answered(response.head);
+                        answered.settle(Phase::Answered(response.head));
                         answered.last_part = Some(Instant::now());
                     }
                     wait.wake_up();
                     fill_body(&state, &wait, response.body).await;
                 }
                 Err(err) => {
-                    lock(&state).phase = Phase::Failed(err);
+                    lock(&state).settle(Phase::Failed(err));
                     wait.wake_up();
                 }
             }
@@ -849,7 +858,7 @@ impl Exchange {
             return false;
         }
         match expiry {
-            Expiry::Fail(err) => state.phase = Phase::Failed(err),
+            Expiry::Fail(err) => state.settle(Phase::Failed(err)),
             Expiry::Body => state.body_timed_out = true,
         }
         true
@@ -917,21 +926,10 @@ impl Exchange {
         let mut state = lock(&self.state);
         state.body.purge();
         state.pending = None;
-        let outcome = match &state.phase {
-            Phase::Answered(head) => Some((
-                Key::Borrowed("status"),
-                TraceValue::Integer(head.status.into()),
-            )),
-            Phase::Failed(failed) => Some((Key::Borrowed("exception"), http_exception(*failed))),
-            Phase::Sending => None,
-        };
+        let outcome = outcome_of(&state.phase);
+        let span = state.span.take();
         drop(state);
         *self.place.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        let span = self
-            .span
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
         if let Some(span) = span {
             span.exit(outcome.as_slice());
         }
@@ -939,7 +937,24 @@ impl Exchange {
 
     /// Have the exchange close `span` as the guest lets it go.
     pub(crate) fn trace(&self, span: Span) {
-        *self.span.lock().unwrap_or_else(PoisonError::into_inner) = Some(span);
+        let mut state = lock(&self.state);
+        if let Some(outcome) = outcome_of(&state.phase) {
+            span.record(&[outcome]);
+        }
+        state.span = Some(span);
+    }
+}
+
+/// What a span's exit says `phase` settled: the response's status, or the
+/// failure as its exception; `None` while the request is being sent.
+fn outcome_of(phase: &Phase) -> Option<(Key, TraceValue)> {
+    match phase {
+        Phase::Answered(head) => Some((
+            Key::Borrowed("status"),
+            TraceValue::Integer(head.status.into()),
+        )),
+        Phase::Failed(failed) => Some((Key::Borrowed("exception"), http_exception(*failed))),
+        Phase::Sending => None,
     }
 }
 
@@ -1842,7 +1857,7 @@ mod tests {
 
     // @behavior OB-041
     #[test]
-    fn a_request_the_guest_never_lets_go_closes_as_forced_with_the_guest() {
+    fn a_request_the_guest_never_lets_go_closes_as_forced_with_the_guest_keeping_its_status() {
         use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer};
 
         let (port, server) = serve_once();
@@ -1876,11 +1891,18 @@ mod tests {
         assert_eq!(
             exits,
             [
-                ("net:http_request", vec![(Key::Borrowed("forced"), TraceValue::Bool(true))]),
+                (
+                    "net:http_request",
+                    vec![
+                        (Key::Borrowed("status"), TraceValue::Integer(200)),
+                        (Key::Borrowed("forced"), TraceValue::Bool(true))
+                    ]
+                ),
                 ("sandbox:guest", vec![]),
             ],
-            "a request the guest still holds as its span ends must close as forced before the guest's \
-             span, and its later release must write nothing more"
+            "a request answered 200 that the guest still holds as its span ends must close as \
+             forced with its status before the guest's span, and its later release must write \
+             nothing more"
         );
     }
 

@@ -6,6 +6,7 @@
 //! one.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -143,6 +144,13 @@ pub trait Recorder: Send + Sync {
     /// ran inside it.
     fn detach(&self, id: SpanId);
 
+    /// Keep `payload` on the span `id` still open, for its exit to carry
+    /// however it closes, as `tracing`'s `Span::record` sets a field after
+    /// the span opened: what a call learned before the run forced it
+    /// closed. A key recorded again keeps its latest value, and a key the
+    /// exit gives wins over one recorded.
+    fn record(&self, id: SpanId, payload: &Payload);
+
     /// Count one event the run could not keep, though no entry was
     /// refused: a guest's exit the endpoint would not write.
     fn count_dropped(&self);
@@ -176,6 +184,13 @@ impl Span {
     pub(crate) fn exit(mut self, payload: &Payload) {
         if let Some((recorder, id)) = self.0.take() {
             recorder.exit(id, payload);
+        }
+    }
+
+    /// Keep `payload` for the exit to carry however the span closes.
+    pub(crate) fn record(&self, payload: &Payload) {
+        if let Some((recorder, id)) = &self.0 {
+            recorder.record(*id, payload);
         }
     }
 
@@ -226,6 +241,8 @@ struct State {
     /// The spans still open that no entry opens under, each with its name
     /// and the span it ends with.
     detached: Vec<(SpanId, &'static str, Option<SpanId>)>,
+    /// What each open span recorded for its exit.
+    recorded: HashMap<SpanId, Vec<(Key, Value)>>,
     /// The entries kept of kobako's spans and of the guest's, each with
     /// room for its exit.
     kept: usize,
@@ -278,13 +295,22 @@ impl TraceBuffer {
 }
 
 impl State {
+    /// Write the exit closing `id`, carrying what it recorded under what
+    /// `payload` gives.
+    fn close(&mut self, id: SpanId, name: &'static str, time: Duration, payload: &Payload) {
+        let mut kept = self.recorded.remove(&id).unwrap_or_default();
+        kept.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
+        kept.extend_from_slice(payload);
+        self.events.push(exit_event(id, name, time, &kept));
+    }
+
     /// Close as forced every span open from `at` up, innermost first, each
     /// after the detached spans that end with it.
     fn force_from(&mut self, at: usize, time: Duration) {
         while self.open.len() > at {
             let (id, name) = self.open.pop().expect("a span open from `at` up");
             self.force_under(Some(id), time);
-            self.events.push(exit_event(id, name, time, &forced()));
+            self.close(id, name, time, &forced());
         }
     }
 
@@ -295,7 +321,7 @@ impl State {
             .partition(|&(_, _, under)| under == parent || parent.is_none());
         self.detached = staying;
         for (id, name, _) in ending {
-            self.events.push(exit_event(id, name, time, &forced()));
+            self.close(id, name, time, &forced());
         }
     }
 }
@@ -350,7 +376,7 @@ impl Recorder for TraceBuffer {
         let mut state = self.state();
         if let Some(at) = state.detached.iter().position(|&(open, _, _)| open == id) {
             let (_, name, _) = state.detached.remove(at);
-            state.events.push(exit_event(id, name, time, payload));
+            state.close(id, name, time, payload);
             return;
         }
         let Some(at) = state.open.iter().rposition(|&(open, _)| open == id) else {
@@ -359,7 +385,7 @@ impl Recorder for TraceBuffer {
         state.force_from(at + 1, time);
         state.force_under(Some(id), time);
         let (_, name) = state.open.remove(at);
-        state.events.push(exit_event(id, name, time, payload));
+        state.close(id, name, time, payload);
     }
 
     fn detach(&self, id: SpanId) {
@@ -370,6 +396,18 @@ impl Recorder for TraceBuffer {
         let (_, name) = state.open.remove(at);
         let parent = at.checked_sub(1).map(|below| state.open[below].0);
         state.detached.push((id, name, parent));
+    }
+
+    fn record(&self, id: SpanId, payload: &Payload) {
+        let mut state = self.state();
+        let open = state.open.iter().any(|&(open, _)| open == id)
+            || state.detached.iter().any(|&(open, _, _)| open == id);
+        if !open {
+            return;
+        }
+        let kept = state.recorded.entry(id).or_default();
+        kept.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
+        kept.extend_from_slice(payload);
     }
 
     fn count_dropped(&self) {
@@ -589,6 +627,31 @@ mod tests {
             ],
             "a detached span still open as the span it opened under closes must close as forced \
              before it, and its own exit must write nothing more"
+        );
+    }
+
+    #[test]
+    fn an_exit_carries_what_its_span_recorded_under_what_it_gives() {
+        let buffer = TraceBuffer::new();
+        let span = buffer.enter("call", None, &[]).expect("room");
+        buffer.record(span, &[(Key::Borrowed("status"), Value::Integer(100))]);
+        buffer.record(
+            span,
+            &[
+                (Key::Borrowed("status"), Value::Integer(200)),
+                (Key::Borrowed("bytes"), Value::Integer(5)),
+            ],
+        );
+        buffer.exit(span, &[(Key::Borrowed("bytes"), Value::Integer(9))]);
+        let exit = buffer.finish().events.pop().map(|e| e.payload);
+        assert_eq!(
+            exit,
+            Some(vec![
+                (Key::Borrowed("status"), Value::Integer(200)),
+                (Key::Borrowed("bytes"), Value::Integer(9)),
+            ]),
+            "an exit must carry each key its span recorded at its latest value, and the exit's \
+             own value where it gives the same key"
         );
     }
 
