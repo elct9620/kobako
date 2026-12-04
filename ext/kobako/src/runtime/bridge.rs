@@ -195,8 +195,8 @@ impl GuestYielder {
 /// on the Ruby stack for the synchronous call; this struct holds an
 /// `Opaque` copy of the same handle.
 /// What the dispatch Proc answers: the arm, its body, the fault's category,
-/// and the `[class, message]` of the exception behind a fault.
-type ProcAnswer = (Symbol, RString, Option<RString>, Option<(RString, RString)>);
+/// and the exception behind a fault.
+type ProcAnswer = (Symbol, RString, Option<RString>, Option<magnus::Exception>);
 
 /// The Answer the Proc's arm names. The ok arm carries payload bytes the
 /// codec owns; the fault arm carries the Fault's own two fields, which the
@@ -206,22 +206,23 @@ type ProcAnswer = (Symbol, RString, Option<RString>, Option<(RString, RString)>)
 /// category outside the closed set cannot come from the public API, so it
 /// fails the dispatch rather than degrading.
 fn answer_of(
+    ruby: &Ruby,
     arm: Symbol,
     body: RString,
     kind: Option<RString>,
-    exception: Option<(RString, RString)>,
+    raised: Option<magnus::Exception>,
 ) -> Option<Answer> {
     match arm.name().ok()?.as_ref() {
         ARM_OK => Some(Answer::new(CallReply::Ok(crate::to_bytes(body)))),
         ARM_BREAK => Some(Answer::new(CallReply::Break)),
         ARM_FAULT => {
-            let (class, message) = exception?;
+            let exception = super::exception_of(ruby, &MagnusError::from(raised?))?;
             Some(Answer::with_exception(
                 CallReply::Fault(Fault::new(
                     FaultKind::from_name(&kind?.to_string().ok()?)?,
                     body.to_string().ok()?,
                 )),
-                Exception::new(class.to_string().ok()?, message.to_string().ok()?),
+                exception,
             ))
         }
         _ => None,
@@ -301,7 +302,7 @@ impl DispatchHandler for RubyDispatchHandler {
                     return Err(kept);
                 }
             };
-            answer_of(arm, body, kind, exception).ok_or(None)
+            answer_of(&ruby, arm, body, kind, exception).ok_or(None)
         })
         .unwrap_or(Err(None))
     }

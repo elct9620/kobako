@@ -103,10 +103,24 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
         ErrorType::Exception(raised) => Some(Exception::new(
             class_name(ruby, raised.class()),
             raised
-                .funcall::<_, _, String>("message", ())
+                .funcall::<_, _, RString>("message", ())
+                .and_then(|message| utf8_of(ruby, message))
                 .unwrap_or_default(),
         )),
     }
+}
+
+/// `text` in UTF-8, as the run's record carries text: Ruby core builds
+/// some messages as ASCII-8BIT, as the arity `ArgumentError`, so a byte
+/// UTF-8 cannot spell is replaced rather than the message lost.
+fn utf8_of(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
+    text.funcall::<_, _, String>(
+        "encode",
+        (
+            ruby.utf8_encoding(),
+            magnus::kwargs!("invalid" => ruby.to_symbol("replace"), "undef" => ruby.to_symbol("replace")),
+        ),
+    )
 }
 
 /// The name `Module#name` gives `class`, empty for an anonymous one.

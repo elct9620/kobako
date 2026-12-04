@@ -99,6 +99,20 @@ class TestObservabilityRecording < Minitest::Test
                  "class and message"
   end
 
+  # @behavior OB-097
+  def test_a_failure_message_utf8_cannot_spell_keeps_its_text_in_the_record
+    service = Object.new
+    def service.call = raise(ArgumentError, "bad \xFF byte".b)
+    sandbox = sampled
+    sandbox.bind("Host::Binary", service)
+    events = sandbox.eval("begin; Host::Binary.call; rescue => e; nil; end").events
+    call = events.find { |event| event.name == "service:call" && event.phase == :exit }
+
+    assert_equal ["ArgumentError", "bad \uFFFD byte"], call&.payload&.fetch(:exception),
+                 "a Service raising ArgumentError with the binary message \"bad \\xFF byte\" must close service:call " \
+                 "with that message in UTF-8, the byte UTF-8 cannot spell replaced"
+  end
+
   # @behavior OB-096
   def test_an_invocation_the_guest_does_not_serve_closes_the_root_with_the_error_it_raises
     guest = TestPaths.fixture("minimal_unsupported_guest.wat")

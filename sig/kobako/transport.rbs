@@ -11,9 +11,9 @@ module Kobako
     end
 
     # What a dispatch answers: the arm and body it puts on the Reply, the
-    # fault's category, and the +[class, message]+ the host records of a
-    # fault.
-    type answer = [Symbol, String, String?, [String, String]?]
+    # fault's category, and the exception behind a fault, which the host
+    # records.
+    type answer = [Symbol, String, String?, StandardError?]
 
     # The per-invocation dispatch Proc, taking the routing fields the native
     # side already decoded off the Envelope and answering what it puts on the

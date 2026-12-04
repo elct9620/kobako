@@ -62,7 +62,7 @@ module Kobako
       # stays uncaught and traps the invocation rather than being masked as a
       # rescuable fault.
       rescue StandardError => e
-        [:fault, *fault_of(e, failure), [e.class.to_s, utf8(e.message)]] # : Kobako::Transport::answer
+        [:fault, *fault_of(e, failure), e] # : Kobako::Transport::answer
       end
 
       class << self

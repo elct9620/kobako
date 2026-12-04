@@ -1128,3 +1128,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sampled Sandbox whose Guest Binary does not serve `eval` |
 | When | the Host App evaluates a script |
 | Then | the root's exit carries `Kobako::SandboxError` and the message of the error the evaluation raises, which names `#eval` |
+
+## `OB-097` A failure message UTF-8 cannot spell keeps its text in the record
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox, and a Service that raises with a binary message holding a byte UTF-8 cannot spell |
+| When | the guest calls the Service and rescues the failure |
+| Then | the `service:call` exit carries the message in UTF-8, the byte replaced and the rest kept |
