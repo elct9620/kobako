@@ -118,6 +118,12 @@ keeps the same `Ok` or `Err`. What each run produces is specified in
 captures, usage, and failure attribution after normalization, so the
 raise-versus-return spelling never surfaces as drift.
 
+A run the Host App ends is the other side of the same asymmetry. The
+Ruby host ends it on a `throw` or a non-`StandardError` from a callback,
+and its subscribers still receive the record. The SDK's counterpart is a
+`Receiver` that panics, a programming error that unwinds out of the verb
+with no record. No scenario compares the two.
+
 ## Compared Set
 
 The behavior specification declares the compared set, so a behavior
