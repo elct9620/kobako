@@ -5,7 +5,7 @@ require_relative "event"
 module Kobako
   # A sampled run's record, read into Events the first time the Host App
   # asks for them.
-  class Events # :nodoc:
+  class Record # :nodoc:
     def initialize(trace)
       @trace = trace
     end
@@ -14,7 +14,7 @@ module Kobako
       @to_a ||= @trace.events.map do |event|
         name, phase, id, parent_id, time, payload = event
         Event.new(name: name.freeze, phase: phase, id: id, parent_id: parent_id, time: time,
-                  payload: Events.deep_freeze(payload))
+                  payload: Record.deep_freeze(payload))
       end.freeze
     end
 

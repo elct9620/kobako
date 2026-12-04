@@ -177,7 +177,7 @@ where
     F: FnOnce() -> R,
 {
     /// The body `rb_ensure` runs before `f`, which does nothing.
-    unsafe extern "C" fn nothing(_: rb_sys::VALUE) -> rb_sys::VALUE {
+    unsafe extern "C" fn do_nothing(_: rb_sys::VALUE) -> rb_sys::VALUE {
         rb_sys::Qnil as rb_sys::VALUE
     }
 
@@ -194,7 +194,7 @@ where
     // across the call; `ensure` runs it once, under `catch_unwind`.
     call_via(f, |_, data| unsafe {
         rb_sys::rb_ensure(
-            Some(nothing),
+            Some(do_nothing),
             rb_sys::Qnil as rb_sys::VALUE,
             Some(ensure::<F, R>),
             data as rb_sys::VALUE,
@@ -297,13 +297,13 @@ mod tests {
     /// Leave an interrupt pending on this Thread that raises nothing, as
     /// Ruby's timer asking for a turn does.
     fn what_raises_nothing_is_pending() {
-        unsafe extern "C" fn nothing(_: *mut c_void) {}
+        unsafe extern "C" fn do_nothing(_: *mut c_void) {}
 
         // SAFETY: the job does nothing and takes no argument.
         unsafe {
             rb_sys::rb_postponed_job_trigger(rb_sys::rb_postponed_job_preregister(
                 0,
-                Some(nothing),
+                Some(do_nothing),
                 ptr::null_mut(),
             ));
         }

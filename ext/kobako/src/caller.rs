@@ -41,14 +41,14 @@ use super::run;
 /// raise once it is done with the run, and how long its guest waited for the
 /// caller to take the GVL. The run has ended by then, so a run the caller
 /// starts before raising is a run of its own. Each wait the run makes is
-/// counted on `waiting` while it waits.
+/// counted on `waiting_runs` while it waits.
 ///
 /// `setup` builds what the guest runs inside the run, so each Ruby object it
 /// pins is kept for the run.
 pub(crate) fn run<R, F>(
     ruby: &Ruby,
     release: bool,
-    waiting: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<AtomicUsize>,
     setup: impl FnOnce() -> Result<F, MagnusError>,
 ) -> Result<(R, Option<run::Escape>, Delay), MagnusError>
 where
@@ -57,10 +57,10 @@ where
 {
     run::refuse_beside_guest(ruby)?;
     let scheduled = scheduler_takes_waits();
-    let guest = take_guest_thread(ruby, waiting, scheduled)?;
-    let run = run::Run::enter(ruby, waiting, release && scheduled)?;
+    let guest = take_guest_thread(ruby, waiting_runs, scheduled)?;
+    let run = run::Run::enter(ruby, waiting_runs, release && scheduled)?;
     let f = setup()?;
-    let (ran, gvl) = serve(ruby, release, waiting, run.state(), guest, f)?;
+    let (ran, gvl) = serve(ruby, release, waiting_runs, run.state(), guest, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
     // Ruby, where it would raise and be lost or panic; it is held as the run
@@ -72,13 +72,13 @@ where
 
 /// A guest thread for the run the calling Fiber starts. A run that holds
 /// nothing waits its turn where the process keeps no more, counted on
-/// `waiting` meanwhile, and raises what Ruby raises into the wait. One that
+/// `waiting_runs` meanwhile, and raises what Ruby raises into the wait. One that
 /// starts under another raises `TrapError` there instead, as the run it
 /// starts under keeps a thread until this one returns. `scheduled` says a
 /// Fiber scheduler takes the wait, whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,
-    waiting: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<AtomicUsize>,
     scheduled: bool,
 ) -> Result<handoff::GuestThread, MagnusError> {
     if run::starts_under_another(ruby, scheduled) {
@@ -93,10 +93,10 @@ fn take_guest_thread(
         Ok(guest) => return Ok(guest),
         Err(queued) => queued,
     };
-    waiting.fetch_add(1, Ordering::SeqCst);
+    waiting_runs.fetch_add(1, Ordering::SeqCst);
     let waiter = ruby.obj_wrap(RunWaiter {
         queued,
-        waiting: waiting.clone(),
+        waiting_runs: waiting_runs.clone(),
         ended: AtomicBool::new(false),
     });
     let taken = loop {
@@ -127,7 +127,7 @@ fn take_guest_thread(
 #[magnus(class = "Kobako::RunWaiter", free_immediately, size)]
 struct RunWaiter {
     queued: Arc<handoff::QueuedRun>,
-    waiting: Arc<AtomicUsize>,
+    waiting_runs: Arc<AtomicUsize>,
     ended: AtomicBool,
 }
 
@@ -136,7 +136,7 @@ impl RunWaiter {
     /// goes to the next one waiting.
     fn end(&self) {
         if !self.ended.swap(true, Ordering::SeqCst) {
-            self.waiting.fetch_sub(1, Ordering::SeqCst);
+            self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
             self.queued.leave();
         }
     }
@@ -157,7 +157,7 @@ impl Drop for RunWaiter {
 fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
-    waiting: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<AtomicUsize>,
     state: &Arc<run::RunState>,
     guest: handoff::GuestThread,
     f: impl FnOnce() -> R + Send + 'static,
@@ -169,7 +169,7 @@ fn serve<R: Send + 'static>(
         state.task().clone(),
         !release,
         state.pending_flag(),
-        waiting.clone(),
+        waiting_runs.clone(),
         move || {
             let value = f();
             *answered.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
@@ -261,7 +261,7 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
         };
         match message {
             Message::Job(job) => {
-                line.take_up();
+                line.count_gvl_wait();
                 // What Ruby delivered while the guest ran is the run's, held
                 // before the callback starts, so it never lands in the
                 // callback as if the callback raised it.
@@ -270,7 +270,7 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
             }
             Message::Wait(true) => gives_up = true,
             Message::Wait(false) => {
-                line.take_up();
+                line.count_gvl_wait();
                 gives_up = release;
                 line.begin_turn();
                 line.resume();
@@ -406,9 +406,11 @@ mod tests {
 
     /// Whether a run whose guest does nothing held something for its caller.
     fn held_by_an_empty_run(ruby: &Ruby) -> bool {
-        let waiting = Arc::new(AtomicUsize::new(0));
-        let (_, held, _) = run(ruby, true, &waiting, || Ok(|| AS_THE_GUEST_ENDS.reach()))
-            .expect("a run whose guest does nothing ends");
+        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let (_, held, _) = run(ruby, true, &waiting_runs, || {
+            Ok(|| AS_THE_GUEST_ENDS.reach())
+        })
+        .expect("a run whose guest does nothing ends");
         held.is_some()
     }
 
@@ -416,8 +418,8 @@ mod tests {
     fn a_run_keeps_the_fiber_it_is_on_from_moving() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let waiting = Arc::new(AtomicUsize::new(0));
-        let (pinned, _, _) = run(&ruby, true, &waiting, || {
+        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let (pinned, _, _) = run(&ruby, true, &waiting_runs, || {
             let fiber = run::fiber_id();
             let pinned = run::current_run().is_some_and(|run| run.pinned().contains(&fiber));
             Ok(move || pinned)

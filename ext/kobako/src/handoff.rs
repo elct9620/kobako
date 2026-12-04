@@ -225,13 +225,13 @@ pub(crate) struct Line {
     interrupt: Task,
     /// How many runs of the caller's Sandbox wait now, this one among them
     /// while it waits.
-    waiting: Arc<AtomicUsize>,
+    waiting_runs: Arc<AtomicUsize>,
     /// When the guest last asked its caller for an answer, until the caller
     /// takes the ask up.
-    asked: Mutex<Option<Instant>>,
+    asked_at: Mutex<Option<Instant>>,
     /// How many times the guest waited for its caller to take the GVL and
     /// take an ask up, and how long in all.
-    gvl: Mutex<(u64, Duration)>,
+    gvl_waits: Mutex<(u64, Duration)>,
     /// Whether the caller runs what the guest asked of it, the guest waiting
     /// for its answer.
     answering: AtomicBool,
@@ -246,14 +246,17 @@ impl Line {
 
     /// Count the wait from the guest's last ask until now, as the caller,
     /// holding the GVL, takes the ask up.
-    pub(crate) fn take_up(&self) {
+    pub(crate) fn count_gvl_wait(&self) {
         let asked = self
-            .asked
+            .asked_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(at) = asked {
-            let mut gvl = self.gvl.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut gvl = self
+                .gvl_waits
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             gvl.0 += 1;
             gvl.1 += at.elapsed();
         }
@@ -261,7 +264,10 @@ impl Line {
 
     /// The run's waits for its caller to take the GVL, as its usage's delay.
     pub(crate) fn gvl_delay(&self) -> Delay {
-        let (count, total) = *self.gvl.lock().unwrap_or_else(PoisonError::into_inner);
+        let (count, total) = *self
+            .gvl_waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let mut delay = Delay::default();
         delay.count = count;
         delay.total = total.as_secs_f64();
@@ -396,7 +402,7 @@ impl Line {
     /// Hand `message` to the caller and wait for its answer, running on this
     /// stack what the caller hands over meanwhile.
     fn ask(&self, message: Message) {
-        *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        *self.asked_at.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         self.tell_caller(message);
         loop {
             match self.to_guest.take() {
@@ -472,7 +478,7 @@ pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
 /// one for a lock sleeps again once its turn is handed to it, and the run
 /// waits through all of them.
 pub(crate) struct CountedWait {
-    waiting: Arc<AtomicUsize>,
+    waiting_runs: Arc<AtomicUsize>,
     slept: AtomicBool,
 }
 
@@ -480,12 +486,12 @@ impl CountedWait {
     /// A wait of the calling guest's thread, not yet asleep.
     pub(crate) fn for_guest() -> Self {
         let line = line().expect("only a guest's thread waits through its caller");
-        Self::new(line.waiting.clone())
+        Self::new(line.waiting_runs.clone())
     }
 
-    fn new(waiting: Arc<AtomicUsize>) -> Self {
+    fn new(waiting_runs: Arc<AtomicUsize>) -> Self {
         Self {
-            waiting,
+            waiting_runs,
             slept: AtomicBool::new(false),
         }
     }
@@ -493,7 +499,7 @@ impl CountedWait {
     /// Count the wait from this sleep on, if no sleep of its counted it yet.
     pub(crate) fn sleep(&self) {
         if !self.slept.swap(true, Ordering::SeqCst) {
-            self.waiting.fetch_add(1, Ordering::SeqCst);
+            self.waiting_runs.fetch_add(1, Ordering::SeqCst);
         }
     }
 }
@@ -501,16 +507,16 @@ impl CountedWait {
 impl Drop for CountedWait {
     fn drop(&mut self) {
         if *self.slept.get_mut() {
-            self.waiting.fetch_sub(1, Ordering::SeqCst);
+            self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }
 
-/// Run `wait`, counted in `waiting`, a Sandbox's runs waiting, until it
+/// Run `wait`, counted in `waiting_runs`, a Sandbox's runs waiting, until it
 /// returns, whatever way it ends.
-pub(crate) fn count_waiting<R>(waiting: &AtomicUsize, wait: impl FnOnce() -> R) -> R {
-    waiting.fetch_add(1, Ordering::SeqCst);
-    let _ends = WaitEnd(waiting);
+pub(crate) fn count_waiting<R>(waiting_runs: &AtomicUsize, wait: impl FnOnce() -> R) -> R {
+    waiting_runs.fetch_add(1, Ordering::SeqCst);
+    let _ends = WaitEnd(waiting_runs);
     wait()
 }
 
@@ -559,7 +565,7 @@ pub(crate) const MIN_GUEST_THREADS: usize = 2;
 struct GuestThreads {
     idle: Vec<Worker>,
     /// The threads started and not ended, with those a run is about to start.
-    started: usize,
+    started_threads: usize,
     /// The most threads that carry a run at once: one for each CPU the
     /// process may use, until the Host App sets another.
     max: usize,
@@ -572,7 +578,7 @@ impl GuestThreads {
     fn new() -> Self {
         Self {
             idle: Vec::new(),
-            started: 0,
+            started_threads: 0,
             max: thread::available_parallelism()
                 .map_or(MIN_GUEST_THREADS, |cpus| cpus.get().max(MIN_GUEST_THREADS)),
             queued: VecDeque::new(),
@@ -584,12 +590,12 @@ impl GuestThreads {
     /// thread, or leave to start one. Lowering the most leaves the threads
     /// past it idle, and each ends as an idle thread does.
     fn take(&mut self) -> Option<GuestThread> {
-        if self.started - self.idle.len() >= self.max {
+        if self.started_threads - self.idle.len() >= self.max {
             return None;
         }
         let worker = self.idle.pop();
         if worker.is_none() {
-            self.started += 1;
+            self.started_threads += 1;
         }
         Some(GuestThread::new(worker))
     }
@@ -611,7 +617,7 @@ impl GuestThreads {
 static GUEST_THREADS: ProcessLocal<GuestThreads> = ProcessLocal::new();
 
 /// Run `f` on this process's guest threads.
-fn guest_threads<R>(f: impl FnOnce(&mut GuestThreads) -> R) -> R {
+fn with_guest_threads<R>(f: impl FnOnce(&mut GuestThreads) -> R) -> R {
     GUEST_THREADS.with(|guests| f(guests.get_or_insert_with(GuestThreads::new)))
 }
 
@@ -632,14 +638,14 @@ impl GuestThread {
 
     /// The most guest threads that carry a run at once.
     pub(crate) fn max() -> usize {
-        guest_threads(|guests| guests.max)
+        with_guest_threads(|guests| guests.max)
     }
 
     /// Set the most guest threads that carry a run at once, no fewer than
     /// `MIN_GUEST_THREADS`. Raising it starts the waiting runs it has room
     /// for at once; a lower one ends no run, and the next one waits.
     pub(crate) fn set_max(max: usize) {
-        wake(guest_threads(|guests| {
+        wake(with_guest_threads(|guests| {
             guests.max = max;
             guests.serve_queued()
         }));
@@ -649,7 +655,7 @@ impl GuestThread {
     /// thread until this one returns: `None` where every thread carries a
     /// run, as waiting for one would never end.
     pub(crate) fn take() -> Option<Self> {
-        guest_threads(GuestThreads::take)
+        with_guest_threads(GuestThreads::take)
     }
 
     /// A guest thread for a run that holds nothing yet, or its place among
@@ -664,7 +670,7 @@ impl GuestThread {
             caller: RubyParker::for_run(),
             guest: Mutex::new(None),
         });
-        guest_threads(|guests| {
+        with_guest_threads(|guests| {
             guests.take().ok_or_else(|| {
                 guests.queued.push_back(run.clone());
                 run
@@ -685,10 +691,10 @@ impl Drop for GuestThread {
 /// has room for to the runs waiting: both are one step under the threads'
 /// lock, so no run that comes later takes a thread first.
 fn give(worker: Option<Worker>) {
-    wake(guest_threads(|guests| {
+    wake(with_guest_threads(|guests| {
         match worker {
             Some(worker) => guests.idle.push(worker),
-            None => guests.started -= 1,
+            None => guests.started_threads -= 1,
         }
         guests.serve_queued()
     }));
@@ -732,7 +738,7 @@ impl QueuedRun {
     /// Give the run's place up, as its caller waits no more. A thread handed
     /// to it meanwhile and not taken goes to the next run waiting.
     pub(crate) fn leave(self: &Arc<Self>) {
-        guest_threads(|guests| guests.queued.retain(|run| !Arc::ptr_eq(run, self)));
+        with_guest_threads(|guests| guests.queued.retain(|run| !Arc::ptr_eq(run, self)));
         drop(self.take_handed());
     }
 }
@@ -746,10 +752,10 @@ pub(crate) fn start(
     task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
-    waiting: Arc<AtomicUsize>,
+    waiting_runs: Arc<AtomicUsize>,
     run: impl FnOnce() + Send + 'static,
 ) -> io::Result<Arc<Line>> {
-    let spinners = guest_threads(|guests| guests.spinners.clone());
+    let spinners = with_guest_threads(|guests| guests.spinners.clone());
     let line = Arc::new(Line {
         to_caller: Mailbox::new(spinners.clone(), &CALLER_WINDOW),
         to_guest: Mailbox::new(spinners.clone(), &GUEST_WINDOW),
@@ -761,9 +767,9 @@ pub(crate) fn start(
         abandoned: AtomicBool::new(false),
         ended: AtomicBool::new(false),
         interrupt: task.clone(),
-        waiting,
-        asked: Mutex::new(None),
-        gvl: Mutex::new((0, Duration::ZERO)),
+        waiting_runs,
+        asked_at: Mutex::new(None),
+        gvl_waits: Mutex::new((0, Duration::ZERO)),
         answering: AtomicBool::new(false),
     });
     let guest_line = line.clone();
@@ -809,7 +815,7 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
 /// Take the thread waiting on `jobs` off the idle list, unless a caller took
 /// it first; both happen under the list's lock, so never both.
 fn leave_idle(jobs: &Arc<Mailbox<GuestJob>>) -> bool {
-    guest_threads(|guests| {
+    with_guest_threads(|guests| {
         let idle = &mut guests.idle;
         match idle
             .iter()
@@ -817,7 +823,7 @@ fn leave_idle(jobs: &Arc<Mailbox<GuestJob>>) -> bool {
         {
             Some(at) => {
                 idle.swap_remove(at);
-                guests.started -= 1;
+                guests.started_threads -= 1;
                 true
             }
             None => false,
@@ -863,7 +869,7 @@ mod tests {
                 Instant::now() < give_up,
                 "no started guest thread went idle"
             );
-            let spinners = guest_threads(|guests| guests.spinners.clone());
+            let spinners = with_guest_threads(|guests| guests.spinners.clone());
             spawn(Box::new(|| Box::new(|| {})), spinners).expect("the host starts a guest thread");
             guest.held = false;
             thread::sleep(Duration::from_millis(50));
@@ -915,16 +921,16 @@ mod tests {
 
     #[test]
     fn a_wait_counts_once_from_its_first_sleep_until_it_goes_however_often_it_sleeps() {
-        let waiting = Arc::new(AtomicUsize::new(0));
-        let counted = || waiting.load(Ordering::SeqCst);
-        let wait = CountedWait::new(waiting.clone());
+        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let counted = || waiting_runs.load(Ordering::SeqCst);
+        let wait = CountedWait::new(waiting_runs.clone());
         let before = counted();
         wait.sleep();
         let asleep = counted();
         wait.sleep();
         let asleep_again = counted();
         drop(wait);
-        drop(CountedWait::new(waiting.clone()));
+        drop(CountedWait::new(waiting_runs.clone()));
         assert_eq!(
             [before, asleep, asleep_again, counted()],
             [0, 1, 1, 0],

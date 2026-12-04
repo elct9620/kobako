@@ -15,8 +15,8 @@ module Kobako
     # guest span keeps the guest's own.
     module Conventions # :nodoc:
       GUEST_SPAN = "guest:instrument"
-      HTTP_REQUEST = "net:http_request"
-      CONNECT = "net:connect"
+      HTTP_REQUEST_SPAN = "net:http_request"
+      CONNECT_SPAN = "net:connect"
 
       # The keys kobako adds to a guest's exit, which the guest cannot write.
       KOBAKO_EXIT_KEYS = %i[forced dropped_fields].freeze
@@ -40,19 +40,19 @@ module Kobako
       def name_of(event)
         case event.name
         when GUEST_SPAN then event.payload[:label]
-        when HTTP_REQUEST then known_method(event.payload[:method]) || "HTTP"
+        when HTTP_REQUEST_SPAN then known_method(event.payload[:method]) || "HTTP"
         else event.name
         end
       end
 
-      def kind_of(event) = event.name == HTTP_REQUEST ? :client : :internal
+      def kind_of(event) = event.name == HTTP_REQUEST_SPAN ? :client : :internal
 
       # What a span carries from its entry, given as the span starts so a
       # sampler reads it.
       def entry_attributes_of(event)
         case event.name
         when GUEST_SPAN then {}
-        when HTTP_REQUEST then request_attributes(event.payload[:method], event.payload[:url])
+        when HTTP_REQUEST_SPAN then request_attributes(event.payload[:method], event.payload[:url])
         else prefix(event.payload)
         end
       end
@@ -62,8 +62,8 @@ module Kobako
         payload = event.payload.except(:exception).compact
         case event.name
         when GUEST_SPAN then guest_attributes(payload)
-        when HTTP_REQUEST then prefix(payload.except(:status)).merge(response_attributes(payload[:status]))
-        when CONNECT then prefix(payload.except(:real_address)).merge(peer_attributes(payload[:real_address]))
+        when HTTP_REQUEST_SPAN then prefix(payload.except(:status)).merge(response_attributes(payload[:status]))
+        when CONNECT_SPAN then prefix(payload.except(:real_address)).merge(peer_attributes(payload[:real_address]))
         else prefix(payload)
         end
       end
@@ -71,7 +71,7 @@ module Kobako
       # The status an HTTP client span failed with, as its +error.type+.
       def error_status_of(event)
         status = event.payload[:status]
-        status.to_s if event.name == HTTP_REQUEST && status.is_a?(Integer) && status >= 400
+        status.to_s if event.name == HTTP_REQUEST_SPAN && status.is_a?(Integer) && status >= 400
       end
 
       def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }

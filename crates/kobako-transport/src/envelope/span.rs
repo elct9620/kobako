@@ -39,13 +39,13 @@ pub struct SpanEntry<'a> {
 pub struct SpanExit<'a> {
     pub id: u32,
     pub exception: Option<(&'a str, &'a str)>,
-    pub fields: Vec<(&'a str, Field<'a>)>,
+    pub fields: Vec<(&'a str, FieldValue<'a>)>,
 }
 
 /// One payload value a span exit carries. A float travels as the bits of
 /// its IEEE 754 binary64, so a field compares by what the wire holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field<'a> {
+pub enum FieldValue<'a> {
     Nil,
     Bool(bool),
     Integer(i64),
@@ -53,10 +53,10 @@ pub enum Field<'a> {
     Text(&'a str),
 }
 
-impl Field<'_> {
+impl FieldValue<'_> {
     /// `value` as the field the wire carries.
     pub fn float(value: f64) -> Self {
-        Field::Float(value.to_bits())
+        FieldValue::Float(value.to_bits())
     }
 }
 
@@ -89,7 +89,7 @@ impl<'a> SpanExit<'a> {
         let mut fields = Vec::with_capacity(count);
         for _ in 0..count {
             let key = reader.read_text()?;
-            fields.push((key, read_field(&mut reader)?));
+            fields.push((key, read_field_value(&mut reader)?));
         }
         reader.finish()?;
         Ok(SpanExit {
@@ -115,23 +115,23 @@ impl<'a> SpanExit<'a> {
         writer.u32(self.fields.len() as u32);
         for (key, field) in &self.fields {
             writer.bytes(key.as_bytes());
-            write_field(writer, *field);
+            write_field_value(writer, *field);
         }
         writer
     }
 }
 
-fn read_field<'a>(reader: &mut Reader<'a>) -> Result<Field<'a>, DecodeError> {
+fn read_field_value<'a>(reader: &mut Reader<'a>) -> Result<FieldValue<'a>, DecodeError> {
     Ok(match reader.read_u8()? {
-        KIND_NIL => Field::Nil,
+        KIND_NIL => FieldValue::Nil,
         KIND_BOOL => match reader.read_u8()? {
-            0 => Field::Bool(false),
-            1 => Field::Bool(true),
+            0 => FieldValue::Bool(false),
+            1 => FieldValue::Bool(true),
             _ => return Err(DecodeError::new("a span field's boolean must be 0 or 1")),
         },
-        KIND_INTEGER => Field::Integer(reader.read_u64()? as i64),
-        KIND_FLOAT => Field::Float(reader.read_u64()?),
-        KIND_TEXT => Field::Text(reader.read_text()?),
+        KIND_INTEGER => FieldValue::Integer(reader.read_u64()? as i64),
+        KIND_FLOAT => FieldValue::Float(reader.read_u64()?),
+        KIND_TEXT => FieldValue::Text(reader.read_text()?),
         _ => {
             return Err(DecodeError::new(
                 "a span field's kind is not one the registry assigns",
@@ -140,13 +140,13 @@ fn read_field<'a>(reader: &mut Reader<'a>) -> Result<Field<'a>, DecodeError> {
     })
 }
 
-fn write_field(writer: &mut Writer, field: Field<'_>) {
+fn write_field_value(writer: &mut Writer, field: FieldValue<'_>) {
     match field {
-        Field::Nil => writer.u8(KIND_NIL),
-        Field::Bool(value) => writer.u8(KIND_BOOL).u8(u8::from(value)),
-        Field::Integer(value) => writer.u8(KIND_INTEGER).u64(value as u64),
-        Field::Float(bits) => writer.u8(KIND_FLOAT).u64(bits),
-        Field::Text(text) => writer.u8(KIND_TEXT).bytes(text.as_bytes()),
+        FieldValue::Nil => writer.u8(KIND_NIL),
+        FieldValue::Bool(value) => writer.u8(KIND_BOOL).u8(u8::from(value)),
+        FieldValue::Integer(value) => writer.u8(KIND_INTEGER).u64(value as u64),
+        FieldValue::Float(bits) => writer.u8(KIND_FLOAT).u64(bits),
+        FieldValue::Text(text) => writer.u8(KIND_TEXT).bytes(text.as_bytes()),
     };
 }
 
@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     use crate::envelope::Upcall;
 
-    fn exit_with(fields: Vec<(&'static str, Field<'static>)>) -> SpanExit<'static> {
+    fn exit_with(fields: Vec<(&'static str, FieldValue<'static>)>) -> SpanExit<'static> {
         SpanExit {
             id: 7,
             exception: Some(("RuntimeError", "boom")),
@@ -167,11 +167,11 @@ mod tests {
     #[test]
     fn golden_layout_pins_each_field_kind() {
         let exit = exit_with(vec![
-            ("n", Field::Nil),
-            ("b", Field::Bool(true)),
-            ("i", Field::Integer(-2)),
-            ("f", Field::float(1.5)),
-            ("t", Field::Text("x")),
+            ("n", FieldValue::Nil),
+            ("b", FieldValue::Bool(true)),
+            ("i", FieldValue::Integer(-2)),
+            ("f", FieldValue::float(1.5)),
+            ("t", FieldValue::Text("x")),
         ]);
         let mut expected = vec![
             0x0A, // tag: span exit
@@ -223,7 +223,7 @@ mod tests {
     // @behavior WE-095
     #[test]
     fn a_field_kind_the_registry_lacks_is_refused() {
-        let mut bytes = Upcall::SpanExit(exit_with(vec![("k", Field::Nil)])).encode();
+        let mut bytes = Upcall::SpanExit(exit_with(vec![("k", FieldValue::Nil)])).encode();
         *bytes.last_mut().unwrap() = 5;
         assert!(
             Upcall::decode(&bytes).is_err(),

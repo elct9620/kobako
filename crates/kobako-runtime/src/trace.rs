@@ -253,8 +253,8 @@ struct State {
     recorded: HashMap<SpanId, Vec<(Key, Value)>>,
     /// The entries kept of kobako's spans and of the guest's, each with
     /// room for its exit.
-    kept: usize,
-    guest_kept: usize,
+    kept_entries: usize,
+    kept_guest_entries: usize,
     next_id: u32,
     dropped_events: usize,
     finished: bool,
@@ -359,9 +359,9 @@ impl Recorder for TraceBuffer {
         // fits while its room has two events left.
         let state = &mut *state;
         let (kept, capacity) = if name == GUEST_SPAN {
-            (&mut state.guest_kept, self.guest_capacity)
+            (&mut state.kept_guest_entries, self.guest_capacity)
         } else {
-            (&mut state.kept, self.capacity)
+            (&mut state.kept_entries, self.capacity)
         };
         if state.finished || 2 * (*kept + 1) > capacity {
             state.dropped_events += 1;

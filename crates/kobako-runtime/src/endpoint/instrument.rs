@@ -7,7 +7,7 @@
 //! span, at the dispatch frame that opened it: one sent from inside a
 //! Service's yield would otherwise close the Service's own spans.
 
-use kobako_transport::envelope::{span, CallReply, Field, SpanEntry, SpanExit};
+use kobako_transport::envelope::{span, CallReply, FieldValue, SpanEntry, SpanExit};
 
 use crate::trace::{
     self, Key, SpanId, Value, EXCEPTION, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES,
@@ -32,11 +32,11 @@ pub struct Spans {
 }
 
 /// A guest span: the id its entry was answered with, the dispatch frame it
-/// opened at, and the event the record kept for it, if it kept one.
+/// opened at, and the id of the span the record kept for it, if it kept one.
 struct GuestSpan {
     id: u32,
     frame: u32,
-    event: Option<SpanId>,
+    span_id: Option<SpanId>,
 }
 
 impl Spans {
@@ -47,8 +47,8 @@ impl Spans {
         if let Some(recorder) = trace::recorder() {
             if self.open.len() < MAX_OPEN_SPANS {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL_BYTES));
-                let event = recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
-                self.open.push(GuestSpan { id, frame, event });
+                let span_id = recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
+                self.open.push(GuestSpan { id, frame, span_id });
             } else {
                 recorder.count_dropped();
             }
@@ -66,8 +66,8 @@ impl Spans {
                 .is_some_and(|open| open.id == exit.id && open.frame == frame);
             if !innermost {
                 recorder.count_dropped();
-            } else if let Some(event) = self.open.pop().and_then(|open| open.event) {
-                recorder.exit(event, &payload_of(&exit));
+            } else if let Some(span_id) = self.open.pop().and_then(|open| open.span_id) {
+                recorder.exit(span_id, &payload_of(&exit));
             }
         }
         CallReply::Ok(Vec::new())
@@ -119,21 +119,21 @@ fn charged<'a>(text: &'a str, kept: &mut usize) -> &'a str {
 /// The bytes the record spends keeping one field: the pair itself, its
 /// key, and its text. A field with neither still costs its pair, so the
 /// fields an exit keeps are bounded in number as well as in size.
-fn size_of_field(key: &str, field: Field<'_>) -> usize {
+fn size_of_field(key: &str, field: FieldValue<'_>) -> usize {
     let text = match field {
-        Field::Text(text) => text.len(),
-        Field::Nil | Field::Bool(_) | Field::Integer(_) | Field::Float(_) => 0,
+        FieldValue::Text(text) => text.len(),
+        FieldValue::Nil | FieldValue::Bool(_) | FieldValue::Integer(_) | FieldValue::Float(_) => 0,
     };
     size_of::<(Key, Value)>() + key.len() + text
 }
 
-fn value_of(field: Field<'_>) -> Value {
+fn value_of(field: FieldValue<'_>) -> Value {
     match field {
-        Field::Nil => Value::Nil,
-        Field::Bool(value) => Value::Bool(value),
-        Field::Integer(value) => Value::Integer(value),
-        Field::Float(bits) => Value::Float(f64::from_bits(bits)),
-        Field::Text(text) => Value::text(text),
+        FieldValue::Nil => Value::Nil,
+        FieldValue::Bool(value) => Value::Bool(value),
+        FieldValue::Integer(value) => Value::Integer(value),
+        FieldValue::Float(bits) => Value::Float(f64::from_bits(bits)),
+        FieldValue::Text(text) => Value::text(text),
     }
 }
 
@@ -161,7 +161,7 @@ mod tests {
         u32::from_be_bytes(body.try_into().expect("an entry's answer is one u32"))
     }
 
-    fn exit<'a>(id: u32, fields: Vec<(&'a str, Field<'a>)>) -> SpanExit<'a> {
+    fn exit<'a>(id: u32, fields: Vec<(&'a str, FieldValue<'a>)>) -> SpanExit<'a> {
         SpanExit {
             id,
             exception: None,
@@ -210,7 +210,10 @@ mod tests {
                 0,
                 exit(
                     id,
-                    vec![("a", Field::Text(&long)), ("b", Field::Text(&long))],
+                    vec![
+                        ("a", FieldValue::Text(&long)),
+                        ("b", FieldValue::Text(&long)),
+                    ],
                 ),
             );
         });
@@ -294,7 +297,7 @@ mod tests {
                     SpanExit {
                         id,
                         exception: Some(("RuntimeError", message)),
-                        fields: vec![("a", Field::Text(&field))],
+                        fields: vec![("a", FieldValue::Text(&field))],
                     },
                 );
             });
@@ -328,7 +331,7 @@ mod tests {
     // @behavior OB-068
     #[test]
     fn an_exit_keeps_no_more_fields_than_its_room_holds() {
-        let fields = vec![("", Field::Nil); 10_000];
+        let fields = vec![("", FieldValue::Nil); 10_000];
         let trace = recorded(|spans, _| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(0, exit(id, fields));
@@ -359,7 +362,10 @@ mod tests {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
                 spans.exit(
                     0,
-                    exit(id, vec![("rows", Field::Integer(2)), (key, Field::Nil)]),
+                    exit(
+                        id,
+                        vec![("rows", FieldValue::Integer(2)), (key, FieldValue::Nil)],
+                    ),
                 );
             });
             assert_eq!(

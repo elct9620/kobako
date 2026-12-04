@@ -193,7 +193,7 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     impl Drop for ResumeGuard {
         fn drop(&mut self) {
             let mut state = self.0.state();
-            state.pausing = self.1;
+            state.pause_depth = self.1;
             if self.1 > 0 {
                 state.paused_at = Some(Instant::now());
             }
@@ -201,12 +201,12 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     }
 
     let current = Task::current();
-    let pausing = {
+    let pause_depth = {
         let mut state = current.state();
         state.end_pause();
-        std::mem::take(&mut state.pausing)
+        std::mem::take(&mut state.pause_depth)
     };
-    let _paused = ResumeGuard(current, pausing);
+    let _paused = ResumeGuard(current, pause_depth);
     f()
 }
 
@@ -265,7 +265,7 @@ struct State {
     depth: usize,
     recorder: Option<Arc<dyn Recorder>>,
     /// How many pauses the task is inside, and when the outermost began.
-    pausing: usize,
+    pause_depth: usize,
     paused_at: Option<Instant>,
     pauses: Pauses,
     /// How long the task waited for its frontend to let it run again.
@@ -280,7 +280,7 @@ impl State {
             cpu_timeout: None,
             depth: 0,
             recorder: None,
-            pausing: 0,
+            pause_depth: 0,
             paused_at: None,
             pauses: Pauses::default(),
             run_delay: Duration::ZERO,
@@ -414,8 +414,8 @@ impl Task {
         impl Drop for PauseGuard<'_> {
             fn drop(&mut self) {
                 let mut state = self.0.state();
-                state.pausing -= 1;
-                if state.pausing == 0 {
+                state.pause_depth -= 1;
+                if state.pause_depth == 0 {
                     state.end_pause();
                 }
             }
@@ -423,10 +423,10 @@ impl Task {
 
         {
             let mut state = self.state();
-            if state.pausing == 0 {
+            if state.pause_depth == 0 {
                 state.paused_at = Some(Instant::now());
             }
-            state.pausing += 1;
+            state.pause_depth += 1;
         }
         let _pausing = PauseGuard(self);
         f()
@@ -479,7 +479,7 @@ pub fn run_task<T>(
         deadline: Option<Instant>,
         cpu_timeout: Option<(Instant, Duration)>,
         recorder: Option<Arc<dyn Recorder>>,
-        pausing: usize,
+        pause_depth: usize,
         paused_at: Option<Instant>,
         pauses: Pauses,
     }
@@ -500,7 +500,7 @@ pub fn run_task<T>(
                 deadline: std::mem::replace(&mut state.deadline, deadline),
                 cpu_timeout: std::mem::replace(&mut state.cpu_timeout, cpu_timeout),
                 recorder: std::mem::replace(&mut state.recorder, recorder),
-                pausing: std::mem::take(&mut state.pausing),
+                pause_depth: std::mem::take(&mut state.pause_depth),
                 paused_at: state.paused_at.take(),
                 pauses: std::mem::take(&mut state.pauses),
             };
@@ -520,7 +520,7 @@ pub fn run_task<T>(
             state.deadline = self.deadline;
             state.cpu_timeout = self.cpu_timeout;
             state.recorder = self.recorder.take();
-            state.pausing = self.pausing;
+            state.pause_depth = self.pause_depth;
             state.paused_at = self.paused_at;
             state.pauses = self.pauses;
         }
@@ -752,7 +752,7 @@ pub(crate) mod testing {
 
     /// Whether `task`'s run is inside a pause.
     pub(crate) fn is_paused(task: &super::Task) -> bool {
-        task.state().pausing > 0
+        task.state().pause_depth > 0
     }
 
     /// What `run` answers, each wait for a lock in it ending past `MAX_WAIT`, so a

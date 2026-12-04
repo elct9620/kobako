@@ -18,7 +18,7 @@ use super::run;
 
 /// The name a Thread keeps its own task under, hidden from Ruby as it is no
 /// instance variable's name.
-const OWN: &str = "kobako_task";
+const TASK_IVAR: &str = "kobako_task";
 
 /// The task a Ruby Thread outside any run carries out, and what Ruby raised
 /// into a wait of the Thread's.
@@ -83,7 +83,7 @@ pub(crate) fn take_raised() -> Option<MagnusError> {
 /// asked for, on that Thread. None is made while Ruby collects, where nothing
 /// may be allocated.
 fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
-    if let Ok(Some(own)) = thread.ivar_get::<_, Option<&ThreadTask>>(OWN) {
+    if let Ok(Some(own)) = thread.ivar_get::<_, Option<&ThreadTask>>(TASK_IVAR) {
         return Some(f(own));
     }
     // SAFETY: `rb_during_gc` only reads whether a collection is under way.
@@ -95,7 +95,7 @@ fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
         raised: Mutex::new(None),
     };
     let answer = f(&own);
-    thread.ivar_set(OWN, own).ok()?;
+    thread.ivar_set(TASK_IVAR, own).ok()?;
     Some(answer)
 }
 

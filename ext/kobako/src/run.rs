@@ -215,11 +215,11 @@ impl Run {
     /// CRuby leaves a Mutex wait to the scheduler.
     ///
     /// An outermost run waits while a fork is under way, counted in
-    /// `waiting`, its Sandbox's runs waiting, and raises what interrupts that
+    /// `waiting_runs`, its Sandbox's runs waiting, and raises what interrupts that
     /// wait.
     pub(super) fn enter(
         ruby: &Ruby,
-        waiting: &AtomicUsize,
+        waiting_runs: &AtomicUsize,
         scheduler_waits: bool,
     ) -> Result<Self, MagnusError> {
         let fiber = fiber_id();
@@ -236,7 +236,7 @@ impl Run {
                     runs.forks == 0
                 });
                 if !entered {
-                    handoff::count_waiting(waiting, || wait_for_forks(ruby, fiber))?;
+                    handoff::count_waiting(waiting_runs, || wait_for_forks(ruby, fiber))?;
                 }
                 state
             }

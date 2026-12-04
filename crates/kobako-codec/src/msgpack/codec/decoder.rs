@@ -313,13 +313,13 @@ impl<'a> Decoder<'a> {
             decoder: self,
             left: len,
             depth,
-            nan: false,
+            holds_nan: false,
         };
         let value = visitor.visit_seq(&mut elements)?;
         if elements.left > 0 {
             return Err(Error::Malformed("an array's visitor left elements unread"));
         }
-        Ok((value, elements.nan))
+        Ok((value, elements.holds_nan))
     }
 
     fn read_map<V: Visitor>(
@@ -332,7 +332,7 @@ impl<'a> Decoder<'a> {
             decoder: self,
             left: len,
             depth,
-            nan: false,
+            holds_nan: false,
             nan_keys: 0,
             value_due: false,
         };
@@ -340,7 +340,7 @@ impl<'a> Decoder<'a> {
         if entries.left > 0 || entries.value_due {
             return Err(Error::Malformed("a map's visitor left entries unread"));
         }
-        Ok((value, entries.nan))
+        Ok((value, entries.holds_nan))
     }
 
     fn read_ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
@@ -370,7 +370,7 @@ struct Elements<'d, 'a> {
     decoder: &'d mut Decoder<'a>,
     left: usize,
     depth: usize,
-    nan: bool,
+    holds_nan: bool,
 }
 
 impl SeqAccess for Elements<'_, '_> {
@@ -380,7 +380,7 @@ impl SeqAccess for Elements<'_, '_> {
         }
         self.left -= 1;
         let (value, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
-        self.nan |= nan;
+        self.holds_nan |= nan;
         Ok(Some(value))
     }
 
@@ -397,7 +397,7 @@ struct Entries<'d, 'a> {
     decoder: &'d mut Decoder<'a>,
     left: usize,
     depth: usize,
-    nan: bool,
+    holds_nan: bool,
     nan_keys: usize,
     /// A key has been read and its value has not.
     value_due: bool,
@@ -422,7 +422,7 @@ impl MapAccess for Entries<'_, '_> {
             spend(&mut self.decoder.budget, self.nan_keys)?;
             self.nan_keys += 1;
         }
-        self.nan |= nan;
+        self.holds_nan |= nan;
         self.value_due = true;
         Ok(Some(key))
     }
@@ -433,7 +433,7 @@ impl MapAccess for Entries<'_, '_> {
         }
         self.value_due = false;
         let (value, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
-        self.nan |= nan;
+        self.holds_nan |= nan;
         Ok(value)
     }
 

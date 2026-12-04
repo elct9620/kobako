@@ -84,7 +84,7 @@ fn stored_by_inode(
     found: &cap_std::fs::Metadata,
 ) -> Result<String, Errno> {
     use cap_fs_ext::MetadataExt;
-    let index = super::to_ino(found.ino());
+    let index = super::file_index_to_ino(found.ino());
     if index == 0 {
         return Err(Errno::PermissionDenied);
     }

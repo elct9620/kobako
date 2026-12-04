@@ -39,7 +39,7 @@ module Kobako
 
       def self.fault: (String type, String message) -> [String, String]
 
-      def self.utf8: (String text) -> String
+      def self.to_utf8: (String text) -> String
     end
   end
 end

@@ -384,7 +384,7 @@ struct Runtime {
     release_gvl: bool,
     // How many of its runs wait now, on a lock or an event, as each run's
     // guest counts while it waits. An atomic, so the type stays `Send + Sync`.
-    waiting: Arc<AtomicUsize>,
+    waiting_runs: Arc<AtomicUsize>,
 }
 
 impl DataTypeFunctions for Runtime {}
@@ -454,7 +454,7 @@ impl Runtime {
         Ok(Self {
             runtime: Arc::new(driver),
             release_gvl,
-            waiting: Arc::default(),
+            waiting_runs: Arc::default(),
         })
     }
 
@@ -527,7 +527,7 @@ impl Runtime {
             .as_ref()
             .and_then(|buffer| buffer.enter("sandbox:invocation", None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let (ran, held, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting, || {
+        let (ran, held, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
             let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
             grants.extend(networks);
@@ -584,7 +584,7 @@ impl Runtime {
         let stat = ruby.hash_new();
         stat.aset(
             ruby.to_symbol("waiting_runs"),
-            self.waiting.load(Ordering::SeqCst),
+            self.waiting_runs.load(Ordering::SeqCst),
         )?;
         Ok(stat)
     }
@@ -599,9 +599,10 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let preamble = to_preamble(&ruby, preamble)?;
         let runtime = self.runtime.clone();
-        let (bytecodes, held, _) = caller::run(&ruby, self.release_gvl, &self.waiting, || {
-            Ok(move || runtime.compile(&preamble))
-        })?;
+        let (bytecodes, held, _) =
+            caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
+                Ok(move || runtime.compile(&preamble))
+            })?;
         if let Some(held) = held {
             return Err(held.into_error());
         }

@@ -117,7 +117,7 @@ struct State {
     orphan: Option<Arc<TcpSock>>,
     /// The `net:connect` span of the guest's connect under way, closed as
     /// it settles, as `inet_sock_set_state` traces `TCP_SYN_SENT` leaving.
-    connecting: Option<Span>,
+    connect_span: Option<Span>,
 }
 
 impl State {
@@ -173,7 +173,7 @@ impl TcpSock {
                 },
                 nodelay: false,
                 orphan: None,
-                connecting: None,
+                connect_span: None,
             }),
             wait: Arc::default(),
             family,
@@ -230,7 +230,7 @@ impl TcpSock {
         let mut state = self.state();
         match (refused.or(state.inet.err.as_ref()), &state.phase) {
             (Some(err), _) => span.exit(&[(EXCEPTION, Value::errno_exception(err))]),
-            (None, Phase::Connecting) => state.connecting = Some(span.detach()),
+            (None, Phase::Connecting) => state.connect_span = Some(span.detach()),
             (None, _) => span.exit(&[]),
         }
     }
@@ -372,7 +372,7 @@ impl TcpSock {
     /// Close the span of a connect under way with `err`, as
     /// `inet_sock_set_state` fires as the socket leaves `SYN_SENT`.
     fn end_connect_span(state: &mut State, err: &Errno) {
-        if let Some(span) = state.connecting.take() {
+        if let Some(span) = state.connect_span.take() {
             span.exit(&[(EXCEPTION, Value::errno_exception(err))]);
         }
     }
@@ -469,7 +469,7 @@ impl TcpSock {
             Some(Ok(())) => {
                 state.phase = Phase::Connected;
                 state.inet.buffers.sndbuf_expand();
-                if let Some(span) = state.connecting.take() {
+                if let Some(span) = state.connect_span.take() {
                     span.exit(&[]);
                 }
                 return;
@@ -513,7 +513,7 @@ impl TcpSock {
     fn let_go(state: &mut State) -> Option<Arc<TcpSock>> {
         // A connect under way ends with the socket, as `tcp_close` takes one
         // in `SYN_SENT` straight to `TCP_CLOSE`; its span closes as forced.
-        state.connecting = None;
+        state.connect_span = None;
         state.write_queue.purge();
         state.inet.release();
         Self::close_host(state);
@@ -1737,7 +1737,7 @@ mod tests {
                 // Held connecting, as a socket shut down mid-connect is, its span open.
                 let mut state = sock.state();
                 state.phase = Phase::Connecting;
-                state.connecting = Span::enter("net:connect", &[]).map(Span::detach);
+                state.connect_span = Span::enter("net:connect", &[]).map(Span::detach);
                 drop(state);
                 give_up(&sock);
                 buffer.enter("after", None, &[]);

@@ -10,7 +10,7 @@
 use beni::prelude::*;
 use beni::{Error, Mrb, Proc, RHash, Symbol, Value};
 use kobako_core::{enter_span, exit_span};
-use kobako_transport::envelope::{span, Field, SpanExit};
+use kobako_transport::envelope::{span, FieldValue, SpanExit};
 
 /// A payload value as the exit carries it, owned until the exit is built.
 enum ExitValue {
@@ -71,7 +71,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
             .map(|(class, message)| (class.as_str(), message.as_str())),
         fields: fields
             .iter()
-            .map(|(key, value)| (key.as_str(), field_of(value)))
+            .map(|(key, value)| (key.as_str(), field_value_of(value)))
             .collect(),
     });
     ran
@@ -117,12 +117,12 @@ fn exit_value_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
     })
 }
 
-fn field_of(value: &ExitValue) -> Field<'_> {
+fn field_value_of(value: &ExitValue) -> FieldValue<'_> {
     match value {
-        ExitValue::Nil => Field::Nil,
-        ExitValue::Bool(flag) => Field::Bool(*flag),
-        ExitValue::Integer(int) => Field::Integer(*int),
-        ExitValue::Float(float) => Field::float(*float),
-        ExitValue::Text(text) => Field::Text(text),
+        ExitValue::Nil => FieldValue::Nil,
+        ExitValue::Bool(flag) => FieldValue::Bool(*flag),
+        ExitValue::Integer(int) => FieldValue::Integer(*int),
+        ExitValue::Float(float) => FieldValue::float(*float),
+        ExitValue::Text(text) => FieldValue::Text(text),
     }
 }

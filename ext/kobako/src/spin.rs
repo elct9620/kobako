@@ -61,14 +61,14 @@ const LOOKS: u32 = 32;
 /// rather than the busy ones, as kobako sees no run queue.
 pub(crate) struct Spinners {
     count: AtomicUsize,
-    limit: usize,
+    max: usize,
 }
 
 impl Spinners {
     pub(crate) fn new() -> Self {
         Self {
             count: AtomicUsize::new(0),
-            limit: thread::available_parallelism().map_or(1, |cpus| (cpus.get() / 2).max(1)),
+            max: thread::available_parallelism().map_or(1, |cpus| (cpus.get() / 2).max(1)),
         }
     }
 
@@ -86,7 +86,7 @@ impl Spinners {
         if window.0.is_zero() {
             return;
         }
-        if self.count.fetch_add(1, Ordering::AcqRel) < self.limit {
+        if self.count.fetch_add(1, Ordering::AcqRel) < self.max {
             let begun = Instant::now();
             'spin: while begun.elapsed() < window.0 {
                 for _ in 0..LOOKS {

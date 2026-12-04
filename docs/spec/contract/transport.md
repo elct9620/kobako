@@ -224,12 +224,12 @@ A guest's request that the host close the span an entry opened, with its payload
 pub struct SpanExit {}
 ```
 
-## `Field`
+## `FieldValue`
 
 One payload value a span exit carries, typed so the host reads it without a Codec.
 
 ```rust
-pub enum Field {}
+pub enum FieldValue {}
 ```
 
 ## `is_reserved`

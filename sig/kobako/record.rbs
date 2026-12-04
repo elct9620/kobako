@@ -1,5 +1,5 @@
 module Kobako
-  class Events
+  class Record
     @trace: Kobako::Trace
     @to_a: Array[Kobako::Event]?
     @started_at: Time?

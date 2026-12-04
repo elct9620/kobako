@@ -174,13 +174,13 @@ module Kobako
         end
 
         def fault(type, message)
-          [utf8(message), type] # : [String, String]
+          [to_utf8(message), type] # : [String, String]
         end
 
         # Ruby core builds some exception messages as ASCII-8BIT (the arity
         # ArgumentError, for one), and the envelope and the run's record
         # require UTF-8 of the text they carry.
-        def utf8(text)
+        def to_utf8(text)
           text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
         end
       end

@@ -3,7 +3,7 @@
 require_relative "capture"
 require_relative "codec"
 require_relative "errors"
-require_relative "events"
+require_relative "record"
 require_relative "execution"
 require_relative "outcome"
 require_relative "usage"
@@ -20,7 +20,7 @@ module Kobako
                          cpu_time: snapshot.cpu_time, delays: delays_of(snapshot))
       @captures = [Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?),
                    Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?)]
-      @events = trace && Events.new(trace)
+      @events = trace && Record.new(trace)
     end
 
     # Every TrapError leaving an invocation names the verb that ran it; the

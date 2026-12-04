@@ -75,7 +75,7 @@ impl RubyParker {
         match self {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wait(until).map(drop),
-            Self::Region(own) => gvl::region(None, own.as_ref(), true, || own.park(until)),
+            Self::Region(parker) => gvl::region(None, parker.as_ref(), true, || parker.park(until)),
         }
     }
 
@@ -84,7 +84,7 @@ impl RubyParker {
         match self {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wake(),
-            Self::Region(own) => own.unpark(),
+            Self::Region(parker) => parker.unpark(),
         }
     }
 }
@@ -112,13 +112,13 @@ impl ThreadParker for RubyParker {
                     }
                 }
             }
-            Self::Region(own) => {
+            Self::Region(parker) => {
                 if run::pending() {
                     Task::current().interrupt();
                 }
                 let task = Task::current();
                 // Ruby raises nothing into a sleep no scheduler takes over.
-                let _ = gvl::region(Some(&task), own.as_ref(), false, || own.park(until));
+                let _ = gvl::region(Some(&task), parker.as_ref(), false, || parker.park(until));
             }
         }
     }
@@ -131,18 +131,18 @@ impl ThreadParker for RubyParker {
 /// What a guest's thread sleeps on for one wait: a parker of its own, its
 /// caller giving the GVL up around each sleep where the run keeps the GVL.
 struct GuestParker {
-    own: Arc<dyn ThreadParker>,
+    parker: Arc<dyn ThreadParker>,
     wait: handoff::CountedWait,
 }
 
 impl ThreadParker for GuestParker {
     fn park(&self, until: Option<Instant>) {
         self.wait.sleep();
-        handoff::wait_releasing(&mut || self.own.park(until));
+        handoff::wait_releasing(&mut || self.parker.park(until));
     }
 
     fn unpark(&self) {
-        self.own.unpark();
+        self.parker.unpark();
     }
 }
 
@@ -153,7 +153,7 @@ impl Parker for RubyThreads {
     fn thread(&self) -> Arc<dyn ThreadParker> {
         if handoff::on_guest() {
             return Arc::new(GuestParker {
-                own: sched::own_parker(),
+                parker: sched::own_parker(),
                 wait: handoff::CountedWait::for_guest(),
             });
         }
@@ -341,12 +341,12 @@ mod pipe {
         /// One wait's time, taken back once the wait ended. The timer writes
         /// under the lock a time is taken back under, so it never writes a
         /// pipe its wait is done with.
-        pub(super) struct Deadline {
+        pub(super) struct ArmedTimer {
             timers: Arc<Timers>,
             key: (Instant, u64),
         }
 
-        impl Drop for Deadline {
+        impl Drop for ArmedTimer {
             fn drop(&mut self) {
                 self.timers.due().remove(&self.key);
             }
@@ -354,7 +354,7 @@ mod pipe {
 
         /// Have the pipe `write` ends written at `at`, or `None` where the
         /// process has no thread for the timer.
-        pub(super) fn arm(at: Instant, write: c_int) -> Option<Deadline> {
+        pub(super) fn arm(at: Instant, write: c_int) -> Option<ArmedTimer> {
             let timers = TIMERS.with(|timers| {
                 if timers.is_none() {
                     let started = Arc::<Timers>::default();
@@ -370,7 +370,7 @@ mod pipe {
             let key = (at, NEXT.fetch_add(1, Ordering::Relaxed));
             timers.due().insert(key, write);
             timers.changed.notify_one();
-            Some(Deadline { timers, key })
+            Some(ArmedTimer { timers, key })
         }
     }
 

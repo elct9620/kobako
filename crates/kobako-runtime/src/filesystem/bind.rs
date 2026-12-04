@@ -16,7 +16,7 @@
 //! | spells names and link targets its own way | as a guest spells them | `unicode` |
 //! | folds a name's case | the name the directory stores | `lookup` |
 //! | names an entry by volume and file index | that pair as its identity | `to_kstat` |
-//! | names no 64-bit index for a file, on ReFS | no identity | `to_ino` |
+//! | names no 64-bit index for a file, on ReFS | no identity | `file_index_to_ino` |
 //! | keeps no time a status changed | no such time | `to_kstat` |
 //! | removes a link to a directory only as a directory | the link removed as itself | `unlink` |
 //! | appends only by one write at the end | one such write | `BindFile::append` |
@@ -255,7 +255,7 @@ fn entries_of(dir: &Dir) -> Result<Vec<DirEntry>, Errno> {
             let listed = match dir.symlink_metadata(&listed.name) {
                 Ok(found) => {
                     use cap_fs_ext::MetadataExt;
-                    listed.with_identity(found.dev(), to_ino(found.ino()))
+                    listed.with_identity(found.dev(), file_index_to_ino(found.ino()))
                 }
                 Err(_) => listed,
             };
@@ -287,7 +287,7 @@ fn nofollow_error(dir: &Dir, name: &str, err: io::Error) -> Errno {
 /// which Windows documents as a value to ignore. Such a file reports no
 /// identity rather than sharing one with every other.
 #[cfg(any(not(unix), test))]
-fn to_ino(file_index: u64) -> u64 {
+fn file_index_to_ino(file_index: u64) -> u64 {
     match file_index {
         u64::MAX => 0,
         index => index,
@@ -365,7 +365,7 @@ fn to_kstat(metadata: cap_std::fs::Metadata) -> Kstat {
     {
         use cap_fs_ext::MetadataExt;
         Kstat::new(file_type, size)
-            .with_identity(metadata.dev(), to_ino(metadata.ino()))
+            .with_identity(metadata.dev(), file_index_to_ino(metadata.ino()))
             .with_nlink(metadata.nlink())
             .with_times(
                 metadata.accessed().ok().map(|at| at.into_std()),
@@ -2165,7 +2165,7 @@ mod tests {
     #[test]
     fn a_file_index_of_every_bit_set_names_no_identity() {
         assert_eq!(
-            (super::to_ino(u64::MAX), super::to_ino(u64::MAX - 1), super::to_ino(7)),
+            (super::file_index_to_ino(u64::MAX), super::file_index_to_ino(u64::MAX - 1), super::file_index_to_ino(7)),
             (0, u64::MAX - 1, 7),
             "a Bind on Windows must report no identity for a file index of every bit set, the value \
              ReFS answers for a file 64 bits cannot name, and each other index as itself"
