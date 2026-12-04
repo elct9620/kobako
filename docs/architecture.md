@@ -211,7 +211,13 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | how a connection or a request leaves the host | a `ProtocolFamily` |
 | how a name the guest or a request names is answered | a `Resolver` |
 | how a Frontend's thread sleeps and is woken, and which task it carries | a `Parker`, registered once |
-| a Frontend's thread whose wait any signal ends, for its entry to make again | `Parker::interruptible` |
+| a Frontend's thread whose wait any signal ends, for its entry to make again | `Parker::is_interruptible` |
+| the task a Frontend's thread carries, or a run its owner waits out | `Task::current`, `Task::with_owner` |
+| a Frontend's own call into the runtime, its signals held until the call returns | `sched::run_syscall` |
+| a Frontend's thread waiting for its Frontend to let it run again | `sched::wait_to_run` |
+| where a Frontend or an Engine takes its run's fatal signal | `sched::exit_to_user_mode` |
+| a step of a Frontend's long call that a stopping run ends | `sched::stop_if_fatal` |
+| a Frontend's own wait on the runtime's queues | `wait::poll_wait`, `wait::do_poll` |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the record | an `Exception` beside the Reply in an `Answer` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
