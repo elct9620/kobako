@@ -179,6 +179,13 @@ wall_time
 | `:lock` | a lock another run holds |
 | `:gvl` | the GVL a run keeping it takes back; Ruby only |
 
+A sampled run's `sandbox:invocation` span lasts longer than its wall time by
+two gaps no usage counts. Before `sandbox:instantiate`, a run waits for a
+guest thread when all `Kobako.max_guest_threads` are busy. After
+`sandbox:guest`, the answer returns to the calling Ruby thread. A run slow
+from outside but short in wall time waited in the first gap;
+[Concurrency](concurrency.md) sets how many guest threads there are.
+
 ## Isolation Profile
 
 `profile:` requests the isolation profile, and the default `:hermetic` is the

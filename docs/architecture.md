@@ -213,6 +213,10 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | how a Frontend's thread sleeps and is woken, and which task it carries | a `Parker`, registered once |
 | a Frontend's thread whose wait any signal ends, for its entry to make again | `Parker::is_interruptible` |
 | the task a Frontend's thread carries, or a run its owner waits out | `Task::current`, `Task::with_owner` |
+| a run's task, made, or carried by a thread taking the run over | `Task::default`, `Task::carry` |
+| a Frontend stopping a run, or ending one wait of it | `Task::interrupt`, `Task::signal` |
+| a wait no Frontend schedules, sleeping on its own | `sched::own_parker` |
+| a Frontend's state a forked child must not inherit | `fork::ProcessLocal` |
 | a Frontend's own call into the runtime, its signals held until the call returns | `sched::run_syscall` |
 | a Frontend's thread waiting for its Frontend to let it run again | `sched::wait_to_run` |
 | where a Frontend or an Engine takes its run's fatal signal | `sched::exit_to_user_mode` |
