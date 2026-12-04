@@ -61,7 +61,7 @@ pub fn send(
     if let Some(span) = span {
         match &outcome {
             Ok(exchange) => exchange.trace(span.detach()),
-            Err(failed) => span.exit(&[(EXCEPTION, http_exception(*failed))]),
+            Err(error) => span.exit(&[(EXCEPTION, http_exception(*error))]),
         }
     }
     outcome

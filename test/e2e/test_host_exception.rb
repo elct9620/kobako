@@ -114,7 +114,6 @@ class TestE2EHostException < Minitest::Test
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
                                .mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => "kept")) do
         rescue_nested_interrupt(gvl)
-        true
       end
 
       assert_equal "kept", sandbox.eval('File.read("/data/note.txt")').value,

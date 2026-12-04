@@ -247,15 +247,12 @@ impl Run {
                 state
             }
         };
-        {
-            let mut tasks = lock(&state.tasks);
-            let task = if tasks.is_empty() {
-                state.task.clone()
-            } else {
-                Task::with_owner(&state.task)
-            };
-            tasks.push(task);
-        }
+        let task = if lock(&state.tasks).is_empty() {
+            state.task.clone()
+        } else {
+            Task::with_owner(&state.task)
+        };
+        lock(&state.tasks).push(task);
         Ok(Self {
             fiber,
             state,
