@@ -119,7 +119,7 @@ impl DispatchHandler for CatalogHandler {
         Ok(match &reply {
             CallReply::Fault(fault) => {
                 let exception = Exception::new(fault.kind.name(), fault.message.as_str());
-                DispatchAnswer::failed(reply, exception)
+                DispatchAnswer::with_exception(reply, exception)
             }
             _ => DispatchAnswer::new(reply),
         })

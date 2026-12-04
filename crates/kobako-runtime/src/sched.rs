@@ -140,13 +140,13 @@ pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -
     let current = Task::current();
     let (paused, waited_to_run) = {
         let state = current.state();
-        (state.paused(), state.run_delay)
+        (state.paused_time(), state.run_delay)
     };
     let answer = wait();
     if let Some(resource) = resource {
         let mut state = current.state();
         let waited_to_run = state.run_delay.saturating_sub(waited_to_run);
-        let took = state.paused().saturating_sub(paused);
+        let took = state.paused_time().saturating_sub(paused);
         state
             .pauses
             .delays
@@ -288,7 +288,7 @@ impl State {
     }
 
     /// How long the task paused up to now, the pause under way included.
-    fn paused(&self) -> Duration {
+    fn paused_time(&self) -> Duration {
         let under_way = self.paused_at.map_or(Duration::ZERO, |at| at.elapsed());
         self.pauses.total.saturating_add(under_way)
     }
@@ -297,7 +297,7 @@ impl State {
     /// less what it paused for.
     fn is_past_cpu_timeout(&self) -> bool {
         self.cpu_timeout.is_some_and(|(started, cpu_timeout)| {
-            started.elapsed().saturating_sub(self.paused()) >= cpu_timeout
+            started.elapsed().saturating_sub(self.paused_time()) >= cpu_timeout
         })
     }
 

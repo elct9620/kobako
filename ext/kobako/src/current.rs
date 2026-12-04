@@ -34,7 +34,7 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
 }
 
 /// Whether the calling thread is a Thread of Ruby's that is no guest's.
-pub(crate) fn on_ruby_thread() -> bool {
+pub(crate) fn is_on_ruby_thread() -> bool {
     // SAFETY: `ruby_native_thread_p` asks only whether the calling thread is
     // Ruby's, on any thread.
     !handoff::on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0
@@ -45,7 +45,7 @@ pub(crate) fn on_ruby_thread() -> bool {
 fn thread() -> Option<Thread> {
     // SAFETY: `rb_thread_current` reads the calling Thread's own execution
     // context, and its answer is a Thread.
-    on_ruby_thread()
+    is_on_ruby_thread()
         .then(|| Thread::from_value(unsafe { Value::from_raw(rb_sys::rb_thread_current()) }))
         .flatten()
 }

@@ -216,7 +216,7 @@ fn answer_of(
         ARM_BREAK => Some(Answer::new(CallReply::Break)),
         ARM_FAULT => {
             let (class, message) = exception?;
-            Some(Answer::failed(
+            Some(Answer::with_exception(
                 CallReply::Fault(Fault::new(
                     FaultKind::from_name(&kind?.to_string().ok()?)?,
                     body.to_string().ok()?,

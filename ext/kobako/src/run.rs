@@ -81,7 +81,7 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
         })
     };
     loop {
-        match gvl::restarting(ruby, || do_poll(|| None, &entered)) {
+        match gvl::restart_call(ruby, || do_poll(|| None, &entered)) {
             Ok(Ok(Some(()))) => return Ok(()),
             Ok(_) => {}
             Err(interrupt) => {
@@ -172,7 +172,7 @@ impl RunState {
 
     /// Run `serve` with `line` as the run's innermost, so a guest block its
     /// callbacks call finds the guest it belongs to.
-    pub(super) fn lending<R>(&self, line: &Arc<Line>, serve: impl FnOnce() -> R) -> R {
+    pub(super) fn lend_line<R>(&self, line: &Arc<Line>, serve: impl FnOnce() -> R) -> R {
         /// Takes the line back however `serve` ends.
         struct LineGuard<'a>(&'a RunState);
 

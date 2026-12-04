@@ -157,7 +157,7 @@ impl Parker for RubyThreads {
                 wait: handoff::CountedWait::for_guest(),
             });
         }
-        if current::on_ruby_thread() {
+        if current::is_on_ruby_thread() {
             return Arc::new(RubyParker::for_wait());
         }
         sched::own_parker()
@@ -171,7 +171,7 @@ impl Parker for RubyThreads {
     /// any signal ends its wait, and the entry that made the call asks. A
     /// guest's wait is killable: its caller is the one Ruby wakes.
     fn is_interruptible(&self) -> bool {
-        current::on_ruby_thread()
+        current::is_on_ruby_thread()
     }
 }
 
@@ -184,7 +184,7 @@ mod pipe {
     use kobako_runtime::fork::ProcessLocal;
     use magnus::Error as MagnusError;
 
-    use crate::gvl::keeping_held_jump;
+    use crate::gvl::keep_held_jump;
 
     extern "C" {
         /// Wait until `fd` is ready for `events` or `timeout` passes, as a
@@ -256,7 +256,7 @@ mod pipe {
             });
             let timeout = left.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
             let read = self.read;
-            let waited = keeping_held_jump(|| {
+            let waited = keep_held_jump(|| {
                 magnus::rb_sys::protect(|| {
                     // SAFETY: the caller holds the GVL, `read` is open, and
                     // `timeout` is null or points at `left`, alive across the

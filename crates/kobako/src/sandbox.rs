@@ -383,7 +383,7 @@ impl Sandbox {
         let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolved));
         // Decided once for the whole run, so a run is recorded whole or not
         // at all; a run that never started drops its record.
-        let buffer = sampled(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
+        let buffer = draw_sample(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()
             .and_then(|buffer| buffer.enter("sandbox:invocation", None, &[]));
@@ -393,7 +393,7 @@ impl Sandbox {
             .invoke(entry, &preamble, Some(handler), &grants, recorder)?;
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &ended_by(&snapshot));
+                buffer.exit(root, &root_exit_of(&snapshot));
             }
             buffer.finish()
         });
@@ -453,7 +453,7 @@ fn build_execution(
 
 /// Whether a run is recorded at `rate`. The draw need only spread runs,
 /// not be unpredictable, so std's randomly keyed hasher supplies it.
-fn sampled(rate: f64) -> bool {
+fn draw_sample(rate: f64) -> bool {
     use std::hash::{BuildHasher, RandomState};
     let draw = RandomState::new().hash_one(());
     ((draw >> 11) as f64 / (1u64 << 53) as f64) < rate
@@ -462,7 +462,7 @@ fn sampled(rate: f64) -> bool {
 /// What the root `sandbox:invocation` exit says ended the run: the trap, by
 /// the `Error` it becomes, or the guest's own failure, by its class and
 /// message; nothing for a run that answered.
-fn ended_by(snapshot: &Snapshot) -> Vec<(Key, Value)> {
+fn root_exit_of(snapshot: &Snapshot) -> Vec<(Key, Value)> {
     let exception = |class: &str, message: &str| {
         vec![(Key::Borrowed("exception"), Value::exception(class, message))]
     };

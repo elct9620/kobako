@@ -7,7 +7,7 @@
 //!
 //! `region` gives the GVL up through `rb_thread_call_without_gvl2`, which
 //! declines rather than raises, and never takes the GVL back while it
-//! sleeps: what Ruby wakes the Thread for ends the sleep, and `restarting`
+//! sleeps: what Ruby wakes the Thread for ends the sleep, and `restart_call`
 //! takes it where the call was made, as Ruby has an extension do. Each
 //! direction runs its closure through a `catch_unwind` trampoline, as a panic
 //! must never cross a C frame.
@@ -89,7 +89,7 @@ const RB_NOGVL_OFFLOAD_SAFE: std::os::raw::c_int = 0x4;
 /// woke it is handled. What Ruby raised into a wait of the call, or raises
 /// there, is raised by the entry itself, as the Host App's own mask allows,
 /// though the call answered as it was raised.
-pub(crate) fn restarting<T>(
+pub(crate) fn restart_call<T>(
     ruby: &Ruby,
     mut call: impl FnMut() -> Result<T, Errno>,
 ) -> Result<Result<T, Errno>, MagnusError> {
@@ -105,7 +105,7 @@ pub(crate) fn restarting<T>(
         if !restart {
             return Ok(answer);
         }
-        keeping_held_jump(|| ruby.thread_check_ints())?;
+        keep_held_jump(|| ruby.thread_check_ints())?;
     }
 }
 
@@ -154,25 +154,25 @@ where
     if handoff::on_guest() {
         return sched::pause(|| handoff::on_caller(|| reenter(f))).flatten();
     }
-    Some(keeping_held_jump(f))
+    Some(keep_held_jump(f))
 }
 
 /// Run `f`, which calls Ruby, so a `throw` the run holds keeps its target.
-pub(super) fn keeping_held_jump<F, R>(f: F) -> R
+pub(super) fn keep_held_jump<F, R>(f: F) -> R
 where
     F: FnOnce() -> R,
 {
     if !run::pending() {
         return f();
     }
-    keeping_jump(f)
+    keep_jump(f)
 }
 
 /// Run `f`, which calls Ruby, so a `throw` under way keeps its target.
 /// CRuby keeps where a `throw` goes on the Fiber rather than in anything
 /// a run can hold, and a `catch` completing inside `f` clears it;
 /// `rb_ensure` puts it back after running its ensure function, which is `f`.
-pub(crate) fn keeping_jump<F, R>(f: F) -> R
+pub(crate) fn keep_jump<F, R>(f: F) -> R
 where
     F: FnOnce() -> R,
 {
@@ -283,10 +283,10 @@ mod tests {
     }
 
     /// How many times a wait on time alone is made before it answers, and what
-    /// it answers, each made through `restarting`.
+    /// it answers, each made through `restart_call`.
     fn waits_made(ruby: &Ruby) -> (usize, Result<Result<Option<()>, Errno>, MagnusError>) {
         let mut made = 0;
-        let answer = restarting(ruby, || {
+        let answer = restart_call(ruby, || {
             made += 1;
             let ends = Instant::now() + Duration::from_millis(10);
             do_poll(|| Some(ends), |_| None::<()>)

@@ -18,13 +18,13 @@ pub enum Value {
     Handle(u32),
 }
 
-/// Reading and writing a whole `Value`.
-pub trait ValueIo {
+/// Reading a whole `Value` from a `Decoder`.
+pub trait ReadValue {
     fn read_value(&mut self) -> Result<Value, Error>;
     fn read_sole_value(&mut self) -> Result<Value, Error>;
 }
 
-impl ValueIo for Decoder<'_> {
+impl ReadValue for Decoder<'_> {
     fn read_value(&mut self) -> Result<Value, Error> {
         self.read(ValueVisitor)
     }

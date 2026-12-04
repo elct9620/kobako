@@ -59,7 +59,7 @@ impl Answer {
     }
 
     /// An answer whose fault came from `exception`.
-    pub fn failed(reply: CallReply, exception: Exception) -> Self {
+    pub fn with_exception(reply: CallReply, exception: Exception) -> Self {
         Self {
             reply,
             exception: Some(exception),

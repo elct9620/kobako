@@ -38,7 +38,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
     let label: String = name.funcall(mrb, c"to_s", ())?;
     let payload = payload.unwrap_or_else(|| mrb.hash_new());
     for key in payload.keys(mrb).entries(mrb) {
-        let key = key_name(mrb, key)?;
+        let key = key_name_of(mrb, key)?;
         if span::is_reserved(&key) {
             return Err(Error::new(
                 mrb,
@@ -79,7 +79,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
 
 /// A payload key as the exit names it: a Symbol by its name, anything
 /// else by its `to_s`.
-fn key_name(mrb: &Mrb, key: Value) -> Result<String, Error> {
+fn key_name_of(mrb: &Mrb, key: Value) -> Result<String, Error> {
     match Symbol::from_value(key) {
         Some(symbol) => symbol.name(mrb),
         None => key.funcall(mrb, c"to_s", ()),
@@ -92,7 +92,7 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> Result<Vec<(String, ExitValue)>, Erro
     keys.into_iter()
         .map(|key| {
             let value: Value = payload.aref(mrb, key)?;
-            Ok((key_name(mrb, key)?, owned_of(mrb, value)?))
+            Ok((key_name_of(mrb, key)?, exit_value_of(mrb, value)?))
         })
         .collect()
 }
@@ -100,7 +100,7 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> Result<Vec<(String, ExitValue)>, Erro
 /// `value` as the exit carries it. A Symbol travels as its name; a value
 /// the wire has no kind for travels as its `inspect`, so the record still
 /// says what it was.
-fn owned_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
+fn exit_value_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
     if let Some(int) = i64::from_value(value) {
         return Ok(ExitValue::Integer(int));
     }
@@ -112,7 +112,7 @@ fn owned_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
         "TrueClass" => ExitValue::Bool(true),
         "FalseClass" => ExitValue::Bool(false),
         "String" => ExitValue::Text(value.funcall(mrb, c"to_s", ())?),
-        "Symbol" => ExitValue::Text(key_name(mrb, value)?),
+        "Symbol" => ExitValue::Text(key_name_of(mrb, value)?),
         _ => ExitValue::Text(value.funcall(mrb, c"inspect", ())?),
     })
 }

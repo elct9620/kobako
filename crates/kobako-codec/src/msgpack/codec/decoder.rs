@@ -158,7 +158,7 @@ impl<'a> Decoder<'a> {
 
     /// Read the next value, handing it to `visitor`.
     pub fn read<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error> {
-        self.value(visitor, 0).map(|(value, _)| value)
+        self.read_any(visitor, 0).map(|(value, _)| value)
     }
 
     /// Refuse any bytes left. Every payload is exactly one msgpack value, so
@@ -178,7 +178,11 @@ impl<'a> Decoder<'a> {
     /// Recursing past `MAX_NESTING_DEPTH` is refused as a clean error, so a
     /// deeply nested payload cannot overflow the wasm stack. Each value read
     /// spends one of the budget, so a payload cannot build more than it allows.
-    fn value<V: Visitor>(&mut self, visitor: V, depth: usize) -> Result<(V::Value, bool), Error> {
+    fn read_any<V: Visitor>(
+        &mut self,
+        visitor: V,
+        depth: usize,
+    ) -> Result<(V::Value, bool), Error> {
         if depth > MAX_NESTING_DEPTH {
             return Err(Error::Malformed("nesting exceeds maximum depth"));
         }
@@ -215,18 +219,18 @@ impl<'a> Decoder<'a> {
                 return Ok((visitor.visit_f64(f)?, f.is_nan()));
             }
 
-            Marker::FixStr(len) => self.str_body(visitor, len as usize)?,
+            Marker::FixStr(len) => self.read_str_body(visitor, len as usize)?,
             Marker::Str8 => {
                 let len = self.cursor.read_data_u8()? as usize;
-                self.str_body(visitor, len)?
+                self.read_str_body(visitor, len)?
             }
             Marker::Str16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                self.str_body(visitor, len)?
+                self.read_str_body(visitor, len)?
             }
             Marker::Str32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                self.str_body(visitor, len)?
+                self.read_str_body(visitor, len)?
             }
 
             Marker::Bin8 => {
@@ -242,42 +246,42 @@ impl<'a> Decoder<'a> {
                 visitor.visit_bytes(self.take(len)?)?
             }
 
-            Marker::FixArray(len) => return self.seq(visitor, len as usize, depth),
+            Marker::FixArray(len) => return self.read_seq(visitor, len as usize, depth),
             Marker::Array16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                return self.seq(visitor, len, depth);
+                return self.read_seq(visitor, len, depth);
             }
             Marker::Array32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                return self.seq(visitor, len, depth);
+                return self.read_seq(visitor, len, depth);
             }
 
-            Marker::FixMap(len) => return self.map(visitor, len as usize, depth),
+            Marker::FixMap(len) => return self.read_map(visitor, len as usize, depth),
             Marker::Map16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                return self.map(visitor, len, depth);
+                return self.read_map(visitor, len, depth);
             }
             Marker::Map32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                return self.map(visitor, len, depth);
+                return self.read_map(visitor, len, depth);
             }
 
-            Marker::FixExt1 => self.ext(visitor, 1)?,
-            Marker::FixExt2 => self.ext(visitor, 2)?,
-            Marker::FixExt4 => self.ext(visitor, 4)?,
-            Marker::FixExt8 => self.ext(visitor, 8)?,
-            Marker::FixExt16 => self.ext(visitor, 16)?,
+            Marker::FixExt1 => self.read_ext(visitor, 1)?,
+            Marker::FixExt2 => self.read_ext(visitor, 2)?,
+            Marker::FixExt4 => self.read_ext(visitor, 4)?,
+            Marker::FixExt8 => self.read_ext(visitor, 8)?,
+            Marker::FixExt16 => self.read_ext(visitor, 16)?,
             Marker::Ext8 => {
                 let len = self.cursor.read_data_u8()? as usize;
-                self.ext(visitor, len)?
+                self.read_ext(visitor, len)?
             }
             Marker::Ext16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                self.ext(visitor, len)?
+                self.read_ext(visitor, len)?
             }
             Marker::Ext32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                self.ext(visitor, len)?
+                self.read_ext(visitor, len)?
             }
 
             Marker::Reserved => return Err(Error::InvalidType),
@@ -294,12 +298,12 @@ impl<'a> Decoder<'a> {
         Ok(head)
     }
 
-    fn str_body<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
+    fn read_str_body<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
         let text = core::str::from_utf8(self.take(len)?).map_err(|_| Error::Utf8)?;
         visitor.visit_str(text)
     }
 
-    fn seq<V: Visitor>(
+    fn read_seq<V: Visitor>(
         &mut self,
         visitor: V,
         len: usize,
@@ -318,7 +322,7 @@ impl<'a> Decoder<'a> {
         Ok((value, elements.nan))
     }
 
-    fn map<V: Visitor>(
+    fn read_map<V: Visitor>(
         &mut self,
         visitor: V,
         len: usize,
@@ -339,7 +343,7 @@ impl<'a> Decoder<'a> {
         Ok((value, entries.nan))
     }
 
-    fn ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
+    fn read_ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
         let ty = *self.take(1)?.first().ok_or(Error::Truncated)? as i8;
         match ty {
             EXT_SYMBOL => {
@@ -375,7 +379,7 @@ impl SeqAccess for Elements<'_, '_> {
             return Ok(None);
         }
         self.left -= 1;
-        let (value, nan) = self.decoder.value(visitor, self.depth + 1)?;
+        let (value, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
         self.nan |= nan;
         Ok(Some(value))
     }
@@ -410,7 +414,7 @@ impl MapAccess for Entries<'_, '_> {
             return Ok(None);
         }
         self.left -= 1;
-        let (key, nan) = self.decoder.value(visitor, self.depth + 1)?;
+        let (key, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
         // A host keeping the map in a hash table compares each NaN-holding key
         // with every one before it, as all NaNs hash alike and none equals
         // another, so each costs one value more for every such key before it.
@@ -428,7 +432,7 @@ impl MapAccess for Entries<'_, '_> {
             return Err(Error::Malformed("a map's visitor read a value with no key"));
         }
         self.value_due = false;
-        let (value, nan) = self.decoder.value(visitor, self.depth + 1)?;
+        let (value, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
         self.nan |= nan;
         Ok(value)
     }
@@ -476,7 +480,7 @@ mod tests {
     use super::*;
     // The round-trip cases exercise the decoder's reconstruction of what
     // the encoder wrote, so the test value tree rides in as a fixture.
-    use crate::msgpack::codec::value::{self, Value, ValueIo};
+    use crate::msgpack::codec::value::{self, ReadValue, Value};
 
     fn roundtrip(v: Value) -> Value {
         let bytes = encode(&v);

@@ -20,7 +20,7 @@ pub const MAX_LABEL_BYTES: usize = 64;
 pub const MAX_FIELD_BYTES: usize = MAX_TEXT_BYTES;
 
 /// The guest spans open at once, as many as the guest's room can keep.
-const MAX_OPEN: usize = MAX_GUEST_EVENTS / 2;
+const MAX_OPEN_SPANS: usize = MAX_GUEST_EVENTS / 2;
 
 /// The spans a guest has open on one instance, innermost last.
 #[derive(Default)]
@@ -43,7 +43,7 @@ impl Spans {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         if let Some(recorder) = trace::recorder() {
-            if self.open.len() < MAX_OPEN {
+            if self.open.len() < MAX_OPEN_SPANS {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL_BYTES));
                 let event = recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
                 self.open.push(GuestSpan { id, frame, event });

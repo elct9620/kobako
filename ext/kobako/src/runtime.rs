@@ -59,7 +59,7 @@ type RunOutput = (Snapshot, Option<Trace>);
 /// exception or `throw` held from a callback, the trap, or the guest's own
 /// failure, by its class and message as each was raised; nothing for a run
 /// that answered.
-fn ended_by(
+fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
     held: Option<&run::Escape>,
@@ -551,7 +551,7 @@ impl Runtime {
         };
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &ended_by(&ruby, &snapshot, held.as_ref()));
+                buffer.exit(root, &root_exit_of(&ruby, &snapshot, held.as_ref()));
             }
             Trace::new(buffer.finish())
         });
@@ -561,7 +561,7 @@ impl Runtime {
         };
         if let Some(trace) = trace {
             let exception = held.error().value();
-            let emitted = gvl::keeping_jump(|| {
+            let emitted = gvl::keep_jump(|| {
                 emit.funcall::<_, _, Value>("call", (snapshot, trace, exception))
             });
             // A subscriber failing after a Host App exception comes back as

@@ -31,7 +31,7 @@ use magnus::{Error as MagnusError, RModule, Ruby, Value};
 use super::current;
 use super::errors;
 use super::fork;
-use super::gvl::keeping_held_jump;
+use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
 use super::run;
 
@@ -105,7 +105,7 @@ fn take_guest_thread(
         // raised nothing into it.
         let woken = waiter.queued.wait().and_then(|handed| match handed {
             Some(guest) => Ok(Some(guest)),
-            None => keeping_held_jump(|| ruby.thread_check_ints()).map(|()| None),
+            None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),
         });
         match woken {
             Ok(Some(guest)) => break Ok(guest),
@@ -182,7 +182,7 @@ fn serve<R: Send + 'static>(
         run: state.clone(),
         served: AtomicBool::new(false),
     });
-    let ended = state.lending(&line, || sched::syscall(|| serve_line(&line)));
+    let ended = state.lend_line(&line, || sched::syscall(|| serve_line(&line)));
     line.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);
@@ -265,7 +265,7 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
                 // What Ruby delivered while the guest ran is the run's, held
                 // before the callback starts, so it never lands in the
                 // callback as if the callback raised it.
-                keeping_held_jump(run::hold_interrupts);
+                keep_held_jump(run::hold_interrupts);
                 line.answer(job);
             }
             Message::Wait(true) => gives_up = true,
@@ -300,7 +300,7 @@ fn take_in_turn(line: &handoff::Line, task: &Task) -> Message {
 /// `rb_thread_schedule` does, which gives nothing up when no Thread waits. What
 /// that raises is the run's, held, and ends the guest as an interrupt does.
 fn yield_turn(task: &Task) {
-    let scheduled = keeping_held_jump(|| {
+    let scheduled = keep_held_jump(|| {
         magnus::rb_sys::protect(|| {
             // SAFETY: the caller holds the GVL, which `rb_thread_schedule`
             // gives up and takes back; it raises only into this `protect`.
@@ -383,7 +383,7 @@ fn take_released(line: &handoff::Line, task: &Task) -> Message {
     loop {
         match line.take_parked() {
             Ok(Some(message)) => return message,
-            Ok(None) => keeping_held_jump(run::hold_interrupts),
+            Ok(None) => keep_held_jump(run::hold_interrupts),
             Err(raised) => {
                 run::keep(raised);
                 task.interrupt();
