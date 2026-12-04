@@ -137,8 +137,10 @@ Edges ==
   \cup E("GVL", {"trace_buffer"})
   \* trace: a guest's connect closes its span as it settles under the
   \* socket's state, and its lookup as the answer arrives under the query's
-  \* future
+  \* future; a request records what it settled on its span under the
+  \* exchange's state
   \cup E("tcp_state", {"trace_buffer"})
+  \cup E("exchange_state", {"trace_buffer"})
   \cup E("task_future", {"trace_buffer"})
   \* trace: a callback into a Ruby Filesystem or a Mount's block writes its
   \* span under whichever lock its call holds as it calls out
