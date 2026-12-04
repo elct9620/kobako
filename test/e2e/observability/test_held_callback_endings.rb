@@ -49,18 +49,27 @@ class TestObservabilityHeldCallbackEndings < Minitest::Test
     catch(:out) { sandbox(policy).mount("/d", tmpfs, access: :read_write) { throw :out }.eval('File.write("/d/a", "x")') }
     credential = Keeper.new
     catch(:out) { credential_sandbox(credential) { throw :out }.eval(REQUEST) }
+    network = Keeper.new
+    resolving = Kobako::Network::Mock.new.tap { |m| m.resolve("api.test", to: "93.184.216.34") }
+    catch(:out) do
+      sandbox(network, network: resolving).network(:web) do |net|
+        net.endpoint "api.test", port: 443
+        net.policy(:connect) { throw :out }
+      end.eval(REQUEST)
+    end
     print last_exit(filesystem, "filesystem:call")[:exception]&.first, " ",
           last_exit(policy, "mount:policy") == { forced: true }, " ",
-          last_exit(credential, "network:credential") == { forced: true }
+          last_exit(credential, "network:credential") == { forced: true }, " ",
+          last_exit(network, "network:policy") == { forced: true }
   RUBY
 
   %i[hold release].each do |gvl|
     # @behavior OB-102
     define_method(:"test_a_callback_into_ruby_that_ends_the_run_closes_its_span_with_what_ended_it_under_#{gvl}") do
-      assert_equal "Interrupt true true", run_ruby("#{PRELUDE}#{SCRIPT}", gvl.to_s),
+      assert_equal "Interrupt true true true", run_ruby("#{PRELUDE}#{SCRIPT}", gvl.to_s),
                    "under gvl: :#{gvl}, a Ruby Filesystem's open raising Interrupt must close filesystem:call with " \
-                   "Interrupt as the exception, and a Mount's block or a credential throwing must close its span " \
-                   "as forced"
+                   "Interrupt as the exception, and a Mount's block, a credential, or a policy(:connect) " \
+                   "block throwing must close its span as forced"
     end
   end
 end
