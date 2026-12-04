@@ -47,7 +47,8 @@ impl Spans {
         if let Some(recorder) = trace::recorder() {
             if self.open.len() < MAX_OPEN_SPANS {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL_BYTES));
-                let span_id = recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
+                let span_id =
+                    recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed(span::LABEL_KEY), label)]);
                 self.open.push(GuestSpan { id, frame, span_id });
             } else {
                 recorder.count_dropped();
@@ -101,7 +102,10 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
     let dropped = exit.fields.len() - payload.len() + exit.dropped_fields as usize;
     if dropped > 0 {
         let count = i64::try_from(dropped).unwrap_or(i64::MAX);
-        payload.push((Key::Borrowed("dropped_fields"), Value::Integer(count)));
+        payload.push((
+            Key::Borrowed(span::DROPPED_FIELDS_KEY),
+            Value::Integer(count),
+        ));
     }
     if let Some(exception) = exception {
         payload.push((EXCEPTION, exception));

@@ -14,8 +14,20 @@ const KIND_INTEGER: u8 = 2;
 const KIND_FLOAT: u8 = 3;
 const KIND_TEXT: u8 = 4;
 
+/// The key a guest span's entry carries its label under.
+pub const LABEL_KEY: &str = "label";
+
+/// The key an exit carries the failure that ended its span under.
+pub const EXCEPTION_KEY: &str = "exception";
+
+/// The key an exit carries when the trace closed its span for it.
+pub const FORCED_KEY: &str = "forced";
+
+/// The key an exit counts the fields it left out under.
+pub const DROPPED_FIELDS_KEY: &str = "dropped_fields";
+
 /// The keys kobako writes on a span itself.
-const RESERVED_KEYS: [&str; 4] = ["label", "exception", "forced", "dropped_fields"];
+const RESERVED_KEYS: [&str; 4] = [LABEL_KEY, EXCEPTION_KEY, FORCED_KEY, DROPPED_FIELDS_KEY];
 
 /// The prefix kobako's own names stand under.
 const RESERVED_PREFIX: &str = "kobako.";

@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use kobako_transport::envelope::span;
+
 /// The events one run keeps of kobako's own spans, entries and exits
 /// together. 1024 spans, the most Cloudflare's tail workers keep open at
 /// once, held as the run's total, so a long run costs no more than a short
@@ -88,7 +90,7 @@ impl Value {
 
 /// The key an exit carries a failure under, the one `Value::exception`
 /// shapes.
-pub const EXCEPTION: Key = Key::Borrowed("exception");
+pub const EXCEPTION: Key = Key::Borrowed(span::EXCEPTION_KEY);
 
 /// The first `max` bytes of `text`, cut on a character boundary.
 pub(crate) fn truncate(text: &str, max: usize) -> &str {
@@ -429,7 +431,7 @@ impl Recorder for TraceBuffer {
 }
 
 /// What an exit carries when the trace closes its span for it.
-pub(crate) const FORCED: [(Key, Value); 1] = [(Key::Borrowed("forced"), Value::Bool(true))];
+pub(crate) const FORCED: [(Key, Value); 1] = [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
 fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload) -> Event {
