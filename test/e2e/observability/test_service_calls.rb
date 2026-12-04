@@ -37,7 +37,7 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.eval(script).events
   end
 
-  def yield_exit_of(events)
+  def yield_exit_payload_of(events)
     yielded = entry(events, "service:yield") or flunk("the run recorded no service:yield entry: the Service never " \
                                                       "yielded to the guest's block, or the yield went unrecorded")
     exit_of(events, yielded)&.payload
@@ -95,7 +95,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   def test_a_guest_block_that_raises_closes_its_yield_with_the_exception
     events = events_of('begin; Host::Store.each_pair { raise ArgumentError, "bad pair" }; rescue; nil; end')
 
-    assert_equal({ exception: ["ArgumentError", "bad pair"] }, yield_exit_of(events),
+    assert_equal({ exception: ["ArgumentError", "bad pair"] }, yield_exit_payload_of(events),
                  "a guest block raising ArgumentError, \"bad pair\" inside Host::Store.each_pair must close its " \
                  "service:yield span with that exception")
   end
@@ -106,7 +106,7 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.bind("Host::Store", Store.new)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }
 
-    assert_equal({ forced: true }, yield_exit_of(error.execution.events),
+    assert_equal({ forced: true }, yield_exit_payload_of(error.execution.events),
                  "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close its " \
                  "service:yield span as forced")
   end
@@ -117,7 +117,7 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: UNSUPPORTED_GUEST, sample_rate: 1.0)
     sandbox.bind("S", Each.new)
 
-    assert_equal({ exception: %w[YieldError Unsupported] }, yield_exit_of(sandbox.run(:Anything).events),
+    assert_equal({ exception: %w[YieldError Unsupported] }, yield_exit_payload_of(sandbox.run(:Anything).events),
                  "a yield a Guest Binary answers as unsupported through a sampled Sandbox#run must close its " \
                  "service:yield span with YieldError and Unsupported as the exception")
   end

@@ -15,7 +15,7 @@ const KIND_FLOAT: u8 = 3;
 const KIND_TEXT: u8 = 4;
 
 /// The keys kobako writes on a span itself.
-const RESERVED: [&str; 4] = ["label", "exception", "forced", "dropped_fields"];
+const RESERVED_KEYS: [&str; 4] = ["label", "exception", "forced", "dropped_fields"];
 
 /// The prefix kobako's own names stand under.
 const RESERVED_PREFIX: &str = "kobako.";
@@ -23,7 +23,7 @@ const RESERVED_PREFIX: &str = "kobako.";
 /// Whether `key` is one kobako writes itself, which a guest's payload
 /// cannot carry, so a guest never passes for kobako.
 pub fn is_reserved(key: &str) -> bool {
-    RESERVED.contains(&key) || key.starts_with(RESERVED_PREFIX)
+    RESERVED_KEYS.contains(&key) || key.starts_with(RESERVED_PREFIX)
 }
 
 /// The guest's request that the host open a span of the guest's own,

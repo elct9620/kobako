@@ -460,7 +460,7 @@ impl Content {
     /// two pages. Its caller undoes what was made, as that does.
     fn zero_to(&mut self, len: usize) -> Result<(), Errno> {
         loop {
-            let next = self.bytes.len().saturating_add(ZERO_STEP).min(len);
+            let next = self.bytes.len().saturating_add(ZERO_STEP_BYTES).min(len);
             self.bytes.resize(next, 0);
             if next == len {
                 return Ok(());
@@ -472,7 +472,7 @@ impl Content {
 
 /// The bytes a growing file zeroes between two looks at whether its run is
 /// to stop.
-const ZERO_STEP: usize = 1 << 20;
+const ZERO_STEP_BYTES: usize = 1 << 20;
 
 impl Drop for Content {
     fn drop(&mut self) {
@@ -1144,7 +1144,7 @@ mod tests {
         let content = Content::create(&tmpfs.tree).expect("the file must make");
         let mut data = lock(&content);
         let grown = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
-            data.resize(4 * ZERO_STEP)
+            data.resize(4 * ZERO_STEP_BYTES)
         });
         assert_eq!(
             (

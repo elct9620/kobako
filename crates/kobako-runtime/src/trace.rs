@@ -217,7 +217,7 @@ impl Drop for Span {
 #[non_exhaustive]
 pub struct Trace {
     pub events: Vec<Event>,
-    pub dropped: usize,
+    pub dropped_events: usize,
     pub started_at: SystemTime,
 }
 
@@ -248,7 +248,7 @@ struct State {
     kept: usize,
     guest_kept: usize,
     next_id: u32,
-    dropped: usize,
+    dropped_events: usize,
     finished: bool,
 }
 
@@ -284,7 +284,7 @@ impl TraceBuffer {
         state.finished = true;
         Trace {
             events: std::mem::take(&mut state.events),
-            dropped: state.dropped,
+            dropped_events: state.dropped_events,
             started_at: self.started_at,
         }
     }
@@ -356,7 +356,7 @@ impl Recorder for TraceBuffer {
             (&mut state.kept, self.capacity)
         };
         if state.finished || 2 * (*kept + 1) > capacity {
-            state.dropped += 1;
+            state.dropped_events += 1;
             return None;
         }
         *kept += 1;
@@ -415,7 +415,7 @@ impl Recorder for TraceBuffer {
     }
 
     fn count_dropped(&self) {
-        self.state().dropped += 1;
+        self.state().dropped_events += 1;
     }
 }
 
@@ -458,7 +458,7 @@ mod tests {
             "a trace buffer with room for four events must keep the first two spans written into it"
         );
         assert_eq!(
-            trace.dropped, 1,
+            trace.dropped_events, 1,
             "a trace buffer with room for four events must count the third span as dropped"
         );
     }
@@ -479,7 +479,7 @@ mod tests {
         );
         let trace = buffer.finish();
         assert_eq!(
-            trace.dropped, 1,
+            trace.dropped_events, 1,
             "a refused entry must be counted as dropped"
         );
     }

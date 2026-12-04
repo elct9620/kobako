@@ -11,7 +11,7 @@ module Kobako
 
       FLOAT_FORMATS: Hash[Integer, String]
 
-      NAN_SHAPED: Regexp
+      NAN_PATTERN: Regexp
 
       NAN_ENTRY: Integer
 

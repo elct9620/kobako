@@ -18,7 +18,7 @@ module Kobako
       end.freeze
     end
 
-    def dropped = @trace.dropped
+    def dropped_events = @trace.dropped_events
 
     def started_at
       @started_at ||= Time.at(@trace.started_at)

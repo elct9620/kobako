@@ -258,14 +258,14 @@ mod tests {
 
     /// Whether the calling Thread, outside any run, has a fatal signal pending.
     fn has_a_fatal_signal_pending(_: &Ruby) -> bool {
-        sched::syscall(|| sched::fatal_signal().is_some())
+        sched::run_syscall(|| sched::fatal_signal().is_some())
     }
 
     #[ruby_test]
     fn a_thread_outside_a_run_is_one_task_across_giving_the_gvl_up() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let (another, own) = sched::syscall(|| {
+        let (another, own) = sched::run_syscall(|| {
             Task::current().interrupt();
             let another = ruby
                 .thread_create_from_fn(has_a_fatal_signal_pending)
@@ -329,7 +329,7 @@ mod tests {
     fn a_sleep_ruby_declines_to_give_the_gvl_up_for_is_a_signal_on_its_task() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let (slept, signalled) = sched::syscall(|| {
+        let (slept, signalled) = sched::run_syscall(|| {
             what_raises_nothing_is_pending();
             let task = Task::current();
             let parker = sched::own_parker();

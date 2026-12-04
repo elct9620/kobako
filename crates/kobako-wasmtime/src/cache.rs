@@ -102,7 +102,7 @@ fn spawn_epoch_ticker(engine: &WtEngine) -> Result<(), SetupError> {
             let started = thread::Builder::new()
                 .name("kobako-epoch-ticker".into())
                 .spawn(move || loop {
-                    if TICKED.is_empty() {
+                    if TICKED_STORES.is_empty() {
                         thread::park();
                     } else {
                         thread::sleep(EPOCH_TICK);
@@ -121,7 +121,7 @@ static TICKER: ProcessLocal<Thread> = ProcessLocal::new();
 /// The Stores ticked now. A forked child inherits the count with the memory,
 /// so one a parent's other thread held is counted in the child for good: its
 /// ticker never sleeps, and none of its deadlines goes unticked.
-static TICKED: TickedStores = TickedStores::new();
+static TICKED_STORES: TickedStores = TickedStores::new();
 
 /// How many Stores the ticker ticks for.
 struct TickedStores(AtomicUsize);
@@ -156,7 +156,7 @@ impl TickedStore {
     /// The first ticked Store wakes the ticker, which reads the count again
     /// before it sleeps, so it never sleeps past one.
     pub(crate) fn new() -> Self {
-        if TICKED.add_one() {
+        if TICKED_STORES.add_one() {
             let ticker = TICKER.with(|ticker| ticker.clone());
             if let Some(ticker) = ticker {
                 ticker.unpark();
@@ -168,7 +168,7 @@ impl TickedStore {
 
 impl Drop for TickedStore {
     fn drop(&mut self) {
-        TICKED.remove_one();
+        TICKED_STORES.remove_one();
     }
 }
 

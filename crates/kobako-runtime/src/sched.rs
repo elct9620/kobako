@@ -526,7 +526,7 @@ pub fn run_task<T>(
         }
     }
 
-    syscall(|| {
+    run_syscall(|| {
         let outer = Outer::enter(Task::current(), deadline, cpu_timeout, recorder);
         let answer = run();
         (answer, outer.pauses())
@@ -539,11 +539,11 @@ pub fn run_task<T>(
 /// around the run itself. A signal landing anywhere in it stays pending until
 /// the outermost call returns, so it stops the waits of the run it was meant
 /// for and never those of the thread's next.
-pub fn syscall<T>(call: impl FnOnce() -> T) -> T {
+pub fn run_syscall<T>(call: impl FnOnce() -> T) -> T {
     /// Lets the signals go once no call is left, however `call` ends.
-    struct Call(Task);
+    struct SyscallGuard(Task);
 
-    impl Drop for Call {
+    impl Drop for SyscallGuard {
         fn drop(&mut self) {
             let mut running = self.0.state();
             running.depth -= 1;
@@ -556,7 +556,7 @@ pub fn syscall<T>(call: impl FnOnce() -> T) -> T {
 
     let current = Task::current();
     current.state().depth += 1;
-    let _call = Call(current);
+    let _guard = SyscallGuard(current);
     call()
 }
 
@@ -886,7 +886,7 @@ mod tests {
     // @behavior RT-403
     #[test]
     fn an_interrupt_around_a_run_stops_that_run_alone() {
-        let (during_setup, after_teardown) = syscall(|| {
+        let (during_setup, after_teardown) = run_syscall(|| {
             Task::current().interrupt();
             let during_setup = run_task(None, None, None, fatal_signal).0;
             Task::current().interrupt();

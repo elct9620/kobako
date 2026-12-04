@@ -8,7 +8,7 @@ module Kobako
 
     def to_a: () -> Array[Kobako::Event]
 
-    def dropped: () -> Integer
+    def dropped_events: () -> Integer
 
     def started_at: () -> Time
 

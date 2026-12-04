@@ -47,11 +47,11 @@ type KeptWindow = &'static LocalKey<Cell<Window>>;
 
 thread_local! {
     // A caller's wait for what its guest hands over.
-    static FOR_GUEST: Cell<Window> = const { Cell::new(Window::new()) };
+    static CALLER_WINDOW: Cell<Window> = const { Cell::new(Window::new()) };
     // A guest's wait for its caller's reply.
-    static FOR_REPLY: Cell<Window> = const { Cell::new(Window::new()) };
+    static GUEST_WINDOW: Cell<Window> = const { Cell::new(Window::new()) };
     // A guest's thread waiting for its next run.
-    static FOR_RUN: Cell<Window> = const { Cell::new(Window::new()) };
+    static IDLE_WINDOW: Cell<Window> = const { Cell::new(Window::new()) };
 }
 
 /// How long a guest's thread waits idle for the next run before it ends, as
@@ -751,8 +751,8 @@ pub(crate) fn start(
 ) -> io::Result<Arc<Line>> {
     let spinners = guest_threads(|guests| guests.spinners.clone());
     let line = Arc::new(Line {
-        to_caller: Mailbox::new(spinners.clone(), &FOR_GUEST),
-        to_guest: Mailbox::new(spinners.clone(), &FOR_REPLY),
+        to_caller: Mailbox::new(spinners.clone(), &CALLER_WINDOW),
+        to_guest: Mailbox::new(spinners.clone(), &GUEST_WINDOW),
         caller: Mutex::new(Some(Arc::new(RubyParker::for_run()))),
         parked: AtomicBool::new(false),
         keeps_gvl,
@@ -786,7 +786,7 @@ pub(crate) fn start(
 /// Start a guest's thread on `first`, which waits for the next once a run
 /// ends.
 fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
-    let jobs = Arc::new(Mailbox::new(spinners, &FOR_RUN));
+    let jobs = Arc::new(Mailbox::new(spinners, &IDLE_WINDOW));
     jobs.put(first);
     thread::Builder::new()
         .name("kobako-guest".into())
@@ -873,8 +873,8 @@ mod tests {
     /// A mailbox nothing is handed over on, its waiting thread's window
     /// open for `window`.
     fn silent_mailbox(window: Window) -> Mailbox<()> {
-        FOR_RUN.with(|kept| kept.set(window));
-        Mailbox::new(Arc::new(Spinners::new()), &FOR_RUN)
+        IDLE_WINDOW.with(|kept| kept.set(window));
+        Mailbox::new(Arc::new(Spinners::new()), &IDLE_WINDOW)
     }
 
     /// A window five waits met just after their spin opened.
@@ -890,7 +890,7 @@ mod tests {
             let mailbox = silent_mailbox(window);
             let begun = Instant::now();
             assert!(mailbox.take_within(Duration::ZERO).is_none());
-            (begun.elapsed(), FOR_RUN.with(Cell::get))
+            (begun.elapsed(), IDLE_WINDOW.with(Cell::get))
         };
         // The first wait also pays for what a thread sets up once.
         given_up(Window::new());

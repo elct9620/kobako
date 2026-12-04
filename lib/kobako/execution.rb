@@ -36,7 +36,7 @@ module Kobako
     # room, counted once for it and its exit, and each guest exit the record
     # refused. A span kept without some fields says so on its own exit;
     # +nil+ for a run left out of the sample.
-    def dropped_events = @events&.dropped
+    def dropped_events = @events&.dropped_events
 
     # The wall-clock Time each Event#time counts from; +nil+ for a run left
     # out of the sample.

@@ -387,12 +387,12 @@ mod pipe {
     /// The one pipe this process keeps while no Thread waits on it, so a wait
     /// needs no descriptor a host already short of them could refuse. A
     /// forked child keeps none, as it would share its parent's.
-    static KEPT: ProcessLocal<Pipe> = ProcessLocal::new();
+    static KEPT_PIPE: ProcessLocal<Pipe> = ProcessLocal::new();
 
     /// Keep a pipe ready where the process holds none, as the extension
     /// loads.
     pub(super) fn keep_one() {
-        KEPT.with(|kept| {
+        KEPT_PIPE.with(|kept| {
             if kept.is_none() {
                 *kept = Pipe::open();
             }
@@ -407,7 +407,8 @@ mod pipe {
         /// A pipe to wait on, or `None` where the kept one is taken and the
         /// process has no descriptor left for another.
         pub(super) fn take() -> Option<Self> {
-            KEPT.with(Option::take)
+            KEPT_PIPE
+                .with(Option::take)
                 .or_else(Pipe::open)
                 .map(|pipe| Self(Some(pipe)))
         }
@@ -431,7 +432,7 @@ mod pipe {
                 return;
             };
             pipe.drain();
-            KEPT.with(|kept| {
+            KEPT_PIPE.with(|kept| {
                 if kept.is_none() {
                     *kept = Some(pipe);
                 }

@@ -51,7 +51,7 @@ module Kobako
       # is. A match spans fewer bytes than a float frame, so one that
       # swallows a NaN's marker swallows no other: no payload holds more NaNs
       # than it has matches.
-      NAN_SHAPED = /\xca[\x7f\xff][\x80-\xff]|\xcb[\x7f\xff][\xf0-\xff]/n
+      NAN_PATTERN = /\xca[\x7f\xff][\x80-\xff]|\xcb[\x7f\xff][\xf0-\xff]/n
       # The fewest bytes a NaN key and its value take: a float 32 frame and
       # a one-byte value.
       NAN_ENTRY = 1 + SCALARS.fetch(0xca) + 1
@@ -60,7 +60,7 @@ module Kobako
       # makes the count cheaper and leaves the scan, a regexp, as it is, so
       # the bound only tightens there.
       SCANNED_BYTES_PER_COUNTED_VALUE = 256
-      private_constant :FLOAT_FORMATS, :NAN_SHAPED, :NAN_ENTRY, :SCANNED_BYTES_PER_COUNTED_VALUE
+      private_constant :FLOAT_FORMATS, :NAN_PATTERN, :NAN_ENTRY, :SCANNED_BYTES_PER_COUNTED_VALUE
 
       def self.assert_within(bytes, budget)
         size = bytes.bytesize
@@ -85,7 +85,7 @@ module Kobako
       # which bounds its NaN keys closer than its size does.
       def self.within_by_scan?(bytes, budget)
         size = bytes.bytesize
-        within_by_size?(size, budget, [size / NAN_ENTRY, bytes.scan(NAN_SHAPED).size].min)
+        within_by_size?(size, budget, [size / NAN_ENTRY, bytes.scan(NAN_PATTERN).size].min)
       end
 
       # One count through +bytes+, walked without recursion so a payload

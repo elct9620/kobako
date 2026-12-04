@@ -13,7 +13,7 @@ use kobako_runtime::trace::{Phase, Trace as RuntimeTrace, Value as TraceValue};
 pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let trace = crate::define_wrapped::<Trace>(ruby, kobako, "Trace")?;
     trace.define_method("events", method!(Trace::events, 0))?;
-    trace.define_method("dropped", method!(Trace::dropped, 0))?;
+    trace.define_method("dropped_events", method!(Trace::dropped_events, 0))?;
     trace.define_method("started_at", method!(Trace::started_at, 0))?;
     Ok(())
 }
@@ -57,8 +57,8 @@ impl Trace {
         Ok(events)
     }
 
-    fn dropped(&self) -> usize {
-        self.0.dropped
+    fn dropped_events(&self) -> usize {
+        self.0.dropped_events
     }
 
     /// Seconds since the Unix epoch, for `Time.at`.

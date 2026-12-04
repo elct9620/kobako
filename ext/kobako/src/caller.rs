@@ -182,7 +182,7 @@ fn serve<R: Send + 'static>(
         run: state.clone(),
         served: AtomicBool::new(false),
     });
-    let ended = state.lend_line(&line, || sched::syscall(|| serve_line(&line)));
+    let ended = state.lend_line(&line, || sched::run_syscall(|| serve_line(&line)));
     line.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);

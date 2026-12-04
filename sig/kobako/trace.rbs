@@ -3,7 +3,7 @@ module Kobako
   class Trace
     def events: () -> Array[[String, Kobako::Event::phase, Integer, Integer?, Float, Hash[Symbol, untyped]]]
 
-    def dropped: () -> Integer
+    def dropped_events: () -> Integer
 
     def started_at: () -> Float
   end

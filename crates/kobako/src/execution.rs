@@ -84,7 +84,7 @@ impl Execution {
     /// refused. A span kept without some fields says so on its own exit;
     /// `None` for a run left out of the sample.
     pub fn dropped_events(&self) -> Option<usize> {
-        self.trace.as_ref().map(|trace| trace.dropped)
+        self.trace.as_ref().map(|trace| trace.dropped_events)
     }
 
     /// The wall-clock time each `Event::time` counts from; `None` for a run

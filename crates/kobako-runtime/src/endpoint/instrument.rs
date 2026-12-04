@@ -204,7 +204,7 @@ mod tests {
             .map(|(key, _)| key.as_ref())
             .collect();
         assert_eq!(
-            (keys, dropped_fields_of(&trace), trace.dropped),
+            (keys, dropped_fields_of(&trace), trace.dropped_events),
             (vec!["a", "dropped_fields"], Some(1), 0),
             "a guest exit with two 3000-byte text fields must keep the first and count the second \
              as one dropped field on its span, losing no event"
@@ -237,7 +237,7 @@ mod tests {
              open, so only finishing closes them as forced"
         );
         assert_eq!(
-            trace.dropped, 1,
+            trace.dropped_events, 1,
             "the refused guest exit must be counted as dropped"
         );
     }
@@ -260,7 +260,7 @@ mod tests {
              close as forced"
         );
         assert_eq!(
-            trace.dropped, 1,
+            trace.dropped_events, 1,
             "the refused guest exit must be counted as dropped"
         );
     }
@@ -303,7 +303,10 @@ mod tests {
                 );
             });
             assert_eq!(
-                (guest_exit(&trace).map(|e| e.payload.clone()), trace.dropped),
+                (
+                    guest_exit(&trace).map(|e| e.payload.clone()),
+                    trace.dropped_events
+                ),
                 (
                     Some(vec![(Key::Borrowed("dropped_fields"), Value::Integer(2))]),
                     0
