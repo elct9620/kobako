@@ -4,7 +4,7 @@ module Kobako
     @handles: Kobako::Catalog::Handles
     @usage: Kobako::Usage
     @captures: [Kobako::Capture, Kobako::Capture]
-    @events: Kobako::Record?
+    @trace: Kobako::Trace?
 
     def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles) -> void
 

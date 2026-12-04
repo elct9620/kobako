@@ -120,9 +120,9 @@ raise-versus-return spelling never surfaces as drift.
 
 A run the Host App ends is the other side of the same asymmetry. The
 Ruby host ends it on a `throw` or a non-`StandardError` from a callback,
-and its subscribers still receive the record. The SDK's counterpart is a
+and its subscribers still receive the trace. The SDK's counterpart is a
 `Receiver` that panics, a programming error that unwinds out of the verb
-with no record. No scenario compares the two.
+with no trace. No scenario compares the two.
 
 ## Compared Set
 
@@ -162,9 +162,9 @@ behavior is decided.
 | Guest-internal | Regexp, JSON, guest proxies, guest methods a capability gem calls back | guest E2E suites and codec oracles |
 | Unshipped codec | a payload position the guest's own codec does not serve | `wasm/kobako-mruby`'s refusal table |
 | Wire corners | malformed envelopes and outcome bytes with no deterministic trigger | nothing yet |
-| Run record | a sampled run's events, which carry timing | each Frontend's observability tests |
+| Run trace | a sampled run's events, which carry timing | each Frontend's observability tests |
 | Ruby calls | the spans of calls into Ruby, which only Ruby records | Ruby's observability tests |
-| Record delivery | subscribers and the OpenTelemetry subscriber, which only Ruby has | Ruby's observability tests |
+| Trace delivery | subscribers and the OpenTelemetry subscriber, which only Ruby has | Ruby's observability tests |
 | Failure class | the class each Frontend names its own error by | each Frontend's observability tests |
 
 A timeout's class thus reads `Kobako::TimeoutError` in Ruby and `Timeout` in

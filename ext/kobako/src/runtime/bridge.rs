@@ -201,7 +201,7 @@ type ProcAnswer = (Symbol, RString, Option<RString>, Option<magnus::Exception>);
 /// The Answer the Proc's arm names. The ok arm carries payload bytes the
 /// codec owns; the fault arm carries the Fault's own two fields, which the
 /// envelope types — so Ruby names a category rather than encoding one —
-/// beside the exception behind it, which only the run's record carries. A
+/// beside the exception behind it, which only the run's trace carries. A
 /// block exit carries nothing, since nothing of it crosses. An arm or
 /// category outside the closed set cannot come from the public API, so it
 /// fails the dispatch rather than degrading.
@@ -248,7 +248,7 @@ impl DispatchHandler for RubyDispatchHandler {
     /// which keeps a large payload's strings shared with the buffer rather
     /// than copied. The Proc folds every `StandardError` a Service raises into
     /// the Reply's fault arm, so whatever escapes it is held for the host and
-    /// answered as an error carrying it for the run's record, ending the
+    /// answered as an error carrying it for the run's trace, ending the
     /// invocation.
     fn dispatch(
         &self,

@@ -1,13 +1,13 @@
 # Observability
 
-A sampled run records what it did as events, and hands the record to subscribers once it ends. Observability spans the Host and Isolation Contexts, so its design lives here. The whole map is in [`architecture.md`](../architecture.md).
+A sampled run records what it did as events, and hands the trace to subscribers once it ends. Observability spans the Host and Isolation Contexts, so its design lives here. The whole map is in [`architecture.md`](../architecture.md).
 
 | Document | Holds |
 |---|---|
 | this one | the recording model, the spans, sampling, how a run's ending reaches subscribers |
-| [`architecture.md`](../architecture.md) | the parts and the seams a record crosses |
-| [`locking/README.md`](../locking/README.md) | the record's lock among the others |
-| [`resources/README.md`](../resources/README.md) | what a record costs a run |
+| [`architecture.md`](../architecture.md) | the parts and the seams a trace crosses |
+| [`locking/README.md`](../locking/README.md) | the trace's lock among the others |
+| [`resources/README.md`](../resources/README.md) | what a trace costs a run |
 
 ## Recording Model
 
@@ -21,12 +21,12 @@ kobako splits observation as Linux does. A tracepoint writes events through what
 
 - (a) A fixed point in the frontend, the Wasm Driver, or `kobako-runtime`; each writes one entry or one exit.
 - (b) The trait `kobako-runtime` defines and a frontend attaches; `TraceBuffer` is the one kobako attaches.
-- (c) The run's record, read through `Execution#events`; usage stays apart and is always counted.
+- (c) The run's trace, read through `Execution#events`; usage stays apart and is always counted.
 - (d) An object answering `emit`, called in the caller's Ruby frame; kobako ships one for OpenTelemetry, and the Rust SDK has none.
 
 ## Span Tree
 
-An entry and its exit share an id, so a subscriber pairs them into a span. The parent is the innermost span open when an entry is written. A request, a lookup, or a connect can outlive the call that started it. It then stops being the innermost, so a span opened meanwhile stands beside it. Each run is the root of its own record, so a nested run starts its own.
+An entry and its exit share an id, so a subscriber pairs them into a span. The parent is the innermost span open when an entry is written. A request, a lookup, or a connect can outlive the call that started it. It then stops being the innermost, so a span opened meanwhile stands beside it. Each run is the root of its own trace, so a nested run starts its own.
 
 ```
 sandbox:invocation
@@ -88,7 +88,7 @@ A span is written where its work happens, as Linux places a tracepoint in the su
 | `net:name_lookup` | none, since Linux resolves names in userspace; `kobako-runtime` is the resolver |
 | the Ruby callbacks | `fuse_request_send` and `fuse_request_end`, a request a userspace daemon answers |
 
-A Ruby callback pauses the run for the whole of its span, so the record shows where a pause went. Only the Ruby frontend calls into Ruby, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
+A Ruby callback pauses the run for the whole of its span, so the trace shows where a pause went. Only the Ruby frontend calls into Ruby, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
 
 ## Guest Spans
 
@@ -142,9 +142,9 @@ Every way a run ends reaches the subscribers once it is back in Ruby. What ended
 
 A run the Host App ends never returns its Snapshot to Ruby, so the ext ends the run and calls the subscribers before raising. A subscriber's own run is then a run of its own, and a `throw` keeps its target. A subscriber failing with a `StandardError` never stops the others. The first to fail becomes the run's error's cause, a warning after a `throw`, or the raised error after a success. Each later one is a warning. An error already caused by the run's keeps the run's error as it was, so no cause loops. Anything else, as an `Interrupt`, is the process's to hear, so it is raised at once.
 
-## Record Capacity
+## Trace Capacity
 
-A record has a fixed room, so a long run costs no more than a short one. It keeps its first events, since a run's start explains the rest.
+A trace has a fixed room, so a long run costs no more than a short one. It keeps its first events, since a run's start explains the rest.
 
 | Limit | Value | Precedent |
 |---|---|---|
@@ -156,7 +156,7 @@ An entry is kept only with room for its exit, so every span kept closes. A span 
 
 ## OpenTelemetry
 
-An event is kobako's own, so it follows no exporter's model. The subscriber kobako ships is the one place a record takes OpenTelemetry's words. A span the semantic conventions name stably takes theirs, and any other keeps kobako's under `kobako.`.
+An event is kobako's own, so it follows no exporter's model. The subscriber kobako ships is the one place a trace takes OpenTelemetry's words. A span the semantic conventions name stably takes theirs, and any other keeps kobako's under `kobako.`.
 
 | Span | Becomes | Why |
 |---|---|---|
@@ -178,4 +178,4 @@ A failure sets an error status, and `error.type` names what failed.
 | an exception | its class | an `exception` event |
 | a response from 400 up | the status | nothing more |
 
-The `exception` event carries no `exception.stacktrace`, since a record's exception is a class and a message alone.
+The `exception` event carries no `exception.stacktrace`, since a trace's exception is a class and a message alone.

@@ -3,14 +3,13 @@
 require_relative "capture"
 require_relative "codec"
 require_relative "errors"
-require_relative "record"
 require_relative "execution"
 require_relative "outcome"
 require_relative "usage"
 
 module Kobako
   # What one finished run hands its caller: the Execution its Snapshot and
-  # record make, or the error carrying it. Every Snapshot carries usage and
+  # trace make, or the error carrying it. Every Snapshot carries usage and
   # captures, trap or not, so they stay readable after a rescued trap.
   class Settlement # :nodoc:
     def initialize(snapshot, trace, handles)
@@ -20,7 +19,7 @@ module Kobako
                          cpu_time: snapshot.cpu_time, delays: delays_of(snapshot))
       @captures = [Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?),
                    Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?)]
-      @events = trace && Record.new(trace)
+      @trace = trace
     end
 
     # Every TrapError leaving an invocation names the verb that ran it; the
@@ -40,7 +39,7 @@ module Kobako
     # +failed+ keeps a +nil+ value from a successful run apart from a failed
     # run.
     def execution(value, failed:)
-      Execution.new(value: value, usage: @usage, captures: @captures, failed: failed, events: @events)
+      Execution.new(value: value, usage: @usage, captures: @captures, failed: failed, trace: @trace)
     end
 
     private

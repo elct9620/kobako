@@ -8,7 +8,7 @@ module Kobako
       usage: Kobako::Usage,
       captures: [Kobako::Capture, Kobako::Capture],
       failed: bool,
-      ?events: Kobako::Record?
+      ?trace: Kobako::Trace?
     ) -> void
 
     def events: () -> Array[Kobako::Event]?

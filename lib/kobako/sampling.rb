@@ -11,7 +11,7 @@ module Kobako
       @subscribers = subscribers&.map { |subscriber| Subscribers.validate(subscriber) }&.freeze
     end
 
-    # Who one run's record reaches, or +nil+ for a run left out of the
+    # Who one run's trace reaches, or +nil+ for a run left out of the
     # sample, decided once for the whole run.
     def draw
       return unless Random.rand < (@rate || Subscribers.sample_rate)

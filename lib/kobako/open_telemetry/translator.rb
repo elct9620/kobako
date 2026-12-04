@@ -3,7 +3,7 @@
 module Kobako
   module OpenTelemetry
     # Turns one run's Events into spans. This is the one place kobako's
-    # record meets OpenTelemetry's model, and Conventions holds its words:
+    # trace meets OpenTelemetry's model, and Conventions holds its words:
     #
     #   an entry and its exit        a span, timed from the run's started_at
     #   an entry's payload           attributes the span starts with

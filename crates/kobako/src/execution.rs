@@ -54,7 +54,7 @@ pub struct Execution {
 
 impl Execution {
     /// `captures` is the run's stdout and stderr, in that order; `trace` its
-    /// record, `None` for a run left out of the sample.
+    /// trace, `None` for a run left out of the sample.
     pub(crate) fn new(
         outcome: Result<Vec<u8>, Error>,
         handles: Arc<Mutex<HandleTable>>,
@@ -78,8 +78,8 @@ impl Execution {
         self.trace.as_ref().map(|trace| trace.events.as_slice())
     }
 
-    /// How many events the run could not keep: each entry past its record's
-    /// room, counted once for it and its exit, and each guest exit the record
+    /// How many events the run could not keep: each entry past its trace's
+    /// room, counted once for it and its exit, and each guest exit the trace
     /// refused. A span kept without some fields says so on its own exit;
     /// `None` for a run left out of the sample.
     pub fn dropped_events(&self) -> Option<usize> {

@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# Where a sampled run's record goes, at the Orchestration tier with the
+# Where a sampled run's trace goes, at the Orchestration tier with the
 # Sandbox that hands it over.
 module Kobako
-  # The subscribers a sampled run's record reaches, and the share of runs a
+  # The subscribers a sampled run's trace reaches, and the share of runs a
   # Sandbox records, for every Sandbox that names none of its own. A
   # subscriber is any object answering <tt>emit(execution, error)</tt>,
   # called in the caller's Ruby frame once each sampled run ends: +error+ is

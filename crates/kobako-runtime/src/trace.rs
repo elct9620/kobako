@@ -110,7 +110,7 @@ pub type Payload = [(Key, Value)];
 
 /// One point a run recorded: the entry or the exit of a span. An entry and
 /// its exit share `id`; only an entry names its `parent`. `time` counts from
-/// the moment the run's record began. An exit's `payload` carries
+/// the moment the run's trace began. An exit's `payload` carries
 /// `exception` for a failure, `forced` for a span closed before its call
 /// answered, `aborted` for a run a `throw` left, and `dropped_fields` for a
 /// guest span that left fields out.
@@ -182,7 +182,7 @@ pub(crate) struct Span(Option<(Arc<dyn Recorder>, SpanId)>);
 
 impl Span {
     /// Open `name` under the innermost span open on the calling thread's run,
-    /// when the run is recorded and its record keeps the entry.
+    /// when the run is recorded and its trace keeps the entry.
     pub(crate) fn enter(name: &'static str, payload: &Payload) -> Option<Self> {
         let recorder = recorder()?;
         let id = recorder.enter(name, None, payload)?;
@@ -283,7 +283,7 @@ impl TraceBuffer {
     }
 
     /// Close every span still open as forced, innermost first, and hand the
-    /// record over. Writes after this are counted as dropped.
+    /// trace over. Writes after this are counted as dropped.
     pub fn finish(&self) -> Trace {
         let time = self.started.elapsed();
         let mut state = self.state();
@@ -427,7 +427,7 @@ impl Recorder for TraceBuffer {
     }
 }
 
-/// What an exit carries when the record closes its span for it.
+/// What an exit carries when the trace closes its span for it.
 pub(crate) const FORCED: [(Key, Value); 1] = [(Key::Borrowed("forced"), Value::Bool(true))];
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.

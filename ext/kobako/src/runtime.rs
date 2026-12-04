@@ -50,7 +50,7 @@ use crate::{
 use snapshot::Snapshot;
 use trace::Trace;
 
-/// A run's `Snapshot`, and its record when it was sampled.
+/// A run's `Snapshot`, and its trace when it was sampled.
 type RunOutput = (Snapshot, Option<Trace>);
 
 /// What the root `sandbox:invocation` exit says ended the run: the Host App's
@@ -87,7 +87,7 @@ fn root_exit_of(
     }
 }
 
-/// `error` as the run's record names an exception, by its class and
+/// `error` as the run's trace names an exception, by its class and
 /// message; `None` for what is no exception, as a `throw`.
 pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
     match error.error_type() {
@@ -106,7 +106,7 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
     }
 }
 
-/// `text` in UTF-8, as the run's record carries text: Ruby core builds
+/// `text` in UTF-8, as the run's trace carries text: Ruby core builds
 /// some messages as ASCII-8BIT, as the arity `ArgumentError`, so a byte
 /// UTF-8 cannot spell is replaced rather than the message lost.
 fn utf8_of(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
@@ -504,8 +504,8 @@ impl Runtime {
     /// or a handler change cannot drift between them.
     ///
     /// A `sampled` run records itself as `sandbox:invocation` and answers its
-    /// record beside its `Snapshot`. A run the Host App ended by raising or
-    /// throwing from a callback is handed to `emit` with its record before
+    /// trace beside its `Snapshot`. A run the Host App ended by raising or
+    /// throwing from a callback is handed to `emit` with its trace before
     /// what ended it is raised again, since the caller never sees its
     /// `Snapshot`; `emit` runs once the run has ended, so a run it starts is
     /// a run of its own, and a `throw` keeps its target across it.

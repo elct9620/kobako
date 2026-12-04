@@ -220,7 +220,7 @@ impl From<kobako_runtime::error::InvokeError> for Error {
     }
 }
 
-/// `trap` as a run's record names it, by the `Error` it becomes.
+/// `trap` as a run's trace names it, by the `Error` it becomes.
 pub(crate) fn exception_of_trap(trap: &kobako_runtime::error::Trap) -> Exception {
     use kobako_runtime::error::Trap;
     match trap {

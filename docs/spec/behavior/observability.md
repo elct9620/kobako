@@ -1,14 +1,14 @@
 # Observability
 
-What a run records of itself, when it records, and how the record reaches a subscriber.
+What a run records of itself, when it records, and how the trace reaches a subscriber.
 
 ### Sampling
 
-A run is recorded whole or not at all. So each sampling scenario reads one whole Execution. A run left out carries no record, which differs from a record that holds nothing.
+A run is recorded whole or not at all. So each sampling scenario reads one whole Execution. A run left out carries no trace, which differs from a trace that holds nothing.
 
 ### Events
 
-An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a record of its own. A span ends with the span around it, so one left open closes as forced.
+An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a trace of its own. A span ends with the span around it, so one left open closes as forced.
 
 ### Calls and requests
 
@@ -16,7 +16,7 @@ A Service call and an HTTP request are spans the guest opens. A failure closes i
 
 A name lookup and a TCP connect are spans too, and each ends as soon as it settles. A lookup spans one query, from the name to its answer. A connect spans the handshake, as Linux traces a TCP socket leaving `SYN_SENT`. So neither includes the time the guest takes to read what came back.
 
-A call into the Host App's Ruby is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's value. The run pauses for the whole of each, so the record shows where a pause went. A credential's span never carries its value.
+A call into the Host App's Ruby is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's value. The run pauses for the whole of each, so the trace shows where a pause went. A credential's span never carries its value.
 
 ### Guest spans
 
@@ -28,15 +28,15 @@ A guest can close only its own innermost span, at the frame that opened it. The 
 
 A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby. So each scenario reads what the subscriber received and what the caller sees afterwards.
 
-A `throw` carries no exception. So its record says why the run ended, and the subscriber reads that from the events.
+A `throw` carries no exception. So its trace says why the run ended, and the subscriber reads that from the events.
 
 ### Capacity
 
-A record has a fixed room, so a long run can fill it. A full record keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
+A trace has a fixed room, so a long run can fill it. A full trace keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
 
 ### OpenTelemetry
 
-kobako ships one subscriber, which turns a record into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it.
+kobako ships one subscriber, which turns a trace into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it.
 
 A span the semantic conventions name stably takes their words, as an HTTP request does. Any other keeps kobako's under the `kobako.` prefix. A span starts with what its entry carried, since a sampler reads only that.
 
@@ -86,7 +86,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the Host App evaluates a script |
 | Then | the `sandbox:instantiate` exit comes before the `sandbox:guest` entry |
 
-## `OB-004` A run left out of the sample carries no record
+## `OB-004` A run left out of the sample carries no trace
 
 | Step | Statement |
 | --- | --- |
@@ -262,7 +262,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest calls the Service |
 | Then | the subscriber's own run succeeds, and the caller rescues the `Interrupt` |
 
-## `OB-024` A full record keeps its first events and counts the rest
+## `OB-024` A full trace keeps its first events and counts the rest
 
 | Step | Statement |
 | --- | --- |
@@ -282,7 +282,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | an entry is written |
 | Then | the entry is refused and counted as dropped |
 
-## `OB-026` Finishing a record closes each open event as forced
+## `OB-026` Finishing a trace closes each open event as forced
 
 | Step | Statement |
 | --- | --- |
@@ -776,7 +776,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an open guest span |
 | When | the guest closes it with 10000 fields, each an empty key without a value |
-| Then | the exit keeps only as many as 4096 bytes hold. Each field takes room of its own, so a guest cannot fill the record with empty ones |
+| Then | the exit keeps only as many as 4096 bytes hold. Each field takes room of its own, so a guest cannot fill the trace with empty ones |
 
 ## `OB-069` A guest exit naming a key kobako writes closes its span without its fields
 
@@ -1129,7 +1129,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the Host App evaluates a script |
 | Then | the root's exit carries `Kobako::SandboxError` and the message of the error the evaluation raises, which names `#eval` |
 
-## `OB-097` A failure message UTF-8 cannot spell keeps its text in the record
+## `OB-097` A failure message UTF-8 cannot spell keeps its text in the trace
 
 | Attribute | Value |
 | --- | --- |

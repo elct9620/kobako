@@ -82,7 +82,7 @@ module Kobako
       exposure
     end
 
-    # +subscribers+ is who this sampled run's record reaches, or +nil+ for a
+    # +subscribers+ is who this sampled run's trace reaches, or +nil+ for a
     # run left out of the sample, which records nothing.
     def eval(code, subscribers, &block) # :nodoc:
       collect_overrides(&block) if block
@@ -132,7 +132,7 @@ module Kobako
     end
 
     # A run the Host App ended from a callback, by raising or throwing, never
-    # returns its Snapshot, so the runtime hands it here, with its record,
+    # returns its Snapshot, so the runtime hands it here, with its trace,
     # once the run has ended and before what ended it is raised again.
     def held_emitter(subscribers)
       lambda do |snapshot, trace, held|

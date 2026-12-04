@@ -19,28 +19,28 @@ module Kobako
     attr_reader :usage
 
     # +captures+ is the run's stdout and stderr Capture, in that order.
-    def initialize(value:, usage:, captures:, failed:, events: nil) # :nodoc:
+    def initialize(value:, usage:, captures:, failed:, trace: nil) # :nodoc:
       @value = value
       @usage = usage
       @stdout_capture, @stderr_capture = captures
       @failed = failed
-      @events = events
+      @trace = trace
       freeze
     end
 
     # The run's Events, oldest first, as a frozen Array; +nil+ for a run its
     # Sandbox's +sample_rate+ left out, which records nothing.
-    def events = @events&.to_a
+    def events = @trace&.events
 
-    # How many events the run could not keep: each entry past its record's
-    # room, counted once for it and its exit, and each guest exit the record
+    # How many events the run could not keep: each entry past its trace's
+    # room, counted once for it and its exit, and each guest exit the trace
     # refused. A span kept without some fields says so on its own exit;
     # +nil+ for a run left out of the sample.
-    def dropped_events = @events&.dropped_events
+    def dropped_events = @trace&.dropped_events
 
     # The wall-clock Time each Event#time counts from; +nil+ for a run left
     # out of the sample.
-    def started_at = @events&.started_at
+    def started_at = @trace&.started_at
 
     # Whether the run failed: +false+ on the Execution #eval or #run
     # returned, +true+ on the one a raised error carries.

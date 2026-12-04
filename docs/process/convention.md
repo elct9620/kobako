@@ -313,5 +313,5 @@ These names come from another side, and each stays as that side spells it. The s
 | serde, for a Codec's type side and the seam its Overlays build through | `Visitor`, `visit_seq`, `SeqAccess`, `next_element_seed`, `from_slice`, `end` |
 | Minitest | `test_`, `assert_equal` |
 | connection_pool | `Pool#with` |
-| Rails EventReporter, for a run's record | `subscribe`, `emit` |
+| Rails EventReporter, for a run's trace | `subscribe`, `emit` |
 | ActiveSupport::Notifications, for a guest's own span | `instrument` |

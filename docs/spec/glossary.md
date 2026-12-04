@@ -162,9 +162,13 @@ The host side of an Extension: the object bound at its path. It is fixed for the
 
 One point a sampled Invocation recorded: the entry or the exit of a span. An entry and its exit share an id.
 
+### Trace
+
+The Events one sampled Invocation recorded, in order, as Linux's ftrace keeps a trace. In OpenTelemetry it becomes a subtree of the span current at its export, or a new trace.
+
 ### Subscriber
 
-A Host App object that receives each sampled Invocation's record once the Invocation ends.
+A Host App object that receives each sampled Invocation's trace once the Invocation ends.
 
 ## Wire
 

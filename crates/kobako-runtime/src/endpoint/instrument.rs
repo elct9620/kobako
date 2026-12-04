@@ -2,7 +2,7 @@
 //! recorded without calling the Host App.
 //!
 //! The guest is untrusted, so each answer is the same whether the run is
-//! recorded or not, and the record takes from the guest only what it
+//! recorded or not, and the trace takes from the guest only what it
 //! cannot use to pass for kobako. An exit closes the guest's innermost
 //! span, at the dispatch frame that opened it: one sent from inside a
 //! Service's yield would otherwise close the Service's own spans.
@@ -32,7 +32,7 @@ pub struct Spans {
 }
 
 /// A guest span: the id its entry was answered with, the dispatch frame it
-/// opened at, and the id of the span the record kept for it, if it kept one.
+/// opened at, and the id of the span the trace kept for it, if it kept one.
 struct GuestSpan {
     id: u32,
     frame: u32,
@@ -116,7 +116,7 @@ fn charge<'a>(text: &'a str, kept: &mut usize) -> &'a str {
     charged
 }
 
-/// The bytes the record spends keeping one field: the pair itself, its
+/// The bytes the trace spends keeping one field: the pair itself, its
 /// key, and its text. A field with neither still costs its pair, so the
 /// fields an exit keeps are bounded in number as well as in size.
 fn size_of_field(key: &str, field: FieldValue<'_>) -> usize {
@@ -145,7 +145,7 @@ mod tests {
     use crate::sched;
     use crate::trace::{Event, Phase, Recorder, Trace, TraceBuffer};
 
-    /// What `steps` leave in a recorded run's record.
+    /// What `steps` leave in a recorded run's trace.
     fn recorded(steps: impl FnOnce(&mut Spans, &TraceBuffer)) -> Trace {
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();

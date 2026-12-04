@@ -70,7 +70,7 @@ Each row is one seam a third party can fill, with the endpoint it sits on.
 | Protocol Family | `impl ProtocolFamily`, handed to `Options::network` or `kobako_wasmtime::Config::network` by `Backends::new` | Rust SDK | replaceable · methods append-only |
 | Resolver | `impl Resolver`, handed to `Options::network` or `kobako_wasmtime::Config::network` by `Backends::new` | Rust SDK | replaceable · methods append-only |
 | The network, for a test | `Mock`, handed as both of the above; `Kobako::Network::Mock` as `Sandbox.new(network:)` | Rust SDK, Ruby gem | replaceable |
-| Run record | an object answering `emit(execution, error)`, handed to `Kobako.subscribe` or `Sandbox.new(subscribers:)`; `Kobako::OpenTelemetry::Subscriber` is kobako's own | Ruby gem | replaceable |
+| Run trace | an object answering `emit(execution, error)`, handed to `Kobako.subscribe` or `Sandbox.new(subscribers:)`; `Kobako::OpenTelemetry::Subscriber` is kobako's own | Ruby gem | replaceable |
 | security module | `impl SecurityOperations`, handed to `kobako_wasmtime::Config::security` | Rust SDK | replaceable · methods append-only |
 
 A Wasm engine, Wasm Driver, or Frontend of your own stays experimental while kobako builds its own WASI host layer, which reshapes everything beneath `Runtime`.

@@ -402,7 +402,7 @@ impl Escape {
         }
     }
 
-    /// What was held, for the record of the run it ended.
+    /// What was held, for the trace of the run it ended.
     pub(crate) fn error(&self) -> &MagnusError {
         &self.error
     }

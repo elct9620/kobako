@@ -2,7 +2,7 @@
 
 module Kobako
   module OpenTelemetry
-    # A subscriber that turns each sampled run's record into OpenTelemetry
+    # A subscriber that turns each sampled run's trace into OpenTelemetry
     # spans on a tracer provider:
     #
     #   Kobako.subscribe(Kobako::OpenTelemetry::Subscriber.new)
@@ -27,7 +27,7 @@ module Kobako
         @guest_tracer = provider.tracer("kobako.guest", Kobako::VERSION)
       end
 
-      # Turn +execution+'s record into spans. +error+ adds nothing, since the
+      # Turn +execution+'s trace into spans. +error+ adds nothing, since the
       # root exit already carries what ended the run.
       def emit(execution, _error)
         Translator.new(@tracer, @guest_tracer, execution, ::OpenTelemetry::Context.current).translate

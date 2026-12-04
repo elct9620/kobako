@@ -1,14 +1,18 @@
-//! `Kobako::Trace`: a sampled run's finished record at the Ruby boundary,
+//! `Kobako::Trace`: a sampled run's finished trace at the Ruby boundary,
 //! read into Ruby values only when the Host App reads it.
 
 use std::time::UNIX_EPOCH;
 
 use magnus::{
-    method, prelude::*, typed_data::DataTypeFunctions, Error as MagnusError, IntoValue, RArray,
-    RModule, Ruby, TypedData, Value,
+    method, prelude::*, typed_data::DataTypeFunctions, typed_data::Obj, Error as MagnusError,
+    IntoValue, RArray, RClass, RModule, Ruby, TypedData, Value,
 };
 
 use kobako_runtime::trace::{Phase, Trace as RuntimeTrace, Value as TraceValue};
+
+/// Where a trace keeps its events once read, so each read answers the same
+/// frozen Array.
+const EVENTS_IVAR: &str = "@events";
 
 pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let trace = crate::define_wrapped::<Trace>(ruby, kobako, "Trace")?;
@@ -18,7 +22,7 @@ pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     Ok(())
 }
 
-/// The record `TraceBuffer::finish` handed over, holding no Ruby value, so
+/// The trace `TraceBuffer::finish` handed over, holding no Ruby value, so
 /// the collector has nothing to mark in it.
 #[derive(TypedData)]
 #[magnus(class = "Kobako::Trace", free_immediately, size)]
@@ -31,29 +35,43 @@ impl Trace {
         Self(trace)
     }
 
-    /// Each event as `[name, phase, id, parent_id, time, payload]`, for the
-    /// Ruby side to build its `Kobako::Event` from.
-    fn events(&self) -> Result<RArray, MagnusError> {
-        let ruby = Ruby::get().expect("Ruby thread");
-        let events = ruby.ary_new_capa(self.0.events.len());
-        for event in &self.0.events {
+    /// Each event as a frozen `Kobako::Event`, oldest first, in a frozen
+    /// Array read on the first call and answered again after.
+    fn events(ruby: &Ruby, rb_self: Obj<Self>) -> Result<RArray, MagnusError> {
+        if let Some(events) = rb_self.ivar_get::<_, Option<RArray>>(EVENTS_IVAR)? {
+            return Ok(events);
+        }
+        let event_class: RClass = ruby
+            .class_object()
+            .const_get::<_, RModule>("Kobako")?
+            .const_get("Event")?;
+        let events = ruby.ary_new_capa(rb_self.0.events.len());
+        for event in &rb_self.0.events {
             let phase = match event.phase {
                 Phase::Entry => "entry",
                 _ => "exit",
             };
             let payload = ruby.hash_new();
             for (key, value) in &event.payload {
-                payload.aset(ruby.to_symbol(key), to_value(&ruby, value))?;
+                payload.aset(ruby.to_symbol(key), to_value(ruby, value))?;
             }
-            events.push((
-                event.name,
-                ruby.to_symbol(phase),
-                event.id.get(),
-                event.parent.map(|parent| parent.get()),
-                event.time.as_secs_f64(),
-                payload,
-            ))?;
+            payload.freeze();
+            let name = ruby.str_new(event.name);
+            name.freeze();
+            events.push(event_class.funcall::<_, _, Value>(
+                "new",
+                (magnus::kwargs!(
+                    "name" => name,
+                    "phase" => ruby.to_symbol(phase),
+                    "id" => event.id.get(),
+                    "parent_id" => event.parent.map(|parent| parent.get()),
+                    "time" => event.time.as_secs_f64(),
+                    "payload" => payload
+                ),),
+            )?)?;
         }
+        events.freeze();
+        rb_self.ivar_set(EVENTS_IVAR, events)?;
         Ok(events)
     }
 
@@ -61,23 +79,34 @@ impl Trace {
         self.0.dropped_events
     }
 
-    /// Seconds since the Unix epoch, for `Time.at`.
-    fn started_at(&self) -> f64 {
-        self.0
+    /// The wall-clock `Time` each event's time counts from.
+    fn started_at(ruby: &Ruby, rb_self: &Self) -> Result<Value, MagnusError> {
+        let seconds = rb_self
+            .0
             .started_at
             .duration_since(UNIX_EPOCH)
-            .map_or(0.0, |since| since.as_secs_f64())
+            .map_or(0.0, |since| since.as_secs_f64());
+        ruby.class_object()
+            .const_get::<_, RClass>("Time")?
+            .funcall("at", (seconds,))
     }
 }
 
+/// `value` as a frozen Ruby value, so a read event changes for no reader.
 fn to_value(ruby: &Ruby, value: &TraceValue) -> Value {
     match value {
-        TraceValue::Text(text) => ruby.str_new(text).into_value_with(ruby),
+        TraceValue::Text(text) => {
+            let text = ruby.str_new(text);
+            text.freeze();
+            text.into_value_with(ruby)
+        }
         TraceValue::Integer(integer) => integer.into_value_with(ruby),
         TraceValue::Bool(flag) => flag.into_value_with(ruby),
-        TraceValue::List(values) => ruby
-            .ary_from_iter(values.iter().map(|value| to_value(ruby, value)))
-            .into_value_with(ruby),
+        TraceValue::List(values) => {
+            let list = ruby.ary_from_iter(values.iter().map(|value| to_value(ruby, value)));
+            list.freeze();
+            list.into_value_with(ruby)
+        }
         TraceValue::Float(float) => float.into_value_with(ruby),
         _ => ruby.qnil().into_value_with(ruby),
     }

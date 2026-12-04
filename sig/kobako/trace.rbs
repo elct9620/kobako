@@ -1,10 +1,12 @@
 module Kobako
-  # A sampled run's finished record, held natively.
+  # A sampled run's finished trace, held natively.
   class Trace
-    def events: () -> Array[[String, Kobako::Event::phase, Integer, Integer?, Float, Hash[Symbol, untyped]]]
+    @events: Array[Kobako::Event]?
+
+    def events: () -> Array[Kobako::Event]
 
     def dropped_events: () -> Integer
 
-    def started_at: () -> Float
+    def started_at: () -> Time
   end
 end

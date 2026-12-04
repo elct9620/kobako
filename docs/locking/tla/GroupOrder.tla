@@ -50,7 +50,7 @@ Groups == [
   \* run's own: what it holds for the host, its depth, the lines to its
   \* guests, and the Ruby objects it pins.
   runs     |-> {"RUNS", "run_held", "run_depth", "run_lines", "run_pins"},
-  \* A sampled run's record, written by its tracepoints, which call nothing
+  \* A sampled run's trace, written by its tracepoints, which call nothing
   \* while they hold it.
   trace    |-> {"trace_buffer"}
 ]
