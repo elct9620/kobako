@@ -696,24 +696,24 @@ module Kobako
 end
 ```
 
-## `Kobako.guest_thread_limit`
+## `Kobako.max_guest_threads`
 
 The most guest threads of the process that carry a run at once.
 
 ```ruby
 module Kobako
-  def self.guest_thread_limit
+  def self.max_guest_threads
   end
 end
 ```
 
-## `Kobako.guest_thread_limit=`
+## `Kobako.max_guest_threads=`
 
 Set the most guest threads of the process that carry a run at once.
 
 ```ruby
 module Kobako
-  def self.guest_thread_limit=(limit)
+  def self.max_guest_threads=(count)
   end
 end
 ```

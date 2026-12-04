@@ -267,11 +267,12 @@ A constructor of this kind follows the standard library's `io::Error::other`.
 
 ## Limits
 
-Four words name a bound, each for one origin.
+A bound is named by what it bounds and who sets it.
 
 | Word | Names | As in |
 |---|---|---|
-| `X_limit`, `limit` | a bound the Host App sets; `nil` or `None` turns it off | `memory_limit`, `stdout_limit` |
+| `X_limit`, `limit` | a cap the Host App sets on what a run spends | `memory_limit`, `stdout_limit` |
+| `max_X` | how many of a shared pool's members the Host App lets work at once | `max_guest_threads` |
 | `budget` | a bound worked out from another, spent as one piece of work runs | `connection_budget` |
 | `MAX_X` | a constant kobako fixes | `MAX_NESTING_DEPTH` |
 | `X_MAX` | a constant an outside standard names, as it spells it | `PATH_MAX` |

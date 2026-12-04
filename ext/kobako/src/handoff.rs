@@ -13,9 +13,9 @@
 //! thread costs more than a run handing one over; one idle past `IDLE_LIMIT`
 //! ends.
 //!
-//! A process keeps no more of them carrying a run than a limit its Host App
-//! may set, so its threads number its Host App's own and that limit, never
-//! one more for each run. A run past the limit waits its turn holding
+//! A process keeps no more of them carrying a run than the most its Host App
+//! may set, so its threads number its Host App's own and that many, never
+//! one more for each run. A run past them waits its turn holding
 //! nothing, and a thread a run leaves goes to the first one waiting in the
 //! same step.
 
@@ -562,7 +562,7 @@ struct GuestThreads {
     started: usize,
     /// The most threads that carry a run at once: one for each CPU the
     /// process may use, until the Host App sets another.
-    limit: usize,
+    max: usize,
     /// The runs waiting for a thread, the first to come first.
     queued: VecDeque<Arc<QueuedRun>>,
     spinners: Arc<Spinners>,
@@ -573,18 +573,18 @@ impl GuestThreads {
         Self {
             idle: Vec::new(),
             started: 0,
-            limit: thread::available_parallelism()
+            max: thread::available_parallelism()
                 .map_or(MIN_GUEST_THREADS, |cpus| cpus.get().max(MIN_GUEST_THREADS)),
             queued: VecDeque::new(),
             spinners: Arc::new(Spinners::new()),
         }
     }
 
-    /// A thread for one run, while fewer than the limit carry one: an idle
-    /// thread, or leave to start one. A limit set lower leaves the threads
+    /// A thread for one run, while fewer than the most carry one: an idle
+    /// thread, or leave to start one. Lowering the most leaves the threads
     /// past it idle, and each ends as an idle thread does.
     fn take(&mut self) -> Option<GuestThread> {
-        if self.started - self.idle.len() >= self.limit {
+        if self.started - self.idle.len() >= self.max {
             return None;
         }
         let worker = self.idle.pop();
@@ -595,7 +595,7 @@ impl GuestThreads {
     }
 
     /// Hand a thread to each run waiting for one, the first to come first,
-    /// while the limit has room, and answer the runs to wake.
+    /// while the most has room, and answer the runs to wake.
     fn serve_queued(&mut self) -> Vec<Arc<QueuedRun>> {
         let mut served = Vec::new();
         while !self.queued.is_empty() {
@@ -631,16 +631,16 @@ impl GuestThread {
     }
 
     /// The most guest threads that carry a run at once.
-    pub(crate) fn limit() -> usize {
-        guest_threads(|guests| guests.limit)
+    pub(crate) fn max() -> usize {
+        guest_threads(|guests| guests.max)
     }
 
     /// Set the most guest threads that carry a run at once, no fewer than
-    /// `MIN_GUEST_THREADS`. A higher limit starts the runs waiting that it has room
+    /// `MIN_GUEST_THREADS`. Raising it starts the waiting runs it has room
     /// for at once; a lower one ends no run, and the next one waits.
-    pub(crate) fn set_limit(limit: usize) {
+    pub(crate) fn set_max(max: usize) {
         wake(guest_threads(|guests| {
-            guests.limit = limit;
+            guests.max = max;
             guests.serve_queued()
         }));
     }
@@ -681,7 +681,7 @@ impl Drop for GuestThread {
     }
 }
 
-/// Give `worker` back, or leave to start a thread, and hand what the limit
+/// Give `worker` back, or leave to start a thread, and hand what the most
 /// has room for to the runs waiting: both are one step under the threads'
 /// lock, so no run that comes later takes a thread first.
 fn give(worker: Option<Worker>) {

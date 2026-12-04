@@ -171,8 +171,8 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
     runtime.define_singleton_method("default_options", function!(Runtime::default_options, 0))?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
-    runtime.define_singleton_method("guest_thread_limit", function!(guest_thread_limit, 0))?;
-    runtime.define_singleton_method("guest_thread_limit=", function!(set_guest_thread_limit, 1))?;
+    runtime.define_singleton_method("max_guest_threads", function!(max_guest_threads, 0))?;
+    runtime.define_singleton_method("max_guest_threads=", function!(set_max_guest_threads, 1))?;
     runtime.define_method("eval", method!(Runtime::eval, 5))?;
     runtime.define_method("run", method!(Runtime::run, 6))?;
     runtime.define_method("profile", method!(Runtime::profile, 0))?;
@@ -198,26 +198,26 @@ fn normalize_caps(caps: RHash) -> Result<RHash, MagnusError> {
 }
 
 /// The most guest threads of this process that carry a run at once.
-fn guest_thread_limit() -> usize {
-    handoff::GuestThread::limit()
+fn max_guest_threads() -> usize {
+    handoff::GuestThread::max()
 }
 
 /// Set the most guest threads of this process that carry a run at once. One
 /// run and a run nested in its callback each stand on one, so fewer than two
 /// is refused as an argument error.
-fn set_guest_thread_limit(limit: usize) -> Result<usize, MagnusError> {
-    if limit < handoff::MIN_GUEST_THREADS {
+fn set_max_guest_threads(max: usize) -> Result<usize, MagnusError> {
+    if max < handoff::MIN_GUEST_THREADS {
         let ruby = Ruby::get().expect("Ruby thread");
         return Err(MagnusError::new(
             ruby.exception_arg_error(),
             format!(
-                "guest_thread_limit must be at least {}, got {limit}",
+                "max_guest_threads must be at least {}, got {max}",
                 handoff::MIN_GUEST_THREADS
             ),
         ));
     }
-    handoff::GuestThread::set_limit(limit);
-    Ok(limit)
+    handoff::GuestThread::set_max(max);
+    Ok(max)
 }
 
 /// The caps in `caps`, keyed as `Kobako::SandboxOptions` names them, each read

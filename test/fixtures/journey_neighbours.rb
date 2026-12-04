@@ -20,7 +20,7 @@ require "socket"
 Process.setrlimit(:NOFILE, 256, Process.getrlimit(:NOFILE)[1])
 # Seven neighbours, the run, and its nested run each stand on a guest thread,
 # on a host of any CPU count.
-Kobako.guest_thread_limit = 16
+Kobako.max_guest_threads = 16
 WASM = ENV.fetch("KOBAKO_WASM")
 HOST = ARGV.fetch(1)
 

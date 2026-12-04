@@ -75,6 +75,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_gvl_turns*.rb`
 - `test/e2e/sandbox/test_idle_guest_threads.rb`
 - `test/e2e/sandbox/test_guest_thread*.rb`
+- `test/e2e/sandbox/test_max_guest_threads.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
 - `test/e2e/test_execution.rb`
@@ -2903,11 +2904,11 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process whose Host App set `Kobako.guest_thread_limit` to three |
+| Given | a process whose Host App set `Kobako.max_guest_threads` to three |
 | When | Threads run a Sandbox at once, each run standing in a Service |
-| Then | three runs stand there at once, and the next one waits. `Kobako.guest_thread_limit` answers three |
+| Then | three runs stand there at once, and the next one waits. `Kobako.max_guest_threads` answers three |
 
-## `S-295` A higher guest thread limit starts the runs waiting at once
+## `S-295` A higher `Kobako.max_guest_threads` starts the waiting runs at once
 
 | Attribute | Value |
 | --- | --- |
@@ -2916,11 +2917,11 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process whose guest thread limit is two, two runs standing in a Service and two more waiting |
-| When | the Host App sets `Kobako.guest_thread_limit` to four |
+| Given | a process whose `Kobako.max_guest_threads` is two, two runs standing in a Service and two more waiting |
+| When | the Host App sets `Kobako.max_guest_threads` to four |
 | Then | both waiting runs reach the Service, though no run ended |
 
-## `S-296` A lower guest thread limit ends no run
+## `S-296` A lower `Kobako.max_guest_threads` ends no run
 
 | Attribute | Value |
 | --- | --- |
@@ -2928,11 +2929,11 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process whose guest thread limit is four, four runs standing in a Service |
-| When | the Host App sets `Kobako.guest_thread_limit` to two, and another Thread runs a Sandbox |
+| Given | a process whose `Kobako.max_guest_threads` is four, four runs standing in a Service |
+| When | the Host App sets `Kobako.max_guest_threads` to two, and another Thread runs a Sandbox |
 | Then | the four runs go on, and the new one starts only once fewer than two are left |
 
-## `S-297` A guest thread limit below two is refused
+## `S-297` A `Kobako.max_guest_threads` below two is refused
 
 | Attribute | Value |
 | --- | --- |
@@ -2941,9 +2942,9 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a process whose guest thread limit is four |
-| When | the Host App sets `Kobako.guest_thread_limit` to one, or to `nil` |
-| Then | it raises `ArgumentError`, or `TypeError`, and the limit stays four. A run and a run nested in its callback each stand on a thread |
+| Given | a process whose `Kobako.max_guest_threads` is four |
+| When | the Host App sets `Kobako.max_guest_threads` to one, or to `nil` |
+| Then | it raises `ArgumentError`, or `TypeError`, and the most stays four. A run and a run nested in its callback each stand on a thread |
 
 ## `S-298` A cpu timeout ends a guest that computes past it
 

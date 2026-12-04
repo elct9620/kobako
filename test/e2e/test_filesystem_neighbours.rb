@@ -115,12 +115,12 @@ class TestE2EFilesystemNeighbours < Minitest::Test
   # host of any CPU count.
   def setup
     super
-    @guest_thread_limit = Kobako.guest_thread_limit
-    Kobako.guest_thread_limit = [@guest_thread_limit, ATTACKS.size + 1].max
+    @max_guest_threads = Kobako.max_guest_threads
+    Kobako.max_guest_threads = [@max_guest_threads, ATTACKS.size + 1].max
   end
 
   def teardown
-    Kobako.guest_thread_limit = @guest_thread_limit
+    Kobako.max_guest_threads = @max_guest_threads
     Array(@host_dirs).each { |dir| FileUtils.rm_rf(dir) }
     super
   end

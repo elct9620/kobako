@@ -1,14 +1,14 @@
 module Kobako
-  def self.guest_thread_limit: () -> Integer
+  def self.max_guest_threads: () -> Integer
 
-  def self.guest_thread_limit=: (Integer limit) -> Integer
+  def self.max_guest_threads=: (Integer count) -> Integer
 
   class Runtime
     def self.default_path: () -> String
 
-    def self.guest_thread_limit: () -> Integer
+    def self.max_guest_threads: () -> Integer
 
-    def self.guest_thread_limit=: (Integer limit) -> Integer
+    def self.max_guest_threads=: (Integer count) -> Integer
 
     def self.default_options: () -> {
       timeout: Float?,

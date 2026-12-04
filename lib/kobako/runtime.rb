@@ -20,17 +20,17 @@ module Kobako
   # The most guest threads of this process that carry a run at once: one for
   # each CPU the process may use, and never fewer than two, unless set. A run
   # past them waits its turn.
-  def self.guest_thread_limit
-    Runtime.guest_thread_limit
+  def self.max_guest_threads
+    Runtime.max_guest_threads
   end
 
   # Set the most guest threads of this process that carry a run at once.
-  # A higher limit starts the runs waiting that it has room for at once. A
-  # lower one ends no run: the next one waits, and the threads past it end
-  # once idle. Raises TypeError for a limit that is no Integer, RangeError
-  # for a negative one, and ArgumentError for one below two, as a run and a
-  # run nested in its callback each stand on a thread.
-  def self.guest_thread_limit=(limit)
-    Runtime.guest_thread_limit = limit
+  # Raising it starts the waiting runs it has room for at once. Lowering it
+  # ends no run: the next one waits, and the threads past it end once idle.
+  # Raises TypeError for a count that is no Integer, RangeError for a
+  # negative one, and ArgumentError for one below two, as a run and a run
+  # nested in its callback each stand on a thread.
+  def self.max_guest_threads=(count)
+    Runtime.max_guest_threads = count
   end
 end
