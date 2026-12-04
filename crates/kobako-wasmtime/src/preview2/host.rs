@@ -45,7 +45,7 @@ use super::table;
 use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
-use crate::trap::{trap_of, Interrupted};
+use crate::trap::{error_of, Interrupted};
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -173,7 +173,7 @@ impl Invocation {
                 }
                 Err(_) => {
                     return Err(sched::fatal_signal()
-                        .map_or_else(|| wasmtime::Error::new(Interrupted), trap_of))
+                        .map_or_else(|| wasmtime::Error::new(Interrupted), error_of))
                 }
             }
         }

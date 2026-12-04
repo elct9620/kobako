@@ -475,18 +475,24 @@ impl Runtime {
     fn eval(
         &self,
         dispatch: Value,
-        emit: Value,
+        on_held: Value,
         sampled: bool,
         setup: RArray,
         source: RString,
     ) -> Result<RunOutput, MagnusError> {
-        self.invoke(dispatch, emit, sampled, setup, Verb::Eval(to_bytes(source)))
+        self.invoke(
+            dispatch,
+            on_held,
+            sampled,
+            setup,
+            Verb::Eval(to_bytes(source)),
+        )
     }
 
     fn run(
         &self,
         dispatch: Value,
-        emit: Value,
+        on_held: Value,
         sampled: bool,
         setup: RArray,
         entrypoint: String,
@@ -494,7 +500,7 @@ impl Runtime {
     ) -> Result<RunOutput, MagnusError> {
         self.invoke(
             dispatch,
-            emit,
+            on_held,
             sampled,
             setup,
             Verb::Run(entrypoint, to_bytes(payload)),
@@ -506,14 +512,14 @@ impl Runtime {
     ///
     /// A `sampled` run records itself as `sandbox:invocation` and answers its
     /// trace beside its `Snapshot`. A run the Host App ended by raising or
-    /// throwing from a callback is handed to `emit` with its trace before
+    /// throwing from a callback is handed to `on_held` with its trace before
     /// what ended it is raised again, since the caller never sees its
-    /// `Snapshot`; `emit` runs once the run has ended, so a run it starts is
+    /// `Snapshot`; `on_held` runs once the run has ended, so a run it starts is
     /// a run of its own, and a `throw` keeps its target across it.
     fn invoke(
         &self,
         dispatch: Value,
-        emit: Value,
+        on_held: Value,
         sampled: bool,
         setup: RArray,
         verb: Verb,
@@ -567,7 +573,7 @@ impl Runtime {
         if let Some(trace) = trace {
             let exception = held.error().value();
             let emitted = gvl::keep_jump(|| {
-                emit.funcall::<_, _, Value>("call", (snapshot, trace, exception))
+                on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception))
             });
             // A subscriber failing after a Host App exception comes back as
             // that exception, its cause set; a `throw` has no cause to carry.

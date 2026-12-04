@@ -14,8 +14,8 @@ use beni::{Error, Mrb, Proc, RHash, Value};
 use kobako_core::{enter_span, exit_span};
 use kobako_transport::envelope::{span, FieldValue, SpanExit};
 
-/// A payload value as the exit carries it, owned until the exit is built.
-enum ExitValue {
+/// A field value the guest read, owned until the exit borrows it.
+enum OwnedFieldValue {
     Nil,
     Bool(bool),
     Integer(i64),
@@ -74,7 +74,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
             .map(|(class, message)| (class.as_str(), message.as_str())),
         fields: fields
             .iter()
-            .map(|(key, value)| (key.as_str(), field_value_of(value)))
+            .map(|(key, value)| (key.as_str(), value.as_field_value()))
             .collect(),
         dropped_fields,
     });
@@ -104,15 +104,15 @@ fn text_of(mrb: &Mrb, value: Value, method: &CStr) -> Result<String, Error> {
 
 /// The payload's pairs in order, each value as the exit carries it, and how
 /// many pairs it left out because reading one raised.
-fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, ExitValue)>, u32) {
+fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, OwnedFieldValue)>, u32) {
     let keys = payload.keys(mrb).entries(mrb).collect::<Vec<_>>();
     let mut dropped_fields = 0;
     let fields = keys
         .into_iter()
         .filter_map(|key| {
-            let field = payload
-                .aref(mrb, key)
-                .and_then(|value: Value| Ok((key_name_of(mrb, key)?, exit_value_of(mrb, value)?)));
+            let field = payload.aref(mrb, key).and_then(|value: Value| {
+                Ok((key_name_of(mrb, key)?, owned_field_value_of(mrb, value)?))
+            });
             dropped_fields += u32::from(field.is_err());
             field.ok()
         })
@@ -123,28 +123,31 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, ExitValue)>, u32) {
 /// `value` as the exit carries it. A Symbol travels as its name; a value
 /// the wire has no kind for travels as its `inspect`, so the trace still
 /// says what it was.
-fn exit_value_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
+fn owned_field_value_of(mrb: &Mrb, value: Value) -> Result<OwnedFieldValue, Error> {
     if let Some(int) = i64::from_value(value) {
-        return Ok(ExitValue::Integer(int));
+        return Ok(OwnedFieldValue::Integer(int));
     }
     if let Some(float) = f64::from_value(value) {
-        return Ok(ExitValue::Float(float));
+        return Ok(OwnedFieldValue::Float(float));
     }
     Ok(match value.classname(mrb).as_str() {
-        "NilClass" => ExitValue::Nil,
-        "TrueClass" => ExitValue::Bool(true),
-        "FalseClass" => ExitValue::Bool(false),
-        "String" | "Symbol" => ExitValue::Text(text_of(mrb, value, c"to_s")?),
-        _ => ExitValue::Text(text_of(mrb, value, c"inspect")?),
+        "NilClass" => OwnedFieldValue::Nil,
+        "TrueClass" => OwnedFieldValue::Bool(true),
+        "FalseClass" => OwnedFieldValue::Bool(false),
+        "String" | "Symbol" => OwnedFieldValue::Text(text_of(mrb, value, c"to_s")?),
+        _ => OwnedFieldValue::Text(text_of(mrb, value, c"inspect")?),
     })
 }
 
-fn field_value_of(value: &ExitValue) -> FieldValue<'_> {
-    match value {
-        ExitValue::Nil => FieldValue::Nil,
-        ExitValue::Bool(flag) => FieldValue::Bool(*flag),
-        ExitValue::Integer(int) => FieldValue::Integer(*int),
-        ExitValue::Float(float) => FieldValue::float(*float),
-        ExitValue::Text(text) => FieldValue::Text(text),
+impl OwnedFieldValue {
+    /// The field value an exit borrows from this one.
+    fn as_field_value(&self) -> FieldValue<'_> {
+        match self {
+            Self::Nil => FieldValue::Nil,
+            Self::Bool(flag) => FieldValue::Bool(*flag),
+            Self::Integer(int) => FieldValue::Integer(*int),
+            Self::Float(float) => FieldValue::float(*float),
+            Self::Text(text) => FieldValue::Text(text),
+        }
     }
 }

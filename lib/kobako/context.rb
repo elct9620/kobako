@@ -86,15 +86,15 @@ module Kobako
     # run left out of the sample, which records nothing.
     def eval(code, subscribers, &block) # :nodoc:
       collect_overrides(&block) if block
-      invoke(:eval, subscribers) do |emit|
-        @runtime.eval(dispatch_handler, emit, !subscribers.nil?, setup, code.b)
+      invoke(:eval, subscribers) do |on_held|
+        @runtime.eval(dispatch_handler, on_held, !subscribers.nil?, setup, code.b)
       end
     end
 
     def run(request, subscribers, &block) # :nodoc:
       collect_overrides(&block) if block
-      invoke(:run, subscribers, entrypoint: request.entrypoint) do |emit|
-        @runtime.run(dispatch_handler, emit, !subscribers.nil?, setup, request.entrypoint.to_s,
+      invoke(:run, subscribers, entrypoint: request.entrypoint) do |on_held|
+        @runtime.run(dispatch_handler, on_held, !subscribers.nil?, setup, request.entrypoint.to_s,
                      request.encode_payload(@handles))
       end
     end

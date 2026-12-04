@@ -89,13 +89,13 @@ fn take_guest_thread(
             )
         });
     }
-    let queued = match handoff::GuestThread::take_or_queue() {
+    let queued_run = match handoff::GuestThread::take_or_queue() {
         Ok(guest) => return Ok(guest),
-        Err(queued) => queued,
+        Err(queued_run) => queued_run,
     };
     waiting_runs.fetch_add(1, Ordering::SeqCst);
     let waiter = ruby.obj_wrap(RunWaiter {
-        queued,
+        queued_run,
         waiting_runs: waiting_runs.clone(),
         ended: AtomicBool::new(false),
     });
@@ -103,7 +103,7 @@ fn take_guest_thread(
         // Ruby woke the Thread with no thread handed over: what it woke it
         // for is taken here, where the wait gave the GVL up itself and Ruby
         // raised nothing into it.
-        let woken = waiter.queued.wait().and_then(|handed| match handed {
+        let woken = waiter.queued_run.wait().and_then(|handed| match handed {
             Some(guest) => Ok(Some(guest)),
             None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),
         });
@@ -126,7 +126,7 @@ fn take_guest_thread(
 #[derive(TypedData)]
 #[magnus(class = "Kobako::RunWaiter", free_immediately, size)]
 struct RunWaiter {
-    queued: Arc<handoff::QueuedRun>,
+    queued_run: Arc<handoff::QueuedRun>,
     waiting_runs: Arc<AtomicUsize>,
     ended: AtomicBool,
 }
@@ -137,7 +137,7 @@ impl RunWaiter {
     fn end(&self) {
         if !self.ended.swap(true, Ordering::SeqCst) {
             self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
-            self.queued.leave();
+            self.queued_run.leave();
         }
     }
 }

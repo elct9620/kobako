@@ -28,7 +28,7 @@ const MAX_OPEN_SPANS: usize = MAX_GUEST_EVENTS / 2;
 #[derive(Default)]
 pub struct Spans {
     next_id: u32,
-    open: Vec<GuestSpan>,
+    open_spans: Vec<GuestSpan>,
 }
 
 /// A guest span: the id its entry was answered with, the dispatch frame it
@@ -45,11 +45,11 @@ impl Spans {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         if let Some(recorder) = trace::recorder() {
-            if self.open.len() < MAX_OPEN_SPANS {
+            if self.open_spans.len() < MAX_OPEN_SPANS {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL_BYTES));
                 let span_id =
                     recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed(span::LABEL_KEY), label)]);
-                self.open.push(GuestSpan { id, frame, span_id });
+                self.open_spans.push(GuestSpan { id, frame, span_id });
             } else {
                 recorder.count_dropped();
             }
@@ -62,12 +62,12 @@ impl Spans {
     pub(super) fn exit(&mut self, frame: u32, exit: SpanExit<'_>) -> CallReply {
         if let Some(recorder) = trace::recorder() {
             let innermost = self
-                .open
+                .open_spans
                 .last()
                 .is_some_and(|open| open.id == exit.id && open.frame == frame);
             if !innermost {
                 recorder.count_dropped();
-            } else if let Some(span_id) = self.open.pop().and_then(|open| open.span_id) {
+            } else if let Some(span_id) = self.open_spans.pop().and_then(|open| open.span_id) {
                 recorder.exit(span_id, &payload_of(&exit));
             }
         }

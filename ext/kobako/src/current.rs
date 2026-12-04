@@ -25,7 +25,7 @@ const TASK_IVAR: &str = "kobako_task";
 #[magnus::wrap(class = "Kobako::ThreadTask", free_immediately, size)]
 struct ThreadTask {
     task: Task,
-    raised: Mutex<Option<run::Escape>>,
+    escape: Mutex<Option<run::Escape>>,
 }
 
 /// Defines `Kobako::ThreadTask`.
@@ -63,18 +63,18 @@ pub(crate) fn task() -> Option<Task> {
 /// that made the call to raise; the first one kept wins. Ruby raises into a
 /// wait of its own alone, which Windows has none of.
 #[cfg(unix)]
-pub(crate) fn raise_later(raised: MagnusError) {
+pub(crate) fn keep(raised: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
     with_own(thread, |own| {
-        lock(&own.raised).get_or_insert_with(|| run::Escape::new(raised));
+        lock(&own.escape).get_or_insert_with(|| run::Escape::new(raised));
     });
 }
 
 /// What Ruby raised into a wait of the calling Thread, taken to raise.
-pub(crate) fn take_raised() -> Option<MagnusError> {
-    with_own(thread()?, |own| lock(&own.raised).take())
+pub(crate) fn take_held() -> Option<MagnusError> {
+    with_own(thread()?, |own| lock(&own.escape).take())
         .flatten()
         .map(run::Escape::into_error)
 }
@@ -92,7 +92,7 @@ fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
     }
     let own = ThreadTask {
         task: Task::default(),
-        raised: Mutex::new(None),
+        escape: Mutex::new(None),
     };
     let answer = f(&own);
     thread.ivar_set(TASK_IVAR, own).ok()?;

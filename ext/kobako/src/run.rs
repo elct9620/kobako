@@ -129,8 +129,8 @@ pub(super) struct RunState {
     /// guest holds knows a nested run's guest, or a guest of a run another
     /// Fiber of the Thread starts meanwhile, as the same owner.
     task: Task,
-    held: Mutex<Option<Escape>>,
-    /// Whether `held` holds an error, read by the guest's own thread.
+    escape: Mutex<Option<Escape>>,
+    /// Whether `escape` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
     depth: Mutex<usize>,
     /// The line to each guest of the run and its nested runs, innermost last.
@@ -287,7 +287,7 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
         .map_or_else(Task::default, |running| Task::with_owner(&running.task));
     Arc::new(RunState {
         task,
-        held: Mutex::new(None),
+        escape: Mutex::new(None),
         pending: Arc::default(),
         depth: Mutex::new(0),
         lines: Mutex::new(Vec::new()),
@@ -378,11 +378,11 @@ pub(super) fn take_held() -> Option<Escape> {
 
 /// Read what the run holds for the host, leaving it held.
 pub(super) fn peek_held<T>(read: impl FnOnce(&MagnusError) -> T) -> Option<T> {
-    current_run().and_then(|state| lock(&state.held).as_ref().map(|held| read(held.error())))
+    current_run().and_then(|state| lock(&state.escape).as_ref().map(|held| read(held.error())))
 }
 
 fn take(state: &RunState) -> Option<Escape> {
-    let held = lock(&state.held).take();
+    let held = lock(&state.escape).take();
     state.pending.store(false, Ordering::SeqCst);
     held
 }
@@ -448,7 +448,7 @@ pub(super) fn keep(error: MagnusError) {
     let Some(state) = current_run() else {
         return;
     };
-    lock(&state.held).get_or_insert_with(|| Escape::new(error));
+    lock(&state.escape).get_or_insert_with(|| Escape::new(error));
     state.pending.store(true, Ordering::SeqCst);
 }
 

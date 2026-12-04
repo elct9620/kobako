@@ -251,7 +251,7 @@ struct Shared {
     signalled: AtomicBool,
     /// The waiters its threads sleep on, each woken by a signal as
     /// `signal_wake_up` wakes a sleeping task.
-    sleeping: Mutex<Vec<Arc<Waiter>>>,
+    sleepers: Mutex<Vec<Arc<Waiter>>>,
 }
 
 struct State {
@@ -329,7 +329,7 @@ impl Task {
             state: Mutex::new(State::new(id)),
             interrupted: AtomicBool::new(false),
             signalled: AtomicBool::new(false),
-            sleeping: Mutex::default(),
+            sleepers: Mutex::default(),
         }))
     }
 
@@ -385,14 +385,14 @@ impl Task {
     /// Wake each waiter a thread of the task sleeps on, as Linux's
     /// `signal_wake_up` wakes a sleeping task for its pending signal.
     fn signal_wake_up(&self) {
-        for waiter in self.sleeping().iter() {
+        for waiter in self.sleepers().iter() {
             waiter.wake();
         }
     }
 
-    fn sleeping(&self) -> MutexGuard<'_, Vec<Arc<Waiter>>> {
+    fn sleepers(&self) -> MutexGuard<'_, Vec<Arc<Waiter>>> {
         self.0
-            .sleeping
+            .sleepers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -444,7 +444,7 @@ pub(crate) struct WaitEntry {
 impl Drop for WaitEntry {
     fn drop(&mut self) {
         self.task
-            .sleeping()
+            .sleepers()
             .retain(|waiter| !Arc::ptr_eq(waiter, &self.waiter));
     }
 }
@@ -455,7 +455,7 @@ impl Drop for WaitEntry {
 /// the sleep.
 pub(crate) fn prepare_to_wait(waiter: &Arc<Waiter>) -> WaitEntry {
     let task = Task::current();
-    task.sleeping().push(waiter.clone());
+    task.sleepers().push(waiter.clone());
     WaitEntry {
         task,
         waiter: waiter.clone(),

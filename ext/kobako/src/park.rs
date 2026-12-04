@@ -107,7 +107,7 @@ impl ThreadParker for RubyParker {
                     Ok(true) => {}
                     Ok(false) => Task::current().signal(),
                     Err(raised) => {
-                        current::raise_later(raised);
+                        current::keep(raised);
                         Task::current().signal();
                     }
                 }
@@ -137,7 +137,7 @@ struct GuestParker {
 
 impl ThreadParker for GuestParker {
     fn park(&self, until: Option<Instant>) {
-        self.wait.sleep();
+        self.wait.count_sleep();
         handoff::wait_releasing(&mut || self.parker.park(until));
     }
 

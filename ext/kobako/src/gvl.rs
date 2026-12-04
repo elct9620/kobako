@@ -104,7 +104,7 @@ pub(crate) fn restart_call<T>(
         if restart {
             sched::exit_to_user_mode();
         }
-        if let Some(raised) = current::take_raised() {
+        if let Some(raised) = current::take_held() {
             return Err(raised);
         }
         if !restart {
@@ -186,10 +186,8 @@ pub(crate) fn reenter_as_span<R>(
         match ending {
             None => recorder.exit(id, &exit(answer)),
             Some(Some(held)) => {
-                let mut payload = exit(answer);
-                payload.retain(|(key, _)| *key != EXCEPTION);
-                payload.push((EXCEPTION, TraceValue::from(held)));
-                recorder.exit(id, &payload);
+                recorder.record(id, &exit(answer));
+                recorder.exit(id, &[(EXCEPTION, TraceValue::from(held))]);
             }
             Some(None) => recorder.exit(id, &trace::FORCED_EXIT),
         }

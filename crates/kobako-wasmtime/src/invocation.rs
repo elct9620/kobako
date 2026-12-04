@@ -37,7 +37,7 @@ use crate::wasi::Wasi;
 pub(crate) struct Invocation {
     wasi: Wasi,
     calls: Calls<wasmtime::Error>,
-    ticked: Option<TickedStore>,
+    ticked_store: Option<TickedStore>,
     limiter: MemoryLimiter,
     wall_entry: Option<Instant>,
     wall_time: Duration,
@@ -54,7 +54,7 @@ impl Invocation {
         Self {
             wasi,
             calls: Calls::default(),
-            ticked: None,
+            ticked_store: None,
             limiter,
             wall_entry: None,
             wall_time: Duration::ZERO,
@@ -133,7 +133,7 @@ impl Invocation {
 
     /// Have the ticker tick for this Store from now on.
     pub(crate) fn tick(&mut self) {
-        self.ticked.get_or_insert_with(TickedStore::new);
+        self.ticked_store.get_or_insert_with(TickedStore::new);
     }
 
     pub(crate) fn profile(&self) -> Profile {

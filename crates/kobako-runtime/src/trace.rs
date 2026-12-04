@@ -314,20 +314,20 @@ impl TraceBuffer {
     }
 }
 
-/// Put `payload` over `fields`, each key it gives replacing the value
-/// `fields` had for it.
-fn put_over(fields: &mut Vec<(Key, Value)>, payload: &Payload) {
-    fields.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
-    fields.extend_from_slice(payload);
+/// Put `payload` over `base`, each key it gives replacing the value
+/// `base` had for it.
+fn put_over(base: &mut Vec<(Key, Value)>, payload: &Payload) {
+    base.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
+    base.extend_from_slice(payload);
 }
 
 impl State {
     /// Write the exit closing `id`, carrying what it recorded under what
     /// `payload` gives.
     fn close(&mut self, id: SpanId, name: &'static str, time: Duration, payload: &Payload) {
-        let mut fields = self.recorded_payloads.remove(&id).unwrap_or_default();
-        put_over(&mut fields, payload);
-        self.events.push(exit_event(id, name, time, &fields));
+        let mut exit_payload = self.recorded_payloads.remove(&id).unwrap_or_default();
+        put_over(&mut exit_payload, payload);
+        self.events.push(exit_event(id, name, time, &exit_payload));
     }
 
     /// Close as forced every span open from `at` up, innermost first, each

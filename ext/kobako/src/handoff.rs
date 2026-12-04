@@ -164,7 +164,7 @@ impl<T> Mailbox<T> {
             Some(_) => self.end_wait(wait),
             // Nothing came for as long as the caller allowed, so no spin
             // would have met it.
-            None => self.end_wait_unmet(wait),
+            None => self.give_up_wait(wait),
         }
         value
     }
@@ -188,7 +188,7 @@ impl<T> Mailbox<T> {
 
     /// Size the waiting thread's window by a wait that went on past its spin
     /// and was given up.
-    fn end_wait_unmet(&self, unmet_from: Option<Instant>) {
+    fn give_up_wait(&self, unmet_from: Option<Instant>) {
         if unmet_from.is_some() {
             self.size_window(Duration::MAX);
         }
@@ -497,7 +497,7 @@ impl CountedWait {
     }
 
     /// Count the wait from this sleep on, if no sleep of its counted it yet.
-    pub(crate) fn sleep(&self) {
+    pub(crate) fn count_sleep(&self) {
         if !self.slept.swap(true, Ordering::SeqCst) {
             self.waiting_runs.fetch_add(1, Ordering::SeqCst);
         }
@@ -570,7 +570,7 @@ struct GuestThreads {
     /// process may use, until the Host App sets another.
     max: usize,
     /// The runs waiting for a thread, the first to come first.
-    queued: VecDeque<Arc<QueuedRun>>,
+    queued_runs: VecDeque<Arc<QueuedRun>>,
     spinners: Arc<Spinners>,
 }
 
@@ -581,7 +581,7 @@ impl GuestThreads {
             started_threads: 0,
             max: thread::available_parallelism()
                 .map_or(MIN_GUEST_THREADS, |cpus| cpus.get().max(MIN_GUEST_THREADS)),
-            queued: VecDeque::new(),
+            queued_runs: VecDeque::new(),
             spinners: Arc::new(Spinners::new()),
         }
     }
@@ -604,9 +604,9 @@ impl GuestThreads {
     /// while the most has room, and answer the runs to wake.
     fn serve_queued(&mut self) -> Vec<Arc<QueuedRun>> {
         let mut served = Vec::new();
-        while !self.queued.is_empty() {
+        while !self.queued_runs.is_empty() {
             let Some(guest) = self.take() else { break };
-            let run = self.queued.pop_front().expect("a run waits");
+            let run = self.queued_runs.pop_front().expect("a run waits");
             *run.guest.lock().unwrap_or_else(PoisonError::into_inner) = Some(guest);
             served.push(run);
         }
@@ -672,7 +672,7 @@ impl GuestThread {
         });
         with_guest_threads(|guests| {
             guests.take().ok_or_else(|| {
-                guests.queued.push_back(run.clone());
+                guests.queued_runs.push_back(run.clone());
                 run
             })
         })
@@ -738,7 +738,7 @@ impl QueuedRun {
     /// Give the run's place up, as its caller waits no more. A thread handed
     /// to it meanwhile and not taken goes to the next run waiting.
     pub(crate) fn leave(self: &Arc<Self>) {
-        with_guest_threads(|guests| guests.queued.retain(|run| !Arc::ptr_eq(run, self)));
+        with_guest_threads(|guests| guests.queued_runs.retain(|run| !Arc::ptr_eq(run, self)));
         drop(self.take_handed());
     }
 }
@@ -925,9 +925,9 @@ mod tests {
         let counted = || waiting_runs.load(Ordering::SeqCst);
         let wait = CountedWait::new(waiting_runs.clone());
         let before = counted();
-        wait.sleep();
+        wait.count_sleep();
         let asleep = counted();
-        wait.sleep();
+        wait.count_sleep();
         let asleep_again = counted();
         drop(wait);
         drop(CountedWait::new(waiting_runs.clone()));

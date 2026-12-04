@@ -111,7 +111,7 @@ impl NameLookup {
             )),
             Err(failed) => {
                 if let Some(span) = span {
-                    span.exit(&answer_payload(&Err(failed)));
+                    span.exit(&payload_of(&Err(failed)));
                 }
                 Err(failed)
             }
@@ -155,7 +155,7 @@ impl NameLookup {
                     failed => failed,
                 };
                 if let Some(span) = span {
-                    span.exit(&answer_payload(&found));
+                    span.exit(&payload_of(&found));
                 }
                 *answering.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
                 waking.wake_up();
@@ -252,7 +252,7 @@ impl NameLookup {
 
 /// What a `net:name_lookup` exit says of `answer`: the real addresses, or
 /// the failure.
-fn answer_payload(answer: &Result<Vec<IpAddr>, LookupError>) -> Vec<(Key, Value)> {
+fn payload_of(answer: &Result<Vec<IpAddr>, LookupError>) -> Vec<(Key, Value)> {
     match answer {
         Ok(addresses) => vec![(
             Key::Borrowed("addresses"),
