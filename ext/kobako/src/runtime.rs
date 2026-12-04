@@ -101,7 +101,7 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
             class_name(ruby, raised.class()),
             raised
                 .funcall::<_, _, RString>("message", ())
-                .and_then(|message| utf8_of(ruby, message))
+                .and_then(|message| to_utf8(ruby, message))
                 .unwrap_or_default(),
         )),
     }
@@ -110,7 +110,7 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
 /// `text` in UTF-8, as the run's trace carries text: Ruby core builds
 /// some messages as ASCII-8BIT, as the arity `ArgumentError`, so a byte
 /// UTF-8 cannot spell is replaced rather than the message lost.
-fn utf8_of(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
+fn to_utf8(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
     text.funcall::<_, _, String>(
         "encode",
         (

@@ -67,8 +67,8 @@ impl Value {
     /// `text` as a value, cut to `MAX_TEXT_BYTES` bytes on a character boundary.
     pub fn text(text: impl Into<String>) -> Self {
         let mut text = text.into();
-        let kept = truncate(&text, MAX_TEXT_BYTES).len();
-        text.truncate(kept);
+        let kept_len = truncate(&text, MAX_TEXT_BYTES).len();
+        text.truncate(kept_len);
         Self::Text(text)
     }
 
@@ -227,7 +227,7 @@ impl Span {
 impl Drop for Span {
     fn drop(&mut self) {
         if let Some((recorder, id)) = self.0.take() {
-            recorder.exit(id, &FORCED);
+            recorder.exit(id, &FORCED_EXIT);
         }
     }
 }
@@ -246,7 +246,7 @@ pub struct Trace {
 /// what follows. Each entry it keeps holds room for its exit, so every span
 /// it kept closes.
 pub struct TraceBuffer {
-    started: Instant,
+    origin: Instant,
     started_at: SystemTime,
     capacity: usize,
     guest_capacity: usize,
@@ -257,12 +257,12 @@ pub struct TraceBuffer {
 struct State {
     events: Vec<Event>,
     /// The spans still open, outermost first, each with its name.
-    open: Vec<(SpanId, &'static str)>,
+    open_spans: Vec<(SpanId, &'static str)>,
     /// The spans still open that no entry opens under, each with its name
     /// and the span it ends with.
-    detached: Vec<(SpanId, &'static str, Option<SpanId>)>,
+    detached_spans: Vec<(SpanId, &'static str, Option<SpanId>)>,
     /// What each open span recorded for its exit.
-    recorded: HashMap<SpanId, Vec<(Key, Value)>>,
+    recorded_payloads: HashMap<SpanId, Vec<(Key, Value)>>,
     /// The entries kept of kobako's spans and of the guest's, each with
     /// room for its exit.
     kept_entries: usize,
@@ -286,7 +286,7 @@ impl TraceBuffer {
     /// guest's.
     fn with_capacity(capacity: usize) -> Self {
         Self {
-            started: Instant::now(),
+            origin: Instant::now(),
             started_at: SystemTime::now(),
             capacity,
             guest_capacity: capacity,
@@ -297,7 +297,7 @@ impl TraceBuffer {
     /// Close every span still open as forced, innermost first, and hand the
     /// trace over. Writes after this are counted as dropped.
     pub fn finish(&self) -> Trace {
-        let time = self.started.elapsed();
+        let time = self.origin.elapsed();
         let mut state = self.state();
         state.force_from(0, time);
         state.force_under(None, time);
@@ -325,7 +325,7 @@ impl State {
     /// Write the exit closing `id`, carrying what it recorded under what
     /// `payload` gives.
     fn close(&mut self, id: SpanId, name: &'static str, time: Duration, payload: &Payload) {
-        let mut kept = self.recorded.remove(&id).unwrap_or_default();
+        let mut kept = self.recorded_payloads.remove(&id).unwrap_or_default();
         put_over(&mut kept, payload);
         self.events.push(exit_event(id, name, time, &kept));
     }
@@ -333,21 +333,21 @@ impl State {
     /// Close as forced every span open from `at` up, innermost first, each
     /// after the detached spans that end with it.
     fn force_from(&mut self, at: usize, time: Duration) {
-        while self.open.len() > at {
-            let (id, name) = self.open.pop().expect("a span open from `at` up");
+        while self.open_spans.len() > at {
+            let (id, name) = self.open_spans.pop().expect("a span open from `at` up");
             self.force_under(Some(id), time);
-            self.close(id, name, time, &FORCED);
+            self.close(id, name, time, &FORCED_EXIT);
         }
     }
 
     /// Close as forced every detached span that ends with `parent`.
     fn force_under(&mut self, parent: Option<SpanId>, time: Duration) {
-        let (ending, staying) = std::mem::take(&mut self.detached)
+        let (ending, staying) = std::mem::take(&mut self.detached_spans)
             .into_iter()
             .partition(|&(_, _, under)| under == parent || parent.is_none());
-        self.detached = staying;
+        self.detached_spans = staying;
         for (id, name, _) in ending {
-            self.close(id, name, time, &FORCED);
+            self.close(id, name, time, &FORCED_EXIT);
         }
     }
 }
@@ -365,7 +365,7 @@ impl Recorder for TraceBuffer {
         parent: Option<SpanId>,
         payload: &Payload,
     ) -> Option<SpanId> {
-        let time = self.started.elapsed();
+        let time = self.origin.elapsed();
         let mut state = self.state();
         // Each kept entry holds room for itself and its exit, so the entry
         // fits while its room has two events left.
@@ -382,7 +382,7 @@ impl Recorder for TraceBuffer {
         *kept += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
-        let parent = parent.or_else(|| state.open.last().map(|&(open, _)| open));
+        let parent = parent.or_else(|| state.open_spans.last().map(|&(open, _)| open));
         state.events.push(Event {
             name,
             phase: Phase::Entry,
@@ -391,47 +391,51 @@ impl Recorder for TraceBuffer {
             time,
             payload: payload.to_vec(),
         });
-        state.open.push((id, name));
+        state.open_spans.push((id, name));
         Some(id)
     }
 
     /// A span still open inside the one closing ends with it, closed as
     /// forced first, innermost first, as `finish` closes what the run left.
     fn exit(&self, id: SpanId, payload: &Payload) {
-        let time = self.started.elapsed();
+        let time = self.origin.elapsed();
         let mut state = self.state();
-        if let Some(at) = state.detached.iter().position(|&(open, _, _)| open == id) {
-            let (_, name, _) = state.detached.remove(at);
+        if let Some(at) = state
+            .detached_spans
+            .iter()
+            .position(|&(open, _, _)| open == id)
+        {
+            let (_, name, _) = state.detached_spans.remove(at);
             state.close(id, name, time, payload);
             return;
         }
-        let Some(at) = state.open.iter().rposition(|&(open, _)| open == id) else {
+        let Some(at) = state.open_spans.iter().rposition(|&(open, _)| open == id) else {
             return;
         };
         state.force_from(at + 1, time);
         state.force_under(Some(id), time);
-        let (_, name) = state.open.remove(at);
+        let (_, name) = state.open_spans.remove(at);
         state.close(id, name, time, payload);
     }
 
     fn detach(&self, id: SpanId) {
         let mut state = self.state();
-        let Some(at) = state.open.iter().rposition(|&(open, _)| open == id) else {
+        let Some(at) = state.open_spans.iter().rposition(|&(open, _)| open == id) else {
             return;
         };
-        let (_, name) = state.open.remove(at);
-        let parent = at.checked_sub(1).map(|below| state.open[below].0);
-        state.detached.push((id, name, parent));
+        let (_, name) = state.open_spans.remove(at);
+        let parent = at.checked_sub(1).map(|below| state.open_spans[below].0);
+        state.detached_spans.push((id, name, parent));
     }
 
     fn record(&self, id: SpanId, payload: &Payload) {
         let mut state = self.state();
-        let open = state.open.iter().any(|&(open, _)| open == id)
-            || state.detached.iter().any(|&(open, _, _)| open == id);
+        let open = state.open_spans.iter().any(|&(open, _)| open == id)
+            || state.detached_spans.iter().any(|&(open, _, _)| open == id);
         if !open {
             return;
         }
-        put_over(state.recorded.entry(id).or_default(), payload);
+        put_over(state.recorded_payloads.entry(id).or_default(), payload);
     }
 
     fn count_dropped(&self) {
@@ -440,7 +444,8 @@ impl Recorder for TraceBuffer {
 }
 
 /// What an exit carries when the trace closes its span for it.
-pub(crate) const FORCED: [(Key, Value); 1] = [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
+pub(crate) const FORCED_EXIT: [(Key, Value); 1] =
+    [(Key::Borrowed(span::FORCED_KEY), Value::Bool(true))];
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
 fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload) -> Event {
@@ -540,7 +545,7 @@ mod tests {
             "finishing must close the open spans innermost first"
         );
         assert!(
-            exits.iter().all(|e| e.payload == FORCED),
+            exits.iter().all(|e| e.payload == FORCED_EXIT),
             "an exit that finishing writes must be marked forced: true"
         );
     }
@@ -562,7 +567,7 @@ mod tests {
         assert_eq!(
             exits,
             [
-                (inner, FORCED.to_vec()),
+                (inner, FORCED_EXIT.to_vec()),
                 (
                     outer,
                     vec![(Key::Borrowed("aborted"), Value::text("throw"))]
@@ -614,7 +619,7 @@ mod tests {
                 vec![
                     ("net:http_request", vec![]),
                     ("service:call", vec![]),
-                    ("sandbox:guest", FORCED.to_vec()),
+                    ("sandbox:guest", FORCED_EXIT.to_vec()),
                 ]
             ),
             "a span opened while a detached one is open must name the span around both as its \
@@ -642,7 +647,11 @@ mod tests {
             .collect();
         assert_eq!(
             exits,
-            [(request, FORCED.to_vec()), (block, vec![]), (guest, vec![])],
+            [
+                (request, FORCED_EXIT.to_vec()),
+                (block, vec![]),
+                (guest, vec![])
+            ],
             "a detached span still open as the span it opened under closes must close as forced \
              before it, and its own exit must write nothing more"
         );

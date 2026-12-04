@@ -368,7 +368,7 @@ mod tests {
     // @behavior OB-081
     #[test]
     fn a_lookup_the_guest_gives_up_closes_its_span_as_forced_as_it_gives_up() {
-        use crate::trace::{Phase, Recorder, TraceBuffer, FORCED};
+        use crate::trace::{Phase, Recorder, TraceBuffer, FORCED_EXIT};
         let (started, _) = mpsc::channel();
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();
@@ -392,7 +392,7 @@ mod tests {
             .map(|exit| exit.payload);
         assert_eq!(
             exit,
-            Some(FORCED.to_vec()),
+            Some(FORCED_EXIT.to_vec()),
             "a guest's lookup dropped before its resolver answered must close its \
              net:name_lookup span as forced as it is dropped"
         );

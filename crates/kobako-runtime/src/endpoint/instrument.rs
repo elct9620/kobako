@@ -84,24 +84,24 @@ impl Spans {
 /// attributes on it.
 fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
     let refused = exit.fields.iter().any(|(key, _)| span::is_reserved(key));
-    let mut kept = 0;
+    let mut kept_bytes = 0;
     let exception = exit.exception.map(|(class, message)| {
-        kept = size_of::<(Key, Value)>();
-        let class = charge(class, &mut kept);
-        Value::exception(class, charge(message, &mut kept))
+        kept_bytes = size_of::<(Key, Value)>();
+        let class = charge(class, &mut kept_bytes);
+        Value::exception(class, charge(message, &mut kept_bytes))
     });
     let mut payload: Vec<(Key, Value)> = exit
         .fields
         .iter()
         .take_while(|_| !refused)
         .map_while(|&(key, field)| {
-            kept += size_of_field(key, field);
-            (kept <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
+            kept_bytes += size_of_field(key, field);
+            (kept_bytes <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
-    let dropped = exit.fields.len() - payload.len() + exit.dropped_fields as usize;
-    if dropped > 0 {
-        let count = i64::try_from(dropped).unwrap_or(i64::MAX);
+    let dropped_fields = exit.fields.len() - payload.len() + exit.dropped_fields as usize;
+    if dropped_fields > 0 {
+        let count = i64::try_from(dropped_fields).unwrap_or(i64::MAX);
         payload.push((
             Key::Borrowed(span::DROPPED_FIELDS_KEY),
             Value::Integer(count),
@@ -113,12 +113,12 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
     payload
 }
 
-/// The first bytes of `text` the exit's room still holds after `kept`,
-/// charged to it.
-fn charge<'a>(text: &'a str, kept: &mut usize) -> &'a str {
-    let charged = trace::truncate(text, MAX_FIELD_BYTES.saturating_sub(*kept));
-    *kept += charged.len();
-    charged
+/// The first bytes of `text` the exit's room still holds after
+/// `kept_bytes`, charged to it.
+fn charge<'a>(text: &'a str, kept_bytes: &mut usize) -> &'a str {
+    let head = trace::truncate(text, MAX_FIELD_BYTES.saturating_sub(*kept_bytes));
+    *kept_bytes += head.len();
+    head
 }
 
 /// The bytes the trace spends keeping one field: the pair itself, its
