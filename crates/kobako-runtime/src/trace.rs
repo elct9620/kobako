@@ -151,9 +151,8 @@ pub trait Recorder: Send + Sync {
     /// exit gives wins over one recorded.
     fn record(&self, id: SpanId, payload: &Payload);
 
-    /// Count one event the run could not keep whole, though no entry was
-    /// refused: a guest's exit the endpoint would not write, or wrote cut
-    /// short.
+    /// Count one event the run could not keep, though no entry was refused:
+    /// a guest's exit the endpoint would not write.
     fn count_dropped(&self);
 }
 

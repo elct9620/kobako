@@ -119,4 +119,15 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
                    "network.peer.port, and the address the guest named as kobako.address")
     end
   end
+
+  # @behavior OB-090
+  def test_a_guest_span_that_left_fields_out_carries_how_many
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
+    execution = sandbox.eval(%(Kobako.instrument("parse", a: "y" * 3000, b: "y" * 3000) { 1 }))
+    attributes = span_of(execution, "parse")&.attributes
+
+    assert_equal [["a"], 1], [attributes&.keys&.grep_v(/\Akobako\./), attributes&.dig("kobako.dropped_fields")],
+                 "a guest's Kobako.instrument(\"parse\") with two 3000-byte text fields must become a span " \
+                 "carrying the first field and kobako.dropped_fields 1"
+  end
 end

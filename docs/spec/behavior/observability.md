@@ -550,7 +550,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, or `kobako.` key |
+| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, `dropped_fields`, or `kobako.` key |
 | Then | the call raises `ArgumentError` before its block runs |
 
 ## `OB-050` A guest span's label keeps 64 bytes
@@ -575,7 +575,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an open guest span |
 | When | the guest closes it with two text fields of 3000 bytes each |
-| Then | the exit keeps the first field and leaves out the second. The exit counts as dropped, as it was not kept whole |
+| Then | the exit keeps the first field and carries `dropped_fields: 1` for the second. The run drops no event, as the span stays whole |
 
 ## `OB-052` A guest's spans fill a room apart from kobako's
 
@@ -778,7 +778,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest closes it with 10000 fields, each an empty key without a value |
 | Then | the exit keeps only as many as 4096 bytes hold. Each field takes room of its own, so a guest cannot fill the record with empty ones |
 
-## `OB-069` A guest exit naming a key kobako writes closes its span without a payload
+## `OB-069` A guest exit naming a key kobako writes closes its span without its fields
 
 | Attribute | Value |
 | --- | --- |
@@ -787,8 +787,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | an open guest span |
-| When | the guest closes it with a `label`, `exception`, `forced`, or `kobako.` key among its fields |
-| Then | the span closes with no payload, and the exit counts as dropped. A later span thus never opens inside one its guest already left |
+| When | the guest closes it with a `label`, `exception`, `forced`, `dropped_fields`, or `kobako.` key among its fields |
+| Then | the span closes with none of those fields, counting each in `dropped_fields`. A later span thus never opens inside one its guest already left |
 
 ## `OB-070` A Service called while a response is held is recorded beside the request
 
@@ -1039,3 +1039,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, a Service that yields to a block, and a Service that raises `Interrupt` |
 | When | the guest's block calls the raising Service |
 | Then | the yielding Service's `service:call` exit carries `Interrupt` as its exception, as the run's root does |
+
+## `OB-090` An OpenTelemetry subscriber marks a guest span that left fields out
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-058` |
+| relates | `OB-051` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| When | the guest calls `Kobako.instrument` with two text fields of 3000 bytes each |
+| Then | the span carries the first field and `kobako.dropped_fields` of 1. OTLP counts a span's dropped attributes on the span, and the SDK gives no way to set that count |

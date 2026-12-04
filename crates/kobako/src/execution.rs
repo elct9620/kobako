@@ -79,10 +79,10 @@ impl Execution {
         self.trace.as_ref().map(|trace| trace.events.as_slice())
     }
 
-    /// How many events the run could not keep whole: each entry past its
-    /// record's room, counted once for it and its exit, and each guest exit
-    /// the record refused or cut short; `None` for a run left out of the
-    /// sample.
+    /// How many events the run could not keep: each entry past its record's
+    /// room, counted once for it and its exit, and each guest exit the record
+    /// refused. A span kept without some fields says so on its own exit;
+    /// `None` for a run left out of the sample.
     pub fn dropped_events(&self) -> Option<usize> {
         self.trace.as_ref().map(|trace| trace.dropped)
     }

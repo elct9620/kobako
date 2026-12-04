@@ -65,45 +65,38 @@ impl Spans {
             if !innermost {
                 recorder.count_dropped();
             } else if let Some(event) = self.open.pop().and_then(|open| open.event) {
-                let payload = payload_of(&exit);
-                if payload
-                    .as_ref()
-                    .is_none_or(|kept| kept.len() < sent_of(&exit))
-                {
-                    recorder.count_dropped();
-                }
-                recorder.exit(event, &payload.unwrap_or_default());
+                recorder.exit(event, &payload_of(&exit));
             }
         }
         CallReply::Ok(Vec::new())
     }
 }
 
-/// What `exit` records: its fields while they fit, then its exception.
-/// `None` when a field names a key kobako writes itself, so the span
-/// closes with nothing the guest sent.
-fn payload_of(exit: &SpanExit<'_>) -> Option<Vec<(Key, Value)>> {
-    if exit.fields.iter().any(|(key, _)| span::is_reserved(key)) {
-        return None;
-    }
+/// What `exit` records: its fields while they fit, how many it left out,
+/// and its exception. A field naming a key kobako writes itself leaves
+/// every field out, so the span closes with none the guest sent. The count
+/// rides the span, as OTLP counts a span's dropped attributes on it.
+fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
+    let refused = exit.fields.iter().any(|(key, _)| span::is_reserved(key));
     let mut kept = 0;
     let mut payload: Vec<(Key, Value)> = exit
         .fields
         .iter()
+        .take_while(|_| !refused)
         .map_while(|&(key, field)| {
             kept += size_of_field(key, field);
             (kept <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
+    let dropped = exit.fields.len() - payload.len();
+    if dropped > 0 {
+        let count = i64::try_from(dropped).unwrap_or(i64::MAX);
+        payload.push((Key::Borrowed("dropped_fields"), Value::Integer(count)));
+    }
     if let Some((class, message)) = exit.exception {
         payload.push((Key::Borrowed("exception"), Value::exception(class, message)));
     }
-    Some(payload)
-}
-
-/// How many pairs `exit` sent: its fields, and its exception if it has one.
-fn sent_of(exit: &SpanExit<'_>) -> usize {
-    exit.fields.len() + usize::from(exit.exception.is_some())
+    payload
 }
 
 /// The bytes the record spends keeping one field: the pair itself, its
@@ -159,6 +152,16 @@ mod tests {
         }
     }
 
+    fn dropped_fields_of(trace: &Trace) -> Option<i64> {
+        guest_exit(trace)?
+            .payload
+            .iter()
+            .find_map(|(key, value)| match (key.as_ref(), value) {
+                ("dropped_fields", Value::Integer(count)) => Some(*count),
+                _ => None,
+            })
+    }
+
     fn guest_exit(trace: &Trace) -> Option<&Event> {
         trace
             .events
@@ -201,10 +204,10 @@ mod tests {
             .map(|(key, _)| key.as_ref())
             .collect();
         assert_eq!(
-            (keys, trace.dropped),
-            (vec!["a"], 1),
-            "a guest exit with two 3000-byte text fields must keep the first, leave out the \
-             second, and count as dropped"
+            (keys, dropped_fields_of(&trace), trace.dropped),
+            (vec!["a", "dropped_fields"], Some(1), 0),
+            "a guest exit with two 3000-byte text fields must keep the first and count the second \
+             as one dropped field on its span, losing no event"
         );
     }
 
@@ -270,18 +273,28 @@ mod tests {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(0, exit(id, fields));
         });
+        let kept = MAX_FIELD_BYTES / size_of::<(Key, Value)>();
         assert_eq!(
-            guest_exit(&trace).map(|e| e.payload.len()),
-            Some(MAX_FIELD_BYTES / size_of::<(Key, Value)>()),
+            (
+                guest_exit(&trace).map(|e| e.payload.len()),
+                dropped_fields_of(&trace)
+            ),
+            (Some(kept + 1), i64::try_from(10_000 - kept).ok()),
             "a guest exit with 10000 fields of an empty key and no value must keep only as many \
-             as 4096 bytes hold"
+             as 4096 bytes hold, and count the rest as dropped fields"
         );
     }
 
     // @behavior OB-069
     #[test]
-    fn an_exit_naming_a_key_kobako_writes_closes_its_span_with_no_payload() {
-        for key in ["label", "exception", "forced", "kobako.event"] {
+    fn an_exit_naming_a_key_kobako_writes_closes_its_span_with_none_of_its_fields() {
+        for key in [
+            "label",
+            "exception",
+            "forced",
+            "dropped_fields",
+            "kobako.event",
+        ] {
             let trace = recorded(|spans, _| {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
                 spans.exit(
@@ -291,9 +304,12 @@ mod tests {
             });
             assert_eq!(
                 (guest_exit(&trace).map(|e| e.payload.clone()), trace.dropped),
-                (Some(Vec::new()), 1),
-                "a guest exit carrying the key {key:?} must close its span with no payload and be \
-                 counted as dropped"
+                (
+                    Some(vec![(Key::Borrowed("dropped_fields"), Value::Integer(2))]),
+                    0
+                ),
+                "a guest exit carrying the key {key:?} beside one other field must close its span \
+                 with both counted as dropped fields, losing no event"
             );
         }
     }

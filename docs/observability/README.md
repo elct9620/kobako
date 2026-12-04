@@ -107,13 +107,13 @@ Guest                     Endpoint                  Recorder
 
 - (a) The label, cut to 64 bytes, as Cloudflare cuts a span name.
 - (b) Every entry gets an id, so the guest never learns whether its run is recorded.
-- (c) The exit counts as dropped unless it closes the guest's innermost span, at the frame that opened it, and keeps every field.
+- (c) An exit that does not close the guest's innermost span, at the frame that opened it, counts as dropped. One that does carries `dropped_fields` when it kept only some fields, as OTLP counts a span's dropped attributes on that span.
 
 | Guard | Why |
 |---|---|
 | a room of 2048 events apart from kobako's | a guest cannot crowd out kobako's spans |
 | fields up to 4096 bytes, as Linux's `trace_marker` | one event stays one bounded write |
-| `label`, `exception`, `forced`, and `kobako.` keys refused | a guest cannot pass for kobako |
+| `label`, `exception`, `forced`, `dropped_fields`, and `kobako.` keys refused | a guest cannot pass for kobako |
 | a host without spans answers unsupported once | the guest runs each block unmarked |
 
 ## Sampling

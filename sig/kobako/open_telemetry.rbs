@@ -13,6 +13,7 @@ module Kobako
       GUEST_SPAN: String
       HTTP_REQUEST: String
       CONNECT: String
+      KOBAKO_EXIT_KEYS: Array[Symbol]
       KNOWN_METHODS: Array[String]
       KNOWN_METHODS_VARIABLE: String
       SIGNATURE_KEYS: Array[String]

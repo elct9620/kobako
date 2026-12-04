@@ -18,6 +18,9 @@ module Kobako
       HTTP_REQUEST = "net:http_request"
       CONNECT = "net:connect"
 
+      # The keys kobako adds to a guest's exit, which the guest cannot write.
+      KOBAKO_EXIT_KEYS = %i[forced dropped_fields].freeze
+
       # The methods the conventions know; another is recorded as +_OTHER+.
       KNOWN_METHODS = %w[CONNECT DELETE GET HEAD OPTIONS PATCH POST PUT QUERY TRACE].freeze
 
@@ -73,8 +76,10 @@ module Kobako
 
       def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
 
-      # A guest's keys stay its own, all but the one kobako adds.
-      def guest_attributes(payload) = payload.to_h { |key, value| [key == :forced ? "kobako.forced" : key.to_s, value] }
+      # A guest's keys stay its own, all but the ones kobako adds.
+      def guest_attributes(payload)
+        payload.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
+      end
 
       def known_method(method) = (method if known_methods.include?(method))
 

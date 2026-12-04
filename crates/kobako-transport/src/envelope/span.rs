@@ -15,7 +15,7 @@ const KIND_FLOAT: u8 = 3;
 const KIND_TEXT: u8 = 4;
 
 /// The keys kobako writes on a span itself.
-const RESERVED: [&str; 3] = ["label", "exception", "forced"];
+const RESERVED: [&str; 4] = ["label", "exception", "forced", "dropped_fields"];
 
 /// The prefix kobako's own names stand under.
 const RESERVED_PREFIX: &str = "kobako.";
@@ -209,13 +209,14 @@ mod tests {
                 "label",
                 "exception",
                 "forced",
+                "dropped_fields",
                 "kobako.event",
                 "rows",
                 "kobakos"
             ]
             .map(is_reserved),
-            [true, true, true, true, false, false],
-            "is_reserved must answer true for label, exception, forced, and a kobako. key alone"
+            [true, true, true, true, true, false, false],
+            "is_reserved must answer true for label, exception, forced, dropped_fields, and a kobako. key alone"
         );
     }
 
