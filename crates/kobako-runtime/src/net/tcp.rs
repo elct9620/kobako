@@ -1745,7 +1745,7 @@ mod tests {
             })
             .0
         };
-        // The exit the record holds before the entry the test opens after giving up.
+        // The exit the trace holds before the entry the test opens after giving up.
         let given_up = |events: Vec<crate::trace::Event>| {
             events
                 .iter()

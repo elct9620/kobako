@@ -121,7 +121,7 @@ fn a_guest_spans_exit_carries_the_payload_the_block_left() {
 
 // @behavior OB-004
 #[test]
-fn a_run_left_out_of_the_sample_carries_no_record() {
+fn a_run_left_out_of_the_sample_carries_no_trace() {
     let Some(sandbox) = real_sandbox_with(with_rate(0.0)) else {
         return;
     };

@@ -5,7 +5,7 @@ require "test_helper"
 # E2E — what a sampled run records of itself through the real Guest Binary:
 # its invocation as the root, its instantiation and its guest beneath it, and what a
 # failure leaves on the root's exit. A run left out of the sample carries no
-# record at all, which differs from a record that holds nothing.
+# trace at all, which differs from a trace that holds nothing.
 class TestObservabilityRecording < Minitest::Test
   include E2eGuestHelper
 
@@ -36,7 +36,7 @@ class TestObservabilityRecording < Minitest::Test
   end
 
   # @behavior OB-004
-  def test_a_run_left_out_of_the_sample_carries_no_record
+  def test_a_run_left_out_of_the_sample_carries_no_trace
     execution = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0).eval("1 + 1")
 
     assert_equal [nil, nil, nil], [execution.events, execution.dropped_events, execution.started_at],
@@ -100,7 +100,7 @@ class TestObservabilityRecording < Minitest::Test
   end
 
   # @behavior OB-097
-  def test_a_failure_message_utf8_cannot_spell_keeps_its_text_in_the_record
+  def test_a_failure_message_utf8_cannot_spell_keeps_its_text_in_the_trace
     service = Object.new
     def service.call = raise(ArgumentError, "bad \xFF byte".b)
     sandbox = sampled

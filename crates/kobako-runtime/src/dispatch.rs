@@ -18,7 +18,7 @@ use kobako_transport::envelope::{Call, CallReply};
 /// the runtime walks its 0-return wire-fault path. The bound handler is
 /// contracted to fold application failures into the Reply's fault arm, so
 /// an error signals that the handler raised rather than a normal dispatch
-/// outcome. It carries the exception the host kept, for the run's record,
+/// outcome. It carries the exception the host kept, for the run's trace,
 /// or `None` for what is no exception, as a `throw`.
 ///
 /// The `Call` borrows the buffer the runtime decoded, so a handler passes
@@ -41,7 +41,7 @@ pub trait DispatchHandler: Send + Sync {
 
 /// What a handler answers one Call with: the Reply the guest reads, and
 /// the failure behind a fault as the host knows it. The failure never
-/// reaches the guest; the run's record carries it, since the wire's fault
+/// reaches the guest; the run's trace carries it, since the wire's fault
 /// names no class.
 #[non_exhaustive]
 pub struct Answer {

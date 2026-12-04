@@ -380,7 +380,7 @@ impl Sandbox {
         };
         let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolved));
         // Decided once for the whole run, so a run is recorded whole or not
-        // at all; a run that never started drops its record.
+        // at all; a run that never started drops its trace.
         let buffer = draw_sample(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()

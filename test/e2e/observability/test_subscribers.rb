@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-# E2E — who a sampled run's record reaches once the run ends, through the
+# E2E — who a sampled run's trace reaches once the run ends, through the
 # real Guest Binary. The process-wide sample rate is process state with no
 # way back to unset, so each scenario that sets it runs in a child process; a
 # subscriber added to the process list is removed once its scenario ends.
