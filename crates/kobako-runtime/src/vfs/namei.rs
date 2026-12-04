@@ -540,11 +540,11 @@ impl Nameidata {
         how: &OpenHow,
         mode: FMode,
         mut follow: bool,
-    ) -> Result<Open, Errno> {
+    ) -> Result<OpenOutcome, Errno> {
         loop {
             if self.last_type != LastType::Norm {
                 self.handle_dots()?;
-                return Ok(Open { file: None, mode });
+                return Ok(OpenOutcome { file: None, mode });
             }
             if self.trailing_slash {
                 if how.create {
@@ -557,7 +557,7 @@ impl Nameidata {
                 if how.create && how.exclusive {
                     return Err(Errno::AlreadyExists);
                 }
-                return Ok(Open { file: None, mode });
+                return Ok(OpenOutcome { file: None, mode });
             }
             let (child, opened) = match self.lookup_fast_for_open(how)? {
                 Some(child) => {
@@ -565,7 +565,7 @@ impl Nameidata {
                     if child.inode().is_none() {
                         return Err(Errno::NotFound);
                     }
-                    (child, Open { file: None, mode })
+                    (child, OpenOutcome { file: None, mode })
                 }
                 None => self.lookup_open(how, mode)?,
             };
@@ -602,7 +602,11 @@ impl Nameidata {
     /// only where nothing stands, as `create_error` does. A Filesystem opening
     /// the file too finishes it through `do_dentry_open` here, as its
     /// `finish_open` does.
-    fn lookup_open(&mut self, how: &OpenHow, mode: FMode) -> Result<(Arc<Dentry>, Open), Errno> {
+    fn lookup_open(
+        &mut self,
+        how: &OpenHow,
+        mode: FMode,
+    ) -> Result<(Arc<Dentry>, OpenOutcome), Errno> {
         let got_write = match how.create || how.truncate || how.write {
             true => self.mnt.mnt_want_write(),
             false => Err(Errno::ReadOnlyFilesystem),
@@ -670,7 +674,7 @@ impl Nameidata {
             }
             None => None,
         };
-        Ok((child, Open { file, mode }))
+        Ok((child, OpenOutcome { file, mode }))
     }
 
     /// Whether the open may make the file `child` names here, as Linux's
@@ -898,7 +902,7 @@ fn do_o_path(nd: &mut Nameidata, op: &OpenFlags) -> Result<File, Errno> {
 
 /// What `lookup_open` leaves `do_open`, as Linux's open `file` carries
 /// `FMODE_OPENED` and `FMODE_CREATED` out of it.
-struct Open {
+struct OpenOutcome {
     file: Option<(Box<dyn FileOperations>, Vec<FileSecurity>)>,
     mode: FMode,
 }
@@ -913,7 +917,7 @@ struct Open {
 fn do_open(
     nd: &Nameidata,
     child: Arc<Dentry>,
-    opened: Open,
+    opened: OpenOutcome,
     op: &OpenFlags,
 ) -> Result<File, Errno> {
     let how = op.open_flag();

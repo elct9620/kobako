@@ -300,9 +300,9 @@ impl Visitor for MrbVisitor<'_> {
 
 /// Makes the elements of an array payload, building no array to hold them;
 /// anything but an array is refused.
-pub(crate) struct ItemsVisitor<'k>(pub(crate) MrbVisitor<'k>);
+pub(crate) struct ElementsVisitor<'k>(pub(crate) MrbVisitor<'k>);
 
-impl Visitor for ItemsVisitor<'_> {
+impl Visitor for ElementsVisitor<'_> {
     type Value = Vec<Value>;
 
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Vec<Value>, Error> {

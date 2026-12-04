@@ -53,7 +53,7 @@ pub trait Parker: Send + Sync {
     /// its signal is fatal while it waits has each wait end with
     /// `Errno::Restart`, takes the signal where it called from, and calls
     /// again. Every other wait is killable.
-    fn interruptible(&self) -> bool {
+    fn is_interruptible(&self) -> bool {
         false
     }
 }
@@ -188,9 +188,9 @@ pub fn pause<T>(f: impl FnOnce() -> T) -> T {
 /// pause, as a block a Service yields to runs the guest.
 pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     /// Puts the pause back however `f` ends.
-    struct Paused(Task, usize);
+    struct ResumeGuard(Task, usize);
 
-    impl Drop for Paused {
+    impl Drop for ResumeGuard {
         fn drop(&mut self) {
             let mut state = self.0.state();
             state.pausing = self.1;
@@ -206,7 +206,7 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
         state.end_pause();
         std::mem::take(&mut state.pausing)
     };
-    let _paused = Paused(current, pausing);
+    let _paused = ResumeGuard(current, pausing);
     f()
 }
 
@@ -409,9 +409,9 @@ impl Task {
 
     fn pause<T>(&self, f: impl FnOnce() -> T) -> T {
         /// Ends the pause however `f` ends.
-        struct Pausing<'a>(&'a Task);
+        struct PauseGuard<'a>(&'a Task);
 
-        impl Drop for Pausing<'_> {
+        impl Drop for PauseGuard<'_> {
             fn drop(&mut self) {
                 let mut state = self.0.state();
                 state.pausing -= 1;
@@ -428,7 +428,7 @@ impl Task {
             }
             state.pausing += 1;
         }
-        let _pausing = Pausing(self);
+        let _pausing = PauseGuard(self);
         f()
     }
 }
@@ -436,12 +436,12 @@ impl Task {
 /// A waiter standing where a signal of its thread's task wakes it, until
 /// dropped, as a Linux wait stands between `prepare_to_wait` and
 /// `finish_wait`.
-pub(crate) struct Waiting {
+pub(crate) struct WaitEntry {
     task: Task,
     waiter: Arc<Waiter>,
 }
 
-impl Drop for Waiting {
+impl Drop for WaitEntry {
     fn drop(&mut self) {
         self.task
             .sleeping()
@@ -453,10 +453,10 @@ impl Drop for Waiting {
 /// `prepare_to_wait` sets the task's state before the wait looks at what it
 /// waits for, so a signal landing between the look and the sleep still ends
 /// the sleep.
-pub(crate) fn prepare_to_wait(waiter: &Arc<Waiter>) -> Waiting {
+pub(crate) fn prepare_to_wait(waiter: &Arc<Waiter>) -> WaitEntry {
     let task = Task::current();
     task.sleeping().push(waiter.clone());
-    Waiting {
+    WaitEntry {
         task,
         waiter: waiter.clone(),
     }
@@ -609,12 +609,12 @@ pub(crate) fn signal_pending() -> bool {
 }
 
 /// Whether any signal ends a wait of the calling thread, as its frontend says.
-fn interruptible() -> bool {
+fn is_interruptible() -> bool {
     #[cfg(test)]
     if testing::waits_interruptible() {
         return true;
     }
-    PARKER.get().is_some_and(|parker| parker.interruptible())
+    PARKER.get().is_some_and(|parker| parker.is_interruptible())
 }
 
 /// Why the wait the calling thread is in is to end for the signal pending on
@@ -624,7 +624,7 @@ fn interruptible() -> bool {
 pub(crate) fn signal_pending_state() -> Option<Errno> {
     if fatal_signal_pending() {
         Some(Errno::Interrupted)
-    } else if signal_pending() && interruptible() {
+    } else if signal_pending() && is_interruptible() {
         Some(Errno::Restart)
     } else {
         None

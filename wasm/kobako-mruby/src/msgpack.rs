@@ -10,7 +10,7 @@
 
 mod convert;
 
-use convert::ItemsVisitor;
+use convert::ElementsVisitor;
 
 use beni::{ForEach, FromValue, RArray, RHash, Symbol, Value};
 use kobako_codec::msgpack::codec::{Decoder, Visitor};
@@ -72,7 +72,7 @@ impl PayloadCodec for MsgpackCodec {
     }
 
     fn decode_yield_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Vec<Value>, CodecError> {
-        read_sole(bytes, ItemsVisitor(kobako.mrb_visitor()))
+        read_sole(bytes, ElementsVisitor(kobako.mrb_visitor()))
     }
 }
 

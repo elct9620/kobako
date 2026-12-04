@@ -1727,7 +1727,7 @@ mod tests {
     // @behavior OB-080
     #[test]
     fn a_connect_the_guest_gives_up_closes_its_span_as_it_gives_up() {
-        use crate::trace::{forced, Phase as TracePhase, Recorder, TraceBuffer};
+        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer, FORCED};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let exit_of = |give_up: fn(&TcpSock)| {
             let sock = dial(listener.local_addr().unwrap());
@@ -1768,7 +1768,7 @@ mod tests {
                 })),
                 given_up(exit_of(|sock| sock.release())),
             ),
-            (Some(reset), Some(forced().to_vec())),
+            (Some(reset), Some(FORCED.to_vec())),
             "a guest's TCP connect still under way must close its net:connect span as the guest \
              gives it up: with ECONNRESET as the shutdown sets it, and as forced as the socket \
              is closed"

@@ -24,7 +24,7 @@ pub const GUEST_SPAN: &str = "guest:instrument";
 
 /// The bytes one text value keeps, as Linux caps one write to `trace_marker`
 /// at 4096 bytes.
-pub const MAX_TEXT: usize = 4096;
+pub const MAX_TEXT_BYTES: usize = 4096;
 
 /// What a `Recorder` answers an entry with, so the matching exit names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,10 +58,10 @@ pub enum Value {
 }
 
 impl Value {
-    /// `text` as a value, cut to `MAX_TEXT` bytes on a character boundary.
+    /// `text` as a value, cut to `MAX_TEXT_BYTES` bytes on a character boundary.
     pub fn text(text: impl Into<String>) -> Self {
         let mut text = text.into();
-        let kept = truncate(&text, MAX_TEXT).len();
+        let kept = truncate(&text, MAX_TEXT_BYTES).len();
         text.truncate(kept);
         Self::Text(text)
     }
@@ -207,7 +207,7 @@ impl Span {
 impl Drop for Span {
     fn drop(&mut self) {
         if let Some((recorder, id)) = self.0.take() {
-            recorder.exit(id, &forced());
+            recorder.exit(id, &FORCED);
         }
     }
 }
@@ -310,7 +310,7 @@ impl State {
         while self.open.len() > at {
             let (id, name) = self.open.pop().expect("a span open from `at` up");
             self.force_under(Some(id), time);
-            self.close(id, name, time, &forced());
+            self.close(id, name, time, &FORCED);
         }
     }
 
@@ -321,7 +321,7 @@ impl State {
             .partition(|&(_, _, under)| under == parent || parent.is_none());
         self.detached = staying;
         for (id, name, _) in ending {
-            self.close(id, name, time, &forced());
+            self.close(id, name, time, &FORCED);
         }
     }
 }
@@ -416,9 +416,7 @@ impl Recorder for TraceBuffer {
 }
 
 /// What an exit carries when the record closes its span for it.
-pub(crate) fn forced() -> [(Key, Value); 1] {
-    [(Key::Borrowed("forced"), Value::Bool(true))]
-}
+pub(crate) const FORCED: [(Key, Value); 1] = [(Key::Borrowed("forced"), Value::Bool(true))];
 
 /// The exit closing `id`, named as its entry so a reader needs no lookup.
 fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload) -> Event {
@@ -518,7 +516,7 @@ mod tests {
             "finishing must close the open spans innermost first"
         );
         assert!(
-            exits.iter().all(|e| e.payload == forced()),
+            exits.iter().all(|e| e.payload == FORCED),
             "an exit that finishing writes must be marked forced: true"
         );
     }
@@ -540,7 +538,7 @@ mod tests {
         assert_eq!(
             exits,
             [
-                (inner, forced().to_vec()),
+                (inner, FORCED.to_vec()),
                 (
                     outer,
                     vec![(Key::Borrowed("aborted"), Value::text("throw"))]
@@ -592,7 +590,7 @@ mod tests {
                 vec![
                     ("net:http_request", vec![]),
                     ("service:call", vec![]),
-                    ("sandbox:guest", forced().to_vec()),
+                    ("sandbox:guest", FORCED.to_vec()),
                 ]
             ),
             "a span opened while a detached one is open must name the span around both as its \
@@ -620,11 +618,7 @@ mod tests {
             .collect();
         assert_eq!(
             exits,
-            [
-                (request, forced().to_vec()),
-                (block, vec![]),
-                (guest, vec![])
-            ],
+            [(request, FORCED.to_vec()), (block, vec![]), (guest, vec![])],
             "a detached span still open as the span it opened under closes must close as forced \
              before it, and its own exit must write nothing more"
         );
@@ -674,12 +668,12 @@ mod tests {
 
     #[test]
     fn a_text_value_is_cut_on_a_character_boundary() {
-        let Value::Text(text) = Value::text("é".repeat(MAX_TEXT)) else {
+        let Value::Text(text) = Value::text("é".repeat(MAX_TEXT_BYTES)) else {
             unreachable!()
         };
         assert!(
-            text.len() <= MAX_TEXT,
-            "a text value must keep at most MAX_TEXT bytes"
+            text.len() <= MAX_TEXT_BYTES,
+            "a text value must keep at most MAX_TEXT_BYTES bytes"
         );
         assert!(
             text.chars().all(|c| c == 'é'),

@@ -13,7 +13,7 @@ use kobako_core::{enter_span, exit_span};
 use kobako_transport::envelope::{span, Field, SpanExit};
 
 /// A payload value as the exit carries it, owned until the exit is built.
-enum Owned {
+enum ExitValue {
     Nil,
     Bool(bool),
     Integer(i64),
@@ -87,7 +87,7 @@ fn key_name(mrb: &Mrb, key: Value) -> Result<String, Error> {
 }
 
 /// The payload's pairs in order, each value as the exit carries it.
-fn fields_of(mrb: &Mrb, payload: RHash) -> Result<Vec<(String, Owned)>, Error> {
+fn fields_of(mrb: &Mrb, payload: RHash) -> Result<Vec<(String, ExitValue)>, Error> {
     let keys = payload.keys(mrb).entries(mrb).collect::<Vec<_>>();
     keys.into_iter()
         .map(|key| {
@@ -100,29 +100,29 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> Result<Vec<(String, Owned)>, Error> {
 /// `value` as the exit carries it. A Symbol travels as its name; a value
 /// the wire has no kind for travels as its `inspect`, so the record still
 /// says what it was.
-fn owned_of(mrb: &Mrb, value: Value) -> Result<Owned, Error> {
+fn owned_of(mrb: &Mrb, value: Value) -> Result<ExitValue, Error> {
     if let Some(int) = i64::from_value(value) {
-        return Ok(Owned::Integer(int));
+        return Ok(ExitValue::Integer(int));
     }
     if let Some(float) = f64::from_value(value) {
-        return Ok(Owned::Float(float));
+        return Ok(ExitValue::Float(float));
     }
     Ok(match value.classname(mrb).as_str() {
-        "NilClass" => Owned::Nil,
-        "TrueClass" => Owned::Bool(true),
-        "FalseClass" => Owned::Bool(false),
-        "String" => Owned::Text(value.funcall(mrb, c"to_s", ())?),
-        "Symbol" => Owned::Text(key_name(mrb, value)?),
-        _ => Owned::Text(value.funcall(mrb, c"inspect", ())?),
+        "NilClass" => ExitValue::Nil,
+        "TrueClass" => ExitValue::Bool(true),
+        "FalseClass" => ExitValue::Bool(false),
+        "String" => ExitValue::Text(value.funcall(mrb, c"to_s", ())?),
+        "Symbol" => ExitValue::Text(key_name(mrb, value)?),
+        _ => ExitValue::Text(value.funcall(mrb, c"inspect", ())?),
     })
 }
 
-fn field_of(value: &Owned) -> Field<'_> {
+fn field_of(value: &ExitValue) -> Field<'_> {
     match value {
-        Owned::Nil => Field::Nil,
-        Owned::Bool(flag) => Field::Bool(*flag),
-        Owned::Integer(int) => Field::Integer(*int),
-        Owned::Float(float) => Field::float(*float),
-        Owned::Text(text) => Field::Text(text),
+        ExitValue::Nil => Field::Nil,
+        ExitValue::Bool(flag) => Field::Bool(*flag),
+        ExitValue::Integer(int) => Field::Integer(*int),
+        ExitValue::Float(float) => Field::float(*float),
+        ExitValue::Text(text) => Field::Text(text),
     }
 }

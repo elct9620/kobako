@@ -173,16 +173,16 @@ impl RunState {
     /// callbacks call finds the guest it belongs to.
     pub(super) fn lending<R>(&self, line: &Arc<Line>, serve: impl FnOnce() -> R) -> R {
         /// Takes the line back however `serve` ends.
-        struct Lent<'a>(&'a RunState);
+        struct LineGuard<'a>(&'a RunState);
 
-        impl Drop for Lent<'_> {
+        impl Drop for LineGuard<'_> {
             fn drop(&mut self) {
                 lock(&self.0.lines).pop();
             }
         }
 
         lock(&self.lines).push(line.clone());
-        let _lent = Lent(self);
+        let _line = LineGuard(self);
         serve()
     }
 

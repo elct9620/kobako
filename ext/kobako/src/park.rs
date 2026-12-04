@@ -27,7 +27,7 @@ use super::run;
 pub(crate) enum RubyParker {
     /// A pipe the Thread waits on through Ruby.
     #[cfg(unix)]
-    Pipe(pipe::Lent),
+    Pipe(pipe::WaitPipe),
     /// A parker of the Thread's own, slept on with the GVL given up.
     Region(Arc<dyn ThreadParker>),
 }
@@ -36,7 +36,7 @@ impl RubyParker {
     /// What a run's caller sleeps on while it waits for its guest. A Fiber
     /// scheduler takes the wait on a pipe, so the Thread's other Fibers run.
     pub(crate) fn for_run() -> Self {
-        Self::piped().unwrap_or_else(Self::region)
+        Self::pipe().unwrap_or_else(Self::region)
     }
 
     /// What a Thread sleeps on while it waits for a lock or an event of the
@@ -49,14 +49,14 @@ impl RubyParker {
         if scheduled {
             return Self::region();
         }
-        Self::piped().unwrap_or_else(Self::region)
+        Self::pipe().unwrap_or_else(Self::region)
     }
 
     /// A pipe to wait on, or `None` where the platform has no such wait or
     /// the process has no descriptor left for one.
-    fn piped() -> Option<Self> {
+    fn pipe() -> Option<Self> {
         #[cfg(unix)]
-        return pipe::Lent::take().map(Self::Pipe);
+        return pipe::WaitPipe::take().map(Self::Pipe);
         #[cfg(not(unix))]
         None
     }
@@ -154,7 +154,7 @@ impl Parker for RubyThreads {
         if handoff::on_guest() {
             return Arc::new(GuestParker {
                 own: sched::own_parker(),
-                wait: handoff::CountedWait::of_guest(),
+                wait: handoff::CountedWait::for_guest(),
             });
         }
         if current::on_ruby_thread() {
@@ -170,7 +170,7 @@ impl Parker for RubyThreads {
     /// A Ruby Thread has nobody to ask Ruby what woke it while it waits, so
     /// any signal ends its wait, and the entry that made the call asks. A
     /// guest's wait is killable: its caller is the one Ruby wakes.
-    fn interruptible(&self) -> bool {
+    fn is_interruptible(&self) -> bool {
         current::on_ruby_thread()
     }
 }
@@ -341,12 +341,12 @@ mod pipe {
         /// One wait's time, taken back once the wait ended. The timer writes
         /// under the lock a time is taken back under, so it never writes a
         /// pipe its wait is done with.
-        pub(super) struct Armed {
+        pub(super) struct Deadline {
             timers: Arc<Timers>,
             key: (Instant, u64),
         }
 
-        impl Drop for Armed {
+        impl Drop for Deadline {
             fn drop(&mut self) {
                 self.timers.due().remove(&self.key);
             }
@@ -354,7 +354,7 @@ mod pipe {
 
         /// Have the pipe `write` ends written at `at`, or `None` where the
         /// process has no thread for the timer.
-        pub(super) fn arm(at: Instant, write: c_int) -> Option<Armed> {
+        pub(super) fn arm(at: Instant, write: c_int) -> Option<Deadline> {
             let timers = TIMERS.with(|timers| {
                 if timers.is_none() {
                     let started = Arc::<Timers>::default();
@@ -370,7 +370,7 @@ mod pipe {
             let key = (at, NEXT.fetch_add(1, Ordering::Relaxed));
             timers.due().insert(key, write);
             timers.changed.notify_one();
-            Some(Armed { timers, key })
+            Some(Deadline { timers, key })
         }
     }
 
@@ -401,9 +401,9 @@ mod pipe {
 
     /// A pipe one Thread waits on: the kept one, or one opened for the wait
     /// and closed after it where the kept one is taken.
-    pub(crate) struct Lent(Option<Pipe>);
+    pub(crate) struct WaitPipe(Option<Pipe>);
 
-    impl Lent {
+    impl WaitPipe {
         /// A pipe to wait on, or `None` where the kept one is taken and the
         /// process has no descriptor left for another.
         pub(super) fn take() -> Option<Self> {
@@ -425,7 +425,7 @@ mod pipe {
         }
     }
 
-    impl Drop for Lent {
+    impl Drop for WaitPipe {
         fn drop(&mut self) {
             let Some(pipe) = self.0.take() else {
                 return;

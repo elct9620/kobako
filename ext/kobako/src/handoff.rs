@@ -478,12 +478,12 @@ pub(crate) struct CountedWait {
 
 impl CountedWait {
     /// A wait of the calling guest's thread, not yet asleep.
-    pub(crate) fn of_guest() -> Self {
+    pub(crate) fn for_guest() -> Self {
         let line = line().expect("only a guest's thread waits through its caller");
-        Self::among(line.waiting.clone())
+        Self::new(line.waiting.clone())
     }
 
-    fn among(waiting: Arc<AtomicUsize>) -> Self {
+    fn new(waiting: Arc<AtomicUsize>) -> Self {
         Self {
             waiting,
             slept: AtomicBool::new(false),
@@ -591,7 +591,7 @@ impl GuestThreads {
         if worker.is_none() {
             self.started += 1;
         }
-        Some(GuestThread::holding(worker))
+        Some(GuestThread::new(worker))
     }
 
     /// Hand a thread to each run waiting for one, the first to come first,
@@ -626,7 +626,7 @@ pub(crate) struct GuestThread {
 }
 
 impl GuestThread {
-    fn holding(worker: Option<Worker>) -> Self {
+    fn new(worker: Option<Worker>) -> Self {
         Self { worker, held: true }
     }
 
@@ -715,14 +715,14 @@ impl QueuedRun {
     /// or Ruby wakes it. `None` where Ruby woke it first, and `Err` with what
     /// Ruby raised into the sleep.
     pub(crate) fn wait(&self) -> Result<Option<GuestThread>, MagnusError> {
-        if let Some(guest) = self.handed() {
+        if let Some(guest) = self.take_handed() {
             return Ok(Some(guest));
         }
         self.caller.wait(None)?;
-        Ok(self.handed())
+        Ok(self.take_handed())
     }
 
-    fn handed(&self) -> Option<GuestThread> {
+    fn take_handed(&self) -> Option<GuestThread> {
         self.guest
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -733,7 +733,7 @@ impl QueuedRun {
     /// to it meanwhile and not taken goes to the next run waiting.
     pub(crate) fn leave(self: &Arc<Self>) {
         guest_threads(|guests| guests.queued.retain(|run| !Arc::ptr_eq(run, self)));
-        drop(self.handed());
+        drop(self.take_handed());
     }
 }
 
@@ -917,14 +917,14 @@ mod tests {
     fn a_wait_counts_once_from_its_first_sleep_until_it_goes_however_often_it_sleeps() {
         let waiting = Arc::new(AtomicUsize::new(0));
         let counted = || waiting.load(Ordering::SeqCst);
-        let wait = CountedWait::among(waiting.clone());
+        let wait = CountedWait::new(waiting.clone());
         let before = counted();
         wait.sleep();
         let asleep = counted();
         wait.sleep();
         let asleep_again = counted();
         drop(wait);
-        drop(CountedWait::among(waiting.clone()));
+        drop(CountedWait::new(waiting.clone()));
         assert_eq!(
             [before, asleep, asleep_again, counted()],
             [0, 1, 1, 0],

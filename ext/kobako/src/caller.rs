@@ -57,7 +57,7 @@ where
 {
     run::refuse_beside_guest(ruby)?;
     let scheduled = scheduler_takes_waits();
-    let guest = guest_thread(ruby, waiting, scheduled)?;
+    let guest = take_guest_thread(ruby, waiting, scheduled)?;
     let run = run::Run::enter(ruby, waiting, release && scheduled)?;
     let f = setup()?;
     let (ran, gvl) = serve(ruby, release, waiting, run.state(), guest, f)?;
@@ -76,7 +76,7 @@ where
 /// starts under another raises `TrapError` there instead, as the run it
 /// starts under keeps a thread until this one returns. `scheduled` says a
 /// Fiber scheduler takes the wait, whether the run keeps the GVL or not.
-fn guest_thread(
+fn take_guest_thread(
     ruby: &Ruby,
     waiting: &Arc<AtomicUsize>,
     scheduled: bool,

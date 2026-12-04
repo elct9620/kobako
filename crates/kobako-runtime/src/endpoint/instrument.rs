@@ -9,15 +9,15 @@
 
 use kobako_transport::envelope::{span, CallReply, Field, SpanEntry, SpanExit};
 
-use crate::trace::{self, Key, SpanId, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT};
+use crate::trace::{self, Key, SpanId, Value, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES};
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
 /// bytes.
-pub const MAX_LABEL: usize = 64;
+pub const MAX_LABEL_BYTES: usize = 64;
 
 /// The bytes a span exit's fields keep together, as Linux caps one write
 /// to `trace_marker`.
-pub const MAX_FIELD_BYTES: usize = MAX_TEXT;
+pub const MAX_FIELD_BYTES: usize = MAX_TEXT_BYTES;
 
 /// The guest spans open at once, as many as the guest's room can keep.
 const MAX_OPEN: usize = MAX_GUEST_EVENTS / 2;
@@ -26,12 +26,12 @@ const MAX_OPEN: usize = MAX_GUEST_EVENTS / 2;
 #[derive(Default)]
 pub struct Spans {
     next_id: u32,
-    open: Vec<Open>,
+    open: Vec<GuestSpan>,
 }
 
 /// A guest span: the id its entry was answered with, the dispatch frame it
 /// opened at, and the event the record kept for it, if it kept one.
-struct Open {
+struct GuestSpan {
     id: u32,
     frame: u32,
     event: Option<SpanId>,
@@ -44,9 +44,9 @@ impl Spans {
         self.next_id = self.next_id.wrapping_add(1);
         if let Some(recorder) = trace::recorder() {
             if self.open.len() < MAX_OPEN {
-                let label = Value::text(trace::truncate(entry.label, MAX_LABEL));
+                let label = Value::text(trace::truncate(entry.label, MAX_LABEL_BYTES));
                 let event = recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed("label"), label)]);
-                self.open.push(Open { id, frame, event });
+                self.open.push(GuestSpan { id, frame, event });
             } else {
                 recorder.count_dropped();
             }
