@@ -1,6 +1,10 @@
 //! Giving the GVL up and taking it back, for what a guest asks of Ruby and
 //! for a Thread that sleeps on a parker of its own.
 //!
+//! What the guest asks of Ruby is traced as a span here, as its answer
+//! crosses back: `reenter_as_span` for any call, and `ask_policy` for a
+//! policy, which allows only on `true` and refuses on what it raises.
+//!
 //! `reenter` is how the guest's thread asks, and runs inline where the GVL is
 //! already held, so a callback takes interrupts as the Host App's own mask
 //! allows.

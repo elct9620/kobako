@@ -106,18 +106,18 @@ fn text_of(mrb: &Mrb, value: Value, method: &CStr) -> Result<String, Error> {
 /// many pairs it left out because reading one raised.
 fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, ExitValue)>, u32) {
     let keys = payload.keys(mrb).entries(mrb).collect::<Vec<_>>();
-    let mut dropped = 0;
+    let mut dropped_fields = 0;
     let fields = keys
         .into_iter()
         .filter_map(|key| {
             let field = payload
                 .aref(mrb, key)
                 .and_then(|value: Value| Ok((key_name_of(mrb, key)?, exit_value_of(mrb, value)?)));
-            dropped += u32::from(field.is_err());
+            dropped_fields += u32::from(field.is_err());
             field.ok()
         })
         .collect();
-    (fields, dropped)
+    (fields, dropped_fields)
 }
 
 /// `value` as the exit carries it. A Symbol travels as its name; a value
