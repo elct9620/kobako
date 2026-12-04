@@ -30,6 +30,7 @@ use kobako_runtime::Errno;
 
 use crate::errors::errno_of;
 use crate::pinned_value::PinnedValue;
+use crate::runtime::exception_of;
 use crate::{gvl, run};
 
 /// The Ruby object behind a Mount or a Layer. Whatever holds it on the
@@ -152,7 +153,7 @@ fn ask_or<T>(
             return missing;
         }
         answer(&ruby, object).map_err(|err| match run::hold(&ruby, err) {
-            Err(err) => to_error(err),
+            Err(err) => to_error(&ruby, err),
             // The invocation ends before the guest reads this.
             Ok(()) => Errno::Other(String::new()),
         })
@@ -192,11 +193,18 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 }
 
 /// What the nearest Ruby `Errno` class of `err` stands for; anything else is
-/// `Other`, which reaches the guest as `EIO`.
-fn to_error(err: MagnusError) -> Errno {
+/// `Other`, which reaches the guest as `EIO` and keeps the exception, as the
+/// run's trace names one, for the Host App alone.
+fn to_error(ruby: &Ruby, err: MagnusError) -> Errno {
     err.value()
         .and_then(|exception| errno_of(exception.class()))
-        .unwrap_or_else(|| Errno::Other(err.to_string()))
+        .unwrap_or_else(|| {
+            Errno::Other(
+                exception_of(ruby, &err)
+                    .map(|raised| format!("{}: {}", raised.class, raised.message))
+                    .unwrap_or_default(),
+            )
+        })
 }
 
 /// `File::Constants` flags for `how`, read from Ruby since their

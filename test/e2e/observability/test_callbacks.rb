@@ -17,6 +17,12 @@ class TestObservabilityCallbacks < Minitest::Test
     def stat(_path) = File.stat(__FILE__)
   end
 
+  # A Ruby Filesystem whose open fails with no errno.
+  class FailingFilesystem
+    def open(_path, _flags) = raise("no disk")
+    def stat(_path) = File.stat(__FILE__)
+  end
+
   RESCUED = <<~RUBY
     begin
       %<script>s
@@ -49,6 +55,18 @@ class TestObservabilityCallbacks < Minitest::Test
                  [value, entry&.payload, exit&.payload],
                  "a guest's File.read through a Ruby Filesystem whose open raises Errno::EPERM must record a " \
                  "filesystem:call span naming open, closed with Errno::EPERM as its exception's class"
+  end
+
+  # @behavior OB-099
+  def test_a_ruby_filesystems_failure_with_no_errno_records_the_host_apps_exception
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", FailingFilesystem.new)
+    value, _entry, exit = rescued(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
+
+    assert_equal ["Errno::EIO", { exception: ["Errno::EIO", "RuntimeError: no disk"] }],
+                 [value, exit&.payload],
+                 "a guest's File.read through a Ruby Filesystem whose open raises RuntimeError 'no disk' must " \
+                 "rescue Errno::EIO, and close filesystem:call with Errno::EIO and the RuntimeError's class " \
+                 "and message"
   end
 
   # @behavior OB-065

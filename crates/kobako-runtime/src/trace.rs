@@ -73,15 +73,16 @@ impl Value {
     }
 
     /// The failure a call failing with `err` records, whichever side of the
-    /// frontend wrote it: the class Ruby raises for its POSIX name, as
-    /// `Errno::ENOENT`, or `SystemCallError` for one without a name, as Ruby
-    /// raises for an errno it has no class for.
+    /// frontend wrote it: the class the guest's Ruby rescues for it, as
+    /// `Errno::ENOENT`, and its name. One with no POSIX name reaches the
+    /// guest as `EIO`, so it records `Errno::EIO` and what it knows of the
+    /// failure, which the guest never reads.
     pub fn errno_exception(err: &crate::Errno) -> Self {
-        let class = match err.posix_name() {
-            Some(name) => format!("Errno::{name}"),
-            None => "SystemCallError".to_owned(),
-        };
-        Self::exception(class, format!("{err:?}"))
+        let class = format!("Errno::{}", err.posix_name().unwrap_or("EIO"));
+        match err {
+            crate::Errno::Other(known) => Self::exception(class, known.clone()),
+            _ => Self::exception(class, format!("{err:?}")),
+        }
     }
 }
 
@@ -571,10 +572,10 @@ mod tests {
             ),
             (
                 Value::exception("Errno::ECONNREFUSED", "ConnectionRefused"),
-                Value::exception("SystemCallError", "Other(\"odd\")"),
+                Value::exception("Errno::EIO", "odd"),
             ),
             "a refused connect must be recorded as Errno::ECONNREFUSED, and a failure with no \
-             POSIX name as SystemCallError"
+             POSIX name as the Errno::EIO the guest rescues, with what it knows of the failure"
         );
     }
 

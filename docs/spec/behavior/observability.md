@@ -1153,3 +1153,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an open guest span |
 | When | the guest closes it with an exception whose message is 3000 bytes, and a text field of 3000 bytes |
 | Then | the exit carries the exception whole and `dropped_fields: 1`, as the exception takes its room first. A longer message keeps only what the room holds |
+
+## `OB-099` A Ruby Filesystem's failure with no errno records the Host App's exception
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-064` |
+| relates | `OB-097` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox, with a Ruby Filesystem mounted whose `open` raises `RuntimeError` |
+| When | the guest opens a file there and rescues the failure |
+| Then | the guest rescues `Errno::EIO`, and the `filesystem:call` exit names `Errno::EIO` with the `RuntimeError`'s class and message |

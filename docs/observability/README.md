@@ -72,6 +72,7 @@ An exception is a class and a message. kobako's own failures have no Ruby except
 |---|---|---|
 | a run, a Service, or a guest's block | the Ruby exception's class | its message |
 | a system call, as a connect or a Ruby Filesystem's method | the `Errno` class Ruby raises, as `Errno::ECONNREFUSED` | the failure's name |
+| a system call failing with no errno, as a Ruby Filesystem raising `RuntimeError` | `Errno::EIO`, the class the guest rescues | what the host knows of it, as the Host App's exception, which the guest never reads |
 | an HTTP request | `HttpError` | the failure's kind, as `Denied` |
 | a name lookup | `LookupError` | the failure's kind, as `NoName` |
 | a yield the guest does not serve | `YieldError` | `Unsupported` |
