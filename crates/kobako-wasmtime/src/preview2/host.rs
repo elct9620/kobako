@@ -1372,8 +1372,8 @@ mod tests {
             &self,
             _call: kobako_transport::envelope::Call<'_>,
             _yielder: &mut dyn kobako_runtime::yielder::Yielder,
-        ) -> Option<kobako_runtime::Answer> {
-            None
+        ) -> Result<kobako_runtime::Answer, Option<kobako_runtime::Exception>> {
+            Err(None)
         }
 
         fn abandoned(&self) -> bool {

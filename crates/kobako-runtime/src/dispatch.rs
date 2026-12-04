@@ -14,16 +14,21 @@ use kobako_transport::envelope::{Call, CallReply};
 ///
 /// `dispatch` receives the decoded Call plus a `Yielder` for re-entering
 /// the in-flight guest when a Service method yields to a block, and returns
-/// the Answer — or `None` when the handler itself failed, in which case the
-/// runtime walks its 0-return wire-fault path. The bound handler is
+/// the Answer — or an error when the handler itself failed, in which case
+/// the runtime walks its 0-return wire-fault path. The bound handler is
 /// contracted to fold application failures into the Reply's fault arm, so
-/// `None` signals a contract violation (the handler raised) rather than a
-/// normal dispatch outcome.
+/// an error signals that the handler raised rather than a normal dispatch
+/// outcome. It carries the exception the host kept, for the run's record,
+/// or `None` for what is no exception, as a `throw`.
 ///
 /// The `Call` borrows the buffer the runtime decoded, so a handler passes
 /// the payload onward without copying it first.
 pub trait DispatchHandler: Send + Sync {
-    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn Yielder) -> Option<Answer>;
+    fn dispatch(
+        &self,
+        call: Call<'_>,
+        yielder: &mut dyn Yielder,
+    ) -> Result<Answer, Option<Exception>>;
 
     /// Whether the host gave up on this invocation, as when one of its
     /// callbacks raised something meant for the host rather than the
@@ -65,6 +70,7 @@ impl Answer {
 /// A Service's failure as its host names it: a class and a message, both
 /// opaque to the runtime.
 #[non_exhaustive]
+#[derive(Debug)]
 pub struct Exception {
     pub class: String,
     pub message: String,

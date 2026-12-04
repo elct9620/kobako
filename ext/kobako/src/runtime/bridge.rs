@@ -190,6 +190,36 @@ impl GuestYielder {
 /// and the `[class, message]` of the exception behind a fault.
 type ProcAnswer = (Symbol, RString, Option<RString>, Option<(RString, RString)>);
 
+/// The Answer the Proc's arm names. The ok arm carries payload bytes the
+/// codec owns; the fault arm carries the Fault's own two fields, which the
+/// envelope types — so Ruby names a category rather than encoding one —
+/// beside the exception behind it, which only the run's record carries. A
+/// block exit carries nothing, since nothing of it crosses. An arm or
+/// category outside the closed set cannot come from the public API, so it
+/// fails the dispatch rather than degrading.
+fn answer_of(
+    arm: Symbol,
+    body: RString,
+    kind: Option<RString>,
+    exception: Option<(RString, RString)>,
+) -> Option<Answer> {
+    match arm.name().ok()?.as_ref() {
+        ARM_OK => Some(Answer::new(CallReply::Ok(crate::to_bytes(body)))),
+        ARM_BREAK => Some(Answer::new(CallReply::Break)),
+        ARM_FAULT => {
+            let (class, message) = exception?;
+            Some(Answer::failed(
+                CallReply::Fault(Fault::new(
+                    FaultKind::from_name(&kind?.to_string().ok()?)?,
+                    body.to_string().ok()?,
+                )),
+                Exception::new(class.to_string().ok()?, message.to_string().ok()?),
+            ))
+        }
+        _ => None,
+    }
+}
+
 pub(super) struct RubyDispatchHandler {
     on_dispatch: Opaque<Value>,
     open: Arc<OpenFrames>,
@@ -209,8 +239,13 @@ impl DispatchHandler for RubyDispatchHandler {
     /// which keeps a large payload's strings shared with the buffer rather
     /// than copied. The Proc folds every `StandardError` a Service raises into
     /// the Reply's fault arm, so whatever escapes it is held for the host and
-    /// answered as `None`, ending the invocation.
-    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn Yielder) -> Option<Answer> {
+    /// answered as an error carrying it for the run's record, ending the
+    /// invocation.
+    fn dispatch(
+        &self,
+        call: Call<'_>,
+        yielder: &mut dyn Yielder,
+    ) -> Result<Answer, Option<Exception>> {
         // The guest's thread hands the whole callback to the Fiber that called
         // the invocation (#eval or #run), which holds the GVL, before any Ruby
         // VALUE is touched; `None` once that caller is gone.
@@ -253,35 +288,14 @@ impl DispatchHandler for RubyDispatchHandler {
             let (arm, body, kind, exception) = match answer {
                 Ok(answer) => answer,
                 Err(error) => {
+                    let kept = super::exception_of(&ruby, &error);
                     crate::run::keep(error);
-                    return None;
+                    return Err(kept);
                 }
             };
-            // The ok arm carries payload bytes the codec owns; the fault
-            // arm carries the Fault's own two fields, which the envelope
-            // types — so Ruby names a category rather than encoding one —
-            // beside the exception behind it, which only the run's record
-            // carries. A block exit carries nothing, since nothing of it
-            // crosses. An arm or category outside the closed set cannot
-            // come from the public API, so it fails the dispatch rather
-            // than degrading.
-            match arm.name().ok()?.as_ref() {
-                ARM_OK => Some(Answer::new(CallReply::Ok(crate::to_bytes(body)))),
-                ARM_BREAK => Some(Answer::new(CallReply::Break)),
-                ARM_FAULT => {
-                    let (class, message) = exception?;
-                    Some(Answer::failed(
-                        CallReply::Fault(Fault::new(
-                            FaultKind::from_name(&kind?.to_string().ok()?)?,
-                            body.to_string().ok()?,
-                        )),
-                        Exception::new(class.to_string().ok()?, message.to_string().ok()?),
-                    ))
-                }
-                _ => None,
-            }
+            answer_of(arm, body, kind, exception).ok_or(None)
         })
-        .flatten()
+        .unwrap_or(Err(None))
     }
 
     fn abandoned(&self) -> bool {

@@ -212,8 +212,8 @@ mod tests {
             &self,
             _call: kobako_transport::envelope::Call<'_>,
             _yielder: &mut dyn crate::yielder::Yielder,
-        ) -> Option<crate::dispatch::Answer> {
-            None
+        ) -> Result<crate::dispatch::Answer, Option<crate::dispatch::Exception>> {
+            Err(None)
         }
 
         fn abandoned(&self) -> bool {

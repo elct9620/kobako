@@ -7,15 +7,19 @@ use crate::support;
 
 use std::sync::Arc;
 
-use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Runtime, Yielder};
+use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Exception, Runtime, Yielder};
 use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble};
 
 /// Answers every Call with one byte more than a message carries.
 struct AnswersTooMuch;
 
 impl DispatchHandler for AnswersTooMuch {
-    fn dispatch(&self, _call: Call<'_>, _yielder: &mut dyn Yielder) -> Option<Answer> {
-        Some(Answer::new(CallReply::Ok(vec![0xc0; (16 << 20) + 1])))
+    fn dispatch(
+        &self,
+        _call: Call<'_>,
+        _yielder: &mut dyn Yielder,
+    ) -> Result<Answer, Option<Exception>> {
+        Ok(Answer::new(CallReply::Ok(vec![0xc0; (16 << 20) + 1])))
     }
 }
 
@@ -23,8 +27,12 @@ impl DispatchHandler for AnswersTooMuch {
 struct AnswersNothing;
 
 impl DispatchHandler for AnswersNothing {
-    fn dispatch(&self, _call: Call<'_>, _yielder: &mut dyn Yielder) -> Option<Answer> {
-        None
+    fn dispatch(
+        &self,
+        _call: Call<'_>,
+        _yielder: &mut dyn Yielder,
+    ) -> Result<Answer, Option<Exception>> {
+        Err(None)
     }
 }
 

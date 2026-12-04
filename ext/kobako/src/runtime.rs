@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kobako_runtime::dispatch::DispatchHandler;
+use kobako_runtime::dispatch::{DispatchHandler, Exception};
 use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
@@ -71,19 +71,15 @@ fn ended_by(
         )]
     };
     if let Some(held) = held {
-        return match held.error().error_type() {
-            ErrorType::Jump(tag) => vec![(
+        if let ErrorType::Jump(tag) = held.error().error_type() {
+            return vec![(
                 Key::Borrowed("aborted"),
                 TraceValue::text(tag.to_string().to_lowercase()),
-            )],
-            ErrorType::Error(class, message) => {
-                exception(class_name(ruby, *class), message.to_string())
-            }
-            ErrorType::Exception(raised) => exception(
-                class_name(ruby, raised.class()),
-                raised.funcall("message", ()).unwrap_or_default(),
-            ),
-        };
+            )];
+        }
+        return exception_of(ruby, held.error())
+            .map(|raised| exception(raised.class, raised.message))
+            .unwrap_or_default();
     }
     match &snapshot.completion {
         Completion::Trap(trap) => exception(
@@ -102,6 +98,24 @@ fn ended_by(
 }
 
 /// The name `Module#name` gives `class`, empty for an anonymous one.
+/// `error` as the run's record names an exception, by its class and
+/// message; `None` for what is no exception, as a `throw`.
+pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
+    match error.error_type() {
+        ErrorType::Jump(_) => None,
+        ErrorType::Error(class, message) => Some(Exception::new(
+            class_name(ruby, *class),
+            message.to_string(),
+        )),
+        ErrorType::Exception(raised) => Some(Exception::new(
+            class_name(ruby, raised.class()),
+            raised
+                .funcall::<_, _, String>("message", ())
+                .unwrap_or_default(),
+        )),
+    }
+}
+
 fn class_name(ruby: &Ruby, class: impl IntoValue) -> String {
     class
         .into_value_with(ruby)

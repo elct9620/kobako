@@ -22,7 +22,7 @@ use super::buffer::{
 };
 use super::instrument::Spans;
 use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
-use crate::dispatch::DispatchHandler;
+use crate::dispatch::{Answer, DispatchHandler};
 use crate::error::Trap;
 use crate::sched;
 use crate::trace::{Key, Span, Value};
@@ -225,27 +225,32 @@ fn reply_to<G: GuestInstance>(
         calls.open - 1
     };
     // A Service is the Host App's code, so the run pauses while it answers.
-    // A handler that raised lets its span go unclosed, which closes it as
-    // forced.
+    // A handler that raised closes its span with the exception the host
+    // kept, as the run's root does, or as forced for what is no exception.
     let span = Span::enter("service:call", &call_payload(&call));
     let answer = {
         let mut yielder = FrameYielder { guest, frame };
         sched::pause(|| handler.dispatch(call, &mut yielder))
     };
     guest.calls().open -= 1;
-    let answer = answer.ok_or(
-        "a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug",
-    )?;
+    let (answer, failed) = match answer {
+        Ok(Answer { reply, exception }) => (Ok(reply), exception),
+        Err(kept) => (
+            Err("a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug"),
+            kept,
+        ),
+    };
     if let Some(span) = span {
-        match &answer.exception {
-            Some(failed) => span.exit(&[(
+        match (&failed, &answer) {
+            (Some(failed), _) => span.exit(&[(
                 Key::Borrowed("exception"),
                 Value::exception(failed.class.as_str(), failed.message.as_str()),
             )]),
-            None => span.exit(&[]),
+            (None, Ok(_)) => span.exit(&[]),
+            (None, Err(_)) => drop(span),
         }
     }
-    Ok(answer.reply)
+    answer
 }
 
 /// The request the guest hands the upcall import. Its `(ptr, len)` are

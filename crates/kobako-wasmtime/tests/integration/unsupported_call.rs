@@ -7,14 +7,18 @@ use crate::support;
 
 use std::sync::Arc;
 
-use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Runtime, Yielder};
+use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Exception, Runtime, Yielder};
 use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble, Unsupported};
 
 struct ServesNoCall;
 
 impl DispatchHandler for ServesNoCall {
-    fn dispatch(&self, _call: Call<'_>, _yielder: &mut dyn Yielder) -> Option<Answer> {
-        Some(Answer::new(CallReply::Unsupported(Unsupported::new(
+    fn dispatch(
+        &self,
+        _call: Call<'_>,
+        _yielder: &mut dyn Yielder,
+    ) -> Result<Answer, Option<Exception>> {
+        Ok(Answer::new(CallReply::Unsupported(Unsupported::new(
             "no calls here",
         ))))
     }

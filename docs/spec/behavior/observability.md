@@ -976,3 +976,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | three subscribers, the first two of which raise |
 | When | the Host App evaluates a script |
 | Then | the first one's error reaches the caller, and a warning names the second one's error |
+
+## `OB-085` A Service that ends the run closes its call with what ended it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+| relates | `OB-019` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service that raises `Interrupt` |
+| When | the guest calls the Service |
+| Then | the `service:call` exit carries `Interrupt` as its exception, as the run's root does. A Service that throws closes it as forced |

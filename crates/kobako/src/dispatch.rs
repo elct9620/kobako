@@ -106,13 +106,17 @@ impl CatalogHandler {
 }
 
 impl DispatchHandler for CatalogHandler {
-    /// `None` is reserved for "the handler itself failed"; this
+    /// An error is reserved for "the handler itself failed"; this
     /// handler reifies every failure as an envelope instead. A Rust
     /// Service fails with a `Fault` rather than an exception, so its kind
     /// names the failure the run records.
-    fn dispatch(&self, call: Call<'_>, yielder: &mut dyn RawYielder) -> Option<DispatchAnswer> {
+    fn dispatch(
+        &self,
+        call: Call<'_>,
+        yielder: &mut dyn RawYielder,
+    ) -> Result<DispatchAnswer, Option<Exception>> {
         let reply = self.answer(&call, yielder);
-        Some(match &reply {
+        Ok(match &reply {
             CallReply::Fault(fault) => {
                 let exception = Exception::new(fault.kind.name(), fault.message.as_str());
                 DispatchAnswer::failed(reply, exception)
@@ -350,7 +354,7 @@ mod tests {
         let bytes = request.encode();
         let reply = handler
             .dispatch(Call::decode(&bytes).unwrap(), yielder)
-            .expect("this handler never returns None");
+            .expect("this handler never fails itself");
         answer(reply)
     }
 
@@ -575,7 +579,7 @@ mod tests {
         };
         let reply = handler()
             .dispatch(call, &mut NoYield)
-            .expect("this handler never returns None");
+            .expect("this handler never fails itself");
         assert_eq!(
             fault_type(&answer(reply)),
             "internal",
@@ -605,7 +609,7 @@ mod tests {
             };
             let reply = handler
                 .dispatch(call, &mut NoYield)
-                .expect("this handler never returns None");
+                .expect("this handler never fails itself");
             fault_type(&answer(reply)).to_string()
         });
         assert_eq!(

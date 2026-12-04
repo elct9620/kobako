@@ -50,6 +50,19 @@ class TestObservabilityHeldEndings < Minitest::Test
       "1true",
       "a Service raising Interrupt must reach the subscriber with that Interrupt, the one the caller rescues"
     ],
+    # @behavior OB-085
+    "a_service_that_ends_the_run_closes_its_call_with_what_ended_it" => [
+      'stopped(raised = Keeper.new); thrown(threw = Keeper.new)
+       call = lambda do |keeper|
+         events = keeper.emits[0][0].events
+         entry = events.find { |event| event.name == "service:call" && event.phase == :entry }
+         events.find { |event| event.phase == :exit && event.id == entry.id }.payload
+       end
+       print call.(raised)[:exception]&.first, " ", call.(threw) == { forced: true }',
+      "Interrupt true",
+      "a Service raising Interrupt must close its service:call span with Interrupt as the exception, and " \
+      "one throwing must close it as forced"
+    ],
     # @behavior OB-020
     "a_subscriber_failing_after_a_host_app_exception_is_its_cause" => [
       'rescued = stopped(Raiser.new); print rescued.class, " ", rescued.cause&.message',
