@@ -97,12 +97,23 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         let span = Span::enter("service:yield", &[]);
         // The block is the guest's own code, so the run runs again for it
         // inside the Service's pause.
-        let driven = sched::resume(|| drive_yield(self.guest, frame, args));
-        if let Some(span) = span {
-            span.exit(&[]);
+        let reply = sched::resume(|| drive_yield(self.guest, frame, args))
+            .map_err(|msg| Trap::Other(msg.to_string()))
+            .and_then(|bytes| {
+                YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
+            });
+        // A block that raised closes its span with the exception; one the
+        // run ended drops it, closing it as forced.
+        if let (Some(span), Ok(reply)) = (span, &reply) {
+            match reply {
+                YieldReply::Error(record) => span.exit(&[(
+                    Key::Borrowed("exception"),
+                    Value::exception(record.name.as_str(), record.message.as_str()),
+                )]),
+                _ => span.exit(&[]),
+            }
         }
-        let bytes = driven.map_err(|msg| Trap::Other(msg.to_string()))?;
-        YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
+        reply
     }
 }
 

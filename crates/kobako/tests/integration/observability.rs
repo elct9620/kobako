@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox_with;
 use kobako::{
     ArgumentKind, Error, Fault, FaultKind, Handles, Key, Options, Phase, Receiver, Sandbox, Value,
@@ -142,5 +143,61 @@ fn a_sandbox_sample_rate_outside_zero_to_one_is_refused() {
     assert!(
         matches!(refused, Err(Error::Argument { kind: ArgumentKind::SampleRate, .. })),
         "Sandbox::new with Options::sample_rate -0.1 must fail as Error::Argument of kind SampleRate"
+    );
+}
+
+/// A Service that yields once to the guest's block with no arguments.
+struct YieldsOnce;
+
+impl Receiver for YieldsOnce {
+    fn call(
+        &self,
+        _method: &str,
+        _payload: &[u8],
+        block: Option<&mut Yielder<'_>>,
+        _handles: &Handles<'_>,
+    ) -> Result<Vec<u8>, Fault> {
+        let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
+        block
+            .call_payload(&host_schema::encode(&Plain::List(Vec::new())))
+            .map_err(|err| Fault::new(FaultKind::Runtime, err.to_string()))
+    }
+}
+
+// @behavior OB-087
+#[test]
+fn a_guest_block_that_raises_closes_its_yield_with_the_exception() {
+    let Some(mut sandbox) = real_sandbox_with(with_rate(1.0)) else {
+        return;
+    };
+    sandbox
+        .bind("Host::Once", Arc::new(YieldsOnce))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("begin; Host::Once.call { raise ArgumentError, 'bad pair' }; rescue; nil; end")
+        .expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let entry = events
+        .iter()
+        .find(|e| e.name == "service:yield" && e.phase == Phase::Entry)
+        .expect("a Service yielding to the guest's block records a service:yield entry");
+    let exit = events
+        .iter()
+        .find(|e| e.phase == Phase::Exit && e.id == entry.id)
+        .expect("the service:yield span closes");
+
+    assert_eq!(
+        exit.payload,
+        [(
+            Key::Borrowed("exception"),
+            Value::List(vec![
+                Value::Text("ArgumentError".into()),
+                Value::Text("bad pair".into())
+            ])
+        )],
+        "a guest block raising ArgumentError, 'bad pair' inside a Rust Service's yield must close its \
+         service:yield span with that exception"
     );
 }

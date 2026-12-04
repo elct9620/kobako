@@ -1002,3 +1002,40 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a run whose timeout passed while its guest read a body answered 200 |
 | When | the run is handed to it |
 | Then | the span carries the status and `kobako.forced`. Its status stays unset, with no `error.type` |
+
+## `OB-087` A guest block that raises closes its yield with the exception
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-038` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service that yields to a block |
+| When | the guest's block raises `ArgumentError`, and the guest rescues the call's failure |
+| Then | the `service:yield` exit carries `ArgumentError` and its message as its exception |
+
+## `OB-088` A guest block the run ends closes its yield as forced
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-038` |
+| relates | `OB-055` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, a timeout, and a Service that yields to a block |
+| When | the guest's block loops until the timeout |
+| Then | the `service:yield` exit is marked `forced: true` |
+
+## `OB-089` A Service a guest block calls that ends the run closes the yielding call with what ended it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-085` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, a Service that yields to a block, and a Service that raises `Interrupt` |
+| When | the guest's block calls the raising Service |
+| Then | the yielding Service's `service:call` exit carries `Interrupt` as its exception, as the run's root does |

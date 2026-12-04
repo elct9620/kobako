@@ -25,6 +25,8 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.eval(script).events
   end
 
+  def yield_exit_of(events) = exit_of(events, entry(events, "service:yield"))&.payload
+
   def entry(events, name) = events.find { |event| event.name == name && event.phase == :entry }
 
   def exit_of(events, entry) = events.find { |event| event.phase == :exit && event.id == entry.id }
@@ -69,5 +71,25 @@ class TestObservabilityServiceCalls < Minitest::Test
     assert_equal [call.id, call.id], yields.map(&:parent_id),
                  "a Service yielding twice to the guest's block must record two service:yield entries under " \
                  "its service:call"
+  end
+
+  # @behavior OB-087
+  def test_a_guest_block_that_raises_closes_its_yield_with_the_exception
+    events = events_of('begin; Host::Store.each_pair { raise ArgumentError, "bad pair" }; rescue; nil; end')
+
+    assert_equal({ exception: ["ArgumentError", "bad pair"] }, yield_exit_of(events),
+                 "a guest block raising ArgumentError, \"bad pair\" inside Host::Store.each_pair must close its " \
+                 "service:yield span with that exception")
+  end
+
+  # @behavior OB-088
+  def test_a_guest_block_the_run_ends_closes_its_yield_as_forced
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
+    sandbox.bind("Host::Store", Store.new)
+    error = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }
+
+    assert_equal({ forced: true }, yield_exit_of(error.execution.events),
+                 "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close its " \
+                 "service:yield span as forced")
   end
 end

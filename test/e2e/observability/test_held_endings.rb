@@ -63,6 +63,18 @@ class TestObservabilityHeldEndings < Minitest::Test
       "a Service raising Interrupt must close its service:call span with Interrupt as the exception, and " \
       "one throwing must close it as forced"
     ],
+    # @behavior OB-089
+    "a_service_a_guest_block_calls_that_ends_the_run_closes_the_yielding_call_with_what_ended_it" => [
+      'keeper = Keeper.new
+       box = sandbox(keeper).bind("Host::Each", ->(&block) { block.call }).bind("Host::Stop", -> { raise Interrupt })
+       begin; box.eval("Host::Each.call { Host::Stop.call }"); rescue Interrupt; end
+       events = keeper.emits[0][0].events
+       each = events.find { |event| event.name == "service:call" && event.payload[:target] == "Host::Each" }
+       print events.find { |event| event.phase == :exit && event.id == each.id }.payload[:exception]&.first',
+      "Interrupt",
+      "a Service the guest's block calls raising Interrupt must close Host::Each's service:call span, the " \
+      "Service yielding to that block, with Interrupt as the exception"
+    ],
     # @behavior OB-020
     "a_subscriber_failing_after_a_host_app_exception_is_its_cause" => [
       'rescued = stopped(Raiser.new); print rescued.class, " ", rescued.cause&.message',
