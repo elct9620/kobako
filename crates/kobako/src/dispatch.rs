@@ -13,9 +13,9 @@ use kobako_runtime::yielder::Yielder as RawYielder;
 use kobako_transport::envelope::{Call, CallReply, Target};
 
 use crate::catalog::Catalog;
+use crate::error::exception_of_trap;
 use crate::handles::{HandleTable, Handles};
 use crate::receiver::{Fault, FaultKind, Receiver};
-use crate::sandbox::exception_of_trap;
 use crate::yielder::Yielder;
 
 /// Per-invocation path→object resolutions the handler answers ahead of the

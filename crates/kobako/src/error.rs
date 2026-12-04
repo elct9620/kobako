@@ -12,6 +12,7 @@
 
 use std::fmt;
 
+use kobako_runtime::dispatch::Exception;
 use kobako_transport::envelope::{SANDBOX_ERROR, TRANSPORT_ERROR};
 
 pub use kobako_runtime::error::SetupError;
@@ -216,6 +217,17 @@ impl From<kobako_runtime::error::InvokeError> for Error {
             // never started, which the taxonomy attributes to the engine.
             other => Error::Trap(other.to_string()),
         }
+    }
+}
+
+/// `trap` as a run's record names it, by the `Error` it becomes.
+pub(crate) fn exception_of_trap(trap: &kobako_runtime::error::Trap) -> Exception {
+    use kobako_runtime::error::Trap;
+    match trap {
+        Trap::Timeout(message) => Exception::new("Timeout", message.as_str()),
+        Trap::CpuTimeout(message) => Exception::new("CpuTimeout", message.as_str()),
+        Trap::MemoryLimit(message) => Exception::new("MemoryLimit", message.as_str()),
+        trap => Exception::new("Trap", trap.to_string()),
     }
 }
 

@@ -98,4 +98,15 @@ class TestObservabilityRecording < Minitest::Test
                  "a sampled script raising RuntimeError, 'boom' must close sandbox:invocation with that " \
                  "class and message"
   end
+
+  # @behavior OB-096
+  def test_an_invocation_the_guest_does_not_serve_closes_the_root_with_the_error_it_raises
+    guest = TestPaths.fixture("minimal_unsupported_guest.wat")
+    require_fixture(guest)
+    error = assert_raises(Kobako::SandboxError) { Kobako::Sandbox.new(wasm_path: guest, sample_rate: 1.0).eval("1") }
+
+    assert_equal [error.class.name, error.message], error.execution.events.last.payload.fetch(:exception),
+                 "a sampled #eval a Guest Binary answers as unsupported must close sandbox:invocation with the " \
+                 "class and message of the Kobako::SandboxError it raises"
+  end
 end

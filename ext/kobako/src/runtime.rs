@@ -38,11 +38,9 @@ use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
-use kobako_runtime::snapshot::{Completion, Snapshot as RuntimeSnapshot};
+use kobako_runtime::snapshot::{failure_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{Key, Recorder, TraceBuffer, Value as TraceValue};
-use kobako_transport::envelope::{
-    Bindings, Flag, Outcome, Preamble, Snippet, Snippets, SANDBOX_ERROR,
-};
+use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
 
 use crate::{
@@ -62,6 +60,7 @@ type RunOutput = (Snapshot, Option<Trace>);
 fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
+    verb: &str,
     held: Option<&run::Escape>,
 ) -> Vec<(Key, TraceValue)> {
     let exception = |class: String, message: String| {
@@ -86,14 +85,9 @@ fn root_exit_of(
             class_name(ruby, errors::trap_class(ruby, trap)),
             trap.to_string(),
         ),
-        Completion::Outcome(Outcome::Panic(panic)) => {
-            exception(panic.error.name.clone(), panic.error.message.clone())
-        }
-        Completion::Outcome(Outcome::Ok(_)) => Vec::new(),
-        Completion::Outcome(_) => exception(
-            SANDBOX_ERROR.to_owned(),
-            "the Sandbox runtime does not support this invocation".to_owned(),
-        ),
+        Completion::Outcome(outcome) => failure_of(outcome, verb)
+            .map(|failure| exception(failure.class, failure.message))
+            .unwrap_or_default(),
     }
 }
 
@@ -551,7 +545,7 @@ impl Runtime {
         };
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&ruby, &snapshot, held.as_ref()));
+                buffer.exit(root, &root_exit_of(&ruby, &snapshot, name, held.as_ref()));
             }
             Trace::new(buffer.finish())
         });

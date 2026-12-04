@@ -13,20 +13,17 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use kobako_runtime::dispatch::Exception;
-use kobako_runtime::error::Trap;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
-use kobako_runtime::snapshot::{Completion, Snapshot};
+use kobako_runtime::snapshot::{failure_of, Completion, Snapshot};
 use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value};
 use kobako_transport::envelope::name::is_constant_name;
-use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
 #[cfg(feature = "wasmtime")]
 use kobako_wasmtime::{Config, Driver};
 
 use crate::catalog::Catalog;
 use crate::dispatch::CatalogHandler;
-use crate::error::{ArgumentKind, Error, SetupError};
+use crate::error::{exception_of_trap, ArgumentKind, Error, SetupError};
 use crate::execution::{classify, Execution};
 use crate::extension::{unresolved, Extension, Extensions};
 use crate::handles::HandleTable;
@@ -394,7 +391,7 @@ impl Sandbox {
             .invoke(entry, &preamble, Some(handler), &grants, recorder)?;
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&snapshot));
+                buffer.exit(root, &root_exit_of(&snapshot, verb));
             }
             buffer.finish()
         });
@@ -460,37 +457,22 @@ fn draw_sample(rate: f64) -> bool {
     ((draw >> 11) as f64 / (1u64 << 53) as f64) < rate
 }
 
-/// What the root `sandbox:invocation` exit says ended the run: the trap, by
-/// the `Error` it becomes, or the guest's own failure, by its class and
-/// message; nothing for a run that answered.
-fn root_exit_of(snapshot: &Snapshot) -> Vec<(Key, Value)> {
-    let exception = |class: &str, message: &str| {
-        vec![(Key::Borrowed("exception"), Value::exception(class, message))]
+/// What the root `sandbox:invocation` exit says ended the run `verb` names:
+/// the trap, by the `Error` it becomes, or the guest's own failure, as the
+/// run raises it; nothing for a run that answered.
+fn root_exit_of(snapshot: &Snapshot, verb: &str) -> Vec<(Key, Value)> {
+    let failure = match &snapshot.completion {
+        Completion::Trap(trap) => Some(exception_of_trap(trap)),
+        Completion::Outcome(outcome) => failure_of(outcome, verb),
     };
-    match &snapshot.completion {
-        Completion::Trap(trap) => {
-            let trapped = exception_of_trap(trap);
-            exception(&trapped.class, &trapped.message)
-        }
-        Completion::Outcome(Outcome::Panic(panic)) => {
-            exception(&panic.error.name, &panic.error.message)
-        }
-        Completion::Outcome(Outcome::Ok(_)) => Vec::new(),
-        Completion::Outcome(_) => exception(
-            SANDBOX_ERROR,
-            "the Sandbox runtime does not support this invocation",
-        ),
-    }
-}
-
-/// `trap` as a run's record names it, by the `Error` it becomes.
-pub(crate) fn exception_of_trap(trap: &Trap) -> Exception {
-    match trap {
-        Trap::Timeout(message) => Exception::new("Timeout", message.as_str()),
-        Trap::CpuTimeout(message) => Exception::new("CpuTimeout", message.as_str()),
-        Trap::MemoryLimit(message) => Exception::new("MemoryLimit", message.as_str()),
-        trap => Exception::new("Trap", trap.to_string()),
-    }
+    failure
+        .map(|failure| {
+            vec![(
+                Key::Borrowed("exception"),
+                Value::exception(failure.class, failure.message),
+            )]
+        })
+        .unwrap_or_default()
 }
 
 /// `Arc<Sandbox>` drives concurrent `&self` invocations, which requires

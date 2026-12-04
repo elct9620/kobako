@@ -29,10 +29,9 @@ use kobako_runtime::trace::Trace;
 pub use kobako_runtime::trace::{Event, Key, Phase, SpanId, Value};
 // The observables the contract already expresses frontend-free: `usage`
 // returns this type, so it is re-exported from here rather than restated.
+use kobako_runtime::snapshot::unsupported_failure;
 pub use kobako_runtime::snapshot::{Delay, Delays, Usage};
-use kobako_transport::envelope::{
-    Origin, Outcome, Panic, BYTECODE_ERROR, SANDBOX_ERROR, UNSUPPORTED_FLAG_ERROR,
-};
+use kobako_transport::envelope::{Origin, Outcome, Panic, BYTECODE_ERROR, UNSUPPORTED_FLAG_ERROR};
 
 use crate::error::{Error, Failure};
 use crate::handles::{HandleTable, Handles};
@@ -164,13 +163,13 @@ pub(crate) fn classify(outcome: Outcome, verb: &str) -> Result<Vec<u8>, Error> {
         Outcome::Panic(panic) => Err(classify_panic(panic)),
         // The Guest Binary answered rather than broke, so the failure is
         // the Sandbox's, worded by the host as for a yield it does not serve.
-        Outcome::Unsupported(_) => Err(Error::Sandbox(Box::new(Failure::host(
-            SANDBOX_ERROR,
-            format!(
-                "the Sandbox runtime does not support #{verb}; \
-                 rebuild it against the kobako version in use"
-            ),
-        )))),
+        Outcome::Unsupported(_) => {
+            let failure = unsupported_failure(verb);
+            Err(Error::Sandbox(Box::new(Failure::host(
+                &failure.class,
+                failure.message,
+            ))))
+        }
     }
 }
 

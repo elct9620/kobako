@@ -12,9 +12,10 @@
 
 use std::time::Duration;
 
+use crate::dispatch::Exception;
 use crate::error::Trap;
 use crate::sched::{Pauses, Resource};
-use kobako_transport::envelope::Outcome;
+use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
 
 /// One captured output channel: the bytes the guest wrote (already clipped
 /// to the channel's cap) and whether the cap was reached. `Default` is the
@@ -64,6 +65,34 @@ impl Capture {
 pub enum Completion {
     Outcome(Outcome),
     Trap(Trap),
+}
+
+/// The failure `outcome` ends a Frontend's `verb` with, by the class and
+/// message it raises: the guest's Panic as the guest named it, or, for an
+/// operation the Guest Binary does not serve, the Sandbox's failure worded
+/// by the host; nothing for an Outcome that answered.
+pub fn failure_of(outcome: &Outcome, verb: &str) -> Option<Exception> {
+    match outcome {
+        Outcome::Ok(_) => None,
+        Outcome::Panic(panic) => Some(Exception::new(
+            panic.error.name.as_str(),
+            panic.error.message.as_str(),
+        )),
+        Outcome::Unsupported(_) => Some(unsupported_failure(verb)),
+    }
+}
+
+/// The Sandbox's failure for a `verb` the Guest Binary does not serve,
+/// worded by the host, since the guest's own message is not one a Host App
+/// should be shown.
+pub fn unsupported_failure(verb: &str) -> Exception {
+    Exception::new(
+        SANDBOX_ERROR,
+        format!(
+            "the Sandbox runtime does not support #{verb}; \
+             rebuild it against the kobako version in use"
+        ),
+    )
 }
 
 /// What one guest invocation consumed, as Linux's `rusage` reports a task.

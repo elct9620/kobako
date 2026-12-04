@@ -5,8 +5,10 @@ use magnus::{
     RString, Ruby, TypedData,
 };
 
-use kobako_runtime::snapshot::{Completion, Delay, Snapshot as RuntimeSnapshot};
-use kobako_transport::envelope::{Origin, Outcome, SANDBOX_ERROR};
+use kobako_runtime::snapshot::{
+    unsupported_failure, Completion, Delay, Snapshot as RuntimeSnapshot,
+};
+use kobako_transport::envelope::{Origin, Outcome};
 
 use crate::errors;
 
@@ -72,17 +74,16 @@ impl Snapshot {
             // the Sandbox's failure, worded by the host.
             Completion::Outcome(Outcome::Unsupported(_)) => Ok((
                 ruby.str_from_slice(&[]),
-                Some((
-                    Origin::Sandbox.name().to_owned(),
-                    SANDBOX_ERROR.to_owned(),
-                    format!(
-                        "the Sandbox runtime does not support #{}; \
-                         rebuild it against the kobako version in use",
-                        self.1
-                    ),
-                    Vec::new(),
-                    Vec::new(),
-                )),
+                Some({
+                    let failure = unsupported_failure(self.1);
+                    (
+                        Origin::Sandbox.name().to_owned(),
+                        failure.class,
+                        failure.message,
+                        Vec::new(),
+                        Vec::new(),
+                    )
+                }),
             )),
             Completion::Trap(_) => Err(MagnusError::new(
                 ruby.exception_runtime_error(),
