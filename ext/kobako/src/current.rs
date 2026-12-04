@@ -55,7 +55,7 @@ fn thread() -> Option<Thread> {
 pub(crate) fn task() -> Option<Task> {
     let thread = thread()?;
     run::current_run()
-        .map(|run| run.task().clone())
+        .map(|run| run.task())
         .or_else(|| with_own(thread, |own| own.task.clone()))
 }
 

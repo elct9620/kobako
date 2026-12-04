@@ -125,14 +125,17 @@ pub(super) fn let_runs_in() {
 
 /// One outermost run on a Fiber and the runs nested in its callbacks.
 pub(super) struct RunState {
-    /// The task every thread carrying the run out shares, so a lock its
-    /// guest holds knows a nested run's guest, or a guest of a run another
-    /// Fiber of the Thread starts meanwhile, as the same owner.
+    /// The task every thread carrying the outermost run out shares, so a
+    /// lock its guest holds knows a nested run's guest, or a guest of a run
+    /// another Fiber of the Thread starts meanwhile, as the same owner.
     task: Task,
     escape: Mutex<Option<Escape>>,
     /// Whether `escape` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
-    depth: Mutex<usize>,
+    /// The task of each run in progress, the outermost's first. A nested run
+    /// carries one of its own with the same owner, so the signals its caller
+    /// sends it end with it, as `Task::with_owner` keeps them.
+    tasks: Mutex<Vec<Task>>,
     /// The line to each guest of the run and its nested runs, innermost last.
     lines: Mutex<Vec<Arc<Line>>>,
     /// The Ruby objects the run's guests reach, one entry for each pin. The
@@ -145,7 +148,7 @@ pub(super) struct RunState {
 
 impl RunState {
     fn is_running(&self) -> bool {
-        *lock(&self.depth) > 0
+        !lock(&self.tasks).is_empty()
     }
 
     /// Keep `value` for the run.
@@ -166,8 +169,11 @@ impl RunState {
         lock(&self.pins).clone()
     }
 
-    pub(super) fn task(&self) -> &Task {
-        &self.task
+    /// The task of the innermost run in progress.
+    pub(super) fn task(&self) -> Task {
+        lock(&self.tasks)
+            .last()
+            .map_or_else(|| self.task.clone(), Task::clone)
     }
 
     /// Run `serve` with `line` as the run's innermost, so a guest block its
@@ -241,7 +247,15 @@ impl Run {
                 state
             }
         };
-        *lock(&state.depth) += 1;
+        {
+            let mut tasks = lock(&state.tasks);
+            let task = if tasks.is_empty() {
+                state.task.clone()
+            } else {
+                Task::with_owner(&state.task)
+            };
+            tasks.push(task);
+        }
         Ok(Self {
             fiber,
             state,
@@ -267,10 +281,10 @@ impl Drop for Run {
         if !self.finished {
             take(&self.state);
         }
-        let mut depth = lock(&self.state.depth);
-        *depth -= 1;
-        if *depth == 0 {
-            drop(depth);
+        let mut tasks = lock(&self.state.tasks);
+        tasks.pop();
+        if tasks.is_empty() {
+            drop(tasks);
             remove(self.fiber);
         }
     }
@@ -289,7 +303,7 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
         task,
         escape: Mutex::new(None),
         pending: Arc::default(),
-        depth: Mutex::new(0),
+        tasks: Mutex::new(Vec::new()),
         lines: Mutex::new(Vec::new()),
         pins: Mutex::new(vec![thread, fiber]),
         thread,

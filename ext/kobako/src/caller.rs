@@ -166,7 +166,7 @@ fn serve<R: Send + 'static>(
     let answered = ran.clone();
     let line = handoff::start(
         guest,
-        state.task().clone(),
+        state.task(),
         !release,
         state.pending_flag(),
         waiting_runs.clone(),
