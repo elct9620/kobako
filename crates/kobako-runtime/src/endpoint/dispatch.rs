@@ -29,7 +29,7 @@ use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::yielder::Yielder;
 
 /// The message of the trap ending an invocation its host gave up on.
-pub const ABANDONED: &str = "the host abandoned the invocation";
+pub const ABANDONED_MESSAGE: &str = "the host abandoned the invocation";
 
 /// The state of the Calls open on one instance: who answers them, how many
 /// stand open, and the first trap a callback into the guest raised, as the

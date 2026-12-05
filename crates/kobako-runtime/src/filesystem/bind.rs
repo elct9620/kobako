@@ -133,12 +133,12 @@ impl Bind {
             at = at.parent();
         };
         names.reverse();
-        let recorded = dentry.inode().and_then(|inode| inode.identity());
+        let identity = dentry.inode().and_then(|inode| inode.identity());
         let stands = |dir: &Dir| {
-            recorded.is_none()
+            identity.is_none()
                 || dir
                     .dir_metadata()
-                    .is_ok_and(|found| Identity::of(&to_kstat(found)) == recorded)
+                    .is_ok_and(|found| Identity::of(&to_kstat(found)) == identity)
         };
         FIDS.make_room();
         let dir = walk::walk(&above, &names)?;
@@ -172,16 +172,16 @@ impl Bind {
         create: bool,
     ) -> Result<Box<dyn FileOperations>, Errno> {
         let file = self.at(dentry, |dir, name| open_in(dir, name, how, create))?;
-        let opened = to_kstat(cap_std::fs::Metadata::from_file(&file).map_err(to_error)?);
+        let kstat = to_kstat(cap_std::fs::Metadata::from_file(&file).map_err(to_error)?);
         match dentry.inode().map(|inode| inode.identity()) {
             None => dentry.add(Some(Inode::new(
-                &opened,
+                &kstat,
                 Arc::new(BindRegular(self.clone())),
             ))),
             // A host path may by now hold another entry than the one judged,
             // which only what opened can tell, as NFS's open compares the file
             // handle it gets back.
-            Some(Some(identity)) if Identity::of(&opened) != Some(identity) => {
+            Some(Some(identity)) if Identity::of(&kstat) != Some(identity) => {
                 return Err(Errno::NotFound)
             }
             Some(_) => {}
@@ -245,21 +245,21 @@ fn entries_of(dir: &Dir) -> Result<Vec<DirEntry>, Errno> {
             crate::sched::stop_if_fatal()?;
             let entry = entry.map_err(to_error)?;
             let name = to_guest_name(entry.file_name())?;
-            let listed = DirEntry::new(name, to_file_type(entry.file_type().map_err(to_error)?));
+            let dirent = DirEntry::new(name, to_file_type(entry.file_type().map_err(to_error)?));
             #[cfg(unix)]
-            let listed = {
+            let dirent = {
                 use std::os::unix::fs::DirEntryExt;
-                listed.with_identity(dev, entry.ino())
+                dirent.with_identity(dev, entry.ino())
             };
             #[cfg(not(unix))]
-            let listed = match dir.symlink_metadata(&listed.name) {
+            let dirent = match dir.symlink_metadata(&dirent.name) {
                 Ok(found) => {
                     use cap_fs_ext::MetadataExt;
-                    listed.with_identity(found.dev(), file_index_to_ino(found.ino()))
+                    dirent.with_identity(found.dev(), file_index_to_ino(found.ino()))
                 }
-                Err(_) => listed,
+                Err(_) => dirent,
             };
-            Ok(listed)
+            Ok(dirent)
         })
         .collect()
 }
@@ -415,7 +415,7 @@ fn set_held_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result
 
     // SAFETY: `file` owns a live handle for the call's length; the handle
     // ReOpenFile answers is a new one, owned from here by the File made of it.
-    let reopened = unsafe {
+    let handle = unsafe {
         ReOpenFile(
             file.as_raw_handle(),
             FILE_WRITE_ATTRIBUTES,
@@ -423,10 +423,10 @@ fn set_held_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result
             FILE_FLAG_BACKUP_SEMANTICS,
         )
     };
-    if reopened == INVALID_HANDLE_VALUE {
+    if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    unsafe { std::fs::File::from_raw_handle(reopened) }.set_times(times)
+    unsafe { std::fs::File::from_raw_handle(handle) }.set_times(times)
 }
 
 /// The descriptors open on one file, and which were opened to write, as 9p
@@ -461,8 +461,8 @@ fn open_in_once(
     let writes = how.write || how.truncate || create;
     #[cfg(target_os = "linux")]
     if !create {
-        if let Some(opened) = open_judged(dir, name, how.read, writes)? {
-            return Ok(opened);
+        if let Some(file) = open_judged(dir, name, how.read, writes)? {
+            return Ok(file);
         }
     }
     let mut open = CapOpenOptions::new();
@@ -537,12 +537,12 @@ fn open_judged(
         (false, true) => OFlags::WRONLY,
         _ => OFlags::RDONLY,
     };
-    let reopened = open(
+    let answer = open(
         format!("/proc/self/fd/{}", path_fd.as_raw_fd()).as_str(),
         access | OFlags::CLOEXEC | OFlags::NOCTTY,
         Mode::empty(),
     );
-    match reopened {
+    match answer {
         Ok(fd) => Ok(Some(std::fs::File::from(fd))),
         Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(err) => Err(to_error(io::Error::from(err))),
@@ -614,7 +614,7 @@ impl InodeOperations for BindRegular {
             let through = attr
                 .file
                 .and_then(|file| (file as &dyn Any).downcast_ref::<BindFile>())
-                .map(|opened| opened.file.clone());
+                .map(|bind_file| bind_file.file.clone());
             return match through.or_else(|| v9fs_fid_find_inode(dentry, true)) {
                 Some(file) => file.set_len(len).map_err(to_error),
                 None => Err(Errno::InvalidInput),

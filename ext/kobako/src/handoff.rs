@@ -172,17 +172,17 @@ impl<T> Mailbox<T> {
     /// Spin for the waiting thread's window, and answer when the wait began
     /// where the spin left it unmet. A wait its spin met sizes nothing.
     fn begin_wait(&self) -> Option<Instant> {
-        let begun = Instant::now();
+        let start = Instant::now();
         self.spinners
             .spin(&self.filled, self.window.with(Cell::get));
-        (!self.filled.load(Ordering::Acquire)).then_some(begun)
+        (!self.filled.load(Ordering::Acquire)).then_some(start)
     }
 
     /// Size the waiting thread's window by a wait that went on past its spin
     /// and was met.
     fn end_wait(&self, unmet_from: Option<Instant>) {
-        if let Some(begun) = unmet_from {
-            self.size_window(begun.elapsed());
+        if let Some(start) = unmet_from {
+            self.size_window(start.elapsed());
         }
     }
 

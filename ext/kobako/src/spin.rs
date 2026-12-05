@@ -87,8 +87,8 @@ impl Spinners {
             return;
         }
         if self.count.fetch_add(1, Ordering::AcqRel) < self.max {
-            let begun = Instant::now();
-            'spin: while begun.elapsed() < window.0 {
+            let start = Instant::now();
+            'spin: while start.elapsed() < window.0 {
                 for _ in 0..LOOKS {
                     if filled.load(Ordering::Acquire) {
                         break 'spin;

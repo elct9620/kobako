@@ -299,8 +299,8 @@ impl State {
     /// Whether the run took its cpu timeout: the time since it started,
     /// less what it paused for.
     fn is_past_cpu_timeout(&self) -> bool {
-        self.cpu_timeout.is_some_and(|(started, cpu_timeout)| {
-            started.elapsed().saturating_sub(self.paused_time()) >= cpu_timeout
+        self.cpu_timeout.is_some_and(|(start, cpu_timeout)| {
+            start.elapsed().saturating_sub(self.paused_time()) >= cpu_timeout
         })
     }
 

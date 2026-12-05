@@ -17,7 +17,7 @@ use kobako_transport::abi::{ABI_VERSION, DOWNCALL_EXPORT, GUEST_INTERFACE};
 
 use crate::error::{SetupError, Trap};
 
-pub use dispatch::{hand_preamble, handle, Calls, ImportEnd, ABANDONED};
+pub use dispatch::{hand_preamble, handle, Calls, ImportEnd, ABANDONED_MESSAGE};
 pub use invoke::{
     compile_request, compiled_bytecodes, preamble_bytes, read_compile_reply, read_outcome,
     request_of, write_request,

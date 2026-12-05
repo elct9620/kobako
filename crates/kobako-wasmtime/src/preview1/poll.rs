@@ -31,11 +31,11 @@ struct Subscription {
 
 impl Subscription {
     /// The pollable preview2 waits on for this subscription, a clock due
-    /// `started` plus what it has left.
-    fn to_pollable(&self, started: Instant) -> Pollable {
+    /// `start` plus what it has left.
+    fn to_pollable(&self, start: Instant) -> Pollable {
         match self.kind {
             Kind::Clock(left) => Pollable::Clock {
-                at: started + Duration::from_nanos(left),
+                at: start + Duration::from_nanos(left),
             },
             Kind::FdRead | Kind::FdWrite => Pollable::Ready,
         }
@@ -67,10 +67,10 @@ pub(crate) fn poll_oneoff(
         .map(|sub| read_subscription(invocation, mem, sub?))
         .collect::<Answer<Vec<_>>>()?;
 
-    let started = Instant::now();
+    let start = Instant::now();
     let pollables = subscriptions
         .iter()
-        .map(|sub| sub.to_pollable(started))
+        .map(|sub| sub.to_pollable(start))
         .collect();
     let ready = invocation
         .poll_ready(pollables)

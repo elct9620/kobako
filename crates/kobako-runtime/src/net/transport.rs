@@ -47,7 +47,7 @@ pub struct Connector {
     budget: Arc<ConnectionBudget>,
     /// When a connect opened, which its exchange's wait for the head starts
     /// from.
-    pub(crate) connected: Arc<OnceLock<Instant>>,
+    pub(crate) connected_at: Arc<OnceLock<Instant>>,
     /// The queue its exchange's waiters sleep on, woken as the connect opens,
     /// so a wait bound by the connect's timeout takes the head's.
     pub(crate) wait: Option<Arc<WaitQueueHead>>,
@@ -90,7 +90,7 @@ impl Connector {
             tcp_sockets: net.tcp_sockets().clone(),
             place,
             budget,
-            connected: Arc::default(),
+            connected_at: Arc::default(),
             wait: None,
             poll_budget: Arc::default(),
         })
@@ -156,7 +156,7 @@ impl Connector {
             };
             match connection.wait_for_connect().await {
                 Ok(()) => {
-                    let _ = self.connected.set(Instant::now());
+                    let _ = self.connected_at.set(Instant::now());
                     if let Some(wait) = &self.wait {
                         wait.wake_up();
                     }

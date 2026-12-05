@@ -559,7 +559,7 @@ impl Nameidata {
                 }
                 return Ok(OpenOutcome { file: None, mode });
             }
-            let (child, opened) = match self.lookup_fast_for_open(how)? {
+            let (child, outcome) = match self.lookup_fast_for_open(how)? {
                 Some(child) => {
                     self.path = Some(child.clone());
                     if child.inode().is_none() {
@@ -569,9 +569,9 @@ impl Nameidata {
                 }
                 None => self.lookup_open(how, mode)?,
             };
-            let finished = opened.file.is_some() || opened.mode.contains(FMode::CREATED);
+            let finished = outcome.file.is_some() || outcome.mode.contains(FMode::CREATED);
             if finished || !follow || child.file_type() != Ok(FileType::Symlink) {
-                return Ok(opened);
+                return Ok(outcome);
             }
             self.pick_link(&child)?;
             self.link_path_walk()?;
@@ -667,10 +667,10 @@ impl Nameidata {
         let file = match file {
             Some(file) => {
                 let kind = child.file_type()?;
-                let opened = on_path(&self.mnt, &child, |path| {
+                let file = on_path(&self.mnt, &child, |path| {
                     do_dentry_open(&self.cred, path, kind, mode, how, || Ok(file))
                 })?;
-                Some(opened)
+                Some(file)
             }
             None => None,
         };
@@ -874,9 +874,9 @@ fn path_openat(nd: &mut Nameidata, op: &OpenFlags) -> Result<File, Errno> {
         return do_o_path(nd, op);
     }
     nd.link_path_walk()?;
-    let opened = nd.open_last_lookups(how, mode, op.lookup_follow())?;
+    let outcome = nd.open_last_lookups(how, mode, op.lookup_follow())?;
     let child = nd.path()?;
-    do_open(nd, child, opened, op)
+    do_open(nd, child, outcome, op)
 }
 
 /// Stand for what `nd` names without opening it, as Linux's `do_o_path` walks
@@ -917,13 +917,13 @@ struct OpenOutcome {
 fn do_open(
     nd: &Nameidata,
     child: Arc<Dentry>,
-    opened: OpenOutcome,
+    outcome: OpenOutcome,
     op: &OpenFlags,
 ) -> Result<File, Errno> {
     let how = op.open_flag();
-    let mode = opened.mode;
+    let mode = outcome.mode;
     let created = mode.contains(FMode::CREATED);
-    if opened.file.is_none() && !created {
+    if outcome.file.is_none() && !created {
         nd.complete_walk()?;
     }
     // The walk followed every link the call asked it to, so a link at the
@@ -947,7 +947,7 @@ fn do_open(
         nd.mnt.mnt_want_write()?;
     }
     may_open(&nd.cred, nd.mnt.sb(), &child, kind, acc_mode)?;
-    let (f_op, security) = match opened.file {
+    let (f_op, security) = match outcome.file {
         Some(file) => file,
         None => on_path(&nd.mnt, &child, |path| {
             do_dentry_open(&nd.cred, path, kind, mode, how, || child.open(how))

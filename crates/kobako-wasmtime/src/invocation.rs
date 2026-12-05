@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kobako_runtime::dispatch::DispatchHandler;
-use kobako_runtime::endpoint::{Calls, ABANDONED};
+use kobako_runtime::endpoint::{Calls, ABANDONED_MESSAGE};
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_runtime::profile::Profile;
 
@@ -121,7 +121,7 @@ impl Invocation {
     pub(crate) fn abandonment(&self) -> Option<wasmtime::Error> {
         self.calls
             .abandoned()
-            .then(|| wasmtime::Error::msg(ABANDONED))
+            .then(|| wasmtime::Error::msg(ABANDONED_MESSAGE))
     }
 
     pub(crate) fn wasi(&self) -> &Wasi {

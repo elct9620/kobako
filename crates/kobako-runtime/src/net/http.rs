@@ -705,10 +705,10 @@ pub struct Exchange {
     /// The request's place against its Sandbox's cap and the process's.
     place: Mutex<Option<Arc<Place>>>,
     timeouts: Timeouts,
-    started: Instant,
+    started_at: Instant,
     /// When the connector's connect opened, which starts the wait for the
     /// head.
-    connected: Arc<OnceLock<Instant>>,
+    connected_at: Arc<OnceLock<Instant>>,
 }
 
 impl Exchange {
@@ -742,8 +742,8 @@ impl Exchange {
             task: Mutex::new(None),
             place: Mutex::new(place),
             timeouts: request.timeouts,
-            started: Instant::now(),
-            connected: connector.connected.clone(),
+            started_at: Instant::now(),
+            connected_at: connector.connected_at.clone(),
         });
         // The task holds what it answers into, never the exchange, so the
         // exchange's last hold, which cancels the task, is never the task's.
@@ -829,9 +829,9 @@ impl Exchange {
 
     fn deadline_of(&self, state: &State) -> Option<(Instant, Expiry)> {
         match state.phase {
-            Phase::Sending => match self.connected.get() {
+            Phase::Sending => match self.connected_at.get() {
                 None => Some((
-                    self.started + bound(self.timeouts.connect),
+                    self.started_at + bound(self.timeouts.connect),
                     Expiry::Fail(HttpError::ConnectionTimeout),
                 )),
                 Some(at) => Some((
@@ -2986,7 +2986,7 @@ mod tests {
         // Each look moves the request on, as its guest's poll does.
         crate::sched::testing::wait_until("the request connecting to the peer", || {
             let _ = exchange.response();
-            exchange.connected.get().is_some()
+            exchange.connected_at.get().is_some()
         });
         let _ = go.send(());
         // Once the reactor queued every byte the peer sent, the connection
@@ -3034,7 +3034,7 @@ mod tests {
                 None => panic!(
                     "the exchange never settled in ten seconds; its dial {}, so a connected one \
                      lost its first-byte timeout and an unconnected one its socket's wake",
-                    match exchange.connected.get() {
+                    match exchange.connected_at.get() {
                         Some(_) => "connected",
                         None => "never connected",
                     }
@@ -3092,7 +3092,7 @@ mod tests {
         let connected = loop {
             // Each look moves the request on, as its guest's poll does.
             let _ = unset_head.response();
-            match unset_head.connected.get() {
+            match unset_head.connected_at.get() {
                 Some(at) => break *at,
                 None if Instant::now() < give_up => thread::sleep(Duration::from_millis(1)),
                 None => panic!(
