@@ -2,8 +2,8 @@
 //! instantiation answers.
 //!
 //! Classifies a `wasmtime` run error into the engine-neutral `Trap`
-//! kind (`Timeout` / `CpuTimeout` / `MemoryLimit` / `Other`) that each
-//! frontend maps onto its own error surface, and hosts the epoch-deadline
+//! kind (`Timeout` / `CpuTimeout` / `Other`) that each frontend maps onto
+//! its own error surface, and hosts the epoch-deadline
 //! callback that raises the wall-clock `TimeoutTrap` and the
 //! `CpuTimeoutTrap`. The classification is a
 //! pure function over the error's downcast chain so it can be exercised
@@ -13,7 +13,6 @@ use wasmtime::{Store, StoreHookState, UpdateDeadline};
 
 use crate::invocation::Invocation;
 use kobako_runtime::error::{SetupError, Trap};
-use kobako_runtime::memcg::MemoryLimitExceeded;
 use kobako_runtime::sched::{self, FatalSignal};
 
 /// Marker error returned from the epoch-deadline callback when the
@@ -117,11 +116,9 @@ pub(crate) fn arm_ticks(store: &mut Store<Invocation>) {
 pub(crate) fn cap_trap_of(err: &wasmtime::Error) -> Option<Trap> {
     if let Some(t) = err.downcast_ref::<TimeoutTrap>() {
         Some(Trap::Timeout(t.to_string()))
-    } else if let Some(t) = err.downcast_ref::<CpuTimeoutTrap>() {
-        Some(Trap::CpuTimeout(t.to_string()))
     } else {
-        err.downcast_ref::<MemoryLimitExceeded>()
-            .map(|t| Trap::MemoryLimit(t.to_string()))
+        err.downcast_ref::<CpuTimeoutTrap>()
+            .map(|t| Trap::CpuTimeout(t.to_string()))
     }
 }
 
@@ -150,7 +147,6 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 mod tests {
     use super::{other_trap_message, to_trap, CpuTimeoutTrap, TimeoutTrap, NO_TIMEOUT_EPOCH_DELTA};
     use kobako_runtime::error::Trap;
-    use kobako_runtime::memcg::MemoryLimitExceeded;
 
     // The no-timeout priming delta is added to the engine's current
     // epoch inside wasmtime, and the process-wide ticker advances that
@@ -186,15 +182,6 @@ mod tests {
             "a run cut short by its cpu timeout must end as the cpu timeout's own trap, \
              apart from the timeout's"
         );
-    }
-
-    // @behavior OC-033
-    #[test]
-    fn to_trap_routes_memory_limit_exceeded_to_memory_limit() {
-        let trap = MemoryLimitExceeded::new(1 << 20, 1 << 19);
-        let expected = trap.to_string();
-        let err = wasmtime::Error::new(trap);
-        assert!(matches!(to_trap(&err), Trap::MemoryLimit(msg) if msg == expected));
     }
 
     // @behavior OC-028
