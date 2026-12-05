@@ -95,6 +95,10 @@ Guest code passed alongside a Call. It stays in the guest, and only its presence
 
 One synchronous round-trip from the host into a Block whose Call is still open.
 
+### Callback
+
+Host App code a run calls while its guest waits. A Service, a mount's Policy block, a Ruby Filesystem's operation, and a network Policy or credential block are each one. It runs on the run's caller, holding the GVL in the Ruby gem. A Subscriber runs once the run ends, so it is none; nor is a Yield, which runs the other way.
+
 ### Proxy
 
 The guest-side behavior that turns a method call on a bound constant or a Handle into a Call.

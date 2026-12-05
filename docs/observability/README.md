@@ -82,7 +82,7 @@ An exception is a class and a message. kobako's own failures have no Ruby except
 
 | Failure | Class | Message |
 |---|---|---|
-| a run, a Service, a Ruby callback, or a guest's block | the Ruby exception's class | its message |
+| a run, a callback, or a guest's block | the Ruby exception's class | its message |
 | a system call, as a connect or a Ruby Filesystem's method | the `Errno` class Ruby raises, as `Errno::ECONNREFUSED` | the failure's name |
 | a system call failing with no errno, as a Ruby Filesystem raising `RuntimeError` | `Errno::EIO`, the class the guest rescues | what the host knows, as the Host App's exception, unread by the guest |
 | an HTTP request | `HttpError` | the failure's kind, as `Denied` |
@@ -98,9 +98,9 @@ A span is written where its work happens, as Linux places a tracepoint in the su
 | `service:call` | `binder_transaction`, an IPC call answered elsewhere |
 | `net:connect` | `sock:inet_sock_set_state`, a TCP socket leaving `SYN_SENT` |
 | `net:name_lookup` | none, since Linux resolves names in userspace; `kobako-runtime` is the resolver |
-| the Ruby callbacks | `fuse_request_send` and `fuse_request_end`, a request a userspace daemon answers |
+| the calls into the Host App's Ruby | `fuse_request_send` and `fuse_request_end`, a request a userspace daemon answers |
 
-A Ruby callback pauses the run for the whole of its span, so the trace shows where a pause went. Only the Ruby frontend calls into Ruby, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
+A call into the Host App's Ruby pauses the run for the whole of its span, so the trace shows where a pause went. Only the Ruby frontend calls into Ruby, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
 
 ## Guest Spans
 

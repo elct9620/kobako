@@ -170,7 +170,7 @@ wall_time
 ├─ cpu_time      the guest computing, and kobako's work for it
 └─ pause         wall_time − cpu_time
    ├─ delays     io, lock, gvl: a wait on a resource
-   └─ the rest   the guest's own sleeps, Services, Ruby callbacks
+   └─ the rest   the guest's own sleeps, callbacks
 ```
 
 | Delay | A wait on |

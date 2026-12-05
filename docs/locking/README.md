@@ -31,7 +31,7 @@ Every lock sits in one of three tiers. A thread holding one tier waits only for 
 +----------------------+
 ```
 
-- (a) `i_rwsem`, `rename_mutex`, an Overlay entry's copy-up lock, and a dentry in lookup. A callback is a Ruby Filesystem's method or a mount's block, which takes the GVL while the run holds one of these.
+- (a) `i_rwsem`, `rename_mutex`, an Overlay entry's copy-up lock, and a dentry in lookup. The callbacks here are a Ruby Filesystem's method and a mount's block, which take the GVL while the run holds one of these.
 - (b) Ruby's GVL. A thread holding it may take a sleeping lock that is free, but sleeps without it, through the registered `Parker`. A run's caller waiting for its guest under `:hold` gives it up each quantum, holding no lock at all.
 - (c) Every other lock. It never calls Ruby and never sleeps through the `Parker`.
 
