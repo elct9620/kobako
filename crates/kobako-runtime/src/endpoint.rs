@@ -166,6 +166,68 @@ mod tests {
         );
     }
 
+    /// An instance whose allocator fails with `fault`, which the host ended
+    /// the run with when it names the host.
+    struct FailsToAllocate {
+        fault: &'static str,
+        memory: Vec<u8>,
+        calls: Calls<String>,
+    }
+
+    impl GuestInstance for FailsToAllocate {
+        type Fault = String;
+
+        fn calls(&mut self) -> &mut Calls<String> {
+            &mut self.calls
+        }
+
+        fn memory(&mut self) -> Option<&mut [u8]> {
+            Some(&mut self.memory)
+        }
+
+        fn realloc(&mut self, _: u32, _: u32, _: u32, _: u32) -> Option<Result<u32, String>> {
+            Some(Err(self.fault.to_string()))
+        }
+
+        fn downcall(&mut self, _ptr: i32, _len: i32) -> Option<Result<u32, String>> {
+            None
+        }
+
+        fn trap_of(&mut self, fault: &String) -> Trap {
+            match fault.strip_prefix("host: ") {
+                Some(reason) => Trap::Host(reason.to_string()),
+                None => Trap::Other(fault.clone()),
+            }
+        }
+    }
+
+    // An interrupt or an abandonment landing as the request is written is the
+    // allocator failing with the host's trap.
+    // @behavior S-311 OC-029
+    #[test]
+    fn a_failed_allocation_keeps_the_hosts_trap_and_names_any_other() {
+        let written = ["host: interrupted", "unreachable"].map(|fault| {
+            let mut guest = FailsToAllocate {
+                fault,
+                memory: vec![0; 64],
+                calls: Calls::default(),
+            };
+            match write_request(&mut guest, b"request") {
+                Err(crate::error::InvokeError::Trap(trap)) => format!("{trap:?}"),
+                other => format!("{other:?}"),
+            }
+        });
+        assert_eq!(
+            written,
+            [
+                r#"Host("interrupted")"#.to_string(),
+                r#"Other("could not allocate input buffer: unreachable")"#.to_string(),
+            ],
+            "a request whose buffer the host ended the run while allocating must fail with the \
+             host's trap alone, and one whose allocation faulted otherwise must name the step"
+        );
+    }
+
     // A tag the host does not serve needs no handler bound to be answered.
     // @behavior RT-191
     #[test]
