@@ -362,7 +362,7 @@ fn exit_payload_of(execution: &kobako::Execution, name: &str) -> Option<Vec<(Key
 
 // @behavior OB-105
 #[test]
-fn a_guest_failure_closes_the_guests_span_with_the_guests_exception() {
+fn a_guest_failure_closes_the_sandbox_guest_span_with_the_guests_exception() {
     let Some(sandbox) = real_sandbox_with(with_rate(1.0)) else {
         return;
     };
@@ -385,7 +385,7 @@ fn a_guest_failure_closes_the_guests_span_with_the_guests_exception() {
 
 // @behavior OB-106
 #[test]
-fn a_trap_closes_the_guests_span_as_forced() {
+fn a_trap_closes_the_sandbox_guest_span_as_forced() {
     let mut options = with_rate(1.0);
     options.limits.timeout = Some(std::time::Duration::from_millis(50));
     let Some(sandbox) = real_sandbox_with(options) else {

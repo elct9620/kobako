@@ -1232,7 +1232,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest calls `Kobako.instrument` with a field under an empty key, a `nil` field, and the field `rows` |
 | Then | the span carries `rows` and `kobako.dropped_fields` of 2. OpenTelemetry allows no empty key, and its Ruby SDK no `nil` value |
 
-## `OB-105` A guest failure closes the guest's span with the guest's exception
+## `OB-105` A guest failure closes the `sandbox:guest` span with the guest's exception
 
 | Attribute | Value |
 | --- | --- |
@@ -1244,7 +1244,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the Host App evaluates a script that raises a `RuntimeError` |
 | Then | the `sandbox:guest` exit carries `RuntimeError` and its message as its exception, as the root's does |
 
-## `OB-106` A trap closes the guest's span as forced
+## `OB-106` A trap closes the `sandbox:guest` span as forced
 
 | Attribute | Value |
 | --- | --- |
@@ -1256,7 +1256,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the Host App evaluates a script that loops forever |
 | Then | the `sandbox:guest` exit is marked `forced: true`, since the trap ended the run around it |
 
-## `OB-107` A Host App ending the run closes the guest's span as forced
+## `OB-107` A Host App ending the run closes the `sandbox:guest` span as forced
 
 | Attribute | Value |
 | --- | --- |

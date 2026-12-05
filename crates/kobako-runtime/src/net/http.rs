@@ -1901,7 +1901,7 @@ mod tests {
                 ("sandbox:guest", vec![]),
             ],
             "a request answered 200 that the guest still holds as its span ends must close as \
-             forced with its status before the guest's span, and its later release must write \
+             forced with its status before the `sandbox:guest` span, and its later release must write \
              nothing more"
         );
     }

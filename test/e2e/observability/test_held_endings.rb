@@ -65,7 +65,7 @@ class TestObservabilityHeldEndings < Minitest::Test
       "one throwing must close it as forced"
     ],
     # @behavior OB-107
-    "a_service_that_ends_the_run_closes_the_guests_span_as_forced" => [
+    "a_service_that_ends_the_run_closes_the_sandbox_guest_span_as_forced" => [
       'stopped(keeper = Keeper.new)
        print exit_of(keeper, "sandbox:invocation")[:exception]&.first, " ",
              exit_of(keeper, "service:call")[:exception]&.first, " ",

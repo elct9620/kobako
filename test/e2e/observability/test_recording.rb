@@ -107,7 +107,7 @@ class TestObservabilityRecording < Minitest::Test
   end
 
   # @behavior OB-105
-  def test_a_guest_failure_closes_the_guests_span_with_the_guests_exception
+  def test_a_guest_failure_closes_the_sandbox_guest_span_with_the_guests_exception
     error = assert_raises(Kobako::SandboxError) { sampled.eval('raise "boom"') }
 
     assert_equal({ exception: %w[RuntimeError boom] }, guest_exit_of(error.execution).payload,
@@ -116,7 +116,7 @@ class TestObservabilityRecording < Minitest::Test
   end
 
   # @behavior OB-106
-  def test_a_trap_closes_the_guests_span_as_forced
+  def test_a_trap_closes_the_sandbox_guest_span_as_forced
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.05)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") }
 
