@@ -67,9 +67,7 @@ pub(crate) fn keep(raised: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
-    with_own(thread, |own| {
-        lock(&own.escape).get_or_insert_with(|| run::Escape::new(raised));
-    });
+    with_own(thread, |own| run::keep_first(&own.escape, raised));
 }
 
 /// What Ruby raised into a wait of the calling Thread, taken to raise.

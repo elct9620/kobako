@@ -387,9 +387,15 @@ pub(super) fn take_held() -> Option<Escape> {
     current_run().and_then(|state| take(&state))
 }
 
-/// Read what the run holds for the host, leaving it held.
-pub(super) fn peek_held<T>(read: impl FnOnce(&MagnusError) -> T) -> Option<T> {
-    current_run().and_then(|state| lock(&state.escape).as_ref().map(|held| read(held.error())))
+/// A copy of what the run holds for the host, leaving it held. Reading the
+/// copy may call Ruby, which may start a run of its own, so it is read with
+/// none of the run's own state taken.
+pub(super) fn held_error() -> Option<MagnusError> {
+    current_run().and_then(|state| {
+        lock(&state.escape)
+            .as_ref()
+            .map(|held| held.error().clone())
+    })
 }
 
 fn take(state: &RunState) -> Option<Escape> {
@@ -407,6 +413,23 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub(crate) struct Escape {
     error: MagnusError,
     _rooted: Option<BoxValue<Value>>,
+}
+
+/// Keep `error` in `slot` unless it holds one already. Rooting the error may
+/// run Ruby's collector, whose marking takes a run's pins, so it is rooted
+/// before `slot` is taken and a spare one let go after.
+pub(crate) fn keep_first(slot: &Mutex<Option<Escape>>, error: MagnusError) {
+    let escape = Escape::new(error);
+    let spare = {
+        let mut held = lock(slot);
+        if held.is_some() {
+            Some(escape)
+        } else {
+            *held = Some(escape);
+            None
+        }
+    };
+    drop(spare);
 }
 
 impl Escape {
@@ -459,7 +482,7 @@ pub(super) fn keep(error: MagnusError) {
     let Some(state) = current_run() else {
         return;
     };
-    lock(&state.escape).get_or_insert_with(|| Escape::new(error));
+    keep_first(&state.escape, error);
     state.pending.store(true, Ordering::SeqCst);
 }
 

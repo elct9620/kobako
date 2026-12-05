@@ -183,7 +183,7 @@ pub(crate) fn reenter_as_span<R>(
         let ending = (!held_before)
             .then(|| {
                 let ruby = Ruby::get().expect("Ruby handle unavailable in a callback");
-                run::peek_held(|error| exception_of(&ruby, error))
+                run::held_error().map(|error| exception_of(&ruby, &error))
             })
             .flatten();
         (answer, ending)

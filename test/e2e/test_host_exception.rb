@@ -9,6 +9,7 @@ require "test_helper"
 class TestE2EHostException < Minitest::Test
   include E2eGuestHelper
   include Handshake
+  include HeldMessageChild
 
   RESCUING_OPEN = 'begin; File.read("/data/note.txt"); rescue Exception; end; Host::Mark.call'
   RESCUING_STOP = "begin; Host::Stop.call; rescue Exception; end; Host::Mark.call"
@@ -119,6 +120,13 @@ class TestE2EHostException < Minitest::Test
       assert_equal "kept", sandbox.eval('File.read("/data/note.txt")').value,
                    "under gvl: :#{gvl}, a mount's block that rescues the Interrupt ending a run it started " \
                    "must answer the outer guest, not end its run"
+    end
+
+    # @behavior S-307
+    define_method(:"test_a_held_interrupt_whose_message_runs_another_sandbox_leaves_no_run_waiting_under_#{gvl}") do
+      assert_equal "[true, true]", run_held_message_child(gvl),
+                   "under gvl: :#{gvl}, a Ruby Filesystem raising an Interrupt whose message evaluates 1 + 1 " \
+                   "in another Sandbox must let that run answer 2 and the outer Sandbox#eval end, neither waiting"
     end
   end
 
