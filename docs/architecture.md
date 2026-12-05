@@ -226,6 +226,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the trace | an `Exception` beside the Reply in an `Answer` |
 | the failure a Frontend's verb raises for an Outcome, and its root's exit | `Entry::verb`, `snapshot::exit_of`, `snapshot::unsupported_failure` |
+| the failure a Frontend's yield raises for a block the Guest Binary does not serve | `yielder::UNSUPPORTED_YIELD_MESSAGE` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
 | a Frontend's own tracepoint, as a callback into the Host App; forced when let go | `trace::Span` |

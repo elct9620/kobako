@@ -13,7 +13,7 @@ use magnus::value::{Opaque, ReprValue};
 use magnus::{method, prelude::*, Error as MagnusError, RModule, RString, Ruby, Symbol, Value};
 
 use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
-use kobako_runtime::yielder::Yielder;
+use kobako_runtime::yielder::{Yielder, UNSUPPORTED_YIELD_MESSAGE};
 use kobako_transport::envelope::{Call, CallReply, Fault, FaultKind, Target, YieldReply};
 
 /// The names each side of this seam branches on — one per Reply and
@@ -176,11 +176,9 @@ impl GuestYielder {
                 ruby.str_new(&record.message),
                 Some(record.name),
             ),
-            // The guest's own message stays behind: the host words this
-            // refusal itself.
             YieldReply::Unsupported(_) => (
                 ruby.to_symbol(ARM_UNSUPPORTED),
-                ruby.str_from_slice(&[]),
+                ruby.str_new(UNSUPPORTED_YIELD_MESSAGE),
                 None,
             ),
         })

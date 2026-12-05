@@ -12,6 +12,12 @@ use kobako_transport::envelope::YieldReply;
 
 use crate::error::Trap;
 
+/// The failure a Frontend raises for a yield the Guest Binary answers
+/// `Unsupported`, worded by the host, since the guest's own message is not
+/// one a Host App should be shown.
+pub const UNSUPPORTED_YIELD_MESSAGE: &str =
+    "the Sandbox runtime does not support yielding to a block";
+
 /// Host-initiated re-entry into the in-flight guest instance to run a
 /// yielded block.
 ///

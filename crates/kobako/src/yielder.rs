@@ -10,7 +10,7 @@
 use std::fmt;
 
 use kobako_runtime::error::Trap;
-use kobako_runtime::yielder::Yielder as RawYielder;
+use kobako_runtime::yielder::{Yielder as RawYielder, UNSUPPORTED_YIELD_MESSAGE};
 use kobako_transport::envelope::YieldReply;
 
 use crate::receiver::{Fault, FaultKind};
@@ -152,11 +152,9 @@ impl<'y> Yielder<'y> {
                 name: record.name,
                 message: record.message,
             }),
-            // Worded by the host, since the guest's own message is not
-            // one a Host App should be shown.
-            YieldReply::Unsupported(_) => Err(YieldError::Unsupported(
-                "the Sandbox runtime does not support yielding to a block".into(),
-            )),
+            YieldReply::Unsupported(_) => {
+                Err(YieldError::Unsupported(UNSUPPORTED_YIELD_MESSAGE.into()))
+            }
         }
     }
 
