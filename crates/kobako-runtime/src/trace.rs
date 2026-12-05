@@ -91,7 +91,7 @@ impl Value {
     /// guest as `EIO`, so it records `Errno::EIO` and what it knows of the
     /// failure, which the guest never reads.
     pub fn errno_exception(err: &crate::Errno) -> Self {
-        let class = format!("Errno::{}", err.posix_name().unwrap_or("EIO"));
+        let class = format!("Errno::{}", err.guest_posix_name());
         match err {
             crate::Errno::Other(known) => Self::exception(class, known.clone()),
             _ => Self::exception(class, format!("{err:?}")),

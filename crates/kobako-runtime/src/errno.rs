@@ -297,6 +297,12 @@ impl Errno {
             .map(|(name, _)| *name)
     }
 
+    /// The POSIX name the guest sees this failure as: its own, or `EIO` for
+    /// `Other`, which has none.
+    pub fn guest_posix_name(&self) -> &'static str {
+        self.posix_name().unwrap_or("EIO")
+    }
+
     /// The failure a POSIX error name stands for, if it is one of these.
     pub fn from_posix_name(name: &str) -> Option<Self> {
         POSIX_NAMES
