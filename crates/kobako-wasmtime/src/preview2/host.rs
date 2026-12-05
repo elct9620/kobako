@@ -3376,7 +3376,7 @@ mod tests {
             guest.poll_pollable_drop(readable)
         })
         .expect("the bytes arrive");
-        store.data_mut().arm_memory_budget(0);
+        store.data().memory_budget().arm(0);
         let memory = instance.get_memory(&mut store, "memory").expect("memory");
         let grown = memory.grow(&mut store, (limit / 65536) as u64).is_ok();
         let held = store

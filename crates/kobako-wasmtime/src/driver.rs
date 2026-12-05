@@ -74,7 +74,7 @@ impl Driver {
             .gc_heap_grow(GC_HEAP_PAGE)
             .map_err(|err| Trap::Other(format!("failed to create the Sandbox's GC heap: {err}")))?;
         let declared = limiter::declared(self.instance_pre.module());
-        store.data_mut().arm_memory_budget(declared);
+        store.data().memory_budget().arm(declared);
         trap::arm_ticks(&mut store);
         Ok(store)
     }
@@ -105,10 +105,9 @@ impl Driver {
             .instance_pre
             .instantiate(store.as_context_mut())
             .map_err(|e| {
-                let cause = trap::cap_trap_of(&e).unwrap_or_else(|| {
+                trap::cap_trap_of(&e).unwrap_or_else(|| {
                     Trap::Other(format!("failed to instantiate the Sandbox runtime: {e}"))
-                });
-                snapshot::attributed_trap(cause, store.data().memory_budget())
+                })
             })?;
         let exports = Exports::resolve(&instance, store.as_context_mut());
         store.data_mut().set_exports(exports.clone());
@@ -132,14 +131,7 @@ impl Driver {
     ) -> Result<(wasmtime::Result<u32>, Option<Span>), InvokeError> {
         let exports = self.instantiate(store)?;
         let downcall = exports::require(exports.downcall.as_ref())?;
-        let (ptr, len) =
-            endpoint::write_request(&mut guest_of(store), request).map_err(|err| match err {
-                InvokeError::Trap(cause) => InvokeError::Trap(snapshot::attributed_trap(
-                    cause,
-                    store.data().memory_budget(),
-                )),
-                other => other,
-            })?;
+        let (ptr, len) = endpoint::write_request(&mut guest_of(store), request)?;
         let guest = recorder.and_then(|(recorder, instantiate)| {
             if let Some(instantiate) = instantiate {
                 recorder.exit(instantiate, &[]);
@@ -164,7 +156,7 @@ impl Driver {
             completion,
             Capture::new(data.wasi().stdout_bytes(), self.config.limits.stdout_limit),
             Capture::new(data.wasi().stderr_bytes(), self.config.limits.stderr_limit),
-            Usage::new(data.wall_time(), data.memory_peak(), pauses),
+            Usage::new(data.wall_time(), data.memory_budget().peak(), pauses),
         )
     }
 }
@@ -172,8 +164,9 @@ impl Driver {
 impl ContractRuntime for Driver {
     /// A fault before the export call is the `Err`; once the call
     /// starts, every fault folds into the Snapshot's `Completion` so
-    /// captures and usage survive it. The handler is only borrowed (see the
-    /// trait's safety contract).
+    /// captures and usage survive it. Either way its trap is attributed to
+    /// the memory budget here, so no step that makes one attributes it. The
+    /// handler is only borrowed (see the trait's safety contract).
     fn invoke(
         &self,
         entry: Entry<'_>,
@@ -201,7 +194,13 @@ impl ContractRuntime for Driver {
                 recorder.map(|recorder| (recorder, instantiate)),
             )
         });
-        let (result, guest) = outcome?;
+        let (result, guest) = outcome.map_err(|err| match err {
+            InvokeError::Trap(cause) => InvokeError::Trap(snapshot::attributed_trap(
+                cause,
+                store.data().memory_budget(),
+            )),
+            other => other,
+        })?;
         let read = match result {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(&e)),
@@ -257,5 +256,5 @@ fn guest_of(store: &mut WtStore<Invocation>) -> Guest<'_> {
 
 fn disarm_caps(store: &mut WtStore<Invocation>) {
     store.data_mut().stop_wall_clock();
-    store.data_mut().disarm_memory_budget();
+    store.data().memory_budget().disarm();
 }

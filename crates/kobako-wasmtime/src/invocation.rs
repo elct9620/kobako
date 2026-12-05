@@ -151,18 +151,6 @@ impl Invocation {
         self.limiter.budget()
     }
 
-    /// Growth past the `declared` bytes the Guest Binary's memories and
-    /// tables start with is charged from now on.
-    pub(crate) fn arm_memory_budget(&mut self, declared: usize) {
-        self.limiter.budget().arm(declared);
-    }
-
-    /// Disarmed once the export returns, so post-run host bookkeeping such
-    /// as reading the answer back is not charged to the script.
-    pub(crate) fn disarm_memory_budget(&mut self) {
-        self.limiter.budget().disarm();
-    }
-
     /// Stamped as the Store opens, so instantiating the guest and writing its
     /// request count as the `timeout` counts them, and post-run host
     /// bookkeeping stays out.
@@ -178,10 +166,6 @@ impl Invocation {
 
     pub(crate) fn wall_time(&self) -> Duration {
         self.wall_time
-    }
-
-    pub(crate) fn memory_peak(&self) -> usize {
-        self.limiter.budget().peak()
     }
 }
 
