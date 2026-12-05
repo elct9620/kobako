@@ -65,8 +65,8 @@ pub trait Runtime {
     /// `recorder` is where this run's tracepoints write, `None` when the
     /// frontend left the run out of its sample. Every runtime writes
     /// `sandbox:instantiate`, from entering `invoke` to calling the export, and
-    /// `sandbox:guest`, while the export runs, so a span tree reads the same
-    /// whichever engine drove it.
+    /// `sandbox:guest`, while the export runs until its answer is read, so a
+    /// span tree reads the same whichever engine drove it.
     fn invoke(
         &self,
         entry: Entry<'_>,
