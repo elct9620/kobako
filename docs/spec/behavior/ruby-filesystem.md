@@ -218,7 +218,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | When | the script opens a file |
 | Then | the open raises `Errno::EPERM`, not `Errno::EACCES` |
 
-## `RF-016` An Errno the guest has no class for reaches the script as EIO
+## `RF-016` An Errno kobako names no failure for reaches the script as EIO
 
 | Attribute | Value |
 | --- | --- |

@@ -40,8 +40,19 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
                  "in the script, numbered 19"
   end
 
+  # preview1 carries a code for each socket state, so a script must be able
+  # to name each.
+  # @behavior RF-015
+  def test_a_script_names_einprogress_and_eisconn_as_linux_numbers_them
+    numbers = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval("[Errno::EINPROGRESS::Errno, Errno::EISCONN::Errno]").value
+    assert_equal [["Errno::EINPROGRESS", "Errno::EISCONN"], [115, 106]],
+                 [[rescued_class(Errno::EINPROGRESS), rescued_class(Errno::EISCONN)], numbers],
+                 "an open whose Ruby Filesystem raises Errno::EINPROGRESS or Errno::EISCONN through Sandbox#eval " \
+                 "must raise that class in the script, numbered 115 and 106"
+  end
+
   # @behavior RF-016
-  def test_an_errno_the_guest_has_no_class_for_reaches_the_script_as_eio
+  def test_an_errno_kobako_names_no_failure_for_reaches_the_script_as_eio
     assert_equal "Errno::EIO", rescued_class(Errno::EPROTO),
                  "an open whose Ruby Filesystem raises Errno::EPROTO through Sandbox#eval must raise Errno::EIO " \
                  "in the script"
