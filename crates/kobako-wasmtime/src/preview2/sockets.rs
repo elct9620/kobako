@@ -127,8 +127,8 @@ pub(crate) fn to_keepalive_secs(nanos: u64, max: u32) -> Option<u32> {
 
 /// The size a guest asked for, as a socket's queue holds twice it; wasmtime
 /// halves Linux's answer the same way.
-pub(crate) fn to_asked_size(held: u32) -> u64 {
-    u64::from(held / 2)
+pub(crate) fn to_asked_size(size: u32) -> u64 {
+    u64::from(size / 2)
 }
 
 /// The hop limit an `IP_TTL` read answers, which the runtime keeps within a

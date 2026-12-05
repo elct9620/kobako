@@ -309,7 +309,7 @@ fn lookup(mrb: &Mrb, node: Value, service: Value, hints: &Hints) -> Result<Vec<A
     }
     // Each address in the resolver's order, then each kind, as glibc's
     // `gaih_inet` lists them; only the first carries the canonical name.
-    let mut found = Vec::new();
+    let mut infos = Vec::new();
     for ip in ips {
         if hints.family.is_some_and(|family| family != afamily_of(ip)) {
             continue;
@@ -326,13 +326,13 @@ fn lookup(mrb: &Mrb, node: Value, service: Value, hints: &Hints) -> Result<Vec<A
         for &(socktype, protocol) in &kinds {
             let mut info = Addrinfo::new(ip, port, (socktype, protocol));
             info.inspectname = inspectname.clone();
-            if found.is_empty() && hints.flags & AI_CANONNAME != 0 && !numeric {
+            if infos.is_empty() && hints.flags & AI_CANONNAME != 0 && !numeric {
                 info.canonname = name.clone();
             }
-            found.push(info);
+            infos.push(info);
         }
     }
-    Ok(found)
+    Ok(infos)
 }
 
 /// The address, port, and `inspect` name CRuby's `["AF_INET", port, host,
@@ -350,10 +350,10 @@ fn parts_of(
 ) -> Result<(IpAddr, u16, Option<String>), Error> {
     // CRuby reads each part before glibc's numeric lookup judges the kind,
     // the service, and the address in turn.
-    let named = string_value_of(mrb, parts.entry(mrb, 0)?)?.to_string(mrb)?;
-    let named = Family::Named(bare_family_of(&named).to_string())
+    let family_name = string_value_of(mrb, parts.entry(mrb, 0)?)?.to_string(mrb)?;
+    let family_number = Family::Named(bare_family_of(&family_name).to_string())
         .ip_number()
-        .ok_or_else(|| socket_error(mrb, &format!("unknown address family: {named}")))?;
+        .ok_or_else(|| socket_error(mrb, &format!("unknown address family: {family_name}")))?;
     let number = crate::convert::num2int(mrb, parts.entry(mrb, 1)?)?;
     let host: Value = parts.entry(mrb, 2)?;
     let host = (!host.is_nil())
@@ -366,7 +366,7 @@ fn parts_of(
         protocol,
         flags: 0,
     };
-    let family = ip_family(mrb, family)?.unwrap_or(named);
+    let family = ip_family(mrb, family)?.unwrap_or(family_number);
     kinds_of(mrb, &hints)?;
     let port = port_of_service(mrb, Some(&number.to_string()))?;
     let ip = literal_of(&address).ok_or_else(|| resolution_error(mrb, EAI_NONAME))?;
@@ -389,11 +389,11 @@ fn addrinfos_of(
     service: Value,
     hints: &Hints,
 ) -> Result<Vec<Addrinfo>, Error> {
-    let found = lookup(mrb, node, service, hints)?;
+    let infos = lookup(mrb, node, service, hints)?;
     if Integer::from_value(service).is_some() {
         crate::convert::num2int(mrb, service)?;
     }
-    Ok(found)
+    Ok(infos)
 }
 
 /// The kinds and protocols `hints` leave open, from glibc's table, where a
@@ -447,9 +447,9 @@ fn addrinfo_s_getaddrinfo(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Val
         [node, service, rest @ ..] if rest.len() <= 4 => (*node, *service, rest),
         _ => return Err(Error::argnum(mrb, args.len(), 2, 6)),
     };
-    let found = addrinfos_of(mrb, node, service, &hints_of(mrb, rest)?)?;
+    let infos = addrinfos_of(mrb, node, service, &hints_of(mrb, rest)?)?;
     let answer = mrb.ary_new();
-    for info in found {
+    for info in infos {
         answer.push(mrb, info.wrap(mrb)?)?;
     }
     Ok(answer.as_value())
@@ -671,10 +671,10 @@ fn addrinfo_ipv6_to_ipv4(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let Some(v4) = ipv4 else {
         return Ok(qnil().as_value());
     };
-    let mut converted = Addrinfo::new(v4.into(), 0, (info.socktype, info.protocol));
-    converted.inspectname = info.inspectname.clone();
-    converted.canonname = info.canonname.clone();
-    converted.wrap(mrb)
+    let mut v4_info = Addrinfo::new(v4.into(), 0, (info.socktype, info.protocol));
+    v4_info.inspectname = info.inspectname.clone();
+    v4_info.canonname = info.canonname.clone();
+    v4_info.wrap(mrb)
 }
 
 /// `getnameinfo(flags = 0)` answers `[host, service]`. The guest names no

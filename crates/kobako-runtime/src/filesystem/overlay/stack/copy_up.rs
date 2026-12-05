@@ -20,9 +20,9 @@ impl OverlayFs {
     pub(in super::super) fn upper_dir(&self, dir: &ViewDir) -> Result<OverlayPath, Errno> {
         let mut unmade = Vec::new();
         let mut at = dir.clone();
-        let mut made = loop {
-            if let Some(held) = at.level()[UPPER].clone() {
-                break held;
+        let mut upper = loop {
+            if let Some(upper) = at.level()[UPPER].clone() {
+                break upper;
             }
             let next = self.dir(&at.dentry.parent())?;
             unmade.push(at);
@@ -30,9 +30,9 @@ impl OverlayFs {
         };
         while let Some(dir) = unmade.pop() {
             sched::stop_if_fatal()?;
-            made = self.copy_up_dir(&dir, &made)?;
+            upper = self.copy_up_dir(&dir, &upper)?;
         }
-        Ok(made)
+        Ok(upper)
     }
 
     /// The directory `dir` in the upper, beneath `parent` there. It is made in
@@ -44,8 +44,8 @@ impl OverlayFs {
         let name = dir.dentry.name();
         let _held = dir.inode.lock.down_write()?;
         let level = dir.level();
-        if let Some(held) = &level[UPPER] {
-            return Ok(held.clone());
+        if let Some(upper) = &level[UPPER] {
+            return Ok(upper.clone());
         }
         let lower = level
             .iter()
@@ -55,20 +55,20 @@ impl OverlayFs {
             .getattr()?;
         let (work, temp) = self.tempname()?;
         work.do_mkdir(&temp)?;
-        let made = work
+        let outcome = work
             .open_dir(&temp)
-            .and_then(|made| made.set_timestamps(&lower));
+            .and_then(|copy| copy.set_timestamps(&lower));
         let parent_times = parent.getattr()?;
-        let moved =
-            made.and_then(|()| work.do_rename(&temp, parent, &name, Some(RenameFlag::NoReplace)));
-        if let Err(err) = moved {
+        let outcome = outcome
+            .and_then(|()| work.do_rename(&temp, parent, &name, Some(RenameFlag::NoReplace)));
+        if let Err(err) = outcome {
             self.cleanup_temp(work, &temp);
             return Err(err);
         }
         let _ = parent.set_timestamps(&parent_times);
-        let made = parent.open_dir(&name)?;
-        dir.inode.inode_update(&made);
-        Ok(made)
+        let upper = parent.open_dir(&name)?;
+        dir.inode.inode_update(&upper);
+        Ok(upper)
     }
 
     /// Whether `real`, a Layer's dentry, stands in the upper Tmpfs, in its
@@ -122,11 +122,11 @@ impl OverlayFs {
         }
         copy.setattr(&timestamps(&lower));
         let parent_times = target_dir.getattr()?;
-        let linked = target_dir.do_link(&copy, &name)?;
+        let dentry = target_dir.do_link(&copy, &name)?;
         #[cfg(test)]
         super::super::testing::linked();
         let _ = target_dir.set_timestamps(&parent_times);
-        inode.set_real(target_dir.beneath(linked));
+        inode.set_real(target_dir.beneath(dentry));
         Ok(())
     }
 }

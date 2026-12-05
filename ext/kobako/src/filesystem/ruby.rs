@@ -128,21 +128,21 @@ fn with_stat_record(stat: Value, kstat: Kstat) -> Result<Kstat, MagnusError> {
 
 /// Ask `object` its `name` method with the GVL held, `answer` making the
 /// call and reading what it returns before Ruby runs anything else. An
-/// object lacking the method fails as `missing`.
+/// object lacking the method fails as `fallback`.
 fn ask<T>(
     object: Opaque<Value>,
     name: &str,
-    missing: Errno,
+    fallback: Errno,
     answer: impl FnOnce(&Ruby, Value) -> Result<T, MagnusError>,
 ) -> Result<T, Errno> {
-    ask_or(object, name, Err(missing), answer)
+    ask_or(object, name, Err(fallback), answer)
 }
 
-/// As `ask`, an object lacking the method answering `missing`.
+/// As `ask`, an object lacking the method answering `fallback`.
 fn ask_or<T>(
     object: Opaque<Value>,
     name: &str,
-    missing: Result<T, Errno>,
+    fallback: Result<T, Errno>,
     answer: impl FnOnce(&Ruby, Value) -> Result<T, MagnusError>,
 ) -> Result<T, Errno> {
     let method = (Key::Borrowed("method"), TraceValue::text(name));
@@ -150,7 +150,7 @@ fn ask_or<T>(
         let ruby = Ruby::get().expect("Ruby handle unavailable in a Filesystem call");
         let object: Value = ruby.get_inner(object);
         if !object.respond_to(name, false).unwrap_or(false) {
-            return missing;
+            return fallback;
         }
         answer(&ruby, object).map_err(|err| match run::hold(&ruby, err) {
             Err(err) => to_error(&ruby, err),
@@ -171,9 +171,9 @@ fn change(
     object: Opaque<Value>,
     name: &str,
     args: impl magnus::ArgList,
-    missing: Errno,
+    fallback: Errno,
 ) -> Result<(), Errno> {
-    ask(object, name, missing, |_, object| {
+    ask(object, name, fallback, |_, object| {
         object.funcall::<_, _, Value>(name, args).map(drop)
     })
 }
@@ -275,8 +275,8 @@ impl RubyFilesystem {
         })?;
         match dentry.inode().map(|inode| inode.identity()) {
             None => {
-                let made = self.stat(path_of(dentry))?;
-                dentry.add(Some(Inode::new(&made, Arc::new(RubyRegular(*self)))));
+                let stat = self.stat(path_of(dentry))?;
+                dentry.add(Some(Inode::new(&stat, Arc::new(RubyRegular(*self)))));
             }
             // The object opens by path, so whatever stands there now may be
             // another entry than the one judged, as `Bind::open_file` finds.
@@ -288,11 +288,11 @@ impl RubyFilesystem {
             Some(None) => {}
         }
         let inode = dentry.inode().ok_or(Errno::NotFound)?;
-        let kept = inode
+        let private = inode
             .private()
             .get_or_init(|| Arc::new(OpenRubyFile::default()))
             .clone();
-        if let Ok(open) = kept.downcast::<OpenRubyFile>() {
+        if let Ok(open) = private.downcast::<OpenRubyFile>() {
             *open.0.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&file.file);
         }
         Ok(Box::new(file))
@@ -415,13 +415,13 @@ impl InodeOperations for RubyFilesystem {
             return Err(Errno::InvalidFilename);
         }
         match self.stat(path_of(dentry)) {
-            Ok(found) => {
-                let ops: Arc<dyn InodeOperations> = match found.file_type {
+            Ok(stat) => {
+                let ops: Arc<dyn InodeOperations> = match stat.file_type {
                     FileType::Dir => Arc::new(*self),
                     FileType::Symlink => Arc::new(RubyLink(*self)),
                     _ => Arc::new(RubyRegular(*self)),
                 };
-                Ok(Lookup::Found(Inode::new(&found, ops)))
+                Ok(Lookup::Found(Inode::new(&stat, ops)))
             }
             Err(Errno::NotFound) => Ok(Lookup::Absent),
             Err(err) => Err(err),
@@ -440,9 +440,9 @@ impl InodeOperations for RubyFilesystem {
     /// creates.
     fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
         if dentry.in_lookup() {
-            let found = self.lookup(dentry)?;
-            if !how.create || !matches!(found, Lookup::Absent) {
-                return Ok(Finish::Lookup(found));
+            let lookup = self.lookup(dentry)?;
+            if !how.create || !matches!(lookup, Lookup::Absent) {
+                return Ok(Finish::Lookup(lookup));
             }
         }
         if !how.create {
@@ -586,9 +586,9 @@ impl DentryOperations for RubyFilesystem {
             return Ok(false);
         };
         match self.stat(path_of(dentry)) {
-            Ok(found) => Ok(
-                Identity::of(&found) == inode.identity() && found.file_type == inode.file_type()
-            ),
+            Ok(stat) => {
+                Ok(Identity::of(&stat) == inode.identity() && stat.file_type == inode.file_type())
+            }
             Err(Errno::NotFound | Errno::NotADirectory) => Ok(false),
             Err(err) => Err(err),
         }

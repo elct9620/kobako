@@ -44,14 +44,14 @@ impl OverlayFs {
         make: impl FnOnce(&OverlayPath, &str) -> Result<T, Errno>,
     ) -> Result<T, Errno> {
         let (work, temp) = self.tempname()?;
-        let made = make(work, &temp)
-            .and_then(|made| {
+        let value = make(work, &temp)
+            .and_then(|value| {
                 work.do_rename(&temp, dir, name, Some(RenameFlag::Exchange))?;
-                Ok(made)
+                Ok(value)
             })
             .inspect_err(|_| self.cleanup_temp(work, &temp))?;
         self.cleanup_temp(work, &temp);
-        Ok(made)
+        Ok(value)
     }
 
     /// An empty directory marked opaque, exchanged in for what stands at `name` in
@@ -72,8 +72,8 @@ impl OverlayFs {
             return false;
         };
         match OverlayFileInode::of(&inode) {
-            Some(kept) => self.is_in_upper(&kept.real()),
-            None => OverlayDirInode::of(&inode).is_some_and(|kept| kept.level()[UPPER].is_some()),
+            Some(oi) => self.is_in_upper(&oi.real()),
+            None => OverlayDirInode::of(&inode).is_some_and(|oi| oi.level()[UPPER].is_some()),
         }
     }
 
@@ -113,17 +113,17 @@ impl OverlayFs {
         how: &OpenHow,
     ) -> Result<Box<dyn FileOperations>, Errno> {
         let inode = child.inode().ok_or(Errno::NotFound)?;
-        let kept = OverlayFileInode::of(&inode).ok_or(Errno::IsADirectory)?;
-        let real = kept.path_real();
+        let oi = OverlayFileInode::of(&inode).ok_or(Errno::IsADirectory)?;
+        let real = oi.path_real();
         if self.is_in_upper(real.dentry()) {
             return real.open_realfile(how);
         }
         if !(how.write || how.truncate) {
             let file = real.open_realfile(how)?;
-            return Ok(ovl_file(file, real.dentry().clone(), kept));
+            return Ok(ovl_file(file, real.dentry().clone(), oi));
         }
         self.copy_up_file(dir, child, how.truncate)?;
-        kept.path_real().open_realfile(how)
+        oi.path_real().open_realfile(how)
     }
 
     /// Make the file `name`, where the view shows nothing, in the upper.

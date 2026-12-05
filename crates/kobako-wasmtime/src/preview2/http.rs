@@ -221,15 +221,15 @@ impl Invocation {
         let Some(authority) = request.authority else {
             return FutureState::Refused(ErrorCode::HTTPRequestURIInvalid);
         };
-        let mut outgoing = net::OutgoingRequest::new(method, scheme, authority);
+        let mut net_request = net::OutgoingRequest::new(method, scheme, authority);
         if let Some(path) = request.path_with_query {
-            outgoing.path_with_query = path;
+            net_request.path_with_query = path;
         }
-        outgoing.headers = request.headers.entries();
-        outgoing.body = request.link.body.clone();
-        outgoing.timeouts = request.timeouts;
+        net_request.headers = request.headers.entries();
+        net_request.body = request.link.body.clone();
+        net_request.timeouts = request.timeouts;
         let cred = self.wasi().cred();
-        match net::send(self.network(), cred, outgoing) {
+        match net::send(self.network(), cred, net_request) {
             Ok(exchange) => {
                 let file = Arc::new(Mutex::new(exchange.alloc_response_file(cred)));
                 FutureState::Sent(exchange, file)

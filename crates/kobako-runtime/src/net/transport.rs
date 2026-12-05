@@ -214,18 +214,18 @@ impl Transport {
         mut op: impl FnMut() -> Result<T, Errno>,
     ) -> Poll<Result<T, Errno>> {
         let step = ready!(self.poll_budget.poll_proceed(cx));
-        let done = match op() {
+        let outcome = match op() {
             Err(Errno::WouldBlock) => {
                 self.sock.sk_sleep().add(cx.waker());
                 match op() {
                     Err(Errno::WouldBlock) => return Poll::Pending,
-                    done => done,
+                    outcome => outcome,
                 }
             }
-            done => done,
+            outcome => outcome,
         };
         step.made_progress();
-        Poll::Ready(done)
+        Poll::Ready(outcome)
     }
 }
 

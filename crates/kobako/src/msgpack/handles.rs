@@ -34,7 +34,7 @@ fn resolve_as<V: ValueReceiver>(receiver: Arc<dyn crate::receiver::Receiver>) ->
     let any: Arc<dyn std::any::Any + Send + Sync> = receiver;
     any.downcast::<IntoReceiver<V>>()
         .ok()
-        .map(|bound| Arc::clone(bound.shared()))
+        .map(|receiver| Arc::clone(receiver.shared()))
 }
 
 #[cfg(test)]

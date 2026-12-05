@@ -185,7 +185,7 @@ struct FoldedClass {
     /// Where it starts in `out`.
     start: usize,
     /// The characters written inside it.
-    written: Vec<char>,
+    chars: Vec<char>,
     /// Where each class inside it the engine must not fold was written in
     /// `out`.
     unfolded_classes: Vec<(usize, usize)>,
@@ -242,13 +242,13 @@ impl<'n, 's> Rewriter<'n, 's> {
             Piece::ClassOpen(_) if folding => {
                 self.folded_class = Some(FoldedClass {
                     start: self.out.len(),
-                    written: Vec::new(),
+                    chars: Vec::new(),
                     unfolded_classes: Vec::new(),
                 })
             }
             Piece::ClassText(text) => {
                 if let Some(class) = self.folded_class.as_mut() {
-                    class.written.extend(text.chars());
+                    class.chars.extend(text.chars());
                 }
             }
             _ => {}
@@ -700,29 +700,29 @@ impl<'n, 's> Rewriter<'n, 's> {
         let Some(class) = self.folded_class.take() else {
             return;
         };
-        let negated = class.written.first() == Some(&'^');
+        let negated = class.chars.first() == Some(&'^');
         let folds = if negated {
             Vec::new()
         } else {
-            fold::class_folds(&class.written)
+            fold::class_folds(&class.chars)
         };
         if folds.is_empty() && class.unfolded_classes.is_empty() {
             return;
         }
-        let written = self.out.split_off(class.start);
+        let text = self.out.split_off(class.start);
         let mut alternatives = Vec::new();
         if class.unfolded_classes.is_empty() {
-            alternatives.push(written);
+            alternatives.push(text);
         } else {
             let mut rest = String::new();
             let mut ascii = String::from("[");
             let mut at = class.start;
             for &(from, to) in &class.unfolded_classes {
-                rest.push_str(&written[at - class.start..from - class.start]);
-                ascii.push_str(&written[from - class.start..to - class.start]);
+                rest.push_str(&text[at - class.start..from - class.start]);
+                ascii.push_str(&text[from - class.start..to - class.start]);
                 at = to;
             }
-            rest.push_str(&written[at - class.start..]);
+            rest.push_str(&text[at - class.start..]);
             ascii.push(']');
             let body = &rest[1..rest.len() - 1];
             let body = body.strip_prefix('^').unwrap_or(body);

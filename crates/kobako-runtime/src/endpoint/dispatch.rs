@@ -185,14 +185,14 @@ fn answer_import<G: GuestInstance>(
     answer: &[u8],
     ret: i32,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let written = lower_from_callback(guest, answer, ret as u32);
+    let outcome = lower_from_callback(guest, answer, ret as u32);
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
     if guest.calls().abandoned() {
         return Err(ImportEnd::Abandoned);
     }
-    written.map_err(ImportEnd::Unwritable)
+    outcome.map_err(ImportEnd::Unwritable)
 }
 
 /// An answer past the message cap is the Service's to change, as any other

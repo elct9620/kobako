@@ -242,10 +242,10 @@ pub(super) fn exception_option_of<'a>(
         return Ok((args, true));
     };
     let kw = get_kwargs::<_, (), (Option<Value>,), ()>(mrb, options, &[], &["exception"])?;
-    let (given,) = kw.optional;
+    let (exception,) = kw.optional;
     Ok((
         rest,
-        !given.is_some_and(|given| Qfalse::from_value(given).is_some()),
+        !exception.is_some_and(|exception| Qfalse::from_value(exception).is_some()),
     ))
 }
 

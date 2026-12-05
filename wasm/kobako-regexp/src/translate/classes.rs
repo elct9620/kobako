@@ -126,16 +126,16 @@ fn negated_case_folded(lower: bool) -> String {
     format!("[{class}&&[^{exceptions}]]")
 }
 
-/// The characters folding to several that `chosen` picks and whose fold no
+/// The characters folding to several that `member` picks and whose fold no
 /// character `partner` picks shares.
-fn unshared_folds(chosen: impl Fn(char) -> bool, partner: impl Fn(char) -> bool) -> String {
+fn unshared_folds(member: impl Fn(char) -> bool, partner: impl Fn(char) -> bool) -> String {
     let folds: Vec<(char, &str)> = fold::multi_folds().collect();
     let mut out = String::new();
     for &(source, folded) in &folds {
         let shared = folds
             .iter()
             .any(|&(other, other_folded)| partner(other) && other_folded == folded);
-        if chosen(source) && !shared {
+        if member(source) && !shared {
             out.push_str(&format!(r"\x{{{:X}}}", u32::from(source)));
         }
     }

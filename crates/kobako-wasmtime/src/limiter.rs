@@ -16,12 +16,12 @@ const TABLE_ENTRY: usize = size_of::<usize>();
 /// wasmtime reports as their count and the largest initial size, so a module
 /// whose sizes differ is granted the largest for each.
 pub(crate) fn declared_size_of(module: &Module) -> usize {
-    let required = module.resources_required();
-    let memory = to_usize(required.max_initial_memory_size).saturating_mul(PAGE);
-    let table = to_usize(required.max_initial_table_size).saturating_mul(TABLE_ENTRY);
-    (required.num_memories as usize)
+    let resources = module.resources_required();
+    let memory = to_usize(resources.max_initial_memory_size).saturating_mul(PAGE);
+    let table = to_usize(resources.max_initial_table_size).saturating_mul(TABLE_ENTRY);
+    (resources.num_memories as usize)
         .saturating_mul(memory)
-        .saturating_add((required.num_tables as usize).saturating_mul(table))
+        .saturating_add((resources.num_tables as usize).saturating_mul(table))
 }
 
 fn to_usize(size: Option<u64>) -> usize {
@@ -34,14 +34,14 @@ fn to_usize(size: Option<u64>) -> usize {
 /// memory, and its charge is then given back.
 pub(crate) struct MemoryLimiter {
     budget: Arc<MemoryBudget>,
-    pending: Option<GrowthCharge>,
+    growth: Option<GrowthCharge>,
 }
 
 impl MemoryLimiter {
     pub(crate) fn new(budget: Arc<MemoryBudget>) -> Self {
         Self {
             budget,
-            pending: None,
+            growth: None,
         }
     }
 
@@ -56,7 +56,7 @@ impl MemoryLimiter {
     fn charge(&mut self, bytes: usize) -> wasmtime::Result<bool> {
         match self.budget.charge_growth(bytes) {
             Ok(charge) => {
-                self.pending = Some(charge);
+                self.growth = Some(charge);
                 Ok(true)
             }
             Err(_) => Ok(false),
@@ -64,7 +64,7 @@ impl MemoryLimiter {
     }
 
     fn give_back(&mut self) {
-        if let Some(charge) = self.pending.take() {
+        if let Some(charge) = self.growth.take() {
             self.budget.cancel_growth(charge);
         }
     }

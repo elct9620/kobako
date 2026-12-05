@@ -205,12 +205,12 @@ fn sce_s_new(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     };
     let message = message.filter(|message| !message.is_nil());
     let func = func.filter(|func| !func.is_nil());
-    let known = number.and_then(|number| CODES.iter().find(|code| code.linux == number));
-    let class = match (own, known) {
+    let code = number.and_then(|number| CODES.iter().find(|code| code.linux == number));
+    let class = match (own, code) {
         (None, Some(code)) => errno_class_by_name(mrb, code.name)?,
         _ => ExceptionClass::from_value(self_).ok_or_else(|| type_error(mrb, self_))?,
     };
-    let mut text = match (known, number) {
+    let mut text = match (code, number) {
         (Some(code), _) => code.message.to_string(),
         (None, Some(number)) => format!("Unknown error {number}"),
         (None, None) => "unknown error".to_string(),
@@ -224,7 +224,7 @@ fn sce_s_new(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         text = format!("{text} - {message}");
     }
     let exception = class.new_str(mrb, mrb.str_new(text.as_bytes()));
-    if let (None, Some(number)) = (known, number) {
+    if let (None, Some(number)) = (code, number) {
         exception.ivar_set(mrb, c"@errno", number)?;
     }
     Ok(exception.as_value())

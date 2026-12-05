@@ -307,7 +307,7 @@ impl Errno {
     pub fn from_posix_name(name: &str) -> Option<Self> {
         POSIX_NAMES
             .iter()
-            .find(|(known, _)| *known == name)
+            .find(|(posix, _)| *posix == name)
             .map(|(_, error)| error.clone())
     }
 }

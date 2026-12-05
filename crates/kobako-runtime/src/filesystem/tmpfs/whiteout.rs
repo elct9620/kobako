@@ -82,28 +82,28 @@ impl Tmpfs {
         flags: Option<RenameFlag>,
     ) -> Result<(), Errno> {
         let (old_dir, new_dir) = (&self.dir, &target.dir);
-        let moving = old_dir.get(old_name)?;
-        let replaced = new_dir.get(new_name).ok();
+        let old = old_dir.get(old_name)?;
+        let new = new_dir.get(new_name).ok();
         if flags == Some(RenameFlag::Exchange) {
-            let replaced = replaced.ok_or(Errno::NotFound)?;
-            old_dir.state().exchange(old_name, replaced);
-            new_dir.state().exchange(new_name, moving);
+            let new = new.ok_or(Errno::NotFound)?;
+            old_dir.state().exchange(old_name, new);
+            new_dir.state().exchange(new_name, old);
             return Ok(());
         }
-        if let Some(replaced) = &replaced {
-            replaced.ensure_empty()?;
+        if let Some(new) = &new {
+            new.ensure_empty()?;
         }
-        let left = match flags {
+        let whiteout = match flags {
             Some(RenameFlag::Whiteout) => Some(self.new_whiteout()?),
             _ => None,
         };
-        match left {
-            Some(left) => old_dir.state().exchange(old_name, left),
+        match whiteout {
+            Some(whiteout) => old_dir.state().exchange(old_name, whiteout),
             None => old_dir.state().take(old_name),
         }
         #[cfg(test)]
         super::testing::left();
-        new_dir.state().insert(new_name, moving);
+        new_dir.state().insert(new_name, old);
         Ok(())
     }
 }

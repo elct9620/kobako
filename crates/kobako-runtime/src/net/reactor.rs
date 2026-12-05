@@ -111,10 +111,12 @@ impl Reactor {
     fn start() -> io::Result<Arc<Self>> {
         let mut poll = mio::Poll::new()?;
         let reactor = Self::on(&poll)?;
-        let running = reactor.clone();
         thread::Builder::new()
             .name("kobako-reactor".into())
-            .spawn(move || running.run(|events, wait| poll.poll(events, wait)))?;
+            .spawn({
+                let reactor = reactor.clone();
+                move || reactor.run(|events, wait| poll.poll(events, wait))
+            })?;
         Ok(reactor)
     }
 

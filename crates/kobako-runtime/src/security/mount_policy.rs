@@ -121,10 +121,10 @@ impl SecurityOperations for MountPolicy {
     /// A truncate follows what the Policy allowed as the file opened, wherever
     /// the file stands now, as Landlock's `hook_file_truncate` reads the file's
     /// rights.
-    fn file_truncate(&self, kept: &FileSecurity) -> Result<(), Errno> {
-        match kept
+    fn file_truncate(&self, security: &FileSecurity) -> Result<(), Errno> {
+        match security
             .as_deref()
-            .and_then(|kept| kept.downcast_ref::<AllowedAccess>())
+            .and_then(|security| security.downcast_ref::<AllowedAccess>())
         {
             Some(AllowedAccess(Access::Read)) => Err(Errno::PermissionDenied),
             _ => Ok(()),

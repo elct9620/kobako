@@ -436,14 +436,14 @@ pub(crate) fn readdir(
     let mut write_error = None;
     let mut last_whole = None;
     let mut actor = |emit: &DirEmit<'_>| {
-        let written = verify_dirent_name(emit.name)
+        let outcome = verify_dirent_name(emit.name)
             .map_err(Into::into)
             .and_then(|()| match last_whole.take() {
                 Some(at) => write_d_next(mem, start, at, emit.offset),
                 None => Ok(()),
             })
             .and_then(|()| write_dirent(mem, (start, capacity), &mut used, &cred, emit));
-        match written {
+        match outcome {
             Ok(whole) => {
                 last_whole = whole;
                 whole.is_some()
@@ -480,11 +480,11 @@ pub(crate) fn renumber(wasi: &mut Wasi, from: u32, to: u32) -> Answer {
     if from == to {
         return Ok(());
     }
-    let replaced = wasi.take(to).expect("found open above");
+    let tofree = wasi.take(to).expect("found open above");
     let descriptors = wasi.descriptors_mut();
-    let moved = descriptors.remove(from).expect("found open above");
-    descriptors.place(to, moved);
-    if let Some(file) = replaced {
+    let file = descriptors.remove(from).expect("found open above");
+    descriptors.place(to, file);
+    if let Some(file) = tofree {
         let _ = file.close();
     }
     Ok(())

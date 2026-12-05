@@ -301,7 +301,7 @@ impl TcpSock {
     /// dial registers on the reactor running as it dials, so a reactor that
     /// stopped meanwhile is replaced, not waited on.
     fn dial_host(&self, state: &mut State, addr: SocketAddr) {
-        let dialed = Reactor::current().and_then(|reactor| {
+        let outcome = Reactor::current().and_then(|reactor| {
             let stream = self.family.connect(addr)?;
             // The guest's own setsockopt already took each option, so one the
             // host socket refuses as it dials is no part of the connect's
@@ -313,7 +313,7 @@ impl TcpSock {
             let registration = reactor.register(&mut stream, ready, true)?;
             Ok((stream, registration))
         });
-        match dialed {
+        match outcome {
             Ok(host) => state.host = Some(host),
             Err(err) => Self::done_with_error(state, Errno::from_io_error(&err)),
         }
@@ -344,16 +344,16 @@ impl TcpSock {
         if state.phase != Phase::Connected || !state.received_end {
             return;
         }
-        let pending = state
+        let error = state
             .host
             .as_ref()
             .and_then(|(stream, _)| stream.take_error().ok().flatten());
-        let err = match pending {
+        let errno = match error {
             Some(err) => Errno::from_io_error(&err),
             None if events.contains(PollMask::HUP) && !state.fin_sent => Errno::BrokenPipe,
             None => return,
         };
-        Self::done_with_error(state, err);
+        Self::done_with_error(state, errno);
     }
 
     /// End the socket, as `tcp_done` does: `TCP_CLOSE`, both sides shut
@@ -607,14 +607,14 @@ impl TcpSock {
     /// host refuse, as a failed `setsockopt` changes nothing.
     fn set_options_with(&self, change: impl FnOnce(&mut State)) -> Result<(), Errno> {
         let mut state = self.state();
-        let kept = (state.keepalive, state.nodelay, state.inet.uc_ttl);
+        let old = (state.keepalive, state.nodelay, state.inet.uc_ttl);
         change(&mut state);
         let Some((stream, _)) = &state.host else {
             return Ok(());
         };
-        let set = Self::set_options(SockRef::from(stream), &state);
-        set.map_err(|err| {
-            (state.keepalive, state.nodelay, state.inet.uc_ttl) = kept;
+        let outcome = Self::set_options(SockRef::from(stream), &state);
+        outcome.map_err(|err| {
+            (state.keepalive, state.nodelay, state.inet.uc_ttl) = old;
             Errno::from_io_error(&err)
         })
     }

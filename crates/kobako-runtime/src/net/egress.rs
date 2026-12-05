@@ -101,8 +101,8 @@ fn start(
         .map_err(|_| HttpError::Denied)?;
     let (host, port) =
         split_authority(&request.authority, request.scheme).ok_or(HttpError::Denied)?;
-    let judged = Host::parse(&host).ok_or(HttpError::Denied)?;
-    let host = judged.to_string();
+    let destination = Host::parse(&host).ok_or(HttpError::Denied)?;
+    let host = destination.to_string();
     let connection = Connection::new(&host, port, Protocol::Http);
     if cred.security_socket_connect(&connection).is_err() {
         return Err(HttpError::Denied);
@@ -110,7 +110,7 @@ fn start(
     // A literal the socket hooks passed meets the ruleset as itself where
     // the request does, below; one of a family no socket has reaches
     // nothing, as a socket's `connect4` answers it.
-    let reachable = match judged {
+    let reachable = match destination {
         Host::Address(ip) => check_family(AddressFamily::of(ip)).is_ok(),
         Host::Name(ref name) => allows_lookup(net, name),
     };
@@ -131,7 +131,9 @@ fn start(
     let policy_request = Request::new((&host, port), method, scheme, path, &names);
     let proxy = net.egress();
     let admitted = reachable
-        && net.ruleset().admits_request(&judged, port, method, path)
+        && net
+            .ruleset()
+            .admits_request(&destination, port, method, path)
         && proxy.admits(&policy_request);
     if !admitted {
         return Err(HttpError::Denied);
@@ -151,7 +153,7 @@ fn start(
     Exchange::start(
         net.outbound().clone(),
         request,
-        |place| Connector::new(net, judged, port, place),
+        |place| Connector::new(net, destination, port, place),
         net.open_connections(),
     )
 }

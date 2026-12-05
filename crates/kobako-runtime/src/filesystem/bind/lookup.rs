@@ -37,8 +37,8 @@ pub(super) fn lookup(parent: &Dir, name: &str) -> Result<String, Errno> {
 /// is refused as `EACCES`.
 #[cfg(not(target_os = "macos"))]
 fn lookup_by_listing(parent: &Dir, name: &str) -> Result<String, Errno> {
-    let found = match parent.symlink_metadata(name) {
-        Ok(found) => found,
+    let target = match parent.symlink_metadata(name) {
+        Ok(metadata) => metadata,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(name.to_string()),
         Err(err) => return Err(to_error(err)),
     };
@@ -51,40 +51,40 @@ fn lookup_by_listing(parent: &Dir, name: &str) -> Result<String, Errno> {
         }
         names.push(entry);
     }
-    stored_by_inode(parent, names, &found)
+    stored_by_inode(parent, names, &target)
 }
 
-/// The name among `names` sharing the inode of `found`, which each listed
+/// The name among `names` sharing the inode of `target`, which each listed
 /// entry carries.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn stored_by_inode(
     _parent: &Dir,
     names: Vec<cap_std::fs::DirEntry>,
-    found: &cap_std::fs::Metadata,
+    target: &cap_std::fs::Metadata,
 ) -> Result<String, Errno> {
     use cap_std::fs::MetadataExt;
     use std::os::unix::fs::DirEntryExt;
     to_guest_name(
         names
             .into_iter()
-            .find(|entry| entry.ino() == found.ino())
+            .find(|entry| entry.ino() == target.ino())
             .ok_or(Errno::PermissionDenied)?
             .file_name(),
     )
 }
 
-/// The name among `names` sharing the file index of `found`. A listed entry
-/// carries no file index, so each name is stated as `found` was, from a
+/// The name among `names` sharing the file index of `target`. A listed entry
+/// carries no file index, so each name is stated as `target` was, from a
 /// handle the stat opens. An entry the host names no index for ties to no
 /// listed name.
 #[cfg(not(unix))]
 fn stored_by_inode(
     parent: &Dir,
     names: Vec<cap_std::fs::DirEntry>,
-    found: &cap_std::fs::Metadata,
+    target: &cap_std::fs::Metadata,
 ) -> Result<String, Errno> {
     use cap_fs_ext::MetadataExt;
-    let index = super::file_index_to_ino(found.ino());
+    let index = super::file_index_to_ino(target.ino());
     if index == 0 {
         return Err(Errno::PermissionDenied);
     }
@@ -140,7 +140,7 @@ mod macos {
         };
         // SAFETY: every pointer names a live, correctly sized buffer, and
         // the reply buffer's size bounds what the call writes.
-        let answered = unsafe {
+        let status = unsafe {
             libc::getattrlistat(
                 parent.as_raw_fd(),
                 path.as_ptr(),
@@ -150,7 +150,7 @@ mod macos {
                 libc::FSOPT_NOFOLLOW as libc::c_ulong,
             )
         };
-        if answered != 0 {
+        if status != 0 {
             let err = io::Error::last_os_error();
             return match err.kind() {
                 io::ErrorKind::NotFound => Ok(OsString::from(name)),

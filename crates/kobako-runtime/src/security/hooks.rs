@@ -108,7 +108,7 @@ pub trait SecurityOperations: Send + Sync {
     /// Whether the open file may be truncated, judged from what this module kept
     /// on it as it opened, as Landlock's `hook_file_truncate` reads the file's
     /// blob.
-    fn file_truncate(&self, _kept: &FileSecurity) -> Result<(), Errno> {
+    fn file_truncate(&self, _security: &FileSecurity) -> Result<(), Errno> {
         Ok(())
     }
 
@@ -217,11 +217,11 @@ impl Cred {
 
     /// Ask each module whether the file may be truncated, handing each what it
     /// kept on the file as it opened.
-    pub(crate) fn security_file_truncate(&self, kept: &[FileSecurity]) -> Result<(), Errno> {
+    pub(crate) fn security_file_truncate(&self, security: &[FileSecurity]) -> Result<(), Errno> {
         self.modules()
             .iter()
-            .zip(kept)
-            .try_for_each(|(module, kept)| module.file_truncate(kept))
+            .zip(security)
+            .try_for_each(|(module, security)| module.file_truncate(security))
     }
 
     pub(crate) fn security_path_utimes(&self, path: SecurityPath<'_>) -> Result<(), Errno> {

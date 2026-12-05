@@ -31,19 +31,19 @@ pub(crate) struct CatalogHandler {
     handles: Arc<Mutex<HandleTable>>,
     /// Answered first, so an override or a fresh backend serves its path
     /// while the bound paths stay fixed.
-    resolved: Resolutions,
+    resolutions: Resolutions,
 }
 
 impl CatalogHandler {
     pub(crate) fn new(
         catalog: Arc<Catalog>,
         handles: Arc<Mutex<HandleTable>>,
-        resolved: Resolutions,
+        resolutions: Resolutions,
     ) -> Self {
         CatalogHandler {
             catalog,
             handles,
-            resolved,
+            resolutions,
         }
     }
 
@@ -93,9 +93,9 @@ impl CatalogHandler {
     fn resolve_target(&self, target: &Target) -> Result<Arc<dyn Receiver>, Fault> {
         match target {
             Target::Path(path) => self
-                .resolved
+                .resolutions
                 .iter()
-                .find(|(bound, _)| bound == path)
+                .find(|(other, _)| other == path)
                 .map(|(_, object)| object.clone())
                 .or_else(|| self.catalog.lookup(path))
                 .ok_or_else(|| {

@@ -57,9 +57,9 @@ impl SeqLock {
         }
     }
 
-    /// Whether a write began since `read_seqbegin` answered `begun`.
-    pub(crate) fn read_seqretry(&self, begun: usize) -> bool {
-        self.sequence.load(Ordering::SeqCst) != begun
+    /// Whether a write began since `read_seqbegin` answered `seq`.
+    pub(crate) fn read_seqretry(&self, seq: usize) -> bool {
+        self.sequence.load(Ordering::SeqCst) != seq
     }
 
     /// What `read` answers with no write overlapping it, as
@@ -67,10 +67,10 @@ impl SeqLock {
     /// write overlapped, holding writers off, so writes one after another
     /// never keep a reader reading again.
     pub(crate) fn read<T>(&self, mut read: impl FnMut() -> T) -> T {
-        let begun = self.sequence.load(Ordering::SeqCst);
-        if begun.is_multiple_of(2) {
+        let seq = self.sequence.load(Ordering::SeqCst);
+        if seq.is_multiple_of(2) {
             let answer = read();
-            if self.sequence.load(Ordering::SeqCst) == begun {
+            if self.sequence.load(Ordering::SeqCst) == seq {
                 return answer;
             }
         }

@@ -286,12 +286,12 @@ impl InetSock {
         if self.num.is_some() || state != SkState::Close {
             return Err(Errno::InvalidInput);
         }
-        let bound = match addr.port() {
+        let num = match addr.port() {
             0 => hash.find_open_port().ok_or(Errno::AddressInUse)?,
             port => hash.get_port(port)?,
         };
-        self.sport = Some(bound.port);
-        self.num = Some(bound);
+        self.sport = Some(num.port);
+        self.num = Some(num);
         self.bindport_locked = addr.port() != 0;
         self.rcv_saddr = ip;
         Ok(())
@@ -332,9 +332,9 @@ impl InetSock {
     /// still answers the old one until then, as `inet_sport` keeps it.
     pub(crate) fn hash_connect(&mut self, hash: &Arc<BindHash>) -> Result<(), Errno> {
         if self.num.is_none() {
-            let bound = hash.find_open_port().ok_or(Errno::AddressNotAvailable)?;
-            self.sport = Some(bound.port);
-            self.num = Some(bound);
+            let num = hash.find_open_port().ok_or(Errno::AddressNotAvailable)?;
+            self.sport = Some(num.port);
+            self.num = Some(num);
         }
         Ok(())
     }

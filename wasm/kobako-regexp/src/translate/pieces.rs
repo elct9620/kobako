@@ -152,9 +152,9 @@ impl<'a> Pieces<'a> {
     }
 
     fn take(&mut self, len: usize) -> &'a str {
-        let (taken, rest) = self.rest.split_at(len);
+        let (piece, rest) = self.rest.split_at(len);
         self.rest = rest;
-        taken
+        piece
     }
 
     fn frame(&mut self) -> &mut Frame {

@@ -84,17 +84,17 @@ impl Entry for Builder {
     }
 
     fn policies(&self) -> Policies {
-        let given = self
+        let base = self
             .entry
             .as_ref()
             .map(|entry| entry.policies())
             .unwrap_or_default();
-        let resolve = given
+        let resolve = base
             .resolve
             .into_iter()
             .chain(self.resolve.iter().cloned())
             .collect::<Vec<_>>();
-        let connect = given
+        let connect = base
             .connect
             .into_iter()
             .chain(self.connect.iter().cloned())
@@ -111,7 +111,7 @@ impl Entry for Builder {
                     connect.iter().all(|policy| policy.allows(connection))
                 }));
         }
-        let request = given
+        let request = base
             .request
             .into_iter()
             .chain(self.request.iter().cloned())

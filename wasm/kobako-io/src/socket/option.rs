@@ -187,8 +187,8 @@ fn level_of(mrb: &Mrb, value: Value) -> Result<i32, Error> {
 /// The option `value` names at `level`, as CRuby's `rsock_optname_arg` reads
 /// a name only at a level it knows.
 fn optname_of(mrb: &Mrb, level: i32, value: Value) -> Result<i32, Error> {
-    let known = LEVELS.iter().find(|known| known.number == level);
-    let (Some(level), Some(name)) = (known, name_of(mrb, value)?) else {
+    let entry = LEVELS.iter().find(|entry| entry.number == level);
+    let (Some(level), Some(name)) = (entry, name_of(mrb, value)?) else {
         return crate::convert::num2int(mrb, value).map(|number| number as i32);
     };
     let bare = name.strip_prefix(level.option_prefix).unwrap_or(&name);
@@ -294,7 +294,7 @@ impl Refusal {
     /// not know; a read raises ENOPROTOOPT for an unknown option at a level
     /// it knows, and ENOTSUP for a level it does not.
     fn into_error(self, mrb: &Mrb, level: i32, call: Call) -> Error {
-        let known = LEVELS.iter().any(|known| known.number == level);
+        let known = LEVELS.iter().any(|entry| entry.number == level);
         let name = call.name();
         match (self, call) {
             (Self::Wasi(code), _) => to_error(mrb, code, name),

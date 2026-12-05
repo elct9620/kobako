@@ -110,7 +110,7 @@ impl KernPath {
         let outcome = atomic_open(nd.mnt.sb(), nd.dentry(), &child, &how)?;
         match outcome.file {
             Some(file) => Ok(file),
-            None => outcome.spliced.unwrap_or(child).open(&how),
+            None => outcome.alias.unwrap_or(child).open(&how),
         }
     }
 
@@ -138,10 +138,10 @@ impl KernPath {
                     directory: true,
                     ..OpenHow::default()
                 };
-                let held = dentry.open(&directory)?;
+                let file = dentry.open(&directory)?;
                 Ok(Self {
                     path: self.path.with_dentry(dentry),
-                    _held: Some(Arc::new(held)),
+                    _held: Some(Arc::new(file)),
                 })
             }
             _ => Err(Errno::NotADirectory),

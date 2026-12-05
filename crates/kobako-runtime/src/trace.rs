@@ -95,7 +95,7 @@ impl Value {
     pub fn errno_exception(err: &crate::Errno) -> Self {
         let class = format!("Errno::{}", err.answered_posix_name());
         match err {
-            crate::Errno::Other(known) => Self::exception(class, known.clone()),
+            crate::Errno::Other(message) => Self::exception(class, message.clone()),
             _ => Self::exception(class, format!("{err:?}")),
         }
     }
@@ -333,7 +333,7 @@ impl TraceBuffer {
 /// Put `payload` over `base`, each key it gives replacing the value
 /// `base` had for it.
 fn put_over(base: &mut Vec<(Key, Value)>, payload: &Payload) {
-    base.retain(|(key, _)| payload.iter().all(|(given, _)| given != key));
+    base.retain(|(key, _)| payload.iter().all(|(other, _)| other != key));
     base.extend_from_slice(payload);
 }
 

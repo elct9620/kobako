@@ -313,7 +313,7 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<WaitTarget, E
 /// One object a select names, the IO it stands for, and which of its sets it
 /// stands in.
 struct WatchedIo {
-    given: Value,
+    object: Value,
     io: Value,
     events: c_short,
 }
@@ -365,10 +365,10 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         };
         let set = RArray::try_convert(set, mrb)?;
         for i in 0..set.len() {
-            let given = set.entry(mrb, i as isize)?;
+            let object = set.entry(mrb, i as isize)?;
             watched.push(WatchedIo {
-                given,
-                io: to_io(mrb, given)?,
+                object,
+                io: to_io(mrb, object)?,
                 events,
             });
         }
@@ -422,8 +422,8 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         if pending || is_ready {
             any = true;
             match w.events {
-                POLLRDNORM => readable.push(mrb, w.given)?,
-                _ => writable.push(mrb, w.given)?,
+                POLLRDNORM => readable.push(mrb, w.object)?,
+                _ => writable.push(mrb, w.object)?,
             }
         }
     }

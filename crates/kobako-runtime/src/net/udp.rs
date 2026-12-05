@@ -345,13 +345,13 @@ impl ProtoOps for UdpSock {
         let Some((socket, registration)) = state.host.as_mut() else {
             return Err(Errno::WouldBlock);
         };
-        let sent = loop {
+        let outcome = loop {
             match socket.send(buf) {
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                sent => break sent,
+                outcome => break outcome,
             }
         };
-        match sent {
+        match outcome {
             Ok(_) => Ok(buf.len()),
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
                 registration.set_nospace(socket, true);

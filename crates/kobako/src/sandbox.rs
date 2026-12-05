@@ -143,10 +143,10 @@ impl Sandbox {
         runtime: impl Runtime + Send + Sync + 'static,
         profile: Profile,
     ) -> Result<Self, Error> {
-        let declared = runtime.profile();
-        if declared < profile {
+        let declaration = runtime.profile();
+        if declaration < profile {
             return Err(Error::Setup(SetupError::Dead(format!(
-                "runtime declares the {declared:?} isolation profile, \
+                "runtime declares the {declaration:?} isolation profile, \
                  below the requested {profile:?} floor"
             ))));
         }
@@ -368,14 +368,14 @@ impl Sandbox {
         overrides: Overrides,
     ) -> Result<Execution, Error> {
         let Overrides {
-            mut resolved,
+            mut resolutions,
             grants,
         } = overrides;
-        resolved.extend(self.extensions.resolve());
+        resolutions.extend(self.extensions.resolve());
         let preamble = catalog.preamble();
         let grants = catalog.grants.for_invocation(&grants);
         let verb = entry.verb();
-        let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolved));
+        let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolutions));
         // Decided once for the whole run, so a run is recorded whole or not
         // at all; a run that never started drops its trace.
         let buffer = draw_sample(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));

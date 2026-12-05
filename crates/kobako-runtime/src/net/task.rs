@@ -39,12 +39,12 @@ impl PollBudget {
     /// A step to take, or `Pending` with the task woken once none is left,
     /// as `poll_proceed`; the step is given back unless it made progress.
     pub(crate) fn poll_proceed(&self, cx: &mut Context<'_>) -> Poll<Step<'_>> {
-        let spent = self
+        let outcome = self
             .0
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                 left.checked_sub(1)
             });
-        match spent {
+        match outcome {
             Ok(_) => Poll::Ready(Step {
                 budget: self,
                 progressed: false,

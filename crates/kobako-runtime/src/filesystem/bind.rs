@@ -212,16 +212,13 @@ impl Bind {
         {
             return Ok(true);
         }
-        let found = self.at(dentry, |dir, name| {
+        let outcome = self.at(dentry, |dir, name| {
             dir.symlink_metadata(name).map_err(to_error)
         });
-        match (found, inode) {
-            (Ok(found), Some(inode)) => {
-                let found = to_kstat(found);
-                Ok(
-                    Identity::of(&found) == inode.identity()
-                        && found.file_type == inode.file_type(),
-                )
+        match (outcome, inode) {
+            (Ok(metadata), Some(inode)) => {
+                let stat = to_kstat(metadata);
+                Ok(Identity::of(&stat) == inode.identity() && stat.file_type == inode.file_type())
             }
             (Ok(_), None) => Ok(false),
             (Err(Errno::NotFound), None) => Ok(true),
@@ -253,9 +250,9 @@ fn entries_of(dir: &Dir) -> Result<Vec<DirEntry>, Errno> {
             };
             #[cfg(not(unix))]
             let dirent = match dir.symlink_metadata(&dirent.name) {
-                Ok(found) => {
+                Ok(metadata) => {
                     use cap_fs_ext::MetadataExt;
-                    dirent.with_identity(found.dev(), file_index_to_ino(found.ino()))
+                    dirent.with_identity(metadata.dev(), file_index_to_ino(metadata.ino()))
                 }
                 Err(_) => dirent,
             };
@@ -689,14 +686,14 @@ impl InodeOperations for Bind {
         self.at(dentry, |dir, name| {
             let stored_name = lookup::lookup(dir, name)?;
             match dir.symlink_metadata(&stored_name).map_err(to_error) {
-                Ok(found) => {
-                    let found = to_kstat(found);
-                    let ops: Arc<dyn InodeOperations> = match found.file_type {
+                Ok(metadata) => {
+                    let stat = to_kstat(metadata);
+                    let ops: Arc<dyn InodeOperations> = match stat.file_type {
                         FileType::Dir => Arc::new(self.clone()),
                         FileType::Symlink => Arc::new(BindLink(self.clone())),
                         _ => Arc::new(BindRegular(self.clone())),
                     };
-                    let inode = Inode::new(&found, ops);
+                    let inode = Inode::new(&stat, ops);
                     match stored_name == name {
                         true => Ok(Lookup::Found(inode)),
                         false => Ok(Lookup::Spelled {
@@ -727,9 +724,9 @@ impl InodeOperations for Bind {
     /// `v9fs_vfs_atomic_open_dotl` asks its server before it creates.
     fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
         if dentry.in_lookup() {
-            let found = self.lookup(dentry)?;
-            if !how.create || !matches!(found, Lookup::Absent) {
-                return Ok(Finish::Lookup(found));
+            let lookup = self.lookup(dentry)?;
+            if !how.create || !matches!(lookup, Lookup::Absent) {
+                return Ok(Finish::Lookup(lookup));
             }
         }
         if !how.create {

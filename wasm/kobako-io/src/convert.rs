@@ -95,14 +95,14 @@ pub(crate) fn to_int(mrb: &Mrb, obj: Value) -> Result<Integer, Error> {
         if float >= i64::MIN as f64 && float < i64::MAX as f64 {
             return Integer::try_convert((float.trunc() as i64).into_value(mrb), mrb);
         }
-        let shown = obj
+        let text = obj
             .funcall::<_, _, Value>(mrb, c"to_s", ())?
             .to_r_string(mrb)?
             .to_string(mrb)?;
         return Err(crate::errno::to_error(
             mrb,
             mrb.exception_range_error(),
-            &format!("float {shown} out of range of integer"),
+            &format!("float {text} out of range of integer"),
         ));
     }
     if !obj.is_nil() {

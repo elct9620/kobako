@@ -63,9 +63,9 @@ module Kobako
     # an invocation reads the endpoint with.
     class Endpoint < Data.define(:host, :port, :protocol, :addresses, :rules)
       def initialize(host:, port:, protocol: UNWRITTEN, addresses: UNWRITTEN, rules: UNWRITTEN)
-        written = { protocol:, addresses:, rules: }.reject { |_, value| value.equal?(UNWRITTEN) }
-        %i[addresses rules].each { |field| written[field] = Array(written[field]).freeze if written.key?(field) }
-        host, port, protocol, addresses, rules = Network.normalize_endpoint(host, port, written)
+        options = { protocol:, addresses:, rules: }.reject { |_, value| value.equal?(UNWRITTEN) }
+        %i[addresses rules].each { |field| options[field] = Array(options[field]).freeze if options.key?(field) }
+        host, port, protocol, addresses, rules = Network.normalize_endpoint(host, port, options)
         super
       end
     end

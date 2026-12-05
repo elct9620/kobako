@@ -476,7 +476,7 @@ impl SocketsHost for Invocation {
         this: TcpSocket,
     ) -> Result<(InputStream, OutputStream), SocketError> {
         let socket = self.tcp_mut(this)?;
-        let finished = match socket.state {
+        let outcome = match socket.state {
             TcpState::Connecting => socket.socket.sock.take_connect_outcome(),
             TcpState::ConnectFailed(code) => {
                 socket.state = TcpState::Closed(code);
@@ -485,7 +485,7 @@ impl SocketsHost for Invocation {
             _ => return Err(ErrorCode::NotInProgress.into()),
         };
         let (socket, input_closed) = (socket.socket.clone(), socket.input_closed.clone());
-        match finished {
+        match outcome {
             Ok(()) => {
                 self.tcp_mut(this)?.state = TcpState::Connected;
                 let stream = Stream::Socket(socket);
@@ -804,21 +804,21 @@ impl SocketsHost for Invocation {
         };
         let cred = self.wasi().cred();
         sys_connect(self.network(), cred, socket_file.sock.as_ref(), peer)?;
-        let incoming = self.table_mut().push_child(
+        let input = self.table_mut().push_child(
             sockets::IncomingDatagramStream {
                 socket: socket_file.clone(),
                 peer,
             },
             this,
         )?;
-        let outgoing = self.table_mut().push_child(
+        let output = self.table_mut().push_child(
             sockets::OutgoingDatagramStream {
                 socket: socket_file,
                 permit: 0,
             },
             this,
         )?;
-        Ok((incoming, outgoing))
+        Ok((input, output))
     }
 
     /// Ready at once, since a bind settles as it starts.
@@ -845,26 +845,26 @@ impl SocketsHost for Invocation {
         let (socket_file, peer) = (stream.socket.clone(), stream.peer);
         let max_results =
             usize::try_from(max_results).map_or(MAX_DATAGRAMS, |max| max.min(MAX_DATAGRAMS));
-        let mut received = Vec::new();
+        let mut datagrams = Vec::new();
         let mut sum = 0;
         let mut buf = vec![0; MAX_DATAGRAM];
-        while received.len() < max_results && sum < MAX_READ_SIZE_ALLOC {
+        while datagrams.len() < max_results && sum < MAX_READ_SIZE_ALLOC {
             match socket_file.sock.recvmsg(&mut buf) {
                 Ok((_, Some(from))) if peer.is_some_and(|peer| peer != from) => {}
                 Ok((n, Some(from))) => {
                     sum += 1 + n;
-                    received.push(IncomingDatagram {
+                    datagrams.push(IncomingDatagram {
                         data: buf[..n].to_vec(),
                         remote_address: from_socket_addr(from),
                     });
                 }
                 Ok((_, None)) => unreachable!("a UDP socket names each datagram's sender"),
                 Err(Errno::WouldBlock) => break,
-                Err(err) if received.is_empty() => return Err(err.into()),
+                Err(err) if datagrams.is_empty() => return Err(err.into()),
                 Err(_) => break,
             }
         }
-        Ok(received)
+        Ok(datagrams)
     }
 
     fn udp_incoming_datagram_stream_subscribe(
@@ -891,8 +891,8 @@ impl SocketsHost for Invocation {
         this: OutgoingDatagramStream,
     ) -> Result<u64, SocketError> {
         let socket_file = self.table_mut().get(this)?.socket.clone();
-        let found = socket_file.file().poll(None);
-        let permitted = if found.is_ready_for(PollMask::OUT) {
+        let events = socket_file.file().poll(None);
+        let permitted = if events.is_ready_for(PollMask::OUT) {
             MAX_DATAGRAMS as u64
         } else {
             0
@@ -923,14 +923,14 @@ impl SocketsHost for Invocation {
         let socket_file = self.table_mut().get(this)?.socket.clone();
         let mut sent = 0;
         for datagram in datagrams {
-            let addressed = datagram
+            let remote = datagram
                 .remote_address
                 .as_ref()
                 .map(|addr| to_socket_addr(addr, socket_file.family));
             // Its size is judged before its address, as wasmtime's send asks.
             let error = if datagram.data.len() > MAX_DATAGRAM {
                 Some(ErrorCode::DatagramTooLarge)
-            } else if addressed.is_some_and(|addr| addr != socket_file.sock.getname(true).ok()) {
+            } else if remote.is_some_and(|addr| addr != socket_file.sock.getname(true).ok()) {
                 Some(ErrorCode::InvalidArgument)
             } else {
                 match socket_file.file().write(&datagram.data) {

@@ -72,7 +72,7 @@ impl Kobako {
                         .map_err(|e| install_error(mrb, object_class, &name, e))?
                 }
                 Some((prefix, leaf)) => {
-                    let module = match namespaces.iter().find(|(seen, _)| *seen == prefix) {
+                    let module = match namespaces.iter().find(|(other, _)| *other == prefix) {
                         Some(&(_, module)) => module,
                         None => {
                             let module = self.define_namespace(mrb, prefix)?;

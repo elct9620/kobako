@@ -279,7 +279,7 @@ impl Dentry {
             let this = self.get();
             if in_lookup
                 .get(&at)
-                .is_some_and(|held| Arc::ptr_eq(&held, &this))
+                .is_some_and(|dentry| Arc::ptr_eq(&dentry, &this))
             {
                 in_lookup.remove(&at);
             }
@@ -360,11 +360,11 @@ impl Dentry {
         sb: &SuperBlock,
         dir: &Dentry,
     ) -> Result<Option<Arc<Dentry>>, Errno> {
-        let asked = self.ask_in_lookup(|| {
-            let found = dir.inode_ops()?.lookup(self)?;
-            self.splice_alias(sb, found)
+        let alias = self.ask_in_lookup(|| {
+            let lookup = dir.inode_ops()?.lookup(self)?;
+            self.splice_alias(sb, lookup)
         })?;
-        Ok(asked.flatten())
+        Ok(alias.flatten())
     }
 
     /// What `ask` answers for this name where no lookup answered yet, none where
@@ -393,9 +393,9 @@ impl Dentry {
     pub(crate) fn splice_alias(
         &self,
         sb: &SuperBlock,
-        found: Lookup,
+        lookup: Lookup,
     ) -> Result<Option<Arc<Dentry>>, Errno> {
-        let inode = match found {
+        let inode = match lookup {
             Lookup::Found(inode) => self.hashtables.iget5_locked(inode),
             Lookup::Absent => {
                 self.add(None);
@@ -423,9 +423,9 @@ impl Dentry {
         name: &str,
         inode: Arc<Inode>,
     ) -> Result<Arc<Dentry>, Errno> {
-        let found = sb.dentries().alloc_parallel(&self.parent(), name)?;
-        let spliced = found.ask_in_lookup(|| found.splice_alias(sb, Lookup::Found(inode)))?;
-        Ok(spliced.flatten().unwrap_or(found))
+        let dentry = sb.dentries().alloc_parallel(&self.parent(), name)?;
+        let alias = dentry.ask_in_lookup(|| dentry.splice_alias(sb, Lookup::Found(inode)))?;
+        Ok(alias.flatten().unwrap_or(dentry))
     }
 
     /// `alias`, where a directory of `sb` stands, moved to this dentry's name,
@@ -527,7 +527,7 @@ impl Dentry {
             ) {
                 if in_lookup
                     .get(&at)
-                    .is_some_and(|held| std::ptr::eq(held.as_ref(), self))
+                    .is_some_and(|dentry| std::ptr::eq(dentry.as_ref(), self))
                 {
                     in_lookup.remove(&at);
                 }
@@ -790,22 +790,22 @@ impl Dentries {
         loop {
             let dentry = {
                 let table = self.hashtables.dentry_hashtable();
-                if let Some(found) = table.get(&at) {
-                    return Ok(found);
+                if let Some(dentry) = table.get(&at) {
+                    return Ok(dentry);
                 }
                 let mut in_lookup = self.hashtables.in_lookup_hashtable();
                 match in_lookup.get(&at) {
                     Some(dentry) => dentry,
                     None => {
-                        let made = Dentry::new(
+                        let dentry = Dentry::new(
                             Some(parent.clone()),
                             name,
                             self.ops.clone(),
                             &self.hashtables,
                         );
-                        made.state().asked = LookupState::Allocated(sched::current());
-                        in_lookup.insert(at, &made);
-                        return Ok(made);
+                        dentry.state().asked = LookupState::Allocated(sched::current());
+                        in_lookup.insert(at, &dentry);
+                        return Ok(dentry);
                     }
                 }
             };
@@ -832,20 +832,20 @@ impl Dentries {
     }
 
     /// Let go of `dentry`, which no longer names what stood at its name when
-    /// its rename lock read `asked`, and of the names kept beneath it, as Linux's
+    /// its rename lock read `seq`, and of the names kept beneath it, as Linux's
     /// `d_invalidate` drops it and shrinks what is below a positive one. One a
     /// move carried elsewhere since stays where it went: every move takes this
     /// table before it writes, so none lands between the check and the drop.
-    pub(crate) fn invalidate(&self, dentry: &Arc<Dentry>, asked: usize) {
+    pub(crate) fn invalidate(&self, dentry: &Arc<Dentry>, seq: usize) {
         {
             let mut table = self.hashtables.dentry_hashtable();
-            if self.hashtables.rename_lock.read_seqretry(asked) || !dentry.hashed() {
+            if self.hashtables.rename_lock.read_seqretry(seq) || !dentry.hashed() {
                 return;
             }
             drop_hashed(&mut table, dentry);
         }
-        let kept = self.lru().pop(&(Arc::as_ptr(dentry) as usize));
-        drop(kept);
+        let entry = self.lru().pop(&(Arc::as_ptr(dentry) as usize));
+        drop(entry);
         if dentry.inode().is_some() {
             self.shrink_dcache_parent(dentry);
         }
@@ -862,8 +862,8 @@ impl Dentries {
         // while it takes the LRU's.
         let beneath: Vec<usize> = kept
             .iter()
-            .filter(|held| !Arc::ptr_eq(held, parent) && held.is_subdir(parent))
-            .map(|held| Arc::as_ptr(held) as usize)
+            .filter(|dentry| !Arc::ptr_eq(dentry, parent) && dentry.is_subdir(parent))
+            .map(|dentry| Arc::as_ptr(dentry) as usize)
             .collect();
         let let_go: Vec<_> = {
             let mut lru = self.lru();
@@ -878,8 +878,8 @@ impl Dentries {
     /// one for `d_invalidate` and for a `d_delete` of one still in use.
     pub(crate) fn unhash(&self, dentry: &Arc<Dentry>) {
         drop_hashed(&mut self.hashtables.dentry_hashtable(), dentry);
-        let kept = self.lru().pop(&(Arc::as_ptr(dentry) as usize));
-        drop(kept);
+        let entry = self.lru().pop(&(Arc::as_ptr(dentry) as usize));
+        drop(entry);
     }
 
     /// `dentry` moved to the name `target` stands at, taking every one beneath

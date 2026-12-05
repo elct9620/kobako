@@ -61,19 +61,19 @@ pub(crate) fn open_flags(mrb: &Mrb, mode: Option<Value>, path: &str) -> Result<c
 }
 
 /// Whether wasi-libc `flags` ask an access a descriptor whose `F_GETFL`
-/// is `held` lacks, a mode CRuby refuses to wrap such a descriptor in.
-pub(crate) fn exceeds(flags: c_int, held: c_int) -> bool {
-    flags & O_RDWR & !held != 0
+/// is `fd_flags` lacks, a mode CRuby refuses to wrap such a descriptor in.
+pub(crate) fn exceeds(flags: c_int, fd_flags: c_int) -> bool {
+    flags & O_RDWR & !fd_flags != 0
 }
 
-/// Whether a descriptor whose `F_GETFL` is `held` was opened to write.
-pub(crate) fn writes(held: c_int) -> bool {
-    held & O_WRONLY != 0
+/// Whether a descriptor whose `F_GETFL` is `fd_flags` was opened to write.
+pub(crate) fn writes(fd_flags: c_int) -> bool {
+    fd_flags & O_WRONLY != 0
 }
 
-/// Whether a descriptor whose `F_GETFL` is `held` was opened to read.
-pub(crate) fn reads(held: c_int) -> bool {
-    held & O_RDONLY != 0
+/// Whether a descriptor whose `F_GETFL` is `fd_flags` was opened to read.
+pub(crate) fn reads(fd_flags: c_int) -> bool {
+    fd_flags & O_RDONLY != 0
 }
 
 /// The wasi-libc flags for CRuby's `flags`, or `None` for a bit no flag

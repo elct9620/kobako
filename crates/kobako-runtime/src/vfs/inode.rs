@@ -144,9 +144,9 @@ pub trait InodeOperations: Any + Send + Sync {
     /// `->lookup`, then `->create`, and `do_open` opens what it made.
     fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
         if dentry.in_lookup() {
-            let found = self.lookup(dentry)?;
-            if !how.create || !matches!(found, Lookup::Absent) {
-                return Ok(Finish::Lookup(found));
+            let lookup = self.lookup(dentry)?;
+            if !how.create || !matches!(lookup, Lookup::Absent) {
+                return Ok(Finish::Lookup(lookup));
             }
         }
         if !how.create {
@@ -347,9 +347,9 @@ impl Inode {
     /// each find none, and none finds `dentry` before a walk can.
     pub(super) fn find_alias_or_add(self: &Arc<Self>, dentry: &Dentry) -> Option<Arc<Dentry>> {
         let mut held = self.dentry();
-        if let Some(found) = held.upgrade() {
-            if !std::ptr::eq(found.as_ref(), dentry) {
-                return Some(found);
+        if let Some(alias) = held.upgrade() {
+            if !std::ptr::eq(alias.as_ref(), dentry) {
+                return Some(alias);
             }
         }
         dentry.__instantiate(self.clone(), &mut held);

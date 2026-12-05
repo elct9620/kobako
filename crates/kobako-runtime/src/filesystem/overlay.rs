@@ -66,10 +66,11 @@ impl Overlay {
     /// upper that is no Tmpfs.
     pub fn new(lower: Vec<Arc<Filesystem>>, upper: Option<Arc<Filesystem>>) -> Result<Self, Errno> {
         let layers: Vec<_> = lower.iter().chain(&upper).collect();
-        let overlapping = layers
-            .iter()
-            .enumerate()
-            .any(|(at, layer)| layers[..at].iter().any(|seen| Arc::ptr_eq(seen, layer)));
+        let overlapping = layers.iter().enumerate().any(|(at, layer)| {
+            layers[..at]
+                .iter()
+                .any(|earlier| Arc::ptr_eq(earlier, layer))
+        });
         if overlapping {
             return Err(Errno::InvalidInput);
         }
@@ -128,22 +129,22 @@ impl DentryOperations for Overlay {
         let Some(inode) = dentry.inode() else {
             return Ok(matches!(self.lookup(dentry)?, Lookup::Absent));
         };
-        if let Some(kept) = OverlayFileInode::of(&inode) {
-            return ovl_revalidate_real(&kept.real());
+        if let Some(oi) = OverlayFileInode::of(&inode) {
+            return ovl_revalidate_real(&oi.real());
         }
-        let Some(kept) = OverlayDirInode::of(&inode) else {
+        let Some(oi) = OverlayDirInode::of(&inode) else {
             return Ok(true);
         };
-        let shown = kept.level();
-        for layer in shown.iter().flatten() {
+        let level = oi.level();
+        for layer in level.iter().flatten() {
             if !ovl_revalidate_real(layer.dentry())? {
                 return Ok(false);
             }
         }
         let name = dentry.name();
         let above = self.fs.parent(dentry)?.level();
-        Ok(above.iter().zip(&shown).all(|pair| match pair {
-            (Some(layer), Some(shown)) => layer.matches_real(&name, shown.dentry()),
+        Ok(above.iter().zip(&level).all(|pair| match pair {
+            (Some(parent), Some(child)) => parent.matches_real(&name, child.dentry()),
             _ => true,
         }))
     }
@@ -154,11 +155,11 @@ impl DentryOperations for Overlay {
         let Some(inode) = dentry.inode() else {
             return false;
         };
-        if let Some(kept) = OverlayFileInode::of(&inode) {
-            return kept.real().goes_when_unused();
+        if let Some(oi) = OverlayFileInode::of(&inode) {
+            return oi.real().goes_when_unused();
         }
-        OverlayDirInode::of(&inode).is_some_and(|kept| {
-            kept.level()
+        OverlayDirInode::of(&inode).is_some_and(|oi| {
+            oi.level()
                 .iter()
                 .flatten()
                 .any(|layer| layer.dentry().goes_when_unused())
@@ -187,10 +188,10 @@ impl Overlay {
     /// the view recorded.
     fn real_getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
         let (real, inode) = real_of(dentry).ok_or(Errno::NotFound)?;
-        let found = real.getattr()?;
+        let stat = real.getattr()?;
         Ok(match inode.identity() {
-            Some(identity) => identity.onto(found),
-            None => found,
+            Some(identity) => identity.onto(stat),
+            None => stat,
         })
     }
 }
@@ -289,13 +290,13 @@ impl InodeOperations for Overlay {
         if name.len() > NAME_MAX {
             return Err(Errno::InvalidFilename);
         }
-        let Some(found) = self.fs.lookup_layer(&level, &name)? else {
+        let Some(entry) = self.fs.lookup_layer(&level, &name)? else {
             return Ok(Lookup::Absent);
         };
-        let stored_name = found.1.stored_name().to_string();
+        let stored_name = entry.1.stored_name().to_string();
         let inode = self
             .fs
-            .lookup(&level, &stored_name, found, |kind| self.ops_of(kind))?;
+            .lookup(&level, &stored_name, entry, |kind| self.ops_of(kind))?;
         match stored_name == name {
             true => Ok(Lookup::Found(inode)),
             false => Ok(Lookup::Spelled {

@@ -240,19 +240,19 @@ mod pipe {
                 return Ok(true);
             }
             let timer = until.and_then(|at| timer::arm(at, self.write));
-            let mut left = until.filter(|_| timer.is_none()).map(|at| {
-                let left = at.saturating_duration_since(Instant::now());
+            let mut tv = until.filter(|_| timer.is_none()).map(|at| {
+                let wait = at.saturating_duration_since(Instant::now());
                 rb_sys::timeval {
-                    tv_sec: left.as_secs() as _,
-                    tv_usec: left.subsec_micros() as _,
+                    tv_sec: wait.as_secs() as _,
+                    tv_usec: wait.subsec_micros() as _,
                 }
             });
-            let timeout = left.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
+            let timeout = tv.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
             let read = self.read;
             let outcome = keep_held_jump(|| {
                 magnus::rb_sys::protect(|| {
                     // SAFETY: the caller holds the GVL, `read` is open, and
-                    // `timeout` is null or points at `left`, alive across the
+                    // `timeout` is null or points at `tv`, alive across the
                     // call. What Ruby raises lands in this `protect`.
                     unsafe { rb_wait_for_single_fd(read, rb_sys::RB_WAITFD_IN as c_int, timeout) };
                     rb_sys::Qnil as rb_sys::VALUE
@@ -385,9 +385,9 @@ mod pipe {
     /// Keep a pipe ready where the process holds none, as the extension
     /// loads.
     pub(super) fn keep_one() {
-        KEPT_PIPE.with(|kept| {
-            if kept.is_none() {
-                *kept = Pipe::open();
+        KEPT_PIPE.with(|slot| {
+            if slot.is_none() {
+                *slot = Pipe::open();
             }
         });
     }
@@ -425,9 +425,9 @@ mod pipe {
                 return;
             };
             pipe.drain();
-            KEPT_PIPE.with(|kept| {
-                if kept.is_none() {
-                    *kept = Some(pipe);
+            KEPT_PIPE.with(|slot| {
+                if slot.is_none() {
+                    *slot = Some(pipe);
                 }
             });
         }

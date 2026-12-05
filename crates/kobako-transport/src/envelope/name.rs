@@ -29,16 +29,16 @@ pub fn is_reserved(path: &str) -> bool {
     path.split("::").next() == Some(RESERVED_NAMESPACE)
 }
 
-/// Whether `path` and `bound` cannot both be bound: they name one constant,
+/// Whether `path` and `other` cannot both be bound: they name one constant,
 /// or one stands as the other's namespace, so the guest could not tell a
 /// Service from a grouping module.
-pub fn collides(path: &str, bound: &str) -> bool {
+pub fn collides(path: &str, other: &str) -> bool {
     let within = |inner: &str, outer: &str| {
         inner
             .strip_prefix(outer)
             .is_some_and(|rest| rest.starts_with("::"))
     };
-    path == bound || within(path, bound) || within(bound, path)
+    path == other || within(path, other) || within(other, path)
 }
 
 #[cfg(test)]

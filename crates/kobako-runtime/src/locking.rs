@@ -150,7 +150,7 @@ impl State {
 
     /// Whether a release let the waiter `ticket` in.
     fn take_granted(&mut self, ticket: u64) -> bool {
-        let Some(at) = self.granted.iter().position(|held| *held == ticket) else {
+        let Some(at) = self.granted.iter().position(|other| *other == ticket) else {
             return false;
         };
         self.granted.swap_remove(at);
@@ -285,9 +285,9 @@ impl RwSemaphore {
         state.sleepers.push(sleeper.clone());
         drop(state);
         let _waiting = sched::prepare_to_wait(&sleeper);
-        let taken = sched::wait_on(Some(sched::Resource::Lock), || {
+        let outcome = sched::wait_on(Some(sched::Resource::Lock), || {
             let mut state = self.state();
-            let taken = loop {
+            let outcome = loop {
                 #[cfg(test)]
                 if sched::signal_pending() {
                     drop(state);
@@ -329,9 +329,9 @@ impl RwSemaphore {
                 state = self.state();
             };
             state.sleepers.retain(|other| !Arc::ptr_eq(other, &sleeper));
-            taken
+            outcome
         });
-        taken.map(|()| self.guard(owner, exclusive))
+        outcome.map(|()| self.guard(owner, exclusive))
     }
 
     /// How many threads wait in line, for a test to see each one queued.

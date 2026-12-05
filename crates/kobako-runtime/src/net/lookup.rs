@@ -139,26 +139,28 @@ impl NameLookup {
     ) -> Arc<Self> {
         let answer = Answer::default();
         let wait = Arc::<WaitQueueHead>::default();
-        let resolving = resolver.resolve(&name);
-        let (answering, waking) = (answer.clone(), wait.clone());
+        let resolution = resolver.resolve(&name);
         let query = Task::new(
-            async move {
-                let _place = place;
-                let found = match resolving.await {
-                    Ok(addresses) if addresses.is_empty() => Err(LookupError::NoName),
-                    Ok(mut addresses) => {
-                        // Each real address once, so each takes one virtual one.
-                        let mut seen = HashSet::new();
-                        addresses.retain(|ip| seen.insert(*ip));
-                        Ok(addresses)
+            {
+                let (answer, wait) = (answer.clone(), wait.clone());
+                async move {
+                    let _place = place;
+                    let outcome = match resolution.await {
+                        Ok(addresses) if addresses.is_empty() => Err(LookupError::NoName),
+                        Ok(mut addresses) => {
+                            // Each real address once, so each takes one virtual one.
+                            let mut seen = HashSet::new();
+                            addresses.retain(|ip| seen.insert(*ip));
+                            Ok(addresses)
+                        }
+                        other => other,
+                    };
+                    if let Some(span) = span {
+                        span.exit(&payload_of(&outcome));
                     }
-                    other => other,
-                };
-                if let Some(span) = span {
-                    span.exit(&payload_of(&found));
+                    *answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+                    wait.wake_up();
                 }
-                *answering.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
-                waking.wake_up();
             },
             wait.clone(),
         );
@@ -312,9 +314,9 @@ pub fn resolve(net: &Namespace, name: &str) -> Result<Arc<NameLookup>, LookupErr
     if !allows_lookup(net, &name) || !net.ruleset().admits_name(&name) {
         return Ok(NameLookup::with_answer(name, Err(LookupError::NoName)));
     }
-    let translated = net.real_addresses_of(&name);
-    match translated.is_empty() {
-        false => Ok(NameLookup::with_answer(name, Ok(translated))),
+    let addresses = net.real_addresses_of(&name);
+    match addresses.is_empty() {
+        false => Ok(NameLookup::with_answer(name, Ok(addresses))),
         true => NameLookup::start(
             net.resolver().clone(),
             name,

@@ -227,7 +227,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     } else {
         let label = format!("fd {fd}");
         let flags = crate::file::mode::open_flags(mrb, Some(mode), &label)?;
-        if access_of(fd).is_none_or(|held| crate::file::mode::exceeds(flags, held)) {
+        if access_of(fd).is_none_or(|fd_flags| crate::file::mode::exceeds(flags, fd_flags)) {
             return Err(errno::error_by_name(mrb, c"EINVAL", &label));
         }
     }
@@ -319,8 +319,8 @@ const F_GETFL: core::ffi::c_int = 3;
 /// descriptor that answers none.
 fn access_of(fd: i32) -> Option<core::ffi::c_int> {
     // SAFETY: F_GETFL only reads the descriptor, and a bad one only fails.
-    let held = unsafe { fcntl(fd, F_GETFL) };
-    (held >= 0).then_some(held)
+    let flags = unsafe { fcntl(fd, F_GETFL) };
+    (flags >= 0).then_some(flags)
 }
 
 /// Whether `fd` was opened to write, which CRuby asks before a call that
@@ -439,8 +439,8 @@ fn io_printf(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<(), Error> {
 /// Write `args` formatted to `out` through its `write`, as `rb_io_write`
 /// writes what `rb_f_sprintf` made.
 pub(crate) fn printf_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<(), Error> {
-    let formatted = out.funcall(mrb, c"sprintf", args)?;
-    write_one(mrb, out, formatted)
+    let text = out.funcall(mrb, c"sprintf", args)?;
+    write_one(mrb, out, text)
 }
 
 /// A String's first character is its first byte in this non-UTF8 build;

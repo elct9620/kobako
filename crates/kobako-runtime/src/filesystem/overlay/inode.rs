@@ -36,8 +36,8 @@ pub(super) struct OverlayFileInode {
     pub(super) lock: Arc<RwSemaphore>,
 }
 
-fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
-    held.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl OverlayDirInode {
@@ -101,6 +101,6 @@ impl OverlayFileInode {
 /// Keep on `inode` what its lookup found, as `ovl_inode_init` takes it from
 /// `ovl_lookup` under the directory's lock, so a name moved meanwhile cannot
 /// have the entry stand for another.
-pub(super) fn ovl_inode_init<T: Any + Send + Sync>(inode: &Inode, kept: T) {
-    inode.private().get_or_init(|| Arc::new(kept));
+pub(super) fn ovl_inode_init<T: Any + Send + Sync>(inode: &Inode, oi: T) {
+    inode.private().get_or_init(|| Arc::new(oi));
 }

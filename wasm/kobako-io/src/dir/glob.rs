@@ -55,22 +55,22 @@ pub(super) fn glob(
     base: Option<&[u8]>,
     options: Options,
 ) -> Result<Vec<Vec<u8>>, (io::Error, Vec<u8>)> {
-    let mut found = Vec::new();
-    for expanded in brace_expand(pattern, options.escape) {
+    let mut paths = Vec::new();
+    for spelling in brace_expand(pattern, options.escape) {
         let mut walk = Walk {
-            nodes: compile(&expanded, options.escape),
+            nodes: compile(&spelling, options.escape),
             base,
             options,
-            found: &mut found,
+            paths: &mut paths,
             listed: false,
             error: None,
         };
-        walk.start(&expanded);
+        walk.start(&spelling);
         if let Some(error) = walk.error {
             return Err(error);
         }
     }
-    Ok(found)
+    Ok(paths)
 }
 
 /// Each pattern `pattern`'s braces spell, in order, as `ruby_brace_expand`
@@ -104,14 +104,14 @@ fn brace_expand(pattern: &[u8], escape: bool) -> Vec<Vec<u8>> {
         };
     };
     let (prefix, suffix) = (&pattern[..lbrace], &pattern[rbrace + 1..]);
-    let mut expanded = Vec::new();
+    let mut spellings = Vec::new();
     let mut start = lbrace + 1;
     let (mut nest, mut i) = (0usize, start);
     while i <= rbrace {
         match pattern[i] {
             b',' | b'}' if nest == 0 => {
                 let alternative = [prefix, &pattern[start..i], suffix].concat();
-                expanded.extend(brace_expand(&alternative, escape));
+                spellings.extend(brace_expand(&alternative, escape));
                 start = i + 1;
             }
             b'{' => nest += 1,
@@ -121,7 +121,7 @@ fn brace_expand(pattern: &[u8], escape: bool) -> Vec<Vec<u8>> {
         }
         i += 1;
     }
-    expanded
+    spellings
 }
 
 /// One step of a compiled pattern, as `glob_make_pattern` classifies it.
@@ -214,18 +214,18 @@ fn unescape(segment: &[u8], escape: bool) -> Vec<u8> {
 /// one path component: a leading `.` only by a leading `.` without
 /// `FNM_DOTMATCH`.
 fn fnmatch(pattern: &[u8], name: &[u8], options: Options) -> bool {
-    let leading = match pattern {
+    let first = match pattern {
         [b'\\', escaped, ..] if options.escape => Some(*escaped),
         _ => pattern.first().copied(),
     };
-    if !options.dotmatch && name.first() == Some(&b'.') && leading != Some(b'.') {
+    if !options.dotmatch && name.first() == Some(&b'.') && first != Some(b'.') {
         return false;
     }
     let (mut p, mut s) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     loop {
         if p < pattern.len() {
-            let advanced = match pattern[p] {
+            let step = match pattern[p] {
                 b'*' => {
                     while pattern.get(p) == Some(&b'*') {
                         p += 1;
@@ -236,15 +236,15 @@ fn fnmatch(pattern: &[u8], name: &[u8], options: Options) -> bool {
                 _ if s == name.len() => None,
                 b'?' => Some((p + 1, s + char_at(name, s).1)),
                 b'[' => {
-                    let (held, len) = char_at(name, s);
-                    bracket(pattern, p + 1, held, options).map(|next| (next, s + len))
+                    let (ch, len) = char_at(name, s);
+                    bracket(pattern, p + 1, ch, options).map(|next| (next, s + len))
                 }
                 b'\\' if options.escape && p + 1 < pattern.len() => {
                     (name[s] == pattern[p + 1]).then_some((p + 2, s + 1))
                 }
                 byte => (name[s] == byte).then_some((p + 1, s + 1)),
             };
-            if let Some((next_p, next_s)) = advanced {
+            if let Some((next_p, next_s)) = step {
                 p = next_p;
                 s = next_s;
                 continue;
@@ -283,8 +283,8 @@ fn char_at(bytes: &[u8], at: usize) -> (u32, usize) {
 }
 
 /// Where the bracket expression opening before `start` ends, when it holds
-/// the character `held`; `None` when it does not, or never closes.
-fn bracket(pattern: &[u8], start: usize, held: u32, options: Options) -> Option<usize> {
+/// the character `ch`; `None` when it does not, or never closes.
+fn bracket(pattern: &[u8], start: usize, ch: u32, options: Options) -> Option<usize> {
     let mut i = start;
     let negated = matches!(pattern.get(i), Some(b'!' | b'^'));
     if negated {
@@ -295,9 +295,9 @@ fn bracket(pattern: &[u8], start: usize, held: u32, options: Options) -> Option<
         if options.escape && pattern[*i] == b'\\' && *i + 1 < pattern.len() {
             *i += 1;
         }
-        let (taken, len) = char_at(pattern, *i);
+        let (ch, len) = char_at(pattern, *i);
         *i += len;
-        taken
+        ch
     };
     while i < pattern.len() && pattern[i] != b']' {
         let low = take(&mut i);
@@ -306,7 +306,7 @@ fn bracket(pattern: &[u8], start: usize, held: u32, options: Options) -> Option<
             i += 1;
             high = take(&mut i);
         }
-        holds |= (low..=high).contains(&held);
+        holds |= (low..=high).contains(&ch);
     }
     (i < pattern.len() && holds != negated).then_some(i + 1)
 }
@@ -319,7 +319,7 @@ struct Walk<'a> {
     nodes: Nodes,
     base: Option<&'a [u8]>,
     options: Options,
-    found: &'a mut Vec<Vec<u8>>,
+    paths: &'a mut Vec<Vec<u8>>,
     /// The walk has listed a directory, so no later listing offers `.`.
     listed: bool,
     /// Why a directory could not be listed, which stops the walk.
@@ -349,7 +349,8 @@ impl Walk<'_> {
     }
 
     fn is_dir(&self, path: &[u8]) -> bool {
-        fs::metadata(OsStr::from_bytes(&self.host_path(path))).is_ok_and(|found| found.is_dir())
+        fs::metadata(OsStr::from_bytes(&self.host_path(path)))
+            .is_ok_and(|metadata| metadata.is_dir())
     }
 
     /// The entries of the directory `path` names, each beside whether it is a
@@ -408,10 +409,10 @@ impl Walk<'_> {
         for (node, separators) in &here {
             match self.nodes[*node].0 {
                 Node::End if !path.is_empty() && (known || self.exists(&path)) => {
-                    self.found.push(path.clone());
+                    self.paths.push(path.clone());
                 }
                 Node::DirEnd if !path.is_empty() && self.is_dir(&path) => {
-                    self.found.push([&path, separators.as_slice()].concat());
+                    self.paths.push([&path, separators.as_slice()].concat());
                 }
                 Node::Magic(_) => magical = true,
                 Node::Recursive => recursive = true,
@@ -453,7 +454,7 @@ impl Walk<'_> {
             };
             let child = [path, separators.as_slice(), name].concat();
             let pending = (next, after.clone());
-            match children.iter_mut().find(|(seen, _)| *seen == child) {
+            match children.iter_mut().find(|(other, _)| *other == child) {
                 Some((_, nodes)) => nodes.push(pending),
                 None => children.push((child, vec![pending])),
             }

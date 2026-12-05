@@ -37,9 +37,9 @@ pub(super) fn resolve(name: &str) -> Resolving {
         let resolving = stub::resolve(name);
         let local = local_addresses().unwrap_or_default();
         Box::pin(async move {
-            let mut found = resolving.await?;
-            sort_destinations(&mut found, &local);
-            Ok(found)
+            let mut addresses = resolving.await?;
+            sort_destinations(&mut addresses, &local);
+            Ok(addresses)
         })
     }
 }
@@ -65,8 +65,8 @@ pub(super) fn any_address_of(peer: SocketAddr) -> SocketAddr {
 /// precedence table, after RFC 3484, ranks every IPv6 prefix above IPv4
 /// (Rule 6).
 #[cfg(unix)]
-fn sort_destinations(found: &mut [IpAddr], local: &[IpAddr]) {
-    found.sort_by_key(|dest| (!is_reachable(dest, local), dest.is_ipv4()));
+fn sort_destinations(addresses: &mut [IpAddr], local: &[IpAddr]) {
+    addresses.sort_by_key(|dest| (!is_reachable(dest, local), dest.is_ipv4()));
 }
 
 /// Whether the host holds an address `dest` can be reached from: an IPv4

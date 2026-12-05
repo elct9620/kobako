@@ -82,12 +82,12 @@ impl ThreadParker for OwnParker {
         while !*unparked {
             unparked = match until {
                 Some(at) => {
-                    let left = at.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
+                    let wait = at.saturating_duration_since(Instant::now());
+                    if wait.is_zero() {
                         break;
                     }
                     self.wake
-                        .wait_timeout(unparked, left)
+                        .wait_timeout(unparked, wait)
                         .unwrap_or_else(PoisonError::into_inner)
                         .0
                 }

@@ -707,7 +707,7 @@ as it opened.
 
 ```rust
 pub trait SecurityOperations {
-    fn file_truncate(&self, _kept: &FileSecurity) -> Result<(), Errno>;
+    fn file_truncate(&self, _security: &FileSecurity) -> Result<(), Errno>;
 }
 ```
 

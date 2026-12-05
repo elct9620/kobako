@@ -24,13 +24,13 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
         (c"__kobako_index", c"index"),
         (c"__kobako_split", c"split"),
     ];
-    let mut hidden = Vec::with_capacity(ALIASES.len());
+    let mut names = Vec::with_capacity(ALIASES.len());
     for (alias, original) in ALIASES {
         cls.define_alias(mrb, alias, original)?;
-        hidden.push(mrb.intern_cstr(alias)?.into_value(mrb));
+        names.push(mrb.intern_cstr(alias)?.into_value(mrb));
     }
     cls.as_value()
-        .funcall::<_, _, Value>(mrb, c"private", hidden.as_slice())?;
+        .funcall::<_, _, Value>(mrb, c"private", names.as_slice())?;
 
     cls.define_method(mrb, c"=~", beni::method!(str_eqtilde, 1))?;
     cls.define_method(mrb, c"match", beni::method!(str_match, 1, 1))?;

@@ -45,13 +45,13 @@ fn resolve(
     };
     let stream = resolve_addresses(&instance_network(), name).map_err(to_lookup_error)?;
     let pollable = stream.subscribe();
-    let mut found = Vec::new();
+    let mut addresses = Vec::new();
     loop {
         match stream.resolve_next_address() {
-            Ok(Some(IpAddress::Ipv4((a, b, c, d)))) => found.push(Ipv4Addr::new(a, b, c, d)),
+            Ok(Some(IpAddress::Ipv4((a, b, c, d)))) => addresses.push(Ipv4Addr::new(a, b, c, d)),
             Ok(Some(IpAddress::Ipv6(_))) => {}
-            Ok(None) if found.is_empty() => return Err(resolution_error(mrb, EAI_NONAME)),
-            Ok(None) => return Ok(found),
+            Ok(None) if addresses.is_empty() => return Err(resolution_error(mrb, EAI_NONAME)),
+            Ok(None) => return Ok(addresses),
             Err(ErrorCode::WouldBlock) => {
                 if !wait_within(&pollable, timeout) {
                     return Err(errno::error_by_name(

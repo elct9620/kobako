@@ -91,7 +91,7 @@ impl LayerEntry {
 
 impl Presence {
     fn is_directory(&self) -> bool {
-        matches!(self, Self::Entry(found) if found.file_type() == Ok(FileType::Dir))
+        matches!(self, Self::Entry(entry) if entry.file_type() == Ok(FileType::Dir))
     }
 }
 
@@ -198,20 +198,20 @@ fn ovl_cleanup_whiteouts(dir: &OverlayPath, name: &str) -> Result<(), Errno> {
 /// Take `name` out of the workdir with all it holds, as overlayfs's
 /// `ovl_workdir_cleanup` empties it of what an earlier mount left.
 fn ovl_workdir_cleanup(dir: &OverlayPath, name: &str) -> Result<(), Errno> {
-    let mut pending = vec![(dir.clone(), name.to_string())];
-    while let Some((dir, name)) = pending.last().cloned() {
+    let mut stack = vec![(dir.clone(), name.to_string())];
+    while let Some((dir, name)) = stack.last().cloned() {
         if dir.getattr_at(&name)?.file_type != FileType::Dir {
             dir.do_unlink(&name)?;
-            pending.pop();
+            stack.pop();
             continue;
         }
         let inner = dir.open_dir(&name)?;
         let entries = inner.entries()?;
         if entries.is_empty() {
             dir.do_rmdir(&name)?;
-            pending.pop();
+            stack.pop();
         }
-        pending.extend(entries.into_iter().map(|entry| (inner.clone(), entry.name)));
+        stack.extend(entries.into_iter().map(|entry| (inner.clone(), entry.name)));
     }
     Ok(())
 }
@@ -246,11 +246,11 @@ impl OverlayFs {
         if let Some(upper) = upper {
             let root = OverlayPath::root(&upper, &creator_cred);
             roots[UPPER] = Some(ovl_workdir_create(&root, UPPERDIR)?);
-            let made = ovl_workdir_create(&root, WORKDIR)?;
-            for entry in made.entries()? {
-                ovl_workdir_cleanup(&made, &entry.name)?;
+            let workdir = ovl_workdir_create(&root, WORKDIR)?;
+            for entry in workdir.entries()? {
+                ovl_workdir_cleanup(&workdir, &entry.name)?;
             }
-            work = Some(made);
+            work = Some(workdir);
         }
         roots.extend(
             lower
@@ -318,8 +318,8 @@ impl OverlayFs {
     /// keeping it, such as another writer's entry, leaves it as overlayfs
     /// leaves a cleanup it cannot finish.
     pub(super) fn cleanup_temp(&self, work: &OverlayPath, temp: &str) {
-        let cleaned = ovl_cleanup_whiteouts(work, temp).and_then(|()| ovl_cleanup(work, temp));
-        if matches!(cleaned, Err(Errno::Interrupted | Errno::Restart)) {
+        let outcome = ovl_cleanup_whiteouts(work, temp).and_then(|()| ovl_cleanup(work, temp));
+        if matches!(outcome, Err(Errno::Interrupted | Errno::Restart)) {
             self.unfinished().push(temp.to_string());
         }
     }

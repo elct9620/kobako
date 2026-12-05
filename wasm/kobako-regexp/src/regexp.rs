@@ -284,7 +284,7 @@ fn rx_match_p(mrb: &Mrb, self_: Value, arg: Value, pos: Option<Value>) -> Result
         return Ok(false);
     };
     match state.regex.find_from_pos(&subject, pos) {
-        Ok(found) => Ok(found.is_some()),
+        Ok(hit) => Ok(hit.is_some()),
         Err(error) => Err(regexp_error(mrb, &state.source, &error.to_string())),
     }
 }

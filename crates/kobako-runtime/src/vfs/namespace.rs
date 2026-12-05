@@ -78,23 +78,23 @@ impl MntNamespace {
             let path = at.trim_start_matches('/');
             let walker = cred.with_mnt_ns(Arc::new(namespace.clone()));
             let root = Path::root(&namespace.topmost_overmount(&root));
-            let pinned = namespace
+            let mp = namespace
                 .where_to_mount(&walker, &root, path)
                 .map_err(|errno| UnplacedMountError {
                     at: at.to_string(),
                     errno,
                 })?;
-            namespace.mount(pinned, mnt);
+            namespace.mount(mp, mnt);
         }
         Ok(namespace)
     }
 
-    /// Stand `mnt` on `pinned`, marking its dentry a mount point.
-    fn mount(&mut self, pinned: PinnedMountpoint, mnt: &Arc<VfsMount>) {
-        pinned.mountpoint.d_set_mounted();
+    /// Stand `mnt` on `mp`, marking its dentry a mount point.
+    fn mount(&mut self, mp: PinnedMountpoint, mnt: &Arc<VfsMount>) {
+        mp.mountpoint.d_set_mounted();
         self.children.push(Arc::new(ChildMount {
-            parent: pinned.parent,
-            mountpoint: pinned.mountpoint,
+            parent: mp.parent,
+            mountpoint: mp.mountpoint,
             mnt: Arc::clone(mnt),
         }));
     }
@@ -178,13 +178,13 @@ impl MntNamespace {
 /// share is made once.
 fn init_rootfs<'a>(cred: &Arc<Cred>, paths: impl IntoIterator<Item = &'a str>) -> Arc<VfsMount> {
     let sb = Filesystem::new(Tmpfs::new()).expect("an empty Tmpfs stands");
-    let made = Path::root(&VfsMount::kern_mount(Arc::clone(&sb)));
+    let root = Path::root(&VfsMount::kern_mount(Arc::clone(&sb)));
     for path in paths {
         let mut above = String::new();
         for name in path.split('/').filter(|name| !name.is_empty()) {
             above.push('/');
             above.push_str(name);
-            match filename_mkdirat(cred, &made, above.trim_start_matches('/')) {
+            match filename_mkdirat(cred, &root, above.trim_start_matches('/')) {
                 Ok(()) | Err(Errno::AlreadyExists) => {}
                 Err(errno) => unreachable!("an empty Tmpfs makes {above}: {errno:?}"),
             }

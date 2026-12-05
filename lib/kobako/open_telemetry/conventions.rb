@@ -95,9 +95,9 @@ module Kobako
       end
 
       def request_attributes(method, url)
-        known = known_method(method)
-        attributes = { "http.request.method" => known || "_OTHER" }
-        attributes["http.request.method_original"] = method unless known
+        canonical = known_method(method)
+        attributes = { "http.request.method" => canonical || "_OTHER" }
+        attributes["http.request.method_original"] = method unless canonical
         attributes.merge(target_attributes(url))
       end
 

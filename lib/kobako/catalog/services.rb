@@ -51,7 +51,7 @@ module Kobako
 
       # Keeps a name from being both a bound Service and a grouping prefix.
       def collision?(path)
-        @bindings.each_key.any? { |bound| Kobako.paths_collide?(path, bound) }
+        @bindings.each_key.any? { |other| Kobako.paths_collide?(path, other) }
       end
     end
   end

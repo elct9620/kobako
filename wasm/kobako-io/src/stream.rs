@@ -406,7 +406,7 @@ pub(crate) fn advice_of(mrb: &Mrb, advice: Value) -> Result<usize, Error> {
     let name = symbol.name(mrb)?;
     ADVICES
         .iter()
-        .position(|known| *known == name)
+        .position(|advice| *advice == name)
         .ok_or_else(|| errno::not_implemented(mrb, &format!("Unsupported advice: :{name}")))
 }
 

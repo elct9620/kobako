@@ -108,11 +108,11 @@ impl SocketIo for Datagrams {
         wait: Wait,
         _call: Option<&str>,
     ) -> Result<Poll<usize>, Error> {
-        let sent = self.with(mrb, |open| match open.streams_for_send(None) {
+        let poll = self.with(mrb, |open| match open.streams_for_send(None) {
             Ok(streams) => send_datagram(mrb, streams, bytes.to_vec(), "write(2)", wait),
             Err(name) => Err(errno::error_alone(mrb, name)),
         })?;
-        Ok(sent.map(|()| bytes.len()))
+        Ok(poll.map(|()| bytes.len()))
     }
 
     /// Mark the sending side shut too, as Linux's `inet_shutdown` does, and

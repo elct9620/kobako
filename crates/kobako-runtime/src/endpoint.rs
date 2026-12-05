@@ -41,11 +41,11 @@ pub fn verify_abi_version<'a>(
     let downcall = DOWNCALL_EXPORT
         .strip_prefix(GUEST_INTERFACE)
         .expect("the downcall export stands under the guest interface");
-    let reported = exports.into_iter().find_map(|name| {
+    let version = exports.into_iter().find_map(|name| {
         name.strip_prefix(interface)
             .and_then(|rest| rest.strip_suffix(downcall))
     });
-    match reported {
+    match version {
         None => Err(SetupError::Dead(format!(
             "the Guest Binary exports no {DOWNCALL_EXPORT}; \
              rebuild it against ABI version {ABI_VERSION}"

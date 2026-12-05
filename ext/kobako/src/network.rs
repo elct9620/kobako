@@ -167,17 +167,17 @@ pub(super) fn register(kobako: RModule) -> Result<(), MagnusError> {
 }
 
 /// The endpoint at `host` and `port` with the `protocol`, `addresses`, and
-/// `rules` `written` of it, as `[host, port, protocol, addresses, rules]`:
+/// `rules` `options` gives it, as `[host, port, protocol, addresses, rules]`:
 /// each one left out takes the contract's default, and `addresses` and
 /// `rules` stay as written.
 fn normalize_endpoint(
     ruby: &Ruby,
     host: Value,
     port: Value,
-    written: RHash,
+    options: RHash,
 ) -> Result<(RString, u16, Symbol, RArray, RArray), MagnusError> {
     let [protocol, addresses, rules] =
-        ["protocol", "addresses", "rules"].map(|name| written.get(ruby.to_symbol(name)));
+        ["protocol", "addresses", "rules"].map(|name| options.get(ruby.to_symbol(name)));
     let addresses = addresses.map(RArray::try_convert).transpose()?;
     let rules = rules.map(RArray::try_convert).transpose()?;
     let endpoint = build_endpoint(ruby, host, port, protocol, addresses, rules)?;
@@ -434,11 +434,11 @@ fn to_entry(
     if !entry.is_kind_of(ruby.get_inner(&BUILDER)) {
         return to_ruby_entry(ruby, entry, pins).map(|entry| Arc::new(entry) as Arc<dyn Entry>);
     }
-    let (given, endpoints, credentials, policies): (Value, RArray, RArray, RHash) =
+    let (base, endpoints, credentials, policies): (Value, RArray, RArray, RHash) =
         entry.funcall("to_native", ())?;
-    let mut builder = match given.is_nil() {
+    let mut builder = match base.is_nil() {
         true => Builder::default(),
-        false => Builder::new(to_entry(ruby, given, pins)?),
+        false => Builder::new(to_entry(ruby, base, pins)?),
     };
     for endpoint in each_of(endpoints, |endpoint| to_endpoint(ruby, endpoint))? {
         builder.endpoint(endpoint);
@@ -476,16 +476,16 @@ fn to_ruby_entry(
     entry: Value,
     pins: &mut Vec<PinnedValue>,
 ) -> Result<RubyEntry, MagnusError> {
-    let answered = |role: &str| -> Result<RArray, MagnusError> {
+    let answer_of = |role: &str| -> Result<RArray, MagnusError> {
         match entry.respond_to(role, false)? {
             true => RArray::try_convert(entry.funcall::<_, _, Value>(role, ())?),
             false => Ok(ruby.ary_new()),
         }
     };
-    let endpoints = each_of(answered("endpoints")?, |endpoint| {
+    let endpoints = each_of(answer_of("endpoints")?, |endpoint| {
         to_endpoint(ruby, endpoint)
     })?;
-    let credentials = each_of(answered("credentials")?, |credential| {
+    let credentials = each_of(answer_of("credentials")?, |credential| {
         to_credential(ruby, credential, pins)
     })?;
     let policy_for = |hook: &'static str| -> Result<Option<Arc<RubyPolicy>>, MagnusError> {

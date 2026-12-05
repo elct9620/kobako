@@ -57,10 +57,10 @@ impl HeldExit {
     /// it.
     pub(crate) fn take(&self, mrb: &beni::Mrb) -> Option<Value> {
         // SAFETY: see type doc.
-        let held = unsafe { (*self.0.get()).take() }?;
+        let value = unsafe { (*self.0.get()).take() }?;
         // SAFETY: paired with the register in `set`.
-        unsafe { beni::sys::mrb_gc_unregister(mrb.as_ptr(), held.as_raw()) };
-        Some(held)
+        unsafe { beni::sys::mrb_gc_unregister(mrb.as_ptr(), value.as_raw()) };
+        Some(value)
     }
 }
 

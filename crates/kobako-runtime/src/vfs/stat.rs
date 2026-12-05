@@ -183,7 +183,7 @@ pub fn do_readlinkat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Result
 /// where it has no number left to give.
 pub fn cp_new_stat(cred: &Cred, stat: Kstat) -> Result<Kstat, Errno> {
     let ino = ino_of(cred, Identity::of(&stat))?;
-    let masked = match cred.profile() {
+    let stat = match cred.profile() {
         Profile::Permissive => stat,
         Profile::Hermetic => {
             let epoch = |time: Option<SystemTime>| time.map(|_| UNIX_EPOCH);
@@ -191,11 +191,11 @@ pub fn cp_new_stat(cred: &Cred, stat: Kstat) -> Result<Kstat, Errno> {
         }
     };
     Ok(Kstat {
-        size: match masked.file_type {
+        size: match stat.file_type {
             FileType::Symlink => 0,
-            _ => masked.size,
+            _ => stat.size,
         },
-        ..masked.with_identity(0, ino)
+        ..stat.with_identity(0, ino)
     })
 }
 

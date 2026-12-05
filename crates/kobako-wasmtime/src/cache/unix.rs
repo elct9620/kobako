@@ -75,7 +75,7 @@ impl PrivateDir {
         let Ok(mut entries) = Dir::read_from(&self.0) else {
             return Vec::new();
         };
-        let mut found = Vec::new();
+        let mut list = Vec::new();
         while let Some(Ok(entry)) = entries.read() {
             let name = entry.file_name();
             let mtime = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)
@@ -83,10 +83,10 @@ impl PrivateDir {
                 .and_then(|stat| u64::try_from(stat.st_mtime).ok())
                 .map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
             if let Some(mtime) = mtime {
-                found.push((OsStr::from_bytes(name.to_bytes()).to_owned(), mtime));
+                list.push((OsStr::from_bytes(name.to_bytes()).to_owned(), mtime));
             }
         }
-        found
+        list
     }
 
     pub(super) fn remove(&self, name: &OsStr) {

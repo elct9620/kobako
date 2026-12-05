@@ -318,12 +318,12 @@ fn store_artifact(module: &WtModule, artifact: &Path) {
 /// Live temp files are seconds old and never qualify; foreign file names
 /// are left untouched.
 fn prune_stale(dir: &PrivateDir, keep: &OsStr) {
-    for (name, modified) in dir.entries() {
+    for (name, mtime) in dir.entries() {
         if name == keep || !name.to_str().is_some_and(is_cache_entry_name) {
             continue;
         }
         let stale = SystemTime::now()
-            .duration_since(modified)
+            .duration_since(mtime)
             .is_ok_and(|age| age > ARTIFACT_TTL);
         if stale {
             dir.remove(&name);

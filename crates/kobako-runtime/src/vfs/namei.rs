@@ -68,7 +68,7 @@ pub(crate) struct Nameidata {
     /// keeps its own `r_seq` even where one instance is mounted twice along the
     /// walk, so a move landing between the two is still learned of below.
     crossings: Vec<Crossing>,
-    pending: VecDeque<String>,
+    parts: VecDeque<String>,
     /// The links followed through every walk of one call, as Linux's
     /// `total_link_count` carries into a walk made again for ESTALE.
     total_link_count: usize,
@@ -105,11 +105,11 @@ impl Nameidata {
     /// walk started, as `complete_walk` asks `path_is_under` once a move may have
     /// carried a directory out from under it.
     fn complete_walk(&self) -> Result<(), Errno> {
-        let ended = match self.crossings.first() {
+        let dentry = match self.crossings.first() {
             Some(below_start) => &below_start.dir,
             None => self.path.as_ref().unwrap_or(&self.dir),
         };
-        match ended.is_subdir(&self.root) {
+        match dentry.is_subdir(&self.root) {
             true => Ok(()),
             false => Err(Errno::Escape),
         }
@@ -173,13 +173,13 @@ pub(crate) fn d_revalidate(
     if dentry.d_mountpoint() {
         return Ok(true);
     }
-    let asked = dentry.rename_lock().read_seqbegin();
+    let seq = dentry.rename_lock().read_seqbegin();
     let valid = match dentry.ops() {
         Some(ops) => ops.revalidate(dir.inode_ops()?.as_ref(), dentry)?,
         None => true,
     };
     if !valid {
-        sb.dentries().invalidate(dentry, asked);
+        sb.dentries().invalidate(dentry, seq);
     }
     Ok(valid)
 }
@@ -206,8 +206,8 @@ fn __lookup_slow(sb: &SuperBlock, parent: &Arc<Dentry>, name: &str) -> Result<Ar
     if parent.is_deaddir() {
         return Err(Errno::NotFound);
     }
-    let given = d_alloc_parallel(sb, parent, name)?;
-    let dentry = given.lookup_inode(sb, parent)?.unwrap_or(given);
+    let dentry = d_alloc_parallel(sb, parent, name)?;
+    let dentry = dentry.lookup_inode(sb, parent)?.unwrap_or(dentry);
     retain(sb, &dentry);
     Ok(dentry)
 }
@@ -408,7 +408,7 @@ impl Nameidata {
             false => target,
         };
         for part in parts(&target).into_iter().rev() {
-            self.pending.push_front(part);
+            self.parts.push_front(part);
         }
         Ok(())
     }
@@ -448,14 +448,10 @@ impl Nameidata {
     fn link_path_walk(&mut self) -> Result<(), Errno> {
         loop {
             inode_permission(&self.cred, self.mnt.sb(), self.dentry(), Mask::EXEC)?;
-            let part = self.pending.pop_front().ok_or(Errno::NotFound)?;
-            let slashes = self
-                .pending
-                .iter()
-                .take_while(|rest| rest.is_empty())
-                .count();
-            self.pending.drain(..slashes);
-            if self.pending.is_empty() {
+            let part = self.parts.pop_front().ok_or(Errno::NotFound)?;
+            let slashes = self.parts.iter().take_while(|rest| rest.is_empty()).count();
+            self.parts.drain(..slashes);
+            if self.parts.is_empty() {
                 self.set_last(&part, slashes > 0);
                 return Ok(());
             }
@@ -586,8 +582,8 @@ impl Nameidata {
         if how.create && how.exclusive {
             return Ok(None);
         }
-        let found = lookup_fast(self.mnt.sb(), self.dentry(), &self.last)?;
-        Ok(found.filter(|child| !how.create || child.inode().is_some()))
+        let dentry = lookup_fast(self.mnt.sb(), self.dentry(), &self.last)?;
+        Ok(dentry.filter(|child| !how.create || child.inode().is_some()))
     }
 
     /// The last name of an open and what became of it, as Linux's
@@ -620,7 +616,7 @@ impl Nameidata {
             return Err(Errno::NotFound);
         }
         let mnt = self.mnt.clone();
-        let given = d_alloc_parallel(mnt.sb(), &dir, &self.last)?;
+        let dentry = d_alloc_parallel(mnt.sb(), &dir, &self.last)?;
         let mut create_error = None;
         let mut ask = || {
             let mut how = *how;
@@ -629,19 +625,19 @@ impl Nameidata {
                 how.truncate &= !how.exclusive;
                 create_error = got_write
                     .clone()
-                    .and_then(|()| self.may_o_create(&given))
+                    .and_then(|()| self.may_o_create(&dentry))
                     .err();
                 how.create = create_error.is_none();
             }
             how.directory |= self.lookup_directory;
-            atomic_open(mnt.sb(), &dir, &given, &how)
+            atomic_open(mnt.sb(), &dir, &dentry, &how)
         };
-        let asked = match given.ask_in_lookup(&mut ask) {
-            Ok(Some(asked)) => Ok(asked),
-            Ok(None) if given.inode().is_some() => Ok(AtomicOpen {
+        let outcome = match dentry.ask_in_lookup(&mut ask) {
+            Ok(Some(atomic)) => Ok(atomic),
+            Ok(None) if dentry.inode().is_some() => Ok(AtomicOpen {
                 file: None,
                 created: false,
-                spliced: None,
+                alias: None,
             }),
             Ok(None) => ask(),
             Err(err) => Err(err),
@@ -649,12 +645,12 @@ impl Nameidata {
         let AtomicOpen {
             file,
             created,
-            spliced,
-        } = match (asked, &create_error) {
+            alias,
+        } = match (outcome, &create_error) {
             (Err(Errno::NotFound), Some(error)) => return Err(error.clone()),
-            (asked, _) => asked?,
+            (outcome, _) => outcome?,
         };
-        let child = spliced.unwrap_or(given);
+        let child = alias.unwrap_or(dentry);
         retain(mnt.sb(), &child);
         self.path = Some(child.clone());
         if child.inode().is_none() {
@@ -748,7 +744,7 @@ fn set_nameidata(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Result<Nam
         r_seq: start.dentry().rename_lock().read_seqbegin(),
         dir: start.dentry().clone(),
         crossings: Vec::new(),
-        pending: parts(path),
+        parts: parts(path),
         total_link_count: 0,
         lookup_no_symlinks: false,
         last: String::new(),
@@ -1008,8 +1004,8 @@ pub fn filename_linkat(
             let old = filename_lookup(cred, old_start, old_path, follow)?;
             let target = old.path()?;
             let mut new = filename_parentat(cred, new_start, new_path)?;
-            let made = filename_create(&mut new, false)?;
-            Ok((old, target, new, made))
+            let (held, child) = filename_create(&mut new, false)?;
+            Ok((old, target, new, (held, child)))
         },
         |(old, target, new, (_held, child))| {
             if !Arc::ptr_eq(&old.mnt, &new.mnt) {
@@ -1035,8 +1031,8 @@ pub fn filename_symlinkat(
     retry_estale(
         || {
             let mut nd = filename_parentat(cred, start, path)?;
-            let made = filename_create(&mut nd, false)?;
-            Ok((nd, made))
+            let (held, child) = filename_create(&mut nd, false)?;
+            Ok((nd, (held, child)))
         },
         |(nd, (_held, child))| {
             on_path(&nd.mnt, &child, |path| cred.security_path_symlink(path))?;
@@ -1087,8 +1083,8 @@ pub fn filename_mkdirat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Res
     retry_estale(
         || {
             let mut nd = filename_parentat(cred, start, path)?;
-            let made = filename_create(&mut nd, true)?;
-            Ok((nd, made))
+            let (held, child) = filename_create(&mut nd, true)?;
+            Ok((nd, (held, child)))
         },
         |(nd, (_held, child))| {
             on_path(&nd.mnt, &child, |path| cred.security_path_mkdir(path))?;
@@ -1311,13 +1307,13 @@ pub(crate) fn vfs_rename(cred: &Cred, sb: &SuperBlock, rd: &RenameData) -> Resul
     let (old_dir, old) = (&rd.old_parent, &rd.old_dentry);
     let (new_dir, new) = (&rd.new_parent, &rd.new_dentry);
     let flags = rd.flags;
-    let moving = old.file_type().ok();
+    let source = old.file_type().ok();
     let target = new.file_type().ok();
     if Arc::ptr_eq(old, new) || old.names_the_entry_of(new) {
         return Ok(());
     }
-    let is_dir = moving == Some(FileType::Dir);
-    may_delete_dentry(cred, sb, old_dir, moving, is_dir)?;
+    let is_dir = source == Some(FileType::Dir);
+    may_delete_dentry(cred, sb, old_dir, source, is_dir)?;
     match (target, flags) {
         (None, _) => may_create_dentry(cred, sb, new_dir, new)?,
         (target, Some(RenameFlag::Exchange)) => {
@@ -1421,7 +1417,7 @@ pub(crate) fn vfs_mkdir(
 pub(crate) struct AtomicOpen {
     pub(crate) file: Option<Box<dyn FileOperations>>,
     pub(crate) created: bool,
-    pub(crate) spliced: Option<Arc<Dentry>>,
+    pub(crate) alias: Option<Arc<Dentry>>,
 }
 
 /// Look `child` in `dir` of `sb` up, make it where `how` may, and open it
@@ -1435,18 +1431,18 @@ pub(crate) fn atomic_open(
     child: &Dentry,
     how: &OpenHow,
 ) -> Result<AtomicOpen, Errno> {
-    let (file, created, spliced) = match dir.inode_ops()?.atomic_open(child, how)? {
+    let (file, created, alias) = match dir.inode_ops()?.atomic_open(child, how)? {
         Finish::Open { file, created } => (Some(file), created, None),
         Finish::Spelled { file, name, inode } => {
             (Some(file), false, Some(child.add_ci(sb, &name, inode)?))
         }
         Finish::NoOpen { created } => (None, created, None),
-        Finish::Lookup(found) => (None, false, child.splice_alias(sb, found)?),
+        Finish::Lookup(lookup) => (None, false, child.splice_alias(sb, lookup)?),
     };
     Ok(AtomicOpen {
         file,
         created,
-        spliced,
+        alias,
     })
 }
 

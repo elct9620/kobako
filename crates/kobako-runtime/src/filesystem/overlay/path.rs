@@ -63,8 +63,8 @@ impl OverlayPath {
     /// Whether what this Layer holds at `name`, if it holds a dentry there, is
     /// `real`, as `ovl_matches_upper` compares what stands in the upper.
     pub(super) fn matches_real(&self, name: &str, real: &Arc<Dentry>) -> bool {
-        let held = self.filesystem.dentries().lookup(&self.dentry, name);
-        held.is_none_or(|held| Arc::ptr_eq(&held, real))
+        let dentry = self.filesystem.dentries().lookup(&self.dentry, name);
+        dentry.is_none_or(|dentry| Arc::ptr_eq(&dentry, real))
     }
 
     /// The dentry of `name` as this directory stores it, what stands there

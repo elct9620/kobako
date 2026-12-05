@@ -118,18 +118,18 @@ mod raw {
 
     /// What `call` left in the buffer it was handed, or the failure it set.
     fn report_from(call: impl FnOnce(*mut CStat) -> c_int) -> io::Result<Stat> {
-        let mut found = MaybeUninit::<CStat>::uninit();
-        if call(found.as_mut_ptr()) != 0 {
+        let mut buf = MaybeUninit::<CStat>::uninit();
+        if call(buf.as_mut_ptr()) != 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: the call succeeded, so it filled the buffer.
-        let found = unsafe { found.assume_init() };
+        let buf = unsafe { buf.assume_init() };
         Ok(Stat {
-            dev: found.dev,
-            ino: found.ino,
-            nlink: found.nlink,
-            size: u64::try_from(found.size).unwrap_or(0),
-            mode: found.mode,
+            dev: buf.dev,
+            ino: buf.ino,
+            nlink: buf.nlink,
+            size: u64::try_from(buf.size).unwrap_or(0),
+            mode: buf.mode,
         })
     }
 
@@ -247,8 +247,8 @@ fn ask_host(
 ) -> Result<(String, io::Result<Stat>), Error> {
     require_mount(mrb, call)?;
     let path = path_text(mrb, path)?;
-    let found = reachable(&path).and_then(|path| ask(&to_c_path(path)));
-    Ok((path, found))
+    let outcome = reachable(&path).and_then(|path| ask(&to_c_path(path)));
+    Ok((path, outcome))
 }
 
 /// As `ask_host`, the host's failure raising the `Errno` it names.
@@ -258,8 +258,8 @@ fn report_at(
     path: Value,
     ask: fn(&CStr) -> io::Result<Stat>,
 ) -> Result<Stat, Error> {
-    let (path, found) = ask_host(mrb, call, path, ask)?;
-    found.map_err(|err| errno::from_io(mrb, &err, &path))
+    let (path, outcome) = ask_host(mrb, call, path, ask)?;
+    outcome.map_err(|err| errno::from_io(mrb, &err, &path))
 }
 
 fn report_value(mrb: &Mrb, stat: Stat) -> Value {
@@ -363,18 +363,18 @@ fn file_s_ftype(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
 }
 
 fn file_s_symlink_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {
-    let (_, found) = ask_host(mrb, "File.symlink?", path, raw::lstat)?;
-    Ok(found.is_ok_and(|stat| stat.is(S_IFLNK)))
+    let (_, outcome) = ask_host(mrb, "File.symlink?", path, raw::lstat)?;
+    Ok(outcome.is_ok_and(|stat| stat.is(S_IFLNK)))
 }
 
 fn file_s_size_p(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
-    let (_, found) = ask_host(mrb, "File.size?", path, raw::stat)?;
-    Ok(found.map_or(qnil().as_value(), |stat| stat.nonzero_size(mrb)))
+    let (_, outcome) = ask_host(mrb, "File.size?", path, raw::stat)?;
+    Ok(outcome.map_or(qnil().as_value(), |stat| stat.nonzero_size(mrb)))
 }
 
 fn file_s_zero_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {
-    let (_, found) = ask_host(mrb, "File.zero?", path, raw::stat)?;
-    Ok(found.is_ok_and(|stat| stat.size == 0))
+    let (_, outcome) = ask_host(mrb, "File.zero?", path, raw::stat)?;
+    Ok(outcome.is_ok_and(|stat| stat.size == 0))
 }
 
 /// Whether both paths reach one entry, links followed, as CRuby's

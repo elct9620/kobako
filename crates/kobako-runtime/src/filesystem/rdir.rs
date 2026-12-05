@@ -24,7 +24,7 @@ impl Rdir {
         read: impl FnOnce() -> Result<Vec<DirEntry>, Errno>,
     ) -> Result<(), Errno> {
         let entries = match self.0.take().filter(|_| ctx.pos() != 0) {
-            Some(held) => held,
+            Some(entries) => entries,
             None => {
                 let read = read()?;
                 let mut entries = dots(dentry)?;

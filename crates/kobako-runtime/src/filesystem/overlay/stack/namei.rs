@@ -21,7 +21,7 @@ impl OverlayFs {
                 continue;
             };
             match entry(dir, name)? {
-                Presence::Entry(found) => return Ok(Some((index, found))),
+                Presence::Entry(entry) => return Ok(Some((index, entry))),
                 Presence::Whiteout => break,
                 Presence::Nothing => {}
             }
@@ -51,8 +51,8 @@ impl OverlayFs {
                 continue;
             };
             match entry(dir, name)? {
-                Presence::Entry(found) if found.file_type() == Ok(FileType::Dir) => {
-                    let inner = dir.beneath(found.dentry);
+                Presence::Entry(entry) if entry.file_type() == Ok(FileType::Dir) => {
+                    let inner = dir.beneath(entry.dentry);
                     let opaque = inner.is_opaque();
                     merged[index] = Some(inner);
                     if opaque {
@@ -71,9 +71,9 @@ impl OverlayFs {
     /// of the topmost lower Layer showing it, as `ovl_path_lower` finds it, so
     /// copying it up leaves the identity as it was, and one name.
     pub(in super::super) fn dir_getattr(&self, level: &Level) -> Result<Kstat, Errno> {
-        let mut shown = level.iter().flatten();
-        let topmost = shown.next().ok_or(Errno::NotFound)?.getattr()?;
-        Ok(match shown.next() {
+        let mut layers = level.iter().flatten();
+        let topmost = layers.next().ok_or(Errno::NotFound)?.getattr()?;
+        Ok(match layers.next() {
             Some(lower) => {
                 let lower = lower.getattr()?;
                 topmost.with_identity(lower.dev, lower.ino).with_nlink(1)
@@ -82,7 +82,7 @@ impl OverlayFs {
         })
     }
 
-    /// The inode of `found`, what the Layer at `index` shows at `name`, answered
+    /// The inode of `entry`, what the Layer at `index` shows at `name`, answered
     /// for by `ops_of` of its kind, keeping what the lookup found, as `ovl_lookup`
     /// fills `ovl_inode_params` for `ovl_get_inode` under the directory's lock. A
     /// directory one Layer shows stays unmerged, so it keeps what that Layer's
@@ -91,23 +91,23 @@ impl OverlayFs {
         &self,
         level: &Level,
         name: &str,
-        (index, found): (usize, LayerEntry),
+        (index, entry): (usize, LayerEntry),
         ops_of: impl Fn(FileType) -> Arc<dyn InodeOperations>,
     ) -> Result<Arc<Inode>, Errno> {
-        let kind = found.file_type()?;
+        let kind = entry.file_type()?;
         let ops = ops_of(kind);
         if kind != FileType::Dir {
-            let inode = self.file_inode(index, &found.dentry, ops)?;
-            let real = layer_dir(&level[index])?.beneath(found.dentry);
+            let inode = self.file_inode(index, &entry.dentry, ops)?;
+            let real = layer_dir(&level[index])?.beneath(entry.dentry);
             ovl_inode_init(&inode, OverlayFileInode::new(real));
             return Ok(inode);
         }
-        let merged = self.lookup_layers(level, name, (index, found))?;
+        let merged = self.lookup_layers(level, name, (index, entry))?;
         let inode = match merged.iter().flatten().count() {
             1 => {
                 let real = layer_dir(&merged[index])?.dentry();
-                let found = real.inode().ok_or(Errno::NotFound)?;
-                found.with_ops(ops)
+                let inode = real.inode().ok_or(Errno::NotFound)?;
+                inode.with_ops(ops)
             }
             _ => Inode::new(&self.dir_getattr(&merged)?, ops),
         };
@@ -125,11 +125,11 @@ impl OverlayFs {
         real: &Dentry,
         ops: Arc<dyn InodeOperations>,
     ) -> Result<Arc<Inode>, Errno> {
-        let found = real.inode().ok_or(Errno::NotFound)?;
+        let inode = real.inode().ok_or(Errno::NotFound)?;
         let breaks = self.has_upper() && index != UPPER && real.getattr()?.nlink > 1;
         Ok(match breaks {
-            true => Inode::new(&Kstat::new(found.file_type(), 0), ops),
-            false => found.with_ops(ops),
+            true => Inode::new(&Kstat::new(inode.file_type(), 0), ops),
+            false => inode.with_ops(ops),
         })
     }
 }

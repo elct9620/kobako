@@ -190,13 +190,13 @@ impl Kobako {
 
         let mrb = self.mrb();
         let base = mrb.get_inner(self.registrations.service_error_class);
-        let narrowed = match kind {
+        let name = match kind {
             FaultKind::Internal => return mrb.get_inner(self.registrations.transport_error_class),
             FaultKind::Undefined => c"NoServiceError",
             FaultKind::Argument => c"ServiceArgumentError",
             _ => return base,
         };
-        self.class_by_name(narrowed).unwrap_or(base)
+        self.class_by_name(name).unwrap_or(base)
     }
 
     /// `Kobako::UnsupportedError` carrying the host's message: the host

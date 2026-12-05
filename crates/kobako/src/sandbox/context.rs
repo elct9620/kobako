@@ -15,7 +15,7 @@ use crate::receiver::Receiver;
 /// What one invocation's override closure chose: the Services it rebound
 /// and the Grants it replaced.
 pub(super) struct Overrides {
-    pub(super) resolved: Resolutions,
+    pub(super) resolutions: Resolutions,
     pub(super) grants: Vec<Grant>,
 }
 
@@ -30,7 +30,7 @@ where
     };
     overrides(&mut ctx)?;
     Ok(Overrides {
-        resolved: ctx.overrides,
+        resolutions: ctx.overrides,
         grants: ctx.grants,
     })
 }
@@ -121,7 +121,7 @@ impl Context<'_> {
                 format!("cannot override undeclared path {path:?}"),
             ));
         }
-        self.overrides.retain(|(bound, _)| bound != path);
+        self.overrides.retain(|(other, _)| other != path);
         self.overrides.push((path.to_string(), object));
         Ok(())
     }

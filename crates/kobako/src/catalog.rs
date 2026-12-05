@@ -50,7 +50,7 @@ impl Catalog {
                 format!("Service path {path} is in the reserved {RESERVED_NAMESPACE} namespace"),
             ));
         }
-        if self.bindings.iter().any(|(bound, _)| collides(path, bound)) {
+        if self.bindings.iter().any(|(other, _)| collides(path, other)) {
             return Err(Error::argument(
                 ArgumentKind::Taken,
                 format!("Service path {path} conflicts with an existing binding"),

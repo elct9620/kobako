@@ -147,13 +147,13 @@ impl State {
     /// next position in a listing, as `simple_offset_add` hands one out.
     fn hold(&mut self, name: &str, node: Node) -> Option<Node> {
         self.subdirectories += u64::from(matches!(node, Node::Directory(_)));
-        let replaced = self.entries.insert(name.to_string(), node);
-        self.subdirectories -= u64::from(matches!(replaced, Some(Node::Directory(_))));
+        let old = self.entries.insert(name.to_string(), node);
+        self.subdirectories -= u64::from(matches!(old, Some(Node::Directory(_))));
         self.forget_offset(name);
         self.offsets.insert(self.next_offset, name.to_string());
         self.offset_of.insert(name.to_string(), self.next_offset);
         self.next_offset += 1;
-        replaced
+        old
     }
 
     /// Leave `name` out of a listing from now on, as `simple_offset_remove`.
@@ -306,16 +306,16 @@ impl Dir {
             .ok_or(Errno::NotFound)
     }
 
-    /// Hand `nested` every directory this one holds, leaving it holding
+    /// Hand `dirs` every directory this one holds, leaving it holding
     /// nothing.
-    fn take_directories(&mut self, nested: &mut Vec<Arc<Dir>>) {
+    fn take_directories(&mut self, dirs: &mut Vec<Arc<Dir>>) {
         let state = self
             .state
             .get_mut()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         for (_, node) in std::mem::take(&mut state.entries) {
             if let Node::Directory(dir) = node {
-                nested.push(dir);
+                dirs.push(dir);
             }
         }
     }
@@ -326,11 +326,11 @@ impl Dir {
 /// `dput` walks up in one, and no depth outruns the thread's stack.
 impl Drop for Dir {
     fn drop(&mut self) {
-        let mut nested = Vec::new();
-        self.take_directories(&mut nested);
-        while let Some(dir) = nested.pop() {
+        let mut dirs = Vec::new();
+        self.take_directories(&mut dirs);
+        while let Some(dir) = dirs.pop() {
             if let Some(mut dir) = Arc::into_inner(dir) {
-                dir.take_directories(&mut nested);
+                dir.take_directories(&mut dirs);
             }
         }
         self.space.inodes.give(1);
@@ -434,22 +434,22 @@ impl Content {
     /// Resize to `len`, refusing a growth past the space left or past what
     /// can be allocated, rather than aborting the host process.
     fn resize(&mut self, len: usize) -> Result<(), Errno> {
-        let held = self.bytes.len();
-        let growth = len.saturating_sub(held);
+        let size = self.bytes.len();
+        let growth = len.saturating_sub(size);
         if growth > 0 {
             self.space.bytes.take(growth)?;
-            let grown = match self.bytes.try_reserve_exact(growth) {
+            let outcome = match self.bytes.try_reserve_exact(growth) {
                 Ok(()) => self.zero_to(len),
                 Err(_) => Err(Errno::StorageFull),
             };
-            if let Err(errno) = grown {
-                self.bytes.truncate(held);
-                self.bytes.shrink_to(held);
+            if let Err(errno) = outcome {
+                self.bytes.truncate(size);
+                self.bytes.shrink_to(size);
                 self.space.bytes.give(growth);
                 return Err(errno);
             }
         }
-        self.space.bytes.give(held.saturating_sub(len));
+        self.space.bytes.give(size.saturating_sub(len));
         self.bytes.truncate(len);
         self.bytes.shrink_to(len);
         Ok(())
@@ -608,12 +608,12 @@ impl Tmpfs {
             let path = seed::normalize(path.as_ref())?;
             let mut dir = tmpfs.dir.clone();
             for above in ancestors(&path) {
-                let standing = dir.state().entries.get(name(above)).cloned();
-                let next = standing.unwrap_or_else(|| {
+                let entry = dir.state().entries.get(name(above)).cloned();
+                let next = entry.unwrap_or_else(|| {
                     tmpfs.tree.space.inodes.add(1);
-                    let made = Node::Directory(tmpfs.new_directory());
-                    dir.state().hold(name(above), made.clone());
-                    made
+                    let node = Node::Directory(tmpfs.new_directory());
+                    dir.state().hold(name(above), node.clone());
+                    node
                 });
                 dir = match next {
                     Node::Directory(inner) => inner,
@@ -800,13 +800,13 @@ impl FileOperations for TmpfsDir {
         }
         loop {
             crate::sched::stop_if_fatal()?;
-            let found = {
+            let next = {
                 let state = self.dir.state();
                 state
                     .entry_from(ctx.pos())
                     .map(|(offset, name, node)| (offset, node.dir_entry(name, self.dev)))
             };
-            let Some((offset, entry)) = found else {
+            let Some((offset, entry)) = next else {
                 return Ok(());
             };
             ctx.set_pos(offset);
@@ -836,14 +836,14 @@ impl DentryOperations for TmpfsDentry {
         let Some(dir) = (dir as &dyn Any).downcast_ref::<Tmpfs>() else {
             return Ok(true);
         };
-        let found = dir.dir.get(&dentry.name()).ok();
+        let node = dir.dir.get(&dentry.name()).ok();
         let Some(inode) = dentry.inode() else {
-            return Ok(found.is_none());
+            return Ok(node.is_none());
         };
         let Some(identity) = inode.identity() else {
             return Ok(true);
         };
-        Ok(found.is_some_and(|node| Identity::of(&dir.node_getattr(&node)) == Some(identity)))
+        Ok(node.is_some_and(|node| Identity::of(&dir.node_getattr(&node)) == Some(identity)))
     }
 }
 

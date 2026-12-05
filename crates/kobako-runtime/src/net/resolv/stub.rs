@@ -41,8 +41,8 @@ const NS_MAXLABEL: usize = 63;
 
 pub(super) fn resolve(name: &str) -> Resolving {
     let bare = name.strip_suffix('.').unwrap_or(name).to_string();
-    if let Some(found) = hosts_answer_of(&read_config("/etc/hosts"), &bare) {
-        return Box::pin(std::future::ready(Ok(found)));
+    if let Some(addresses) = hosts_answer_of(&read_config("/etc/hosts"), &bare) {
+        return Box::pin(std::future::ready(Ok(addresses)));
     }
     if !is_host_name(&bare) {
         return Box::pin(std::future::ready(Err(LookupError::NoName)));
@@ -142,7 +142,7 @@ impl Conf {
 /// The addresses `/etc/hosts` holds for `name`, in its order, or `None` when
 /// it names none.
 fn hosts_answer_of(hosts: &str, name: &str) -> Option<Vec<IpAddr>> {
-    let mut found: Vec<IpAddr> = Vec::new();
+    let mut addresses: Vec<IpAddr> = Vec::new();
     for line in hosts.lines() {
         let line = line.split('#').next().unwrap_or_default();
         let mut words = line.split_whitespace();
@@ -150,10 +150,10 @@ fn hosts_answer_of(hosts: &str, name: &str) -> Option<Vec<IpAddr>> {
             continue;
         };
         if words.any(|alias| alias.eq_ignore_ascii_case(name)) {
-            found.push(ip);
+            addresses.push(ip);
         }
     }
-    (!found.is_empty()).then_some(found)
+    (!addresses.is_empty()).then_some(addresses)
 }
 
 /// What one server said of one question.
@@ -175,7 +175,7 @@ async fn ask(conf: Conf, name: String) -> Result<Vec<IpAddr>, LookupError> {
     for _ in 0..conf.attempts {
         for (place, server) in conf.nameservers.iter().enumerate() {
             match exchange(*server, &name, conf.timeout_of(place)).await {
-                Ok(Some(found)) => return Ok(found),
+                Ok(Some(addresses)) => return Ok(addresses),
                 Err(err)
                     if err
                         .get_ref()
@@ -245,7 +245,7 @@ async fn exchange(
             .collect(&mut replies, questions, name, deadline)
             .await?;
     }
-    let mut found = None::<Vec<IpAddr>>;
+    let mut answer = None::<Vec<IpAddr>>;
     for (reply, (id, rtype)) in replies.into_iter().zip(questions) {
         let reply = match reply {
             Some(Reply::Truncated) => {
@@ -257,10 +257,10 @@ async fn exchange(
             reply => reply,
         };
         if let Some(Reply::Answered(addresses)) = reply {
-            found.get_or_insert_with(Vec::new).extend(addresses);
+            answer.get_or_insert_with(Vec::new).extend(addresses);
         }
     }
-    Ok(found)
+    Ok(answer)
 }
 
 /// Ask `server` the one question again over TCP, as `send_vc` does.
@@ -272,10 +272,10 @@ async fn ask_over_tcp(
     deadline: Instant,
 ) -> io::Result<Option<Reply>> {
     let query = encode_query(id, name, rtype)?;
-    let mut framed = (query.len() as u16).to_be_bytes().to_vec();
-    framed.extend(query);
+    let mut frame = (query.len() as u16).to_be_bytes().to_vec();
+    frame.extend(query);
     let mut stream = WatchedSocket::connect_tcp(server)?;
-    stream.write_all(&framed, deadline).await?;
+    stream.write_all(&frame, deadline).await?;
     let mut length = [0u8; 2];
     if !stream.read_exact(&mut length, deadline).await? {
         return Ok(None);
@@ -345,7 +345,7 @@ fn reply_of(bytes: &[u8], id: u16, name: &str, rtype: TYPE) -> Option<Reply> {
         chain.insert(target.clone());
         at = target.clone();
     }
-    let mut found = Vec::new();
+    let mut addresses = Vec::new();
     for record in &packet.answers {
         if record.class != CLASS::IN || !is_on_chain(&chain, &record.name) {
             continue;
@@ -355,9 +355,9 @@ fn reply_of(bytes: &[u8], id: u16, name: &str, rtype: TYPE) -> Option<Reply> {
             RData::AAAA(aaaa) if rtype == TYPE::AAAA => IpAddr::from(Ipv6Addr::from(aaaa.address)),
             _ => continue,
         };
-        found.push(ip);
+        addresses.push(ip);
     }
-    Some(Reply::Answered(found))
+    Some(Reply::Answered(addresses))
 }
 
 fn is_same_name(qname: &Name<'_>, name: &str) -> bool {
@@ -401,9 +401,9 @@ impl WatchedSocket<mio::net::UdpSocket> {
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
                     self.registration.set_nospace(&mut self.socket, true);
                 }
-                sent => {
+                outcome => {
                     self.registration.set_nospace(&mut self.socket, false);
-                    return sent.map(drop);
+                    return outcome.map(drop);
                 }
             }
             if !self.wait_for_change(deadline).await {

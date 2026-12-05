@@ -31,10 +31,10 @@ pub(super) fn get(
                 return Err(types::Error::trap(fatal));
             }
         }
-        let drawn = random
+        let entropy = random
             .get_random_bytes(page.len() as u64)
             .map_err(types::Error::trap)?;
-        page.copy_from_slice(&drawn);
+        page.copy_from_slice(&entropy);
     }
     Ok(())
 }

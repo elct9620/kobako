@@ -222,12 +222,12 @@ impl Namespace {
             .translations
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let known = translations
+        let addresses = translations
             .entries_by_name(lookup.name())
             .map(|(offset, _)| to_virtual(offset))
             .collect::<Vec<_>>();
-        if !known.is_empty() {
-            return Some(Ok(known));
+        if !addresses.is_empty() {
+            return Some(Ok(addresses));
         }
         let first = translations.entries.len();
         let Some(end) = u32::try_from(first + real.len())

@@ -34,8 +34,8 @@ impl Subscription {
     /// `start` plus what it has left.
     fn to_pollable(&self, start: Instant) -> Pollable {
         match self.kind {
-            Kind::Clock(left) => Pollable::Clock {
-                at: start + Duration::from_nanos(left),
+            Kind::Clock(timeout) => Pollable::Clock {
+                at: start + Duration::from_nanos(timeout),
             },
             Kind::FdRead | Kind::FdWrite => Pollable::Ready,
         }
@@ -93,7 +93,7 @@ fn read_subscription(
     sub: GuestPtr<types::Subscription>,
 ) -> Answer<Subscription> {
     let sub = mem.read(sub)?;
-    let (kind, subscribed) = match sub.u {
+    let (kind, readwrite) = match sub.u {
         SubscriptionU::Clock(clock) => {
             return Ok(Subscription {
                 userdata: sub.userdata,
@@ -101,8 +101,8 @@ fn read_subscription(
                 error: Errno::Success,
             })
         }
-        SubscriptionU::FdRead(subscribed) => (Kind::FdRead, subscribed),
-        SubscriptionU::FdWrite(subscribed) => (Kind::FdWrite, subscribed),
+        SubscriptionU::FdRead(readwrite) => (Kind::FdRead, readwrite),
+        SubscriptionU::FdWrite(readwrite) => (Kind::FdWrite, readwrite),
     };
     let mask = match kind {
         Kind::FdRead => PollMask::IN,
@@ -111,7 +111,7 @@ fn read_subscription(
     Ok(Subscription {
         userdata: sub.userdata,
         kind,
-        error: poll_descriptor(invocation, subscribed, mask)?,
+        error: poll_descriptor(invocation, readwrite, mask)?,
     })
 }
 
@@ -123,10 +123,10 @@ fn read_subscription(
 /// wait on it, so that is `BADF` rather than a wait that never ends.
 fn poll_descriptor(
     invocation: &Invocation,
-    subscribed: types::SubscriptionFdReadwrite,
+    readwrite: types::SubscriptionFdReadwrite,
     event: PollMask,
 ) -> Answer<Errno> {
-    let Ok(file) = get_file(invocation.wasi(), subscribed.file_descriptor.into()) else {
+    let Ok(file) = get_file(invocation.wasi(), readwrite.file_descriptor.into()) else {
         return Ok(Errno::Badf);
     };
     match file.poll(None).contains(event) {

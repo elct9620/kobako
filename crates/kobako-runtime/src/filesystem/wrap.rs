@@ -116,20 +116,20 @@ struct WrapInode<H> {
 }
 
 impl<H: Hook> WrapInode<H> {
-    /// `found` with the entry it names wrapped too.
-    fn wrap(&self, found: Lookup) -> Lookup {
-        let wrapped = |inode: Arc<Inode>| {
+    /// `lookup` with the entry it names wrapped too.
+    fn wrap(&self, lookup: Lookup) -> Lookup {
+        let wrap_inode = |inode: Arc<Inode>| {
             let ops = Self {
                 inner: inode.ops().clone(),
                 hook: self.hook.clone(),
             };
             inode.with_ops(Arc::new(ops))
         };
-        match found {
-            Lookup::Found(inode) => Lookup::Found(wrapped(inode)),
+        match lookup {
+            Lookup::Found(inode) => Lookup::Found(wrap_inode(inode)),
             Lookup::Spelled { name, inode } => Lookup::Spelled {
                 name,
-                inode: wrapped(inode),
+                inode: wrap_inode(inode),
             },
             Lookup::Absent => Lookup::Absent,
         }

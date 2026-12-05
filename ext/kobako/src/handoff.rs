@@ -150,12 +150,12 @@ impl<T> Mailbox<T> {
                 self.filled.store(!values.is_empty(), Ordering::Release);
                 break Some(value);
             }
-            let Some(left) = ends.checked_duration_since(Instant::now()) else {
+            let Some(timeout) = ends.checked_duration_since(Instant::now()) else {
                 break None;
             };
             values = self
                 .arrived
-                .wait_timeout(values, left)
+                .wait_timeout(values, timeout)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         };
@@ -324,9 +324,9 @@ impl Line {
             self.parked.store(false, Ordering::SeqCst);
             return Ok(Some(message));
         }
-        let slept = self.caller().map_or(Ok(()), |caller| caller.wait(None));
+        let outcome = self.caller().map_or(Ok(()), |caller| caller.wait(None));
         self.parked.store(false, Ordering::SeqCst);
-        slept.map(|()| self.to_caller.try_take())
+        outcome.map(|()| self.to_caller.try_take())
     }
 
     /// Hand `message` to the caller, waking it where it sleeps.

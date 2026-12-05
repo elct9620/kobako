@@ -134,11 +134,11 @@ impl Fields {
         let name = to_field_name(name)?;
         let value = to_field_value(value)?;
         let mut list = self.list();
-        let grown = list.room + room_of(&name, &value);
-        if grown > MAX_FIELD_SIZE {
+        let room = list.room + room_of(&name, &value);
+        if room > MAX_FIELD_SIZE {
             return Err(FieldError::TooLarge);
         }
-        list.room = grown;
+        list.room = room;
         list.entries.push((name, value));
         Ok(())
     }
@@ -196,7 +196,7 @@ pub fn is_authority(authority: &str) -> bool {
         None => authority.contains(':'),
     };
     hyper::http::uri::Authority::try_from(authority)
-        .is_ok_and(|parsed| !has_port || parsed.port_u16().is_some())
+        .is_ok_and(|authority| !has_port || authority.port_u16().is_some())
 }
 
 /// The host and port an authority names, the port defaulting by `scheme`;
@@ -206,12 +206,15 @@ pub(crate) fn split_authority(authority: &str, scheme: Scheme) -> Option<(String
     if !is_authority(authority) {
         return None;
     }
-    let parsed = hyper::http::uri::Authority::try_from(authority).ok()?;
-    let host = parsed.host().trim_start_matches('[').trim_end_matches(']');
+    let authority = hyper::http::uri::Authority::try_from(authority).ok()?;
+    let host = authority
+        .host()
+        .trim_start_matches('[')
+        .trim_end_matches(']');
     (!host.is_empty()).then(|| {
         (
             host.to_ascii_lowercase(),
-            parsed.port_u16().unwrap_or(default_port(scheme)),
+            authority.port_u16().unwrap_or(default_port(scheme)),
         )
     })
 }
@@ -665,7 +668,7 @@ struct State {
     body: SkBuffHead,
     /// The frame read from the seam that waits for room in the body, copied
     /// out so the seam's own buffer goes free at once.
-    pending: Option<Vec<u8>>,
+    frame: Option<Vec<u8>>,
     body_ended: bool,
     body_failed: bool,
     /// The body waited past its timeout for its next part.
@@ -730,7 +733,7 @@ impl Exchange {
             state: Arc::new(Mutex::new(State {
                 phase: Phase::Sending,
                 body: SkBuffHead::default(),
-                pending: None,
+                frame: None,
                 body_ended: false,
                 body_failed: false,
                 body_timed_out: false,
@@ -751,19 +754,19 @@ impl Exchange {
         connector.wait = Some(wait.clone());
         let budget = connector.poll_budget.clone();
         let _ = request.body.exchange.set(Arc::downgrade(&exchange));
-        let sending = seam.send_request(request, connector);
-        let sent = async move {
-            match sending.await {
+        let reply = seam.send_request(request, connector);
+        let work = async move {
+            match reply.await {
                 Ok(response) => {
                     {
-                        let mut answered = lock(&state);
+                        let mut state = lock(&state);
                         // A head arriving past its timeout finds the exchange
                         // failed already.
-                        if answered.phase != Phase::Sending {
+                        if state.phase != Phase::Sending {
                             return;
                         }
-                        answered.settle(Phase::Answered(response.head));
-                        answered.last_part = Some(Instant::now());
+                        state.settle(Phase::Answered(response.head));
+                        state.last_part = Some(Instant::now());
                     }
                     wait.wake_up();
                     fill_body(&state, &wait, response.body).await;
@@ -774,7 +777,7 @@ impl Exchange {
                 }
             }
         };
-        let task = Arc::new(Task::spending(sent, exchange.wait.clone(), budget));
+        let task = Arc::new(Task::spending(work, exchange.wait.clone(), budget));
         *exchange.task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
         exchange.poll_task();
         Ok(exchange)
@@ -924,7 +927,7 @@ impl Exchange {
         self.cancel_task();
         let mut state = lock(&self.state);
         state.body.purge();
-        state.pending = None;
+        state.frame = None;
         let outcome = outcome_of(&state.phase);
         let span = state.span.take();
         drop(state);
@@ -1018,14 +1021,14 @@ async fn fill_body(state: &Mutex<State>, wait: &WaitQueueHead, mut body: Respons
     loop {
         let moved = poll_fn(|cx| {
             let mut state = lock(state);
-            if let Some(frame) = state.pending.take() {
+            if let Some(frame) = state.frame.take() {
                 if state.body.len() + frame.len() <= MAX_SOCKET_BUFFER || state.body.is_empty() {
                     state.body.push_buffer(frame);
                     state.last_part = Some(Instant::now());
                     return Poll::Ready(true);
                 }
-                state.pending = Some(frame);
-            } else if state.pending.is_none() {
+                state.frame = Some(frame);
+            } else if state.frame.is_none() {
                 return Poll::Ready(false);
             }
             state.filler = Some(cx.waker().clone());
@@ -1042,7 +1045,7 @@ async fn fill_body(state: &Mutex<State>, wait: &WaitQueueHead, mut body: Respons
                     continue;
                 };
                 let mut state = lock(state);
-                state.pending = Some(data.to_vec()).filter(|frame| !frame.is_empty());
+                state.frame = Some(data.to_vec()).filter(|frame| !frame.is_empty());
                 continue;
             }
             Some(Err(_)) => lock(state).body_failed = true,
@@ -1147,10 +1150,10 @@ where
     let mut connection: ConnectionTask = Some(Box::pin(async move {
         let _ = connection.await;
     }));
-    let mut sending = Box::pin(sender.send_request(request));
+    let mut reply = Box::pin(sender.send_request(request));
     let response = poll_fn(|cx| {
         drive(&mut connection, cx);
-        sending.as_mut().poll(cx)
+        reply.as_mut().poll(cx)
     })
     .await
     .map_err(|err| HttpError::from_hyper(&err))?;
@@ -2868,11 +2871,11 @@ mod tests {
         // Each look moves the exchange on, as its guest's poll does, until a
         // frame waits for room in the body's full buffer.
         crate::sched::testing::wait_until("a frame waiting for room in the body's buffer", || {
-            exchange.state().pending.is_some()
+            exchange.state().frame.is_some()
         });
         let held = {
             let state = exchange.state();
-            state.body.len() + state.pending.as_ref().map_or(0, Vec::len)
+            state.body.len() + state.frame.as_ref().map_or(0, Vec::len)
         };
         let mut body = Vec::new();
         let mut buf = [0; 4096];

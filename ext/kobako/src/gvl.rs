@@ -180,16 +180,16 @@ pub(crate) fn reenter_as_span<R>(
     let outcome = reenter(|| {
         let held_before = run::pending();
         let answer = f();
-        let ending = (!held_before)
+        let exception = (!held_before)
             .then(|| {
                 let ruby = Ruby::get().expect("Ruby handle unavailable in a callback");
                 run::held_error().map(|error| exception_of(&ruby, &error))
             })
             .flatten();
-        (answer, ending)
+        (answer, exception)
     });
-    if let (Some(span), Some((answer, ending))) = (span, &outcome) {
-        match ending {
+    if let (Some(span), Some((answer, exception))) = (span, &outcome) {
+        match exception {
             None => span.exit(&exit(answer)),
             Some(Some(exception)) => {
                 span.record(&exit(answer));

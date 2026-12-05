@@ -289,13 +289,13 @@ impl Pollable {
                 // draining it in between still wakes this wait. A flush under
                 // way asks for nothing more than an error or a hang-up, which
                 // every poll is answered.
-                let found = stream.poll(table);
-                let asked = if OutputStream::is_flushing(stream, flushing) {
+                let events = stream.poll(table);
+                let interest = if OutputStream::is_flushing(stream, flushing) {
                     PollMask::ERR
                 } else {
                     PollMask::OUT
                 };
-                closed.load(Ordering::Acquire) || found.is_ready_for(asked)
+                closed.load(Ordering::Acquire) || events.is_ready_for(interest)
             }
             Pollable::TcpSocket(socket) => {
                 lock(&socket.file).poll(table);

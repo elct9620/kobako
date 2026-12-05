@@ -231,7 +231,7 @@ fn dir_globs(
         Some(_) => return Err(argument_error(mrb, "expected true or false as sort:")),
     };
     let options = glob::Options::new(flags, sort);
-    let mut found = Vec::new();
+    let mut paths = Vec::new();
     for pattern in patterns {
         let pattern = path_text(mrb, *pattern)?;
         let matched = glob::glob(
@@ -240,14 +240,14 @@ fn dir_globs(
             options,
         )
         .map_err(|(err, at)| errno::from_io(mrb, &err, &String::from_utf8_lossy(&at)))?;
-        found.extend(matched);
+        paths.extend(matched);
     }
     match block {
         Some(block) => {
-            yield_each(mrb, block, &found)?;
+            yield_each(mrb, block, &paths)?;
             Ok(qnil().as_value())
         }
-        None => names_value(mrb, &found),
+        None => names_value(mrb, &paths),
     }
 }
 
@@ -365,7 +365,7 @@ fn dir_s_each_child(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, E
 }
 
 fn dir_s_exist_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {
-    Ok(stat_or_none(mrb, "Dir.exist?", path)?.is_some_and(|found| found.is_dir()))
+    Ok(stat_or_none(mrb, "Dir.exist?", path)?.is_some_and(|stat| stat.is_dir()))
 }
 
 /// Anything but a directory is not an empty one, as CRuby answers; a

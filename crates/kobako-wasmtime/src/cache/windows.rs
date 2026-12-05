@@ -55,7 +55,7 @@ pub(super) struct PrivateDir {
     /// Held so the directory stays where it was checked.
     _held: fs::File,
     /// Where the directory stands, as each entry opened is compared to it.
-    resolved: PathBuf,
+    final_path: PathBuf,
 }
 
 impl PrivateDir {
@@ -95,21 +95,21 @@ impl PrivateDir {
     /// and writable by no one else but SYSTEM and the Administrators, who may
     /// write anything.
     pub(super) fn open(dir: &Path) -> Option<Self> {
-        let held = fs::OpenOptions::new()
+        let file = fs::OpenOptions::new()
             .access_mode(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(dir)
             .ok()?;
-        let metadata = held.metadata().ok()?;
-        if !metadata.is_dir() || is_reparse_point(&metadata) || !trusted(&held) {
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_dir() || is_reparse_point(&metadata) || !trusted(&file) {
             return None;
         }
-        let resolved = resolved_path(&held)?;
+        let final_path = resolved_path(&file)?;
         Some(Self {
             path: dir.to_path_buf(),
-            _held: held,
-            resolved,
+            _held: file,
+            final_path,
         })
     }
 
@@ -125,7 +125,7 @@ impl PrivateDir {
             .open(self.path.join(name))
             .ok()?;
         let metadata = file.metadata().ok()?;
-        let beneath = resolved_path(&file)?.parent() == Some(self.resolved.as_path());
+        let beneath = resolved_path(&file)?.parent() == Some(self.final_path.as_path());
         (metadata.is_file() && !is_reparse_point(&metadata) && beneath && trusted(&file))
             .then_some(file)
     }
@@ -247,14 +247,14 @@ unsafe fn grants_write_only_to(dacl: *mut ACL, user: &User) -> bool {
         if unsafe { GetAce(dacl, u32::from(index), &mut ace) } == 0 {
             return false;
         }
-        let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
+        let entry = ace.cast::<ACCESS_ALLOWED_ACE>();
         // SAFETY: every ACE starts with its header; an allowing one carries
         // its mask and SID after it.
-        let (kind, mask) = unsafe { ((*allowed).Header.AceType, (*allowed).Mask) };
+        let (kind, mask) = unsafe { ((*entry).Header.AceType, (*entry).Mask) };
         if u32::from(kind) != ACCESS_ALLOWED_ACE_TYPE || mask & WRITE_RIGHTS == 0 {
             continue;
         }
-        let sid: PSID = unsafe { ptr::addr_of_mut!((*allowed).SidStart).cast() };
+        let sid: PSID = unsafe { ptr::addr_of_mut!((*entry).SidStart).cast() };
         // SAFETY: `sid` is the SID the allowing entry holds.
         if !unsafe { user.permits(sid) } {
             return false;
@@ -330,7 +330,7 @@ impl Descriptor {
         let mut descriptor = ptr::null_mut();
         // SAFETY: `wide` is NUL-terminated; `descriptor` receives a buffer
         // the drop frees.
-        let made = unsafe {
+        let status = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 wide.as_ptr(),
                 SDDL_REVISION_1,
@@ -338,7 +338,7 @@ impl Descriptor {
                 ptr::null_mut(),
             )
         };
-        match made {
+        match status {
             0 => Err(io::Error::last_os_error()),
             _ => Ok(Self(descriptor)),
         }

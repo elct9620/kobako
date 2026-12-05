@@ -175,7 +175,7 @@ impl Extensions {
     /// identity.
     pub(crate) fn resolve(&self) -> Resolutions {
         let mut by_provider: Vec<(ProviderFn, Arc<dyn Receiver>)> = Vec::new();
-        let mut resolved = Vec::new();
+        let mut resolutions = Vec::new();
         for extension in &self.entries {
             let Some(backend) = extension.backend() else {
                 continue;
@@ -185,7 +185,7 @@ impl Extensions {
             };
             let object = match by_provider
                 .iter()
-                .find(|(seen, _)| Arc::ptr_eq(seen, &provider))
+                .find(|(other, _)| Arc::ptr_eq(other, &provider))
             {
                 Some((_, object)) => object.clone(),
                 None => {
@@ -194,9 +194,9 @@ impl Extensions {
                     object
                 }
             };
-            resolved.push((backend.path, object));
+            resolutions.push((backend.path, object));
         }
-        resolved
+        resolutions
     }
 }
 

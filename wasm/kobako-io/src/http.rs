@@ -559,15 +559,15 @@ fn http_s_get(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> 
 /// `Net::HTTP.get_response(host, path, port = nil) { |response| }`: the
 /// response to a GET, handed to a block before its body is read.
 fn http_s_get_response(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
-    let given = BlockArgument::current(mrb, BlockArgument::Response)?;
-    get_response(mrb, class, args, given)
+    let block = BlockArgument::current(mrb, BlockArgument::Response)?;
+    get_response(mrb, class, args, block)
 }
 
 fn get_response(
     mrb: &Mrb,
     class: RClass,
     args: &[Value],
-    given: Option<BlockArgument>,
+    block: Option<BlockArgument>,
 ) -> Result<Value, Error> {
     let (host, path, port) = match args {
         [host, path] => (*host, *path, qnil().as_value()),
@@ -576,7 +576,7 @@ fn get_response(
     };
     let http: Value = class.funcall(mrb, c"new", [host, port])?;
     let request = new_request(mrb, c"Get", path, qnil().as_value())?;
-    send_request(mrb, http, request, None, given)
+    send_request(mrb, http, request, None, block)
 }
 
 fn http_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
@@ -689,21 +689,21 @@ fn send_to_dest(
     data: Option<Value>,
     (args, at): (&[Value], usize),
 ) -> Result<Value, Error> {
-    let given = BlockArgument::current(mrb, BlockArgument::Chunks)?;
+    let block = BlockArgument::current(mrb, BlockArgument::Chunks)?;
     // `get` requires its path, and `send_entity`'s callers their data too.
     let required = 1 + usize::from(data.is_some());
     let dest = dest_of(mrb, args, (at, required), false)?;
     let request = new_request(mrb, class, path, header)?;
     // A `dest` beside a block is refused once the response came, as
     // net-http's `read_body` refuses both after the request was sent.
-    if dest.is_some() && given.is_some() {
+    if dest.is_some() && block.is_some() {
         send_request(mrb, self_, request, data, None)?;
         return Err(argument_error(
             mrb,
             "both arg and block given for HTTP method",
         ));
     }
-    let response = send_request(mrb, self_, request, data, given)?;
+    let response = send_request(mrb, self_, request, data, block)?;
     if let Some(dest) = dest {
         read_body_to(mrb, response, dest)?;
     }
@@ -730,8 +730,8 @@ fn http_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
         [request, body] => (*request, Some(*body).filter(|body| !body.is_nil())),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
-    let given = BlockArgument::current(mrb, BlockArgument::Response)?;
-    send_request(mrb, self_, request, body, given)
+    let block = BlockArgument::current(mrb, BlockArgument::Response)?;
+    send_request(mrb, self_, request, body, block)
 }
 
 /// Send `request`, with `body` in place of the one it holds, as CRuby's
@@ -744,10 +744,11 @@ fn send_request(
     http: Value,
     request: Value,
     body: Option<Value>,
-    given: Option<BlockArgument>,
+    block: Option<BlockArgument>,
 ) -> Result<Value, Error> {
-    let held = Some(ivar_get(mrb, request, c"@body")?).filter(|held| !held.is_nil());
-    let body = match (body, held) {
+    let request_body =
+        Some(ivar_get(mrb, request, c"@body")?).filter(|request_body| !request_body.is_nil());
+    let body = match (body, request_body) {
         (Some(_), Some(_)) => {
             return Err(argument_error(
                 mrb,
@@ -774,7 +775,7 @@ fn send_request(
     if outside {
         ivar_set(mrb, http, c"@started", true.into_value(mrb))?;
     }
-    let answer = send_from(mrb, http, &method, &path, headers, body, given);
+    let answer = send_from(mrb, http, &method, &path, headers, body, block);
     if outside {
         ivar_set(mrb, http, c"@started", false.into_value(mrb))?;
     }
@@ -821,7 +822,7 @@ fn send_from(
     path: &str,
     headers: Vec<(String, Vec<u8>)>,
     body: Option<Vec<u8>>,
-    given: Option<BlockArgument>,
+    block: Option<BlockArgument>,
 ) -> Result<Value, Error> {
     let host = to_text(mrb, ivar_get(mrb, self_, c"@address")?)?;
     let parts = RequestParts {
@@ -839,19 +840,19 @@ fn send_from(
         headers,
         body: mut unread,
     } = send(mrb, &parts)?;
-    let Some(given) = given else {
+    let Some(block) = block else {
         let body = unread.read_body(mrb)?;
         return to_response(mrb, status, headers, body.as_deref());
     };
     let response = to_response(mrb, status, headers, None)?;
-    let streaming = StreamingBody::new(response.object_id(), unread);
-    match given {
+    let stream = StreamingBody::new(response.object_id(), unread);
+    match block {
         BlockArgument::Response(block) => block.call::<_, Value>(mrb, [response])?,
         BlockArgument::Chunks(block) => read_body_into(mrb, response, Some(block))?,
     };
     // What the block left unread is read once it returns, so `body` answers
     // after it, as CRuby reads the rest.
-    if let Some(mut unread) = streaming.end() {
+    if let Some(mut unread) = stream.end() {
         let body = unread.read_body(mrb)?;
         ivar_set(mrb, response, c"@body", to_body(mrb, body.as_deref()))?;
     }
@@ -883,7 +884,7 @@ impl Drop for StreamingBody {
 /// The unread body of the response `id` names, if a block still streams it.
 fn take_streaming_body(id: i64) -> Option<UnreadBody> {
     STREAMING_BODIES.with_borrow_mut(|open| {
-        let at = open.iter().position(|(held, _)| *held == id)?;
+        let at = open.iter().position(|(other, _)| *other == id)?;
         Some(open.remove(at).1)
     })
 }
@@ -914,7 +915,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
             .map_err(|error| header_error(mrb, name, error))?;
     }
     let request = OutgoingRequest::new(fields);
-    let failed = |what: &str| errno::io_error(mrb, what);
+    let io_error = |what: &str| errno::io_error(mrb, what);
     request
         .set_method(&method_of(parts.method))
         .map_err(|()| argument_error(mrb, "invalid HTTP method"))?;
@@ -925,7 +926,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
     };
     request
         .set_scheme(Some(&scheme))
-        .map_err(|()| failed("invalid scheme"))?;
+        .map_err(|()| io_error("invalid scheme"))?;
     request
         .set_authority(Some(&format!("{}:{}", parts.host, parts.port)))
         .map_err(|()| argument_error(mrb, "invalid host"))?;
@@ -935,10 +936,12 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
     // A body the host takes at once leaves whole, framed by its length as
     // CRuby's is; a longer one streams after the request leaves, since the
     // host holds only so much of it before the server takes it.
-    let out = request.body().map_err(|()| failed("request body taken"))?;
-    let streaming = match &parts.body {
+    let out = request
+        .body()
+        .map_err(|()| io_error("request body taken"))?;
+    let body_stream = match &parts.body {
         Some(body) => {
-            let stream = out.write().map_err(|()| failed("request body taken"))?;
+            let stream = out.write().map_err(|()| io_error("request body taken"))?;
             let room = stream
                 .check_write()
                 .map_err(|err| socket::from_stream(mrb, err, None))?;
@@ -954,7 +957,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         None => None,
     };
     let options = parts.timeouts.options();
-    let (future, early_answer) = match streaming {
+    let (future, early_answer) = match body_stream {
         None => {
             OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
             let future =
@@ -993,29 +996,29 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         },
     };
     let response = response
-        .map_err(|()| failed("response taken"))?
+        .map_err(|()| io_error("response taken"))?
         .map_err(|code| to_error(mrb, parts, code))?;
     let status = response.status();
     let carried = parts.method != "HEAD" && carries_body(status);
     let headers = response.headers().entries();
-    let named = |name: &str| {
+    let has_header = |name: &str| {
         headers
             .iter()
             .any(|(key, _)| key.eq_ignore_ascii_case(name))
     };
-    let sized = named("content-length") && !named("transfer-encoding");
-    let incoming = response
+    let sized = has_header("content-length") && !has_header("transfer-encoding");
+    let body = response
         .consume()
-        .map_err(|()| failed("response body taken"))?;
-    let stream = incoming
+        .map_err(|()| io_error("response body taken"))?;
+    let stream = body
         .stream()
-        .map_err(|()| failed("response body taken"))?;
+        .map_err(|()| io_error("response body taken"))?;
     Ok(Answer {
         status,
         headers,
         body: UnreadBody {
             stream: Some(stream),
-            body: Some(incoming),
+            body: Some(body),
             read_timeout: parts.timeouts.read,
             carried,
             sized,
@@ -1044,11 +1047,11 @@ fn header_error(mrb: &Mrb, name: &str, error: HeaderError) -> Error {
 /// `Net::HTTP#connect` wraps a failed open.
 fn to_error(mrb: &Mrb, parts: &RequestParts<'_>, code: ErrorCode) -> Error {
     let (host, port) = (parts.host, parts.port);
-    let opening =
+    let open_message =
         |detail: &str| format!("Failed to open TCP connection to {host}:{port} ({detail})");
     let connect = |name: &core::ffi::CStr| {
         let detail = errno::message_of(name, &format!("connect(2) for \"{host}\" port {port}"));
-        errno::error_with_message(mrb, name, &opening(&detail))
+        errno::error_with_message(mrb, name, &open_message(&detail))
     };
     match code {
         ErrorCode::HttpRequestDenied => connect(c"EACCES"),
@@ -1057,10 +1060,10 @@ fn to_error(mrb: &Mrb, parts: &RequestParts<'_>, code: ErrorCode) -> Error {
         ErrorCode::ConnectionLimitReached => connect(c"EAGAIN"),
         ErrorCode::DestinationNotFound | ErrorCode::DnsError(_) => {
             let (code, words) = socket::EAI_NONAME;
-            socket::to_resolution_error(mrb, code, &opening(&format!("getaddrinfo: {words}")))
+            socket::to_resolution_error(mrb, code, &open_message(&format!("getaddrinfo: {words}")))
         }
         ErrorCode::ConnectionTimeout => {
-            net_error(mrb, c"OpenTimeout", &opening("execution expired"))
+            net_error(mrb, c"OpenTimeout", &open_message("execution expired"))
         }
         ErrorCode::ConnectionReadTimeout => net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"),
         ErrorCode::ConnectionTerminated | ErrorCode::HttpResponseIncomplete => {
@@ -1441,7 +1444,7 @@ fn response_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let code = to_text(mrb, ivar_get(mrb, self_, c"@code")?)?;
     let message = to_text(mrb, ivar_get(mrb, self_, c"@message")?)?;
     let id = self_.object_id();
-    let read = !STREAMING_BODIES.with_borrow(|open| open.iter().any(|(held, _)| *held == id));
+    let read = !STREAMING_BODIES.with_borrow(|open| open.iter().any(|(other, _)| *other == id));
     Ok(format!("#<{class} {code} {message} readbody={read}>").into_value(mrb))
 }
 
@@ -1524,8 +1527,9 @@ fn initialize_field(mrb: &Mrb, hash: RHash, name: Value, value: Value) -> Result
         return Err(argument_error(mrb, &message));
     }
     if bytes.iter().any(|b| matches!(b, b'\r' | b'\n')) {
-        let shown = value.inspect(mrb);
-        let message = format!("header {label} has field value {shown}, this cannot include CR/LF");
+        let inspection = value.inspect(mrb);
+        let message =
+            format!("header {label} has field value {inspection}, this cannot include CR/LF");
         return Err(argument_error(mrb, &message));
     }
     let values = mrb.ary_new();
@@ -1741,13 +1745,13 @@ fn request_set_form_data(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
 /// of its own.
 fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error> {
     let pairs: RArray = params.funcall(mrb, c"to_a", ())?;
-    let mut encoded = Vec::new();
+    let mut parts = Vec::new();
     for i in 0..pairs.len() {
         let pair = RArray::try_convert(pairs.entry(mrb, i as isize)?, mrb)?;
         let name = to_www_form_component(mrb, pair.entry(mrb, 0)?)?;
         let value: Value = pair.entry(mrb, 1)?;
         if value.is_nil() {
-            encoded.push(name);
+            parts.push(name);
         } else if let Some(values) = to_ary(mrb, value)? {
             let mut each = Vec::new();
             for j in 0..values.len() {
@@ -1757,12 +1761,12 @@ fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error> {
                     false => format!("{name}={}", to_www_form_component(mrb, value)?),
                 });
             }
-            encoded.push(each.join("&"));
+            parts.push(each.join("&"));
         } else {
-            encoded.push(format!("{name}={}", to_www_form_component(mrb, value)?));
+            parts.push(format!("{name}={}", to_www_form_component(mrb, value)?));
         }
     }
-    Ok(encoded.join("&"))
+    Ok(parts.join("&"))
 }
 
 /// `value` as an Array when it is one or answers `to_ary`, as CRuby's
@@ -1787,23 +1791,23 @@ fn to_www_form_component(mrb: &Mrb, value: Value) -> Result<String, Error> {
 /// One form component as `URI.encode_to_www_form_component` writes it: `*-._`
 /// and alphanumerics kept, a space as `+`, every other byte as `%XX`.
 fn escape_www_form(bytes: &[u8]) -> String {
-    let mut escaped = String::with_capacity(bytes.len());
+    let mut component = String::with_capacity(bytes.len());
     for &byte in bytes {
         match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
-                escaped.push(char::from(byte))
+                component.push(char::from(byte))
             }
-            b' ' => escaped.push('+'),
-            _ => escaped.push_str(&format!("%{byte:02X}")),
+            b' ' => component.push('+'),
+            _ => component.push_str(&format!("%{byte:02X}")),
         }
     }
-    escaped
+    component
 }
 
 /// `bytes` in standard Base64 with padding, as `pack("m0")` writes it.
 fn to_base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut base64 = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for group in bytes.chunks(3) {
         let triple = group
             .iter()
@@ -1811,11 +1815,11 @@ fn to_base64(bytes: &[u8]) -> String {
             .fold(0u32, |acc, (i, &b)| acc | u32::from(b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= group.len() {
-                encoded.push(char::from(ALPHABET[(triple >> (18 - 6 * i) & 63) as usize]));
+                base64.push(char::from(ALPHABET[(triple >> (18 - 6 * i) & 63) as usize]));
             } else {
-                encoded.push('=');
+                base64.push('=');
             }
         }
     }
-    encoded
+    base64
 }

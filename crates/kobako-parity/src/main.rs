@@ -39,11 +39,11 @@ fn main() {
     let mut output = stdout.lock();
     while let Some(scenario) = frame::read(&mut input).expect("the harness must send whole frames")
     {
-        let written = match run_scenario(&scenario) {
+        let outcome = match run_scenario(&scenario) {
             Ok(observables) => frame::write(&mut output, observables.to_string().as_bytes(), false),
             Err(message) => frame::write(&mut output, message.as_bytes(), true),
         };
-        written.expect("harness closed the pipe mid-frame");
+        outcome.expect("harness closed the pipe mid-frame");
     }
 }
 
