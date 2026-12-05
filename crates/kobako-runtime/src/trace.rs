@@ -73,7 +73,7 @@ impl Value {
     }
 
     /// A failure as an exit records it: its class and its message.
-    pub fn exception(class: impl Into<String>, message: impl Into<String>) -> Self {
+    pub(crate) fn exception(class: impl Into<String>, message: impl Into<String>) -> Self {
         Self::List(vec![Self::text(class), Self::text(message)])
     }
 

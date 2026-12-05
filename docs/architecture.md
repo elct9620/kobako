@@ -198,7 +198,7 @@ A Wasm Driver replaces the Engine and its encoding of each ABI, and keeps `kobak
 
 ### Seam Crossings
 
-A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. A change to the wire therefore stays inside the endpoints and `kobako-transport`.
+A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. A change to the wire therefore stays inside the endpoints and `kobako-transport`. The table lists what a Frontend or an Engine reaches across into `kobako-runtime`; how the Wasm Driver encodes WASI onto the runtime is its own.
 
 | Crosses a seam | As |
 |---|---|
@@ -228,7 +228,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | the failure a Frontend's verb raises for a run's Outcome | `snapshot::failure_of`, `snapshot::unsupported_failure` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
-| a Frontend's own tracepoint beneath a run, as a callback into the Host App, closed as forced when let go | `trace::Span` |
+| a Frontend's own tracepoint, as a callback into the Host App; forced when let go | `trace::Span` |
+| what a Frontend's own span carries | `trace::Key`, `trace::Payload`, `trace::Value` |
 | the root span a Frontend opens, and the exception a span of its closes with | `trace::ROOT_SPAN`, `trace::EXCEPTION`, `trace::Value::from`, `trace::Value::errno_exception` |
 | a sampled run's trace, back to its Frontend | the `Trace` a `TraceBuffer` finishes into |
 | an Engine's memory and exports | a `GuestInstance` |

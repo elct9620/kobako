@@ -26,7 +26,7 @@ const MAX_OPEN_SPANS: usize = MAX_GUEST_EVENTS / 2;
 
 /// The spans a guest has open on one instance, innermost last.
 #[derive(Default)]
-pub struct Spans {
+pub(super) struct Spans {
     next_id: u32,
     open_spans: Vec<GuestSpan>,
 }
