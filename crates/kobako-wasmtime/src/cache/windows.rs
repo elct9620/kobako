@@ -102,7 +102,7 @@ impl PrivateDir {
             .open(dir)
             .ok()?;
         let metadata = file.metadata().ok()?;
-        if !metadata.is_dir() || is_reparse_point(&metadata) || !trusted(&file) {
+        if !metadata.is_dir() || is_reparse_point(&metadata) || !is_trusted(&file) {
             return None;
         }
         let final_path = resolved_path(&file)?;
@@ -126,7 +126,7 @@ impl PrivateDir {
             .ok()?;
         let metadata = file.metadata().ok()?;
         let beneath = resolved_path(&file)?.parent() == Some(self.final_path.as_path());
-        (metadata.is_file() && !is_reparse_point(&metadata) && beneath && trusted(&file))
+        (metadata.is_file() && !is_reparse_point(&metadata) && beneath && is_trusted(&file))
             .then_some(file)
     }
 
@@ -202,7 +202,7 @@ fn resolved_path(file: &fs::File) -> Option<PathBuf> {
 /// a right to change it, its inheritable entries included, as what they
 /// grant reaches each entry created beneath. An owner may grant itself any
 /// right, and an elevated process's objects are owned by the Administrators.
-fn trusted(file: &fs::File) -> bool {
+fn is_trusted(file: &fs::File) -> bool {
     let Ok(user) = current_user() else {
         return false;
     };

@@ -432,7 +432,7 @@ fn line() -> Option<Arc<Line>> {
 
 /// Whether the calling thread is a guest's, asking its caller for what needs
 /// Ruby.
-pub(crate) fn on_guest() -> bool {
+pub(crate) fn is_on_guest() -> bool {
     LINE.with(|line| line.borrow().is_some())
 }
 
@@ -444,7 +444,7 @@ pub(crate) fn pending_flag() -> Option<Arc<AtomicBool>> {
 /// Run `f` on the caller of the guest the calling thread carries, holding the
 /// GVL, and answer what it does; `None` once the caller is gone, as nothing
 /// of Ruby is left to run it.
-pub(crate) fn on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
+pub(crate) fn run_on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
     let line = line().expect("only a guest's thread hands work to its caller");
     if line.is_abandoned() {
         return None;

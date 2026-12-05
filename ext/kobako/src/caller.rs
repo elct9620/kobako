@@ -247,7 +247,7 @@ pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
 
 /// Run `f` on the guest's own stack, as a guest block a callback calls
 /// re-enters the guest where its frames stand, serving the run meanwhile.
-pub(crate) fn on_guest_stack<R>(line: &handoff::Line, f: impl FnOnce() -> R) -> R {
+pub(crate) fn run_on_guest_stack<R>(line: &handoff::Line, f: impl FnOnce() -> R) -> R {
     line.hand_guest(f, || serve_line(line))
 }
 

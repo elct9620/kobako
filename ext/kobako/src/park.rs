@@ -145,7 +145,7 @@ pub(crate) struct RubyThreads;
 
 impl Parker for RubyThreads {
     fn thread(&self) -> Arc<dyn ThreadParker> {
-        if handoff::on_guest() {
+        if handoff::is_on_guest() {
             return Arc::new(GuestParker {
                 parker: sched::own_parker(),
                 wait: handoff::CountedWait::for_guest(),

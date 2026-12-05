@@ -107,7 +107,7 @@ pub(crate) struct RwSemaphoreGuard {
 }
 
 impl State {
-    fn free(&self) -> bool {
+    fn is_free(&self) -> bool {
         self.owner.is_none() && self.readers.is_empty()
     }
 
@@ -221,7 +221,7 @@ impl RwSemaphore {
         }
         // A writer steals it nobody holds unless it was handed on, as
         // `rwsem_optimistic_spin` takes it.
-        if state.free() && !state.handoff {
+        if state.is_free() && !state.handoff {
             state.owner = Some(current);
             return Ok(self.guard(current, true));
         }
@@ -246,7 +246,7 @@ impl RwSemaphore {
     pub(crate) fn down_write_trylock(self: &Arc<Self>) -> Option<RwSemaphoreGuard> {
         let current = sched::current();
         let mut state = self.state();
-        if !state.free() || state.handoff {
+        if !state.is_free() || state.handoff {
             return None;
         }
         state.owner = Some(current);

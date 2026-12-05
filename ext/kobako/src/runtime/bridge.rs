@@ -160,7 +160,9 @@ impl GuestYielder {
         let reply = self
             .block_run
             .reenter(|line| {
-                crate::caller::on_guest_stack(line, || yielder.yield_to_block(self.frame, &bytes))
+                crate::caller::run_on_guest_stack(line, || {
+                    yielder.yield_to_block(self.frame, &bytes)
+                })
             })
             .map_err(|t| {
                 self.block_run.take().map_or_else(

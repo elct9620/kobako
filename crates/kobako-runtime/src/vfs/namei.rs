@@ -334,7 +334,7 @@ fn lookup_slow(sb: &SuperBlock, parent: &Arc<Dentry>, name: &str) -> Result<Arc<
 }
 
 /// Each name of `path`, empty between two slashes and after a last one.
-fn parts(path: &str) -> VecDeque<String> {
+fn parts_of(path: &str) -> VecDeque<String> {
     path.split('/').map(str::to_string).collect()
 }
 
@@ -407,7 +407,7 @@ impl Nameidata {
             true => ".".to_string(),
             false => target,
         };
-        for part in parts(&target).into_iter().rev() {
+        for part in parts_of(&target).into_iter().rev() {
             self.parts.push_front(part);
         }
         Ok(())
@@ -744,7 +744,7 @@ fn set_nameidata(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Result<Nam
         r_seq: start.dentry().rename_lock().read_seqbegin(),
         dir: start.dentry().clone(),
         crossings: Vec::new(),
-        parts: parts(path),
+        parts: parts_of(path),
         total_link_count: 0,
         lookup_no_symlinks: false,
         last: String::new(),

@@ -7,7 +7,7 @@
 
 use super::DecodeError;
 
-const MALFORMED: DecodeError = DecodeError::new("Envelope ended before its declared length");
+const TRUNCATED_ERROR: DecodeError = DecodeError::new("Envelope ended before its declared length");
 
 /// Cursor over one message. Every read either advances past a complete
 /// field or fails, so a truncated message can never be mistaken for a
@@ -23,22 +23,22 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn read_u8(&mut self) -> Result<u8, DecodeError> {
-        let byte = *self.bytes.get(self.pos).ok_or(MALFORMED)?;
+        let byte = *self.bytes.get(self.pos).ok_or(TRUNCATED_ERROR)?;
         self.pos += 1;
         Ok(byte)
     }
 
     pub(crate) fn read_u32(&mut self) -> Result<u32, DecodeError> {
-        let end = self.pos.checked_add(4).ok_or(MALFORMED)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(MALFORMED)?;
+        let end = self.pos.checked_add(4).ok_or(TRUNCATED_ERROR)?;
+        let slice = self.bytes.get(self.pos..end).ok_or(TRUNCATED_ERROR)?;
         self.pos = end;
         // The slice is exactly 4 bytes, so the conversion cannot fail.
         Ok(u32::from_be_bytes(slice.try_into().unwrap()))
     }
 
     pub(crate) fn read_u64(&mut self) -> Result<u64, DecodeError> {
-        let end = self.pos.checked_add(8).ok_or(MALFORMED)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(MALFORMED)?;
+        let end = self.pos.checked_add(8).ok_or(TRUNCATED_ERROR)?;
+        let slice = self.bytes.get(self.pos..end).ok_or(TRUNCATED_ERROR)?;
         self.pos = end;
         // The slice is exactly 8 bytes, so the conversion cannot fail.
         Ok(u64::from_be_bytes(slice.try_into().unwrap()))
@@ -47,8 +47,8 @@ impl<'a> Reader<'a> {
     /// A `u32` length followed by that many bytes.
     pub(crate) fn read_bytes(&mut self) -> Result<&'a [u8], DecodeError> {
         let len = self.read_u32()? as usize;
-        let end = self.pos.checked_add(len).ok_or(MALFORMED)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(MALFORMED)?;
+        let end = self.pos.checked_add(len).ok_or(TRUNCATED_ERROR)?;
+        let slice = self.bytes.get(self.pos..end).ok_or(TRUNCATED_ERROR)?;
         self.pos = end;
         Ok(slice)
     }
@@ -96,7 +96,7 @@ impl<'a> Reader<'a> {
         mut element: impl FnMut(&mut Self) -> Result<T, DecodeError>,
     ) -> Result<Vec<T>, DecodeError> {
         // Every element opens with a `u32` length.
-        let count = self.read_count(size_of::<u32>(), MALFORMED)?;
+        let count = self.read_count(size_of::<u32>(), TRUNCATED_ERROR)?;
         let mut out = Vec::with_capacity(count);
         for _ in 0..count {
             out.push(element(self)?);

@@ -145,17 +145,17 @@ fn forward_to_dispatch(
         // did not take.
         Err(DispatchError::Break) => match super::block_exit::BLOCK_EXIT.take(kobako.mrb()) {
             Some(exit) => Err(beni::Error::Exception(exit)),
-            None => Err(kobako.transport_error(PROXY_DISPATCH_FAILED)),
+            None => Err(kobako.transport_error(PROXY_DISPATCH_FAILED_MESSAGE)),
         },
         Err(DispatchError::Unsupported(refusal)) => Err(kobako.unsupported_error(&refusal.message)),
         // Anything that is not the Service's own fault means the exchange
         // did not complete, which reaches the guest as a wire fault.
-        Err(_) => Err(kobako.transport_error(PROXY_DISPATCH_FAILED)),
+        Err(_) => Err(kobako.transport_error(PROXY_DISPATCH_FAILED_MESSAGE)),
     }
 }
 
 /// What the guest reads when a proxied Call's exchange did not complete.
-const PROXY_DISPATCH_FAILED: &str = "transport envelope error (proxy dispatch)";
+const PROXY_DISPATCH_FAILED_MESSAGE: &str = "transport envelope error (proxy dispatch)";
 
 /// The attribution itself is `crate::refusal`'s; this only delivers it
 /// into a running script.

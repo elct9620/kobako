@@ -69,7 +69,7 @@ pub trait ValueReceiver: Any + Send + Sync {
 pub struct IntoReceiver<V>(Arc<V>);
 
 impl<V> IntoReceiver<V> {
-    pub(crate) fn shared(&self) -> &Arc<V> {
+    pub(crate) fn as_arc(&self) -> &Arc<V> {
         &self.0
     }
 }

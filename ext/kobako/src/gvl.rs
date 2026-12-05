@@ -211,8 +211,8 @@ where
 {
     // The callback is the Host App's code, so the run pauses while its
     // caller answers it.
-    if handoff::on_guest() {
-        return sched::pause(|| handoff::on_caller(|| reenter(f))).flatten();
+    if handoff::is_on_guest() {
+        return sched::pause(|| handoff::run_on_caller(|| reenter(f))).flatten();
     }
     Some(keep_held_jump(f))
 }

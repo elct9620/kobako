@@ -101,24 +101,32 @@ impl Registrations {
     fn resolve(mrb: &Mrb) -> Self {
         use beni::Module;
 
-        const INITIALIZED: &str = "Kobako::init registered this entity";
-        let kobako_mod = mrb.define_module(c"Kobako").expect(INITIALIZED);
+        const INITIALIZED_MESSAGE: &str = "Kobako::init registered this entity";
+        let kobako_mod = mrb.define_module(c"Kobako").expect(INITIALIZED_MESSAGE);
         let transport_mod = kobako_mod
             .define_module(mrb, c"Transport")
-            .expect(INITIALIZED);
-        let runtime_error_class = mrb.exception_runtime_error().expect(INITIALIZED);
+            .expect(INITIALIZED_MESSAGE);
+        let runtime_error_class = mrb.exception_runtime_error().expect(INITIALIZED_MESSAGE);
         Self {
-            proxy_module: Opaque::from(kobako_mod.define_module(mrb, c"Proxy").expect(INITIALIZED)),
-            handle_class: Opaque::from(kobako_mod.class_get(mrb, c"Handle").expect(INITIALIZED)),
+            proxy_module: Opaque::from(
+                kobako_mod
+                    .define_module(mrb, c"Proxy")
+                    .expect(INITIALIZED_MESSAGE),
+            ),
+            handle_class: Opaque::from(
+                kobako_mod
+                    .class_get(mrb, c"Handle")
+                    .expect(INITIALIZED_MESSAGE),
+            ),
             service_error_class: Opaque::from(
                 kobako_mod
                     .define_error(mrb, c"ServiceError", runtime_error_class)
-                    .expect(INITIALIZED),
+                    .expect(INITIALIZED_MESSAGE),
             ),
             transport_error_class: Opaque::from(
                 transport_mod
                     .define_error(mrb, c"Error", runtime_error_class)
-                    .expect(INITIALIZED),
+                    .expect(INITIALIZED_MESSAGE),
             ),
         }
     }

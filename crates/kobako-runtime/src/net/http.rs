@@ -305,7 +305,7 @@ impl OutgoingRequest {
             authority: authority.into(),
             path_with_query: "/".to_string(),
             headers: Vec::new(),
-            body: RequestBody::finished(&[]),
+            body: RequestBody::from_bytes(&[]),
             timeouts: Timeouts::default(),
             swaps: Vec::new(),
         }
@@ -370,7 +370,7 @@ impl RequestBody {
     }
 
     /// A body already finished with `bytes`, as a request built whole sends.
-    pub(crate) fn finished(bytes: &[u8]) -> Arc<Self> {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Arc<Self> {
         let body = Self::new();
         {
             let mut pipe = body.pipe();
@@ -1622,7 +1622,7 @@ mod tests {
             // Linux sizes a send buffer as the connection opens, from its
             // MSS, up to `tcp_wmem`'s default most of 4 MiB, so a body past
             // that always leaves bytes in the upstream's queue.
-            request.body = RequestBody::finished(&vec![b'b'; 8 * 1024 * 1024]);
+            request.body = RequestBody::from_bytes(&vec![b'b'; 8 * 1024 * 1024]);
             let exchange =
                 crate::net::send(&namespace, &cred, request).expect("the endpoint admits it");
             // The peer accepts and never reads, so the request's bytes stay queued.
@@ -1963,7 +1963,7 @@ mod tests {
                 .unwrap()
                 .with_addresses(vec![crate::network::Addresses::Local])]);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
-            request.body = RequestBody::finished(&body);
+            request.body = RequestBody::from_bytes(&body);
             let exchange = crate::net::send(&namespace, &prepare_creds(&[], None), request)
                 .expect("the endpoint names the authority");
             let read = read_response(&exchange).map(|(head, body)| (head.status, body));
@@ -2477,7 +2477,7 @@ mod tests {
         fn send(&self, method: &str, body: &[u8]) -> Option<HttpError> {
             let mut request = OutgoingRequest::new(method, Scheme::Https, "api.example.com:443");
             request.headers = vec![("authorization".to_string(), b"Bearer kobako-token".to_vec())];
-            request.body = RequestBody::finished(body);
+            request.body = RequestBody::from_bytes(body);
             match crate::net::send(&self.namespace, &prepare_creds(&[], None), request) {
                 Ok(exchange) => {
                     let _ = read_response(&exchange);

@@ -55,7 +55,7 @@ struct Runs {
 impl Runs {
     /// Whether a run is in progress, one whose caller was collected included
     /// until its guest ends.
-    fn in_progress(&mut self) -> bool {
+    fn is_in_progress(&mut self) -> bool {
         self.ending_lines.retain(|line| !line.has_ended());
         !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
     }
@@ -101,7 +101,7 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
 /// so no run starts between them.
 pub(super) fn hold_runs_back() -> bool {
     with_runs(|runs| {
-        let held = !runs.in_progress();
+        let held = !runs.is_in_progress();
         if held {
             runs.forks += 1;
         }
@@ -345,14 +345,14 @@ pub(super) fn starts_under_another(ruby: &Ruby, scheduled: bool) -> bool {
 
 /// A run another Fiber has in progress on `thread`.
 fn run_by_thread(thread: rb_sys::VALUE) -> Option<Arc<RunState>> {
-    let on_thread: Vec<Arc<RunState>> = with_runs(|runs| {
+    let states: Vec<Arc<RunState>> = with_runs(|runs| {
         runs.by_fiber
             .values()
             .filter(|state| state.thread == thread)
             .cloned()
             .collect()
     });
-    on_thread.into_iter().find(|state| state.is_running())
+    states.into_iter().find(|state| state.is_running())
 }
 
 /// Move the run `fiber` is in to the guest `line` leads to, as the collector

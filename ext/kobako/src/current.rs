@@ -35,7 +35,7 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
 pub(crate) fn is_on_ruby_thread() -> bool {
     // SAFETY: `ruby_native_thread_p` asks only whether the calling thread is
     // Ruby's, on any thread.
-    !handoff::on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0
+    !handoff::is_on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0
 }
 
 /// The calling Ruby Thread, which holds the GVL wherever this extension runs

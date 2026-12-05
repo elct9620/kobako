@@ -79,7 +79,7 @@ fn root_exit_of(
     }
     match &snapshot.completion {
         Completion::Trap(trap) => exception(Exception::new(
-            class_name(ruby, errors::trap_class(ruby, trap)),
+            class_name_of(ruby, errors::trap_class(ruby, trap)),
             trap.to_string(),
         )),
         Completion::Outcome(outcome) => exit_of(outcome, verb),
@@ -92,11 +92,11 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
     match error.error_type() {
         ErrorType::Jump(_) => None,
         ErrorType::Error(class, message) => Some(Exception::new(
-            class_name(ruby, *class),
+            class_name_of(ruby, *class),
             message.to_string(),
         )),
         ErrorType::Exception(exception) => Some(Exception::new(
-            class_name(ruby, exception.class()),
+            class_name_of(ruby, exception.class()),
             exception
                 .funcall::<_, _, RString>("message", ())
                 .and_then(|message| to_utf8(ruby, message))
@@ -119,7 +119,7 @@ fn to_utf8(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
 }
 
 /// The name `Module#name` gives `class`, empty for an anonymous one.
-fn class_name(ruby: &Ruby, class: impl IntoValue) -> String {
+fn class_name_of(ruby: &Ruby, class: impl IntoValue) -> String {
     class
         .into_value_with(ruby)
         .funcall::<_, _, Option<String>>("name", ())

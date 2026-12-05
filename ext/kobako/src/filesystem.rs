@@ -123,7 +123,7 @@ fn to_instance_error(error: Errno) -> MagnusError {
 
 /// Whether the host refused `err` for want of descriptors, its process's or
 /// its machine's, by the numbers Ruby's `Errno` classes hold for this host.
-fn out_of_descriptors(ruby: &Ruby, err: &io::Error) -> bool {
+fn is_out_of_descriptors(ruby: &Ruby, err: &io::Error) -> bool {
     let number = |name: &str| -> Option<i32> {
         let errno: RModule = ruby.class_object().const_get("Errno").ok()?;
         let class: RClass = errno.const_get(name).ok()?;
@@ -140,7 +140,10 @@ fn out_of_descriptors(ruby: &Ruby, err: &io::Error) -> bool {
 /// of descriptors, which is no fault of the argument, and an `ArgumentError`
 /// naming the path otherwise.
 fn refusal(ruby: &Ruby, path: &str, err: &io::Error) -> MagnusError {
-    if let Some(code) = err.raw_os_error().filter(|_| out_of_descriptors(ruby, err)) {
+    if let Some(code) = err
+        .raw_os_error()
+        .filter(|_| is_out_of_descriptors(ruby, err))
+    {
         if let Ok(exception) = ruby
             .exception_system_call_error()
             .new_instance((path.to_string(), code))
@@ -170,7 +173,7 @@ fn bind_new(args: &[Value]) -> Result<BindFs, MagnusError> {
     // without closing, so they are collected once and the open tried again,
     // as `rb_gc_for_fd` has `Dir.new` do.
     let directory = match Bind::new(&path) {
-        Err(err) if out_of_descriptors(&ruby, &err) => {
+        Err(err) if is_out_of_descriptors(&ruby, &err) => {
             ruby.gc_start();
             Bind::new(&path)
         }

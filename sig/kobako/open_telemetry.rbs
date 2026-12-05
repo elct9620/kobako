@@ -33,23 +33,23 @@ module Kobako
 
       def self?.prefix: (Hash[Symbol, untyped] payload) -> attributes
 
-      def self?.guest_attributes: (Hash[Symbol, untyped] payload) -> attributes
+      def self?.guest_attributes_of: (Hash[Symbol, untyped] payload) -> attributes
 
       def self?.known_method: (String method) -> String?
 
       def self?.known_methods: () -> Array[String]
 
-      def self?.request_attributes: (String method, String url) -> attributes
+      def self?.request_attributes_of: (String method, String url) -> attributes
 
-      def self?.target_attributes: (String url) -> attributes
+      def self?.target_attributes_of: (String url) -> attributes
 
       def self?.redact: (URI::Generic uri) -> URI::Generic
 
       def self?.redact_pair: (String pair) -> String
 
-      def self?.response_attributes: (Integer? status) -> attributes
+      def self?.response_attributes_of: (Integer? status) -> attributes
 
-      def self?.peer_attributes: (String? address) -> attributes
+      def self?.peer_attributes_of: (String? address) -> attributes
     end
 
     class Translator

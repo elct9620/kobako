@@ -15,56 +15,57 @@ pub trait Visitor: Sized {
     type Value;
 
     fn visit_unit(self) -> Result<Self::Value, Error> {
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     fn visit_bool(self, value: bool) -> Result<Self::Value, Error> {
         let _ = value;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     fn visit_i64(self, value: i64) -> Result<Self::Value, Error> {
         let _ = value;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     /// An integer above `i64::MAX`; every other integer is `visit_i64`'s.
     fn visit_u64(self, value: u64) -> Result<Self::Value, Error> {
         let _ = value;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     fn visit_f64(self, value: f64) -> Result<Self::Value, Error> {
         let _ = value;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     fn visit_str(self, text: &str) -> Result<Self::Value, Error> {
         let _ = text;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     fn visit_bytes(self, bytes: &[u8]) -> Result<Self::Value, Error> {
         let _ = bytes;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     /// A Symbol by its name: this schema's ext 0x00.
     fn visit_sym(self, name: &str) -> Result<Self::Value, Error> {
         let _ = name;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     /// A Capability Handle by its id: this schema's ext 0x01.
     fn visit_handle(self, id: u32) -> Result<Self::Value, Error> {
         let _ = id;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     /// An array, whose every element the visitor reads from `seq`.
     fn visit_seq<A: SeqAccess>(self, seq: A) -> Result<Self::Value, Error> {
         let _ = seq;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
     /// A map, whose every entry the visitor reads from `map`.
     fn visit_map<A: MapAccess>(self, map: A) -> Result<Self::Value, Error> {
         let _ = map;
-        Err(UNEXPECTED)
+        Err(UNEXPECTED_TYPE_ERROR)
     }
 }
 
-const UNEXPECTED: Error = Error::Malformed("a value of a type its position does not take");
+const UNEXPECTED_TYPE_ERROR: Error =
+    Error::Malformed("a value of a type its position does not take");
 
 /// The elements of an array, read one at a time.
 pub trait SeqAccess {

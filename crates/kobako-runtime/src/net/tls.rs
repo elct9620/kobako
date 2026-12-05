@@ -14,14 +14,14 @@ static PLATFORM: OnceLock<Option<(Arc<CryptoProvider>, Arc<Verifier>)>> = OnceLo
 
 /// The server whose certificate the system first verified in this process,
 /// which a forked child inherits as it inherits what verifying left behind.
-static FIRST_TRUSTED: OnceLock<String> = OnceLock::new();
+static FIRST_TRUSTED_HOST: OnceLock<String> = OnceLock::new();
 
 /// The server whose certificate macOS first verified in this process, `None`
 /// before then and on every other system. From then on a forked child that
 /// touches the system's certificate services crashes, as the threads serving
 /// them did not come along; Linux reads its certificates from files.
 pub fn first_trusted_host() -> Option<&'static str> {
-    FIRST_TRUSTED.get().map(String::as_str)
+    FIRST_TRUSTED_HOST.get().map(String::as_str)
 }
 
 /// The platform's verifier, recording the first server it had the system
@@ -39,7 +39,7 @@ impl ServerCertVerifier for FirstTrustRecorder {
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         if cfg!(target_os = "macos") {
-            FIRST_TRUSTED.get_or_init(|| server_name.to_str().into_owned());
+            FIRST_TRUSTED_HOST.get_or_init(|| server_name.to_str().into_owned());
         }
         self.0
             .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)

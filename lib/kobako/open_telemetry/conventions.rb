@@ -52,7 +52,7 @@ module Kobako
       def entry_attributes_of(event)
         case event.name
         when GUEST_SPAN then {}
-        when HTTP_REQUEST_SPAN then request_attributes(event.payload[:method], event.payload[:url])
+        when HTTP_REQUEST_SPAN then request_attributes_of(event.payload[:method], event.payload[:url])
         else prefix(event.payload)
         end
       end
@@ -61,9 +61,9 @@ module Kobako
       def exit_attributes_of(event)
         payload = event.payload.except(:exception)
         case event.name
-        when GUEST_SPAN then guest_attributes(payload)
-        when HTTP_REQUEST_SPAN then prefix(payload.except(:status)).merge(response_attributes(payload[:status]))
-        when CONNECT_SPAN then prefix(payload.except(:real_address)).merge(peer_attributes(payload[:real_address]))
+        when GUEST_SPAN then guest_attributes_of(payload)
+        when HTTP_REQUEST_SPAN then prefix(payload.except(:status)).merge(response_attributes_of(payload[:status]))
+        when CONNECT_SPAN then prefix(payload.except(:real_address)).merge(peer_attributes_of(payload[:real_address]))
         else prefix(payload)
         end
       end
@@ -80,7 +80,7 @@ module Kobako
       # key names no attribute OpenTelemetry allows, and its Ruby SDK takes no
       # +nil+ value, so such a field is left out and counted with the ones the
       # guest left out.
-      def guest_attributes(payload)
+      def guest_attributes_of(payload)
         fields = payload.reject { |key, value| key.empty? || value.nil? }
         dropped_fields = payload.size - fields.size
         fields[:dropped_fields] = fields.fetch(:dropped_fields, 0) + dropped_fields if dropped_fields.positive?
@@ -94,16 +94,16 @@ module Kobako
         names.empty? ? KNOWN_METHODS : names
       end
 
-      def request_attributes(method, url)
+      def request_attributes_of(method, url)
         canonical = known_method(method)
         attributes = { "http.request.method" => canonical || "_OTHER" }
         attributes["http.request.method_original"] = method unless canonical
-        attributes.merge(target_attributes(url))
+        attributes.merge(target_attributes_of(url))
       end
 
       # Where a request went. A URL that cannot be read is left out whole,
       # since nothing then tells what in it to keep back.
-      def target_attributes(url)
+      def target_attributes_of(url)
         uri = URI.parse(url)
         { "server.address" => uri.hostname, "server.port" => uri.port, "url.full" => redact(uri).to_s }
       rescue URI::InvalidURIError
@@ -125,9 +125,9 @@ module Kobako
         pair
       end
 
-      def response_attributes(status) = status ? { "http.response.status_code" => status } : {}
+      def response_attributes_of(status) = status ? { "http.response.status_code" => status } : {}
 
-      def peer_attributes(address)
+      def peer_attributes_of(address)
         return {} unless address
 
         host, _, port = address.rpartition(":")

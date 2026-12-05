@@ -88,9 +88,9 @@ impl Bind {
         let path = path.as_ref();
         let root = FIDS.open_or_give_way(
             || Dir::open_ambient_dir(path, ambient_authority()),
-            host_out_of_descriptors,
+            is_host_out_of_descriptors,
         )?;
-        FIDS.open_or_give_way(|| readable(&root), host_out_of_descriptors)?;
+        FIDS.open_or_give_way(|| readable(&root), is_host_out_of_descriptors)?;
         Ok(Self {
             root: Arc::new(root),
             fids: Arc::default(),
@@ -857,7 +857,7 @@ fn readable(_dir: &Dir) -> io::Result<()> {
 
 /// Whether the host refused for want of descriptors, its process's or its
 /// machine's.
-fn host_out_of_descriptors(err: &io::Error) -> bool {
+fn is_host_out_of_descriptors(err: &io::Error) -> bool {
     matches!(
         Errno::from_io_error(err),
         Errno::TooManyOpenFiles | Errno::TooManyOpenFilesInSystem

@@ -213,7 +213,7 @@ impl NameLookup {
             return Poll::Ready(answer);
         }
         self.wait.add(cx.waker());
-        match self.answered() {
+        match self.peek_answer() {
             Some(answer) => Poll::Ready(answer),
             None => Poll::Pending,
         }
@@ -230,10 +230,10 @@ impl NameLookup {
         if let Some(query) = &self.query {
             query.poll();
         }
-        self.answered()
+        self.peek_answer()
     }
 
-    fn answered(&self) -> Option<Result<Vec<IpAddr>, LookupError>> {
+    fn peek_answer(&self) -> Option<Result<Vec<IpAddr>, LookupError>> {
         self.answer
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
