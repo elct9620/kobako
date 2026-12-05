@@ -13,6 +13,13 @@ class TestObservabilityRecording < Minitest::Test
 
   def points(execution) = execution.events.map { |event| [event.name, event.phase] }
 
+  def guest_exit_of(execution)
+    entry = execution.events.find { |event| event.name == "sandbox:guest" && event.phase == :entry }
+    flunk "the run recorded no sandbox:guest entry, so the guest never started" unless entry
+    execution.events.find { |event| event.phase == :exit && event.id == entry.id } ||
+      flunk("the sandbox:guest span never closed")
+  end
+
   # @behavior OB-001
   def test_a_sampled_run_opens_and_closes_its_invocation_as_the_root
     first, *, last = sampled.eval("1 + 1").events
@@ -97,6 +104,24 @@ class TestObservabilityRecording < Minitest::Test
     assert_equal %w[RuntimeError boom], error.execution.events.last.payload.fetch(:exception),
                  "a sampled script raising RuntimeError, 'boom' must close sandbox:invocation with that " \
                  "class and message"
+  end
+
+  # @behavior OB-105
+  def test_a_guest_failure_closes_the_guests_span_with_the_guests_exception
+    error = assert_raises(Kobako::SandboxError) { sampled.eval('raise "boom"') }
+
+    assert_equal({ exception: %w[RuntimeError boom] }, guest_exit_of(error.execution).payload,
+                 "a sampled script raising RuntimeError, 'boom' must close sandbox:guest with that class and " \
+                 "message, as it closes sandbox:invocation")
+  end
+
+  # @behavior OB-106
+  def test_a_trap_closes_the_guests_span_as_forced
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.05)
+    error = assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") }
+
+    assert_equal({ forced: true }, guest_exit_of(error.execution).payload,
+                 "a sampled run past its timeout must close sandbox:guest with forced: true and no exception")
   end
 
   # @behavior OB-097

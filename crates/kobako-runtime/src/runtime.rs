@@ -38,6 +38,16 @@ pub enum Entry<'a> {
     },
 }
 
+impl Entry<'_> {
+    /// The frontend verb this entry answers, as a failure names it.
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Self::Eval { .. } => "eval",
+            Self::Run { .. } => "run",
+        }
+    }
+}
+
 /// Engine-neutral runtime: drives one guest invocation on a fresh instance
 /// and returns its observable `Snapshot`. `Ok` means the guest export ran
 /// — the `Snapshot` carries the completion (outcome or trap), captures,

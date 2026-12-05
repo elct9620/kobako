@@ -64,7 +64,19 @@ Every Wasm Driver writes both of its spans as part of what `invoke` promises. A 
 
 ### Span Endings
 
-A failed call or request closes with its exception. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged. One that ends the run reports the exception the host keeps, as the root records it, and a throw closes it as forced. This holds for a Service and for every other call into Ruby. One whose block the guest trapped in reports that trap. A span still open when the one around it closes ends with it, as `forced: true`, keeping what its call learned first, as a request's status. So does a call the guest gave up, as it gives up, and a yield that failed on the host before its block answered.
+A span closes with how its work ended. A Service's class is the host's alone, so its `DispatchHandler` reports it beside the Reply and the wire stays unchanged.
+
+| Span | Closes with |
+|---|---|
+| a failed call or request | its exception |
+| the guest's | the failure its run ends with; forced when a trap ends it |
+| a Service or other call into Ruby that ends the run | the exception the host keeps, as the root; forced for a throw |
+| a call whose block the guest trapped in | that trap |
+| one still open when the one around it closes | `forced: true`, keeping what its call learned first, as a request's status |
+| a call the guest gave up | `forced: true`, as it gives up |
+| a yield failing on the host before its block answered | `forced: true` |
+
+### Exceptions
 
 An exception is a class and a message. kobako's own failures have no Ruby exception, so each names a class of its own.
 

@@ -343,3 +343,59 @@ fn a_service_that_rescues_its_blocks_trap_and_fails_on_its_own_closes_its_call_w
          'own failure' must close its service:call span with 'own failure', not the timeout; got {exit:?}"
     );
 }
+
+/// The payload `name`'s exit carries in `execution`'s trace, or `None` when
+/// the span never closed.
+fn exit_payload_of(execution: &kobako::Execution, name: &str) -> Option<Vec<(Key, Value)>> {
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let entry = events
+        .iter()
+        .find(|e| e.name == name && e.phase == Phase::Entry)
+        .unwrap_or_else(|| panic!("the run records no {name} entry, so that part never started"));
+    events
+        .iter()
+        .find(|e| e.phase == Phase::Exit && e.id == entry.id)
+        .map(|e| e.payload.clone())
+}
+
+// @behavior OB-105
+#[test]
+fn a_guest_failure_closes_the_guests_span_with_the_guests_exception() {
+    let Some(sandbox) = real_sandbox_with(with_rate(1.0)) else {
+        return;
+    };
+    let execution = sandbox.eval("raise 'boom'").expect("the guest ran");
+    let root = exit_payload_of(&execution, "sandbox:invocation");
+
+    assert_eq!(
+        exit_payload_of(&execution, "sandbox:guest"),
+        Some(vec![(
+            Key::Borrowed("exception"),
+            Value::List(vec![
+                Value::Text("RuntimeError".into()),
+                Value::Text("boom".into())
+            ])
+        )]),
+        "a sampled script raising RuntimeError, 'boom' must close sandbox:guest with that class and \
+         message, as it closes sandbox:invocation ({root:?})"
+    );
+}
+
+// @behavior OB-106
+#[test]
+fn a_trap_closes_the_guests_span_as_forced() {
+    let mut options = with_rate(1.0);
+    options.limits.timeout = Some(std::time::Duration::from_millis(50));
+    let Some(sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    let execution = sandbox.eval("loop {}").expect("the guest ran");
+
+    assert_eq!(
+        exit_payload_of(&execution, "sandbox:guest"),
+        Some(vec![(Key::Borrowed("forced"), Value::Bool(true))]),
+        "a sampled run past its 50 ms timeout must close sandbox:guest with forced: true and no exception"
+    );
+}

@@ -26,8 +26,8 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
-use kobako_runtime::trace::{Recorder, SpanId};
+use kobako_runtime::snapshot::{failure_of, Capture, Completion, Snapshot, Usage};
+use kobako_runtime::trace::{Recorder, Span, SpanId, Value, EXCEPTION};
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
@@ -119,14 +119,15 @@ impl Driver {
     /// one. Disarm runs whether the call returns or traps, so the `wall_time`
     /// bracket and the memory budget always close.
     ///
-    /// `recorder` closes `instantiate` as the call starts and records the call as
-    /// `sandbox:guest`.
+    /// `recorder` closes `instantiate` as the call starts and opens the call as
+    /// `sandbox:guest`, handed back for its caller to close once it knows how
+    /// the run ended.
     fn downcall(
         &self,
         store: &mut WtStore<Invocation>,
         request: &[u8],
         recorder: Option<(&Arc<dyn Recorder>, Option<SpanId>)>,
-    ) -> Result<wasmtime::Result<u32>, InvokeError> {
+    ) -> Result<(wasmtime::Result<u32>, Option<Span>), InvokeError> {
         let exports = self.instantiate(store)?;
         let downcall = exports::require(exports.downcall.as_ref())?;
         let (ptr, len) =
@@ -141,16 +142,11 @@ impl Driver {
             if let Some(instantiate) = instantiate {
                 recorder.exit(instantiate, &[]);
             }
-            recorder
-                .enter("sandbox:guest", None, &[])
-                .map(|guest| (recorder, guest))
+            Span::enter("sandbox:guest", &[])
         });
         let result = downcall.call(store.as_context_mut(), (ptr, len));
-        if let Some((recorder, guest)) = guest {
-            recorder.exit(guest, &[]);
-        }
         disarm_caps(store);
-        Ok(result)
+        Ok((result, guest))
     }
 
     /// Built the same for every `completion`: captures and usage must
@@ -195,6 +191,7 @@ impl ContractRuntime for Driver {
         if let Some(handler) = handler {
             store.data_mut().bind_on_dispatch(handler);
         }
+        let verb = entry.verb();
         let request = endpoint::request_of(entry);
         let (outcome, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
             self.downcall(
@@ -203,7 +200,8 @@ impl ContractRuntime for Driver {
                 recorder.map(|recorder| (recorder, instantiate)),
             )
         });
-        let read = match outcome? {
+        let (result, guest) = outcome?;
+        let read = match result {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(&e)),
         };
@@ -212,6 +210,14 @@ impl ContractRuntime for Driver {
             Ok(outcome) => trap::completion_of(outcome, limiter),
             Err(failed) => Completion::Trap(trap::charged_to_budget(failed, limiter)),
         };
+        // The guest's span closes with the failure its Outcome ends the run
+        // with; a trap ends the run around it, so it closes as forced.
+        if let (Some(guest), Completion::Outcome(outcome)) = (guest, &completion) {
+            let failure = failure_of(outcome, verb);
+            guest.exit(
+                &failure.map_or_else(Vec::new, |failure| vec![(EXCEPTION, Value::from(&failure))]),
+            );
+        }
         Ok(self.build_snapshot(&store, completion, pauses))
     }
 
@@ -241,7 +247,8 @@ impl ContractRuntime for Driver {
         let (outcome, _) = self.run_under_caps(&mut store, None, |store| {
             self.downcall(store, &endpoint::compile_request(), None)
         });
-        let ret = outcome.ok()?.ok()?;
+        let (ret, _) = outcome.ok()?;
+        let ret = ret.ok()?;
         let reply = endpoint::read_compile_reply(&mut guest_of(&mut store), ret).ok()?;
         endpoint::compiled_bytecodes(preamble, reply)
     }

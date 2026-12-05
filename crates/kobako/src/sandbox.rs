@@ -374,10 +374,7 @@ impl Sandbox {
         resolved.extend(self.extensions.resolve());
         let preamble = catalog.preamble();
         let grants = catalog.grants.for_invocation(&grants);
-        let verb = match entry {
-            Entry::Eval { .. } => "eval",
-            Entry::Run { .. } => "run",
-        };
+        let verb = entry.verb();
         let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolved));
         // Decided once for the whole run, so a run is recorded whole or not
         // at all; a run that never started drops its trace.
