@@ -25,7 +25,9 @@ Groups == [
                 "OpenRubyFile", "open_fids", "open_dir_fid",
                 "ovl_level", "ovl_real", "ovl_unfinished"},
   mem      |-> {"memcg", "ino_ns"},
-  sched    |-> {"task_sleepers", "waiter_woken", "wq_waiters", "wq_tasks"},
+  \* A task's own state: its deadline, its recorder, and what it paused for.
+  sched    |-> {"task_sleepers", "waiter_woken", "wq_waiters", "wq_tasks",
+                "task_state"},
   \* The process's caches: the wasmtime ones, and the directories Binds keep.
   cache    |-> {"module_cache", "instance_pre_cache", "ticker", "fid_cache"},
   \* An initializer one thread runs while the rest wait for it, as a
@@ -56,6 +58,8 @@ Groups == [
 ]
 
 LockSet == UNION {Groups[g] : g \in DOMAIN Groups}
+\* What a run holds for itself, each taken alone.
+RunOwn == Groups.runs \ {"RUNS"}
 GroupOf(l) == CHOOSE g \in DOMAIN Groups : l \in Groups[g]
 
 E(from, tos) == {<<from, to>> : to \in tos}
@@ -161,6 +165,11 @@ Edges ==
   \* dentry, or GVL lock its call holds, and takes nothing more
   \cup UNION {E(l, {"fid_cache"}) :
               l \in (Groups.vfs \cup Groups.dcache \cup Groups.fsi \cup {"GVL"})}
+  \* sched: a run's tracepoints, waits, and pauses read and write their task's
+  \* state under whichever lock their caller holds, and take nothing more;
+  \* a run's own state is the exception, as a run makes a nested run's task
+  \* before it takes the run's task list
+  \cup UNION {E(l, {"task_state"}) : l \in LockSet \ (RunOwn \cup {"task_state"})}
   \* mem: a stat or a listing numbers an entry for a hermetic caller under
   \* whichever lock its Filesystem holds as it lists, and takes nothing more
   \cup UNION {E(l, {"ino_ns"}) : l \in (Groups.vfs \cup Groups.fsi \cup {"GVL"})}
@@ -180,6 +189,8 @@ ASSUME \A g, h \in DOMAIN Groups : g # h => Groups[g] \cap Groups[h] = {}
 ASSUME \A e \in Edges : e[1] \in LockSet /\ e[2] \in LockSet
 ASSUME Acyclic(LockEdges)
 ASSUME Acyclic(GroupEdges)
+\* A run's own state and a task's state take nothing while held.
+ASSUME \A e \in Edges : e[1] \notin RunOwn \cup {"task_state"}
 
 VARIABLE checked
 Spec == checked = TRUE /\ [][UNCHANGED checked]_checked

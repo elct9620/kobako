@@ -119,7 +119,7 @@ The leaf groups take nothing beyond one another, except init, whose initializers
 
 | Leaf group | Holds |
 |---|---|
-| mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters and a run's pauses |
+| mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters and a task's state |
 | cache, init | the wasmtime caches and the directories Binds keep, a one-time initializer |
 | mock, resolv, rleaf | the network Mock, a resolver's waker, the reactor's queues |
 | sdk | the Rust SDK's registry and Handle tables |
@@ -389,7 +389,7 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 
 | Model | Checks | Expect |
 |---|---|---|
-| `GroupOrder` | no cycle through the locks or the groups | ok |
+| `GroupOrder` | no cycle; a run's own state and a task's state take nothing | ok |
 | `VfsCallback` | vfs to ruby under release before wait | ok |
 | `VfsCallbackHoldingGvl` | the same wait keeping the GVL | deadlock |
 | `RequestPoll` | ruby to netg to request to sock, beside the reactor | ok |
