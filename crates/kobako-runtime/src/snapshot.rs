@@ -78,7 +78,7 @@ const OUT_OF_MEMORY: &str = "NoMemoryError";
 /// want of the room, as an allocator with none traps or a GC heap allocation
 /// fails. A service manager reads a cgroup's `memory.events` the same way to
 /// tell a unit that died of its memory limit.
-pub fn charged_to_budget(trap: Trap, budget: &MemoryBudget) -> Trap {
+pub fn attributed_trap(trap: Trap, budget: &MemoryBudget) -> Trap {
     match (budget.refusal(), trap) {
         (Some(refusal), Trap::Other(_)) => Trap::MemoryLimit(refusal.to_string()),
         (_, trap) => trap,

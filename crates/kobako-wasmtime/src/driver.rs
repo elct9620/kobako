@@ -108,7 +108,7 @@ impl Driver {
                 let cause = trap::cap_trap_of(&e).unwrap_or_else(|| {
                     Trap::Other(format!("failed to instantiate the Sandbox runtime: {e}"))
                 });
-                snapshot::charged_to_budget(cause, store.data().memory_budget())
+                snapshot::attributed_trap(cause, store.data().memory_budget())
             })?;
         let exports = Exports::resolve(&instance, store.as_context_mut());
         store.data_mut().set_exports(exports.clone());
@@ -134,7 +134,7 @@ impl Driver {
         let downcall = exports::require(exports.downcall.as_ref())?;
         let (ptr, len) =
             endpoint::write_request(&mut guest_of(store), request).map_err(|err| match err {
-                InvokeError::Trap(cause) => InvokeError::Trap(snapshot::charged_to_budget(
+                InvokeError::Trap(cause) => InvokeError::Trap(snapshot::attributed_trap(
                     cause,
                     store.data().memory_budget(),
                 )),
@@ -209,7 +209,7 @@ impl ContractRuntime for Driver {
         let budget = store.data().memory_budget();
         let completion = match read {
             Ok(outcome) => snapshot::completion_of(outcome, budget),
-            Err(cause) => Completion::Trap(snapshot::charged_to_budget(cause, budget)),
+            Err(cause) => Completion::Trap(snapshot::attributed_trap(cause, budget)),
         };
         if let Some(guest) = guest {
             exit_sandbox_guest_span(guest, &completion, verb);

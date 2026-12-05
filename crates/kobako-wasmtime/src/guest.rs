@@ -44,6 +44,6 @@ impl GuestInstance for Guest<'_> {
     }
 
     fn trap_of(&mut self, fault: &wasmtime::Error) -> Trap {
-        snapshot::charged_to_budget(trap::to_trap(fault), self.0.data().memory_budget())
+        snapshot::attributed_trap(trap::to_trap(fault), self.0.data().memory_budget())
     }
 }

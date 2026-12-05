@@ -77,7 +77,7 @@ impl MemoryBudget {
     /// `memory.events` counts each charge past `memory.max`. The guest only
     /// sees the growth fail, so this is what tells a run that then fails
     /// apart as the budget's.
-    pub fn refusal(&self) -> Option<MemoryLimitExceeded> {
+    pub(crate) fn refusal(&self) -> Option<MemoryLimitExceeded> {
         self.charged().refusal.clone()
     }
 

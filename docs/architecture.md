@@ -233,7 +233,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | the root span a Frontend opens, and the exception a span of its closes with | `trace::ROOT_SPAN`, `trace::EXCEPTION`, `trace::Value::from`, `trace::Value::errno_exception` |
 | a sampled run's trace, back to its Frontend | the `Trace` a `TraceBuffer` finishes into, and its `trace::Phase` |
 | the spans an Engine writes for a run, and how the `sandbox:guest` span ends | `trace::INSTANTIATE_SPAN`, `trace::SANDBOX_GUEST_SPAN`, `snapshot::exit_sandbox_guest_span` |
-| an Engine's growth, charged to `memory_limit`, and how a run failing after a refusal ends | `MemoryBudget::charge_growth`, `MemoryBudget::cancel_growth`, `snapshot::charged_to_budget`, `snapshot::completion_of` |
+| an Engine's growth, charged to `memory_limit`, and how a run failing after a refusal ends | `MemoryBudget`, `snapshot::attributed_trap`, `snapshot::completion_of` |
 | an Engine's memory and exports | a `GuestInstance` |
 
 ## Thin Core
