@@ -102,7 +102,7 @@ fn value_by_name<T: Copy>(table: &[(T, &str)], name: &str) -> Option<T> {
 fn name_of<T: PartialEq>(table: &[(T, &'static str)], value: &T) -> Option<&'static str> {
     table
         .iter()
-        .find(|(held, _)| held == value)
+        .find(|(entry, _)| entry == value)
         .map(|(_, name)| *name)
 }
 

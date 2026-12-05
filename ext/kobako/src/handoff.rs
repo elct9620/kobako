@@ -775,9 +775,9 @@ pub(crate) fn start(
     });
     let guest_line = line.clone();
     let guest_job: GuestJob = Box::new(move || {
-        LINE.with(|held| *held.borrow_mut() = Some(guest_line.clone()));
+        LINE.with(|line| *line.borrow_mut() = Some(guest_line.clone()));
         let panic = catch_unwind(AssertUnwindSafe(|| task.carry(run))).err();
-        LINE.with(|held| *held.borrow_mut() = None);
+        LINE.with(|line| *line.borrow_mut() = None);
         guest_line.ended.store(true, Ordering::SeqCst);
         Box::new(move || guest_line.tell_caller(Message::Done(panic)))
     });

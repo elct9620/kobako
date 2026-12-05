@@ -532,24 +532,26 @@ impl Runtime {
             .as_ref()
             .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let (ran, escape, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
-            let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
-            let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
-            grants.extend(networks);
-            pins.extend(network_pins);
-            // The closure touches no Ruby VALUE (the runtime is magnus-free, and
-            // a guest→host dispatch, or a mount's block, comes back to this
-            // Fiber), and owns all it reads, as the guest's thread runs it. It
-            // lets the pins go once the Store, which reaches them, is gone.
-            Ok(move || {
-                let snapshot = verb
-                    .invoke(|entry| runtime.invoke(entry, &preamble, handler, &grants, recorder));
-                drop(grants);
-                drop(pins);
-                snapshot
-            })
-        })?;
-        let snapshot = match ran {
+        let (answer, escape, gvl) =
+            caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
+                let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
+                let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
+                grants.extend(networks);
+                pins.extend(network_pins);
+                // The closure touches no Ruby VALUE (the runtime is magnus-free, and
+                // a guest→host dispatch, or a mount's block, comes back to this
+                // Fiber), and owns all it reads, as the guest's thread runs it. It
+                // lets the pins go once the Store, which reaches them, is gone.
+                Ok(move || {
+                    let snapshot = verb.invoke(|entry| {
+                        runtime.invoke(entry, &preamble, handler, &grants, recorder)
+                    });
+                    drop(grants);
+                    drop(pins);
+                    snapshot
+                })
+            })?;
+        let snapshot = match answer {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 return Err(match escape {

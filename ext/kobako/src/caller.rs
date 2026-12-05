@@ -216,10 +216,10 @@ struct RunCaller {
 
 impl DataTypeFunctions for RunCaller {
     fn mark(&self, marker: &Marker) {
-        for pinned in self.run.pinned() {
+        for pin in self.run.pins() {
             // SAFETY: each is a live object the run pinned, unpinned only once
             // its holder lets it go.
-            marker.mark(unsafe { Value::from_raw(pinned) });
+            marker.mark(unsafe { Value::from_raw(pin) });
         }
     }
 }
@@ -425,7 +425,7 @@ mod tests {
         let waiting_runs = Arc::new(AtomicUsize::new(0));
         let (pinned, _, _) = run(&ruby, true, &waiting_runs, || {
             let fiber = run::fiber_id();
-            let pinned = run::current_run().is_some_and(|run| run.pinned().contains(&fiber));
+            let pinned = run::current_run().is_some_and(|run| run.pins().contains(&fiber));
             Ok(move || pinned)
         })
         .expect("a run whose guest does nothing ends");

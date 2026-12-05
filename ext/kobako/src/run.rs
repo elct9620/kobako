@@ -197,13 +197,13 @@ impl RunState {
     /// Let go of one pin of `value`.
     pub(super) fn unpin(&self, value: rb_sys::VALUE) {
         let mut pins = lock(&self.pins);
-        if let Some(at) = pins.iter().position(|&pinned| pinned == value) {
+        if let Some(at) = pins.iter().position(|&pin| pin == value) {
             pins.swap_remove(at);
         }
     }
 
     /// The Ruby objects the run keeps, for its caller to mark.
-    pub(super) fn pinned(&self) -> Vec<rb_sys::VALUE> {
+    pub(super) fn pins(&self) -> Vec<rb_sys::VALUE> {
         lock(&self.pins).clone()
     }
 

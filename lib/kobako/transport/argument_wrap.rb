@@ -39,8 +39,8 @@ module Kobako
         end
 
         def wrap_leaf(value, handles)
-          refused = Exposure.refused_class_of(value)
-          raise TypeError, "a #{refused} cannot cross as a Capability Handle" if refused
+          refused_class = Exposure.refused_class_of(value)
+          raise TypeError, "a #{refused_class} cannot cross as a Capability Handle" if refused_class
 
           handles.alloc(value)
         end

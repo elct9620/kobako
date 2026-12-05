@@ -478,7 +478,7 @@ pub fn run_task<T>(
     run: impl FnOnce() -> T,
 ) -> (T, Pauses) {
     /// The run around this one, put back however `run` ends.
-    struct Outer {
+    struct OuterRun {
         current: Task,
         deadline: Option<Instant>,
         cpu_timeout: Option<(Instant, Duration)>,
@@ -492,7 +492,7 @@ pub fn run_task<T>(
         signals: Option<(bool, bool)>,
     }
 
-    impl Outer {
+    impl OuterRun {
         /// Set `deadline`, `cpu_timeout`, and `recorder` for a run of
         /// `current`, keeping what the run around it had.
         fn enter(
@@ -529,7 +529,7 @@ pub fn run_task<T>(
         }
     }
 
-    impl Drop for Outer {
+    impl Drop for OuterRun {
         fn drop(&mut self) {
             let mut state = self.current.state();
             state.deadline = self.deadline;
@@ -550,7 +550,7 @@ pub fn run_task<T>(
     }
 
     run_syscall(|| {
-        let outer = Outer::enter(Task::current(), deadline, cpu_timeout, recorder);
+        let outer = OuterRun::enter(Task::current(), deadline, cpu_timeout, recorder);
         let answer = run();
         (answer, outer.pauses())
     })

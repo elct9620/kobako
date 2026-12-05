@@ -32,7 +32,7 @@ impl<K: Hash + Eq, V> Hashtable<K, V> {
 
     pub(crate) fn insert(&mut self, key: K, value: &Arc<V>) {
         if self.entries.len() >= self.sweep_at {
-            self.entries.retain(|_, held| held.strong_count() > 0);
+            self.entries.retain(|_, entry| entry.strong_count() > 0);
             self.sweep_at = (self.entries.len() * 2).max(16);
         }
         self.entries.insert(key, Arc::downgrade(value));
@@ -41,6 +41,6 @@ impl<K: Hash + Eq, V> Hashtable<K, V> {
     /// Take the object at `key` out of the table, answering it while
     /// something holds it.
     pub(crate) fn remove(&mut self, key: &K) -> Option<Arc<V>> {
-        self.entries.remove(key).and_then(|held| held.upgrade())
+        self.entries.remove(key).and_then(|entry| entry.upgrade())
     }
 }

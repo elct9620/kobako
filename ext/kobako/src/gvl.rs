@@ -9,7 +9,7 @@
 //! already held, so a callback takes interrupts as the Host App's own mask
 //! allows.
 //!
-//! `region` gives the GVL up through `rb_thread_call_without_gvl2`, which
+//! `without_gvl` gives the GVL up through `rb_thread_call_without_gvl2`, which
 //! declines rather than raises, and never takes the GVL back while it
 //! sleeps: what Ruby wakes the Thread for ends the sleep, and `restart_call`
 //! takes it where the call was made, as Ruby has an extension do. Each
@@ -32,7 +32,7 @@ use super::handoff;
 use super::run;
 use super::runtime::exception_of;
 
-/// What Ruby's unblocking function reaches while a region sleeps.
+/// What Ruby's unblocking function reaches while a sleep runs without the GVL.
 struct Sleeper<'a> {
     /// The task a wake of Ruby's is a signal pending on, for a wait of the
     /// runtime's.
@@ -52,7 +52,7 @@ struct Sleeper<'a> {
 /// `blocking_operation_wait`, which runs it on another thread while the
 /// Fiber waits, so the Thread's other Fibers run meanwhile; what the
 /// scheduler raises where it takes the sleep over is answered.
-pub(crate) fn region(
+pub(crate) fn without_gvl(
     task: Option<&Task>,
     parker: &dyn ThreadParker,
     offload: bool,
@@ -65,7 +65,7 @@ pub(crate) fn region(
     let outcome = magnus::rb_sys::protect(|| {
         // SAFETY: `func` and `closure` come from `call_via`, which keeps the
         // closure alive across the call; `sleeper` outlives it on this frame,
-        // and Ruby calls `wake_sleeper` with it only while the region runs.
+        // and Ruby calls `wake_sleeper` with it only while the sleep runs.
         // What Ruby raises lands in this `protect`.
         slept = call_via(sleep, |func, closure| unsafe {
             rb_sys::rb_nogvl(Some(func), closure, Some(wake_sleeper), data, flags)
@@ -115,12 +115,12 @@ pub(crate) fn restart_call<T>(
     }
 }
 
-/// End the region's sleep, called by Ruby without the GVL as its unblocking
+/// End the sleep, called by Ruby without the GVL as its unblocking
 /// function, whenever it wakes the Thread: for an exception, a trap, or
 /// `Thread#wakeup`, which only the GVL tells apart.
 unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
-    // SAFETY: `region` passes its own `Sleeper`, alive for the whole region
-    // Ruby calls this from.
+    // SAFETY: `without_gvl` passes its own `Sleeper`, alive for the whole
+    // sleep Ruby calls this from.
     let sleeper = unsafe { &*sleeper.cast::<Sleeper<'_>>() };
     if let Some(task) = sleeper.task {
         task.signal();
@@ -393,7 +393,7 @@ mod tests {
             let task = Task::current();
             let parker = sched::own_parker();
             let mut slept = false;
-            let _ = region(Some(&task), parker.as_ref(), false, || slept = true);
+            let _ = without_gvl(Some(&task), parker.as_ref(), false, || slept = true);
             let ends = Instant::now() + Duration::from_millis(10);
             (slept, do_poll(|| Some(ends), |_| None::<()>))
         });

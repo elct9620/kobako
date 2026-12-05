@@ -29,14 +29,14 @@ pub(crate) enum RubyParker {
     #[cfg(unix)]
     Pipe(pipe::WaitPipe),
     /// A parker of the Thread's own, slept on with the GVL given up.
-    Region(Arc<dyn ThreadParker>),
+    Own(Arc<dyn ThreadParker>),
 }
 
 impl RubyParker {
     /// What a run's caller sleeps on while it waits for its guest. A Fiber
     /// scheduler takes the wait on a pipe, so the Thread's other Fibers run.
     pub(crate) fn for_run() -> Self {
-        Self::pipe().unwrap_or_else(Self::region)
+        Self::pipe().unwrap_or_else(Self::own)
     }
 
     /// What a Thread sleeps on while it waits for a lock or an event of the
@@ -47,9 +47,9 @@ impl RubyParker {
         // calling Fiber's scheduler.
         let scheduled = unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as _;
         if scheduled {
-            return Self::region();
+            return Self::own();
         }
-        Self::pipe().unwrap_or_else(Self::region)
+        Self::pipe().unwrap_or_else(Self::own)
     }
 
     /// A pipe to wait on, or `None` where the platform has no such wait or
@@ -61,8 +61,8 @@ impl RubyParker {
         None
     }
 
-    fn region() -> Self {
-        Self::Region(sched::own_parker())
+    fn own() -> Self {
+        Self::Own(sched::own_parker())
     }
 
     /// Sleep the Thread until `unpark` or `until`, or until Ruby wakes it,
@@ -75,7 +75,9 @@ impl RubyParker {
         match self {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wait(until).map(drop),
-            Self::Region(parker) => gvl::region(None, parker.as_ref(), true, || parker.park(until)),
+            Self::Own(parker) => {
+                gvl::without_gvl(None, parker.as_ref(), true, || parker.park(until))
+            }
         }
     }
 
@@ -84,7 +86,7 @@ impl RubyParker {
         match self {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wake(),
-            Self::Region(parker) => parker.unpark(),
+            Self::Own(parker) => parker.unpark(),
         }
     }
 }
@@ -112,13 +114,14 @@ impl ThreadParker for RubyParker {
                     }
                 }
             }
-            Self::Region(parker) => {
+            Self::Own(parker) => {
                 if run::pending() {
                     Task::current().interrupt();
                 }
                 let task = Task::current();
                 // Ruby raises nothing into a sleep no scheduler takes over.
-                let _ = gvl::region(Some(&task), parker.as_ref(), false, || parker.park(until));
+                let _ =
+                    gvl::without_gvl(Some(&task), parker.as_ref(), false, || parker.park(until));
             }
         }
     }

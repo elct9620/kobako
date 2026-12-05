@@ -11,11 +11,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// reported either way.
 pub struct MemoryBudget {
     limit: Option<usize>,
-    charged: Mutex<Charged>,
+    state: Mutex<State>,
 }
 
 #[derive(Default)]
-struct Charged {
+struct State {
     /// Whether the guest's growth is charged; it is not before the run's
     /// Store opens, nor once the run returns.
     armed: bool,
@@ -24,15 +24,15 @@ struct Charged {
     declared: usize,
     /// Every growth since the budget was armed, whichever memory, table, or
     /// heap it lands in.
-    grown: usize,
+    growth: usize,
     peak: usize,
     /// The last growth refused since the budget was armed.
     refusal: Option<MemoryLimitExceeded>,
 }
 
-impl Charged {
+impl State {
     fn total(&self) -> usize {
-        self.grown.saturating_sub(self.declared)
+        self.growth.saturating_sub(self.declared)
     }
 }
 
@@ -40,7 +40,7 @@ impl MemoryBudget {
     pub fn new(limit: Option<usize>) -> Arc<Self> {
         Arc::new(Self {
             limit,
-            charged: Mutex::default(),
+            state: Mutex::default(),
         })
     }
 
@@ -53,24 +53,24 @@ impl MemoryBudget {
     /// the `declared` bytes its Guest Binary's memories and tables start
     /// with, so what the binary declares takes none of it.
     pub fn arm(&self, declared: usize) {
-        let mut charged = self.charged();
-        charged.armed = true;
-        charged.declared = declared;
-        charged.grown = 0;
-        charged.peak = 0;
-        charged.refusal = None;
+        let mut state = self.state();
+        state.armed = true;
+        state.declared = declared;
+        state.growth = 0;
+        state.peak = 0;
+        state.refusal = None;
     }
 
     /// Stop charging the guest's growth once the run returns, so reading its
     /// answer back costs the script nothing.
     pub fn disarm(&self) {
-        self.charged().armed = false;
+        self.state().armed = false;
     }
 
     /// The most the run held at once, never past `memory_limit`, since a
     /// growth the budget refused never raises it.
     pub fn peak(&self) -> usize {
-        self.charged().peak
+        self.state().peak
     }
 
     /// The last growth the budget refused this run, as a cgroup's
@@ -78,7 +78,7 @@ impl MemoryBudget {
     /// sees the growth fail, so this is what tells a run that then fails
     /// apart as the budget's.
     pub(crate) fn refusal(&self) -> Option<MemoryLimitExceeded> {
-        self.charged().refusal.clone()
+        self.state().refusal.clone()
     }
 
     /// Charge `bytes` the guest's memory, table, or heap grows by, refused
@@ -86,20 +86,20 @@ impl MemoryBudget {
     /// page a cgroup's task faults in adds to one `memory.current`. What it
     /// answers gives the charge back should the growth then fail.
     pub fn charge_growth(&self, bytes: usize) -> Result<GrowthCharge, MemoryLimitExceeded> {
-        let mut charged = self.charged();
-        if !charged.armed {
+        let mut state = self.state();
+        if !state.armed {
             return Ok(GrowthCharge { bytes: 0 });
         }
-        let before = charged.grown;
-        charged.grown = before.saturating_add(bytes);
-        let total = charged.total();
+        let before = state.growth;
+        state.growth = before.saturating_add(bytes);
+        let total = state.total();
         if let Some(limit) = self.limit.filter(|&limit| total > limit) {
-            charged.grown = before;
+            state.growth = before;
             let refusal = MemoryLimitExceeded::new(total, limit);
-            charged.refusal = Some(refusal.clone());
+            state.refusal = Some(refusal.clone());
             return Err(refusal);
         }
-        charged.peak = charged.peak.max(total);
+        state.peak = state.peak.max(total);
         Ok(GrowthCharge { bytes })
     }
 
@@ -108,12 +108,12 @@ impl MemoryBudget {
     /// `page_counter_cancel` gives a charge back. The peak keeps it, as the
     /// watermark the charge raised stays.
     pub fn cancel_growth(&self, charge: GrowthCharge) {
-        let mut charged = self.charged();
-        charged.grown = charged.grown.saturating_sub(charge.bytes);
+        let mut state = self.state();
+        state.growth = state.growth.saturating_sub(charge.bytes);
     }
 
-    fn charged(&self) -> std::sync::MutexGuard<'_, Charged> {
-        self.charged.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -126,8 +126,8 @@ pub struct GrowthCharge {
 
 /// A growth past the per-invocation memory budget. An Engine ends the
 /// invocation with it, and a Wasm Driver finds it again to classify the
-/// failure as a memory-limit `Trap`. Callers use the `Display` impl below — no
-/// field is read directly — so the inner state stays private.
+/// failure as a memory-limit `Trap`. Callers use the `Display` impl below — no field is read directly — so the
+/// inner state stays private.
 #[derive(Clone, Debug)]
 pub struct MemoryLimitExceeded {
     requested: usize,

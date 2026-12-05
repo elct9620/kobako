@@ -109,28 +109,28 @@ impl<T> ProcessLocal<T> {
     /// fork did not copy.
     fn own_slot(&self) -> &Slot<T> {
         let current = Pid::current();
-        let mut held = self.slot.load(Ordering::Acquire);
+        let mut ptr = self.slot.load(Ordering::Acquire);
         loop {
             // SAFETY: a slot in place is freed only as the ProcessLocal drops.
-            if let Some(slot) = unsafe { held.as_ref() } {
+            if let Some(slot) = unsafe { ptr.as_ref() } {
                 if slot.owner == current {
                     return slot;
                 }
             }
-            let fresh = Box::into_raw(Box::new(Slot {
+            let new_slot = Box::into_raw(Box::new(Slot {
                 owner: current,
                 value: Mutex::new(None),
             }));
             match self
                 .slot
-                .compare_exchange(held, fresh, Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange(ptr, new_slot, Ordering::AcqRel, Ordering::Acquire)
             {
-                // SAFETY: `fresh` is in place, freed only as above.
-                Ok(_) => return unsafe { &*fresh },
+                // SAFETY: `new_slot` is in place, freed only as above.
+                Ok(_) => return unsafe { &*new_slot },
                 Err(now) => {
-                    // SAFETY: `fresh` never left this thread.
-                    drop(unsafe { Box::from_raw(fresh) });
-                    held = now;
+                    // SAFETY: `new_slot` never left this thread.
+                    drop(unsafe { Box::from_raw(new_slot) });
+                    ptr = now;
                 }
             }
         }
@@ -164,11 +164,11 @@ impl<T> Default for ProcessLocal<T> {
 
 impl<T> Drop for ProcessLocal<T> {
     fn drop(&mut self) {
-        let held = *self.slot.get_mut();
+        let ptr = *self.slot.get_mut();
         // SAFETY: a slot in place is freed only here.
-        if unsafe { held.as_ref() }.is_some_and(|slot| slot.owner.is_current()) {
+        if unsafe { ptr.as_ref() }.is_some_and(|slot| slot.owner.is_current()) {
             // SAFETY: as above, and nothing borrows `self` any more.
-            drop(unsafe { Box::from_raw(held) });
+            drop(unsafe { Box::from_raw(ptr) });
         }
     }
 }

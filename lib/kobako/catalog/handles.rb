@@ -27,8 +27,8 @@ module Kobako
       # the guest was given. The mint point asks the refusal itself, so it
       # holds on every path a Handle is issued.
       def alloc(object)
-        refused = Kobako::Transport::Exposure.refused_class_of(object)
-        raise SandboxError, "a #{refused} cannot cross as a Capability Handle" if refused
+        refused_class = Kobako::Transport::Exposure.refused_class_of(object)
+        raise SandboxError, "a #{refused_class} cannot cross as a Capability Handle" if refused_class
 
         ensure_capacity
         id = @next_id
