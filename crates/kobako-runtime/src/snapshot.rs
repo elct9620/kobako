@@ -15,7 +15,7 @@ use std::time::Duration;
 use crate::dispatch::Exception;
 use crate::error::Trap;
 use crate::sched::{Pauses, Resource};
-use crate::trace::{Span, Value, EXCEPTION};
+use crate::trace::{Key, Span, Value, EXCEPTION};
 use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
 
 /// One captured output channel: the bytes the guest wrote (already clipped
@@ -68,31 +68,30 @@ pub enum Completion {
     Trap(Trap),
 }
 
-/// The failure `outcome` ends a Frontend's `verb` with, by the class and
-/// message it raises: the guest's Panic as the guest named it, or, for an
-/// operation the Guest Binary does not serve, the Sandbox's failure worded
-/// by the host; nothing for an Outcome that answered.
-pub fn failure_of(outcome: &Outcome, verb: &str) -> Option<Exception> {
-    match outcome {
-        Outcome::Ok(_) => None,
-        Outcome::Panic(panic) => Some(Exception::new(
-            panic.error.name.as_str(),
-            panic.error.message.as_str(),
-        )),
-        Outcome::Unsupported(_) => Some(unsupported_failure(verb)),
-    }
+/// What a span the run `outcome` ends closes with, so the root and the
+/// `sandbox:guest` span record the same failure: the one it ends the
+/// Frontend's `verb` with, by the class and message it raises. That is the
+/// guest's Panic as the guest named it, or, for an operation the Guest Binary
+/// does not serve, the Sandbox's failure worded by the host; nothing for an
+/// Outcome that answered.
+pub fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
+    let failure = match outcome {
+        Outcome::Ok(_) => return Vec::new(),
+        Outcome::Panic(panic) => {
+            Exception::new(panic.error.name.as_str(), panic.error.message.as_str())
+        }
+        Outcome::Unsupported(_) => unsupported_failure(verb),
+    };
+    vec![(EXCEPTION, Value::from(&failure))]
 }
 
-/// Close the guest's span with how its run ended, so every runtime ends it
-/// alike: with the failure an Outcome ends the Frontend's `verb` with, as the
-/// root records it, or forced, as a trap ends the run around it.
-pub fn exit_sandbox_guest_span(guest: Span, completion: &Completion, verb: &str) {
+/// Close the `sandbox:guest` span with how its run ended, so every runtime
+/// ends it alike: as `exit_of` says for an Outcome, or forced, as a trap ends
+/// the run around it.
+pub fn exit_sandbox_guest_span(span: Span, completion: &Completion, verb: &str) {
     match completion {
-        Completion::Outcome(outcome) => match failure_of(outcome, verb) {
-            Some(failure) => guest.exit(&[(EXCEPTION, Value::from(&failure))]),
-            None => guest.exit(&[]),
-        },
-        Completion::Trap(_) => drop(guest),
+        Completion::Outcome(outcome) => span.exit(&exit_of(outcome, verb)),
+        Completion::Trap(_) => drop(span),
     }
 }
 

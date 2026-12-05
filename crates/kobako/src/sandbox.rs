@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
-use kobako_runtime::snapshot::{failure_of, Completion, Snapshot};
+use kobako_runtime::snapshot::{exit_of, Completion, Snapshot};
 use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION, ROOT_SPAN};
 use kobako_transport::envelope::name::is_constant_name;
 #[cfg(feature = "wasmtime")]
@@ -458,13 +458,10 @@ fn draw_sample(rate: f64) -> bool {
 /// the trap, by the `Error` it becomes, or the guest's own failure, as the
 /// run raises it; nothing for a run that answered.
 fn root_exit_of(snapshot: &Snapshot, verb: &str) -> Vec<(Key, Value)> {
-    let failure = match &snapshot.completion {
-        Completion::Trap(trap) => Some(exception_of_trap(trap)),
-        Completion::Outcome(outcome) => failure_of(outcome, verb),
-    };
-    failure
-        .map(|failure| vec![(EXCEPTION, Value::from(&failure))])
-        .unwrap_or_default()
+    match &snapshot.completion {
+        Completion::Trap(trap) => vec![(EXCEPTION, Value::from(&exception_of_trap(trap)))],
+        Completion::Outcome(outcome) => exit_of(outcome, verb),
+    }
 }
 
 /// `Arc<Sandbox>` drives concurrent `&self` invocations, which requires

@@ -38,7 +38,7 @@ use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
-use kobako_runtime::snapshot::{failure_of, Completion, Snapshot as RuntimeSnapshot};
+use kobako_runtime::snapshot::{exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
     Key, Recorder, TraceBuffer, Value as TraceValue, EXCEPTION, ROOT_SPAN,
 };
@@ -82,9 +82,7 @@ fn root_exit_of(
             class_name(ruby, errors::trap_class(ruby, trap)),
             trap.to_string(),
         )),
-        Completion::Outcome(outcome) => {
-            failure_of(outcome, verb).map(exception).unwrap_or_default()
-        }
+        Completion::Outcome(outcome) => exit_of(outcome, verb),
     }
 }
 

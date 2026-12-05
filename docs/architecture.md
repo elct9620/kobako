@@ -225,7 +225,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend's own wait on the runtime's queues | `wait::poll_wait`, `wait::do_poll`, `PollTable`, `WaitQueueHead` |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the trace | an `Exception` beside the Reply in an `Answer` |
-| the failure a Frontend's verb raises for a run's Outcome | `Entry::verb`, `snapshot::failure_of`, `snapshot::unsupported_failure` |
+| the failure a Frontend's verb raises for a run's Outcome, and what its root closes with | `Entry::verb`, `snapshot::exit_of`, `snapshot::unsupported_failure` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
 | a Frontend's own tracepoint, as a callback into the Host App; forced when let go | `trace::Span` |
