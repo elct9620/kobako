@@ -26,8 +26,8 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{failure_of, Capture, Completion, Snapshot, Usage};
-use kobako_runtime::trace::{Recorder, Span, SpanId, Value, EXCEPTION};
+use kobako_runtime::snapshot::{exit_guest_span, Capture, Completion, Snapshot, Usage};
+use kobako_runtime::trace::{Recorder, Span, SpanId, GUEST_SPAN, INSTANTIATE_SPAN};
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
@@ -142,7 +142,7 @@ impl Driver {
             if let Some(instantiate) = instantiate {
                 recorder.exit(instantiate, &[]);
             }
-            Span::enter("sandbox:guest", &[])
+            Span::enter(GUEST_SPAN, &[])
         });
         let result = downcall.call(store.as_context_mut(), (ptr, len));
         disarm_caps(store);
@@ -181,8 +181,7 @@ impl ContractRuntime for Driver {
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         let recorder = recorder.as_ref();
-        let instantiate =
-            recorder.and_then(|recorder| recorder.enter("sandbox:instantiate", None, &[]));
+        let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));
         let preamble =
             endpoint::preamble_bytes(preamble).map_err(|msg| Trap::Other(msg.to_string()))?;
         let wasi = Wasi::for_invocation(&self.config, grants)?;
@@ -210,13 +209,8 @@ impl ContractRuntime for Driver {
             Ok(outcome) => trap::completion_of(outcome, limiter),
             Err(failed) => Completion::Trap(trap::charged_to_budget(failed, limiter)),
         };
-        // The guest's span closes with the failure its Outcome ends the run
-        // with; a trap ends the run around it, so it closes as forced.
-        if let (Some(guest), Completion::Outcome(outcome)) = (guest, &completion) {
-            let failure = failure_of(outcome, verb);
-            guest.exit(
-                &failure.map_or_else(Vec::new, |failure| vec![(EXCEPTION, Value::from(&failure))]),
-            );
+        if let Some(guest) = guest {
+            exit_guest_span(guest, &completion, verb);
         }
         Ok(self.build_snapshot(&store, completion, pauses))
     }

@@ -232,6 +232,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | what a Frontend's own span carries | `trace::Key`, `trace::Payload`, `trace::Value` |
 | the root span a Frontend opens, and the exception a span of its closes with | `trace::ROOT_SPAN`, `trace::EXCEPTION`, `trace::Value::from`, `trace::Value::errno_exception` |
 | a sampled run's trace, back to its Frontend | the `Trace` a `TraceBuffer` finishes into, and its `trace::Phase` |
+| the spans an Engine writes for a run, and how the guest's ends | `trace::INSTANTIATE_SPAN`, `trace::GUEST_SPAN`, `snapshot::exit_guest_span` |
 | an Engine's memory and exports | a `GuestInstance` |
 
 ## Thin Core

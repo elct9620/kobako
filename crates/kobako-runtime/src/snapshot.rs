@@ -15,6 +15,7 @@ use std::time::Duration;
 use crate::dispatch::Exception;
 use crate::error::Trap;
 use crate::sched::{Pauses, Resource};
+use crate::trace::{Span, Value, EXCEPTION};
 use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
 
 /// One captured output channel: the bytes the guest wrote (already clipped
@@ -79,6 +80,19 @@ pub fn failure_of(outcome: &Outcome, verb: &str) -> Option<Exception> {
             panic.error.message.as_str(),
         )),
         Outcome::Unsupported(_) => Some(unsupported_failure(verb)),
+    }
+}
+
+/// Close the guest's span with how its run ended, so every runtime ends it
+/// alike: with the failure an Outcome ends the Frontend's `verb` with, as the
+/// root records it, or forced, as a trap ends the run around it.
+pub fn exit_guest_span(guest: Span, completion: &Completion, verb: &str) {
+    match completion {
+        Completion::Outcome(outcome) => match failure_of(outcome, verb) {
+            Some(failure) => guest.exit(&[(EXCEPTION, Value::from(&failure))]),
+            None => guest.exit(&[]),
+        },
+        Completion::Trap(_) => drop(guest),
     }
 }
 
