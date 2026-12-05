@@ -468,7 +468,7 @@ pub(crate) fn keep_first(slot: &Mutex<Option<Escape>>, error: MagnusError) {
 
 impl Escape {
     /// Keep `error`, its exception rooted, on a thread holding the GVL.
-    pub(crate) fn new(error: MagnusError) -> Self {
+    fn new(error: MagnusError) -> Self {
         Self {
             _rooted: error.value().map(BoxValue::new),
             error,
