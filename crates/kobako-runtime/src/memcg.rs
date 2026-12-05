@@ -124,9 +124,9 @@ pub struct GrowthCharge {
     bytes: usize,
 }
 
-/// A growth past the per-invocation memory budget. An Engine ends the
-/// invocation with it, and a Wasm Driver finds it again to classify the
-/// failure as a memory-limit `Trap`. Callers use the `Display` impl below — no field is read directly — so the
+/// A growth past the per-invocation memory budget, which the budget records
+/// as its refusal, so a run that then fails is told apart as the budget's.
+/// Callers use the `Display` impl below — no field is read directly — so the
 /// inner state stays private.
 #[derive(Clone, Debug)]
 pub struct MemoryLimitExceeded {

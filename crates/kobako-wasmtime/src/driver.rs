@@ -164,9 +164,11 @@ impl Driver {
 impl ContractRuntime for Driver {
     /// A fault before the export call is the `Err`; once the call
     /// starts, every fault folds into the Snapshot's `Completion` so
-    /// captures and usage survive it. Either way its trap is attributed to
-    /// the memory budget here, so no step that makes one attributes it. The
-    /// handler is only borrowed (see the trait's safety contract).
+    /// captures and usage survive it. Either way a trap of the run's own
+    /// steps is attributed to the memory budget here, so none of them
+    /// attributes it; a yield's trap is attributed where the Service meets
+    /// it, before the run settles. The handler is only borrowed (see the
+    /// trait's safety contract).
     fn invoke(
         &self,
         entry: Entry<'_>,
