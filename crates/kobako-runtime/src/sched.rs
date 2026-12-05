@@ -262,7 +262,7 @@ struct State {
     /// How many killable stretches the task is inside: a frontend's
     /// around its run, and a run within another where a Filesystem's own call
     /// starts another.
-    depth: usize,
+    syscall_depth: usize,
     /// How many runs the task carries out, one within another.
     runs: usize,
     recorder: Option<Arc<dyn Recorder>>,
@@ -280,7 +280,7 @@ impl State {
             id,
             deadline: None,
             cpu_timeout: None,
-            depth: 0,
+            syscall_depth: 0,
             runs: 0,
             recorder: None,
             pause_depth: 0,
@@ -569,8 +569,8 @@ pub fn run_syscall<T>(call: impl FnOnce() -> T) -> T {
     impl Drop for SyscallGuard {
         fn drop(&mut self) {
             let mut state = self.0.state();
-            state.depth -= 1;
-            if state.depth == 0 {
+            state.syscall_depth -= 1;
+            if state.syscall_depth == 0 {
                 self.0 .0.interrupted.store(false, Ordering::SeqCst);
                 self.0 .0.signalled.store(false, Ordering::SeqCst);
             }
@@ -578,7 +578,7 @@ pub fn run_syscall<T>(call: impl FnOnce() -> T) -> T {
     }
 
     let current = Task::current();
-    current.state().depth += 1;
+    current.state().syscall_depth += 1;
     let _guard = SyscallGuard(current);
     call()
 }

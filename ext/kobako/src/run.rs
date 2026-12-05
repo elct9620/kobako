@@ -128,7 +128,7 @@ pub(super) struct RunState {
     /// The task every thread carrying the outermost run out shares, so a
     /// lock its guest holds knows a nested run's guest, or a guest of a run
     /// another Fiber of the Thread starts meanwhile, as the same owner.
-    task: Task,
+    owner: Task,
     escape: Mutex<Option<Escape>>,
     /// Whether `escape` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
@@ -173,7 +173,7 @@ impl RunState {
     pub(super) fn task(&self) -> Task {
         lock(&self.tasks)
             .last()
-            .map_or_else(|| self.task.clone(), Task::clone)
+            .map_or_else(|| self.owner.clone(), Task::clone)
     }
 
     /// Run `serve` with `line` as the run's innermost, so a guest block its
@@ -248,9 +248,9 @@ impl Run {
             }
         };
         let task = if lock(&state.tasks).is_empty() {
-            state.task.clone()
+            state.owner.clone()
         } else {
-            Task::with_owner(&state.task)
+            Task::with_owner(&state.owner)
         };
         lock(&state.tasks).push(task);
         Ok(Self {
@@ -292,12 +292,12 @@ impl Drop for Run {
 /// progress: no such run goes on while this Thread waits.
 fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     let thread = ruby.thread_current().as_raw();
-    let task = (!scheduler_waits)
+    let owner = (!scheduler_waits)
         .then(|| run_by_thread(thread))
         .flatten()
-        .map_or_else(Task::default, |running| Task::with_owner(&running.task));
+        .map_or_else(Task::default, |run| Task::with_owner(&run.owner));
     Arc::new(RunState {
-        task,
+        owner,
         escape: Mutex::new(None),
         pending: Arc::default(),
         tasks: Mutex::new(Vec::new()),
