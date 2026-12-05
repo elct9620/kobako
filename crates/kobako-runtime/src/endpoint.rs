@@ -203,7 +203,7 @@ mod tests {
 
     // An interrupt or an abandonment landing as the request is written is the
     // allocator failing with the host's trap.
-    // @behavior S-311 OC-029
+    // @behavior S-311
     #[test]
     fn a_failed_allocation_keeps_the_hosts_trap_and_names_any_other() {
         let written = ["host: interrupted", "unreachable"].map(|fault| {
