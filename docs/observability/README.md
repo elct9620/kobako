@@ -143,7 +143,7 @@ A run left out answers `nil` rather than an empty list, since it measured nothin
 
 ## Run Endings
 
-Every way a run ends reaches the subscribers once it is back in Ruby. What ended it is raised again afterwards, unchanged.
+Every way a run ends reaches the subscribers once it is back in Ruby, if its guest was called. What ended it is raised again afterwards, unchanged.
 
 | Ending | `error` handed over | Root exit carries |
 |---|---|---|
@@ -151,6 +151,7 @@ Every way a run ends reaches the subscribers once it is back in Ruby. What ended
 | trap or guest failure | the raised error | the exception's class and message |
 | Host App exception | that exception | its class and message |
 | `throw` | `nil` | `aborted: "throw"` |
+| failure setting up or writing the request | no subscriber is called | no trace is kept |
 
 A run the Host App ends never returns its Snapshot to Ruby, so the ext ends the run and calls the subscribers before raising. A subscriber's own run is then a run of its own, and a `throw` keeps its target. A subscriber failing with a `StandardError` never stops the others. The first to fail becomes the run's error's cause, a warning after a `throw`, or the raised error after a success. Each later one is a warning. An error already caused by the run's keeps the run's error as it was, so no cause loops. Anything else, as an `Interrupt`, is the process's to hear, so it is raised at once.
 

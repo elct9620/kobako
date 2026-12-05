@@ -152,7 +152,8 @@ kobako::network::process_connections().set_limit(Some(2048));
 ## Usage Report
 
 `Execution#usage` reports what a run consumed, as Linux's `rusage` reports a
-task. A rescued trap reports it just as a completed run does.
+task. A rescued trap whose guest was called reports it just as a completed run
+does.
 
 ```ruby
 usage = sandbox.eval(script).usage
