@@ -90,6 +90,11 @@ exception back, and the others fail the Service call.
 | `Kobako::UnsupportedError` | the Guest Binary supports no block |
 | `Kobako::TrapError` | the guest trapped in the block, by the run's own subclass, as `Kobako::TimeoutError` |
 | `ThreadError` | the block runs off the calling Fiber |
+| what another Thread raised | it landed while the block ran, which ends the run |
+
+The guest cannot go on after such a raise. The run raises it again when it is
+outside `StandardError` and the Service lets it go, and `Kobako::TrapError`
+otherwise.
 
 ### Block Fiber
 
