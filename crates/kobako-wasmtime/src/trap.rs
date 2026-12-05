@@ -174,7 +174,10 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 
 #[cfg(test)]
 mod tests {
-    use super::{other_trap_message, to_trap, CpuTimeoutTrap, TimeoutTrap, NO_TIMEOUT_EPOCH_DELTA};
+    use super::{
+        other_trap_message, to_trap, AbandonmentTrap, CpuTimeoutTrap, InterruptTrap, TimeoutTrap,
+        NO_TIMEOUT_EPOCH_DELTA,
+    };
     use kobako_runtime::error::Trap;
 
     // The no-timeout priming delta is added to the engine's current
@@ -218,6 +221,26 @@ mod tests {
     fn to_trap_falls_back_to_other_for_unknown_errors() {
         let err = wasmtime::Error::msg("some other wasmtime fault");
         assert!(matches!(to_trap(&err), Trap::Other(_)));
+    }
+
+    // @behavior OC-054
+    #[test]
+    fn a_trap_the_host_ends_a_run_with_reads_as_its_reason_alone() {
+        let framing = "error while executing at wasm backtrace:\n  0: 0x1 - <unknown>";
+        let messages = [
+            wasmtime::Error::new(InterruptTrap).context(framing),
+            wasmtime::Error::new(AbandonmentTrap).context(framing),
+        ]
+        .map(|err| match to_trap(&err) {
+            Trap::Other(msg) => msg,
+            other => panic!("a host-ended run must trap as Other, got {other:?}"),
+        });
+        assert_eq!(
+            messages,
+            [InterruptTrap.to_string(), AbandonmentTrap.to_string()],
+            "a run the host interrupted or gave up on, trapped beneath the guest's frames, must read \
+             as the host's reason alone"
+        );
     }
 
     // A guest hard trap reaches the host as a wasmtime error whose Display is

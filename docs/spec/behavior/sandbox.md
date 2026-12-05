@@ -3099,4 +3099,4 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block and raises what its yield raises. The block computes without end |
 | When | another Thread raises a `RuntimeError` into the Thread running it |
-| Then | the Service's yield raises that `RuntimeError`, as Ruby passes it through the frames between. The run ends as a `Kobako::TrapError` saying the guest was interrupted, since the guest cannot go on |
+| Then | the Service's yield raises that `RuntimeError`, as Ruby passes it through the frames between. The run ends as a `Kobako::TrapError`, since the guest cannot go on |

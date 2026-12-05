@@ -27,10 +27,10 @@ class TestE2ERaiseDuringCompute < Minitest::Test
 
     # @behavior S-310
     define_method(:"test_a_raise_into_a_yielded_block_under_#{gvl}_reaches_the_yielding_service_and_ends_the_run") do
-      assert_equal ["Sandbox#eval failed: the guest was interrupted", "stop"], raise_into_yielded_block(gvl),
+      assert_equal [Kobako::TrapError, "stop"], raise_into_yielded_block(gvl),
                    "a Thread#raise of RuntimeError into a Thread running Sandbox#eval with gvl: :#{gvl}, whose " \
                    "guest's block computes without end inside a Service's yield, must raise at that yield, and " \
-                   "the run must end as Kobako::TrapError saying the guest was interrupted"
+                   "the run must end as Kobako::TrapError, since the guest cannot go on"
     end
 
     # @behavior S-242
@@ -57,17 +57,17 @@ class TestE2ERaiseDuringCompute < Minitest::Test
     runner.value
   end
 
-  # The message the run raises once another thread raises "stop" into it,
-  # +:deadline+ if only its deadline ended it, and the message the yielding
-  # Service's yield raised.
+  # The class of what the run raises once another thread raises "stop" into
+  # it, +:deadline+ if only its deadline ended it, and the message the
+  # yielding Service's yield raised.
   def raise_into_yielded_block(gvl)
     at_yield = Thread::Queue.new
     runner = start_computing(gvl, "Host::Each.call { #{COMPUTE} }", reraising_each(at_yield)) do |run|
       run.call
-    rescue Kobako::TrapError => e
-      e.message
     rescue Kobako::TimeoutError
       :deadline
+    rescue StandardError => e
+      e.class
     end
     runner.raise(RuntimeError, "stop")
     [runner.value, at_yield.empty? ? nil : at_yield.pop]

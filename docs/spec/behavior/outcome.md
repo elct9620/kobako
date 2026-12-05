@@ -409,3 +409,15 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | Given | an invocation answering a Handle id its table never issued |
 | When | the outcome is read |
 | Then | it fails as a Sandbox failure rather than a trap |
+
+## `OC-054` A trap the host ends a run with reads as its reason alone
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OC-029` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run its host interrupts, or gives up on, beneath the frames of the guest's code |
+| When | its trap's message is read |
+| Then | the message is the host's reason alone. The guest's frames say nothing of why the host ended it |
