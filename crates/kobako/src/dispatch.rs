@@ -127,8 +127,8 @@ impl DispatchHandler for CatalogHandler {
     }
 }
 
-/// A service's failure: the Fault the guest reads, which the run records by
-/// its kind. The Fault is an envelope shape, so it goes on as itself rather
+/// A service's failure: the `Fault` the guest reads, which the run records by
+/// its kind. The `Fault` is an envelope shape, so it goes on as itself rather
 /// than encoded, leaving every other position to the host's schema.
 fn fault_answer(fault: Fault) -> DispatchAnswer {
     let exception = Exception::new(fault.kind.name(), fault.message.as_str());

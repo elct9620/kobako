@@ -1,6 +1,6 @@
-//! A run of a Sandbox as its caller carries it out: the guest on a thread of
+//! A run of a sandbox as its caller carries it out: the guest on a thread of
 //! its own while the calling `Fiber` serves it, giving up the GVL while the guest
-//! runs when the Sandbox asks, and otherwise each quantum as CRuby's `Thread`s
+//! runs when the sandbox asks, and otherwise each quantum as CRuby's `Thread`s
 //! do.
 //!
 //! `run` hands the guest to its thread and serves what it asks of Ruby in this
