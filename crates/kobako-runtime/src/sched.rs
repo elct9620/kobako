@@ -241,9 +241,9 @@ impl TaskId {
 /// thread carrying it shares one, so a run handed from thread to thread stays
 /// one task, and its frontend signals it from any thread.
 #[derive(Clone)]
-pub struct Task(Arc<Shared>);
+pub struct Task(Arc<TaskInner>);
 
-struct Shared {
+struct TaskInner {
     state: Mutex<State>,
     /// Whether a fatal signal is pending, as `SIGKILL` on a Linux task.
     interrupted: AtomicBool,
@@ -328,7 +328,7 @@ impl Default for Task {
 
 impl Task {
     fn new(id: TaskId) -> Self {
-        Self(Arc::new(Shared {
+        Self(Arc::new(TaskInner {
             state: Mutex::new(State::new(id)),
             interrupted: AtomicBool::new(false),
             signalled: AtomicBool::new(false),
@@ -358,15 +358,15 @@ impl Task {
     /// taking a run over from another, putting back what it carried before.
     pub fn carry<T>(&self, f: impl FnOnce() -> T) -> T {
         /// Puts back what the thread carried, however `f` ends.
-        struct Before(Option<Task>);
+        struct RestoreGuard(Option<Task>);
 
-        impl Drop for Before {
+        impl Drop for RestoreGuard {
             fn drop(&mut self) {
                 CARRIED_TASK.with(|slot| *slot.borrow_mut() = self.0.take());
             }
         }
 
-        let _before = Before(CARRIED_TASK.with(|slot| slot.replace(Some(self.clone()))));
+        let _restore = RestoreGuard(CARRIED_TASK.with(|slot| slot.replace(Some(self.clone()))));
         f()
     }
 

@@ -103,14 +103,14 @@ fn take_guest_thread(
         // Ruby woke the Thread with no thread handed over: what it woke it
         // for is taken here, where the wait gave the GVL up itself and Ruby
         // raised nothing into it.
-        let wake = waiter
+        let wakeup = waiter
             .queued_run
             .wait()
             .and_then(|handover| match handover {
                 Some(guest) => Ok(Some(guest)),
                 None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),
             });
-        match wake {
+        match wakeup {
             Ok(Some(guest)) => break Ok(guest),
             Ok(None) => {}
             Err(error) => break Err(error),

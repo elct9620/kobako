@@ -83,14 +83,14 @@ impl FidCache {
             _dentry: Arc::downgrade(&dentry.get()),
             dir: dir.clone(),
         };
-        let replaced =
+        let spare =
             self.with(
                 |fids| match fids.yielding == 0 && fids.lru.len() < MAX_CACHED_FIDS.get() {
                     true => fids.lru.put(key(dentry), fid),
                     false => Some(fid),
                 },
             );
-        drop(replaced);
+        drop(spare);
     }
 
     /// Keep the directory for `dentry` no longer, handing it over to close
@@ -130,7 +130,7 @@ impl FidCache {
     ) -> Result<T, E> {
         match open() {
             Err(err) if full(&err) => {
-                let _yielding = Yielding::start(self);
+                let _yielding = YieldingGuard::start(self);
                 self.drop_all();
                 open()
             }
@@ -150,8 +150,8 @@ impl FidCache {
     fn release(&self, owner: usize) {
         let next = || {
             self.with(|fids| {
-                let found = fids.lru.iter().find(|(_, fid)| fid.owner == owner);
-                let key = found.map(|(key, _)| *key)?;
+                let entry = fids.lru.iter().find(|(_, fid)| fid.owner == owner);
+                let key = entry.map(|(key, _)| *key)?;
                 fids.lru.pop(&key)
             })
         };
@@ -182,16 +182,16 @@ impl FidCache {
 
 /// A call giving way, from its first letting go until its open was tried once
 /// more, however that try ends.
-struct Yielding<'a>(&'a FidCache);
+struct YieldingGuard<'a>(&'a FidCache);
 
-impl<'a> Yielding<'a> {
+impl<'a> YieldingGuard<'a> {
     fn start(cache: &'a FidCache) -> Self {
         cache.with(|fids| fids.yielding += 1);
         Self(cache)
     }
 }
 
-impl Drop for Yielding<'_> {
+impl Drop for YieldingGuard<'_> {
     fn drop(&mut self) {
         self.0.with(|fids| fids.yielding -= 1);
     }
