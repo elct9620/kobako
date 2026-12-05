@@ -94,7 +94,7 @@ fn symbol_name_of(value: Value) -> Result<Option<String>, Error> {
 fn value_by_name<T: Copy>(table: &[(T, &str)], name: &str) -> Option<T> {
     table
         .iter()
-        .find(|(_, spelled)| *spelled == name)
+        .find(|(_, spelling)| *spelling == name)
         .map(|(value, _)| *value)
 }
 

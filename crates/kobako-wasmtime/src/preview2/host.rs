@@ -45,7 +45,7 @@ use super::table;
 use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
-use crate::trap::{error_of, Interrupted};
+use crate::trap::{error_of, InterruptTrap};
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -150,7 +150,7 @@ impl Invocation {
     }
 
     /// Wait until `ready` answers, or end with `TimeoutTrap` at the deadline
-    /// and with `Interrupted` as the frontend interrupts; the wait sleeps
+    /// and with `InterruptTrap` as the frontend interrupts; the wait sleeps
     /// until the soonest pollable is due, or a queue `ready` registered on
     /// wakes.
     fn wait_for<T>(
@@ -173,7 +173,7 @@ impl Invocation {
                 }
                 Err(_) => {
                     return Err(sched::fatal_signal()
-                        .map_or_else(|| wasmtime::Error::new(Interrupted), error_of))
+                        .map_or_else(|| wasmtime::Error::new(InterruptTrap), error_of))
                 }
             }
         }

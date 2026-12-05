@@ -146,11 +146,11 @@ pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -
     if let Some(resource) = resource {
         let mut state = current.state();
         let run_delay = state.run_delay.saturating_sub(run_delay_before);
-        let paused = state.paused_time().saturating_sub(paused_before);
+        let paused_time = state.paused_time().saturating_sub(paused_before);
         state
             .pauses
             .delays
-            .add(resource, paused.saturating_sub(run_delay));
+            .add(resource, paused_time.saturating_sub(run_delay));
     }
     answer
 }

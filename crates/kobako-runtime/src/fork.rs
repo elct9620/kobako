@@ -54,12 +54,12 @@ impl Pid {
 #[cfg(unix)]
 fn count_forks() {
     static REGISTER: std::sync::Once = std::sync::Once::new();
-    extern "C" fn forked() {
+    extern "C" fn on_fork() {
         GENERATION.fetch_add(1, Ordering::Relaxed);
     }
     REGISTER.call_once(|| {
-        // SAFETY: `forked` touches one atomic, as a child handler may.
-        let err = unsafe { libc::pthread_atfork(None, None, Some(forked)) };
+        // SAFETY: `on_fork` touches one atomic, as a child handler may.
+        let err = unsafe { libc::pthread_atfork(None, None, Some(on_fork)) };
         assert_eq!(err, 0, "pthread_atfork must take the fork handler");
     });
 }

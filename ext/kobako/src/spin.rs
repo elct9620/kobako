@@ -31,19 +31,19 @@ impl Window {
         Self(Duration::ZERO)
     }
 
-    /// The window after a wait that slept, met `waited` after it began.
-    pub(crate) fn after_sleep(self, waited: Duration) -> Self {
-        if waited <= self.0 {
+    /// The window after a wait that slept and was met, `wait` long.
+    pub(crate) fn after_sleep(self, wait: Duration) -> Self {
+        if wait <= self.0 {
             // The spin was refused or lost a race; a spin this long meets it.
             self
-        } else if waited > Self::MAX {
+        } else if wait > Self::MAX {
             let half = self.0 / 2;
             Self(if half < Self::MIN {
                 Duration::ZERO
             } else {
                 half
             })
-        } else if waited < Self::MAX {
+        } else if wait < Self::MAX {
             Self((self.0 * 2).clamp(Self::MIN, Self::MAX))
         } else {
             self

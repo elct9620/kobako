@@ -21,7 +21,7 @@ struct State {
     armed: bool,
     /// What the Guest Binary declares, which the growth that creates its
     /// memories and tables fills without charge.
-    declared: usize,
+    declared_size: usize,
     /// Every growth since the budget was armed, whichever memory, table, or
     /// heap it lands in.
     growth: usize,
@@ -32,7 +32,7 @@ struct State {
 
 impl State {
     fn total(&self) -> usize {
-        self.growth.saturating_sub(self.declared)
+        self.growth.saturating_sub(self.declared_size)
     }
 }
 
@@ -50,12 +50,12 @@ impl MemoryBudget {
     }
 
     /// Charge the guest's growth from now on, as the run's Store opens, past
-    /// the `declared` bytes its Guest Binary's memories and tables start
-    /// with, so what the binary declares takes none of it.
-    pub fn arm(&self, declared: usize) {
+    /// the `declared_size` bytes its Guest Binary's memories and tables
+    /// start with, so what the binary declares takes none of it.
+    pub fn arm(&self, declared_size: usize) {
         let mut state = self.state();
         state.armed = true;
-        state.declared = declared;
+        state.declared_size = declared_size;
         state.growth = 0;
         state.peak = 0;
         state.refusal = None;

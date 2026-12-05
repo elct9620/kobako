@@ -48,15 +48,15 @@ impl std::error::Error for CpuTimeoutTrap {}
 /// `poll`; preview2, which has no EINTR, traps with it, and so does a guest
 /// that only computes, at the next tick.
 #[derive(Debug)]
-pub(crate) struct Interrupted;
+pub(crate) struct InterruptTrap;
 
-impl std::fmt::Display for Interrupted {
+impl std::fmt::Display for InterruptTrap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "the guest was interrupted")
     }
 }
 
-impl std::error::Error for Interrupted {}
+impl std::error::Error for InterruptTrap {}
 
 /// Epoch delta that keeps a test's Store, which installs no deadline
 /// callback, from ever reaching its epoch deadline. Half the epoch range
@@ -91,7 +91,7 @@ pub(crate) fn error_of(signal: FatalSignal) -> wasmtime::Error {
     match signal {
         FatalSignal::Deadline => wasmtime::Error::new(TimeoutTrap),
         FatalSignal::CpuTimeout => wasmtime::Error::new(CpuTimeoutTrap),
-        FatalSignal::Interrupt => wasmtime::Error::new(Interrupted),
+        FatalSignal::Interrupt => wasmtime::Error::new(InterruptTrap),
     }
 }
 

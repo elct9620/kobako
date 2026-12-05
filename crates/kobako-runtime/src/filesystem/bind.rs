@@ -20,7 +20,7 @@
 //! | keeps no time a status changed | no such time | `to_kstat` |
 //! | removes a link to a directory only as a directory | the link removed as itself | `unlink` |
 //! | appends only by one write at the end | one such write | `BindFile::append` |
-//! | sets a time only through a handle granted to | a handle reopened for it | `set_held_times` |
+//! | sets a time only through a handle granted to | a handle reopened for it | `set_file_times` |
 //! | refuses a file another process holds unshared | permission denied | `to_error` |
 //!
 //! A directory a process holds open cannot move there, so what a guest
@@ -395,7 +395,7 @@ fn to_host_time(time: Option<SetTime>) -> Option<SystemTimeSpec> {
 /// Set `times` on the open `file`, as `futimens` does on any open
 /// descriptor.
 #[cfg(unix)]
-fn set_held_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result<()> {
+fn set_file_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result<()> {
     file.set_times(times)
 }
 
@@ -405,7 +405,7 @@ fn set_held_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result
 /// handle reopened from `file` for that alone, reaching the same file
 /// whatever now stands at its name.
 #[cfg(windows)]
-fn set_held_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result<()> {
+fn set_file_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result<()> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -630,7 +630,7 @@ impl InodeOperations for BindRegular {
             if let Some(mtime) = attr.mtime {
                 times = times.set_modified(attr.time_of(mtime));
             }
-            return set_held_times(&file, times).map_err(to_error);
+            return set_file_times(&file, times).map_err(to_error);
         }
         let (atime, mtime) = (to_host_time(attr.atime), to_host_time(attr.mtime));
         self.0.at(dentry, |dir, name| {

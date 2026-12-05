@@ -291,7 +291,7 @@ mod tests {
             ended
                 .as_ref()
                 .err()
-                .is_some_and(|trap| trap.is::<crate::trap::Interrupted>()),
+                .is_some_and(|trap| trap.is::<crate::trap::InterruptTrap>()),
             "a ten-second clock wait through a permissive guest's poll_oneoff, its thread \
              interrupted as it sleeps, must end the run as interrupted, not wait out the clock; \
              got {:?}",

@@ -20,7 +20,7 @@ module Kobako
       @extensions = extensions
       @replacements = Catalog::Replacements.new(grants)
       @preamble = preamble
-      @resolved = {} # : Hash[String, Transport::Exposure]
+      @extension_exposures = {} # : Hash[String, Transport::Exposure]
       @overrides = {} # : Hash[String, Transport::Exposure]
       @handles = Catalog::Handles.new
     end
@@ -76,7 +76,7 @@ module Kobako
     # call fails closed instead of reaching the sentinel.
     def lookup(path) # :nodoc:
       key = path.to_s
-      exposure = @overrides.fetch(key) { @resolved.fetch(key) { @services.lookup(path) } }
+      exposure = @overrides.fetch(key) { @extension_exposures.fetch(key) { @services.lookup(path) } }
       raise KeyError, "service #{path} is declared but unresolved this invocation" if Unresolved.equal?(exposure.object)
 
       exposure
@@ -146,7 +146,7 @@ module Kobako
     # could-not-start fault ran no invocation at all, so it carries no
     # Execution, reaches no subscriber, and gains only the verb prefix.
     def invoke(verb, subscribers, entrypoint: nil)
-      @resolved = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
+      @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
       begin
         snapshot, trace = yield(subscribers && held_emitter(subscribers))
       rescue Kobako::TrapError => e

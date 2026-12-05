@@ -194,9 +194,9 @@ impl<T> Mailbox<T> {
         }
     }
 
-    fn size_window(&self, waited: Duration) {
+    fn size_window(&self, wait: Duration) {
         self.window
-            .with(|window| window.set(window.get().after_sleep(waited)));
+            .with(|window| window.set(window.get().after_sleep(wait)));
     }
 }
 
