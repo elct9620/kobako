@@ -135,7 +135,7 @@ pub struct MemoryLimitExceeded {
 }
 
 impl MemoryLimitExceeded {
-    pub fn new(requested: usize, limit: usize) -> Self {
+    fn new(requested: usize, limit: usize) -> Self {
         Self { requested, limit }
     }
 }

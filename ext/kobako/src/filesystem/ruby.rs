@@ -5,8 +5,8 @@
 //! `IO`, so a Host App can hand an open call on to a real `::File`. A
 //! change method the object lacks answers as read-only; any other method
 //! it lacks answers as unsupported. A file's `EOFError` from `pread` is
-//! its end, an `Errno` the guest has a class for reaches the guest as
-//! that code, and any other `StandardError` reaches the guest as `EIO`.
+//! its end, an `Errno` the runtime has a name for is answered as that
+//! failure, and any other `StandardError` is answered as `EIO`.
 
 use magnus::value::{Opaque, ReprValue};
 use magnus::{
@@ -188,7 +188,7 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 }
 
 /// What the nearest Ruby `Errno` class of `err` stands for; anything else is
-/// `Other`, which reaches the guest as `EIO` and keeps the exception, as the
+/// `Other`, which the runtime answers as `EIO`, keeping the exception, as the
 /// run's trace names one, for the Host App alone.
 fn to_error(ruby: &Ruby, err: MagnusError) -> Errno {
     err.value()

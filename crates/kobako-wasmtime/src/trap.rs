@@ -4,8 +4,9 @@
 //! Classifies a `wasmtime` run error into the engine-neutral `Trap`
 //! kind (`Timeout` / `CpuTimeout` / `Other`) that each frontend maps onto
 //! its own error surface, and hosts the epoch-deadline
-//! callback that raises the wall-clock `TimeoutTrap` and the
-//! `CpuTimeoutTrap`. The classification is a
+//! callback that raises the wall-clock `TimeoutTrap`, the
+//! `CpuTimeoutTrap`, and the `InterruptTrap` of a frontend's interrupt,
+//! which classifies as `Other`. The classification is a
 //! pure function over the error's downcast chain so it can be exercised
 //! from `cargo test` without any frontend.
 
