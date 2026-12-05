@@ -119,10 +119,12 @@ captures, usage, and failure attribution after normalization, so the
 raise-versus-return spelling never surfaces as drift.
 
 A run the Host App ends is the other side of the same asymmetry. The
-Ruby host ends it on a `throw` or a non-`StandardError` from a callback,
-and its subscribers still receive the trace. The SDK's counterpart is a
-`Receiver` that panics, a programming error that unwinds out of the verb
-with no trace. No scenario compares the two.
+Ruby host ends it on a `throw` or a non-`StandardError` from a callback.
+Another `Thread` also ends it by raising into or killing the `Thread`
+running it. Either way its subscribers still receive the trace. The SDK
+has no interrupt; its counterpart is a `Receiver` that panics, a
+programming error that unwinds out of the verb with no trace. No scenario
+compares the two.
 
 ## Compared Set
 

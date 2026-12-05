@@ -16,8 +16,9 @@ module Kobako
     # A guest span is the guest's own, so it stands under the tracer
     # "kobako.guest" and no label passes for kobako's.
     #
-    # A throw leaves its root exit marked +aborted+ and its status unset, as
-    # OpenTelemetry's +in_span+ leaves a span a throw passes through.
+    # A throw, or a kill of the run's +Thread+, leaves its root exit marked
+    # +aborted+ and its status unset, as OpenTelemetry's +in_span+ leaves a
+    # span a throw or a kill passes through.
     class Translator # :nodoc:
       def initialize(tracer, guest_tracer, execution, context)
         @tracer = tracer

@@ -1280,3 +1280,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sampled Sandbox, with a Ruby Filesystem mounted whose `open` raises `Errno::EHOSTDOWN`, which preview1 has no code for |
 | When | the guest opens a file there and rescues the failure |
 | Then | the guest rescues `Errno::EIO`, and the `filesystem:call` exit names `Errno::EHOSTDOWN`, the errno the call answered |
+
+## `OB-109` A kill of the `Thread` running a run reaches the subscribers
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-021`, `S-242` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber, and a guest that computes without end |
+| When | another `Thread` kills the `Thread` running the run |
+| Then | the subscriber received `nil` with a root exit marked `aborted: "fatal"`, the name Ruby gives a kill |
