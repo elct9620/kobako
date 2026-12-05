@@ -315,9 +315,7 @@ fn yield_turn(task: &Task) {
     if let Err(error) = outcome {
         run::keep(error);
     }
-    if run::pending() {
-        task.interrupt();
-    }
+    run::interrupt_if_pending(task);
 }
 
 /// How long a run's caller keeps the GVL while it waits for its guest: the

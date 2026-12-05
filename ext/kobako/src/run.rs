@@ -574,3 +574,12 @@ pub(super) fn pending() -> bool {
             .is_some_and(|activation| activation.pending.load(Ordering::SeqCst)),
     }
 }
+
+/// Interrupt `task` before it sleeps when the run already holds what ends
+/// it, so no wait of the run outlasts the error, as Linux checks a pending
+/// signal once as a task goes to sleep.
+pub(super) fn interrupt_if_pending(task: &Task) {
+    if pending() {
+        task.interrupt();
+    }
+}

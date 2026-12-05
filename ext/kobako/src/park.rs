@@ -69,9 +69,7 @@ impl RubyParker {
     /// answering what Ruby raised into the wait. A run that already holds
     /// what ends it is interrupted first, so its waits end.
     pub(crate) fn wait(&self, until: Option<Instant>) -> Result<(), MagnusError> {
-        if run::pending() {
-            Task::current().interrupt();
-        }
+        run::interrupt_if_pending(&Task::current());
         match self {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wait(until).map(drop),
@@ -99,26 +97,19 @@ impl ThreadParker for RubyParker {
     /// only the entry's asking lets it go, so a sleep that Ruby ended is a
     /// signal too.
     fn park(&self, until: Option<Instant>) {
+        let task = Task::current();
+        run::interrupt_if_pending(&task);
         match self {
             #[cfg(unix)]
-            Self::Pipe(pipe) => {
-                if run::pending() {
-                    Task::current().interrupt();
+            Self::Pipe(pipe) => match pipe.wait(until) {
+                Ok(true) => {}
+                Ok(false) => Task::current().signal(),
+                Err(error) => {
+                    current::keep(error);
+                    Task::current().signal();
                 }
-                match pipe.wait(until) {
-                    Ok(true) => {}
-                    Ok(false) => Task::current().signal(),
-                    Err(error) => {
-                        current::keep(error);
-                        Task::current().signal();
-                    }
-                }
-            }
+            },
             Self::Own(parker) => {
-                if run::pending() {
-                    Task::current().interrupt();
-                }
-                let task = Task::current();
                 // Ruby raises nothing into a sleep no scheduler takes over.
                 let _ =
                     gvl::without_gvl(Some(&task), parker.as_ref(), false, || parker.park(until));
