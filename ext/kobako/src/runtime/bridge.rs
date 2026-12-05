@@ -121,8 +121,7 @@ impl GuestYielder {
             open_frames,
             live: Cell::new(true),
             fiber: crate::run::fiber_id(),
-            block_run: crate::run::BlockRun::current()
-                .expect("a Service is dispatched while its run serves the guest"),
+            block_run: crate::run::BlockRun::current(),
         }
     }
 

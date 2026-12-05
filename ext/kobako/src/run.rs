@@ -420,10 +420,10 @@ pub(super) struct BlockRun(Arc<Activation>);
 impl BlockRun {
     /// The run of the guest the calling Fiber serves now, for a guest block
     /// its Service is handed.
-    pub(super) fn current() -> Option<Self> {
-        innermost_activation()
-            .filter(|activation| activation.guest_line().is_some())
-            .map(Self)
+    pub(super) fn current() -> Self {
+        Self(
+            innermost_activation().expect("a Service is dispatched while its run serves the guest"),
+        )
     }
 
     /// Run `f` on the block's line with its run innermost again, whichever
