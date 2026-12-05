@@ -65,6 +65,8 @@ class TestE2EServiceThrow < Minitest::Test
 
   REFUSED_THEN_RESCUING_SCRIPT = <<~RUBY
     require "kobako"
+    script = ["a = []", "begin; loop { a << ('x' * 500_000) }; rescue NoMemoryError; end", "a = nil",
+              "Host::Each.call { Host::Interrupt.call }"].join("; ")
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym, memory_limit: 4 << 20)
     each = lambda do |&block|
       block.call
@@ -74,8 +76,7 @@ class TestE2EServiceThrow < Minitest::Test
     sandbox.bind("Host::Each", each)
     sandbox.bind("Host::Interrupt", -> { raise Interrupt })
     begin
-      sandbox.eval('a = []; begin; loop { a << ("x" * 500_000) }; rescue NoMemoryError; end; a = nil; ' \\
-                   "Host::Each.call { Host::Interrupt.call }")
+      sandbox.eval(script)
     rescue Exception => e
       print e.class, " ", e.message
     end

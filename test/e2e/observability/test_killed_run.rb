@@ -22,13 +22,13 @@ class TestObservabilityKilledRun < Minitest::Test
     started.pop
     runner.kill.join
     execution, error = emits[0]
-    print emits.size, " ", error.nil?, " ", execution.events.last.payload
+    print emits.size, " ", error.nil?, " ", execution.events.last.payload.map { |key, value| "\#{key}=\#{value}" }.join(",")
   RUBY
 
   %i[hold release].each do |gvl|
     # @behavior OB-109
     define_method(:"test_a_kill_of_the_thread_running_a_run_reaches_the_subscribers_under_#{gvl}") do
-      assert_equal '1 true {aborted: "fatal"}', run_ruby(KILLED, gvl.to_s),
+      assert_equal "1 true aborted=fatal", run_ruby(KILLED, gvl.to_s),
                    "a kill of the Thread running Sandbox#eval with gvl: :#{gvl}, whose guest computes without " \
                    "end, must hand the subscriber nil and a root exit marked aborted: \"fatal\""
     end
