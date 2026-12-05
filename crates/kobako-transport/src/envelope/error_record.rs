@@ -28,6 +28,9 @@ pub const SERVICE_ERROR: &str = "Kobako::ServiceError";
 pub const NO_SERVICE_ERROR: &str = "Kobako::NoServiceError";
 /// The name a Service call the host refused for its arguments carries.
 pub const SERVICE_ARGUMENT_ERROR: &str = "Kobako::ServiceArgumentError";
+/// The name a guest whose allocator found no room carries, as mruby's and
+/// CRuby's interpreters raise it.
+pub const NO_MEMORY_ERROR: &str = "NoMemoryError";
 
 /// The error's name, message, and backtrace as the guest saw them. `name`
 /// rather than `class` because a guest need not be object-oriented to have

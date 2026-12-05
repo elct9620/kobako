@@ -574,6 +574,14 @@ The name a Panic carries when a Service refuses the arguments a Call hands it.
 pub const SERVICE_ARGUMENT_ERROR: &str;
 ```
 
+## `NO_MEMORY_ERROR`
+
+The name a Panic carries for a guest whose allocator found no room.
+
+```rust
+pub const NO_MEMORY_ERROR: &str;
+```
+
 ## `Run`
 
 The Entrypoint an invocation calls and the payload it is called with.
