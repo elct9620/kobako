@@ -21,7 +21,6 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::connections::{open, OpenConnections, Place};
 use super::credential::Swap;
-use super::egress::http_exception;
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::transport::Connector;
@@ -953,7 +952,7 @@ fn outcome_of(phase: &Phase) -> Option<(Key, TraceValue)> {
             Key::Borrowed("status"),
             TraceValue::Integer(head.status.into()),
         )),
-        Phase::Failed(failed) => Some((EXCEPTION, http_exception(*failed))),
+        Phase::Failed(error) => Some((EXCEPTION, TraceValue::http_exception(*error))),
         Phase::Sending => None,
     }
 }
@@ -1320,11 +1319,12 @@ impl HttpError {
         {
             return *code;
         }
-        let failed = std::error::Error::source(err)
+        let carried = std::error::Error::source(err)
             .and_then(|source| source.downcast_ref::<io::Error>())
             .and_then(io::Error::get_ref)
             .and_then(|inner| inner.downcast_ref::<CarriedErrno>());
-        if let Some(code) = failed.and_then(|CarriedErrno(errno)| Self::from_open_connection(errno))
+        if let Some(code) =
+            carried.and_then(|CarriedErrno(errno)| Self::from_open_connection(errno))
         {
             return code;
         }

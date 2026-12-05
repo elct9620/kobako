@@ -14,7 +14,10 @@ use kobako_transport::envelope::{CompileReply, Panic, Preamble, Snippet};
 pub(crate) fn compile<G: crate::MrbGuest>(preamble: Preamble) -> CompileReply {
     boot::boot_with_flags::<G>(&preamble)
         .and_then(|kobako| compile_sources(&kobako, &preamble.snippets.entries))
-        .map_or_else(|failed| CompileReply::Error(failed.error), CompileReply::Ok)
+        .map_or_else(
+            |failure| CompileReply::Error(failure.error),
+            CompileReply::Ok,
+        )
 }
 
 /// One bytecode per source snippet in order, or the first failure: a

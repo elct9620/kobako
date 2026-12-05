@@ -103,10 +103,10 @@ impl Driver {
             .instance_pre
             .instantiate(store.as_context_mut())
             .map_err(|e| {
-                let failed = trap::cap_trap_of(&e).unwrap_or_else(|| {
+                let cause = trap::cap_trap_of(&e).unwrap_or_else(|| {
                     Trap::Other(format!("failed to instantiate the Sandbox runtime: {e}"))
                 });
-                trap::charged_to_budget(failed, store.data_mut().limiter_mut())
+                trap::charged_to_budget(cause, store.data_mut().limiter_mut())
             })?;
         let exports = Exports::resolve(&instance, store.as_context_mut());
         store.data_mut().set_exports(exports.clone());
@@ -132,8 +132,8 @@ impl Driver {
         let downcall = exports::require(exports.downcall.as_ref())?;
         let (ptr, len) =
             endpoint::write_request(&mut guest_of(store), request).map_err(|err| match err {
-                InvokeError::Trap(failed) => InvokeError::Trap(trap::charged_to_budget(
-                    failed,
+                InvokeError::Trap(cause) => InvokeError::Trap(trap::charged_to_budget(
+                    cause,
                     store.data_mut().limiter_mut(),
                 )),
                 other => other,
@@ -207,7 +207,7 @@ impl ContractRuntime for Driver {
         let limiter = store.data_mut().limiter_mut();
         let completion = match read {
             Ok(outcome) => trap::completion_of(outcome, limiter),
-            Err(failed) => Completion::Trap(trap::charged_to_budget(failed, limiter)),
+            Err(cause) => Completion::Trap(trap::charged_to_budget(cause, limiter)),
         };
         if let Some(guest) = guest {
             exit_guest_span(guest, &completion, verb);

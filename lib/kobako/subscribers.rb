@@ -119,8 +119,8 @@ module Kobako
         first
       end
 
-      def warn_of(failure, when_raised)
-        Warning.warn("kobako: a subscriber raised #{when_raised}: #{failure.class}: #{failure.message}\n")
+      def warn_of(failure, occasion)
+        Warning.warn("kobako: a subscriber raised #{occasion}: #{failure.class}: #{failure.message}\n")
       end
     end
   end

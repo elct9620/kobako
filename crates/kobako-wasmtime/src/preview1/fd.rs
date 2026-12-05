@@ -433,7 +433,7 @@ pub(crate) fn readdir(
         dir.llseek(cookie, Whence::Set)?;
     }
     let mut used: u32 = 0;
-    let mut failed = None;
+    let mut write_error = None;
     let mut last_whole = None;
     let mut actor = |emit: &DirEmit<'_>| {
         let written = verify_dirent_name(emit.name)
@@ -449,7 +449,7 @@ pub(crate) fn readdir(
                 whole.is_some()
             }
             Err(error) => {
-                failed = Some(error);
+                write_error = Some(error);
                 false
             }
         }
@@ -464,7 +464,7 @@ pub(crate) fn readdir(
     // listing an error stopped answers the error over what it wrote. Linux's
     // `getdents64` answers the bytes and leaves the error to the next call,
     // which a preview1 guest never makes.
-    match listed.err().map(Into::into).or(failed) {
+    match listed.err().map(Into::into).or(write_error) {
         Some(error) => Err(error),
         None => Ok(used),
     }

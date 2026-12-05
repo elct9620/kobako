@@ -45,6 +45,6 @@ module Kobako
 
     def self.notify: (Array[subscriber]? subscribers, Kobako::Execution? execution, Exception? error) -> Exception?
 
-    def self.warn_of: (Exception failure, String when_raised) -> void
+    def self.warn_of: (Exception failure, String occasion) -> void
   end
 end

@@ -61,7 +61,7 @@ pub fn send(
     if let Some(span) = span {
         match &outcome {
             Ok(exchange) => exchange.trace(span.detach()),
-            Err(error) => span.exit(&[(EXCEPTION, http_exception(*error))]),
+            Err(error) => span.exit(&[(EXCEPTION, Value::http_exception(*error))]),
         }
     }
     outcome
@@ -77,12 +77,6 @@ fn url_of(request: &OutgoingRequest) -> String {
         "{scheme}://{}{}",
         request.authority, request.path_with_query
     )
-}
-
-/// A request's failure as its span records it: the error's kind as the
-/// class and as the message, since the error carries no host text.
-pub(crate) fn http_exception(failed: HttpError) -> Value {
-    Value::exception("HttpError", format!("{failed:?}"))
 }
 
 fn start(

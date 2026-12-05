@@ -97,6 +97,12 @@ impl Value {
             _ => Self::exception(class, format!("{err:?}")),
         }
     }
+
+    /// A request's failure as its span records it: the error's kind as the
+    /// class and as the message, since the error carries no host text.
+    pub(crate) fn http_exception(error: crate::net::HttpError) -> Self {
+        Self::exception("HttpError", format!("{error:?}"))
+    }
 }
 
 impl From<&crate::dispatch::Exception> for Value {

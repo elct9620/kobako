@@ -553,10 +553,10 @@ impl Runtime {
         })?;
         let snapshot = match ran {
             Ok(snapshot) => snapshot,
-            Err(failed) => {
+            Err(error) => {
                 return Err(match held {
                     Some(held) => held.into_error(),
-                    None => errors::from_invoke(&ruby, failed),
+                    None => errors::from_invoke(&ruby, error),
                 })
             }
         };

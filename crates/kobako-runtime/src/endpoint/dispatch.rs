@@ -267,16 +267,16 @@ fn reply_to<G: GuestInstance>(
         sched::pause(|| handler.dispatch(call, &mut yielder))
     };
     guest.calls().open -= 1;
-    let (answer, failed) = match answer {
+    let (answer, exception) = match answer {
         Ok(Answer { reply, exception }) => (Ok(reply), exception),
-        Err(kept) => (
+        Err(exception) => (
             Err("a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug"),
-            kept,
+            exception,
         ),
     };
     if let Some(span) = span {
-        match (&failed, &answer) {
-            (Some(failed), _) => span.exit(&[(EXCEPTION, Value::from(failed))]),
+        match (&exception, &answer) {
+            (Some(exception), _) => span.exit(&[(EXCEPTION, Value::from(exception))]),
             (None, Ok(_)) => span.exit(&[]),
             (None, Err(_)) => drop(span),
         }

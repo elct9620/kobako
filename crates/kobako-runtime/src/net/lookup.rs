@@ -109,11 +109,11 @@ impl NameLookup {
                 Arc::new(place),
                 span.map(Span::detach),
             )),
-            Err(failed) => {
+            Err(error) => {
                 if let Some(span) = span {
-                    span.exit(&payload_of(&Err(failed)));
+                    span.exit(&payload_of(&Err(error)));
                 }
-                Err(failed)
+                Err(error)
             }
         }
     }
@@ -152,7 +152,7 @@ impl NameLookup {
                         addresses.retain(|ip| seen.insert(*ip));
                         Ok(addresses)
                     }
-                    failed => failed,
+                    other => other,
                 };
                 if let Some(span) = span {
                     span.exit(&payload_of(&found));
@@ -263,9 +263,9 @@ fn payload_of(answer: &Result<Vec<IpAddr>, LookupError>) -> Vec<(Key, Value)> {
                     .collect(),
             ),
         )],
-        Err(failed) => vec![(
+        Err(error) => vec![(
             EXCEPTION,
-            Value::exception("LookupError", format!("{failed:?}")),
+            Value::exception("LookupError", format!("{error:?}")),
         )],
     }
 }

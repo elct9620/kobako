@@ -63,11 +63,11 @@ pub(super) fn glob(
             options,
             found: &mut found,
             listed: false,
-            failed: None,
+            error: None,
         };
         walk.start(&expanded);
-        if let Some(failed) = walk.failed {
-            return Err(failed);
+        if let Some(error) = walk.error {
+            return Err(error);
         }
     }
     Ok(found)
@@ -323,7 +323,7 @@ struct Walk<'a> {
     /// The walk has listed a directory, so no later listing offers `.`.
     listed: bool,
     /// Why a directory could not be listed, which stops the walk.
-    failed: Option<(io::Error, Vec<u8>)>,
+    error: Option<(io::Error, Vec<u8>)>,
 }
 
 impl Walk<'_> {
@@ -374,7 +374,7 @@ impl Walk<'_> {
                 return Vec::new();
             }
             Err(err) => {
-                self.failed.get_or_insert((err, path.to_vec()));
+                self.error.get_or_insert((err, path.to_vec()));
                 return Vec::new();
             }
         };
@@ -394,7 +394,7 @@ impl Walk<'_> {
     /// ends it reaches, then the entries its segments match, each walked in
     /// turn. `known` says whether `path` is known to exist.
     fn visit(&mut self, path: Vec<u8>, pending: Vec<Pending>, known: bool) {
-        if self.failed.is_some() {
+        if self.error.is_some() {
             return;
         }
         let mut here = Vec::new();

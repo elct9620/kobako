@@ -170,8 +170,8 @@ impl<'y> Yielder<'y> {
     /// receiver propagated it; read by the dispatch frame once the receiver
     /// returns.
     pub(crate) fn trap_of(&self, fault: &Fault) -> Option<&Trap> {
-        let (trap, failed) = self.trap.as_ref()?;
-        (failed == fault).then_some(trap)
+        let (trap, failure) = self.trap.as_ref()?;
+        (failure == fault).then_some(trap)
     }
 }
 
