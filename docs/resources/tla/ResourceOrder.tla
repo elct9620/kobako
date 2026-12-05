@@ -27,7 +27,8 @@ Resources ==
   \* reactor: a guest's poll wakes itself
   \cup E("GVL", {"SharedFile", "task_future", "wq_waiters", "wq_tasks", "waiter_woken", "runs"})
   \cup E("task_future", {"wq_waiters", "wq_tasks", "waiter_woken"})
-  \* other locks: the guest's memory as a :hold run grows it, the counts
+  \* other locks: the guest's memory as a :hold run grows it or a trap reads
+  \* its refusal, the counts
   \cup E("GVL", {"memcg"})
   \cup E("GVL", {"tcp_state", "udp_state", "open_conn", "CURRENT", "sockets", "repoll", "query_ctx"})
 

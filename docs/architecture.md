@@ -125,7 +125,7 @@ Each part owns one concern. Its dependencies on other kobako parts may only poin
 | `kobako-io` · `-regexp` · `-json` | capability gems: guest-local behavior, no wire | none |
 | `kobako-wasm` | the shipped shell, naming the Codec and the gem set | core, mruby, io, regexp *(optional)*, json *(optional)* |
 | `kobako-baker` | the build-time bake of the boot state into an artifact | transport |
-| `kobako-parity` | the Rust half of the parity harness, never published | kobako, codec, transport |
+| `kobako-parity` | the Rust half of the parity harness, never published | kobako, codec |
 
 ### Outside Crates
 
