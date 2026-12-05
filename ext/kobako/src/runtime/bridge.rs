@@ -104,7 +104,7 @@ struct GuestYielder {
     fiber: crate::run::FiberId,
     /// The run whose guest frames the block re-enters, on that guest's own
     /// thread.
-    guest: Option<crate::run::BlockRun>,
+    block_run: crate::run::BlockRun,
 }
 
 // SAFETY: magnus requires `Send + Sync` on wrapped types. `call` runs only
@@ -121,7 +121,8 @@ impl GuestYielder {
             open_frames,
             live: Cell::new(true),
             fiber: crate::run::fiber_id(),
-            guest: crate::run::block_run(),
+            block_run: crate::run::BlockRun::current()
+                .expect("a Service is dispatched while its run serves the guest"),
         }
     }
 
@@ -154,19 +155,16 @@ impl GuestYielder {
         // Only the innermost frame's Ruby code runs, so no other borrow of
         // that Yielder is live; the borrow ends with this method.
         let yielder: &mut dyn Yielder = unsafe { ptr.as_mut() };
-        let guest = self
-            .guest
-            .as_ref()
-            .expect("a guest block is made inside a run");
         // A block the run ended for what it holds raises that in the
         // yielding Service, as Ruby passes a `throw` or an interrupt through
         // the frames between it and its target.
-        let reply = guest
+        let reply = self
+            .block_run
             .reenter(|line| {
                 crate::caller::on_guest_stack(line, || yielder.yield_to_block(self.frame, &bytes))
             })
             .map_err(|t| {
-                guest.take().map_or_else(
+                self.block_run.take().map_or_else(
                     || crate::errors::from_trap(&ruby, t),
                     |held| held.into_error(),
                 )

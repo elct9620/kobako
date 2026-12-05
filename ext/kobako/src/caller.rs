@@ -182,9 +182,8 @@ fn serve<R: Send + 'static>(
         run: run.state().clone(),
         served: AtomicBool::new(false),
     });
-    let panic = run
-        .state()
-        .lend_line(&line, || sched::run_syscall(|| serve_line(&line)));
+    run.set_line(line.clone());
+    let panic = sched::run_syscall(|| serve_line(&line));
     line.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);

@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use kobako_runtime::fork::ProcessLocal;
 use kobako_runtime::sched::Task;
@@ -132,8 +132,6 @@ pub(super) struct RunState {
     owner: Task,
     /// Each run in progress, the outermost's first.
     activations: Mutex<Vec<Arc<Activation>>>,
-    /// The line to each guest of the run and its nested runs, innermost last.
-    lines: Mutex<Vec<Arc<Line>>>,
     /// The Ruby objects the run's guests reach, one entry for each pin. The
     /// run's caller marks them, so the collector keeps them where they stand
     /// while the caller does, and frees them with a caller that never came back.
@@ -154,6 +152,8 @@ struct Activation {
     escape: Mutex<Option<Escape>>,
     /// Whether `escape` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
+    /// The line to the run's guest, once its caller serves it.
+    line: OnceLock<Arc<Line>>,
 }
 
 impl Activation {
@@ -162,7 +162,13 @@ impl Activation {
             task,
             escape: Mutex::new(None),
             pending: Arc::default(),
+            line: OnceLock::new(),
         }
+    }
+
+    /// The line to the run's guest while that guest lasts.
+    fn guest_line(&self) -> Option<&Arc<Line>> {
+        self.line.get().filter(|line| !line.has_ended())
     }
 
     /// Take back what the run holds.
@@ -179,7 +185,7 @@ impl RunState {
     }
 
     /// The innermost run in progress.
-    fn innermost(&self) -> Option<Arc<Activation>> {
+    fn innermost_activation(&self) -> Option<Arc<Activation>> {
         lock(&self.activations).last().cloned()
     }
 
@@ -203,30 +209,8 @@ impl RunState {
 
     /// The task of the innermost run in progress.
     pub(super) fn task(&self) -> Task {
-        self.innermost()
-            .map_or_else(|| self.owner.clone(), |run| run.task.clone())
-    }
-
-    /// Run `serve` with `line` as the run's innermost, so a guest block its
-    /// callbacks call finds the guest it belongs to.
-    pub(super) fn lend_line<R>(&self, line: &Arc<Line>, serve: impl FnOnce() -> R) -> R {
-        /// Takes the line back however `serve` ends.
-        struct LineGuard<'a>(&'a RunState);
-
-        impl Drop for LineGuard<'_> {
-            fn drop(&mut self) {
-                lock(&self.0.lines).pop();
-            }
-        }
-
-        lock(&self.lines).push(line.clone());
-        let _line = LineGuard(self);
-        serve()
-    }
-
-    /// The line to the run's innermost guest.
-    pub(super) fn innermost_line(&self) -> Option<Arc<Line>> {
-        lock(&self.lines).last().cloned()
+        self.innermost_activation()
+            .map_or_else(|| self.owner.clone(), |activation| activation.task.clone())
     }
 }
 
@@ -304,6 +288,13 @@ impl Run {
         self.activation.pending.clone()
     }
 
+    /// Take `line` as the line to this run's guest, so a guest block its
+    /// callbacks call finds the guest it belongs to.
+    pub(super) fn set_line(&self, line: Arc<Line>) {
+        let unset = self.activation.line.set(line).is_ok();
+        debug_assert!(unset, "a run serves one guest");
+    }
+
     /// End this run, handing back what it held for its caller to raise.
     pub(super) fn end(mut self) -> Option<Escape> {
         self.finished = true;
@@ -337,7 +328,6 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     Arc::new(RunState {
         owner,
         activations: Mutex::new(Vec::new()),
-        lines: Mutex::new(Vec::new()),
         pins: Mutex::new(vec![thread, fiber]),
         thread,
     })
@@ -398,9 +388,11 @@ pub(crate) fn fiber_id() -> FiberId {
 /// finalizer. The run it would share has a guest going on beside it, so it
 /// nests in nothing, as CRuby refuses a Mutex in a trap handler.
 pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
-    let beside = current_run()
-        .and_then(|state| state.innermost_line())
-        .is_some_and(|line| !line.is_answering());
+    let beside = innermost_activation().is_some_and(|activation| {
+        activation
+            .guest_line()
+            .is_some_and(|line| !line.is_answering())
+    });
     match beside {
         true => Err(errors::trap_err(
             ruby,
@@ -418,27 +410,22 @@ pub(super) fn current_run() -> Option<Arc<RunState>> {
 
 /// The innermost run the calling Fiber has in progress.
 fn innermost_activation() -> Option<Arc<Activation>> {
-    current_run().and_then(|state| state.innermost())
+    current_run().and_then(|state| state.innermost_activation())
 }
 
 /// The run a guest block belongs to: the line its guest stands on, and what
 /// the run holds for the host.
-pub(super) struct BlockRun {
-    line: Arc<Line>,
-    activation: Arc<Activation>,
-}
-
-/// The run of the guest the calling Fiber serves now, for a guest block its
-/// Service is handed.
-pub(super) fn block_run() -> Option<BlockRun> {
-    let state = current_run()?;
-    Some(BlockRun {
-        line: state.innermost_line()?,
-        activation: state.innermost()?,
-    })
-}
+pub(super) struct BlockRun(Arc<Activation>);
 
 impl BlockRun {
+    /// The run of the guest the calling Fiber serves now, for a guest block
+    /// its Service is handed.
+    pub(super) fn current() -> Option<Self> {
+        innermost_activation()
+            .filter(|activation| activation.guest_line().is_some())
+            .map(Self)
+    }
+
     /// Run `f` on the block's line with its run innermost again, whichever
     /// run's Service calls the block, so what Ruby raises meanwhile is held
     /// by the run whose guest runs.
@@ -452,17 +439,22 @@ impl BlockRun {
             }
         }
 
+        let line = self
+            .0
+            .line
+            .get()
+            .expect("a guest block's run serves its guest");
         let state = current_run().expect("a guest block re-enters inside its run");
-        lock(&state.activations).push(self.activation.clone());
+        lock(&state.activations).push(self.0.clone());
         let _reentry = Reentry(&state);
-        state.lend_line(&self.line, || f(&self.line))
+        f(line)
     }
 
     /// Take back what the block's run holds, so the Service that called the
     /// block raises it and its own run holds it next, as a nested
     /// invocation's end does.
     pub(super) fn take(&self) -> Option<Escape> {
-        self.activation.take()
+        self.0.take()
     }
 }
 
@@ -470,8 +462,11 @@ impl BlockRun {
 /// Reading the copy may call Ruby, which may start a run of its own, so it is
 /// read with none of the run's own state taken.
 pub(super) fn held_error() -> Option<MagnusError> {
-    innermost_activation()
-        .and_then(|run| lock(&run.escape).as_ref().map(|held| held.error().clone()))
+    innermost_activation().and_then(|activation| {
+        lock(&activation.escape)
+            .as_ref()
+            .map(|held| held.error().clone())
+    })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -549,11 +544,11 @@ pub(super) fn hold_interrupts() {
 /// Keep `error` for the host in the innermost run; the first one kept wins.
 /// Outside any run nothing would raise it again, so it goes.
 pub(super) fn keep(error: MagnusError) {
-    let Some(run) = innermost_activation() else {
+    let Some(activation) = innermost_activation() else {
         return;
     };
-    keep_first(&run.escape, error);
-    run.pending.store(true, Ordering::SeqCst);
+    keep_first(&activation.escape, error);
+    activation.pending.store(true, Ordering::SeqCst);
 }
 
 /// Whether the run holds an error for the host, asked on the run's caller or
@@ -561,6 +556,7 @@ pub(super) fn keep(error: MagnusError) {
 pub(super) fn pending() -> bool {
     match handoff::pending_flag() {
         Some(pending) => pending.load(Ordering::SeqCst),
-        None => innermost_activation().is_some_and(|run| run.pending.load(Ordering::SeqCst)),
+        None => innermost_activation()
+            .is_some_and(|activation| activation.pending.load(Ordering::SeqCst)),
     }
 }

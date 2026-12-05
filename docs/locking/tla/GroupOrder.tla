@@ -50,8 +50,8 @@ Groups == [
   gate     |-> {"fork_gate"},
   \* The runs in progress, which a fork checks and a run enters, and each
   \* run's own: the activation of each run within it, what each of those
-  \* holds for the host, the lines to its guests, and the Ruby objects it pins.
-  runs     |-> {"RUNS", "run_escape", "run_activations", "run_lines", "run_pins"},
+  \* holds for the host, and the Ruby objects it pins.
+  runs     |-> {"RUNS", "run_escape", "run_activations", "run_pins"},
   \* A sampled run's trace, written by its tracepoints, which call nothing
   \* while they hold it.
   trace    |-> {"trace_buffer"}
@@ -140,7 +140,7 @@ Edges ==
   \cup E("RUNS", {"wq_waiters"})
   \* runs: a run's caller reads and writes its own state holding the GVL,
   \* and takes nothing while it holds one of them
-  \cup E("GVL", {"run_escape", "run_activations", "run_lines"})
+  \cup E("GVL", {"run_escape", "run_activations"})
   \* runs: a Ruby object a run pins lets go of its pin as it drops, with no
   \* GVL needed, under whichever Filesystem, dentry, or GVL lock its holder
   \* drops under, and takes nothing more
