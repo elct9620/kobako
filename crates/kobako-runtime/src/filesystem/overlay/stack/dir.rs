@@ -8,7 +8,7 @@ use super::super::super::{Errno, FileOperations, FileType, OpenHow};
 use super::super::file::ovl_file;
 use super::super::inode::{OverlayDirInode, OverlayFileInode};
 use super::super::path::OverlayPath;
-use super::{entry_of, layer_dir, ovl_cleanup, ovl_lower_positive, OverlayFs, ViewDir, UPPER};
+use super::{layer_dir, ovl_cleanup, ovl_lower_positive, presence_of, OverlayFs, ViewDir, UPPER};
 use crate::vfs::{Dentry, RenameFlag};
 
 impl OverlayFs {
@@ -20,7 +20,7 @@ impl OverlayFs {
     fn cleanup_and_whiteout(&self, dir: &OverlayPath, name: &str) -> Result<(), Errno> {
         let (work, temp) = self.tempname()?;
         work.do_whiteout(&temp)?;
-        let is_dir = entry_of(dir, name)?.is_directory();
+        let is_dir = presence_of(dir, name)?.is_directory();
         let flag = is_dir.then_some(RenameFlag::Exchange);
         if let Err(err) = work.do_rename(&temp, dir, name, flag) {
             self.cleanup_temp(work, &temp);

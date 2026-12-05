@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::super::super::{Errno, FileType, InodeOperations, Kstat};
 use super::super::inode::{ovl_inode_init, OverlayDirInode, OverlayFileInode};
-use super::{entry_of, layer_dir, LayerEntry, Level, OverlayFs, Presence, UPPER};
+use super::{layer_dir, presence_of, LayerEntry, Level, OverlayFs, Presence, UPPER};
 use crate::vfs::{Dentry, Inode};
 
 impl OverlayFs {
@@ -20,7 +20,7 @@ impl OverlayFs {
             let Some(dir) = dir else {
                 continue;
             };
-            match entry_of(dir, name)? {
+            match presence_of(dir, name)? {
                 Presence::Entry(entry) => return Ok(Some((index, entry))),
                 Presence::Whiteout => break,
                 Presence::Nothing => {}
@@ -50,7 +50,7 @@ impl OverlayFs {
             let Some(dir) = dir else {
                 continue;
             };
-            match entry_of(dir, name)? {
+            match presence_of(dir, name)? {
                 Presence::Entry(entry) if entry.file_type() == Ok(FileType::Dir) => {
                     let inner = dir.beneath(entry.dentry);
                     let opaque = inner.is_opaque();

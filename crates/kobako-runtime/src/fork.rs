@@ -125,7 +125,7 @@ impl<T> ProcessLocal<T> {
                 .slot
                 .compare_exchange(ptr, new_slot, Ordering::AcqRel, Ordering::Acquire)
             {
-                // SAFETY: `new_slot` is in place, freed only as above.
+                // SAFETY: `new_slot` is in place, freed only as the ProcessLocal drops.
                 Ok(_) => return unsafe { &*new_slot },
                 Err(now) => {
                     // SAFETY: `new_slot` never left this thread.

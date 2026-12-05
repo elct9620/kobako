@@ -64,11 +64,11 @@ module Kobako
 
       def self.assert_within(bytes, budget)
         size = bytes.bytesize
-        return if within_by_size?(size, budget)
+        return if size_bounds_within?(size, budget)
 
         count = Count.new(bytes, budget)
         return if size <= budget &&
-                  (count.ends_within?(size / SCANNED_BYTES_PER_COUNTED_VALUE) || within_by_scan?(bytes, budget))
+                  (count.ends_within?(size / SCANNED_BYTES_PER_COUNTED_VALUE) || scan_bounds_within?(bytes, budget))
 
         count.run
       end
@@ -77,15 +77,15 @@ module Kobako
       # holds no more values than that, and each of its NaN keys adds one
       # value for each before it. Its bytes frame no more NaN keys than
       # +nan_keys+.
-      def self.within_by_size?(size, budget, nan_keys = size / NAN_ENTRY)
+      def self.size_bounds_within?(size, budget, nan_keys = size / NAN_ENTRY)
         size + (nan_keys * (nan_keys - 1) / 2) <= budget
       end
 
       # A payload holds no more NaNs than its bytes have NaN-shaped runs,
       # which bounds its NaN keys closer than its size does.
-      def self.within_by_scan?(bytes, budget)
+      def self.scan_bounds_within?(bytes, budget)
         size = bytes.bytesize
-        within_by_size?(size, budget, [size / NAN_ENTRY, bytes.scan(NAN_PATTERN).size].min)
+        size_bounds_within?(size, budget, [size / NAN_ENTRY, bytes.scan(NAN_PATTERN).size].min)
       end
 
       # One count through +bytes+, walked without recursion so a payload
@@ -220,7 +220,7 @@ module Kobako
       end
       private_constant :Count
 
-      private_class_method :within_by_size?, :within_by_scan?
+      private_class_method :size_bounds_within?, :scan_bounds_within?
     end
   end
 end

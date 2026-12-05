@@ -97,7 +97,7 @@ impl Presence {
 
 /// What `dir` shows at `name`, read from one lookup, as `ovl_lookup_single` reads
 /// `ovl_is_whiteout` and `d_is_dir` from the dentry it found.
-fn entry_of(dir: &OverlayPath, name: &str) -> Result<Presence, Errno> {
+fn presence_of(dir: &OverlayPath, name: &str) -> Result<Presence, Errno> {
     match dir.lookup_single(name) {
         Ok(Some((stored_name, _))) if dir.is_whiteout(&stored_name) => Ok(Presence::Whiteout),
         Ok(Some((stored_name, dentry))) => Ok(Presence::Entry(LayerEntry {
@@ -114,7 +114,7 @@ fn entry_of(dir: &OverlayPath, name: &str) -> Result<Presence, Errno> {
 /// that cannot answer is taken to hold something, so nothing below shows through.
 fn ovl_lower_positive(level: &Level, name: &str) -> bool {
     for dir in level.iter().skip(UPPER + 1).flatten() {
-        match entry_of(dir, name) {
+        match presence_of(dir, name) {
             Ok(Presence::Nothing) => {}
             Ok(Presence::Whiteout) => return false,
             Ok(Presence::Entry(_)) | Err(_) => return true,

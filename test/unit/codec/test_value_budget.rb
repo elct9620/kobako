@@ -88,7 +88,7 @@ class TestCodecValueBudget < Minitest::Test
   def counted?(bytes) = calls?(ValueBudget.const_get(:Count), :run, bytes)
 
   # Whether every byte of +bytes+ was scanned for what could open a NaN.
-  def scanned?(bytes) = calls?(ValueBudget.singleton_class, :within_by_scan?, bytes)
+  def scanned?(bytes) = calls?(ValueBudget.singleton_class, :scan_bounds_within?, bytes)
 
   # Whether a count of +bytes+ was so much as begun.
   def count_begun?(bytes) = calls?(ValueBudget.const_get(:Count), :initialize, bytes)
