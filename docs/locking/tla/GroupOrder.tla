@@ -168,7 +168,7 @@ Edges ==
   \* sched: a run's tracepoints, waits, and pauses read and write their task's
   \* state under whichever lock their caller holds, and take nothing more;
   \* a run's own state is the exception, as a run makes a nested run's task
-  \* before it takes the run's task list
+  \* before it records it among the run's activations
   \cup UNION {E(l, {"task_state"}) : l \in LockSet \ (RunOwn \cup {"task_state"})}
   \* mem: a stat or a listing numbers an entry for a hermetic caller under
   \* whichever lock its Filesystem holds as it lists, and takes nothing more

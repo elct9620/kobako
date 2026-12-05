@@ -62,6 +62,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_cpu_timeout.rb`
 - `test/e2e/sandbox/test_first_run_interrupt.rb`
 - `test/e2e/sandbox/test_interrupted_run.rb`
+- `test/e2e/sandbox/test_interrupt_in_a_nested_block.rb`
 - `test/e2e/sandbox/test_service_throw.rb`
 - `test/e2e/sandbox/test_wakeup_during_*.rb`
 - `test/e2e/sandbox/test_forked_deadline.rb`
@@ -3061,3 +3062,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox, keeping or releasing the GVL, whose Ruby Filesystem raises an `Interrupt` whose `message` runs another Sandbox |
 | When | the guest reaches that Filesystem |
 | Then | the nested run answers, and the outer run raises that `Interrupt`. Neither waits on the other |
+
+## `S-308` An interrupt while another run's Service calls a guest block stops that block's run
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-208`, `S-305`, `T-087` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Service hands the guest's block to another Sandbox's Service. That Service calls the block, which calls a Service in a loop |
+| When | the Host App raises `Interrupt` into the Thread while the block runs |
+| Then | the block's guest stops at its next Service call, and the outer `Sandbox#eval` raises that `Interrupt`. The run whose guest runs the block holds it |

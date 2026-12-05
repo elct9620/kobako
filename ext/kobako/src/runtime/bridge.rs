@@ -102,9 +102,9 @@ struct GuestYielder {
     open_frames: Arc<OpenFrames>,
     live: Cell<bool>,
     fiber: crate::run::FiberId,
-    /// The line to the guest whose frames the block re-enters, whose own
-    /// thread it runs on.
-    guest: Option<Arc<crate::handoff::Line>>,
+    /// The run whose guest frames the block re-enters, on that guest's own
+    /// thread.
+    guest: Option<crate::run::BlockRun>,
 }
 
 // SAFETY: magnus requires `Send + Sync` on wrapped types. `call` runs only
@@ -121,7 +121,7 @@ impl GuestYielder {
             open_frames,
             live: Cell::new(true),
             fiber: crate::run::fiber_id(),
-            guest: crate::run::current_run().and_then(|run| run.innermost_line()),
+            guest: crate::run::block_run(),
         }
     }
 
@@ -161,14 +161,16 @@ impl GuestYielder {
         // A block the run ended for what it holds raises that in the
         // yielding Service, as Ruby passes a `throw` or an interrupt through
         // the frames between it and its target.
-        let reply =
-            crate::caller::on_guest_stack(guest, || yielder.yield_to_block(self.frame, &bytes))
-                .map_err(|t| {
-                    crate::run::take_held().map_or_else(
-                        || crate::errors::from_trap(&ruby, t),
-                        |held| held.into_error(),
-                    )
-                })?;
+        let reply = guest
+            .reenter(|line| {
+                crate::caller::on_guest_stack(line, || yielder.yield_to_block(self.frame, &bytes))
+            })
+            .map_err(|t| {
+                guest.take().map_or_else(
+                    || crate::errors::from_trap(&ruby, t),
+                    |held| held.into_error(),
+                )
+            })?;
         Ok(match reply {
             YieldReply::Ok(body) => (ruby.to_symbol(ARM_OK), ruby.str_from_slice(&body), None),
             YieldReply::Break => (ruby.to_symbol(ARM_BREAK), ruby.str_from_slice(&[]), None),

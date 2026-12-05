@@ -274,17 +274,14 @@ impl Run {
                 state
             }
         };
-        let activation = {
-            let mut activations = lock(&state.activations);
-            let task = if activations.is_empty() {
-                state.owner.clone()
-            } else {
-                Task::with_owner(&state.owner)
-            };
-            let activation = Arc::new(Activation::new(task));
-            activations.push(activation.clone());
-            activation
+        // Only this Fiber pushes, so the task is made between the two
+        // guards, none of the run's locks held while it reads the owner.
+        let task = match state.is_running() {
+            false => state.owner.clone(),
+            true => Task::with_owner(&state.owner),
         };
+        let activation = Arc::new(Activation::new(task));
+        lock(&state.activations).push(activation.clone());
         Ok(Self {
             fiber,
             state,
@@ -420,22 +417,61 @@ pub(super) fn current_run() -> Option<Arc<RunState>> {
 }
 
 /// The innermost run the calling Fiber has in progress.
-fn innermost_run() -> Option<Arc<Activation>> {
+fn innermost_activation() -> Option<Arc<Activation>> {
     current_run().and_then(|state| state.innermost())
 }
 
-/// Take back what the calling Fiber's innermost run holds, so the callback a
-/// guest block returns into raises it and holds it next, as a nested
-/// invocation's end does.
-pub(super) fn take_held() -> Option<Escape> {
-    innermost_run().and_then(|run| run.take())
+/// The run a guest block belongs to: the line its guest stands on, and what
+/// the run holds for the host.
+pub(super) struct BlockRun {
+    line: Arc<Line>,
+    activation: Arc<Activation>,
+}
+
+/// The run of the guest the calling Fiber serves now, for a guest block its
+/// Service is handed.
+pub(super) fn block_run() -> Option<BlockRun> {
+    let state = current_run()?;
+    Some(BlockRun {
+        line: state.innermost_line()?,
+        activation: state.innermost()?,
+    })
+}
+
+impl BlockRun {
+    /// Run `f` on the block's line with its run innermost again, whichever
+    /// run's Service calls the block, so what Ruby raises meanwhile is held
+    /// by the run whose guest runs.
+    pub(super) fn reenter<R>(&self, f: impl FnOnce(&Line) -> R) -> R {
+        /// Lets the block's run go however `f` ends.
+        struct Reentry<'a>(&'a RunState);
+
+        impl Drop for Reentry<'_> {
+            fn drop(&mut self) {
+                lock(&self.0.activations).pop();
+            }
+        }
+
+        let state = current_run().expect("a guest block re-enters inside its run");
+        lock(&state.activations).push(self.activation.clone());
+        let _reentry = Reentry(&state);
+        state.lend_line(&self.line, || f(&self.line))
+    }
+
+    /// Take back what the block's run holds, so the Service that called the
+    /// block raises it and its own run holds it next, as a nested
+    /// invocation's end does.
+    pub(super) fn take(&self) -> Option<Escape> {
+        self.activation.take()
+    }
 }
 
 /// A copy of what the innermost run holds for the host, leaving it held.
 /// Reading the copy may call Ruby, which may start a run of its own, so it is
 /// read with none of the run's own state taken.
 pub(super) fn held_error() -> Option<MagnusError> {
-    innermost_run().and_then(|run| lock(&run.escape).as_ref().map(|held| held.error().clone()))
+    innermost_activation()
+        .and_then(|run| lock(&run.escape).as_ref().map(|held| held.error().clone()))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -513,7 +549,7 @@ pub(super) fn hold_interrupts() {
 /// Keep `error` for the host in the innermost run; the first one kept wins.
 /// Outside any run nothing would raise it again, so it goes.
 pub(super) fn keep(error: MagnusError) {
-    let Some(run) = innermost_run() else {
+    let Some(run) = innermost_activation() else {
         return;
     };
     keep_first(&run.escape, error);
@@ -525,6 +561,6 @@ pub(super) fn keep(error: MagnusError) {
 pub(super) fn pending() -> bool {
     match handoff::pending_flag() {
         Some(pending) => pending.load(Ordering::SeqCst),
-        None => innermost_run().is_some_and(|run| run.pending.load(Ordering::SeqCst)),
+        None => innermost_activation().is_some_and(|run| run.pending.load(Ordering::SeqCst)),
     }
 }
