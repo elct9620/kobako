@@ -161,8 +161,8 @@ impl PrivateDir {
         entries
             .filter_map(Result::ok)
             .filter_map(|entry| {
-                let modified = fs::symlink_metadata(entry.path()).ok()?.modified().ok()?;
-                Some((entry.file_name(), modified))
+                let mtime = fs::symlink_metadata(entry.path()).ok()?.modified().ok()?;
+                Some((entry.file_name(), mtime))
             })
             .collect()
     }

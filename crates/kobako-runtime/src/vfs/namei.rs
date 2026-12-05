@@ -39,7 +39,7 @@ enum LastType {
 }
 
 /// Where a walk stood when it stepped onto a mount.
-struct Crossed {
+struct Crossing {
     mnt: Arc<VfsMount>,
     dir: Arc<Dentry>,
     r_seq: usize,
@@ -67,7 +67,7 @@ pub(crate) struct Nameidata {
     /// itself: a mount may stand where its parent holds no entry for it. Each
     /// keeps its own `r_seq` even where one instance is mounted twice along the
     /// walk, so a move landing between the two is still learned of below.
-    crossed: Vec<Crossed>,
+    crossings: Vec<Crossing>,
     pending: VecDeque<String>,
     /// The links followed through every walk of one call, as Linux's
     /// `total_link_count` carries into a walk made again for ESTALE.
@@ -105,7 +105,7 @@ impl Nameidata {
     /// walk started, as `complete_walk` asks `path_is_under` once a move may have
     /// carried a directory out from under it.
     fn complete_walk(&self) -> Result<(), Errno> {
-        let ended = match self.crossed.first() {
+        let ended = match self.crossings.first() {
             Some(below_start) => &below_start.dir,
             None => self.path.as_ref().unwrap_or(&self.dir),
         };
@@ -364,7 +364,7 @@ impl Nameidata {
     fn traverse_mounts(&mut self, mnt: Arc<VfsMount>) {
         let mnt = self.cred.mnt_ns().topmost_overmount(&mnt);
         let r_seq = mnt.root().rename_lock().read_seqbegin();
-        self.crossed.push(Crossed {
+        self.crossings.push(Crossing {
             dir: std::mem::replace(&mut self.dir, mnt.root().clone()),
             mnt: std::mem::replace(&mut self.mnt, mnt),
             r_seq: std::mem::replace(&mut self.r_seq, r_seq),
@@ -423,14 +423,14 @@ impl Nameidata {
         // Only the mount the walk started on holds where it started, as
         // `path_equal` compares the mount too: the same Filesystem mounted
         // again beneath has the same root dentry.
-        if self.crossed.is_empty() && Arc::ptr_eq(&self.dir, &self.root) {
+        if self.crossings.is_empty() && Arc::ptr_eq(&self.dir, &self.root) {
             return Err(Errno::Escape);
         }
         if self.dir.is_root() {
-            let crossed = self.crossed.pop().ok_or(Errno::Escape)?;
-            self.mnt = crossed.mnt;
-            self.dir = crossed.dir;
-            self.r_seq = crossed.r_seq;
+            let crossing = self.crossings.pop().ok_or(Errno::Escape)?;
+            self.mnt = crossing.mnt;
+            self.dir = crossing.dir;
+            self.r_seq = crossing.r_seq;
         } else {
             self.dir = self.dir.parent();
         }
@@ -747,7 +747,7 @@ fn set_nameidata(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Result<Nam
         root: start.dentry().clone(),
         r_seq: start.dentry().rename_lock().read_seqbegin(),
         dir: start.dentry().clone(),
-        crossed: Vec::new(),
+        crossings: Vec::new(),
         pending: parts(path),
         total_link_count: 0,
         lookup_no_symlinks: false,

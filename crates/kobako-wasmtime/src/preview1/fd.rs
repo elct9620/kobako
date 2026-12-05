@@ -454,7 +454,7 @@ pub(crate) fn readdir(
             }
         }
     };
-    let listed = dir.iterate_dir(&mut DirContext::new(0, &mut actor));
+    let answer = dir.iterate_dir(&mut DirContext::new(0, &mut actor));
     // The last entry written whole goes on from where the listing stopped,
     // as `getdents64` sets the last `d_off` from `f_pos`.
     if let Some(at) = last_whole {
@@ -464,7 +464,7 @@ pub(crate) fn readdir(
     // listing an error stopped answers the error over what it wrote. Linux's
     // `getdents64` answers the bytes and leaves the error to the next call,
     // which a preview1 guest never makes.
-    match listed.err().map(Into::into).or(write_error) {
+    match answer.err().map(Into::into).or(write_error) {
         Some(error) => Err(error),
         None => Ok(used),
     }

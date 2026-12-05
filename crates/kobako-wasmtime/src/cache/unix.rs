@@ -78,12 +78,12 @@ impl PrivateDir {
         let mut found = Vec::new();
         while let Some(Ok(entry)) = entries.read() {
             let name = entry.file_name();
-            let modified = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)
+            let mtime = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)
                 .ok()
                 .and_then(|stat| u64::try_from(stat.st_mtime).ok())
                 .map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
-            if let Some(modified) = modified {
-                found.push((OsStr::from_bytes(name.to_bytes()).to_owned(), modified));
+            if let Some(mtime) = mtime {
+                found.push((OsStr::from_bytes(name.to_bytes()).to_owned(), mtime));
             }
         }
         found

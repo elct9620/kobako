@@ -465,7 +465,7 @@ impl RequestBody {
 
     /// The next part of the body for the seam, waking writers the room it
     /// frees.
-    fn poll_part(&self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, BodyFailed>>> {
+    fn poll_part(&self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, BodyFailure>>> {
         let mut pipe = self.pipe();
         if !pipe.buffer.is_empty() {
             let part = pipe.buffer.split().freeze();
@@ -475,7 +475,7 @@ impl RequestBody {
         }
         match pipe.end {
             BodyEnd::Finished | BodyEnd::Closed => Poll::Ready(None),
-            BodyEnd::Failed(code) => Poll::Ready(Some(Err(BodyFailed(code)))),
+            BodyEnd::Failed(code) => Poll::Ready(Some(Err(BodyFailure(code)))),
             BodyEnd::Open => {
                 pipe.reader = Some(cx.waker().clone());
                 Poll::Pending
@@ -504,15 +504,15 @@ impl Eq for RequestBody {}
 /// Why a request body ended unfinished, carried through hyper to the
 /// exchange it fails.
 #[derive(Debug)]
-struct BodyFailed(HttpError);
+struct BodyFailure(HttpError);
 
-impl std::fmt::Display for BodyFailed {
+impl std::fmt::Display for BodyFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("the request body ended unfinished")
     }
 }
 
-impl std::error::Error for BodyFailed {}
+impl std::error::Error for BodyFailure {}
 
 /// A request body as hyper sends it, one part at a time.
 struct StreamedBody(Arc<RequestBody>);
@@ -527,12 +527,12 @@ impl Drop for StreamedBody {
 
 impl Body for StreamedBody {
     type Data = Bytes;
-    type Error = BodyFailed;
+    type Error = BodyFailure;
 
     fn poll_frame(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<http_body::Frame<Bytes>, BodyFailed>>> {
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, BodyFailure>>> {
         self.0
             .poll_part(cx)
             .map(|part| part.map(|part| part.map(http_body::Frame::data)))
@@ -1314,8 +1314,8 @@ impl HttpError {
     /// answers as an open connection's failure does, as the TLS handshake's
     /// does, so a failure answers one code wherever in the exchange it lands.
     fn from_hyper(err: &hyper::Error) -> Self {
-        if let Some(BodyFailed(code)) =
-            std::error::Error::source(err).and_then(|source| source.downcast_ref::<BodyFailed>())
+        if let Some(BodyFailure(code)) =
+            std::error::Error::source(err).and_then(|source| source.downcast_ref::<BodyFailure>())
         {
             return *code;
         }

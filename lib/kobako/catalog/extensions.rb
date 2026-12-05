@@ -43,25 +43,25 @@ module Kobako
       # One provider shared by several Extensions is invoked once and its
       # result shared, so provider identity is resource identity.
       def resolve
-        resolved = {} # : Hash[String, untyped]
+        objects = {} # : Hash[String, untyped]
         by_provider = {} # : Hash[untyped, untyped]
         by_provider.compare_by_identity
-        @entries.each { |extension| resolve_backend(extension, resolved, by_provider) }
-        resolved
+        @entries.each { |extension| resolve_backend(extension, objects, by_provider) }
+        objects
       end
 
       private
 
       def object_of(backend) = backend.object.nil? ? Kobako::Unresolved : backend.object
 
-      def resolve_backend(extension, resolved, by_provider)
+      def resolve_backend(extension, objects, by_provider)
         backend = extension.backend
         return unless backend
 
         provider = backend.provider
         return if provider.nil?
 
-        resolved[backend.path.to_s] = by_provider.fetch(provider) { by_provider[provider] = provider.call }
+        objects[backend.path.to_s] = by_provider.fetch(provider) { by_provider[provider] = provider.call }
       end
 
       def validate(extension)

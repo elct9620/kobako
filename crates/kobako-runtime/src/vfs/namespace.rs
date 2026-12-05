@@ -17,13 +17,13 @@ use crate::Errno;
 /// One mount standing on a dentry of another, as Linux's `struct mount` keeps
 /// `mnt_parent` and `mnt_mountpoint`. The mount point is held while the mount
 /// stands, so a walk finds that one dentry and no other.
-struct Mounted {
+struct ChildMount {
     parent: Arc<VfsMount>,
     mountpoint: Arc<Dentry>,
     mnt: Arc<VfsMount>,
 }
 
-impl Drop for Mounted {
+impl Drop for ChildMount {
     fn drop(&mut self) {
         self.mountpoint.unpin_mountpoint();
     }
@@ -42,7 +42,7 @@ struct PinnedMountpoint {
 #[derive(Default, Clone)]
 pub(crate) struct MntNamespace {
     root: Option<Arc<VfsMount>>,
-    mounted: Vec<Arc<Mounted>>,
+    children: Vec<Arc<ChildMount>>,
 }
 
 impl MntNamespace {
@@ -69,7 +69,7 @@ impl MntNamespace {
                 Some(&("/", root)) => Some(Arc::clone(root)),
                 Some(_) => Some(init_rootfs(cred, mounts.iter().map(|(at, _)| *at))),
             },
-            mounted: Vec::new(),
+            children: Vec::new(),
         };
         let Some(root) = namespace.root.clone() else {
             return Ok(namespace);
@@ -92,7 +92,7 @@ impl MntNamespace {
     /// Stand `mnt` on `pinned`, marking its dentry a mount point.
     fn mount(&mut self, pinned: PinnedMountpoint, mnt: &Arc<VfsMount>) {
         pinned.mountpoint.d_set_mounted();
-        self.mounted.push(Arc::new(Mounted {
+        self.children.push(Arc::new(ChildMount {
             parent: pinned.parent,
             mountpoint: pinned.mountpoint,
             mnt: Arc::clone(mnt),
@@ -146,7 +146,7 @@ impl MntNamespace {
         mnt: &Arc<VfsMount>,
         dentry: &Arc<Dentry>,
     ) -> Option<Arc<VfsMount>> {
-        self.mounted
+        self.children
             .iter()
             .find(|child| Arc::ptr_eq(&child.parent, mnt) && Arc::ptr_eq(&child.mountpoint, dentry))
             .map(|child| Arc::clone(&child.mnt))
@@ -158,7 +158,7 @@ impl MntNamespace {
     /// mount again by its path, so a pinned name going would open what the
     /// mount hides to the next.
     pub(crate) fn pins(&self, dentry: &Arc<Dentry>) -> bool {
-        self.mounted
+        self.children
             .iter()
             .any(|child| child.mountpoint.is_subdir(dentry))
     }
@@ -166,7 +166,7 @@ impl MntNamespace {
     /// Whether any mount stands beneath `mnt`, as Linux finds its `mnt_mounts`
     /// not empty.
     pub(crate) fn has_children(&self, mnt: &Arc<VfsMount>) -> bool {
-        self.mounted
+        self.children
             .iter()
             .any(|child| Arc::ptr_eq(&child.parent, mnt))
     }

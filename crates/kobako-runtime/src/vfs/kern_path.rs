@@ -107,10 +107,10 @@ impl KernPath {
             create: true,
             ..*how
         };
-        let opened = atomic_open(nd.mnt.sb(), nd.dentry(), &child, &how)?;
-        match opened.file {
+        let outcome = atomic_open(nd.mnt.sb(), nd.dentry(), &child, &how)?;
+        match outcome.file {
             Some(file) => Ok(file),
-            None => opened.spliced.unwrap_or(child).open(&how),
+            None => outcome.spliced.unwrap_or(child).open(&how),
         }
     }
 

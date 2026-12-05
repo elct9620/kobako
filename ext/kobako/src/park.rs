@@ -103,10 +103,10 @@ impl ThreadParker for RubyParker {
             #[cfg(unix)]
             Self::Pipe(pipe) => match pipe.wait(until) {
                 Ok(true) => {}
-                Ok(false) => Task::current().signal(),
+                Ok(false) => task.signal(),
                 Err(error) => {
                     current::keep(error);
-                    Task::current().signal();
+                    task.signal();
                 }
             },
             Self::Own(parker) => {

@@ -176,7 +176,11 @@ async fn ask(conf: Conf, name: String) -> Result<Vec<IpAddr>, LookupError> {
         for (place, server) in conf.nameservers.iter().enumerate() {
             match exchange(*server, &name, conf.timeout_of(place)).await {
                 Ok(Some(found)) => return Ok(found),
-                Err(err) if err.get_ref().is_some_and(|inner| inner.is::<Unopened>()) => {
+                Err(err)
+                    if err
+                        .get_ref()
+                        .is_some_and(|inner| inner.is::<UnopenedSocket>()) =>
+                {
                     return Err(LookupError::Again)
                 }
                 _ => {}
@@ -189,15 +193,15 @@ async fn ask(conf: Conf, name: String) -> Result<Vec<IpAddr>, LookupError> {
 /// A socket that could not open, which ends the lookup, as `res_send` gives
 /// up once `socket` fails rather than ask the next server.
 #[derive(Debug)]
-struct Unopened(io::Error);
+struct UnopenedSocket(io::Error);
 
-impl fmt::Display for Unopened {
+impl fmt::Display for UnopenedSocket {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "the socket could not open: {}", self.0)
     }
 }
 
-impl std::error::Error for Unopened {}
+impl std::error::Error for UnopenedSocket {}
 
 /// Ask `server` for `name`'s AAAA and A records, as glibc's `send_dg` asks:
 /// both at once, then, when the time runs out with one replied, the other
@@ -386,7 +390,7 @@ impl WatchedSocket<mio::net::UdpSocket> {
     /// that server alone.
     fn connect_udp(server: SocketAddr) -> io::Result<Self> {
         let socket = mio::net::UdpSocket::bind(super::any_address_of(server))
-            .map_err(|err| io::Error::other(Unopened(err)))?;
+            .map_err(|err| io::Error::other(UnopenedSocket(err)))?;
         socket.connect(server)?;
         Self::watch(socket, false)
     }

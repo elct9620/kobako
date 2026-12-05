@@ -545,7 +545,7 @@ fn define_wait_errors(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     let errno = mrb.module_get(c"Errno")?;
     let again: ExceptionClass = errno.const_get(mrb, c"EAGAIN")?;
     let in_progress: ExceptionClass = errno.const_get(mrb, c"EINPROGRESS")?;
-    for (module, eagain, ewouldblock, einprogress) in [
+    for (module, eagain_wait, ewouldblock_wait, einprogress_wait) in [
         (
             c"WaitReadable",
             c"EAGAINWaitReadable",
@@ -560,10 +560,10 @@ fn define_wait_errors(mrb: &Mrb, io: RClass) -> Result<(), Error> {
         ),
     ] {
         let marker = io.define_module(mrb, module)?;
-        let class = io.define_error(mrb, eagain, again)?;
+        let class = io.define_error(mrb, eagain_wait, again)?;
         class.include_module(mrb, marker)?;
-        io.const_set(mrb, ewouldblock, class)?;
-        io.define_error(mrb, einprogress, in_progress)?
+        io.const_set(mrb, ewouldblock_wait, class)?;
+        io.define_error(mrb, einprogress_wait, in_progress)?
             .include_module(mrb, marker)?;
     }
     Ok(())

@@ -138,7 +138,7 @@ pub(crate) enum Resource {
 /// time alone, as a sleep does.
 pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -> T {
     let current = Task::current();
-    let (paused_before, run_delay_before) = {
+    let (paused_time_before, run_delay_before) = {
         let state = current.state();
         (state.paused_time(), state.run_delay)
     };
@@ -146,7 +146,7 @@ pub(crate) fn wait_on<T>(resource: Option<Resource>, wait: impl FnOnce() -> T) -
     if let Some(resource) = resource {
         let mut state = current.state();
         let run_delay = state.run_delay.saturating_sub(run_delay_before);
-        let paused_time = state.paused_time().saturating_sub(paused_before);
+        let paused_time = state.paused_time().saturating_sub(paused_time_before);
         state
             .pauses
             .delays

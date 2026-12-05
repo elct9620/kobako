@@ -13,7 +13,7 @@ module Kobako
 
       def object_of: (untyped backend) -> untyped
 
-      def resolve_backend: (untyped extension, Hash[String, untyped] resolved, Hash[untyped, untyped] by_provider) -> void
+      def resolve_backend: (untyped extension, Hash[String, untyped] objects, Hash[untyped, untyped] by_provider) -> void
 
       def validate: (untyped extension) -> void
 

@@ -73,7 +73,7 @@ impl Driver {
         store
             .gc_heap_grow(GC_HEAP_PAGE)
             .map_err(|err| Trap::Other(format!("failed to create the Sandbox's GC heap: {err}")))?;
-        let declared_size = limiter::declared_size(self.instance_pre.module());
+        let declared_size = limiter::declared_size_of(self.instance_pre.module());
         store.data().memory_budget().arm(declared_size);
         trap::arm_ticks(&mut store);
         Ok(store)

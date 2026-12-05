@@ -15,7 +15,7 @@ const TABLE_ENTRY: usize = size_of::<usize>();
 /// The bytes the memories and tables `module` defines start with, which
 /// wasmtime reports as their count and the largest initial size, so a module
 /// whose sizes differ is granted the largest for each.
-pub(crate) fn declared_size(module: &Module) -> usize {
+pub(crate) fn declared_size_of(module: &Module) -> usize {
     let required = module.resources_required();
     let memory = to_usize(required.max_initial_memory_size).saturating_mul(PAGE);
     let table = to_usize(required.max_initial_table_size).saturating_mul(TABLE_ENTRY);

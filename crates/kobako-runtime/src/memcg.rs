@@ -130,13 +130,16 @@ pub struct GrowthCharge {
 /// inner state stays private.
 #[derive(Clone, Debug)]
 pub struct MemoryLimitExceeded {
-    requested: usize,
+    requested_size: usize,
     limit: usize,
 }
 
 impl MemoryLimitExceeded {
-    fn new(requested: usize, limit: usize) -> Self {
-        Self { requested, limit }
+    fn new(requested_size: usize, limit: usize) -> Self {
+        Self {
+            requested_size,
+            limit,
+        }
     }
 }
 
@@ -146,7 +149,7 @@ impl std::fmt::Display for MemoryLimitExceeded {
             f,
             "memory usage exceeded memory_limit: \
              requested={} bytes, limit={} bytes",
-            self.requested, self.limit
+            self.requested_size, self.limit
         )
     }
 }

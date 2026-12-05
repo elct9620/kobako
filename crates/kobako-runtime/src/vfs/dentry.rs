@@ -788,14 +788,14 @@ impl Dentries {
     ) -> Result<Arc<Dentry>, Errno> {
         let at = key(parent, name);
         loop {
-            let waited = {
+            let dentry = {
                 let table = self.hashtables.dentry_hashtable();
                 if let Some(found) = table.get(&at) {
                     return Ok(found);
                 }
                 let mut in_lookup = self.hashtables.in_lookup_hashtable();
                 match in_lookup.get(&at) {
-                    Some(waited) => waited,
+                    Some(dentry) => dentry,
                     None => {
                         let made = Dentry::new(
                             Some(parent.clone()),
@@ -809,12 +809,12 @@ impl Dentries {
                     }
                 }
             };
-            if waited.wait_lookup()? {
-                return Ok(waited);
+            if dentry.wait_lookup()? {
+                return Ok(dentry);
             }
-            let (above, called) = waited.parent_and_name();
-            if waited.hashed() && Arc::ptr_eq(&above, parent) && called == name {
-                return Ok(waited);
+            let (above, called) = dentry.parent_and_name();
+            if dentry.hashed() && Arc::ptr_eq(&above, parent) && called == name {
+                return Ok(dentry);
             }
         }
     }
