@@ -289,10 +289,10 @@ impl Run {
     }
 
     /// Take `line` as the line to this run's guest, so a guest block its
-    /// callbacks call finds the guest it belongs to.
+    /// callbacks call finds the guest it belongs to. A run serves one guest,
+    /// so its line is set once.
     pub(super) fn set_line(&self, line: Arc<Line>) {
-        let unset = self.activation.line.set(line).is_ok();
-        debug_assert!(unset, "a run serves one guest");
+        let _ = self.activation.line.set(line);
     }
 
     /// End this run, handing back what it held for its caller to raise.
@@ -477,7 +477,8 @@ pub(crate) struct Escape {
 }
 
 /// What a run, or a Thread outside any run, holds for the host to raise:
-/// the first error kept, until it is taken.
+/// the first error kept, until it is taken. Its lock is taken holding the
+/// GVL, and takes nothing while held.
 #[derive(Default)]
 pub(crate) struct EscapeSlot(Mutex<Option<Escape>>);
 

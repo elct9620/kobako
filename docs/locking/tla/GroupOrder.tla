@@ -49,8 +49,9 @@ Groups == [
   \* edge: a fork never waits for it, and a run waits holding nothing.
   gate     |-> {"fork_gate"},
   \* The runs in progress, which a fork checks and a run enters, and each
-  \* run's own: the activation of each run within it, what each of those
-  \* holds for the host, and the Ruby objects it pins.
+  \* run's own: the activation of each run within it, what each of those,
+  \* or a Thread outside any run, holds for the host, and the Ruby objects it
+  \* pins.
   runs     |-> {"RUNS", "run_escape", "run_activations", "run_pins"},
   \* A sampled run's trace, written by its tracepoints, which call nothing
   \* while they hold it.
