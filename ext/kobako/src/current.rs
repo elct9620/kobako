@@ -63,11 +63,11 @@ pub(crate) fn task() -> Option<Task> {
 /// that made the call to raise; the first one kept wins. Ruby raises into a
 /// wait of its own alone, which Windows has none of.
 #[cfg(unix)]
-pub(crate) fn keep(raised: MagnusError) {
+pub(crate) fn keep(error: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
-    with_own(thread, |own| run::keep_first(&own.escape, raised));
+    with_own(thread, |own| run::keep_first(&own.escape, error));
 }
 
 /// What Ruby raised into a wait of the calling Thread, taken to raise.

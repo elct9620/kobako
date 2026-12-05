@@ -141,11 +141,11 @@ fn out_of_descriptors(ruby: &Ruby, err: &io::Error) -> bool {
 /// naming the path otherwise.
 fn refusal(ruby: &Ruby, path: &str, err: &io::Error) -> MagnusError {
     if let Some(code) = err.raw_os_error().filter(|_| out_of_descriptors(ruby, err)) {
-        if let Ok(raised) = ruby
+        if let Ok(exception) = ruby
             .exception_system_call_error()
             .new_instance((path.to_string(), code))
         {
-            return MagnusError::from(raised);
+            return MagnusError::from(exception);
         }
     }
     MagnusError::new(

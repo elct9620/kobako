@@ -212,13 +212,13 @@ fn answer_of(
     arm: Symbol,
     body: RString,
     kind: Option<RString>,
-    raised: Option<magnus::Exception>,
+    raised_exception: Option<magnus::Exception>,
 ) -> Option<Answer> {
     match arm.name().ok()?.as_ref() {
         ARM_OK => Some(Answer::new(CallReply::Ok(crate::to_bytes(body)))),
         ARM_BREAK => Some(Answer::new(CallReply::Break)),
         ARM_FAULT => {
-            let exception = super::exception_of(ruby, &MagnusError::from(raised?))?;
+            let exception = super::exception_of(ruby, &MagnusError::from(raised_exception?))?;
             Some(Answer::with_exception(
                 CallReply::Fault(Fault::new(
                     FaultKind::from_name(&kind?.to_string().ok()?)?,

@@ -350,7 +350,7 @@ impl Task {
         PARKER
             .get()
             .and_then(|parker| parker.current())
-            .or_else(|| CARRIED.with(|carried| carried.borrow().clone()))
+            .or_else(|| CARRIED.with(|slot| slot.borrow().clone()))
             .unwrap_or_else(|| OWN.with(Clone::clone))
     }
 
@@ -362,11 +362,11 @@ impl Task {
 
         impl Drop for Before {
             fn drop(&mut self) {
-                CARRIED.with(|carried| *carried.borrow_mut() = self.0.take());
+                CARRIED.with(|slot| *slot.borrow_mut() = self.0.take());
             }
         }
 
-        let _before = Before(CARRIED.with(|carried| carried.replace(Some(self.clone()))));
+        let _before = Before(CARRIED.with(|slot| slot.replace(Some(self.clone()))));
         f()
     }
 

@@ -115,7 +115,7 @@ fn forward_to_dispatch(
     let answer = dispatch(target, &method_name, block, &payload);
     // Asked on every arm: a failure the Service rescued is spent, and one
     // it did not is this answer's, whichever Call's block raised it.
-    let raised = super::block_exit::BLOCK_RAISE.take(kobako.mrb());
+    let block_error = super::block_exit::BLOCK_RAISE.take(kobako.mrb());
     match answer {
         // A dispatch return value the guest's codec cannot read raises in
         // the calling guest code.
@@ -126,7 +126,7 @@ fn forward_to_dispatch(
         // The fault arm is the normal path for a Service raising. The
         // envelope typed it, so there is nothing left to decode and no
         // codec to consult.
-        Err(DispatchError::Fault(fault)) => match (fault.kind, raised) {
+        Err(DispatchError::Fault(fault)) => match (fault.kind, block_error) {
             // The Service did not rescue what a block it ran raised, so
             // the exception continues from where it was raised — the same
             // thing it would do with no host in between. A `block` fault

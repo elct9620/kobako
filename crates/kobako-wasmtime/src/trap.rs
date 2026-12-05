@@ -124,19 +124,19 @@ const OUT_OF_MEMORY: &str = "NoMemoryError";
 /// for want of the room, as an allocator with none traps or a GC heap
 /// allocation fails.
 pub(crate) fn charged_to_budget(trap: Trap, limiter: &MemoryLimiter) -> Trap {
-    match (limiter.refused(), trap) {
-        (Some(refused), Trap::Other(_)) => Trap::MemoryLimit(refused.to_string()),
+    match (limiter.refusal(), trap) {
+        (Some(refusal), Trap::Other(_)) => Trap::MemoryLimit(refusal.to_string()),
         (_, trap) => trap,
     }
 }
 
 /// What `outcome` completes a run as: a guest that ended raising
-/// `NoMemoryError` after the budget refused a growth failed as the budget's,
+/// `NoMemoryError` after the budget refusal a growth failed as the budget's,
 /// while one that collected and went on answers its own outcome.
 pub(crate) fn completion_of(outcome: Outcome, limiter: &MemoryLimiter) -> Completion {
-    match (&outcome, limiter.refused()) {
-        (Outcome::Panic(panic), Some(refused)) if panic.error.name == OUT_OF_MEMORY => {
-            Completion::Trap(Trap::MemoryLimit(refused.to_string()))
+    match (&outcome, limiter.refusal()) {
+        (Outcome::Panic(panic), Some(refusal)) if panic.error.name == OUT_OF_MEMORY => {
+            Completion::Trap(Trap::MemoryLimit(refusal.to_string()))
         }
         _ => Completion::Outcome(outcome),
     }

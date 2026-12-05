@@ -422,10 +422,10 @@ fn io_advise(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
     // SAFETY: `fd` is a descriptor this guest may reach; the call only reads
     // its arguments.
-    let refused =
+    let code =
         unsafe { raw::posix_fadvise(fd, offset.unwrap_or(0), len.unwrap_or(0), advice as c_int) };
-    if refused != 0 {
-        let err = io::Error::from_raw_os_error(refused);
+    if code != 0 {
+        let err = io::Error::from_raw_os_error(code);
         return Err(errno::from_io(mrb, &err, &label_of(mrb, self_)));
     }
     Ok(qnil().as_value())

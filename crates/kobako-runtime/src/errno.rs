@@ -191,11 +191,11 @@ impl Errno {
     /// the guest. A layer knowing what a failure means within it, as a Bind
     /// names cap-std's refusal, answers that before asking this.
     pub(crate) fn from_io_error(err: &io::Error) -> Self {
-        if let Some(CarriedErrno(carried)) = err
+        if let Some(CarriedErrno(errno)) = err
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<CarriedErrno>())
         {
-            return carried.clone();
+            return errno.clone();
         }
         use rustix::io::Errno as HostErrno;
         match HostErrno::from_io_error(err) {

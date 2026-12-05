@@ -911,7 +911,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
     for (name, value) in &parts.headers {
         fields
             .append(name, value)
-            .map_err(|refused| header_error(mrb, name, refused))?;
+            .map_err(|error| header_error(mrb, name, error))?;
     }
     let request = OutgoingRequest::new(fields);
     let failed = |what: &str| errno::io_error(mrb, what);
@@ -1030,8 +1030,8 @@ fn carries_body(status: u16) -> bool {
 }
 
 /// The `ArgumentError` for a header `name` WASI refuses as `refused` says.
-fn header_error(mrb: &Mrb, name: &str, refused: HeaderError) -> Error {
-    let message = match refused {
+fn header_error(mrb: &Mrb, name: &str, error: HeaderError) -> Error {
+    let message = match error {
         HeaderError::Forbidden => format!("header {name} cannot be set, as the host writes it"),
         HeaderError::InvalidSyntax | HeaderError::Immutable => {
             format!("header {name} is not a valid HTTP field")

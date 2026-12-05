@@ -58,12 +58,12 @@ fn to_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let nat64 = Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0);
     let local_nat64 = Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0);
     let compatible = Ipv6Addr::UNSPECIFIED;
-    let carried = Ipv4Addr::from((u128::from(ip) & 0xffff_ffff) as u32);
+    let ipv4 = Ipv4Addr::from((u128::from(ip) & 0xffff_ffff) as u32);
     match is_within_v6(ip, nat64, 96)
         || is_within_v6(ip, local_nat64, 96)
-        || (is_within_v6(ip, compatible, 96) && u32::from(carried) > 1)
+        || (is_within_v6(ip, compatible, 96) && u32::from(ipv4) > 1)
     {
-        true => Some(carried),
+        true => Some(ipv4),
         false => None,
     }
 }

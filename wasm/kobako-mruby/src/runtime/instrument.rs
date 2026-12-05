@@ -61,10 +61,9 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
     };
     let ran: Result<Value, Error> = block.call(mrb, (payload,));
     let exception = match &ran {
-        Err(Error::Exception(raised)) if raised.as_break().is_none() => Some((
-            raised.classname(mrb),
-            Error::Exception(*raised).message(mrb),
-        )),
+        Err(Error::Exception(error)) if error.as_break().is_none() => {
+            Some((error.classname(mrb), Error::Exception(*error).message(mrb)))
+        }
         _ => None,
     };
     // A field that cannot be read is left out and counted, as OpenTelemetry

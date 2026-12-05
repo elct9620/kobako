@@ -198,12 +198,12 @@ impl EgressProxy {
             for credential in credentials {
                 let header = credential.placement.header();
                 let placeholder = credential.placeholder.as_bytes();
-                let carried = headers
+                let occurrences = headers
                     .iter()
                     .filter(|(name, _)| name.eq_ignore_ascii_case(header))
                     .map(|(_, value)| occurrences_of(placeholder, value))
                     .sum::<usize>();
-                match carried {
+                match occurrences {
                     0 => continue,
                     1 => {}
                     _ => return None,

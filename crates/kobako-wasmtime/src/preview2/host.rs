@@ -928,7 +928,7 @@ impl SocketsHost for Invocation {
                 .as_ref()
                 .map(|addr| to_socket_addr(addr, socket_file.family));
             // Its size is judged before its address, as wasmtime's send asks.
-            let refused = if datagram.data.len() > MAX_DATAGRAM {
+            let error = if datagram.data.len() > MAX_DATAGRAM {
                 Some(ErrorCode::DatagramTooLarge)
             } else if addressed.is_some_and(|addr| addr != socket_file.sock.getname(true).ok()) {
                 Some(ErrorCode::InvalidArgument)
@@ -939,7 +939,7 @@ impl SocketsHost for Invocation {
                     Err(err) => Some(to_error_code(&err)),
                 }
             };
-            match refused {
+            match error {
                 None => sent += 1,
                 Some(code) if sent == 0 => return Err(code.into()),
                 Some(_) => break,

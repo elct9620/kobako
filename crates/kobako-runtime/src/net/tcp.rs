@@ -226,9 +226,9 @@ impl TcpSock {
     /// Hold the guest's `net:connect` span until its connect settles, or
     /// close it now with the failure that ended it: `refused` before the
     /// SYN, or the dial's own as it started.
-    fn trace_connect(&self, span: Span, refused: Option<&Errno>) {
+    fn trace_connect(&self, span: Span, error: Option<&Errno>) {
         let mut state = self.state();
-        match (refused.or(state.inet.err.as_ref()), &state.phase) {
+        match (error.or(state.inet.err.as_ref()), &state.phase) {
             (Some(err), _) => span.exit(&[(EXCEPTION, Value::errno_exception(err))]),
             (None, Phase::Connecting) => state.connect_span = Some(span.detach()),
             (None, _) => span.exit(&[]),

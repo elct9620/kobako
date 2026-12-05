@@ -651,7 +651,7 @@ impl Nameidata {
             created,
             spliced,
         } = match (asked, &create_error) {
-            (Err(Errno::NotFound), Some(refused)) => return Err(refused.clone()),
+            (Err(Errno::NotFound), Some(error)) => return Err(error.clone()),
             (asked, _) => asked?,
         };
         let child = spliced.unwrap_or(given);

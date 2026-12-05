@@ -105,8 +105,8 @@ pub(crate) fn restart_call<T>(
         if restart {
             sched::exit_to_user_mode();
         }
-        if let Some(raised) = current::take_held() {
-            return Err(raised);
+        if let Some(error) = current::take_held() {
+            return Err(error);
         }
         if !restart {
             return Ok(answer);

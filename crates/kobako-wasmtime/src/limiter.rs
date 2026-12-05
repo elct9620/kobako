@@ -36,7 +36,7 @@ fn to_usize(size: Option<u64>) -> usize {
 pub(crate) struct MemoryLimiter {
     budget: Arc<MemoryBudget>,
     pending: Option<GrowthCharge>,
-    refused: Option<MemoryLimitExceeded>,
+    refusal: Option<MemoryLimitExceeded>,
 }
 
 impl MemoryLimiter {
@@ -44,7 +44,7 @@ impl MemoryLimiter {
         Self {
             budget,
             pending: None,
-            refused: None,
+            refusal: None,
         }
     }
 
@@ -56,8 +56,8 @@ impl MemoryLimiter {
     /// The last growth the budget refused. The guest only sees the growth
     /// fail, so this is what tells a run that then fails apart as the
     /// budget's.
-    pub(crate) fn refused(&self) -> Option<&MemoryLimitExceeded> {
-        self.refused.as_ref()
+    pub(crate) fn refusal(&self) -> Option<&MemoryLimitExceeded> {
+        self.refusal.as_ref()
     }
 
     /// A growth the budget refuses fails, as `memory.grow` answers -1, rather
@@ -70,7 +70,7 @@ impl MemoryLimiter {
                 Ok(true)
             }
             Err(refusal) => {
-                self.refused = Some(refusal);
+                self.refusal = Some(refusal);
                 Ok(false)
             }
         }

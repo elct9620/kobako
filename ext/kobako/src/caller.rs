@@ -110,7 +110,7 @@ fn take_guest_thread(
         match woken {
             Ok(Some(guest)) => break Ok(guest),
             Ok(None) => {}
-            Err(raised) => break Err(raised),
+            Err(error) => break Err(error),
         }
     };
     waiter.end();
@@ -386,8 +386,8 @@ fn take_released(line: &handoff::Line, task: &Task) -> Message {
         match line.take_parked() {
             Ok(Some(message)) => return message,
             Ok(None) => keep_held_jump(run::hold_interrupts),
-            Err(raised) => {
-                run::keep(raised);
+            Err(error) => {
+                run::keep(error);
                 task.interrupt();
             }
         }

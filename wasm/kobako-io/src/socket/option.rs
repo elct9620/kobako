@@ -271,7 +271,7 @@ fn socket_setsockopt(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, E
     socket
         .set_option(mrb, option, int)?
         .map(|()| 0.into_value(mrb))
-        .map_err(|refused| refused.into_error(mrb, level, Call::Set))
+        .map_err(|refusal| refusal.into_error(mrb, level, Call::Set))
 }
 
 /// Why a socket answered no option: WASI's error, an option WASI has no call
@@ -409,7 +409,7 @@ fn set_inet_option(
         (SOL_SOCKET, SO_SNDBUF) => socket.set_send_buffer_size(to_buffer_size(int)),
         (IPPROTO_IP, IP_TTL) => match to_hop_limit(int) {
             Ok(limit) => socket.set_hop_limit(limit),
-            Err(refused) => return Some(Err(refused)),
+            Err(refusal) => return Some(Err(refusal)),
         },
         _ => return None,
     };
@@ -516,7 +516,7 @@ fn socket_getsockopt(
     let level = level_of(mrb, level)?;
     let optname = optname_of(mrb, level, optname)?;
     let read = socket.option_of(mrb, (level, optname))?;
-    let value = read.map_err(|refused| refused.into_error(mrb, level, Call::Get))?;
+    let value = read.map_err(|refusal| refusal.into_error(mrb, level, Call::Get))?;
     let option = SockOption {
         family: AF_INET,
         level,

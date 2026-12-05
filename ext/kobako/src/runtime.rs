@@ -97,9 +97,9 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
             class_name(ruby, *class),
             message.to_string(),
         )),
-        ErrorType::Exception(raised) => Some(Exception::new(
-            class_name(ruby, raised.class()),
-            raised
+        ErrorType::Exception(exception) => Some(Exception::new(
+            class_name(ruby, exception.class()),
+            exception
                 .funcall::<_, _, RString>("message", ())
                 .and_then(|message| to_utf8(ruby, message))
                 .unwrap_or_default(),

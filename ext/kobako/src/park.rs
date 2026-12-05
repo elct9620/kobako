@@ -106,8 +106,8 @@ impl ThreadParker for RubyParker {
                 match pipe.wait(until) {
                     Ok(true) => {}
                     Ok(false) => Task::current().signal(),
-                    Err(raised) => {
-                        current::keep(raised);
+                    Err(error) => {
+                        current::keep(error);
                         Task::current().signal();
                     }
                 }

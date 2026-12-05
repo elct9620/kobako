@@ -196,7 +196,7 @@ fn to_error(ruby: &Ruby, err: MagnusError) -> Errno {
         .unwrap_or_else(|| {
             Errno::Other(
                 exception_of(ruby, &err)
-                    .map(|raised| format!("{}: {}", raised.class, raised.message))
+                    .map(|exception| format!("{}: {}", exception.class, exception.message))
                     .unwrap_or_default(),
             )
         })

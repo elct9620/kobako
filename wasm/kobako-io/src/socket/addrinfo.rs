@@ -664,11 +664,11 @@ fn addrinfo_ipv6_to_ipv4(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let IpAddr::V6(ip) = info.ip else {
         return Ok(qnil().as_value());
     };
-    let carried = ip
+    let ipv4 = ip
         .to_ipv4_mapped()
         .or_else(|| is_v4_compat(&ip).then(|| ip.to_ipv4()).flatten());
     // CRuby's carries the kind and the names over, and no port.
-    let Some(v4) = carried else {
+    let Some(v4) = ipv4 else {
         return Ok(qnil().as_value());
     };
     let mut converted = Addrinfo::new(v4.into(), 0, (info.socktype, info.protocol));
