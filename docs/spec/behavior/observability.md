@@ -26,7 +26,7 @@ A guest can close only its own innermost span, at the frame that opened it. The 
 
 ### Ending a run
 
-A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby. So each scenario reads what the subscriber received and what the caller sees afterwards.
+A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby; a run that never started reaches none. So each scenario reads what the subscriber received and what the caller sees afterwards.
 
 A `throw` carries no exception. So its trace says why the run ended, and the subscriber reads that from the events.
 
