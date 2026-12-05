@@ -35,7 +35,7 @@ module Kobako
 
     def self.observe: (Array[subscriber]? subscribers) { () -> Kobako::Execution } -> Kobako::Execution
 
-    def self.emit_held: (Array[subscriber]? subscribers, Kobako::Execution execution, Exception? held) -> void
+    def self.emit_held: (Array[subscriber]? subscribers, Kobako::Execution execution, Exception? exception) -> void
 
     private
 

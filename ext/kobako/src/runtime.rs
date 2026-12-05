@@ -63,17 +63,17 @@ fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
     verb: &str,
-    held: Option<&run::Escape>,
+    escape: Option<&run::Escape>,
 ) -> Vec<(Key, TraceValue)> {
     let exception = |failure: Exception| vec![(EXCEPTION, TraceValue::from(&failure))];
-    if let Some(held) = held {
-        if let ErrorType::Jump(tag) = held.error().error_type() {
+    if let Some(escape) = escape {
+        if let ErrorType::Jump(tag) = escape.error().error_type() {
             return vec![(
                 Key::Borrowed("aborted"),
                 TraceValue::text(tag.to_string().to_lowercase()),
             )];
         }
-        return exception_of(ruby, held.error())
+        return exception_of(ruby, escape.error())
             .map(exception)
             .unwrap_or_default();
     }
@@ -532,7 +532,7 @@ impl Runtime {
             .as_ref()
             .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let (ran, held, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
+        let (ran, escape, gvl) = caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
             let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
             let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
             grants.extend(networks);
@@ -552,24 +552,24 @@ impl Runtime {
         let snapshot = match ran {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                return Err(match held {
-                    Some(held) => held.into_error(),
+                return Err(match escape {
+                    Some(escape) => escape.into_error(),
                     None => errors::from_invoke(&ruby, error),
                 })
             }
         };
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&ruby, &snapshot, name, held.as_ref()));
+                buffer.exit(root, &root_exit_of(&ruby, &snapshot, name, escape.as_ref()));
             }
             Trace::new(buffer.finish())
         });
         let snapshot = Snapshot::new(snapshot, name, gvl);
-        let Some(held) = held else {
+        let Some(escape) = escape else {
             return Ok((snapshot, trace));
         };
         if let Some(trace) = trace {
-            let exception = held.error().value();
+            let exception = escape.error().value();
             let outcome = gvl::keep_jump(|| {
                 on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception))
             });
@@ -579,7 +579,7 @@ impl Runtime {
                 return Err(error);
             }
         }
-        Err(held.into_error())
+        Err(escape.into_error())
     }
 
     /// What this Runtime's runs are doing now, as `GC.stat` answers the
@@ -604,12 +604,12 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let preamble = to_preamble(&ruby, preamble)?;
         let runtime = self.runtime.clone();
-        let (bytecodes, held, _) =
+        let (bytecodes, escape, _) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
                 Ok(move || runtime.compile(&preamble))
             })?;
-        if let Some(held) = held {
-            return Err(held.into_error());
+        if let Some(escape) = escape {
+            return Err(escape.into_error());
         }
         Ok(bytecodes.map(|bytecodes| {
             ruby.ary_from_iter(

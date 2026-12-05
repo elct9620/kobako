@@ -24,7 +24,7 @@ module Kobako
 
     def run: (Kobako::Transport::Run request, Array[Kobako::Subscribers::subscriber]? subscribers) ?{ (Kobako::Context) -> void } -> Kobako::Execution
 
-    type emitter = ^(Kobako::Snapshot snapshot, Kobako::Trace trace, Exception? held) -> void
+    type emitter = ^(Kobako::Snapshot snapshot, Kobako::Trace trace, Exception? exception) -> void
 
     private
 

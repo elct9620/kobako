@@ -135,9 +135,9 @@ module Kobako
     # returns its Snapshot, so the runtime hands it here, with its trace,
     # once the run has ended and before what ended it is raised again.
     def held_emitter(subscribers)
-      lambda do |snapshot, trace, held|
+      lambda do |snapshot, trace, exception|
         execution = Settlement.new(snapshot, trace, @handles).execution(nil, failed: true)
-        Subscribers.emit_held(subscribers, execution, held)
+        Subscribers.emit_held(subscribers, execution, exception)
       end
     end
 

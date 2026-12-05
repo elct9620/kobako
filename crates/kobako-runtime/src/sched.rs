@@ -316,7 +316,7 @@ thread_local! {
     // What the thread carries out in another's place, while it does.
     static CARRIED_TASK: RefCell<Option<Task>> = const { RefCell::new(None) };
     // The thread's own task, carried whenever it carries out no other.
-    static OWN: Task = Task::default();
+    static OWN_TASK: Task = Task::default();
 }
 
 impl Default for Task {
@@ -351,7 +351,7 @@ impl Task {
             .get()
             .and_then(|parker| parker.current())
             .or_else(|| CARRIED_TASK.with(|slot| slot.borrow().clone()))
-            .unwrap_or_else(|| OWN.with(Clone::clone))
+            .unwrap_or_else(|| OWN_TASK.with(Clone::clone))
     }
 
     /// Carry this task out on the calling thread while `f` runs, as a thread

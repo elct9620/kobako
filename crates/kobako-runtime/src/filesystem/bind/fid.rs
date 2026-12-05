@@ -241,7 +241,7 @@ impl OpenDirFid {
         };
         let mut slot = fid.0.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.upgrade() {
-            Some(open) => open,
+            Some(open_dir) => open_dir,
             None => {
                 *slot = Arc::downgrade(&dir);
                 dir

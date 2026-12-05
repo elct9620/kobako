@@ -173,9 +173,9 @@ impl Activation {
 
     /// Take back what the run holds.
     fn take(&self) -> Option<Escape> {
-        let held = self.escape.take();
+        let escape = self.escape.take();
         self.pending.store(false, Ordering::SeqCst);
-        held
+        escape
     }
 }
 
@@ -488,11 +488,11 @@ impl EscapeSlot {
     pub(crate) fn keep_first(&self, error: MagnusError) {
         let escape = Escape::new(error);
         let spare = {
-            let mut held = lock(&self.0);
-            if held.is_some() {
+            let mut slot = lock(&self.0);
+            if slot.is_some() {
                 Some(escape)
             } else {
-                *held = Some(escape);
+                *slot = Some(escape);
                 None
             }
         };
@@ -506,7 +506,7 @@ impl EscapeSlot {
 
     /// A copy of the error the slot holds, leaving it held.
     fn error(&self) -> Option<MagnusError> {
-        lock(&self.0).as_ref().map(|held| held.error().clone())
+        lock(&self.0).as_ref().map(|escape| escape.error().clone())
     }
 }
 

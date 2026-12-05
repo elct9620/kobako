@@ -54,7 +54,7 @@ pub(crate) fn task() -> Option<Task> {
     let thread = thread()?;
     run::current_run()
         .map(|run| run.task())
-        .or_else(|| with_own(thread, |own| own.task.clone()))
+        .or_else(|| with_thread_task(thread, |thread_task| thread_task.task.clone()))
 }
 
 /// Keep what Ruby raised into a wait of the calling Thread, for the entry
@@ -65,12 +65,12 @@ pub(crate) fn keep(error: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
-    with_own(thread, |own| own.escape.keep_first(error));
+    with_thread_task(thread, |thread_task| thread_task.escape.keep_first(error));
 }
 
 /// What Ruby raised into a wait of the calling Thread, taken to raise.
 pub(crate) fn take_held() -> Option<MagnusError> {
-    with_own(thread()?, |own| own.escape.take())
+    with_thread_task(thread()?, |thread_task| thread_task.escape.take())
         .flatten()
         .map(run::Escape::into_error)
 }
@@ -78,19 +78,19 @@ pub(crate) fn take_held() -> Option<MagnusError> {
 /// Run `f` on what `thread` keeps outside any run, made the first time it is
 /// asked for, on that Thread. None is made while Ruby collects, where nothing
 /// may be allocated.
-fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
-    if let Ok(Some(own)) = thread.ivar_get::<_, Option<&ThreadTask>>(TASK_IVAR) {
-        return Some(f(own));
+fn with_thread_task<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
+    if let Ok(Some(thread_task)) = thread.ivar_get::<_, Option<&ThreadTask>>(TASK_IVAR) {
+        return Some(f(thread_task));
     }
     // SAFETY: `rb_during_gc` only reads whether a collection is under way.
     if unsafe { rb_sys::rb_during_gc() } != 0 {
         return None;
     }
-    let own = ThreadTask {
+    let thread_task = ThreadTask {
         task: Task::default(),
         escape: run::EscapeSlot::default(),
     };
-    let answer = f(&own);
-    thread.ivar_set(TASK_IVAR, own).ok()?;
+    let answer = f(&thread_task);
+    thread.ivar_set(TASK_IVAR, thread_task).ok()?;
     Some(answer)
 }

@@ -191,9 +191,9 @@ pub(crate) fn reenter_as_span<R>(
     if let (Some(span), Some((answer, ending))) = (span, &outcome) {
         match ending {
             None => span.exit(&exit(answer)),
-            Some(Some(held)) => {
+            Some(Some(exception)) => {
                 span.record(&exit(answer));
-                span.exit(&[(EXCEPTION, TraceValue::from(held))]);
+                span.exit(&[(EXCEPTION, TraceValue::from(exception))]);
             }
             Some(None) => drop(span),
         }

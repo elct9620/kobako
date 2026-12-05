@@ -64,10 +64,10 @@ impl Spans {
             let innermost = self
                 .open_spans
                 .last()
-                .is_some_and(|open| open.id == exit.id && open.frame == frame);
+                .is_some_and(|span| span.id == exit.id && span.frame == frame);
             if !innermost {
                 recorder.count_dropped();
-            } else if let Some(span_id) = self.open_spans.pop().and_then(|open| open.span_id) {
+            } else if let Some(span_id) = self.open_spans.pop().and_then(|span| span.span_id) {
                 recorder.exit(span_id, &payload_of(&exit));
             }
         }
