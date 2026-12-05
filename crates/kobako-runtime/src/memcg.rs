@@ -26,6 +26,8 @@ struct Charged {
     /// heap it lands in.
     grown: usize,
     peak: usize,
+    /// The last growth refused since the budget was armed.
+    refusal: Option<MemoryLimitExceeded>,
 }
 
 impl Charged {
@@ -56,6 +58,7 @@ impl MemoryBudget {
         charged.declared = declared;
         charged.grown = 0;
         charged.peak = 0;
+        charged.refusal = None;
     }
 
     /// Stop charging the guest's growth once the run returns, so reading its
@@ -68,6 +71,14 @@ impl MemoryBudget {
     /// growth the budget refused never raises it.
     pub fn peak(&self) -> usize {
         self.charged().peak
+    }
+
+    /// The last growth the budget refused this run, as a cgroup's
+    /// `memory.events` counts each charge past `memory.max`. The guest only
+    /// sees the growth fail, so this is what tells a run that then fails
+    /// apart as the budget's.
+    pub fn refusal(&self) -> Option<MemoryLimitExceeded> {
+        self.charged().refusal.clone()
     }
 
     /// Charge `bytes` the guest's memory, table, or heap grows by, refused
@@ -84,7 +95,9 @@ impl MemoryBudget {
         let total = charged.total();
         if let Some(limit) = self.limit.filter(|&limit| total > limit) {
             charged.grown = before;
-            return Err(MemoryLimitExceeded::new(total, limit));
+            let refusal = MemoryLimitExceeded::new(total, limit);
+            charged.refusal = Some(refusal.clone());
+            return Err(refusal);
         }
         charged.peak = charged.peak.max(total);
         Ok(GrowthCharge { bytes })

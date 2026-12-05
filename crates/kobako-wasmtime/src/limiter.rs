@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kobako_runtime::memcg::{GrowthCharge, MemoryBudget, MemoryLimitExceeded};
+use kobako_runtime::memcg::{GrowthCharge, MemoryBudget};
 use wasmtime::{Module, ResourceLimiter};
 
 /// What one wasm page of a memory takes; the Engine enables no custom page
@@ -29,14 +29,12 @@ fn to_usize(size: Option<u64>) -> usize {
 }
 
 /// wasmtime asks this as a memory, a table, or the GC heap is created or
-/// grows; a growth past the budget fails and is kept as the refusal that a
-/// run failing after it is attributed to. A growth it allowed may still
-/// fail, past the memory's maximum or for want of host memory, and its
-/// charge is then given back.
+/// grows; a growth past the budget fails, and the budget keeps it. A growth
+/// it allowed may still fail, past the memory's maximum or for want of host
+/// memory, and its charge is then given back.
 pub(crate) struct MemoryLimiter {
     budget: Arc<MemoryBudget>,
     pending: Option<GrowthCharge>,
-    refusal: Option<MemoryLimitExceeded>,
 }
 
 impl MemoryLimiter {
@@ -44,20 +42,12 @@ impl MemoryLimiter {
         Self {
             budget,
             pending: None,
-            refusal: None,
         }
     }
 
     /// The budget it charges.
     pub(crate) fn budget(&self) -> &MemoryBudget {
         &self.budget
-    }
-
-    /// The last growth the budget refused. The guest only sees the growth
-    /// fail, so this is what tells a run that then fails apart as the
-    /// budget's.
-    pub(crate) fn refusal(&self) -> Option<&MemoryLimitExceeded> {
-        self.refusal.as_ref()
     }
 
     /// A growth the budget refuses fails, as `memory.grow` answers -1, rather
@@ -69,10 +59,7 @@ impl MemoryLimiter {
                 self.pending = Some(charge);
                 Ok(true)
             }
-            Err(refusal) => {
-                self.refusal = Some(refusal);
-                Ok(false)
-            }
+            Err(_) => Ok(false),
         }
     }
 

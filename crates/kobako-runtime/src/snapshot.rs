@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use crate::dispatch::Exception;
 use crate::error::Trap;
+use crate::memcg::MemoryBudget;
 use crate::sched::{Pauses, Resource};
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use kobako_transport::envelope::{Outcome, SANDBOX_ERROR};
@@ -66,6 +67,34 @@ impl Capture {
 pub enum Completion {
     Outcome(Outcome),
     Trap(Trap),
+}
+
+/// The class a guest's interpreter raises once its allocator answers no
+/// room, as mruby's and CRuby's do.
+const OUT_OF_MEMORY: &str = "NoMemoryError";
+
+/// `trap` ending a run, as `budget` attributes it: once the budget refused a
+/// growth, a run that fails for another reason than its deadline failed for
+/// want of the room, as an allocator with none traps or a GC heap allocation
+/// fails. A service manager reads a cgroup's `memory.events` the same way to
+/// tell a unit that died of its memory limit.
+pub fn charged_to_budget(trap: Trap, budget: &MemoryBudget) -> Trap {
+    match (budget.refusal(), trap) {
+        (Some(refusal), Trap::Other(_)) => Trap::MemoryLimit(refusal.to_string()),
+        (_, trap) => trap,
+    }
+}
+
+/// What `outcome` completes a run as: a guest that ended raising
+/// `NoMemoryError` after `budget` refused a growth failed as the budget's,
+/// while one that collected and went on answers its own outcome.
+pub fn completion_of(outcome: Outcome, budget: &MemoryBudget) -> Completion {
+    match (&outcome, budget.refusal()) {
+        (Outcome::Panic(panic), Some(refusal)) if panic.error.name == OUT_OF_MEMORY => {
+            Completion::Trap(Trap::MemoryLimit(refusal.to_string()))
+        }
+        _ => Completion::Outcome(outcome),
+    }
 }
 
 /// What a span the run `outcome` ends closes with, so the root and the

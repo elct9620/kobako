@@ -12,12 +12,9 @@
 use wasmtime::{Store, StoreHookState, UpdateDeadline};
 
 use crate::invocation::Invocation;
-use crate::limiter::MemoryLimiter;
 use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::memcg::MemoryLimitExceeded;
 use kobako_runtime::sched::{self, FatalSignal};
-use kobako_runtime::snapshot::Completion;
-use kobako_transport::envelope::Outcome;
 
 /// Marker error returned from the epoch-deadline callback when the
 /// wall-clock deadline is exceeded. Downcast from the wasmtime trap
@@ -113,33 +110,6 @@ pub(crate) fn arm_ticks(store: &mut Store<Invocation>) {
     store.epoch_deadline_callback(epoch_deadline_callback);
     store.data_mut().tick();
     store.set_epoch_deadline(1);
-}
-
-/// The class a guest's interpreter raises once its allocator answers no
-/// room, as mruby's and CRuby's do.
-const OUT_OF_MEMORY: &str = "NoMemoryError";
-
-/// `trap` ending a run, as `limiter` attributes it: once the budget refused
-/// a growth, a run that fails for another reason than its deadline failed
-/// for want of the room, as an allocator with none traps or a GC heap
-/// allocation fails.
-pub(crate) fn charged_to_budget(trap: Trap, limiter: &MemoryLimiter) -> Trap {
-    match (limiter.refusal(), trap) {
-        (Some(refusal), Trap::Other(_)) => Trap::MemoryLimit(refusal.to_string()),
-        (_, trap) => trap,
-    }
-}
-
-/// What `outcome` completes a run as: a guest that ended raising
-/// `NoMemoryError` after the budget refused a growth failed as the budget's,
-/// while one that collected and went on answers its own outcome.
-pub(crate) fn completion_of(outcome: Outcome, limiter: &MemoryLimiter) -> Completion {
-    match (&outcome, limiter.refusal()) {
-        (Outcome::Panic(panic), Some(refusal)) if panic.error.name == OUT_OF_MEMORY => {
-            Completion::Trap(Trap::MemoryLimit(refusal.to_string()))
-        }
-        _ => Completion::Outcome(outcome),
-    }
 }
 
 /// The cap trap `err` carries, if a cap fired: a setup step that fails

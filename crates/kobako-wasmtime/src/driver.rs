@@ -26,7 +26,9 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{exit_sandbox_guest_span, Capture, Completion, Snapshot, Usage};
+use kobako_runtime::snapshot::{
+    self, exit_sandbox_guest_span, Capture, Completion, Snapshot, Usage,
+};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
 use kobako_transport::envelope::Preamble;
 
@@ -106,7 +108,7 @@ impl Driver {
                 let cause = trap::cap_trap_of(&e).unwrap_or_else(|| {
                     Trap::Other(format!("failed to instantiate the Sandbox runtime: {e}"))
                 });
-                trap::charged_to_budget(cause, store.data_mut().limiter_mut())
+                snapshot::charged_to_budget(cause, store.data().memory_budget())
             })?;
         let exports = Exports::resolve(&instance, store.as_context_mut());
         store.data_mut().set_exports(exports.clone());
@@ -132,9 +134,9 @@ impl Driver {
         let downcall = exports::require(exports.downcall.as_ref())?;
         let (ptr, len) =
             endpoint::write_request(&mut guest_of(store), request).map_err(|err| match err {
-                InvokeError::Trap(cause) => InvokeError::Trap(trap::charged_to_budget(
+                InvokeError::Trap(cause) => InvokeError::Trap(snapshot::charged_to_budget(
                     cause,
-                    store.data_mut().limiter_mut(),
+                    store.data().memory_budget(),
                 )),
                 other => other,
             })?;
@@ -204,10 +206,10 @@ impl ContractRuntime for Driver {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(&e)),
         };
-        let limiter = store.data_mut().limiter_mut();
+        let budget = store.data().memory_budget();
         let completion = match read {
-            Ok(outcome) => trap::completion_of(outcome, limiter),
-            Err(cause) => Completion::Trap(trap::charged_to_budget(cause, limiter)),
+            Ok(outcome) => snapshot::completion_of(outcome, budget),
+            Err(cause) => Completion::Trap(snapshot::charged_to_budget(cause, budget)),
         };
         if let Some(guest) = guest {
             exit_sandbox_guest_span(guest, &completion, verb);

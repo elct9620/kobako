@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint::{Calls, ABANDONED};
+use kobako_runtime::memcg::MemoryBudget;
 use kobako_runtime::profile::Profile;
 
 use wasmtime::{Engine, Store};
@@ -142,6 +143,12 @@ impl Invocation {
 
     pub(crate) fn limiter_mut(&mut self) -> &mut MemoryLimiter {
         &mut self.limiter
+    }
+
+    /// The budget the guest's growth is charged to, which keeps the growth it
+    /// refused.
+    pub(crate) fn memory_budget(&self) -> &MemoryBudget {
+        self.limiter.budget()
     }
 
     /// Growth past the `declared` bytes the Guest Binary's memories and

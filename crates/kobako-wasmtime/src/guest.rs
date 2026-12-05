@@ -3,6 +3,7 @@
 
 use kobako_runtime::endpoint::{Calls, GuestInstance};
 use kobako_runtime::error::Trap;
+use kobako_runtime::snapshot;
 use wasmtime::StoreContextMut;
 
 use crate::invocation::Invocation;
@@ -43,6 +44,6 @@ impl GuestInstance for Guest<'_> {
     }
 
     fn trap_of(&mut self, fault: &wasmtime::Error) -> Trap {
-        trap::charged_to_budget(trap::to_trap(fault), self.0.data_mut().limiter_mut())
+        snapshot::charged_to_budget(trap::to_trap(fault), self.0.data().memory_budget())
     }
 }
