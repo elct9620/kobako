@@ -65,7 +65,7 @@ class TestObservabilityHeldCallbackEndings < Minitest::Test
 
   %i[hold release].each do |gvl|
     # @behavior OB-102
-    define_method(:"test_a_callback_into_ruby_that_ends_the_run_closes_its_span_with_what_ended_it_under_#{gvl}") do
+    define_method(:"test_a_non_service_callback_that_ends_the_run_closes_its_span_with_what_ended_it_under_#{gvl}") do
       assert_equal "Interrupt true true true", run_ruby("#{PRELUDE}#{SCRIPT}", gvl.to_s),
                    "under gvl: :#{gvl}, a Ruby Filesystem's open raising Interrupt must close filesystem:call with " \
                    "Interrupt as the exception, and a Mount's block, a credential, or a policy(:connect) " \

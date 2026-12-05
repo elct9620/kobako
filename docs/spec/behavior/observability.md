@@ -1194,7 +1194,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest instruments a label, its block adding a key and String value, each with a byte UTF-8 cannot spell |
 | Then | the block runs, and the `guest:instrument` span carries that label and field in UTF-8, each such byte replaced |
 
-## `OB-102` A callback into Ruby that ends the run closes its span with what ended it
+## `OB-102` A callback other than a Service that ends the run closes its span with what ended it
 
 | Attribute | Value |
 | --- | --- |

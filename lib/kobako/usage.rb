@@ -20,7 +20,7 @@ module Kobako
   #
   # The wall time less the cpu time is the time the guest was paused. The
   # delays are part of it; the rest is the guest's own sleeps and the Host
-  # App's code, Services and Ruby callbacks alike.
+  # App's callbacks.
   #
   # Filled on every outcome, traps included, so a Host App that rescues a
   # trap reads from the error's +execution+ how much of the budget the

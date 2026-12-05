@@ -98,9 +98,9 @@ A span is written where its work happens, as Linux places a tracepoint in the su
 | `service:call` | `binder_transaction`, an IPC call answered elsewhere |
 | `net:connect` | `sock:inet_sock_set_state`, a TCP socket leaving `SYN_SENT` |
 | `net:name_lookup` | none, since Linux resolves names in userspace; `kobako-runtime` is the resolver |
-| the calls into the Host App's Ruby | `fuse_request_send` and `fuse_request_end`, a request a userspace daemon answers |
+| `filesystem:call` and the rest of its row | `fuse_request_send` and `fuse_request_end`, a request a userspace daemon answers |
 
-A call into the Host App's Ruby pauses the run for the whole of its span, so the trace shows where a pause went. Only the Ruby frontend calls into Ruby, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
+Each callback in that last row pauses the run for the whole of its span, so the trace shows where a pause went. Only the Ruby frontend has these callbacks, so the Rust SDK writes none of these spans. A credential's span says only whether a value came, never the value.
 
 ## Guest Spans
 
