@@ -27,9 +27,9 @@ pub fn first_trusted_host() -> Option<&'static str> {
 /// The platform's verifier, recording the first server it had the system
 /// verify.
 #[derive(Debug)]
-struct FirstTrustRecording(Arc<Verifier>);
+struct FirstTrustRecorder(Arc<Verifier>);
 
-impl ServerCertVerifier for FirstTrustRecording {
+impl ServerCertVerifier for FirstTrustRecorder {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -97,7 +97,7 @@ pub fn new_platform_tls() -> Option<Arc<ClientConfig>> {
         .with_safe_default_protocol_versions()
         .ok()?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(FirstTrustRecording(verifier.clone())))
+        .with_custom_certificate_verifier(Arc::new(FirstTrustRecorder(verifier.clone())))
         .with_no_client_auth();
     Some(Arc::new(config))
 }

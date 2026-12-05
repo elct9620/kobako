@@ -133,7 +133,7 @@ impl Reactor {
 
     /// Serve each round of the events `poll` waits for, until it fails.
     fn run(&self, mut poll: impl FnMut(&mut Events, Option<Duration>) -> io::Result<()>) {
-        let _stopping = Stopping(self);
+        let _stop_guard = StopGuard(self);
         let mut events = Events::with_capacity(256);
         loop {
             let wait = match self.repoll().is_empty() {
@@ -275,9 +275,9 @@ impl Reactor {
 /// panic alike: no socket registers on it again, and each socket and timer
 /// it watched is aborted or woken, so no waiter waits on a thread that is
 /// gone.
-struct Stopping<'a>(&'a Reactor);
+struct StopGuard<'a>(&'a Reactor);
 
-impl Drop for Stopping<'_> {
+impl Drop for StopGuard<'_> {
     fn drop(&mut self) {
         let reactor = self.0;
         reactor.stopped.store(true, Ordering::Release);
