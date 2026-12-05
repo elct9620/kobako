@@ -1,11 +1,11 @@
 //! Host side of a guest's span requests: the spans a guest marks itself,
-//! recorded without calling the Host App.
+//! recorded without calling the host app.
 //!
 //! The guest is untrusted, so each answer is the same whether the run is
 //! recorded or not, and the trace takes from the guest only what it
 //! cannot use to pass for kobako. An exit closes the guest's innermost
 //! span, at the dispatch frame that opened it: one sent from inside a
-//! Service's yield would otherwise close the Service's own spans.
+//! service's yield would otherwise close the service's own spans.
 
 use kobako_transport::envelope::{span, CallReply, FieldValue, SpanEntry, SpanExit};
 

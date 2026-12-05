@@ -1,22 +1,22 @@
-//! The runs in progress: which Fiber each is on, what it keeps, and what it
-//! holds for the Host App.
+//! The runs in progress: which `Fiber` each is on, what it keeps, and what it
+//! holds for the host app.
 //!
-//! A run holds what a Host App's callback raises that is not a
+//! A run holds what a host app's callback raises that is not a
 //! `StandardError`: `Interrupt`, `exit`, `throw`, `Timeout`, and any interrupt
-//! delivered to the Thread while the run gives up the GVL. These belong to the
+//! delivered to the `Thread` while the run gives up the GVL. These belong to the
 //! host, so one is held instead of answering the guest with it, the invocation
 //! ends at its next host call, and the run raises it again once control is
 //! back in Ruby.
 //!
-//! The runs are kept for the Fiber that started them, since a run's callbacks
-//! come back on that Fiber whatever native thread it is on, and another
-//! Fiber's run on the same Thread is a run of its own. Each run, a nested one
+//! The runs are kept for the `Fiber` that started them, since a run's callbacks
+//! come back on that `Fiber` whatever native thread it is on, and another
+//! `Fiber`'s run on the same `Thread` is a run of its own. Each run, a nested one
 //! included, holds in a slot of its own, so a run nested in a callback never
 //! takes what the run around it holds. A nested invocation's end raises what
 //! it held in the outer callback, so the outer run holds it next; a guest
-//! block a Service yields to hands it back to that Service the same way. What
+//! block a service yields to hands it back to that service the same way. What
 //! a run held belongs to it alone: one ending by a panic drops it, and a
-//! Fiber outside any run holds nothing, since no run would raise it again.
+//! `Fiber` outside any run holds nothing, since no run would raise it again.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -33,7 +33,7 @@ use super::errors;
 use super::gvl;
 use super::handoff::{self, Line};
 
-/// The runs in progress, each under the Fiber that started it, and the forks
+/// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
 /// made none of its own.
 static RUNS: ProcessLocal<Runs> = ProcessLocal::new();
@@ -42,7 +42,7 @@ static RUNS: ProcessLocal<Runs> = ProcessLocal::new();
 struct Runs {
     by_fiber: HashMap<FiberId, Arc<RunState>>,
     /// The guests of runs whose caller was collected, in progress until each
-    /// ends. The Fiber's address is free for another run once collected.
+    /// ends. The `Fiber`'s address is free for another run once collected.
     ending_lines: Vec<Arc<Line>>,
     /// The forks under way, each found no run in progress.
     forks: usize,
@@ -124,11 +124,11 @@ pub(super) fn let_runs_in() {
     gate_wait.wake_up();
 }
 
-/// One outermost run on a Fiber and the runs nested in its callbacks.
+/// One outermost run on a `Fiber` and the runs nested in its callbacks.
 pub(super) struct RunState {
     /// The task every thread carrying the outermost run out shares, so a
     /// lock its guest holds knows a nested run's guest, or a guest of a run
-    /// another Fiber of the Thread starts meanwhile, as the same owner.
+    /// another `Fiber` of the `Thread` starts meanwhile, as the same owner.
     owner: Task,
     /// Each run in progress, the outermost's first.
     activations: Mutex<Vec<Arc<Activation>>>,
@@ -136,11 +136,11 @@ pub(super) struct RunState {
     /// run's caller marks them, so the collector keeps them where they stand
     /// while the caller does, and frees them with a caller that never came back.
     pins: Mutex<Vec<rb_sys::VALUE>>,
-    /// The Ruby Thread the run started on, pinned so it stays where it stands.
+    /// The Ruby `Thread` the run started on, pinned so it stays where it stands.
     thread: rb_sys::VALUE,
 }
 
-/// One run in progress on a Fiber, nested or outermost, with what it holds
+/// One run in progress on a `Fiber`, nested or outermost, with what it holds
 /// for the host. Each run holds its own, so a run nested in a callback,
 /// whenever it starts, neither sees nor takes what the run around it holds,
 /// as wasmtime gives each entry into Wasm its own `CallThreadState`.
@@ -214,7 +214,7 @@ impl RunState {
     }
 }
 
-/// One invocation or compile on this Fiber, which raises what it held once
+/// One invocation or compile on this `Fiber`, which raises what it held once
 /// it is back in Ruby.
 pub(super) struct Run {
     fiber: FiberId,
@@ -224,11 +224,11 @@ pub(super) struct Run {
 }
 
 impl Run {
-    /// Enter a run on the calling Fiber: a nested one shares the run its
-    /// Fiber is in, an outermost one starts a run of its own. Locks know an
-    /// outermost one as the run another Fiber of the Thread has in progress,
-    /// as CRuby refuses a Mutex another Fiber of the Thread owns, unless
-    /// `scheduler_waits` says a Fiber scheduler takes the run's waits, as
+    /// Enter a run on the calling `Fiber`: a nested one shares the run its
+    /// `Fiber` is in, an outermost one starts a run of its own. Locks know an
+    /// outermost one as the run another `Fiber` of the `Thread` has in progress,
+    /// as CRuby refuses a Mutex another `Fiber` of the `Thread` owns, unless
+    /// `scheduler_waits` says a `Fiber` scheduler takes the run's waits, as
     /// CRuby leaves a Mutex wait to the scheduler.
     ///
     /// An outermost run waits while a fork is under way, counted in
@@ -258,7 +258,7 @@ impl Run {
                 state
             }
         };
-        // Only this Fiber pushes, so the task is made between the two
+        // Only this `Fiber` pushes, so the task is made between the two
         // guards, none of the run's locks held while it reads the owner.
         let task = match state.is_running() {
             false => state.owner.clone(),
@@ -316,9 +316,9 @@ impl Drop for Run {
     }
 }
 
-/// Start an outermost run on the calling Fiber. Unless a Fiber scheduler takes
-/// its waits, locks know it as a run another Fiber of the Thread has in
-/// progress: no such run goes on while this Thread waits.
+/// Start an outermost run on the calling `Fiber`. Unless a `Fiber` scheduler takes
+/// its waits, locks know it as a run another `Fiber` of the `Thread` has in
+/// progress: no such run goes on while this `Thread` waits.
 fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     let thread = ruby.thread_current().as_raw();
     let owner = (!scheduler_waits)
@@ -333,9 +333,9 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     })
 }
 
-/// Whether a run the calling Fiber starts now starts under another: nested
-/// in a callback of its own run, or beside a run another Fiber of the Thread
-/// has in progress while no Fiber scheduler takes this one's wait for a guest
+/// Whether a run the calling `Fiber` starts now starts under another: nested
+/// in a callback of its own run, or beside a run another `Fiber` of the `Thread`
+/// has in progress while no `Fiber` scheduler takes this one's wait for a guest
 /// thread, as `scheduled` says. That run goes on only once this one returns.
 pub(super) fn starts_under_another(ruby: &Ruby, scheduled: bool) -> bool {
     let fiber = fiber_id();
@@ -343,7 +343,7 @@ pub(super) fn starts_under_another(ruby: &Ruby, scheduled: bool) -> bool {
         || (!scheduled && run_by_thread(ruby.thread_current().as_raw()).is_some())
 }
 
-/// A run another Fiber has in progress on `thread`.
+/// A run another `Fiber` has in progress on `thread`.
 fn run_by_thread(thread: rb_sys::VALUE) -> Option<Arc<RunState>> {
     let states: Vec<Arc<RunState>> = with_runs(|runs| {
         runs.by_fiber
@@ -356,8 +356,8 @@ fn run_by_thread(thread: rb_sys::VALUE) -> Option<Arc<RunState>> {
 }
 
 /// Move the run `fiber` is in to the guest `line` leads to, as the collector
-/// freed the Fiber while it was suspended in a callback: the run stays in
-/// progress until that guest ends, and the Fiber's address is free for
+/// freed the `Fiber` while it was suspended in a callback: the run stays in
+/// progress until that guest ends, and the `Fiber`'s address is free for
 /// another run.
 pub(super) fn forget(fiber: FiberId, line: &Arc<Line>) {
     with_runs(|runs| {
@@ -368,22 +368,22 @@ pub(super) fn forget(fiber: FiberId, line: &Arc<Line>) {
     });
 }
 
-/// A Fiber as a run knows it: the Fiber itself, pinned by the run it starts,
+/// A `Fiber` as a run knows it: the `Fiber` itself, pinned by the run it starts,
 /// so the collector never moves it while the run lasts. Only the run's caller
-/// marks it, from the Fiber's own stack, so a Fiber nothing else reaches is
+/// marks it, from the `Fiber`'s own stack, so a `Fiber` nothing else reaches is
 /// still collected with its run.
 pub(crate) type FiberId = rb_sys::VALUE;
 
-/// The calling Fiber, asked while holding the GVL. Most callers ask from
+/// The calling `Fiber`, asked while holding the GVL. Most callers ask from
 /// inside a wait or a callback with no `Ruby` at hand, and getting one checks
-/// the thread on every call, so the Fiber is read from CRuby itself.
+/// the thread on every call, so the `Fiber` is read from CRuby itself.
 pub(crate) fn fiber_id() -> FiberId {
     // SAFETY: `rb_fiber_current` reads the calling thread's own execution
     // context, which a thread holding the GVL may.
     unsafe { rb_sys::rb_fiber_current() }
 }
 
-/// Refuse a run the calling Fiber starts while its own run's guest runs, as
+/// Refuse a run the calling `Fiber` starts while its own run's guest runs, as
 /// what Ruby runs between two callbacks starts one: a trap handler or a
 /// finalizer. The run it would share has a guest going on beside it, so it
 /// nests in nothing, as CRuby refuses a Mutex in a trap handler.
@@ -402,13 +402,13 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
     }
 }
 
-/// The run the calling Fiber is in, asked while holding the GVL.
+/// The run the calling `Fiber` is in, asked while holding the GVL.
 pub(super) fn current_run() -> Option<Arc<RunState>> {
     let fiber = fiber_id();
     with_runs(|runs| runs.by_fiber.get(&fiber).cloned())
 }
 
-/// The innermost run the calling Fiber has in progress.
+/// The innermost run the calling `Fiber` has in progress.
 fn innermost_activation() -> Option<Arc<Activation>> {
     current_run().and_then(|state| state.innermost_activation())
 }
@@ -418,8 +418,8 @@ fn innermost_activation() -> Option<Arc<Activation>> {
 pub(super) struct BlockRun(Arc<Activation>);
 
 impl BlockRun {
-    /// The run of the guest the calling Fiber serves now, for a guest block
-    /// its Service is handed.
+    /// The run of the guest the calling `Fiber` serves now, for a guest block
+    /// its service is handed.
     pub(super) fn current() -> Self {
         Self(
             innermost_activation().expect("a Service is dispatched while its run serves the guest"),
@@ -427,7 +427,7 @@ impl BlockRun {
     }
 
     /// Run `f` on the block's line with its run innermost again, whichever
-    /// run's Service calls the block, so what Ruby raises meanwhile is held
+    /// run's service calls the block, so what Ruby raises meanwhile is held
     /// by the run whose guest runs.
     pub(super) fn reenter<R>(&self, f: impl FnOnce(&Line) -> R) -> R {
         /// Lets the block's run go however `f` ends.
@@ -450,7 +450,7 @@ impl BlockRun {
         f(line)
     }
 
-    /// Take back what the block's run holds, so the Service that called the
+    /// Take back what the block's run holds, so the service that called the
     /// block raises it and its own run holds it next, as a nested
     /// invocation's end does.
     pub(super) fn take(&self) -> Option<Escape> {
@@ -476,7 +476,7 @@ pub(crate) struct Escape {
     _rooted: Option<BoxValue<Value>>,
 }
 
-/// What a run, or a Thread outside any run, holds for the host to raise:
+/// What a run, or a `Thread` outside any run, holds for the host to raise:
 /// the first error kept, until it is taken. Its lock is taken holding the
 /// GVL, and takes nothing while held.
 #[derive(Default)]
@@ -546,7 +546,7 @@ pub(super) fn hold(ruby: &Ruby, error: MagnusError) -> Result<(), MagnusError> {
     Ok(())
 }
 
-/// Run what is pending on this Thread, holding what it raises, whatever its
+/// Run what is pending on this `Thread`, holding what it raises, whatever its
 /// class: no callback asked for it, so no guest is answered with it.
 pub(super) fn hold_interrupts() {
     let ruby = Ruby::get().expect("a Thread that was not given up holds the GVL");

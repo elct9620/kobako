@@ -10,7 +10,7 @@ module Kobako
   #
   # [+timeout+]       Float seconds one invocation may run; 60.
   # [+cpu_timeout+]   Float seconds one invocation's guest may run, counting
-  #                   no time it waits or spends in the Host App's code;
+  #                   no time it waits or spends in the host app's code;
   #                   +nil+.
   # [+setup_timeout+] Float seconds the Guest Binary may take to be set up
   #                   the first time its path is loaded; 10.

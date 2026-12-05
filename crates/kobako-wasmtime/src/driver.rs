@@ -61,7 +61,7 @@ impl Driver {
     /// The memory budget opens with the Store, so instantiating the guest and
     /// writing its request count against it as the export call does. The GC
     /// heap's first page is made before the budget opens, a fixed cost like
-    /// what the Guest Binary declares, so a run that filled its budget can
+    /// what the guest binary declares, so a run that filled its budget can
     /// still raise and rescue. A host with no thread or memory for it stops
     /// the run before the guest starts, as instantiating does.
     fn new_store(&self, wasi: Wasi) -> Result<WtStore<Invocation>, Trap> {
@@ -162,7 +162,7 @@ impl ContractRuntime for Driver {
     /// starts, every fault folds into the Snapshot's `Completion` so
     /// captures and usage survive it. Either way a trap of the run's own
     /// steps is attributed to the memory budget here, so none of them
-    /// attributes it; a yield's trap is attributed where the Service meets
+    /// attributes it; a yield's trap is attributed where the service meets
     /// it, before the run settles. The handler is only borrowed (see the
     /// trait's safety contract).
     fn invoke(

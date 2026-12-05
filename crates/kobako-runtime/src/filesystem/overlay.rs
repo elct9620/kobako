@@ -2874,7 +2874,7 @@ mod tests {
     }
 
     /// Makes a directory in `a/b` through a Mount of the upper once a lower
-    /// Layer is asked for `b` by a thread holding the view's `a/b`, as a
+    /// layer is asked for `b` by a thread holding the view's `a/b`, as a
     /// removal asks whether to leave a whiteout once it found the directory
     /// empty. The walk reaching the directory asks too, holding nothing of it.
     #[derive(Default)]

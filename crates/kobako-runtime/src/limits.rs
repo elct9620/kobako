@@ -43,7 +43,7 @@ pub struct Limits {
 
 impl Default for Limits {
     /// A 60-second deadline with no cap on cpu time apart from it, 10 seconds
-    /// to set the Guest Binary up, 4 MiB of memory growth, 1 MiB for each
+    /// to set the guest binary up, 4 MiB of memory growth, 1 MiB for each
     /// output channel, 16 open files, and 6 open connections and 50 in all,
     /// as a Cloudflare Worker may hold 6 waiting and make 50 subrequests on
     /// its free plan. The open files are far below the 1024

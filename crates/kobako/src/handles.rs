@@ -46,7 +46,7 @@ impl std::error::Error for HandleExhaustedError {}
 
 impl From<HandleExhaustedError> for Fault {
     /// A dispatch whose answer cannot be bound is kobako failing the
-    /// Service, not the Service failing, so it answers on `internal`.
+    /// service, not the service failing, so it answers on `internal`.
     fn from(err: HandleExhaustedError) -> Self {
         Fault::new(FaultKind::Internal, err.to_string())
     }

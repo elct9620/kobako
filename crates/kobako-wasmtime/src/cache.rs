@@ -18,7 +18,7 @@
 //! wait on each other. Two concurrent misses on one path both compile,
 //! and the later insert wins with an equivalent Module.
 //!
-//! The Engine's epoch ticker is the process's too: one thread, awake only
+//! The engine's epoch ticker is the process's too: one thread, awake only
 //! while a guest may run.
 
 #[cfg(unix)]

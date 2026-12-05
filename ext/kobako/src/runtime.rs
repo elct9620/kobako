@@ -540,7 +540,7 @@ impl Runtime {
                 pins.extend(network_pins);
                 // The closure touches no Ruby VALUE (the runtime is magnus-free, and
                 // a guest→host dispatch, or a mount's block, comes back to this
-                // Fiber), and owns all it reads, as the guest's thread runs it. It
+                // `Fiber`), and owns all it reads, as the guest's thread runs it. It
                 // lets the pins go once the Store, which reaches them, is gone.
                 Ok(move || {
                     let snapshot = verb.invoke(|entry| {
@@ -575,7 +575,7 @@ impl Runtime {
             let outcome = gvl::keep_jump(|| {
                 on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception))
             });
-            // A subscriber failing after a Host App exception comes back as
+            // A subscriber failing after a host app exception comes back as
             // that exception, its cause set; a `throw` has no cause to carry.
             if let (Err(error), Some(_)) = (outcome, exception) {
                 return Err(error);

@@ -1,10 +1,10 @@
-//! Which task a Ruby Thread carries out, for the runtime's `current`.
+//! Which task a Ruby `Thread` carries out, for the runtime's `current`.
 //!
-//! Ruby schedules its Threads over native threads and may go on with one on
+//! Ruby schedules its `Thread`s over native threads and may go on with one on
 //! another native thread each time it wakes, so nothing here is kept by native
-//! thread. A Fiber inside a run carries out that run's task. A Thread outside
-//! any run is a task of its own, kept on the Thread itself and collected with
-//! it, beside what Ruby raised into a wait of that Thread for the entry that
+//! thread. A `Fiber` inside a run carries out that run's task. A `Thread` outside
+//! any run is a task of its own, kept on the `Thread` itself and collected with
+//! it, beside what Ruby raised into a wait of that `Thread` for the entry that
 //! made the call to raise.
 
 use kobako_runtime::sched::Task;
@@ -14,12 +14,12 @@ use magnus::{prelude::*, Error as MagnusError, RModule, Ruby, Thread, Value};
 use super::handoff;
 use super::run;
 
-/// The name a Thread keeps its own task under, hidden from Ruby as it is no
+/// The name a `Thread` keeps its own task under, hidden from Ruby as it is no
 /// instance variable's name.
 const TASK_IVAR: &str = "kobako_task";
 
-/// The task a Ruby Thread outside any run carries out, and what Ruby raised
-/// into a wait of the Thread's.
+/// The task a Ruby `Thread` outside any run carries out, and what Ruby raised
+/// into a wait of the `Thread`'s.
 #[magnus::wrap(class = "Kobako::ThreadTask", free_immediately, size)]
 struct ThreadTask {
     task: Task,
@@ -31,24 +31,24 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     crate::define_wrapped::<ThreadTask>(ruby, kobako, "ThreadTask").map(drop)
 }
 
-/// Whether the calling thread is a Thread of Ruby's that is no guest's.
+/// Whether the calling thread is a `Thread` of Ruby's that is no guest's.
 pub(crate) fn is_on_ruby_thread() -> bool {
     // SAFETY: `ruby_native_thread_p` asks only whether the calling thread is
     // Ruby's, on any thread.
     !handoff::is_on_guest() && unsafe { rb_sys::ruby_native_thread_p() } != 0
 }
 
-/// The calling Ruby Thread, which holds the GVL wherever this extension runs
+/// The calling Ruby `Thread`, which holds the GVL wherever this extension runs
 /// on it.
 fn thread() -> Option<Thread> {
-    // SAFETY: `rb_thread_current` reads the calling Thread's own execution
-    // context, and its answer is a Thread.
+    // SAFETY: `rb_thread_current` reads the calling `Thread`'s own execution
+    // context, and its answer is a `Thread`.
     is_on_ruby_thread()
         .then(|| Thread::from_value(unsafe { Value::from_raw(rb_sys::rb_thread_current()) }))
         .flatten()
 }
 
-/// The task the calling Ruby Thread carries out, or `None` on a thread that
+/// The task the calling Ruby `Thread` carries out, or `None` on a thread that
 /// is not Ruby's or is a guest's, which carries its own.
 pub(crate) fn task() -> Option<Task> {
     let thread = thread()?;
@@ -57,7 +57,7 @@ pub(crate) fn task() -> Option<Task> {
         .or_else(|| with_thread_task(thread, |thread_task| thread_task.task.clone()))
 }
 
-/// Keep what Ruby raised into a wait of the calling Thread, for the entry
+/// Keep what Ruby raised into a wait of the calling `Thread`, for the entry
 /// that made the call to raise; the first one kept wins. Ruby raises into a
 /// wait of its own alone, which Windows has none of.
 #[cfg(unix)]
@@ -68,7 +68,7 @@ pub(crate) fn keep(error: MagnusError) {
     with_thread_task(thread, |thread_task| thread_task.escape.keep_first(error));
 }
 
-/// What Ruby raised into a wait of the calling Thread, taken to raise.
+/// What Ruby raised into a wait of the calling `Thread`, taken to raise.
 pub(crate) fn take_held() -> Option<MagnusError> {
     with_thread_task(thread()?, |thread_task| thread_task.escape.take())
         .flatten()
@@ -76,7 +76,7 @@ pub(crate) fn take_held() -> Option<MagnusError> {
 }
 
 /// Run `f` on what `thread` keeps outside any run, made the first time it is
-/// asked for, on that Thread. None is made while Ruby collects, where nothing
+/// asked for, on that `Thread`. None is made while Ruby collects, where nothing
 /// may be allocated.
 fn with_thread_task<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
     if let Ok(Some(thread_task)) = thread.ivar_get::<_, Option<&ThreadTask>>(TASK_IVAR) {

@@ -216,7 +216,7 @@ fn overlay_new(args: &[Value]) -> Result<OverlayFs, MagnusError> {
         .iter()
         .map(|layer| to_filesystem(*layer))
         .collect::<Result<Vec<_>, _>>()?;
-    // Stacking the Layers waits for a Tmpfs a run is writing.
+    // Stacking the layers waits for a Tmpfs a run is writing.
     let result =
         crate::gvl::restart_call(&ruby, || Overlay::new(lower_fs.clone(), upper_fs.clone()))?;
     let overlay = result.map_err(|_| {

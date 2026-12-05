@@ -13,8 +13,8 @@
 //! thread costs more than a run handing one over; one idle past `MAX_IDLE`
 //! ends.
 //!
-//! A process keeps no more of them carrying a run than the most its Host App
-//! may set, so its threads number its Host App's own and that many, never
+//! A process keeps no more of them carrying a run than the most its host app
+//! may set, so its threads number its host app's own and that many, never
 //! one more for each run. A run past them waits its turn holding
 //! nothing, and a thread a run leaves goes to the first one waiting in the
 //! same step.
@@ -205,7 +205,7 @@ pub(crate) struct Line {
     to_caller: Mailbox<Message>,
     to_guest: Mailbox<Reply>,
     /// What the caller sleeps on while it waits for its guest having given
-    /// the GVL up, as Ruby has the Thread wait, until the caller is done
+    /// the GVL up, as Ruby has the `Thread` wait, until the caller is done
     /// with the run.
     caller: Mutex<Option<Arc<RubyParker>>>,
     /// Whether the caller sleeps there, so a message wakes it.
@@ -311,8 +311,8 @@ impl Line {
     }
 
     /// What the guest hands over next, the caller sleeping as Ruby has a
-    /// Thread wait until there is something. `None` where Ruby woke the
-    /// Thread first, and `Err` with what Ruby raised into the sleep.
+    /// `Thread` wait until there is something. `None` where Ruby woke the
+    /// `Thread` first, and `Err` with what Ruby raised into the sleep.
     pub(crate) fn take_parked(&self) -> Result<Option<Message>, MagnusError> {
         if let Some(message) = self.to_caller.try_take() {
             return Ok(Some(message));
@@ -555,7 +555,7 @@ struct Worker {
     jobs: Arc<Mailbox<GuestJob>>,
 }
 
-/// The fewest guest threads a process keeps: one Thread's run and a run
+/// The fewest guest threads a process keeps: one `Thread`'s run and a run
 /// nested in its callback each stand on one.
 pub(crate) const MIN_GUEST_THREADS: usize = 2;
 
@@ -568,7 +568,7 @@ struct GuestThreads {
     /// The threads started and not ended, with those a run is about to start.
     started_threads: usize,
     /// The most threads that carry a run at once: one for each CPU the
-    /// process may use, until the Host App sets another.
+    /// process may use, until the host app sets another.
     max: usize,
     /// The runs waiting for a thread, the first to come first.
     queued_runs: VecDeque<Arc<QueuedRun>>,
@@ -710,8 +710,8 @@ fn wake(runs: Vec<Arc<QueuedRun>>) {
 
 /// A run's place among those waiting for a guest thread.
 pub(crate) struct QueuedRun {
-    /// What the run's caller sleeps on, as Ruby has a Thread wait, so a
-    /// Fiber scheduler runs the Thread's other Fibers meanwhile.
+    /// What the run's caller sleeps on, as Ruby has a `Thread` wait, so a
+    /// `Fiber` scheduler runs the `Thread`'s other `Fiber`s meanwhile.
     caller: RubyParker,
     /// The thread handed to the run, until it takes it.
     guest: Mutex<Option<GuestThread>>,

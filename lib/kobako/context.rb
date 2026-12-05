@@ -131,7 +131,7 @@ module Kobako
       end
     end
 
-    # A run the Host App ended from a callback, by raising or throwing, never
+    # A run the host app ended from a callback, by raising or throwing, never
     # returns its Snapshot, so the runtime hands it here, with its trace,
     # once the run has ended and before what ended it is raised again.
     def held_emitter(subscribers)

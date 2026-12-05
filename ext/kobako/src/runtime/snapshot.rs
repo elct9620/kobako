@@ -39,7 +39,7 @@ pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
 /// carries them just like the value path; the completion is read as either
 /// the Outcome (`#outcome`) or a trap (`#trap_error`). The verb names the
 /// invocation, so an unsupported one says which operation is lacking. The
-/// guest's waits for the GVL are the Ruby Frontend's own delay, counted
+/// guest's waits for the GVL are the Ruby frontend's own delay, counted
 /// beside those the runtime counts.
 #[derive(TypedData)]
 #[magnus(class = "Kobako::Snapshot", free_immediately, size)]

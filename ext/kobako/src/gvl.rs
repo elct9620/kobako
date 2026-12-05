@@ -1,17 +1,17 @@
 //! Giving the GVL up and taking it back, for what a guest asks of Ruby and
-//! for a Thread that sleeps on a parker of its own.
+//! for a `Thread` that sleeps on a parker of its own.
 //!
 //! What the guest asks of Ruby is traced as a span here, as its answer
 //! crosses back: `reenter_as_span` for any call, and `ask_policy` for a
 //! policy, which allows on a truthy answer and refuses on what it raises.
 //!
 //! `reenter` is how the guest's thread asks, and runs inline where the GVL is
-//! already held, so a callback takes interrupts as the Host App's own mask
+//! already held, so a callback takes interrupts as the host app's own mask
 //! allows.
 //!
 //! `without_gvl` gives the GVL up through `rb_thread_call_without_gvl2`, which
 //! declines rather than raises, and never takes the GVL back while it
-//! sleeps: what Ruby wakes the Thread for ends the sleep, and `restart_call`
+//! sleeps: what Ruby wakes the `Thread` for ends the sleep, and `restart_call`
 //! takes it where the call was made, as Ruby has an extension do. Each
 //! direction runs its closure through a `catch_unwind` trampoline, as a panic
 //! must never cross a C frame.
@@ -42,15 +42,15 @@ struct Sleeper<'a> {
 
 /// Run `sleep`, which sleeps on `parker`, with the GVL given up, so an owner
 /// asking a Filesystem written in Ruby, or a mount's block, can take the GVL
-/// and finish. What Ruby wakes the Thread for ends the sleep, and is a signal
+/// and finish. What Ruby wakes the `Thread` for ends the sleep, and is a signal
 /// pending on `task` where the sleep is a wait of the runtime's. Ruby
-/// declines to give the GVL up while it holds anything for the Thread, so the
+/// declines to give the GVL up while it holds anything for the `Thread`, so the
 /// sleep ends before it began, as a signal pending when a Linux task sleeps
 /// ends the sleep.
 ///
-/// Where `offload` says so, Ruby may hand the sleep to a Fiber scheduler's
+/// Where `offload` says so, Ruby may hand the sleep to a `Fiber` scheduler's
 /// `blocking_operation_wait`, which runs it on another thread while the
-/// Fiber waits, so the Thread's other Fibers run meanwhile; what the
+/// `Fiber` waits, so the `Thread`'s other `Fiber`s run meanwhile; what the
 /// scheduler raises where it takes the sleep over is answered.
 pub(crate) fn without_gvl(
     task: Option<&Task>,
@@ -82,18 +82,18 @@ pub(crate) fn without_gvl(
 }
 
 /// `rb_nogvl` declines to run its function while Ruby holds anything for the
-/// Thread, rather than raising.
+/// `Thread`, rather than raising.
 const RB_NOGVL_INTR_FAIL: std::os::raw::c_int = rb_sys::RB_NOGVL_INTR_FAIL as std::os::raw::c_int;
 
-/// `rb_nogvl` may hand its function to the Fiber scheduler's
+/// `rb_nogvl` may hand its function to the `Fiber` scheduler's
 /// `blocking_operation_wait`; a Ruby without the hook ignores it. Ruby 3.3's
 /// headers do not name the flag, so its value is spelled here.
 const RB_NOGVL_OFFLOAD_SAFE: std::os::raw::c_int = 0x4;
 
 /// Make `call` again each time a signal ended its wait, taking what Ruby woke
-/// the Thread for in between, as Linux restarts a call once the signal that
+/// the `Thread` for in between, as Linux restarts a call once the signal that
 /// woke it is handled. What Ruby raised into a wait of the call, or raises
-/// there, is raised by the entry itself, as the Host App's own mask allows,
+/// there, is raised by the entry itself, as the host app's own mask allows,
 /// though the call answered as it was raised.
 pub(crate) fn restart_call<T>(
     ruby: &Ruby,
@@ -116,7 +116,7 @@ pub(crate) fn restart_call<T>(
 }
 
 /// End the sleep, called by Ruby without the GVL as its unblocking
-/// function, whenever it wakes the Thread: for an exception, a trap, or
+/// function, whenever it wakes the `Thread`: for an exception, a trap, or
 /// `Thread#wakeup`, which only the GVL tells apart.
 unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
     // SAFETY: `without_gvl` passes its own `Sleeper`, alive for the whole
@@ -128,7 +128,7 @@ unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
     sleeper.parker.unpark();
 }
 
-/// Ask a Host App's policy what `call` hands it, recorded as `reenter_as_span`
+/// Ask a host app's policy what `call` hands it, recorded as `reenter_as_span`
 /// records a span named `name`. A policy that raises refuses, so the guest's
 /// call fails and its script goes on; the span keeps what it raised, and
 /// anything but a `StandardError` is held for the host.
@@ -209,7 +209,7 @@ pub(crate) fn reenter<F, R>(f: F) -> Option<R>
 where
     F: FnOnce() -> R,
 {
-    // The callback is the Host App's code, so the run pauses while its
+    // The callback is the host app's code, so the run pauses while its
     // caller answers it.
     if handoff::is_on_guest() {
         return sched::pause(|| handoff::run_on_caller(|| reenter(f))).flatten();
@@ -315,7 +315,7 @@ mod tests {
     use super::*;
     use crate::testing;
 
-    /// Whether the calling Thread, outside any run, has a fatal signal pending.
+    /// Whether the calling `Thread`, outside any run, has a fatal signal pending.
     fn has_a_fatal_signal_pending(_: &Ruby) -> bool {
         sched::run_syscall(|| sched::fatal_signal().is_some())
     }
@@ -353,7 +353,7 @@ mod tests {
         (made, answer)
     }
 
-    /// Leave an interrupt pending on this Thread that raises nothing, as
+    /// Leave an interrupt pending on this `Thread` that raises nothing, as
     /// Ruby's timer asking for a turn does.
     fn what_raises_nothing_is_pending() {
         unsafe extern "C" fn do_nothing(_: *mut c_void) {}
@@ -406,14 +406,14 @@ mod tests {
         );
     }
 
-    /// Whether Ruby holds an interrupt or a signal for this Thread.
+    /// Whether Ruby holds an interrupt or a signal for this `Thread`.
     fn interrupt_pending() -> bool {
-        // SAFETY: `rb_thread_interrupted` only reads the current Thread's flags.
+        // SAFETY: `rb_thread_interrupted` only reads the current `Thread`'s flags.
         unsafe { rb_sys::rb_thread_interrupted(rb_sys::rb_thread_current()) != 0 }
     }
 
     /// Send this process the signal its trap raises for, and stand until Ruby
-    /// holds it for the Thread, so the handler runs as the Thread next asks
+    /// holds it for the `Thread`, so the handler runs as the `Thread` next asks
     /// Ruby what woke it.
     fn a_trap_that_raises_arrives() {
         extern "C" {

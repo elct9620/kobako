@@ -16,7 +16,7 @@ module Kobako
     type answer = [Symbol, String, String?, StandardError?]
 
     # The per-invocation dispatch Proc, taking the routing fields the native
-    # side already decoded off the Envelope and answering what it puts on the
+    # side already decoded off the envelope and answering what it puts on the
     # Reply. Named here so the producer (Context) and the consumer (Runtime)
     # cannot declare it differently.
     type dispatch_proc = ^(String | Integer, String, bool, String, _GuestYielder) -> answer

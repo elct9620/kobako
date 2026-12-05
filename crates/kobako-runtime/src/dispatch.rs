@@ -67,7 +67,7 @@ impl Answer {
     }
 }
 
-/// A Service's failure as its host names it: a class and a message, both
+/// A service's failure as its host names it: a class and a message, both
 /// opaque to the runtime.
 #[non_exhaustive]
 #[derive(Debug)]

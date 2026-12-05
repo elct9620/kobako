@@ -117,8 +117,8 @@ mod tests {
     #[magnus::wrap(class = "Kobako::Probe")]
     struct Probe;
 
-    /// Whether a `Probe` wraps on a Thread back in Ruby with an interrupt
-    /// pending, which is run afterwards so it ends with the Thread.
+    /// Whether a `Probe` wraps on a `Thread` back in Ruby with an interrupt
+    /// pending, which is run afterwards so it ends with the `Thread`.
     fn wraps_with_an_interrupt_pending(ruby: &Ruby) -> bool {
         testing::leave_the_gvl();
         let wrapped = catch_unwind(AssertUnwindSafe(|| {

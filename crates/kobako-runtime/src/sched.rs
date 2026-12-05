@@ -41,8 +41,8 @@ pub trait Parker: Send + Sync {
     fn thread(&self) -> Arc<dyn ThreadParker>;
 
     /// The task the calling thread carries out, where the frontend schedules
-    /// its own tasks over threads, as a Ruby Fiber's run is its own whatever
-    /// thread the Fiber runs on. It is asked wherever the runtime asks who is
+    /// its own tasks over threads, as a Ruby `Fiber`'s run is its own whatever
+    /// thread the `Fiber` runs on. It is asked wherever the runtime asks who is
     /// running, and its answer stands over what the thread itself carries, as
     /// Linux's `current` is what the scheduler last set. `None` leaves the
     /// thread what it carries.
@@ -111,7 +111,7 @@ impl ThreadParker for OwnParker {
 /// What one wait of a thread sleeps on where no frontend says how, for a
 /// frontend to hand back for a thread it does not schedule. Each wait has
 /// one of its own, so a wake meant for one never ends another's sleep, as
-/// two Fibers of one thread each waiting would otherwise share one.
+/// two `Fiber`s of one thread each waiting would otherwise share one.
 pub fn own_parker() -> Arc<dyn ThreadParker> {
     Arc::<OwnParker>::default()
 }
@@ -180,14 +180,14 @@ pub fn wait_to_run<T>(f: impl FnOnce() -> T) -> T {
 
 /// Run `f` as a stretch in which the calling thread's run is not running, as a
 /// Linux task sleeping in `schedule` accrues no CPU time: a frontend wraps each
-/// call it makes into code of its own, the Host App's, with it. Pauses nest,
+/// call it makes into code of its own, the host app's, with it. Pauses nest,
 /// and the outermost one alone counts.
 pub fn pause<T>(f: impl FnOnce() -> T) -> T {
     Task::current().pause(f)
 }
 
 /// Run `f` as a stretch in which the calling thread's run runs again inside a
-/// pause, as a block a Service yields to runs the guest.
+/// pause, as a block a service yields to runs the guest.
 pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
     /// Puts the pause back however `f` ends.
     struct ResumeGuard(Task, usize);

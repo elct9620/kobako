@@ -1,15 +1,15 @@
 //! How each thread of a Ruby process sleeps for the runtime and is woken.
 //!
-//! A Ruby Thread sleeps in a wait that is Ruby's own, on a pipe another
+//! A Ruby `Thread` sleeps in a wait that is Ruby's own, on a pipe another
 //! thread writes to wake it: Ruby gives the GVL up for it, schedules the
-//! Thread as it does any Thread waiting on a descriptor, and raises into it
-//! as the Host App's own mask allows. A guest's thread is no Thread of Ruby's
+//! `Thread` as it does any `Thread` waiting on a descriptor, and raises into it
+//! as the host app's own mask allows. A guest's thread is no `Thread` of Ruby's
 //! and sleeps on a parker of its own, its caller giving the GVL up for it
 //! where the run keeps the GVL.
 //!
 //! Windows has no wait on a pipe that another thread ends at once, and a
-//! Fiber scheduler would run the Thread's other Fibers under a lock wait, as
-//! one task. There a Thread sleeps on a parker of its own with the GVL given
+//! `Fiber` scheduler would run the `Thread`'s other `Fiber`s under a lock wait, as
+//! one task. There a `Thread` sleeps on a parker of its own with the GVL given
 //! up around it.
 
 use std::sync::Arc;
@@ -23,28 +23,28 @@ use super::gvl;
 use super::handoff;
 use super::run;
 
-/// What a Ruby Thread sleeps on, made on that Thread while it holds the GVL.
+/// What a Ruby `Thread` sleeps on, made on that `Thread` while it holds the GVL.
 pub(crate) enum RubyParker {
-    /// A pipe the Thread waits on through Ruby.
+    /// A pipe the `Thread` waits on through Ruby.
     #[cfg(unix)]
     Pipe(pipe::WaitPipe),
-    /// A parker of the Thread's own, slept on with the GVL given up.
+    /// A parker of the `Thread`'s own, slept on with the GVL given up.
     Own(Arc<dyn ThreadParker>),
 }
 
 impl RubyParker {
-    /// What a run's caller sleeps on while it waits for its guest. A Fiber
-    /// scheduler takes the wait on a pipe, so the Thread's other Fibers run.
+    /// What a run's caller sleeps on while it waits for its guest. A `Fiber`
+    /// scheduler takes the wait on a pipe, so the `Thread`'s other `Fiber`s run.
     pub(crate) fn for_run() -> Self {
         Self::pipe().unwrap_or_else(Self::own)
     }
 
-    /// What a Thread sleeps on while it waits for a lock or an event of the
-    /// runtime's. Under a Fiber scheduler the whole Thread waits, as its
-    /// Fibers outside any run are one task to a lock.
+    /// What a `Thread` sleeps on while it waits for a lock or an event of the
+    /// runtime's. Under a `Fiber` scheduler the whole `Thread` waits, as its
+    /// `Fiber`s outside any run are one task to a lock.
     fn for_wait() -> Self {
         // SAFETY: the caller holds the GVL, and the call only reads the
-        // calling Fiber's scheduler.
+        // calling `Fiber`'s scheduler.
         let scheduled = unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as _;
         if scheduled {
             return Self::own();
@@ -65,7 +65,7 @@ impl RubyParker {
         Self::Own(sched::own_parker())
     }
 
-    /// Sleep the Thread until `unpark` or `until`, or until Ruby wakes it,
+    /// Sleep the `Thread` until `unpark` or `until`, or until Ruby wakes it,
     /// answering what Ruby raised into the wait. A run that already holds
     /// what ends it is interrupted first, so its waits end.
     pub(crate) fn wait(&self, until: Option<Instant>) -> Result<(), MagnusError> {
@@ -79,7 +79,7 @@ impl RubyParker {
         }
     }
 
-    /// End the Thread's sleep, from any thread.
+    /// End the `Thread`'s sleep, from any thread.
     pub(crate) fn unpark(&self) {
         match self {
             #[cfg(unix)]
@@ -91,7 +91,7 @@ impl RubyParker {
 
 impl ThreadParker for RubyParker {
     /// Sleep for a wait of the runtime's. What Ruby raises into the sleep is
-    /// kept for the entry that made the call, and what Ruby wakes the Thread
+    /// kept for the entry that made the call, and what Ruby wakes the `Thread`
     /// for is a signal pending on its task, which ends the wait for that
     /// entry to take. Ruby ends a sleep it holds something for at once, and
     /// only the entry's asking lets it go, so a sleep that Ruby ended is a
@@ -161,7 +161,7 @@ impl Parker for RubyThreads {
         current::task()
     }
 
-    /// A Ruby Thread has nobody to ask Ruby what woke it while it waits, so
+    /// A Ruby `Thread` has nobody to ask Ruby what woke it while it waits, so
     /// any signal ends its wait, and the entry that made the call asks. A
     /// guest's wait is killable: its caller is the one Ruby wakes.
     fn is_interruptible(&self) -> bool {
@@ -182,11 +182,11 @@ mod pipe {
 
     extern "C" {
         /// Wait until `fd` is ready for `events` or `timeout` passes, as a
-        /// Thread waiting on an `IO` does. `ruby/io.h` declares it.
+        /// `Thread` waiting on an `IO` does. `ruby/io.h` declares it.
         fn rb_wait_for_single_fd(fd: c_int, events: c_int, timeout: *mut rb_sys::timeval) -> c_int;
     }
 
-    /// A pipe one Thread waits on while another thread writes to wake it.
+    /// A pipe one `Thread` waits on while another thread writes to wake it.
     struct Pipe {
         read: c_int,
         write: c_int,
@@ -234,7 +234,7 @@ mod pipe {
         /// a call it makes giving the GVL up, which is no wait of Ruby's.
         /// Where the process has no thread for the timer, Ruby's limit
         /// stands in. It answers whether the wait ended for the pipe or its
-        /// time, rather than for what Ruby woke the Thread for.
+        /// time, rather than for what Ruby woke the `Thread` for.
         fn wait(&self, until: Option<Instant>) -> Result<bool, MagnusError> {
             if until.is_some_and(|at| at <= Instant::now()) {
                 return Ok(true);
@@ -377,7 +377,7 @@ mod pipe {
         }
     }
 
-    /// The one pipe this process keeps while no Thread waits on it, so a wait
+    /// The one pipe this process keeps while no `Thread` waits on it, so a wait
     /// needs no descriptor a host already short of them could refuse. A
     /// forked child keeps none, as it would share its parent's.
     static KEPT_PIPE: ProcessLocal<Pipe> = ProcessLocal::new();
@@ -392,7 +392,7 @@ mod pipe {
         });
     }
 
-    /// A pipe one Thread waits on: the kept one, or one opened for the wait
+    /// A pipe one `Thread` waits on: the kept one, or one opened for the wait
     /// and closed after it where the kept one is taken.
     pub(crate) struct WaitPipe(Option<Pipe>);
 
@@ -434,7 +434,7 @@ mod pipe {
     }
 }
 
-/// Keep what a Thread's first wait sleeps on ready, as the extension loads.
+/// Keep what a `Thread`'s first wait sleeps on ready, as the extension loads.
 pub(crate) fn register() {
     #[cfg(unix)]
     pipe::keep_one();

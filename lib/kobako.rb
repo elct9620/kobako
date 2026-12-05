@@ -33,7 +33,7 @@
 #   Wrapping more leaks its flag into re-entry.
 # [Kobako::OpenTelemetry stands beside the tiers]
 #   It reads only root value objects and no tier reads it, so it is
-#   autoloaded, and a Host App without OpenTelemetry never loads it.
+#   autoloaded, and a host app without OpenTelemetry never loads it.
 #
 # Namespace follows dependency direction, not which tier reads a type most.
 # Kobako::Transport::Error stays in Transport despite the lateral edge from

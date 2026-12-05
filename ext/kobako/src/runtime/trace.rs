@@ -1,5 +1,5 @@
 //! `Kobako::Trace`: a sampled run's finished trace at the Ruby boundary,
-//! read into Ruby values only when the Host App reads it.
+//! read into Ruby values only when the host app reads it.
 
 use std::time::UNIX_EPOCH;
 

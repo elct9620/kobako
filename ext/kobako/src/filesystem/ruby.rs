@@ -189,7 +189,7 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 
 /// What the nearest Ruby `Errno` class of `err` stands for; anything else is
 /// `Other`, which the runtime answers as `EIO`, keeping the exception, as the
-/// run's trace names one, for the Host App alone.
+/// run's trace names one, for the host app alone.
 fn to_error(ruby: &Ruby, err: MagnusError) -> Errno {
     err.value()
         .and_then(|exception| errno_of(exception.class()))

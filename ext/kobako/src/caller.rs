@@ -1,11 +1,11 @@
 //! A run of a Sandbox as its caller carries it out: the guest on a thread of
-//! its own while the calling Fiber serves it, giving up the GVL while the guest
-//! runs when the Sandbox asks, and otherwise each quantum as CRuby's Threads
+//! its own while the calling `Fiber` serves it, giving up the GVL while the guest
+//! runs when the Sandbox asks, and otherwise each quantum as CRuby's `Thread`s
 //! do.
 //!
 //! `run` hands the guest to its thread and serves what it asks of Ruby in this
 //! frame, holding the GVL. Ruby runs only where no guest frame stands, so a
-//! raise, a trap handler, or a Fiber switch in a callback crosses none. What
+//! raise, a trap handler, or a `Fiber` switch in a callback crosses none. What
 //! Ruby delivers while the guest runs is held by the run before the next
 //! callback starts, or as its caller gives up its quantum; what raises stops
 //! the guest, and the run raises it once it ends.
@@ -70,12 +70,12 @@ where
     Ok((value, run.end(), gvl))
 }
 
-/// A guest thread for the run the calling Fiber starts. A run that holds
+/// A guest thread for the run the calling `Fiber` starts. A run that holds
 /// nothing waits its turn where the process keeps no more, counted on
 /// `waiting_runs` meanwhile, and raises what Ruby raises into the wait. One that
 /// starts under another raises `TrapError` there instead, as the run it
 /// starts under keeps a thread until this one returns. `scheduled` says a
-/// Fiber scheduler takes the wait, whether the run keeps the GVL or not.
+/// `Fiber` scheduler takes the wait, whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,
     waiting_runs: &Arc<AtomicUsize>,
@@ -100,7 +100,7 @@ fn take_guest_thread(
         ended: AtomicBool::new(false),
     });
     let guest = loop {
-        // Ruby woke the Thread with no thread handed over: what it woke it
+        // Ruby woke the `Thread` with no thread handed over: what it woke it
         // for is taken here, where the wait gave the GVL up itself and Ruby
         // raised nothing into it.
         let wakeup = waiter
@@ -123,7 +123,7 @@ fn take_guest_thread(
 
 /// A run waiting for a guest thread as Ruby's collector sees it, counted
 /// among its Sandbox's runs waiting. It stands on the caller's stack while
-/// the caller waits, so the collector frees it with a Fiber left suspended in
+/// the caller waits, so the collector frees it with a `Fiber` left suspended in
 /// the wait and never resumed, and the wait ends the same way as one the
 /// caller left.
 #[derive(TypedData)]
@@ -201,7 +201,7 @@ fn serve<R: Send + 'static>(
 }
 
 /// A run's caller as Ruby's collector sees it. It stands on the caller's stack
-/// while the caller serves the run, so the collector frees it with a Fiber left
+/// while the caller serves the run, so the collector frees it with a `Fiber` left
 /// suspended in a callback and never resumed, and the guest then goes on
 /// without its caller, every wait of it interrupted. It marks the Ruby objects
 /// the run pinned, so they go with it.
@@ -233,7 +233,7 @@ impl Drop for RunCaller {
     }
 }
 
-/// Defines `Kobako::RunCaller` and what tells which task a Thread carries
+/// Defines `Kobako::RunCaller` and what tells which task a `Thread` carries
 /// out. The quantum is read here, as close to where CRuby reads its own as an
 /// extension stands.
 pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
@@ -285,11 +285,11 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
 }
 
 /// What the guest hands over next, waited for keeping the GVL for what is left
-/// of the caller's quantum, then giving it up to whichever Thread waits, as
-/// CRuby's timer has a running Thread do. The mailbox is looked at once
+/// of the caller's quantum, then giving it up to whichever `Thread` waits, as
+/// CRuby's timer has a running `Thread` do. The mailbox is looked at once
 /// before the time is judged, and nothing handed over starts the quantum
 /// again, so a guest that never comes back, or one that never stops asking,
-/// still lets the other Threads run.
+/// still lets the other `Thread`s run.
 fn take_in_turn(line: &handoff::Line, task: &Task) -> Message {
     loop {
         if let Some(message) = line.take_within(line.turn_left(quantum())) {
@@ -300,8 +300,8 @@ fn take_in_turn(line: &handoff::Line, task: &Task) -> Message {
     }
 }
 
-/// Hand the GVL to a Thread waiting for it, then take what Ruby delivered, as
-/// `rb_thread_schedule` does, which gives nothing up when no Thread waits. What
+/// Hand the GVL to a `Thread` waiting for it, then take what Ruby delivered, as
+/// `rb_thread_schedule` does, which gives nothing up when no `Thread` waits. What
 /// that raises is the run's, held, and ends the guest as an interrupt does.
 fn yield_turn(task: &Task) {
     let outcome = keep_held_jump(|| {
@@ -319,7 +319,7 @@ fn yield_turn(task: &Task) {
 }
 
 /// How long a run's caller keeps the GVL while it waits for its guest: the
-/// quantum CRuby gives each Thread, which Ruby 3.4 and later read from
+/// quantum CRuby gives each `Thread`, which Ruby 3.4 and later read from
 /// `RUBY_THREAD_TIMESLICE` as the process starts.
 fn quantum() -> Duration {
     static QUANTUM: OnceLock<Duration> = OnceLock::new();
@@ -352,14 +352,14 @@ fn timeslice_ms(value: &str) -> Option<u32> {
     u32::try_from(quantum).ok().filter(|&ms| ms > 0)
 }
 
-/// Whether a Fiber scheduler takes the calling Fiber's wait for a guest
+/// Whether a `Fiber` scheduler takes the calling `Fiber`'s wait for a guest
 /// thread, and for its guest where the run gives the GVL up. Any scheduler
 /// does where the wait is Ruby's own, as Ruby hands a scheduler each wait on
 /// a descriptor. On Windows the wait is a sleep Ruby offers to a
 /// scheduler that defines `blocking_operation_wait`, from Ruby 3.4 on.
 fn scheduler_takes_waits() -> bool {
     // SAFETY: the caller holds the GVL, and the call only reads the calling
-    // Fiber's scheduler, as a Ruby object.
+    // `Fiber`'s scheduler, as a Ruby object.
     let scheduler = unsafe { Value::from_raw(rb_sys::rb_fiber_scheduler_current()) };
     if scheduler.is_nil() {
         return false;
@@ -375,9 +375,9 @@ fn scheduler_takes_waits() -> bool {
                 .unwrap_or(false))
 }
 
-/// What the guest hands over next, the caller sleeping as Ruby has a Thread
-/// wait, so Ruby gives the GVL up for it and a Fiber scheduler runs the
-/// Thread's other Fibers meanwhile. The caller takes what Ruby woke the Thread
+/// What the guest hands over next, the caller sleeping as Ruby has a `Thread`
+/// wait, so Ruby gives the GVL up for it and a `Fiber` scheduler runs the
+/// `Thread`'s other `Fiber`s meanwhile. The caller takes what Ruby woke the `Thread`
 /// for, and interrupts the run where that raised, as the sender of a fatal
 /// signal ends a Linux task's killable waits; the guest's own waits sleep on
 /// meanwhile. The run holds what Ruby raised and raises it once it ends.

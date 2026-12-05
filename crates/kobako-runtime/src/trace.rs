@@ -25,7 +25,7 @@ pub(crate) const MAX_GUEST_EVENTS: usize = 2048;
 /// The name of every span a guest marks itself.
 pub(crate) const GUEST_SPAN: &str = "guest:instrument";
 
-/// The name of the span a Frontend opens around a whole run.
+/// The name of the span a frontend opens around a whole run.
 pub const ROOT_SPAN: &str = "sandbox:invocation";
 
 /// The name of the span every runtime writes from entering `invoke` to
@@ -205,7 +205,7 @@ pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
 /// holder lets go of unclosed closes then as forced, as `tracing` closes a
 /// span on drop, so a call the guest gave up ends where it was given up. A
 /// frontend opens one where a tracepoint of its own fires beneath a run, as
-/// a callback into the Host App does.
+/// a callback into the host app does.
 pub struct Span(Option<(Arc<dyn Recorder>, SpanId)>);
 
 impl Span {

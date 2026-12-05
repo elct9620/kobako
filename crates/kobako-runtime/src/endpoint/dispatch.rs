@@ -98,12 +98,12 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
 
     fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
         // A yield opens under its frame's `service:call`, the innermost span
-        // open as the Service yields.
+        // open as the service yields.
         let span = Span::enter("service:yield", &[]);
         // The block is the guest's own code, so the run runs again for it
-        // inside the Service's pause.
+        // inside the service's pause.
         // A block the guest trapped in fails the yield as the trap that
-        // ends the run, so the Service meets the cap that fired.
+        // ends the run, so the service meets the cap that fired.
         let reply = sched::resume(|| drive_yield(self.guest, frame, args))
             .map_err(|msg| self.ending_trap(msg))
             .and_then(|bytes| {
@@ -222,7 +222,7 @@ fn reply_to<G: GuestInstance>(
     // The endpoint decodes the Envelope, here and in `FrameYielder`, so
     // the frontend never sees a frame; the payload inside it stays bytes
     // the whole way through.
-    // A span request is recorded here and never reaches the Host App, so
+    // A span request is recorded here and never reaches the host app, so
     // it needs no handler bound.
     let call = match Upcall::decode(&req_bytes) {
         Ok(Upcall::Call(call)) => call,
@@ -263,7 +263,7 @@ fn reply_to<G: GuestInstance>(
         calls.open += 1;
         calls.open - 1
     };
-    // A Service is the Host App's code, so the run pauses while it answers.
+    // A service is the host app's code, so the run pauses while it answers.
     // A handler that raised closes its span with the exception the host
     // kept, as the run's root does, or as forced for what is no exception.
     let span = Span::enter("service:call", &call_payload(&call));

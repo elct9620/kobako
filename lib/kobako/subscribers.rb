@@ -28,7 +28,7 @@ module Kobako
       end
 
       # Whether +member+ is +subscriber+ itself, or of it when it is a class.
-      # A Host App rarely holds a subscriber a dependency added, so it names
+      # A host app rarely holds a subscriber a dependency added, so it names
       # one by its class, as Rails's reporters take either.
       def named_by?(member, subscriber)
         subscriber.equal?(member) || (subscriber.is_a?(Module) && member.is_a?(subscriber))

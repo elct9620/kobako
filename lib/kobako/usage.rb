@@ -4,7 +4,7 @@ module Kobako
   # What one invocation consumed, as Linux's +rusage+ reports a task:
   #
   #   * +wall_time+ — Float seconds from setting the guest up to its run
-  #     returning, the span the +timeout+ deadline governs; Service callbacks
+  #     returning, the span the +timeout+ deadline governs; service callbacks
   #     count, reading the result and the captures afterwards does not.
   #   * +memory_peak+ — Integer bytes of memory the invocation grew,
   #     against the same baseline as +memory_limit+, and so never past it:

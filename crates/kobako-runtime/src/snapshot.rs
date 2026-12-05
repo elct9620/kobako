@@ -98,8 +98,8 @@ pub fn completion_of(outcome: Outcome, budget: &MemoryBudget) -> Completion {
 
 /// What a span the run `outcome` ends closes with, so the root and the
 /// `sandbox:guest` span record the same failure: the one it ends the
-/// Frontend's `verb` with, by the class and message it raises. That is the
-/// guest's Panic as the guest named it, or, for an operation the Guest Binary
+/// frontend's `verb` with, by the class and message it raises. That is the
+/// guest's Panic as the guest named it, or, for an operation the guest binary
 /// does not serve, the Sandbox's failure worded by the host; nothing for an
 /// Outcome that answered.
 pub fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
@@ -123,8 +123,8 @@ pub fn exit_sandbox_guest_span(span: Span, completion: &Completion, verb: &str) 
     }
 }
 
-/// The Sandbox's failure for a `verb` the Guest Binary does not serve,
-/// worded by the host, since the guest's own message is not one a Host App
+/// The Sandbox's failure for a `verb` the guest binary does not serve,
+/// worded by the host, since the guest's own message is not one a host app
 /// should be shown.
 pub fn unsupported_failure(verb: &str) -> Exception {
     Exception::new(

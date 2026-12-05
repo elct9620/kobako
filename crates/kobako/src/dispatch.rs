@@ -72,8 +72,8 @@ impl CatalogHandler {
         if block.as_ref().is_some_and(Yielder::broken) {
             return DispatchAnswer::new(CallReply::Break);
         }
-        // A Service that lets a failed yield escape fails as the trap the
-        // yield failed with, as a Ruby Service raises it; one that goes on
+        // A service that lets a failed yield escape fails as the trap the
+        // yield failed with, as a Ruby service raises it; one that goes on
         // answers as it returned, and one that fails on its own fails as
         // that.
         match result {
@@ -116,7 +116,7 @@ impl CatalogHandler {
 impl DispatchHandler for CatalogHandler {
     /// An error is reserved for "the handler itself failed"; this
     /// handler reifies every failure as an envelope instead. A Rust
-    /// Service fails with a `Fault` rather than an exception, so its kind
+    /// service fails with a `Fault` rather than an exception, so its kind
     /// names the failure the run records.
     fn dispatch(
         &self,
@@ -127,7 +127,7 @@ impl DispatchHandler for CatalogHandler {
     }
 }
 
-/// A Service's failure: the Fault the guest reads, which the run records by
+/// A service's failure: the Fault the guest reads, which the run records by
 /// its kind. The Fault is an envelope shape, so it goes on as itself rather
 /// than encoded, leaving every other position to the host's schema.
 fn fault_answer(fault: Fault) -> DispatchAnswer {

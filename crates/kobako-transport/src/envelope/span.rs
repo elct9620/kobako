@@ -1,8 +1,8 @@
 //! The span requests a guest sends to mark spans of its own: an entry
 //! naming the span, and an exit closing it with its payload.
 //!
-//! The host records them without calling the Host App, so the payload
-//! rides the Envelope as typed fields rather than as codec bytes. A field's
+//! The host records them without calling the host app, so the payload
+//! rides the envelope as typed fields rather than as codec bytes. A field's
 //! kind is a closed set: one this layout lacks is refused.
 
 use super::bytes::{Reader, Writer};

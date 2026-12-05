@@ -155,7 +155,7 @@ impl GuestYielder {
         // that Yielder is live; the borrow ends with this method.
         let yielder: &mut dyn Yielder = unsafe { ptr.as_mut() };
         // A block the run ended for what it holds raises that in the
-        // yielding Service, as Ruby passes a `throw` or an interrupt through
+        // yielding service, as Ruby passes a `throw` or an interrupt through
         // the frames between it and its target.
         let reply = self
             .block_run
