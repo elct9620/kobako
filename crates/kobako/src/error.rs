@@ -278,6 +278,10 @@ mod tests {
             Error::MemoryLimit(_)
         ));
         assert!(matches!(
+            Error::from(kobako_runtime::error::Trap::Host("h".into())),
+            Error::Trap(_)
+        ));
+        assert!(matches!(
             Error::from(kobako_runtime::error::Trap::Other("o".into())),
             Error::Trap(_)
         ));

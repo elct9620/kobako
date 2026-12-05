@@ -6,10 +6,12 @@
 //! never holds another's thread past that one's own end.
 
 use std::cell::RefCell;
+use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::error::Trap;
 use crate::snapshot::Delays;
 use crate::trace::Recorder;
 use crate::wait::Waiter;
@@ -594,6 +596,31 @@ pub enum FatalSignal {
     CpuTimeout,
     /// The run's frontend interrupted it.
     Interrupt,
+}
+
+impl FatalSignal {
+    /// The trap ending a run this signal stops. The caps keep their own
+    /// kinds; an interrupt is the host's.
+    pub fn trap(self) -> Trap {
+        let message = self.to_string();
+        match self {
+            FatalSignal::Deadline => Trap::Timeout(message),
+            FatalSignal::CpuTimeout => Trap::CpuTimeout(message),
+            FatalSignal::Interrupt => Trap::Host(message),
+        }
+    }
+}
+
+/// Each message names no quantity, so one relayed to a script's author tells
+/// nothing of the host.
+impl fmt::Display for FatalSignal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            FatalSignal::Deadline => "wall-clock deadline exceeded",
+            FatalSignal::CpuTimeout => "cpu timeout exceeded",
+            FatalSignal::Interrupt => "the guest was interrupted",
+        })
+    }
 }
 
 /// The fatal signal pending on the calling thread's run, its deadline read

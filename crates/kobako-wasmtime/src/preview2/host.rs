@@ -15,7 +15,7 @@ use kobako_runtime::net::{
     resolve, sock_alloc_file, sys_bind, sys_connect, AddressFamily, Namespace, ProtoOps, SockOpt,
     TcpSock, UdpSock, MAX_DATAGRAM, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL,
 };
-use kobako_runtime::sched;
+use kobako_runtime::sched::{self, FatalSignal};
 use kobako_runtime::vfs::PollMask;
 use kobako_runtime::wait::{do_poll, PollTable};
 use kobako_runtime::Errno;
@@ -45,7 +45,7 @@ use super::table;
 use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
-use crate::trap::{error_of, InterruptTrap};
+use crate::trap::error_of;
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -149,8 +149,8 @@ impl Invocation {
         })
     }
 
-    /// Wait until `ready` answers, or end with `TimeoutTrap` at the deadline
-    /// and with `InterruptTrap` as the frontend interrupts; the wait sleeps
+    /// Wait until `ready` answers, or end with the run's fatal signal at the
+    /// deadline or as the frontend interrupts; the wait sleeps
     /// until the soonest pollable is due, or a queue `ready` registered on
     /// wakes.
     fn wait_for<T>(
@@ -172,8 +172,9 @@ impl Invocation {
                     }
                 }
                 Err(_) => {
-                    return Err(sched::fatal_signal()
-                        .map_or_else(|| wasmtime::Error::new(InterruptTrap), error_of))
+                    return Err(error_of(
+                        sched::fatal_signal().unwrap_or(FatalSignal::Interrupt),
+                    ))
                 }
             }
         }

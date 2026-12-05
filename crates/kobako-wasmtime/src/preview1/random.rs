@@ -53,6 +53,7 @@ mod tests {
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
     use crate::wasi::Wasi;
     use kobako_runtime::profile::Profile;
+    use kobako_runtime::sched::FatalSignal;
 
     /// Two pages of entropy asked for at `at` of a one-page memory.
     const READ_WAT: &str = r#"
@@ -113,7 +114,7 @@ mod tests {
             ended
                 .as_ref()
                 .err()
-                .is_some_and(|trap| trap.is::<crate::trap::TimeoutTrap>())
+                .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Deadline))
                 && first.iter().any(|&byte| byte != 0)
                 && second.iter().all(|&byte| byte == 0),
             "random_get of two pages by a permissive guest whose run's deadline passed must \

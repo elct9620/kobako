@@ -171,8 +171,8 @@ mod tests {
             None
         }
 
-        fn cap_trap_of(_fault: &String) -> Option<Trap> {
-            None
+        fn step_trap_of(step: &str, fault: &String) -> Trap {
+            Trap::Other(format!("{step}: {fault}"))
         }
 
         fn trap_of(&mut self, fault: &String) -> Trap {

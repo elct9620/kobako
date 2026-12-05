@@ -71,9 +71,9 @@ pub enum Completion {
 
 /// `trap` ending a run, as `budget` attributes it: once the budget refused a
 /// growth, a run ending as `Trap::Other` failed for want of the room, as an
-/// allocator with none traps or a GC heap allocation fails. Its deadline and
-/// its cpu timeout keep their own traps; an interrupt, which ends as
-/// `Trap::Other`, counts as the budget's. The refusal is recorded as memcg
+/// allocator with none traps or a GC heap allocation fails. Its deadline, its
+/// cpu timeout, and the host ending it keep their own traps, since none of
+/// them failed for want of the room. The refusal is recorded as memcg
 /// records `memory.events`, but the rule is kobako's own: a service manager
 /// blames a unit's memory limit only for a kill it counted, and kobako kills
 /// nothing.

@@ -547,6 +547,7 @@ mod tests {
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
     use crate::wasi::Wasi;
     use kobako_runtime::profile::Profile;
+    use kobako_runtime::sched::FatalSignal;
 
     /// Ask for no entropy, then answer 7 once the guest reads what the call
     /// answered.
@@ -582,7 +583,7 @@ mod tests {
             ended
                 .as_ref()
                 .err()
-                .is_some_and(|trap| trap.is::<crate::trap::TimeoutTrap>()),
+                .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Deadline)),
             "a random_get returning once its run's deadline passed must end the run as timed \
              out before the guest reads what it answered; got {:?}",
             ended.map_err(|trap| trap.to_string())

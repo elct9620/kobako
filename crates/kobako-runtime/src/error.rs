@@ -14,7 +14,8 @@ use crate::network::EntryError;
 /// runtime corruption during invocation, classified into the host-facing
 /// kinds a frontend surfaces distinctly: the wall-clock cap (`Timeout`),
 /// the cpu time cap (`CpuTimeout`), the linear-memory cap (`MemoryLimit`),
-/// and every other engine fault (`Other`).
+/// the host interrupting the run or giving up on it (`Host`), and every
+/// other engine fault (`Other`).
 ///
 /// Non-exhaustive: a frontend matches this to reach its own error classes,
 /// and a later kind must not break that match. `Other` is where an
@@ -25,6 +26,7 @@ pub enum Trap {
     Timeout(String),
     CpuTimeout(String),
     MemoryLimit(String),
+    Host(String),
     Other(String),
 }
 
@@ -106,6 +108,7 @@ impl fmt::Display for Trap {
         let (Trap::Timeout(msg)
         | Trap::CpuTimeout(msg)
         | Trap::MemoryLimit(msg)
+        | Trap::Host(msg)
         | Trap::Other(msg)) = self;
         f.write_str(msg)
     }

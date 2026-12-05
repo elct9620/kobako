@@ -104,11 +104,7 @@ impl Driver {
         let instance = self
             .instance_pre
             .instantiate(store.as_context_mut())
-            .map_err(|e| {
-                trap::cap_trap_of(&e).unwrap_or_else(|| {
-                    Trap::Other(format!("failed to instantiate the Sandbox runtime: {e}"))
-                })
-            })?;
+            .map_err(|e| trap::step_trap_of("failed to instantiate the Sandbox runtime", &e))?;
         let exports = Exports::resolve(&instance, store.as_context_mut());
         store.data_mut().set_exports(exports.clone());
         Ok(exports)

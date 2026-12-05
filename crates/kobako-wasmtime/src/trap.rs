@@ -1,65 +1,35 @@
 //! Trap classification for the run path, and the setup fault a template's
 //! instantiation answers.
 //!
-//! Classifies a `wasmtime` run error into the engine-neutral `Trap`
-//! kind (`Timeout` / `CpuTimeout` / `Other`) that each frontend maps onto
-//! its own error surface, and hosts the epoch-deadline
-//! callback that raises the wall-clock `TimeoutTrap`, the
-//! `CpuTimeoutTrap`, and the `InterruptTrap` of a frontend's interrupt,
-//! which classifies as `Other`, as the `AbandonmentTrap` of a host that gave
-//! up on the invocation does. The classification is a
-//! pure function over the error's downcast chain so it can be exercised
-//! from `cargo test` without any frontend.
+//! Classifies a `wasmtime` run error into the engine-neutral `Trap` kind
+//! that each frontend maps onto its own error surface, and hosts the
+//! epoch-deadline callback that raises the `SignalTrap` of a run's fatal
+//! signal. A `SignalTrap` and the `AbandonmentTrap` of a host that gave up
+//! on the invocation become the trap the runtime names for them. The
+//! classification is a pure function over the error's downcast chain so it
+//! can be exercised from `cargo test` without any frontend.
 
 use wasmtime::{Store, StoreHookState, UpdateDeadline};
 
 use crate::invocation::Invocation;
-use kobako_runtime::endpoint::ABANDONED_MESSAGE;
+use kobako_runtime::endpoint::{abandonment_trap, ABANDONED_MESSAGE};
 use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::sched::{self, FatalSignal};
 
-/// Marker error returned from the epoch-deadline callback when the
-/// wall-clock deadline is exceeded. Downcast from the wasmtime trap
-/// error to classify the failure as a timeout `Trap`.
+/// Marker error a run ends with once it takes a fatal signal: at a tick of
+/// the guest's code, between the steps of a long host call, or in a
+/// preview2 wait, which has no EINTR. A preview1 wait answers an interrupt
+/// EINTR instead, as a signal ends Linux's `poll`.
 #[derive(Debug)]
-pub(crate) struct TimeoutTrap;
+pub(crate) struct SignalTrap(pub(crate) FatalSignal);
 
-impl std::fmt::Display for TimeoutTrap {
+impl std::fmt::Display for SignalTrap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "wall-clock deadline exceeded")
+        self.0.fmt(f)
     }
 }
 
-impl std::error::Error for TimeoutTrap {}
-
-/// Marker error returned from the epoch-deadline callback when the guest ran
-/// past its cpu timeout. Its message names no quantity, as the deadline's
-/// names none, so one relayed to a script's author tells nothing of the host.
-#[derive(Debug)]
-pub(crate) struct CpuTimeoutTrap;
-
-impl std::fmt::Display for CpuTimeoutTrap {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "cpu timeout exceeded")
-    }
-}
-
-impl std::error::Error for CpuTimeoutTrap {}
-
-/// Marker error a run ends with when its frontend interrupts it before the
-/// deadline: a preview1 wait answers it EINTR, as a signal ends Linux's
-/// `poll`; preview2, which has no EINTR, traps with it, and so does a guest
-/// that only computes, at the next tick.
-#[derive(Debug)]
-pub(crate) struct InterruptTrap;
-
-impl std::fmt::Display for InterruptTrap {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the guest was interrupted")
-    }
-}
-
-impl std::error::Error for InterruptTrap {}
+impl std::error::Error for SignalTrap {}
 
 /// Marker error a run ends with once its host gave up on the invocation, as
 /// a callback it could not answer leaves it.
@@ -104,31 +74,33 @@ pub(crate) fn fatal_signal_trap() -> Option<wasmtime::Error> {
 
 /// The error a run ends with for the fatal `signal` it took, which traps it.
 pub(crate) fn error_of(signal: FatalSignal) -> wasmtime::Error {
-    match signal {
-        FatalSignal::Deadline => wasmtime::Error::new(TimeoutTrap),
-        FatalSignal::CpuTimeout => wasmtime::Error::new(CpuTimeoutTrap),
-        FatalSignal::Interrupt => wasmtime::Error::new(InterruptTrap),
-    }
+    wasmtime::Error::new(SignalTrap(signal))
+}
+
+/// The fatal signal `err` ended the run on, if one did.
+pub(crate) fn signal_of(err: &wasmtime::Error) -> Option<FatalSignal> {
+    err.downcast_ref::<SignalTrap>().map(|trap| trap.0)
 }
 
 /// The message leaves out the ABI export symbol, so the Sandbox layer can
-/// attach the caller's verb instead. A trap kobako ends the run with itself,
-/// a cap's or the host's, carries its own message, since wasmtime's
-/// backtrace framing is noise there.
+/// attach the caller's verb instead.
 pub(crate) fn to_trap(err: &wasmtime::Error) -> Trap {
-    cap_trap_of(err)
-        .or_else(|| host_trap_of(err))
-        .unwrap_or_else(|| Trap::Other(other_trap_message(err)))
+    kobako_trap_of(err).unwrap_or_else(|| Trap::Other(other_trap_message(err)))
 }
 
-/// The trap the host ended the run with, interrupting it or giving up on it.
-fn host_trap_of(err: &wasmtime::Error) -> Option<Trap> {
-    if let Some(t) = err.downcast_ref::<InterruptTrap>() {
-        Some(Trap::Other(t.to_string()))
-    } else {
-        err.downcast_ref::<AbandonmentTrap>()
-            .map(|t| Trap::Other(t.to_string()))
-    }
+/// The trap `err` ends the run with when `step`, a part of the invocation
+/// kobako takes before the guest's export, failed with it.
+pub(crate) fn step_trap_of(step: &str, err: &wasmtime::Error) -> Trap {
+    kobako_trap_of(err)
+        .unwrap_or_else(|| Trap::Other(format!("{step}: {}", other_trap_message(err))))
+}
+
+/// The trap kobako ended the run with itself, a cap's or the host's, which
+/// names itself alone, since wasmtime's backtrace framing is noise there.
+fn kobako_trap_of(err: &wasmtime::Error) -> Option<Trap> {
+    signal_of(err)
+        .map(FatalSignal::trap)
+        .or_else(|| err.is::<AbandonmentTrap>().then(abandonment_trap))
 }
 
 /// Have a Store's guest take its run's fatal signal on every tick, so it
@@ -138,17 +110,6 @@ pub(crate) fn arm_ticks(store: &mut Store<Invocation>) {
     store.epoch_deadline_callback(epoch_deadline_callback);
     store.data_mut().tick();
     store.set_epoch_deadline(1);
-}
-
-/// The cap trap `err` carries, if a cap fired: a setup step that fails
-/// for any other reason words its own message instead.
-pub(crate) fn cap_trap_of(err: &wasmtime::Error) -> Option<Trap> {
-    if let Some(t) = err.downcast_ref::<TimeoutTrap>() {
-        Some(Trap::Timeout(t.to_string()))
-    } else {
-        err.downcast_ref::<CpuTimeoutTrap>()
-            .map(|t| Trap::CpuTimeout(t.to_string()))
-    }
 }
 
 /// wasmtime's `Display` shows only the backtrace framing; the real trap
@@ -175,10 +136,11 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 #[cfg(test)]
 mod tests {
     use super::{
-        other_trap_message, to_trap, AbandonmentTrap, CpuTimeoutTrap, InterruptTrap, TimeoutTrap,
+        error_of, other_trap_message, step_trap_of, to_trap, AbandonmentTrap,
         NO_TIMEOUT_EPOCH_DELTA,
     };
     use kobako_runtime::error::Trap;
+    use kobako_runtime::sched::FatalSignal;
 
     // The no-timeout priming delta is added to the engine's current
     // epoch inside wasmtime, and the process-wide ticker advances that
@@ -199,16 +161,16 @@ mod tests {
     // @behavior OC-032
     #[test]
     fn to_trap_routes_timeout_trap_to_timeout() {
-        let err = wasmtime::Error::new(TimeoutTrap);
-        let expected = TimeoutTrap.to_string();
+        let err = error_of(FatalSignal::Deadline);
+        let expected = FatalSignal::Deadline.to_string();
         assert!(matches!(to_trap(&err), Trap::Timeout(msg) if msg == expected));
     }
 
     // @behavior S-298
     #[test]
     fn to_trap_routes_cpu_timeout_trap_to_cpu_timeout() {
-        let err = wasmtime::Error::new(CpuTimeoutTrap);
-        let expected = CpuTimeoutTrap.to_string();
+        let err = error_of(FatalSignal::CpuTimeout);
+        let expected = FatalSignal::CpuTimeout.to_string();
         assert!(
             matches!(to_trap(&err), Trap::CpuTimeout(msg) if msg == expected),
             "a run cut short by its cpu timeout must end as the cpu timeout's own trap, \
@@ -227,19 +189,46 @@ mod tests {
     #[test]
     fn a_trap_the_host_ends_a_run_with_reads_as_its_reason_alone() {
         let framing = "error while executing at wasm backtrace:\n  0: 0x1 - <unknown>";
-        let messages = [
-            wasmtime::Error::new(InterruptTrap).context(framing),
-            wasmtime::Error::new(AbandonmentTrap).context(framing),
-        ]
-        .map(|err| match to_trap(&err) {
-            Trap::Other(msg) => msg,
-            other => panic!("a host-ended run must trap as Other, got {other:?}"),
-        });
+        let host_ended = || {
+            [
+                error_of(FatalSignal::Interrupt).context(framing),
+                wasmtime::Error::new(AbandonmentTrap).context(framing),
+            ]
+        };
+        let host_message = |trap: Trap| match trap {
+            Trap::Host(msg) => msg,
+            other => panic!("a host-ended run must trap as the host's, got {other:?}"),
+        };
+        let expected = [
+            FatalSignal::Interrupt.to_string(),
+            AbandonmentTrap.to_string(),
+        ];
         assert_eq!(
-            messages,
-            [InterruptTrap.to_string(), AbandonmentTrap.to_string()],
+            host_ended().map(|err| host_message(to_trap(&err))),
+            expected,
             "a run the host interrupted or gave up on, trapped beneath the guest's frames, must read \
              as the host's reason alone"
+        );
+        assert_eq!(
+            host_ended().map(|err| host_message(step_trap_of("could not allocate input buffer", &err))),
+            expected,
+            "a run the host interrupted or gave up on while the guest allocated its request must read \
+             as the host's reason alone, not as the allocation's failure"
+        );
+    }
+
+    // @behavior OC-029
+    #[test]
+    fn a_failed_step_names_itself_and_keeps_the_buried_reason() {
+        let err = wasmtime::Error::msg("wasm trap: unreachable")
+            .context("error while executing at wasm backtrace:\n  0: 0x1 - <unknown>");
+        let Trap::Other(msg) = step_trap_of("could not allocate input buffer", &err) else {
+            panic!("a guest fault during a setup step must trap as Other");
+        };
+        assert!(
+            msg.starts_with("could not allocate input buffer: ") && msg.contains("unreachable"),
+            "a guest fault while allocating the request must name the step and carry the root trap \
+             reason; got: {msg}"
         );
     }
 

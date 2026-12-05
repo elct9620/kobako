@@ -319,4 +319,4 @@ A refusal reaches the script as the `Errno` CRuby's would raise, and the script 
 | the open file limit, at a new socket | `Errno::EMFILE` |
 | a receive or send flag WASI carries none of, such as `MSG_OOB` | `Errno::ENOTSUP` |
 
-A wait past the deadline traps as `TimeoutTrap`, not as an `Errno`. An endpoint the ruleset refuses is the Host App's argument error, raised before the guest runs.
+A wait past the deadline traps as the deadline's `Trap::Timeout`, not as an `Errno`. An endpoint the ruleset refuses is the Host App's argument error, raised before the guest runs.

@@ -63,7 +63,33 @@ class TestE2EServiceThrow < Minitest::Test
     end
   RUBY
 
+  REFUSED_THEN_RESCUING_SCRIPT = <<~RUBY
+    require "kobako"
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym, memory_limit: 4 << 20)
+    each = lambda do |&block|
+      block.call
+    rescue Exception
+      nil
+    end
+    sandbox.bind("Host::Each", each)
+    sandbox.bind("Host::Interrupt", -> { raise Interrupt })
+    begin
+      sandbox.eval('a = []; begin; loop { a << ("x" * 500_000) }; rescue NoMemoryError; end; a = nil; ' \\
+                   "Host::Each.call { Host::Interrupt.call }")
+    rescue Exception => e
+      print e.class, " ", e.message
+    end
+  RUBY
+
   %i[hold release].each do |gvl|
+    # @behavior S-311
+    define_method(:"test_a_run_its_host_ends_keeps_the_hosts_reason_past_a_refused_growth_under_#{gvl}") do
+      assert_equal "Kobako::TrapError Sandbox#eval failed: the host abandoned the invocation",
+                   run_ruby(REFUSED_THEN_RESCUING_SCRIPT, gvl.to_s),
+                   "a guest past a rescued refused growth whose yielding Service rescues an Interrupt must make " \
+                   "Sandbox#eval with gvl: :#{gvl} raise Kobako::TrapError for the abandonment, not MemoryLimitError"
+    end
+
     # @behavior S-305
     define_method(:"test_a_service_rescuing_an_interrupt_through_its_yield_keeps_it_under_#{gvl}") do
       assert_equal "Interrupt Kobako::TrapError Sandbox#eval failed: the host abandoned the invocation",

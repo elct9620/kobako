@@ -186,7 +186,7 @@ mod tests {
     use crate::wasi::Wasi;
     use kobako_runtime::error::Trap;
     use kobako_runtime::profile::Profile;
-    use kobako_runtime::sched::Task;
+    use kobako_runtime::sched::{FatalSignal, Task};
 
     /// One clock subscription at 0, its event written at 64 and the event
     /// count at 96: a relative monotonic one of ten seconds, or an absolute
@@ -291,7 +291,7 @@ mod tests {
             ended
                 .as_ref()
                 .err()
-                .is_some_and(|trap| trap.is::<crate::trap::InterruptTrap>()),
+                .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Interrupt)),
             "a ten-second clock wait through a permissive guest's poll_oneoff, its thread \
              interrupted as it sleeps, must end the run as interrupted, not wait out the clock; \
              got {:?}",

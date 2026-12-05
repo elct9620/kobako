@@ -3100,3 +3100,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block and raises what its yield raises. The block computes without end |
 | When | another Thread raises a `RuntimeError` into the Thread running it |
 | Then | the Service's yield raises that `RuntimeError`, as Ruby passes it through the frames between. The run ends as a `Kobako::TrapError`, since the guest cannot go on |
+
+## `S-311` A run its host ends keeps the host's reason past a growth the guest let go
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OC-054` |
+| relates | `S-263`, `S-305` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose memory cap is 4 MiB. Its guest rescued a refused growth and let go of what it built |
+| When | the guest then runs the yield of `S-305`, whose Service rescues the `Interrupt` |
+| Then | the run ends as a `Kobako::TrapError` saying the host abandoned the invocation, not as a `Kobako::MemoryLimitError` |

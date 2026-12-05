@@ -16,8 +16,8 @@ use crate::invocation::Invocation;
 use crate::trap;
 use crate::wasi::Wasi;
 use kobako_runtime::endpoint;
-use kobako_runtime::error::{SetupError, Trap};
-use kobako_runtime::sched;
+use kobako_runtime::error::SetupError;
+use kobako_runtime::sched::{self, FatalSignal};
 
 /// An absent or unequal version is a deterministic artifact fault, so
 /// every failure is a `SetupError`. `setup_timeout` bounds instantiating
@@ -35,7 +35,7 @@ pub(crate) fn verify(
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
     let past_deadline = |err: &wasmtime::Error| {
-        matches!(trap::cap_trap_of(err), Some(Trap::Timeout(_))).then(|| {
+        (trap::signal_of(err) == Some(FatalSignal::Deadline)).then(|| {
             SetupError::Dead(format!(
                 "the Guest Binary did not finish being set up within {:?}",
                 setup_timeout.unwrap_or_default()

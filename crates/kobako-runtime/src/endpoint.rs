@@ -17,7 +17,7 @@ use kobako_transport::abi::{ABI_VERSION, DOWNCALL_EXPORT, GUEST_INTERFACE};
 
 use crate::error::{SetupError, Trap};
 
-pub use dispatch::{hand_preamble, handle, Calls, ImportEnd, ABANDONED_MESSAGE};
+pub use dispatch::{abandonment_trap, hand_preamble, handle, Calls, ImportEnd, ABANDONED_MESSAGE};
 pub use invoke::{
     compile_request, compiled_bytecodes, preamble_bytes, read_compile_reply, read_outcome,
     request_of, write_request,
@@ -93,9 +93,10 @@ pub trait GuestInstance {
     /// that names its answer.
     fn downcall(&mut self, ptr: i32, len: i32) -> Option<Result<u32, Self::Fault>>;
 
-    /// The cap `fault` carries, if one of the invocation's caps fired, which
-    /// names itself rather than the step it fired during.
-    fn cap_trap_of(fault: &Self::Fault) -> Option<Trap>;
+    /// The trap `fault` ends the invocation with when `step` failed with it:
+    /// one a cap or the host ended the run with names itself rather than the
+    /// step, and any other names the step and keeps the fault's reason.
+    fn step_trap_of(step: &str, fault: &Self::Fault) -> Trap;
 
     /// The trap `fault` ends the invocation with, as its completion names it.
     fn trap_of(&mut self, fault: &Self::Fault) -> Trap;
@@ -137,8 +138,8 @@ mod tests {
             None
         }
 
-        fn cap_trap_of(_fault: &String) -> Option<Trap> {
-            None
+        fn step_trap_of(step: &str, fault: &String) -> Trap {
+            Trap::Other(format!("{step}: {fault}"))
         }
 
         fn trap_of(&mut self, fault: &String) -> Trap {
