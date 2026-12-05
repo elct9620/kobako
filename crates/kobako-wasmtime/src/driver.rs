@@ -26,8 +26,8 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{exit_guest_span, Capture, Completion, Snapshot, Usage};
-use kobako_runtime::trace::{Recorder, Span, SpanId, GUEST_SPAN, INSTANTIATE_SPAN};
+use kobako_runtime::snapshot::{exit_sandbox_guest_span, Capture, Completion, Snapshot, Usage};
+use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
@@ -142,7 +142,7 @@ impl Driver {
             if let Some(instantiate) = instantiate {
                 recorder.exit(instantiate, &[]);
             }
-            Span::enter(GUEST_SPAN, &[])
+            Span::enter(SANDBOX_GUEST_SPAN, &[])
         });
         let result = downcall.call(store.as_context_mut(), (ptr, len));
         disarm_caps(store);
@@ -210,7 +210,7 @@ impl ContractRuntime for Driver {
             Err(cause) => Completion::Trap(trap::charged_to_budget(cause, limiter)),
         };
         if let Some(guest) = guest {
-            exit_guest_span(guest, &completion, verb);
+            exit_sandbox_guest_span(guest, &completion, verb);
         }
         Ok(self.build_snapshot(&store, completion, pauses))
     }

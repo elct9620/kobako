@@ -86,7 +86,7 @@ pub fn failure_of(outcome: &Outcome, verb: &str) -> Option<Exception> {
 /// Close the guest's span with how its run ended, so every runtime ends it
 /// alike: with the failure an Outcome ends the Frontend's `verb` with, as the
 /// root records it, or forced, as a trap ends the run around it.
-pub fn exit_guest_span(guest: Span, completion: &Completion, verb: &str) {
+pub fn exit_sandbox_guest_span(guest: Span, completion: &Completion, verb: &str) {
     match completion {
         Completion::Outcome(outcome) => match failure_of(outcome, verb) {
             Some(failure) => guest.exit(&[(EXCEPTION, Value::from(&failure))]),

@@ -1319,12 +1319,12 @@ impl HttpError {
         {
             return *code;
         }
-        let carried = std::error::Error::source(err)
+        let carried_errno = std::error::Error::source(err)
             .and_then(|source| source.downcast_ref::<io::Error>())
             .and_then(io::Error::get_ref)
             .and_then(|inner| inner.downcast_ref::<CarriedErrno>());
         if let Some(code) =
-            carried.and_then(|CarriedErrno(errno)| Self::from_open_connection(errno))
+            carried_errno.and_then(|CarriedErrno(errno)| Self::from_open_connection(errno))
         {
             return code;
         }

@@ -46,7 +46,7 @@ fn invoke(entry: impl FnOnce(Preamble) -> Outcome) -> Vec<u8> {
 fn compile<G: Guest>() -> CompileReply {
     preamble::read_preamble()
         .map(G::compile)
-        .unwrap_or_else(|refused| CompileReply::Error(refused.error))
+        .unwrap_or_else(|failure| CompileReply::Error(failure.error))
 }
 
 #[cfg(test)]

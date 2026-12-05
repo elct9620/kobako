@@ -23,7 +23,7 @@ pub(crate) const MAX_EVENTS: usize = 2048;
 pub(crate) const MAX_GUEST_EVENTS: usize = 2048;
 
 /// The name of every span a guest marks itself.
-pub(crate) const INSTRUMENT_SPAN: &str = "guest:instrument";
+pub(crate) const GUEST_SPAN: &str = "guest:instrument";
 
 /// The name of the span a Frontend opens around a whole run.
 pub const ROOT_SPAN: &str = "sandbox:invocation";
@@ -34,7 +34,7 @@ pub const INSTANTIATE_SPAN: &str = "sandbox:instantiate";
 
 /// The name of the span every runtime writes while the guest's export runs,
 /// until its answer is read.
-pub const GUEST_SPAN: &str = "sandbox:guest";
+pub const SANDBOX_GUEST_SPAN: &str = "sandbox:guest";
 
 /// The bytes one text value keeps, as Linux caps one write to `trace_marker`
 /// at 4096 bytes.
@@ -384,7 +384,7 @@ impl Recorder for TraceBuffer {
         // Each kept entry holds room for itself and its exit, so the entry
         // fits while its room has two events left.
         let state = &mut *state;
-        let (kept_entries, capacity) = if name == INSTRUMENT_SPAN {
+        let (kept_entries, capacity) = if name == GUEST_SPAN {
             (&mut state.kept_guest_entries, self.guest_capacity)
         } else {
             (&mut state.kept_entries, self.capacity)
@@ -528,8 +528,8 @@ mod tests {
     #[test]
     fn a_full_guest_room_leaves_kobakos_room_free() {
         let buffer = TraceBuffer::with_capacity(2);
-        let guest = buffer.enter(INSTRUMENT_SPAN, None, &[]);
-        let refused = buffer.enter(INSTRUMENT_SPAN, None, &[]);
+        let guest = buffer.enter(GUEST_SPAN, None, &[]);
+        let refused = buffer.enter(GUEST_SPAN, None, &[]);
         let kobako = buffer.enter("service:call", None, &[]);
         assert_eq!(
             (guest.is_some(), refused.is_none()),
@@ -647,7 +647,7 @@ mod tests {
     fn a_detached_span_ends_with_the_span_it_opened_under() {
         let buffer = TraceBuffer::new();
         let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
-        let block = buffer.enter(INSTRUMENT_SPAN, None, &[]).expect("room");
+        let block = buffer.enter(GUEST_SPAN, None, &[]).expect("room");
         let request = buffer.enter("net:http_request", None, &[]).expect("room");
         buffer.detach(request);
         buffer.exit(block, &[]);

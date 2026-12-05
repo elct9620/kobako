@@ -10,7 +10,7 @@
 use kobako_transport::envelope::{span, CallReply, FieldValue, SpanEntry, SpanExit};
 
 use crate::trace::{
-    self, Key, SpanId, Value, EXCEPTION, INSTRUMENT_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES,
+    self, Key, SpanId, Value, EXCEPTION, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES,
 };
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
@@ -47,11 +47,8 @@ impl Spans {
         if let Some(recorder) = trace::recorder() {
             if self.open_spans.len() < MAX_OPEN_SPANS {
                 let label = Value::text(trace::truncate(entry.label, MAX_LABEL_BYTES));
-                let span_id = recorder.enter(
-                    INSTRUMENT_SPAN,
-                    None,
-                    &[(Key::Borrowed(span::LABEL_KEY), label)],
-                );
+                let span_id =
+                    recorder.enter(GUEST_SPAN, None, &[(Key::Borrowed(span::LABEL_KEY), label)]);
                 self.open_spans.push(GuestSpan { id, frame, span_id });
             } else {
                 recorder.count_dropped();
@@ -192,7 +189,7 @@ mod tests {
         trace
             .events
             .iter()
-            .find(|e| e.name == INSTRUMENT_SPAN && e.phase == Phase::Exit)
+            .find(|e| e.name == GUEST_SPAN && e.phase == Phase::Exit)
     }
 
     // @behavior OB-050
@@ -281,7 +278,7 @@ mod tests {
             [
                 ("service:yield", false),
                 ("service:call", false),
-                (INSTRUMENT_SPAN, false)
+                (GUEST_SPAN, false)
             ],
             "a guest exit sent at a deeper frame than its entry must leave the Service's spans \
              open, so only finishing closes them as forced"
