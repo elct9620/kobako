@@ -78,10 +78,10 @@ impl PrivateDir {
             lpSecurityDescriptor: descriptor.0,
             bInheritHandle: 0,
         };
-        let wide = wide(dir.as_os_str());
-        // SAFETY: `wide` is NUL-terminated and `attributes` points at a
+        let path = wide_string(dir.as_os_str());
+        // SAFETY: `path` is NUL-terminated and `attributes` points at a
         // descriptor that lives until the call returns.
-        if unsafe { CreateDirectoryW(wide.as_ptr(), &attributes) } != 0 {
+        if unsafe { CreateDirectoryW(path.as_ptr(), &attributes) } != 0 {
             return Ok(());
         }
         match io::Error::last_os_error() {
@@ -326,13 +326,13 @@ struct Descriptor(PSECURITY_DESCRIPTOR);
 
 impl Descriptor {
     fn from_sddl(sddl: &str) -> io::Result<Self> {
-        let wide = wide(OsStr::new(sddl));
+        let text = wide_string(OsStr::new(sddl));
         let mut descriptor = ptr::null_mut();
-        // SAFETY: `wide` is NUL-terminated; `descriptor` receives a buffer
+        // SAFETY: `text` is NUL-terminated; `descriptor` receives a buffer
         // the drop frees.
         let status = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                wide.as_ptr(),
+                text.as_ptr(),
                 SDDL_REVISION_1,
                 &mut descriptor,
                 ptr::null_mut(),
@@ -354,6 +354,6 @@ impl Drop for Descriptor {
     }
 }
 
-fn wide(text: &OsStr) -> Vec<u16> {
+fn wide_string(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }

@@ -313,7 +313,7 @@ fn bracket(pattern: &[u8], start: usize, ch: u32, options: Options) -> Option<us
 
 /// A node a path still has to meet, beside the separators that join the
 /// next name onto the path.
-type Pending = (usize, Vec<u8>);
+type PendingNode = (usize, Vec<u8>);
 
 struct Walk<'a> {
     nodes: Nodes,
@@ -391,15 +391,15 @@ impl Walk<'_> {
         entries
     }
 
-    /// Meet each of `pending` at `path`, as `glob_helper` does: answer the
+    /// Meet each of `nodes` at `path`, as `glob_helper` does: answer the
     /// ends it reaches, then the entries its segments match, each walked in
     /// turn. `known` says whether `path` is known to exist.
-    fn visit(&mut self, path: Vec<u8>, pending: Vec<Pending>, known: bool) {
+    fn visit(&mut self, path: Vec<u8>, nodes: Vec<PendingNode>, known: bool) {
         if self.error.is_some() {
             return;
         }
         let mut here = Vec::new();
-        for (node, separators) in pending {
+        for (node, separators) in nodes {
             here.push((node, separators.clone()));
             if matches!(self.nodes[node].0, Node::Recursive) {
                 here.push((node + 1, separators));
@@ -436,8 +436,8 @@ impl Walk<'_> {
     }
 
     /// Walk the entry `name` of `path` with every node of `here` it meets.
-    fn descend(&mut self, path: &[u8], here: &[Pending], name: &[u8], real_dir: bool) {
-        let mut children: Vec<(Vec<u8>, Vec<Pending>)> = Vec::new();
+    fn descend(&mut self, path: &[u8], here: &[PendingNode], name: &[u8], real_dir: bool) {
+        let mut children: Vec<(Vec<u8>, Vec<PendingNode>)> = Vec::new();
         for (node, separators) in here {
             let (kind, after) = &self.nodes[*node];
             let next = match kind {
@@ -453,14 +453,14 @@ impl Walk<'_> {
                 _ => continue,
             };
             let child = [path, separators.as_slice(), name].concat();
-            let pending = (next, after.clone());
+            let pending_node = (next, after.clone());
             match children.iter_mut().find(|(other, _)| *other == child) {
-                Some((_, nodes)) => nodes.push(pending),
-                None => children.push((child, vec![pending])),
+                Some((_, nodes)) => nodes.push(pending_node),
+                None => children.push((child, vec![pending_node])),
             }
         }
-        for (child, pending) in children {
-            self.visit(child, pending, true);
+        for (child, nodes) in children {
+            self.visit(child, nodes, true);
         }
     }
 }

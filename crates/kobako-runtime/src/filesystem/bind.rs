@@ -90,7 +90,7 @@ impl Bind {
             || Dir::open_ambient_dir(path, ambient_authority()),
             is_host_out_of_descriptors,
         )?;
-        FIDS.open_or_give_way(|| readable(&root), is_host_out_of_descriptors)?;
+        FIDS.open_or_give_way(|| require_readable(&root), is_host_out_of_descriptors)?;
         Ok(Self {
             root: Arc::new(root),
             fids: Arc::default(),
@@ -843,15 +843,14 @@ fn open_to_read_once(dir: &Dir) -> io::Result<rustix::fd::OwnedFd> {
     openat(dir, ".", flags, Mode::empty()).map_err(io::Error::from)
 }
 
-/// Whether the host lets `dir` be read, answering the host's own error when
-/// it does not.
+/// Fail with the host's own error unless the host lets `dir` be read.
 #[cfg(unix)]
-fn readable(dir: &Dir) -> io::Result<()> {
+fn require_readable(dir: &Dir) -> io::Result<()> {
     open_to_read_once(dir).map(drop)
 }
 
 #[cfg(not(unix))]
-fn readable(_dir: &Dir) -> io::Result<()> {
+fn require_readable(_dir: &Dir) -> io::Result<()> {
     Ok(())
 }
 

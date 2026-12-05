@@ -376,7 +376,7 @@ impl Dentry {
     ) -> Result<Option<T>, Errno> {
         let _ends = match self.begin_lookup()? {
             InLookup::Answered => return Ok(None),
-            InLookup::Begun => Some(LookupDone(self)),
+            InLookup::Begun => Some(InLookupGuard(self)),
             InLookup::Within => None,
         };
         ask().map(Some)
@@ -603,9 +603,9 @@ fn d_ancestor(ancestor: &Arc<Dentry>, dentry: &Arc<Dentry>) -> bool {
 /// `d_lookup_done` follows every return from `->lookup`. A panic unwinding
 /// past it ends the lookup too, an exit the kernel has no counterpart for, so
 /// the walks waiting on the name go on.
-struct LookupDone<'a>(&'a Dentry);
+struct InLookupGuard<'a>(&'a Dentry);
 
-impl Drop for LookupDone<'_> {
+impl Drop for InLookupGuard<'_> {
     fn drop(&mut self) {
         self.0.lookup_done();
     }

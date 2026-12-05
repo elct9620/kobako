@@ -27,7 +27,7 @@ struct State {
     growth: usize,
     peak: usize,
     /// The last growth refused since the budget was armed.
-    refusal: Option<MemoryLimitExceeded>,
+    refusal: Option<MemoryLimitError>,
 }
 
 impl State {
@@ -77,7 +77,7 @@ impl MemoryBudget {
     /// `memory.events` counts each charge past `memory.max`. The guest only
     /// sees the growth fail, so this is what tells a run that then fails
     /// apart as the budget's.
-    pub(crate) fn refusal(&self) -> Option<MemoryLimitExceeded> {
+    pub(crate) fn refusal(&self) -> Option<MemoryLimitError> {
         self.state().refusal.clone()
     }
 
@@ -85,7 +85,7 @@ impl MemoryBudget {
     /// where they and what is already taken would pass the limit, as each
     /// page a cgroup's task faults in adds to one `memory.current`. What it
     /// answers gives the charge back should the growth then fail.
-    pub fn charge_growth(&self, bytes: usize) -> Result<GrowthCharge, MemoryLimitExceeded> {
+    pub fn charge_growth(&self, bytes: usize) -> Result<GrowthCharge, MemoryLimitError> {
         let mut state = self.state();
         if !state.armed {
             return Ok(GrowthCharge { bytes: 0 });
@@ -95,7 +95,7 @@ impl MemoryBudget {
         let total = state.total();
         if let Some(limit) = self.limit.filter(|&limit| total > limit) {
             state.growth = before;
-            let refusal = MemoryLimitExceeded::new(total, limit);
+            let refusal = MemoryLimitError::new(total, limit);
             state.refusal = Some(refusal.clone());
             return Err(refusal);
         }
@@ -129,12 +129,12 @@ pub struct GrowthCharge {
 /// Callers use the `Display` impl below — no field is read directly — so the
 /// inner state stays private.
 #[derive(Clone, Debug)]
-pub struct MemoryLimitExceeded {
+pub struct MemoryLimitError {
     requested_size: usize,
     limit: usize,
 }
 
-impl MemoryLimitExceeded {
+impl MemoryLimitError {
     fn new(requested_size: usize, limit: usize) -> Self {
         Self {
             requested_size,
@@ -143,7 +143,7 @@ impl MemoryLimitExceeded {
     }
 }
 
-impl std::fmt::Display for MemoryLimitExceeded {
+impl std::fmt::Display for MemoryLimitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
@@ -154,7 +154,7 @@ impl std::fmt::Display for MemoryLimitExceeded {
     }
 }
 
-impl std::error::Error for MemoryLimitExceeded {}
+impl std::error::Error for MemoryLimitError {}
 
 #[cfg(test)]
 mod tests {

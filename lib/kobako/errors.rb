@@ -10,7 +10,7 @@ module Kobako
   # The base of every failure a run or a setup meets.
   class Error < StandardError; end
 
-  module Recorded # :nodoc:
+  module Recordable # :nodoc:
     attr_reader :execution
 
     def with_execution(execution) # :nodoc:
@@ -26,7 +26,7 @@ module Kobako
   # and usage as a successful caller would; it is +nil+ when the failure came
   # before the guest ran.
   class TrapError < Error
-    include Recorded
+    include Recordable
   end
 
   # The invocation ran past its +timeout+.
@@ -66,14 +66,14 @@ module Kobako
   # backtrace. +execution+ is the failed run's Execution, as on TrapError.
   class SandboxError < Error
     include Diagnosable
-    include Recorded
+    include Recordable
   end
 
   # A Service call failed and the guest left it unrescued. It carries
   # +origin+, +class_name+, +backtrace_lines+ and +execution+ as SandboxError does.
   class ServiceError < Error
     include Diagnosable
-    include Recorded
+    include Recordable
   end
 
   # The call reached no Service method: nothing is bound there, the Handle

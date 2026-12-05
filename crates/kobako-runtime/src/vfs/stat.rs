@@ -216,7 +216,7 @@ pub fn ino_of(cred: &Cred, identity: Option<Identity>) -> Result<u64, Errno> {
 
 /// The most inode numbers one `InoNamespace` hands out, as Linux's
 /// `PID_MAX_DEFAULT` bounds the numbers a PID namespace hands its tasks.
-const INO_MAX: usize = 32_768;
+const MAX_INOS: usize = 32_768;
 
 /// The inode numbers one Invocation's entries are known by, each the next in the
 /// order the Invocation first met it, as a PID namespace numbers its own tasks.
@@ -230,14 +230,14 @@ pub(crate) struct InoNamespace {
 
 impl InoNamespace {
     /// The number `identity` was handed, or the next one, EOVERFLOW once
-    /// `INO_MAX` are handed, as `cp_new_stat` answers an inode number the
+    /// `MAX_INOS` are handed, as `cp_new_stat` answers an inode number the
     /// caller cannot hold.
     fn number_of(&self, identity: Identity) -> Result<u64, Errno> {
         let mut handed = self.handed.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(number) = handed.get(&identity) {
             return Ok(*number);
         }
-        if handed.len() >= INO_MAX {
+        if handed.len() >= MAX_INOS {
             return Err(Errno::ValueTooLarge);
         }
         let number = handed.len() as u64 + 1;
@@ -250,7 +250,7 @@ impl InoNamespace {
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{cp_new_stat, fileid_to_ino, ino_of, FileType, Kstat, INO_MAX};
+    use super::{cp_new_stat, fileid_to_ino, ino_of, FileType, Kstat, MAX_INOS};
     use crate::cred::Cred;
     use crate::profile::Profile;
     use crate::vfs::Identity;
@@ -365,12 +365,12 @@ mod tests {
     #[test]
     fn a_hermetic_invocation_past_its_last_number_answers_eoverflow_for_a_new_entry() {
         let hermetic = Cred::default();
-        for ino in 1..=INO_MAX as u64 {
-            ino_of(&hermetic, identity(ino)).expect("every number up to INO_MAX is handed out");
+        for ino in 1..=MAX_INOS as u64 {
+            ino_of(&hermetic, identity(ino)).expect("every number up to MAX_INOS is handed out");
         }
         assert_eq!(
             (
-                ino_of(&hermetic, identity(INO_MAX as u64 + 1)),
+                ino_of(&hermetic, identity(MAX_INOS as u64 + 1)),
                 ino_of(&hermetic, identity(1)),
                 ino_of(&hermetic, None),
             ),

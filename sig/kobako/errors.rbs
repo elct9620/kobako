@@ -2,14 +2,14 @@ module Kobako
   class Error < StandardError
   end
 
-  module Recorded
+  module Recordable
     attr_reader execution: Kobako::Execution?
 
     def with_execution: (Kobako::Execution execution) -> self
   end
 
   class TrapError < Error
-    include Recorded
+    include Recordable
   end
 
   class TimeoutError < TrapError
@@ -42,12 +42,12 @@ module Kobako
 
   class SandboxError < Error
     include Diagnosable
-    include Recorded
+    include Recordable
   end
 
   class ServiceError < Error
     include Diagnosable
-    include Recorded
+    include Recordable
   end
 
   class NoServiceError < ServiceError

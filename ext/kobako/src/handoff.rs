@@ -10,7 +10,7 @@
 //! without it.
 //!
 //! The guest's threads are kept for the next run once one ends, as starting a
-//! thread costs more than a run handing one over; one idle past `IDLE_LIMIT`
+//! thread costs more than a run handing one over; one idle past `MAX_IDLE`
 //! ends.
 //!
 //! A process keeps no more of them carrying a run than the most its Host App
@@ -56,7 +56,7 @@ thread_local! {
 
 /// How long a guest's thread waits idle for the next run before it ends, as
 /// tokio's blocking pool keeps an idle thread.
-const IDLE_LIMIT: Duration = Duration::from_secs(10);
+const MAX_IDLE: Duration = Duration::from_secs(10);
 
 pub(crate) type Panic = Box<dyn Any + Send>;
 
@@ -799,7 +799,7 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
         .name("kobako-guest".into())
         .stack_size(GUEST_STACK)
         .spawn(move || loop {
-            let job = match jobs.take_within(IDLE_LIMIT) {
+            let job = match jobs.take_within(MAX_IDLE) {
                 Some(job) => job,
                 None if leave_idle(&jobs) => return,
                 // A caller took this thread as the limit passed: its job
@@ -860,7 +860,7 @@ mod tests {
     /// process has none. It needs no Ruby, and runs longer than a Ruby test
     /// may, so it stands beside them.
     fn idle_guest() -> GuestThread {
-        let give_up = Instant::now() + IDLE_LIMIT;
+        let give_up = Instant::now() + MAX_IDLE;
         loop {
             let mut guest = GuestThread::take().expect("a guest thread is free for the test");
             if guest.worker.is_some() {
@@ -944,9 +944,9 @@ mod tests {
     fn an_idle_guest_thread_taken_as_its_limit_passes_and_given_back_still_ends() {
         let guest = idle_guest();
         let thread = Arc::downgrade(&guest.worker.as_ref().expect("an idle thread").jobs);
-        thread::sleep(IDLE_LIMIT + Duration::from_secs(1));
+        thread::sleep(MAX_IDLE + Duration::from_secs(1));
         drop(guest);
-        let give_up = Instant::now() + IDLE_LIMIT * 3;
+        let give_up = Instant::now() + MAX_IDLE * 3;
         while thread.strong_count() > 0 && Instant::now() < give_up {
             thread::sleep(Duration::from_millis(50));
         }
