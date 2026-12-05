@@ -171,7 +171,9 @@ mod tests {
         assert!(matches!(to_trap(&err), Trap::Other(_)));
     }
 
-    // @behavior OC-054
+    // A frontend interrupts a run only once its host gave it up, and the
+    // guest meets either the interrupt or the abandonment first.
+    // @behavior OC-054 S-305
     #[test]
     fn a_trap_the_host_ends_a_run_with_reads_as_its_reason_alone() {
         let framing = "error while executing at wasm backtrace:\n  0: 0x1 - <unknown>";
@@ -186,14 +188,14 @@ mod tests {
             other => panic!("a host-ended run must trap as the host's, got {other:?}"),
         };
         let expected = [
-            FatalSignal::Interrupt.to_string(),
-            AbandonmentTrap.to_string(),
+            Trap::abandonment().to_string(),
+            Trap::abandonment().to_string(),
         ];
         assert_eq!(
             host_ended().map(|err| host_message(to_trap(&err))),
             expected,
             "a run the host interrupted or gave up on, trapped beneath the guest's frames, must read \
-             as the host's reason alone"
+             as the host's one reason alone, whichever the guest met"
         );
         assert_eq!(
             host_ended().map(|err| host_message(to_trap(&err).in_step("could not allocate input buffer"))),

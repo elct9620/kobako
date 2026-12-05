@@ -598,15 +598,16 @@ pub enum FatalSignal {
     Interrupt,
 }
 
-/// The trap ending a run the signal stops. The caps keep their own kinds; an
-/// interrupt is the host's.
+/// The trap ending a run the signal stops. The caps keep their own kinds. A
+/// frontend interrupts a run only once its host gave it up, which the guest
+/// may also meet at a host call first, so an interrupt ends it as that same
+/// abandonment whichever it meets.
 impl From<FatalSignal> for Trap {
     fn from(signal: FatalSignal) -> Self {
-        let message = signal.to_string();
         match signal {
-            FatalSignal::Deadline => Trap::Timeout(message),
-            FatalSignal::CpuTimeout => Trap::CpuTimeout(message),
-            FatalSignal::Interrupt => Trap::Host(message),
+            FatalSignal::Deadline => Trap::Timeout(signal.to_string()),
+            FatalSignal::CpuTimeout => Trap::CpuTimeout(signal.to_string()),
+            FatalSignal::Interrupt => Trap::abandonment(),
         }
     }
 }
