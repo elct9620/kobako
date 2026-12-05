@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.22.0...kobako-core-v0.23.0) (2026-12-05)
+
+
+### Features
+
+* **core:** let a guest open and close spans of its own through the proxy ([1f8d632](https://github.com/elct9620/kobako/commit/1f8d6323512beddd9b7cd44b7189e410ca013fc8))
+* **transport:** carry a guest's span entry and exit as upcalls ([61e5378](https://github.com/elct9620/kobako/commit/61e53788b77608d6588477edc8a6b30a3dc044ca))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.21.0...kobako-core-v0.22.0) (2026-11-27)
 
 

@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.22.0...kobako-mruby-v0.23.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
+
+### Features
+
+* **mruby:** let a script mark its own spans with Kobako.instrument ([c1871dc](https://github.com/elct9620/kobako/commit/c1871dc86cec0991d2331ca1185a33d81d76d0c1))
+
+
+### Bug Fixes
+
+* **codec:** bound what an overlay reserves for a list or a map by a mebibyte ([72364c1](https://github.com/elct9620/kobako/commit/72364c1c89d518e738460880986d4d7bcbfd8434))
+* **guest:** run an instrument block whose payload holds a key it cannot read ([97cd7e4](https://github.com/elct9620/kobako/commit/97cd7e4c300fad632ae273594e2c78585c8e1b9f))
+* **mruby:** keep an instrument block's value when its payload cannot be read ([7bc9663](https://github.com/elct9620/kobako/commit/7bc966334c58071d065ec47bb13c18989e1337c4))
+* **observability:** keep a guest span's label UTF-8 cannot spell, as its fields are kept ([4357390](https://github.com/elct9620/kobako/commit/4357390f243d56d9aa8c79c7e9dd5fc2932cbadc))
+* **observability:** keep each guest span field apart, counting the ones the guest cannot read ([a63cf8e](https://github.com/elct9620/kobako/commit/a63cf8e30cf6352d1fa632847fc59af9cb296632))
+
+
+### Performance Improvements
+
+* **mruby:** build guest values straight from payload bytes ([f9e2ff8](https://github.com/elct9620/kobako/commit/f9e2ff8145a4ff9e29e315c17be5debc46120bcf))
+
+
+### Code Refactoring
+
+* **codec:** hand each decoded value to an overlay's Visitor ([c977a86](https://github.com/elct9620/kobako/commit/c977a8640c0758bba6332908d606f06aa6836478))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.21.0...kobako-mruby-v0.22.0) (2026-11-27)
 
 

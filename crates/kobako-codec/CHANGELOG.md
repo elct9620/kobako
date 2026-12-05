@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-codec-v0.22.0...kobako-codec-v0.23.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **codec:** Encode::encode now takes &mut Encoder and returns (), and Decode::decode takes &mut Decoder; use kobako_codec::msgpack::to_vec and from_slice for bytes. kobako::msgpack::Value::read, read_sole, and write are gone: use Decode::decode, from_slice, and Encode::encode. Arguments::decode_with_value_budget is gone: build a Decoder with with_value_budget, call Arguments::decode, then Decoder::end.
+* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
+* **codec:** kobako_codec::msgpack::Value and kobako_codec::msgpack::payload::Arguments are now kobako::msgpack::Value and kobako::msgpack::Arguments. Encoder::encode, Encoder::write_value, Decoder::read_value, and Decoder::read_sole_value are gone: use Value::encode, Value::write, Value::read, and Value::read_sole, or read into a Build of your own with Decoder::read_into and read_sole_into.
+
+### Bug Fixes
+
+* **codec:** bound what an overlay reserves for a list or a map by a mebibyte ([72364c1](https://github.com/elct9620/kobako/commit/72364c1c89d518e738460880986d4d7bcbfd8434))
+
+
+### Performance Improvements
+
+* **mruby:** build guest values straight from payload bytes ([f9e2ff8](https://github.com/elct9620/kobako/commit/f9e2ff8145a4ff9e29e315c17be5debc46120bcf))
+
+
+### Code Refactoring
+
+* **codec:** hand each decoded value to an overlay's Visitor ([c977a86](https://github.com/elct9620/kobako/commit/c977a8640c0758bba6332908d606f06aa6836478))
+* **codec:** let each endpoint own the value tree it builds ([5e40425](https://github.com/elct9620/kobako/commit/5e40425da286dc2daadfc1201ea2d4520479ce5e))
+* **codec:** let Encode and Decode work through the codec's Encoder and Decoder ([5a139bb](https://github.com/elct9620/kobako/commit/5a139bb59e807a33df740d75586fec8127238800))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-codec-v0.21.0...kobako-codec-v0.22.0) (2026-11-27)
 
 
