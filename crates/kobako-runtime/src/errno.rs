@@ -297,9 +297,9 @@ impl Errno {
             .map(|(name, _)| *name)
     }
 
-    /// The POSIX name the guest sees this failure as: its own, or `EIO` for
-    /// `Other`, which has none.
-    pub fn guest_posix_name(&self) -> &'static str {
+    /// The POSIX name this failure is answered as: its own, or `EIO` for
+    /// `Other`, as Linux answers a driver's failure that names no errno.
+    pub fn answered_posix_name(&self) -> &'static str {
         self.posix_name().unwrap_or("EIO")
     }
 

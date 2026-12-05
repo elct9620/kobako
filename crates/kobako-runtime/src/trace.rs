@@ -86,12 +86,14 @@ impl Value {
     }
 
     /// The failure a call failing with `err` records, whichever side of the
-    /// frontend wrote it: the class the guest's Ruby rescues for it, as
-    /// `Errno::ENOENT`, and its name. One with no POSIX name reaches the
-    /// guest as `EIO`, so it records `Errno::EIO` and what it knows of the
-    /// failure, which the guest never reads.
+    /// frontend wrote it: the `Errno` class of the POSIX name the call is
+    /// answered as, as `Errno::ENOENT`, and its name. One with no POSIX name
+    /// is answered as `EIO`, so it records `Errno::EIO` and what it knows of
+    /// the failure, which the guest never reads. A WASI encoding with no
+    /// code for the name hands the guest another; the trace keeps this one,
+    /// as Linux's `sys_exit` records the kernel's return value.
     pub fn errno_exception(err: &crate::Errno) -> Self {
-        let class = format!("Errno::{}", err.guest_posix_name());
+        let class = format!("Errno::{}", err.answered_posix_name());
         match err {
             crate::Errno::Other(known) => Self::exception(class, known.clone()),
             _ => Self::exception(class, format!("{err:?}")),
@@ -595,7 +597,7 @@ mod tests {
 
     // @behavior OB-063
     #[test]
-    fn an_errno_is_recorded_under_the_class_ruby_raises_for_it() {
+    fn an_errno_is_recorded_under_the_class_of_the_name_it_is_answered_as() {
         assert_eq!(
             (
                 Value::errno_exception(&crate::Errno::ConnectionRefused),
@@ -606,7 +608,7 @@ mod tests {
                 Value::exception("Errno::EIO", "odd"),
             ),
             "a refused connect must be recorded as Errno::ECONNREFUSED, and a failure with no \
-             POSIX name as the Errno::EIO the guest rescues, with what it knows of the failure"
+             POSIX name as the Errno::EIO it is answered as, with what it knows of the failure"
         );
     }
 

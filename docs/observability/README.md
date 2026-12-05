@@ -83,15 +83,15 @@ An exception is a class and a message. kobako's own failures have no Ruby except
 | Failure | Class | Message |
 |---|---|---|
 | a run, a callback, or a guest's block | the Ruby exception's class | its message |
-| a system call, as a connect or a Ruby Filesystem's method | the `Errno` class Ruby raises, as `Errno::ECONNREFUSED` | the failure's name |
-| a system call failing with no errno, as a Ruby Filesystem raising `RuntimeError` | `Errno::EIO`, the class the guest rescues | what the host knows, as the Host App's exception, unread by the guest |
+| a system call, as a connect or a Ruby Filesystem's method | the `Errno` class of the errno `kobako-runtime` answers, as `Errno::ECONNREFUSED` | the failure's name |
+| a system call failing with no errno, as a Ruby Filesystem raising `RuntimeError` | `Errno::EIO`, the errno it answers | what the host knows, as the Host App's exception, unread by the guest |
 | an HTTP request | `HttpError` | the failure's kind, as `Denied` |
 | a name lookup | `LookupError` | the failure's kind, as `NoName` |
 | a yield the guest does not serve | `YieldError` | `Unsupported` |
 
 ## Tracepoint Placement
 
-A span is written where its work happens, as Linux places a tracepoint in the subsystem doing the work. `kobako-runtime` finds the run's `Recorder` on its task, as a Linux task holds its perf context. So every Frontend records the spans beneath the guest alike.
+A span is written where its work happens, as Linux places a tracepoint in the subsystem doing the work. It records that layer's answer, as `sys_exit` records the kernel's return value; a WASI encoding with no room for it hands the guest another. `kobako-runtime` finds the run's `Recorder` on its task, as a Linux task holds its perf context. So every Frontend records the spans beneath the guest alike.
 
 | Span | Linux precedent |
 |---|---|

@@ -1145,7 +1145,7 @@ impl IoHost for Invocation {
     /// The failure's POSIX name, so no host text reaches the guest.
     fn error_error_to_debug_string(&mut self, this: Error) -> wasmtime::Result<String> {
         let err = &self.table_mut().get(this)?.0;
-        Ok(err.guest_posix_name().to_string())
+        Ok(err.answered_posix_name().to_string())
     }
 
     fn error_error_drop(&mut self, handle: Error) -> wasmtime::Result<()> {

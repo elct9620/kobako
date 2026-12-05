@@ -3,8 +3,9 @@
 require "test_helper"
 
 # E2E — what a sampled run records when a call into the Host App's Ruby
-# fails: a Ruby Filesystem's method raising no errno, and a policy that
-# raises, each refused to the guest and kept on its span.
+# fails: a Ruby Filesystem's method raising no errno or one WASI cannot
+# carry, and a policy that raises, each refused to the guest and kept on its
+# span.
 class TestObservabilityCallbackFailures < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
@@ -27,6 +28,23 @@ class TestObservabilityCallbackFailures < Minitest::Test
                  "a guest's File.read through a Ruby Filesystem whose open raises RuntimeError 'no disk' must " \
                  "rescue Errno::EIO, and close filesystem:call with Errno::EIO and the RuntimeError's class " \
                  "and message"
+  end
+
+  # A Ruby Filesystem whose open fails with an errno preview1 has no code for.
+  class HostDownFilesystem
+    def open(_path, _flags) = raise(Errno::EHOSTDOWN)
+    def stat(_path) = File.stat(__FILE__)
+  end
+
+  # @behavior OB-108
+  def test_a_failure_wasi_renames_for_the_guest_records_the_errno_answered
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", HostDownFilesystem.new)
+
+    value, _, exit = eval_rescuing(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
+
+    assert_equal ["Errno::EIO", "Errno::EHOSTDOWN"], [value, exit&.payload&.dig(:exception, 0)],
+                 "a guest's File.read through a Ruby Filesystem whose open raises Errno::EHOSTDOWN must rescue " \
+                 "Errno::EIO, as preview1 has no code for it, and close filesystem:call with Errno::EHOSTDOWN"
   end
 
   # @behavior OB-100

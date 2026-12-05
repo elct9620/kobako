@@ -92,6 +92,6 @@ class TestObservabilityNetworkSettles < Minitest::Test
     assert_equal ["Errno::ECONNREFUSED", %w[Errno::ECONNREFUSED ConnectionRefused]],
                  [value, exit&.payload&.fetch(:exception, nil)],
                  "a guest's TCPSocket.new to an endpoint where nothing listens must close its net:connect span " \
-                 "with the class the guest rescued, Errno::ECONNREFUSED, as its exception's"
+                 "with the errno the connect answered, Errno::ECONNREFUSED, as its exception's class"
   end
 end

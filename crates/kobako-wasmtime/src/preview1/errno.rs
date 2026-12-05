@@ -45,14 +45,14 @@ impl From<GuestError> for types::Error {
 }
 
 /// The code a call's failure reaches the guest as: the one the POSIX name
-/// the guest sees it as stands for, or `IO` where preview1 has none. A path
+/// it is answered as stands for, or `IO` where preview1 has none. A path
 /// escaping its descriptor is `NOTCAPABLE`, as preview1 names a capability
 /// the guest does not hold, where Linux answers EXDEV.
 impl From<kobako_runtime::Errno> for types::Error {
     fn from(error: kobako_runtime::Errno) -> Self {
         match error {
             kobako_runtime::Errno::Escape => Errno::Notcapable,
-            error => from_posix_name(error.guest_posix_name()).unwrap_or(Errno::Io),
+            error => from_posix_name(error.answered_posix_name()).unwrap_or(Errno::Io),
         }
         .into()
     }

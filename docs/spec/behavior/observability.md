@@ -714,7 +714,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, and an endpoint where nothing listens |
 | When | the guest opens a TCPSocket there and rescues the failure |
-| Then | the `net:connect` exit's exception names the class `Errno::ECONNREFUSED`, the one the guest rescued |
+| Then | the `net:connect` exit's exception names the class `Errno::ECONNREFUSED`, the errno the connect answered |
 
 ## `OB-064` A Ruby Filesystem's method is recorded from the call to its answer
 
@@ -1267,3 +1267,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, and a Service that raises `Interrupt` |
 | When | the guest calls that Service |
 | Then | the root and the `service:call` exits carry `Interrupt`. The `sandbox:guest` exit is marked `forced: true`, since the exception never ran through the guest |
+
+## `OB-108` A failure WASI renames for the guest records the errno answered
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-064` |
+| relates | `OB-099`, `RF-016` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sampled Sandbox, with a Ruby Filesystem mounted whose `open` raises `Errno::EHOSTDOWN`, which preview1 has no code for |
+| When | the guest opens a file there and rescues the failure |
+| Then | the guest rescues `Errno::EIO`, and the `filesystem:call` exit names `Errno::EHOSTDOWN`, the errno the call answered |
