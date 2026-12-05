@@ -146,7 +146,7 @@ pub fn unsupported_failure(verb: &str) -> Exception {
 /// `memory_peak` is the most `memory_limit` counted at once, in bytes: the
 /// guest's growth past the entry-time baseline, never past the limit.
 /// `Default` (all zeros) is the pre-invocation sentinel.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct Usage {
     pub wall_time: f64,
