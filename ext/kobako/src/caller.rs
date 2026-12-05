@@ -60,7 +60,7 @@ where
     let guest = take_guest_thread(ruby, waiting_runs, scheduled)?;
     let run = run::Run::enter(ruby, waiting_runs, release && scheduled)?;
     let f = setup()?;
-    let (value, gvl) = serve(ruby, release, waiting_runs, run.state(), guest, f)?;
+    let (value, gvl) = serve(ruby, release, waiting_runs, &run, guest, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
     // Ruby, where it would raise and be lost or panic; it is held as the run
@@ -158,7 +158,7 @@ fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
     waiting_runs: &Arc<AtomicUsize>,
-    state: &Arc<run::RunState>,
+    run: &run::Run,
     guest: handoff::GuestThread,
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
@@ -166,9 +166,9 @@ fn serve<R: Send + 'static>(
     let guest_slot = slot.clone();
     let line = handoff::start(
         guest,
-        state.task(),
+        run.task(),
         !release,
-        state.pending_flag(),
+        run.pending_flag(),
         waiting_runs.clone(),
         move || {
             let value = f();
@@ -179,10 +179,12 @@ fn serve<R: Send + 'static>(
     let caller = ruby.obj_wrap(RunCaller {
         line: line.clone(),
         fiber: run::fiber_id(),
-        run: state.clone(),
+        run: run.state().clone(),
         served: AtomicBool::new(false),
     });
-    let panic = state.lend_line(&line, || sched::run_syscall(|| serve_line(&line)));
+    let panic = run
+        .state()
+        .lend_line(&line, || sched::run_syscall(|| serve_line(&line)));
     line.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);

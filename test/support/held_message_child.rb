@@ -10,7 +10,8 @@ module HeldMessageChild
   include ChildProcess
 
   # Under the GVL mode in ARGV, a Ruby Filesystem raises the Interrupt; the
-  # child prints whether a nested run answered and whether the outer one ended.
+  # child prints whether a nested run answered and whether the outer one raised
+  # that Interrupt.
   SCRIPT = <<~RUBY
     require "kobako"
     gvl = ARGV.fetch(0).to_sym
@@ -27,13 +28,13 @@ module HeldMessageChild
     filesystem.define_singleton_method(:open) { |*| raise loud }
     filesystem.define_singleton_method(:stat) { |_| File.stat(RbConfig.ruby) }
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl).mount("/data", filesystem)
-    ended = begin
+    raised = begin
       sandbox.eval('File.read("/data/note.txt")')
-      false
-    rescue Exception # rubocop:disable Lint/RescueException
-      true
+      nil
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      e
     end
-    print [answers.include?(2), ended].inspect
+    print [answers.include?(2), raised.is_a?(loud)].inspect
   RUBY
 
   # What the child prints under +gvl+, or +:deadlocked+ past its lifetime.

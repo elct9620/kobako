@@ -123,10 +123,11 @@ class TestE2EHostException < Minitest::Test
     end
 
     # @behavior S-307
-    define_method(:"test_a_held_interrupt_whose_message_runs_another_sandbox_leaves_no_run_waiting_under_#{gvl}") do
+    define_method(:"test_a_held_interrupt_whose_message_runs_another_sandbox_stays_the_outer_runs_under_#{gvl}") do
       assert_equal "[true, true]", run_held_message_child(gvl),
                    "under gvl: :#{gvl}, a Ruby Filesystem raising an Interrupt whose message evaluates 1 + 1 " \
-                   "in another Sandbox must let that run answer 2 and the outer Sandbox#eval end, neither waiting"
+                   "in another Sandbox must let that run answer 2 and the outer Sandbox#eval raise that " \
+                   "Interrupt, neither waiting"
     end
   end
 

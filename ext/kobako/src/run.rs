@@ -8,14 +8,15 @@
 //! ends at its next host call, and the run raises it again once control is
 //! back in Ruby.
 //!
-//! The slot is the run's, kept for the Fiber that started it, since a run's
-//! callbacks come back on that Fiber whatever native thread it is on, and
-//! another Fiber's run on the same Thread is a run of its own. A nested
-//! invocation takes what its own run held before the outer callback sees it,
-//! so the outer one holds it next; a guest block a Service yields to hands
-//! it back to that Service the same way. What a run held belongs to it
-//! alone: one ending by a panic drops it, and a Fiber outside any run holds
-//! nothing, since no run would raise it again.
+//! The runs are kept for the Fiber that started them, since a run's callbacks
+//! come back on that Fiber whatever native thread it is on, and another
+//! Fiber's run on the same Thread is a run of its own. Each run, a nested one
+//! included, holds in a slot of its own, so a run nested in a callback never
+//! takes what the run around it holds. A nested invocation's end raises what
+//! it held in the outer callback, so the outer run holds it next; a guest
+//! block a Service yields to hands it back to that Service the same way. What
+//! a run held belongs to it alone: one ending by a panic drops it, and a
+//! Fiber outside any run holds nothing, since no run would raise it again.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -129,13 +130,8 @@ pub(super) struct RunState {
     /// lock its guest holds knows a nested run's guest, or a guest of a run
     /// another Fiber of the Thread starts meanwhile, as the same owner.
     owner: Task,
-    escape: Mutex<Option<Escape>>,
-    /// Whether `escape` holds an error, read by the guest's own thread.
-    pending: Arc<AtomicBool>,
-    /// The task of each run in progress, the outermost's first. A nested run
-    /// carries one of its own with the same owner, so the signals its caller
-    /// sends it end with it, as `Task::with_owner` keeps them.
-    tasks: Mutex<Vec<Task>>,
+    /// Each run in progress, the outermost's first.
+    activations: Mutex<Vec<Arc<Activation>>>,
     /// The line to each guest of the run and its nested runs, innermost last.
     lines: Mutex<Vec<Arc<Line>>>,
     /// The Ruby objects the run's guests reach, one entry for each pin. The
@@ -146,9 +142,45 @@ pub(super) struct RunState {
     thread: rb_sys::VALUE,
 }
 
+/// One run in progress on a Fiber, nested or outermost, with what it holds
+/// for the host. Each run holds its own, so a run nested in a callback,
+/// whenever it starts, neither sees nor takes what the run around it holds,
+/// as wasmtime gives each entry into Wasm its own `CallThreadState`.
+struct Activation {
+    /// The run's task. A nested run carries one of its own with the
+    /// outermost's owner, so the signals its caller sends it end with it, as
+    /// `Task::with_owner` keeps them.
+    task: Task,
+    escape: Mutex<Option<Escape>>,
+    /// Whether `escape` holds an error, read by the guest's own thread.
+    pending: Arc<AtomicBool>,
+}
+
+impl Activation {
+    fn new(task: Task) -> Self {
+        Self {
+            task,
+            escape: Mutex::new(None),
+            pending: Arc::default(),
+        }
+    }
+
+    /// Take back what the run holds.
+    fn take(&self) -> Option<Escape> {
+        let held = lock(&self.escape).take();
+        self.pending.store(false, Ordering::SeqCst);
+        held
+    }
+}
+
 impl RunState {
     fn is_running(&self) -> bool {
-        !lock(&self.tasks).is_empty()
+        !lock(&self.activations).is_empty()
+    }
+
+    /// The innermost run in progress.
+    fn innermost(&self) -> Option<Arc<Activation>> {
+        lock(&self.activations).last().cloned()
     }
 
     /// Keep `value` for the run.
@@ -171,9 +203,8 @@ impl RunState {
 
     /// The task of the innermost run in progress.
     pub(super) fn task(&self) -> Task {
-        lock(&self.tasks)
-            .last()
-            .map_or_else(|| self.owner.clone(), Task::clone)
+        self.innermost()
+            .map_or_else(|| self.owner.clone(), |run| run.task.clone())
     }
 
     /// Run `serve` with `line` as the run's innermost, so a guest block its
@@ -197,11 +228,6 @@ impl RunState {
     pub(super) fn innermost_line(&self) -> Option<Arc<Line>> {
         lock(&self.lines).last().cloned()
     }
-
-    /// Whether the run holds an error, as its guest's thread asks it.
-    pub(super) fn pending_flag(&self) -> Arc<AtomicBool> {
-        self.pending.clone()
-    }
 }
 
 /// One invocation or compile on this Fiber, which raises what it held once
@@ -209,6 +235,7 @@ impl RunState {
 pub(super) struct Run {
     fiber: FiberId,
     state: Arc<RunState>,
+    activation: Arc<Activation>,
     finished: bool,
 }
 
@@ -247,15 +274,21 @@ impl Run {
                 state
             }
         };
-        let task = if lock(&state.tasks).is_empty() {
-            state.owner.clone()
-        } else {
-            Task::with_owner(&state.owner)
+        let activation = {
+            let mut activations = lock(&state.activations);
+            let task = if activations.is_empty() {
+                state.owner.clone()
+            } else {
+                Task::with_owner(&state.owner)
+            };
+            let activation = Arc::new(Activation::new(task));
+            activations.push(activation.clone());
+            activation
         };
-        lock(&state.tasks).push(task);
         Ok(Self {
             fiber,
             state,
+            activation,
             finished: false,
         })
     }
@@ -264,24 +297,32 @@ impl Run {
         &self.state
     }
 
-    /// End this run, handing back what it held for its caller to raise. A
-    /// run nested in this one's Fiber afterwards starts a run of its own and
-    /// cannot take it.
+    /// The task this run's guest carries.
+    pub(super) fn task(&self) -> Task {
+        self.activation.task.clone()
+    }
+
+    /// Whether this run holds an error, as its guest's thread asks it.
+    pub(super) fn pending_flag(&self) -> Arc<AtomicBool> {
+        self.activation.pending.clone()
+    }
+
+    /// End this run, handing back what it held for its caller to raise.
     pub(super) fn end(mut self) -> Option<Escape> {
         self.finished = true;
-        take(&self.state)
+        self.activation.take()
     }
 }
 
 impl Drop for Run {
     fn drop(&mut self) {
         if !self.finished {
-            take(&self.state);
+            self.activation.take();
         }
-        let mut tasks = lock(&self.state.tasks);
-        tasks.pop();
-        if tasks.is_empty() {
-            drop(tasks);
+        let mut activations = lock(&self.state.activations);
+        activations.pop();
+        if activations.is_empty() {
+            drop(activations);
             remove(self.fiber);
         }
     }
@@ -298,9 +339,7 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
         .map_or_else(Task::default, |run| Task::with_owner(&run.owner));
     Arc::new(RunState {
         owner,
-        escape: Mutex::new(None),
-        pending: Arc::default(),
-        tasks: Mutex::new(Vec::new()),
+        activations: Mutex::new(Vec::new()),
         lines: Mutex::new(Vec::new()),
         pins: Mutex::new(vec![thread, fiber]),
         thread,
@@ -380,28 +419,23 @@ pub(super) fn current_run() -> Option<Arc<RunState>> {
     with_runs(|runs| runs.by_fiber.get(&fiber).cloned())
 }
 
-/// Take back what the calling Fiber's run holds, so the callback a guest
-/// block returns into raises it and holds it next, as a nested invocation's
-/// end does.
+/// The innermost run the calling Fiber has in progress.
+fn innermost_run() -> Option<Arc<Activation>> {
+    current_run().and_then(|state| state.innermost())
+}
+
+/// Take back what the calling Fiber's innermost run holds, so the callback a
+/// guest block returns into raises it and holds it next, as a nested
+/// invocation's end does.
 pub(super) fn take_held() -> Option<Escape> {
-    current_run().and_then(|state| take(&state))
+    innermost_run().and_then(|run| run.take())
 }
 
-/// A copy of what the run holds for the host, leaving it held. Reading the
-/// copy may call Ruby, which may start a run of its own, so it is read with
-/// none of the run's own state taken.
+/// A copy of what the innermost run holds for the host, leaving it held.
+/// Reading the copy may call Ruby, which may start a run of its own, so it is
+/// read with none of the run's own state taken.
 pub(super) fn held_error() -> Option<MagnusError> {
-    current_run().and_then(|state| {
-        lock(&state.escape)
-            .as_ref()
-            .map(|held| held.error().clone())
-    })
-}
-
-fn take(state: &RunState) -> Option<Escape> {
-    let held = lock(&state.escape).take();
-    state.pending.store(false, Ordering::SeqCst);
-    held
+    innermost_run().and_then(|run| lock(&run.escape).as_ref().map(|held| held.error().clone()))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -476,14 +510,14 @@ pub(super) fn hold_interrupts() {
     }
 }
 
-/// Keep `error` for the host; the first one kept wins. Outside any run
-/// nothing would raise it again, so it goes.
+/// Keep `error` for the host in the innermost run; the first one kept wins.
+/// Outside any run nothing would raise it again, so it goes.
 pub(super) fn keep(error: MagnusError) {
-    let Some(state) = current_run() else {
+    let Some(run) = innermost_run() else {
         return;
     };
-    keep_first(&state.escape, error);
-    state.pending.store(true, Ordering::SeqCst);
+    keep_first(&run.escape, error);
+    run.pending.store(true, Ordering::SeqCst);
 }
 
 /// Whether the run holds an error for the host, asked on the run's caller or
@@ -491,6 +525,6 @@ pub(super) fn keep(error: MagnusError) {
 pub(super) fn pending() -> bool {
     match handoff::pending_flag() {
         Some(pending) => pending.load(Ordering::SeqCst),
-        None => current_run().is_some_and(|state| state.pending.load(Ordering::SeqCst)),
+        None => innermost_run().is_some_and(|run| run.pending.load(Ordering::SeqCst)),
     }
 }

@@ -3050,14 +3050,14 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | that nested run ends with `Interrupt`, which the callback rescues before it answers |
 | Then | the outer run goes on with the callback's answer. The nested run's ending stays its own |
 
-## `S-307` A held exception whose message runs another Sandbox leaves no run waiting
+## `S-307` A held exception whose message runs another Sandbox stays the outer run's
 
 | Attribute | Value |
 | --- | --- |
-| relates | `S-306`, `OB-102` |
+| relates | `S-306`, `OB-102`, `RF-014` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox, keeping or releasing the GVL, whose Ruby Filesystem raises an `Interrupt` whose `message` runs another Sandbox |
 | When | the guest reaches that Filesystem |
-| Then | the nested run answers, and the outer run ends. Neither waits on the other |
+| Then | the nested run answers, and the outer run raises that `Interrupt`. Neither waits on the other |
