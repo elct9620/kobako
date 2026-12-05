@@ -215,7 +215,7 @@ memory.to_empty                               # a conversion names what it makes
 
 ## Participles
 
-A word ending in `-ed` or `-ing` says what state a thing is in. It never names an action or a type alone, so it stands only here.
+A participle says what state a thing is in, whether it ends in `-ed` or `-ing` or is irregular, as `found`, `held`, and `made` are. It never names an action, a type, or a value held alone, so it stands only here.
 
 | Where | As in |
 |---|---|
@@ -313,5 +313,6 @@ These names come from another side, and each stays as that side spells it. The s
 | serde, for a Codec's type side and the seam its Overlays build through | `Visitor`, `visit_seq`, `SeqAccess`, `next_element_seed`, `from_slice`, `end` |
 | Minitest | `test_`, `assert_equal` |
 | connection_pool | `Pool#with` |
+| reqwest, for a `Resolver`'s answer still coming | `Resolving` |
 | Rails EventReporter, for a run's trace | `subscribe`, `emit` |
 | ActiveSupport::Notifications, for a guest's own span | `instrument` |
