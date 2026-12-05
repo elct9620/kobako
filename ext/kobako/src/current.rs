@@ -7,8 +7,6 @@
 //! it, beside what Ruby raised into a wait of that Thread for the entry that
 //! made the call to raise.
 
-use std::sync::{Mutex, PoisonError};
-
 use kobako_runtime::sched::Task;
 use magnus::rb_sys::FromRawValue;
 use magnus::{prelude::*, Error as MagnusError, RModule, Ruby, Thread, Value};
@@ -25,7 +23,7 @@ const TASK_IVAR: &str = "kobako_task";
 #[magnus::wrap(class = "Kobako::ThreadTask", free_immediately, size)]
 struct ThreadTask {
     task: Task,
-    escape: Mutex<Option<run::Escape>>,
+    escape: run::EscapeSlot,
 }
 
 /// Defines `Kobako::ThreadTask`.
@@ -67,12 +65,12 @@ pub(crate) fn keep(error: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
-    with_own(thread, |own| run::keep_first(&own.escape, error));
+    with_own(thread, |own| own.escape.keep_first(error));
 }
 
 /// What Ruby raised into a wait of the calling Thread, taken to raise.
 pub(crate) fn take_held() -> Option<MagnusError> {
-    with_own(thread()?, |own| lock(&own.escape).take())
+    with_own(thread()?, |own| own.escape.take())
         .flatten()
         .map(run::Escape::into_error)
 }
@@ -90,13 +88,9 @@ fn with_own<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Option<R> {
     }
     let own = ThreadTask {
         task: Task::default(),
-        escape: Mutex::new(None),
+        escape: run::EscapeSlot::default(),
     };
     let answer = f(&own);
     thread.ivar_set(TASK_IVAR, own).ok()?;
     Some(answer)
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

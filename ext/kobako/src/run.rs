@@ -149,7 +149,7 @@ struct Activation {
     /// outermost's owner, so the signals its caller sends it end with it, as
     /// `Task::with_owner` keeps them.
     task: Task,
-    escape: Mutex<Option<Escape>>,
+    escape: EscapeSlot,
     /// Whether `escape` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
     /// The line to the run's guest, once its caller serves it.
@@ -160,7 +160,7 @@ impl Activation {
     fn new(task: Task) -> Self {
         Self {
             task,
-            escape: Mutex::new(None),
+            escape: EscapeSlot::default(),
             pending: Arc::default(),
             line: OnceLock::new(),
         }
@@ -173,7 +173,7 @@ impl Activation {
 
     /// Take back what the run holds.
     fn take(&self) -> Option<Escape> {
-        let held = lock(&self.escape).take();
+        let held = self.escape.take();
         self.pending.store(false, Ordering::SeqCst);
         held
     }
@@ -462,11 +462,7 @@ impl BlockRun {
 /// Reading the copy may call Ruby, which may start a run of its own, so it is
 /// read with none of the run's own state taken.
 pub(super) fn held_error() -> Option<MagnusError> {
-    innermost_activation().and_then(|activation| {
-        lock(&activation.escape)
-            .as_ref()
-            .map(|held| held.error().clone())
-    })
+    innermost_activation().and_then(|activation| activation.escape.error())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -480,21 +476,38 @@ pub(crate) struct Escape {
     _rooted: Option<BoxValue<Value>>,
 }
 
-/// Keep `error` in `slot` unless it holds one already. Rooting the error may
-/// run Ruby's collector, whose marking takes a run's pins, so it is rooted
-/// before `slot` is taken and a spare one let go after.
-pub(crate) fn keep_first(slot: &Mutex<Option<Escape>>, error: MagnusError) {
-    let escape = Escape::new(error);
-    let spare = {
-        let mut held = lock(slot);
-        if held.is_some() {
-            Some(escape)
-        } else {
-            *held = Some(escape);
-            None
-        }
-    };
-    drop(spare);
+/// What a run, or a Thread outside any run, holds for the host to raise:
+/// the first error kept, until it is taken.
+#[derive(Default)]
+pub(crate) struct EscapeSlot(Mutex<Option<Escape>>);
+
+impl EscapeSlot {
+    /// Keep `error` unless the slot holds one already. Rooting the error may
+    /// run Ruby's collector, whose marking takes a run's pins, so it is
+    /// rooted before the slot is taken and a spare one let go after.
+    pub(crate) fn keep_first(&self, error: MagnusError) {
+        let escape = Escape::new(error);
+        let spare = {
+            let mut held = lock(&self.0);
+            if held.is_some() {
+                Some(escape)
+            } else {
+                *held = Some(escape);
+                None
+            }
+        };
+        drop(spare);
+    }
+
+    /// Take what the slot holds.
+    pub(crate) fn take(&self) -> Option<Escape> {
+        lock(&self.0).take()
+    }
+
+    /// A copy of the error the slot holds, leaving it held.
+    fn error(&self) -> Option<MagnusError> {
+        lock(&self.0).as_ref().map(|held| held.error().clone())
+    }
 }
 
 impl Escape {
@@ -547,7 +560,7 @@ pub(super) fn keep(error: MagnusError) {
     let Some(activation) = innermost_activation() else {
         return;
     };
-    keep_first(&activation.escape, error);
+    activation.escape.keep_first(error);
     activation.pending.store(true, Ordering::SeqCst);
 }
 
