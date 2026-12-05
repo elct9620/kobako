@@ -598,12 +598,12 @@ pub enum FatalSignal {
     Interrupt,
 }
 
-impl FatalSignal {
-    /// The trap ending a run this signal stops. The caps keep their own
-    /// kinds; an interrupt is the host's.
-    pub fn trap(self) -> Trap {
-        let message = self.to_string();
-        match self {
+/// The trap ending a run the signal stops. The caps keep their own kinds; an
+/// interrupt is the host's.
+impl From<FatalSignal> for Trap {
+    fn from(signal: FatalSignal) -> Self {
+        let message = signal.to_string();
+        match signal {
             FatalSignal::Deadline => Trap::Timeout(message),
             FatalSignal::CpuTimeout => Trap::CpuTimeout(message),
             FatalSignal::Interrupt => Trap::Host(message),

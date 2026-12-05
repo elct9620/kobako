@@ -171,10 +171,6 @@ mod tests {
             None
         }
 
-        fn step_trap_of(step: &str, fault: &String) -> Trap {
-            Trap::Other(format!("{step}: {fault}"))
-        }
-
         fn trap_of(&mut self, fault: &String) -> Trap {
             Trap::Other(fault.clone())
         }

@@ -39,10 +39,6 @@ impl GuestInstance for Guest<'_> {
         Some(downcall.call(&mut self.0, (ptr, len)))
     }
 
-    fn step_trap_of(step: &str, fault: &wasmtime::Error) -> Trap {
-        trap::step_trap_of(step, fault)
-    }
-
     fn trap_of(&mut self, fault: &wasmtime::Error) -> Trap {
         snapshot::attributed_trap(trap::to_trap(fault), self.0.data().memory_budget())
     }

@@ -225,9 +225,9 @@ pub(crate) fn exception_of_trap(trap: &kobako_runtime::error::Trap) -> Exception
     Exception::new(variant_of(trap).0, trap.to_string())
 }
 
-/// The `Error` variant `trap` becomes, and its name in a run's trace. A cap
-/// with no variant of its own here is still an engine fault, so it takes the
-/// base arm rather than another cap's.
+/// The `Error` variant `trap` becomes, and its name in a run's trace. A kind
+/// with no variant of its own here, the host's or a cap without one, takes
+/// the base arm rather than a cap's.
 fn variant_of(trap: &kobako_runtime::error::Trap) -> (&'static str, fn(String) -> Error) {
     use kobako_runtime::error::Trap;
     match trap {

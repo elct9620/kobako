@@ -99,9 +99,9 @@ pub fn completion_of(outcome: Outcome, budget: &MemoryBudget) -> Completion {
 /// What a span the run `outcome` ends closes with, so the root and the
 /// `sandbox:guest` span record the same failure: the one it ends the
 /// frontend's `verb` with, by the class and message it raises. That is the
-/// guest's Panic as the guest named it, or, for an operation the guest binary
-/// does not serve, the Sandbox's failure worded by the host; nothing for an
-/// Outcome that answered.
+/// guest's `Panic` as the guest named it, or, for an operation the guest
+/// binary does not serve, the sandbox's failure worded by the host; nothing
+/// for an `Outcome` that answered.
 pub fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
     let failure = match outcome {
         Outcome::Ok(_) => return Vec::new(),
@@ -123,7 +123,7 @@ pub fn exit_sandbox_guest_span(span: Span, completion: &Completion, verb: &str) 
     }
 }
 
-/// The Sandbox's failure for a `verb` the guest binary does not serve,
+/// The sandbox's failure for a `verb` the guest binary does not serve,
 /// worded by the host, since the guest's own message is not one a host app
 /// should be shown.
 pub fn unsupported_failure(verb: &str) -> Exception {
@@ -233,8 +233,29 @@ impl Snapshot {
 mod tests {
     //! Channel-agnostic, a function of `limit` rather than of which channel,
     //! so a regression that breaks one channel cannot slip past.
-    use super::{Capture, Pauses, Usage};
+    use super::{attributed_trap, Capture, Pauses, Usage};
+    use crate::error::Trap;
+    use crate::memcg::MemoryBudget;
+    use crate::sched::FatalSignal;
     use std::time::Duration;
+
+    // An interrupt takes the same path as the abandonment the scenario runs.
+    // @behavior S-311
+    #[test]
+    fn a_run_the_host_ends_keeps_its_trap_past_a_refused_growth() {
+        let budget = MemoryBudget::new(Some(1 << 20));
+        budget.arm(0);
+        assert!(budget.charge_growth(2 << 20).is_err());
+        let traps = [
+            attributed_trap(Trap::from(FatalSignal::Interrupt), &budget),
+            attributed_trap(Trap::Other("unreachable".into()), &budget),
+        ];
+        assert!(
+            matches!(traps, [Trap::Host(_), Trap::MemoryLimit(_)]),
+            "after the budget refused a growth, a run the host interrupted must keep the host's \
+             trap, while an engine fault is the budget's; got {traps:?}"
+        );
+    }
 
     #[test]
     fn the_cpu_time_is_the_wall_time_less_the_pauses() {

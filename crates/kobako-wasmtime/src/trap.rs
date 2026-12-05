@@ -12,7 +12,6 @@
 use wasmtime::{Store, StoreHookState, UpdateDeadline};
 
 use crate::invocation::Invocation;
-use kobako_runtime::endpoint::{abandonment_trap, ABANDONED_MESSAGE};
 use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::sched::{self, FatalSignal};
 
@@ -38,7 +37,7 @@ pub(crate) struct AbandonmentTrap;
 
 impl std::fmt::Display for AbandonmentTrap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(ABANDONED_MESSAGE)
+        Trap::abandonment().fmt(f)
     }
 }
 
@@ -83,24 +82,14 @@ pub(crate) fn signal_of(err: &wasmtime::Error) -> Option<FatalSignal> {
 }
 
 /// The message leaves out the ABI export symbol, so the Sandbox layer can
-/// attach the caller's verb instead.
+/// attach the caller's verb instead. A trap kobako ended the run with itself,
+/// a cap's or the host's, names itself alone, since wasmtime's backtrace
+/// framing is noise there.
 pub(crate) fn to_trap(err: &wasmtime::Error) -> Trap {
-    kobako_trap_of(err).unwrap_or_else(|| Trap::Other(other_trap_message(err)))
-}
-
-/// The trap `err` ends the run with when `step`, a part of the invocation
-/// kobako takes before the guest's export, failed with it.
-pub(crate) fn step_trap_of(step: &str, err: &wasmtime::Error) -> Trap {
-    kobako_trap_of(err)
-        .unwrap_or_else(|| Trap::Other(format!("{step}: {}", other_trap_message(err))))
-}
-
-/// The trap kobako ended the run with itself, a cap's or the host's, which
-/// names itself alone, since wasmtime's backtrace framing is noise there.
-fn kobako_trap_of(err: &wasmtime::Error) -> Option<Trap> {
     signal_of(err)
-        .map(FatalSignal::trap)
-        .or_else(|| err.is::<AbandonmentTrap>().then(abandonment_trap))
+        .map(Trap::from)
+        .or_else(|| err.is::<AbandonmentTrap>().then(Trap::abandonment))
+        .unwrap_or_else(|| Trap::Other(other_trap_message(err)))
 }
 
 /// Have a Store's guest take its run's fatal signal on every tick, so it
@@ -135,10 +124,7 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        error_of, other_trap_message, step_trap_of, to_trap, AbandonmentTrap,
-        NO_TIMEOUT_EPOCH_DELTA,
-    };
+    use super::{error_of, other_trap_message, to_trap, AbandonmentTrap, NO_TIMEOUT_EPOCH_DELTA};
     use kobako_runtime::error::Trap;
     use kobako_runtime::sched::FatalSignal;
 
@@ -210,7 +196,7 @@ mod tests {
              as the host's reason alone"
         );
         assert_eq!(
-            host_ended().map(|err| host_message(step_trap_of("could not allocate input buffer", &err))),
+            host_ended().map(|err| host_message(to_trap(&err).in_step("could not allocate input buffer"))),
             expected,
             "a run the host interrupted or gave up on while the guest allocated its request must read \
              as the host's reason alone, not as the allocation's failure"
@@ -222,7 +208,7 @@ mod tests {
     fn a_failed_step_names_itself_and_keeps_the_buried_reason() {
         let err = wasmtime::Error::msg("wasm trap: unreachable")
             .context("error while executing at wasm backtrace:\n  0: 0x1 - <unknown>");
-        let Trap::Other(msg) = step_trap_of("could not allocate input buffer", &err) else {
+        let Trap::Other(msg) = to_trap(&err).in_step("could not allocate input buffer") else {
             panic!("a guest fault during a setup step must trap as Other");
         };
         assert!(

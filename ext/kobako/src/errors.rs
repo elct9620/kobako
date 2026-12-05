@@ -53,8 +53,8 @@ pub(super) fn trap_class(ruby: &Ruby, trap: &Trap) -> ExceptionClass {
         Trap::Timeout(_) => ruby.get_inner(&TIMEOUT_ERROR),
         Trap::CpuTimeout(_) => ruby.get_inner(&CPU_TIMEOUT_ERROR),
         Trap::MemoryLimit(_) => ruby.get_inner(&MEMORY_LIMIT_ERROR),
-        // A cap with no named subclass here is still an engine fault, so it
-        // takes the base class rather than borrowing another cap's name.
+        // A kind with no class of its own here, the host's or a cap without a
+        // subclass, takes the base class rather than borrowing a cap's name.
         _ => ruby.get_inner(&TRAP_ERROR),
     }
 }

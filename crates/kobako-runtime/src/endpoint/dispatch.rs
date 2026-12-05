@@ -28,12 +28,11 @@ use crate::sched;
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::yielder::Yielder;
 
-/// The message of the trap ending an invocation its host gave up on.
-pub const ABANDONED_MESSAGE: &str = "the host abandoned the invocation";
-
-/// The trap ending an invocation its host gave up on, which is the host's.
-pub fn abandonment_trap() -> Trap {
-    Trap::Host(ABANDONED_MESSAGE.to_string())
+impl Trap {
+    /// The trap ending an invocation its host gave up on, which is the host's.
+    pub fn abandonment() -> Trap {
+        Trap::Host("the host abandoned the invocation".to_string())
+    }
 }
 
 /// The state of the Calls open on one instance: who answers them, how many

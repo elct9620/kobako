@@ -12,10 +12,11 @@ use crate::network::EntryError;
 
 /// A guest invocation that faulted in the wasm engine, or a host-detected
 /// runtime corruption during invocation, classified into the host-facing
-/// kinds a frontend surfaces distinctly: the wall-clock cap (`Timeout`),
-/// the cpu time cap (`CpuTimeout`), the linear-memory cap (`MemoryLimit`),
-/// the host interrupting the run or giving up on it (`Host`), and every
-/// other engine fault (`Other`).
+/// kinds: the wall-clock cap (`Timeout`), the cpu time cap (`CpuTimeout`),
+/// the linear-memory cap (`MemoryLimit`), the host interrupting the run or
+/// giving up on it (`Host`), and every other engine fault (`Other`). A
+/// frontend surfaces each cap distinctly; the host's kind keeps its own
+/// reason apart from the budget's, and reaches a frontend as its base trap.
 ///
 /// Non-exhaustive: a frontend matches this to reach its own error classes,
 /// and a later kind must not break that match. `Other` is where an
@@ -99,6 +100,18 @@ impl fmt::Display for InvokeError {
             InvokeError::Trap(trap) => trap.fmt(f),
             InvokeError::Setup(err) => err.fmt(f),
             InvokeError::Entry(err) => err.fmt(f),
+        }
+    }
+}
+
+impl Trap {
+    /// This trap as `step`, a part of the invocation kobako takes before the
+    /// guest's export, failing with it: an engine fault names the step and
+    /// keeps its reason, while a cap's or the host's trap names itself.
+    pub fn in_step(self, step: &str) -> Trap {
+        match self {
+            Trap::Other(reason) => Trap::Other(format!("{step}: {reason}")),
+            trap => trap,
         }
     }
 }

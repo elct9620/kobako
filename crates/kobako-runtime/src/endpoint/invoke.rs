@@ -48,7 +48,10 @@ pub fn write_request<G: GuestInstance>(
     let ptr = alloc_and_write(guest, envelope).map_err(|err| match err {
         WriteError::TooLarge => trap("payload exceeds the 16 MiB limit".to_string()),
         WriteError::Incompatible(message) => trap(message.to_string()),
-        WriteError::Trapped(e) => G::step_trap_of("could not allocate input buffer", &e).into(),
+        WriteError::Trapped(e) => guest
+            .trap_of(&e)
+            .in_step("could not allocate input buffer")
+            .into(),
         WriteError::OutOfBounds => {
             trap("the input buffer lies outside the Sandbox's memory".to_string())
         }
