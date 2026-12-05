@@ -107,9 +107,9 @@ fn wait_any(
         }
     }
     if !fds.is_empty() || !has_socket {
-        let mut asked: Vec<PollFd> = fds.iter().map(|(_, fd)| *fd).collect();
-        poll_fds(mrb, &mut asked, if has_socket { 0 } else { timeout })?;
-        for ((i, _), fd) in fds.iter().zip(&asked) {
+        let mut requests: Vec<PollFd> = fds.iter().map(|(_, fd)| *fd).collect();
+        poll_fds(mrb, &mut requests, if has_socket { 0 } else { timeout })?;
+        for ((i, _), fd) in fds.iter().zip(&requests) {
             ready[*i] |= is_ready(fd);
         }
     }
@@ -358,7 +358,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     // The timeout is read first, and then the read, write, and error sets in
     // turn, as CRuby's `rb_f_select` reads it before `select_internal`.
     let millis = to_millis(mrb, timeout)?;
-    let mut watched = Vec::new();
+    let mut watched_ios = Vec::new();
     for (set, events) in [(Some(read), POLLRDNORM), (write, POLLWRNORM)] {
         let Some(set) = set.filter(|set| !set.is_nil()) else {
             continue;
@@ -366,7 +366,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         let set = RArray::try_convert(set, mrb)?;
         for i in 0..set.len() {
             let object = set.entry(mrb, i as isize)?;
-            watched.push(WatchedIo {
+            watched_ios.push(WatchedIo {
                 object,
                 io: to_io(mrb, object)?,
                 events,
@@ -379,7 +379,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
             to_io(mrb, error.entry(mrb, i as isize)?)?;
         }
     }
-    let buffered = watched
+    let buffered = watched_ios
         .iter()
         .any(|w| w.events == POLLRDNORM && socket::holds_buffered(mrb, w.io));
     let timeout = match buffered {
@@ -389,7 +389,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     // Every call into the script, a `fileno` it defined among them, runs
     // before any socket subscribes, so none can drop a stream whose pollable
     // is out, which the host would trap.
-    let fds = watched
+    let fds = watched_ios
         .iter()
         .map(|w| {
             if socket::is_open_socket(mrb, w.io)? {
@@ -399,7 +399,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
             Ok(Some(Integer::try_convert(fd, mrb)?.to_i64(mrb)? as c_int))
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let targets = watched
+    let targets = watched_ios
         .iter()
         .zip(fds)
         .map(|(w, fd)| {
@@ -417,7 +417,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     let ready = wait_any(mrb, &targets, timeout)?;
     let (readable, writable) = (mrb.ary_new(), mrb.ary_new());
     let mut any = false;
-    for (w, is_ready) in watched.iter().zip(ready) {
+    for (w, is_ready) in watched_ios.iter().zip(ready) {
         let pending = w.events == POLLRDNORM && socket::holds_buffered(mrb, w.io);
         if pending || is_ready {
             any = true;

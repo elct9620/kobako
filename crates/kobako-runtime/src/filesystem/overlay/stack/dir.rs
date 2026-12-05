@@ -157,17 +157,17 @@ impl OverlayFs {
         self.do_remove(dir, dentry, false)
     }
 
-    /// Whether what `moved` names, of kind `moving`, can move at all, as
+    /// Whether what `source` names, of kind `kind`, can move at all, as
     /// `ovl_can_move` reads the dentry's entry: a directory only when the upper
     /// alone holds it, a file always, once copied up, and anything else only from
     /// the upper.
-    fn can_move(&self, moved: &Dentry, moving: FileType) -> Result<bool, Errno> {
-        if moving == FileType::Dir {
-            let level = self.dir(moved)?.level();
+    fn can_move(&self, source: &Dentry, kind: FileType) -> Result<bool, Errno> {
+        if kind == FileType::Dir {
+            let level = self.dir(source)?.level();
             let lower = level.iter().skip(UPPER + 1).flatten().next().is_some();
             return Ok(level[UPPER].is_some() && !lower);
         }
-        Ok(moving == FileType::RegFile || self.upper_holds(moved))
+        Ok(kind == FileType::RegFile || self.upper_holds(source))
     }
 
     /// A directory moves only when the upper alone holds it; moving one
@@ -188,12 +188,12 @@ impl OverlayFs {
     ) -> Result<(), Errno> {
         let (old_name, new_name) = (&old.name(), &new.name());
         let old_level = old_dir.level();
-        let moving = old.file_type()?;
+        let kind = old.file_type()?;
         let new_level = new_dir.level();
-        let is_dir = moving == FileType::Dir;
+        let is_dir = kind == FileType::Dir;
         // What cannot move answers first, as `ovl_rename_start` asks
         // `ovl_can_move` before it looks at what would be replaced.
-        if !self.can_move(old, moving)? {
+        if !self.can_move(old, kind)? {
             return Err(Errno::CrossesDevices);
         }
         // Only an empty directory is replaced.
@@ -202,7 +202,7 @@ impl OverlayFs {
             false => false,
         };
         let shown_below = ovl_lower_positive(&old_level, old_name);
-        if moving == FileType::RegFile {
+        if kind == FileType::RegFile {
             self.copy_up_file(old_dir, old, false)?;
         }
         let new_upperdir = self.upper_dir(new_dir)?;

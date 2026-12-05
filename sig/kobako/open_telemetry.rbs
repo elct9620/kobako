@@ -35,7 +35,7 @@ module Kobako
 
       def self?.guest_attributes_of: (Hash[Symbol, untyped] payload) -> attributes
 
-      def self?.known_method: (String method) -> String?
+      def self?.canonical_method_of: (String method) -> String?
 
       def self?.known_methods: () -> Array[String]
 

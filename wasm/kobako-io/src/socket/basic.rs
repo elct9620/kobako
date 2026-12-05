@@ -114,8 +114,8 @@ pub(super) trait SocketIo {
         wait: Wait,
         _call: &str,
     ) -> Result<Poll<Option<ReceivedBytes>>, Error> {
-        let received = self.receive(mrb, max, wait)?;
-        Ok(received.map(|bytes| bytes.map(|bytes| (bytes, None))))
+        let poll = self.receive(mrb, max, wait)?;
+        Ok(poll.map(|bytes| bytes.map(|bytes| (bytes, None))))
     }
 
     /// Send `bytes`, all of them when `wait` waits, else what there is room
@@ -642,11 +642,11 @@ pub(super) fn receive_past_buffer(
     let (maxlen, outbuf) = (direct.maxlen, direct.outbuf);
     // Every receive is CRuby's one `recvfrom(2)`.
     let call = "recvfrom(2)";
-    let Poll::Ready(received) = source.receive_from(mrb, maxlen, past.wait, call)? else {
-        let blocked = format!("{call} would block");
-        return would_wait(mrb, Direction::Read, &blocked, past.exception);
+    let Poll::Ready(received_bytes) = source.receive_from(mrb, maxlen, past.wait, call)? else {
+        let message = format!("{call} would block");
+        return would_wait(mrb, Direction::Read, &message, past.exception);
     };
-    let Some((bytes, sender)) = received else {
+    let Some((bytes, sender)) = received_bytes else {
         return Ok(qnil().as_value());
     };
     let mesg = fill(mrb, outbuf, mrb.str_new(&bytes).as_value())?;

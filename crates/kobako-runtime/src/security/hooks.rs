@@ -29,7 +29,7 @@ pub struct SecurityPath<'a> {
 /// Answer `hook` for `dentry` on `mnt`, its name read from where the dentry
 /// stands when a module asks, as a module builds one from the `struct path` a
 /// `security_*` hook is handed.
-pub(crate) fn on_path<T>(
+pub(crate) fn with_security_path<T>(
     mnt: &Arc<VfsMount>,
     dentry: &Dentry,
     hook: impl FnOnce(SecurityPath<'_>) -> T,

@@ -16,10 +16,10 @@ module Kobako
       # Appends the codec's own reason, which an operator needs and a caller
       # cannot act on, so #message leaves it out.
       def detailed_message(...)
-        rendered = super
-        return rendered if @diagnostic.nil?
+        message = super
+        return message if @diagnostic.nil?
 
-        "#{rendered}\n#{@diagnostic}"
+        "#{message}\n#{@diagnostic}"
       end
     end
   end

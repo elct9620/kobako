@@ -71,8 +71,8 @@ pub(crate) fn obj_as_string(mrb: &Mrb, value: Value) -> Result<RString, Error> {
     if let Some(string) = RString::from_value(value) {
         return Ok(string);
     }
-    let rendered = value.funcall::<_, _, Value>(mrb, c"to_s", ())?;
-    Ok(RString::from_value(rendered).unwrap_or_else(|| value.any_to_s(mrb)))
+    let text = value.funcall::<_, _, Value>(mrb, c"to_s", ())?;
+    Ok(RString::from_value(text).unwrap_or_else(|| value.any_to_s(mrb)))
 }
 
 /// The bytes of `value` as `rb_obj_as_string` renders it.

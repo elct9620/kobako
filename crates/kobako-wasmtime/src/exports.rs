@@ -10,7 +10,7 @@
 
 use wasmtime::{AsContextMut, Instance as WtInstance, Memory, TypedFunc};
 
-use kobako_runtime::endpoint::RUNTIME_INCOMPATIBLE;
+use kobako_runtime::endpoint::INCOMPATIBLE_RUNTIME_MESSAGE;
 use kobako_runtime::error::Trap;
 use kobako_transport::abi::DOWNCALL_EXPORT;
 
@@ -53,7 +53,7 @@ where
     Params: wasmtime::WasmParams,
     Results: wasmtime::WasmResults,
 {
-    export.ok_or_else(|| Trap::Other(RUNTIME_INCOMPATIBLE.to_string()))
+    export.ok_or_else(|| Trap::Other(INCOMPATIBLE_RUNTIME_MESSAGE.to_string()))
 }
 
 #[cfg(test)]

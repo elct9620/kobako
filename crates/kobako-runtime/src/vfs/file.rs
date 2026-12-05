@@ -18,7 +18,7 @@ use super::readdir::{DirEmit, DirEntry};
 use super::stat::special_file;
 use super::{Errno, FileType, Iattr, Kstat};
 use crate::cred::Cred;
-use crate::security::{on_path, FileSecurity, SecurityPath};
+use crate::security::{with_security_path, FileSecurity, SecurityPath};
 use crate::wait::PollTable;
 
 /// The largest offset a file holds, as Linux's `OFFSET_MAX` ends its signed
@@ -438,7 +438,7 @@ impl File {
     pub(super) fn dentry_open(path: Path, how: &OpenHow, cred: &Arc<Cred>) -> Result<Self, Errno> {
         let kind = path.dentry().file_type()?;
         let mode = FMode::of(how);
-        let (ops, security) = on_path(path.mnt(), path.dentry(), |at| {
+        let (ops, security) = with_security_path(path.mnt(), path.dentry(), |at| {
             do_dentry_open(cred, at, kind, mode, how, || path.dentry().open(how))
         })?;
         Ok(Self::new(path, ops, mode, how, cred, security))

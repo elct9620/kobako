@@ -40,7 +40,7 @@ module Kobako
       def name_of(event)
         case event.name
         when GUEST_SPAN then event.payload[:label]
-        when HTTP_REQUEST_SPAN then known_method(event.payload[:method]) || "HTTP"
+        when HTTP_REQUEST_SPAN then canonical_method_of(event.payload[:method]) || "HTTP"
         else event.name
         end
       end
@@ -87,7 +87,7 @@ module Kobako
         fields.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
       end
 
-      def known_method(method) = (method if known_methods.include?(method))
+      def canonical_method_of(method) = (method if known_methods.include?(method))
 
       def known_methods
         names = ENV.fetch(KNOWN_METHODS_VARIABLE, "").split(",").map(&:strip).reject(&:empty?)
@@ -95,7 +95,7 @@ module Kobako
       end
 
       def request_attributes_of(method, url)
-        canonical = known_method(method)
+        canonical = canonical_method_of(method)
         attributes = { "http.request.method" => canonical || "_OTHER" }
         attributes["http.request.method_original"] = method unless canonical
         attributes.merge(target_attributes_of(url))

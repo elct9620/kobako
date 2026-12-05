@@ -110,7 +110,7 @@ impl Reactor {
 
     fn start() -> io::Result<Arc<Self>> {
         let mut poll = mio::Poll::new()?;
-        let reactor = Self::on(&poll)?;
+        let reactor = Self::for_poll(&poll)?;
         thread::Builder::new()
             .name("kobako-reactor".into())
             .spawn({
@@ -121,7 +121,7 @@ impl Reactor {
     }
 
     /// A reactor registering on `poll`, whose events nobody reads yet.
-    fn on(poll: &mio::Poll) -> io::Result<Arc<Self>> {
+    fn for_poll(poll: &mio::Poll) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             registry: poll.registry().try_clone()?,
             waker: mio::Waker::new(poll.registry(), WAKE_TOKEN)?,
@@ -283,14 +283,14 @@ impl Drop for StopGuard<'_> {
     fn drop(&mut self) {
         let reactor = self.0;
         reactor.stopped.store(true, Ordering::Release);
-        let watched: Vec<Arc<dyn Ready>> = reactor
+        let sockets: Vec<Arc<dyn Ready>> = reactor
             .sockets
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
             .filter_map(Weak::upgrade)
             .collect();
-        watched.iter().for_each(|socket| socket.abort());
+        sockets.iter().for_each(|socket| socket.abort());
         let timers = std::mem::take(
             &mut *reactor
                 .timers
@@ -502,7 +502,7 @@ mod tests {
     #[test]
     fn a_repoll_runs_once_past_an_interrupted_wait() {
         let poll = mio::Poll::new().expect("a poll opens");
-        let reactor = Reactor::on(&poll).expect("a reactor is made");
+        let reactor = Reactor::for_poll(&poll).expect("a reactor is made");
         let counts = Arc::new(CountsTurns::default());
         let ready: Arc<dyn Ready> = counts.clone();
         reactor.repoll().push(Arc::downgrade(&ready));

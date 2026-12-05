@@ -5,7 +5,7 @@
 use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
 
 use super::buffer::{alloc_and_write, checked_payload_len, lift_list, ReadError, WriteError};
-use super::{GuestInstance, SANDBOX_RUNTIME_NOT_KOBAKO};
+use super::{GuestInstance, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::error::{InvokeError, Trap};
 use crate::runtime::Entry;
 
@@ -88,7 +88,7 @@ pub fn read_compile_reply<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<C
 fn read_answer<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<Vec<u8>, Trap> {
     let memory = guest
         .memory()
-        .ok_or_else(|| Trap::Other(SANDBOX_RUNTIME_NOT_KOBAKO.to_string()))?;
+        .ok_or_else(|| Trap::Other(NOT_KOBAKO_RUNTIME_MESSAGE.to_string()))?;
     lift_list(memory, ret).map_err(|err| {
         Trap::Other(
             match err {

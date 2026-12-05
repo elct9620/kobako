@@ -21,7 +21,7 @@ use super::buffer::{
     alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError, WriteError,
 };
 use super::instrument::Spans;
-use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
+use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::dispatch::{Answer, DispatchHandler};
 use crate::error::Trap;
 use crate::sched;
@@ -291,7 +291,7 @@ fn read_request<G: GuestInstance>(
     req_ptr: i32,
     req_len: i32,
 ) -> Result<Vec<u8>, &'static str> {
-    let memory = guest.memory().ok_or(SANDBOX_RUNTIME_NOT_KOBAKO)?;
+    let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
     read_buffer(memory, req_ptr as u32 as usize, req_len as u32 as usize).map_err(|err| match err {
         ReadError::TooLarge => "request payload exceeds the 16 MiB limit",
         ReadError::OutOfBounds => "the Sandbox produced an out-of-bounds request",
@@ -364,9 +364,9 @@ fn drive_yield<G: GuestInstance>(
 
     let ret = guest
         .downcall(req_ptr, len_i32)
-        .ok_or(RUNTIME_INCOMPATIBLE)?
+        .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
         .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))?;
-    let memory = guest.memory().ok_or(SANDBOX_RUNTIME_NOT_KOBAKO)?;
+    let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
     let reply = lift_list(memory, ret).map_err(|err| match err {
         ReadError::TooLarge => "block result payload exceeds the 16 MiB limit",
         ReadError::OutOfBounds => "the Sandbox returned an out-of-bounds block result",

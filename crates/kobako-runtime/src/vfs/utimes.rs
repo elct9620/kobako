@@ -9,7 +9,7 @@ use super::namei::{filename_lookup, retry_estale};
 use super::path::{Path, Start};
 use super::{Errno, Iattr};
 use crate::cred::Cred;
-use crate::security::on_path;
+use crate::security::with_security_path;
 
 /// Set `times` on what the descriptor at `path` names, as Linux's `do_utimes_fd`.
 pub fn do_utimes_fd(cred: &Arc<Cred>, path: &Path, times: &Iattr) -> Result<(), Errno> {
@@ -22,7 +22,7 @@ pub fn do_utimes_fd(cred: &Arc<Cred>, path: &Path, times: &Iattr) -> Result<(), 
 fn vfs_utimes(cred: &Arc<Cred>, path: &Path, times: &Iattr) -> Result<(), Errno> {
     path.mnt().mnt_want_write()?;
     let dentry = path.dentry();
-    on_path(path.mnt(), dentry, |at| cred.security_path_utimes(at))?;
+    with_security_path(path.mnt(), dentry, |at| cred.security_path_utimes(at))?;
     let held = dentry.inode_lock()?;
     notify_change(dentry, &held, times)
 }

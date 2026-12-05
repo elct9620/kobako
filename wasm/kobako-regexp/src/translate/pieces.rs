@@ -164,8 +164,8 @@ impl<'a> Pieces<'a> {
     }
 
     fn open_frame(&mut self) {
-        let inherited = *self.frame();
-        self.frames.push(inherited);
+        let frame = *self.frame();
+        self.frames.push(frame);
     }
 
     /// A stray `)` is the engine's to refuse, so the outermost frame stays.

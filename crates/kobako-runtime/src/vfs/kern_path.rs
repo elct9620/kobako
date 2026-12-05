@@ -38,7 +38,7 @@ pub(crate) fn filp_open(
 #[derive(Clone)]
 pub(crate) struct KernPath {
     path: Path,
-    _held: Option<Arc<Box<dyn FileOperations>>>,
+    _file: Option<Arc<Box<dyn FileOperations>>>,
 }
 
 /// The root of `filesystem`, mounted read-write.
@@ -47,7 +47,7 @@ pub(crate) fn kern_path(filesystem: Arc<dyn FileSystemType>) -> KernPath {
     let mount = Mount::new("/data", filesystem, Access::ReadWrite).expect("/data is a guest path");
     KernPath {
         path: Path::root(mount.mnt()),
-        _held: None,
+        _file: None,
     }
 }
 
@@ -141,7 +141,7 @@ impl KernPath {
                 let file = dentry.open(&directory)?;
                 Ok(Self {
                     path: self.path.with_dentry(dentry),
-                    _held: Some(Arc::new(file)),
+                    _file: Some(Arc::new(file)),
                 })
             }
             _ => Err(Errno::NotADirectory),

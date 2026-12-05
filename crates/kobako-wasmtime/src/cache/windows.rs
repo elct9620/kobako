@@ -53,7 +53,7 @@ const WRITE_RIGHTS: u32 = FILE_WRITE_DATA
 pub(super) struct PrivateDir {
     path: PathBuf,
     /// Held so the directory stays where it was checked.
-    _held: fs::File,
+    _file: fs::File,
     /// Where the directory stands, as each entry opened is compared to it.
     final_path: PathBuf,
 }
@@ -108,7 +108,7 @@ impl PrivateDir {
         let final_path = resolved_path(&file)?;
         Some(Self {
             path: dir.to_path_buf(),
-            _held: file,
+            _file: file,
             final_path,
         })
     }

@@ -208,15 +208,15 @@ fn replace_span(
     let (start, end) = span.whole;
     if let Some(rep) = replacement {
         if RHash::from_value(rep).is_some() {
-            let matched = mrb.str_new(&subject.as_bytes()[start..end]).as_value();
-            let value = rep.funcall(mrb, c"[]", [matched])?;
+            let match_string = mrb.str_new(&subject.as_bytes()[start..end]).as_value();
+            let value = rep.funcall(mrb, c"[]", [match_string])?;
             return regexp::to_text(mrb, value);
         }
         return regexp::expand_replacement(mrb, re, subject, span, &regexp::to_text(mrb, rep)?);
     }
     if let Some(b) = block {
-        let matched = mrb.str_new(&subject.as_bytes()[start..end]).as_value();
-        return regexp::to_text(mrb, b.call(mrb, [matched])?);
+        let match_string = mrb.str_new(&subject.as_bytes()[start..end]).as_value();
+        return regexp::to_text(mrb, b.call(mrb, [match_string])?);
     }
     Ok(String::new())
 }

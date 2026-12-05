@@ -234,13 +234,13 @@ fn dir_globs(
     let mut paths = Vec::new();
     for pattern in patterns {
         let pattern = path_text(mrb, *pattern)?;
-        let matched = glob::glob(
+        let pattern_paths = glob::glob(
             pattern.as_bytes(),
             base.as_deref().map(str::as_bytes),
             options,
         )
         .map_err(|(err, at)| errno::from_io(mrb, &err, &String::from_utf8_lossy(&at)))?;
-        paths.extend(matched);
+        paths.extend(pattern_paths);
     }
     match block {
         Some(block) => {
@@ -290,9 +290,9 @@ fn dir_s_chdir(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
 /// guest reads no link's target, so a `..` steps back by name.
 fn change_dir(mrb: &Mrb, path: &str) -> Result<(), Error> {
     std::env::set_current_dir(path).map_err(|err| errno::from_io(mrb, &err, path))?;
-    let joined = cwd(mrb)?;
+    let libc_cwd = cwd(mrb)?;
     let mut names: Vec<&[u8]> = Vec::new();
-    for name in joined.split(|&byte| byte == b'/') {
+    for name in libc_cwd.split(|&byte| byte == b'/') {
         match name {
             b"" | b"." => {}
             b".." => {
@@ -328,13 +328,13 @@ fn name_cwd(name: &[u8]) {
     // `chdir` allocated, and `strdup` allocates the next with the same
     // `malloc`, which the next `chdir` frees.
     unsafe {
-        let copied = strdup(name.as_ptr());
-        if copied.is_null() {
+        let next = strdup(name.as_ptr());
+        if next.is_null() {
             return;
         }
-        let replaced = __wasilibc_cwd;
-        __wasilibc_cwd = copied;
-        free(replaced.cast());
+        let previous = __wasilibc_cwd;
+        __wasilibc_cwd = next;
+        free(previous.cast());
     }
 }
 

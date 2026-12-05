@@ -23,7 +23,7 @@ use super::super_block::SuperBlock;
 use super::{Errno, FileType, Iattr, Kstat};
 use crate::cred::Cred;
 use crate::locking::RwSemaphoreGuard;
-use crate::security::{on_path, FileSecurity};
+use crate::security::{with_security_path, FileSecurity};
 
 use super::PATH_MAX;
 
@@ -663,7 +663,7 @@ impl Nameidata {
         let file = match file {
             Some(file) => {
                 let kind = child.file_type()?;
-                let file = on_path(&self.mnt, &child, |path| {
+                let file = with_security_path(&self.mnt, &child, |path| {
                     do_dentry_open(&self.cred, path, kind, mode, how, || Ok(file))
                 })?;
                 Some(file)
@@ -676,7 +676,7 @@ impl Nameidata {
     /// Whether the open may make the file `child` names here, as Linux's
     /// `may_o_create` asks once the mount took a write.
     fn may_o_create(&self, child: &Dentry) -> Result<(), Errno> {
-        on_path(&self.mnt, child, |path| self.cred.security_path_mknod(path))?;
+        with_security_path(&self.mnt, child, |path| self.cred.security_path_mknod(path))?;
         may_create_dentry(&self.cred, self.mnt.sb(), self.dentry(), child)
     }
 }
@@ -883,7 +883,7 @@ fn do_o_path(nd: &mut Nameidata, op: &OpenFlags) -> Result<File, Errno> {
     path_lookupat(nd, op.lookup_follow())?;
     let child = nd.path()?;
     let kind = child.file_type()?;
-    let (f_op, security) = on_path(&nd.mnt, &child, |path| {
+    let (f_op, security) = with_security_path(&nd.mnt, &child, |path| {
         do_dentry_open(&nd.cred, path, kind, FMode::PATH, how, || child.open(how))
     })?;
     Ok(File::new(
@@ -945,7 +945,7 @@ fn do_open(
     may_open(&nd.cred, nd.mnt.sb(), &child, kind, acc_mode)?;
     let (f_op, security) = match outcome.file {
         Some(file) => file,
-        None => on_path(&nd.mnt, &child, |path| {
+        None => with_security_path(&nd.mnt, &child, |path| {
             do_dentry_open(&nd.cred, path, kind, mode, how, || child.open(how))
         })?,
     };
@@ -1011,8 +1011,8 @@ pub fn filename_linkat(
             if !Arc::ptr_eq(&old.mnt, &new.mnt) {
                 return Err(Errno::CrossesDevices);
             }
-            on_path(&old.mnt, &target, |old| {
-                on_path(&new.mnt, &child, |new| cred.security_path_link(old, new))
+            with_security_path(&old.mnt, &target, |old| {
+                with_security_path(&new.mnt, &child, |new| cred.security_path_link(old, new))
             })?;
             vfs_link(cred, new.mnt.sb(), &target, new.dentry(), &child)
         },
@@ -1035,7 +1035,7 @@ pub fn filename_symlinkat(
             Ok((nd, (held, child)))
         },
         |(nd, (_held, child))| {
-            on_path(&nd.mnt, &child, |path| cred.security_path_symlink(path))?;
+            with_security_path(&nd.mnt, &child, |path| cred.security_path_symlink(path))?;
             vfs_symlink(cred, nd.mnt.sb(), nd.dentry(), &child, target)
         },
     )
@@ -1087,7 +1087,7 @@ pub fn filename_mkdirat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Res
             Ok((nd, (held, child)))
         },
         |(nd, (_held, child))| {
-            on_path(&nd.mnt, &child, |path| cred.security_path_mkdir(path))?;
+            with_security_path(&nd.mnt, &child, |path| cred.security_path_mkdir(path))?;
             vfs_mkdir(cred, nd.mnt.sb(), nd.dentry(), &child)
         },
     )
@@ -1106,7 +1106,7 @@ pub fn filename_rmdir(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Resul
             }
             nd.mnt.mnt_want_write()?;
             let (_held, child) = start_dirop(&mut nd)?;
-            on_path(&nd.mnt, &child, |path| cred.security_path_rmdir(path))?;
+            with_security_path(&nd.mnt, &child, |path| cred.security_path_rmdir(path))?;
             vfs_rmdir(cred, nd.mnt.sb(), nd.dentry(), &child)
         },
     )
@@ -1130,7 +1130,7 @@ pub fn filename_unlinkat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Re
                     _ => Errno::NotADirectory,
                 });
             }
-            on_path(&nd.mnt, &child, |path| cred.security_path_unlink(path))?;
+            with_security_path(&nd.mnt, &child, |path| cred.security_path_unlink(path))?;
             vfs_unlink(cred, nd.mnt.sb(), nd.dentry(), &child)
         },
     )
@@ -1173,8 +1173,8 @@ pub fn filename_renameat2(
         if !is_dir && (source.trailing_slash || target.trailing_slash) {
             return Err(Errno::NotADirectory);
         }
-        on_path(&mnt, &rd.old_dentry, |old| {
-            on_path(&mnt, &rd.new_dentry, |new| {
+        with_security_path(&mnt, &rd.old_dentry, |old| {
+            with_security_path(&mnt, &rd.new_dentry, |new| {
                 cred.security_path_rename(old, new, (&rd.old_dentry, &rd.new_dentry))
             })
         })?;

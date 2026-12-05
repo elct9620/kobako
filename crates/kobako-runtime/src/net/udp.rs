@@ -115,7 +115,7 @@ impl UdpSock {
             let mut state = self.state();
             // The host socket repoints within its family, where the family
             // routes `addr` to, or a fresh one is made.
-            let routed = match state.host.as_ref() {
+            let target = match state.host.as_ref() {
                 Some((socket, _)) => {
                     let local = socket
                         .local_addr()
@@ -126,13 +126,13 @@ impl UdpSock {
                 }
                 None => None,
             };
-            if let Some(routed) = routed {
+            if let Some(target) = target {
                 // What the old peer sent reads as its own, so it is taken in
                 // before the host socket repoints.
                 self.pump(&mut state);
                 if let Some((socket, _)) = state.host.as_ref() {
                     socket
-                        .connect(routed)
+                        .connect(target)
                         .map_err(|err| Errno::from_io_error(&err))?;
                 }
                 state.inet.peer = Some(peer);

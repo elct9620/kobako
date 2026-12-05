@@ -672,15 +672,15 @@ impl<'n, 's> Rewriter<'n, 's> {
         } else {
             (run.as_str(), "")
         };
-        let head_spelled = fold::expand_run(head)?;
-        let last_spelled = fold::expand_run(last)?;
-        if head_spelled.is_none() && last_spelled.is_none() {
+        let head_spelling = fold::expand_run(head)?;
+        let last_spelling = fold::expand_run(last)?;
+        if head_spelling.is_none() && last_spelling.is_none() {
             return Ok(());
         }
         self.out.truncate(self.literal_run_start);
-        self.out.push_str(head_spelled.as_deref().unwrap_or(head));
+        self.out.push_str(head_spelling.as_deref().unwrap_or(head));
         let last_start = self.out.len();
-        self.out.push_str(last_spelled.as_deref().unwrap_or(last));
+        self.out.push_str(last_spelling.as_deref().unwrap_or(last));
         self.unit_start = Some(if split_last {
             last_start
         } else {

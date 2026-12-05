@@ -407,12 +407,12 @@ fn rx_to_s(mrb: &Mrb, self_: Value) -> Value {
         None => (state.options, state.source.as_str()),
     };
     let (on, off) = render::on_off_flags(options);
-    let rendered = if off.is_empty() {
+    let text = if off.is_empty() {
         format!("(?{on}:{body})")
     } else {
         format!("(?{on}-{off}:{body})")
     };
-    mrb.str_new(rendered.as_bytes()).as_value()
+    mrb.str_new(text.as_bytes()).as_value()
 }
 
 fn rx_eq(mrb: &Mrb, self_: Value, arg: Value) -> bool {
@@ -519,8 +519,8 @@ pub(crate) fn to_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
     let string = match RString::from_value(val) {
         Some(string) => string,
         None => {
-            let rendered = val.funcall(mrb, c"to_s", ())?;
-            RString::from_value(rendered).unwrap_or_else(|| val.any_to_s(mrb))
+            let text = val.funcall(mrb, c"to_s", ())?;
+            RString::from_value(text).unwrap_or_else(|| val.any_to_s(mrb))
         }
     };
     to_chars(mrb, string)

@@ -39,12 +39,12 @@ impl OverlayFs {
         name: &str,
         (at, top): (usize, LayerEntry),
     ) -> Result<Level, Errno> {
-        let mut merged = vec![None; level.len()];
+        let mut dir_level = vec![None; level.len()];
         let top = layer_dir(&level[at])?.beneath(top.dentry);
         let opaque = top.is_opaque();
-        merged[at] = Some(top);
+        dir_level[at] = Some(top);
         if opaque {
-            return Ok(merged);
+            return Ok(dir_level);
         }
         for (index, dir) in level.iter().enumerate().skip(at + 1) {
             let Some(dir) = dir else {
@@ -54,7 +54,7 @@ impl OverlayFs {
                 Presence::Entry(entry) if entry.file_type() == Ok(FileType::Dir) => {
                     let inner = dir.beneath(entry.dentry);
                     let opaque = inner.is_opaque();
-                    merged[index] = Some(inner);
+                    dir_level[index] = Some(inner);
                     if opaque {
                         break;
                     }
@@ -63,7 +63,7 @@ impl OverlayFs {
                 Presence::Nothing => {}
             }
         }
-        Ok(merged)
+        Ok(dir_level)
     }
 
     /// What the view reports for the directory `level`, as `ovl_getattr`
@@ -102,16 +102,16 @@ impl OverlayFs {
             ovl_inode_init(&inode, OverlayFileInode::new(real));
             return Ok(inode);
         }
-        let merged = self.lookup_layers(level, name, (index, entry))?;
-        let inode = match merged.iter().flatten().count() {
+        let dir_level = self.lookup_layers(level, name, (index, entry))?;
+        let inode = match dir_level.iter().flatten().count() {
             1 => {
-                let real = layer_dir(&merged[index])?.dentry();
+                let real = layer_dir(&dir_level[index])?.dentry();
                 let inode = real.inode().ok_or(Errno::NotFound)?;
                 inode.with_ops(ops)
             }
-            _ => Inode::new(&self.dir_getattr(&merged)?, ops),
+            _ => Inode::new(&self.dir_getattr(&dir_level)?, ops),
         };
-        ovl_inode_init(&inode, OverlayDirInode::new(merged));
+        ovl_inode_init(&inode, OverlayDirInode::new(dir_level));
         Ok(inode)
     }
 

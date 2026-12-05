@@ -19,7 +19,7 @@ mod hooks;
 mod mount_policy;
 
 use entry_policy::EntryPolicy;
-pub(crate) use hooks::on_path;
+pub(crate) use hooks::with_security_path;
 pub use hooks::{FileSecurity, SecurityOperations, SecurityPath};
 use mount_policy::MountPolicy;
 

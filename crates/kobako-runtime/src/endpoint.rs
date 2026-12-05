@@ -26,7 +26,7 @@ pub use invoke::{
 /// For a required guest export that is absent or mistyped, wherever it is
 /// looked up. Names neither the export nor a frontend's artifact path;
 /// what a caller can do is rebuild the runtime.
-pub const RUNTIME_INCOMPATIBLE: &str =
+pub const INCOMPATIBLE_RUNTIME_MESSAGE: &str =
     "the Sandbox runtime is incompatible; rebuild it against the kobako version in use";
 
 /// Accept a Guest Binary only when, among the names of its `exports`, its
@@ -61,7 +61,7 @@ pub fn verify_abi_version<'a>(
 
 /// For the "the loaded Wasm module is not a Kobako-shaped runtime at all"
 /// failure mode, such as an instance with no `memory` export.
-const SANDBOX_RUNTIME_NOT_KOBAKO: &str =
+const NOT_KOBAKO_RUNTIME_MESSAGE: &str =
     "the loaded Wasm module is not a Kobako-compatible runtime";
 
 /// One guest instance as the endpoint drives it: what a Wasm Driver gives it

@@ -7,7 +7,7 @@
 use super::fold;
 use super::pieces::Charset;
 
-const ASCII_ONLY: &str = "the Unicode build is needed for this class";
+const ASCII_ONLY_ERROR: &str = "the Unicode build is needed for this class";
 
 const ASCII_WORD: &str = "0-9A-Za-z_";
 const ASCII_DIGIT: &str = "0-9";
@@ -19,8 +19,8 @@ const UNICODE_WORD_LATIN1: &str =
     r"\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}\x{B2}\x{B3}\x{B9}\x{BC}-\x{BE}";
 const UNICODE_DIGIT: &str = r"\p{Nd}";
 const ASCII_HEX_DIGIT: &str = "0-9A-Fa-f";
-const GRAPH_EXCLUDED: &str = r"\p{Zs}\p{Zl}\p{Zp}\p{Cc}\p{Cn}\p{Cs}";
-const PRINT_EXCLUDED: &str = r"\p{Zl}\p{Zp}\p{Cc}\p{Cn}\p{Cs}";
+const GRAPH_EXCLUSIONS: &str = r"\p{Zs}\p{Zl}\p{Zp}\p{Cc}\p{Cn}\p{Cs}";
+const PRINT_EXCLUSIONS: &str = r"\p{Zl}\p{Zp}\p{Cc}\p{Cn}\p{Cs}";
 const PUNCT: &str = r"\p{P}$+<=>\^`|~";
 const UNICODE_SPACE: &str = r"\t\n\x0b\x0c\r\x{85}\p{Zs}\p{Zl}\p{Zp}";
 
@@ -65,7 +65,7 @@ pub(super) fn shorthand(
         ('d', false) => ASCII_DIGIT,
         ('s', false) => ASCII_SPACE,
         _ if unicode && !cfg!(feature = "unicode") && "wdsWDS".contains(letter) => {
-            return Err(ASCII_ONLY)
+            return Err(ASCII_ONLY_ERROR)
         }
         ('w', true) if in_class => UNICODE_WORD,
         ('w', true) => UNICODE_WORD_LATIN1,
@@ -182,8 +182,8 @@ pub(super) fn property(name: &str, negated: bool) -> Option<String> {
         "ascii" => Set::of(r"\x00-\x7F"),
         "xdigit" => Set::of(ASCII_HEX_DIGIT),
         _ if !cfg!(feature = "unicode") => return None,
-        "graph" => Set::all_but(GRAPH_EXCLUDED),
-        "print" => Set::all_but(PRINT_EXCLUDED),
+        "graph" => Set::all_but(GRAPH_EXCLUSIONS),
+        "print" => Set::all_but(PRINT_EXCLUSIONS),
         "xposixpunct" => Set::of(PUNCT),
         "unknown" | "zzzz" => Set::of(r"\p{Cn}\p{Co}"),
         _ => return None,
@@ -211,7 +211,7 @@ pub(super) fn posix_bracket(
         });
     }
     if !cfg!(feature = "unicode") {
-        return Err(ASCII_ONLY);
+        return Err(ASCII_ONLY_ERROR);
     }
     if is_negated_case_bracket(name, negated, ignore_case) {
         return Ok(negated_case_folded(name == "lower"));
@@ -222,9 +222,9 @@ pub(super) fn posix_bracket(
         "blank" => Set::of(r"\p{Zs}\t"),
         "cntrl" => Set::of(r"\p{Cc}"),
         "digit" => Set::of(UNICODE_DIGIT),
-        "graph" => Set::all_but(GRAPH_EXCLUDED),
+        "graph" => Set::all_but(GRAPH_EXCLUSIONS),
         "lower" => Set::of(r"\p{Lowercase}"),
-        "print" => Set::all_but(PRINT_EXCLUDED),
+        "print" => Set::all_but(PRINT_EXCLUSIONS),
         "punct" => Set::of(PUNCT),
         "space" => Set::of(UNICODE_SPACE),
         "upper" => Set::of(r"\p{Uppercase}"),

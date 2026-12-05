@@ -81,8 +81,8 @@ impl SocketIo for Datagrams {
     /// alone, as `read(2)` answering 0 is to CRuby's IO, and the next read
     /// takes the next datagram.
     fn receive(&self, mrb: &Mrb, max: usize, wait: Wait) -> Result<Poll<Option<Vec<u8>>>, Error> {
-        let received = self.with(mrb, |open| receive_from(mrb, open, max, "read(2)", wait))?;
-        Ok(received.map(|(data, _)| Some(data).filter(|data| !data.is_empty())))
+        let poll = self.with(mrb, |open| receive_from(mrb, open, max, "read(2)", wait))?;
+        Ok(poll.map(|(data, _)| Some(data).filter(|data| !data.is_empty())))
     }
 
     /// The next datagram, cut to `max`, and the peer that sent it.
@@ -93,8 +93,8 @@ impl SocketIo for Datagrams {
         wait: Wait,
         call: &str,
     ) -> Result<Poll<Option<ReceivedBytes>>, Error> {
-        let received = self.with(mrb, |open| receive_from(mrb, open, max, call, wait))?;
-        Ok(received.map(|(data, from)| Some((data, Some(from)))))
+        let poll = self.with(mrb, |open| receive_from(mrb, open, max, call, wait))?;
+        Ok(poll.map(|(data, from)| Some((data, Some(from)))))
     }
 
     /// `bytes` as one datagram to the peer, as `write(2)` on a connected
@@ -292,11 +292,11 @@ fn udp_socket_bind(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Result<
 fn udp_socket_connect(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Result<Value, Error> {
     ensure_open(mrb, self_)?;
     let (ips, port, call) = ends_of(mrb, host, port, &no_timeout, "connect(2)")?;
-    let failed = |code| to_error(mrb, code, &call);
+    let error = |code| to_error(mrb, code, &call);
     Datagrams::of(mrb, self_)?.with(mrb, |open| {
         match bind(&open.socket, (Ipv4Addr::UNSPECIFIED, 0)) {
             Ok(()) | Err(ErrorCode::InvalidState) => {}
-            Err(code) => return Err(failed(code)),
+            Err(code) => return Err(error(code)),
         }
         open.streams = None;
         let mut last = None;
@@ -313,7 +313,7 @@ fn udp_socket_connect(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Resu
                 Err(code) => last = Some(code),
             }
         }
-        Err(failed(last.expect("a peer names at least one address")))
+        Err(error(last.expect("a peer names at least one address")))
     })?;
     Ok(0.into_value(mrb))
 }
@@ -335,7 +335,7 @@ fn udp_socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
     let send = send_args_of(mrb, self_, mesg, flags, dest, host_port.is_some())?;
     let (data, call) = (send.bytes, send.call);
     // The address a send names, and the words its `Errno` carries.
-    let addressed = match (send.dest, host_port) {
+    let target = match (send.dest, host_port) {
         (Some(sockaddr), _) => match end_of(mrb, sockaddr)? {
             (IpAddr::V4(ip), port) => Some((vec![ip], port, call.to_string())),
             (IpAddr::V6(_), _) => return Err(errno::error_by_name(mrb, c"EAFNOSUPPORT", call)),
@@ -346,7 +346,7 @@ fn udp_socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
     // Whether an address the send names is the peer, `None` when it names
     // none; a name's addresses are tried in turn, as CRuby's `udp_send` tries
     // each, so one of them naming the peer sends.
-    let (names_peer, call) = match addressed {
+    let (names_peer, call) = match target {
         Some((ips, number, call)) => {
             let names_peer = Datagrams::of(mrb, self_)?.with(mrb, |open| {
                 Ok(open
@@ -414,8 +414,8 @@ fn receive_from(
     let pollable = streams.incoming.subscribe();
     loop {
         match streams.incoming.receive(1) {
-            Ok(mut received) if !received.is_empty() => {
-                let datagram = received.swap_remove(0);
+            Ok(mut datagrams) if !datagrams.is_empty() => {
+                let datagram = datagrams.swap_remove(0);
                 let mut data = datagram.data;
                 data.truncate(maxlen);
                 let from = ipv4_end_of(&datagram.remote_address).unwrap_or(streams.peer);

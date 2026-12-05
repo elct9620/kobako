@@ -10,7 +10,7 @@
 
 use kobako_transport::abi::MAX_MESSAGE_LEN;
 
-use super::{GuestInstance, RUNTIME_INCOMPATIBLE, SANDBOX_RUNTIME_NOT_KOBAKO};
+use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
 
 // The size-limit messages here and in the endpoint name the cap as 16 MiB, so
 // moving the cap fails the build until they are reworded with it.
@@ -46,16 +46,16 @@ pub(super) fn alloc_and_write<G: GuestInstance>(
 ) -> Result<u32, WriteError<G::Fault>> {
     let len = checked_payload_len(bytes.len()).map_err(|_| WriteError::TooLarge)?;
     if guest.memory().is_none() {
-        return Err(WriteError::Incompatible(SANDBOX_RUNTIME_NOT_KOBAKO));
+        return Err(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE));
     }
     // Fresh room for a `list<u8>`, which the Canonical ABI aligns to 1.
     let ptr = guest
         .realloc(0, 0, 1, len as u32)
-        .ok_or(WriteError::Incompatible(RUNTIME_INCOMPATIBLE))?
+        .ok_or(WriteError::Incompatible(INCOMPATIBLE_RUNTIME_MESSAGE))?
         .map_err(WriteError::Trapped)?;
     let memory = guest
         .memory()
-        .ok_or(WriteError::Incompatible(SANDBOX_RUNTIME_NOT_KOBAKO))?;
+        .ok_or(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE))?;
     let range = guest_buffer_range(ptr as usize, bytes.len(), memory.len())
         .map_err(|_| WriteError::OutOfBounds)?;
     memory[range].copy_from_slice(bytes);
@@ -72,13 +72,13 @@ pub(super) fn lower_list<G: GuestInstance>(
 ) -> Result<(), WriteError<G::Fault>> {
     let mem_size = guest
         .memory()
-        .ok_or(WriteError::Incompatible(SANDBOX_RUNTIME_NOT_KOBAKO))?
+        .ok_or(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE))?
         .len();
     let area = return_area_range(ret as usize, mem_size).map_err(|_| WriteError::OutOfBounds)?;
     let ptr = alloc_and_write(guest, bytes)?;
     let memory = guest
         .memory()
-        .ok_or(WriteError::Incompatible(SANDBOX_RUNTIME_NOT_KOBAKO))?;
+        .ok_or(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE))?;
     // The write has already held the length to the payload cap.
     memory[area.start..area.start + 4].copy_from_slice(&ptr.to_le_bytes());
     memory[area.start + 4..area.end].copy_from_slice(&(bytes.len() as u32).to_le_bytes());

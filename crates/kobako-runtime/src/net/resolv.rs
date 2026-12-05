@@ -32,12 +32,12 @@ pub(super) fn resolve(name: &str) -> Resolving {
     #[cfg(unix)]
     {
         #[cfg(target_os = "macos")]
-        let resolving = darwin::resolve(name);
+        let resolution = darwin::resolve(name);
         #[cfg(not(target_os = "macos"))]
-        let resolving = stub::resolve(name);
+        let resolution = stub::resolve(name);
         let local = local_addresses().unwrap_or_default();
         Box::pin(async move {
-            let mut addresses = resolving.await?;
+            let mut addresses = resolution.await?;
             sort_destinations(&mut addresses, &local);
             Ok(addresses)
         })
@@ -59,7 +59,7 @@ pub(super) fn any_address_of(peer: SocketAddr) -> SocketAddr {
     }
 }
 
-/// `found` in the order glibc's `getaddrinfo` ranks destinations by its
+/// `addresses` in the order glibc's `getaddrinfo` ranks destinations by its
 /// first rules, stable otherwise: one no address of the host's `local` can
 /// reach comes last (Rule 1), then IPv6 before IPv4, as glibc's default
 /// precedence table, after RFC 3484, ranks every IPv6 prefix above IPv4

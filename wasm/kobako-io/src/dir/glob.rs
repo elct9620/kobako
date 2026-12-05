@@ -295,9 +295,9 @@ fn bracket(pattern: &[u8], start: usize, ch: u32, options: Options) -> Option<us
         if options.escape && pattern[*i] == b'\\' && *i + 1 < pattern.len() {
             *i += 1;
         }
-        let (ch, len) = char_at(pattern, *i);
+        let (bound, len) = char_at(pattern, *i);
         *i += len;
-        ch
+        bound
     };
     while i < pattern.len() && pattern[i] != b']' {
         let low = take(&mut i);
@@ -391,15 +391,15 @@ impl Walk<'_> {
         entries
     }
 
-    /// Meet each of `nodes` at `path`, as `glob_helper` does: answer the
-    /// ends it reaches, then the entries its segments match, each walked in
-    /// turn. `known` says whether `path` is known to exist.
-    fn visit(&mut self, path: Vec<u8>, nodes: Vec<PendingNode>, known: bool) {
+    /// Meet each of `pending_nodes` at `path`, as `glob_helper` does: answer
+    /// the ends it reaches, then the entries its segments match, each walked
+    /// in turn. `known` says whether `path` is known to exist.
+    fn visit(&mut self, path: Vec<u8>, pending_nodes: Vec<PendingNode>, known: bool) {
         if self.error.is_some() {
             return;
         }
         let mut here = Vec::new();
-        for (node, separators) in nodes {
+        for (node, separators) in pending_nodes {
             here.push((node, separators.clone()));
             if matches!(self.nodes[node].0, Node::Recursive) {
                 here.push((node + 1, separators));
@@ -455,12 +455,12 @@ impl Walk<'_> {
             let child = [path, separators.as_slice(), name].concat();
             let pending_node = (next, after.clone());
             match children.iter_mut().find(|(other, _)| *other == child) {
-                Some((_, nodes)) => nodes.push(pending_node),
+                Some((_, pending_nodes)) => pending_nodes.push(pending_node),
                 None => children.push((child, vec![pending_node])),
             }
         }
-        for (child, nodes) in children {
-            self.visit(child, nodes, true);
+        for (child, pending_nodes) in children {
+            self.visit(child, pending_nodes, true);
         }
     }
 }

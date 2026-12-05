@@ -18,17 +18,17 @@ impl OverlayFs {
     /// `ovl_copy_up_flags` climbs the dentry's parents in a loop to copy up the
     /// topmost first, however deep the Layer's tree is.
     pub(in super::super) fn upper_dir(&self, dir: &ViewDir) -> Result<OverlayPath, Errno> {
-        let mut unmade = Vec::new();
+        let mut lower_dirs = Vec::new();
         let mut at = dir.clone();
         let mut upper = loop {
             if let Some(upper) = at.level()[UPPER].clone() {
                 break upper;
             }
             let next = self.dir(&at.dentry.parent())?;
-            unmade.push(at);
+            lower_dirs.push(at);
             at = next;
         };
-        while let Some(dir) = unmade.pop() {
+        while let Some(dir) = lower_dirs.pop() {
             sched::stop_if_fatal()?;
             upper = self.copy_up_dir(&dir, &upper)?;
         }
