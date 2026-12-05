@@ -79,7 +79,7 @@ A host may keep the guest's compiled snippets and replay them in place of the so
 | When | the invocation runs |
 | Then | the raised error carries the guest exception's message |
 
-## `MR-007` A raising callback costs the Sandbox nothing
+## `MR-007` A raising coercion costs the Sandbox nothing
 
 | Step | Statement |
 | --- | --- |

@@ -12,11 +12,11 @@ An event is one point: an entry or an exit. An entry and its exit share an id, a
 
 ### Calls and requests
 
-A Service call and an HTTP request are spans the guest opens. A failure closes its span with an exception, as a failed run closes the root. An HTTP request spans until the guest lets go of its response, so it includes reading the body. The time spent waiting on the network is in the run's usage instead.
+A Service call and an HTTP request are spans the guest opens. A failure closes its span with an exception, as a failed run closes the root. An HTTP request spans until the guest lets go of its response, reading the body included. Waiting on the network is in the run's usage.
 
-A name lookup and a TCP connect are spans too, and each ends as soon as it settles. A lookup spans one query, from the name to its answer. A connect spans the handshake, as Linux traces a TCP socket leaving `SYN_SENT`. So neither includes the time the guest takes to read what came back.
+A name lookup spans one query, and a TCP connect its handshake, as Linux traces a socket leaving `SYN_SENT`. Each ends as it settles, before the guest reads what came back.
 
-A call into the Host App's Ruby is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's value. The run pauses for the whole of each, so the trace shows where a pause went. A credential's span never carries its value.
+A callback other than a Service is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's value. The run pauses for the whole of each, so the trace shows where a pause went. A credential's span never carries its value.
 
 ### Guest spans
 
