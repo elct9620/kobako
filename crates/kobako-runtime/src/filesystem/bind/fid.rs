@@ -34,15 +34,15 @@ struct CachedFid {
 /// What the process keeps, by the address of the dentry naming each; each
 /// entry holds that dentry's allocation, so no other can take its address.
 /// While a call gives way, nothing more is kept.
-struct Kept {
-    fids: LruCache<usize, CachedFid>,
+struct CachedFids {
+    lru: LruCache<usize, CachedFid>,
     yielding: usize,
 }
 
-impl Default for Kept {
+impl Default for CachedFids {
     fn default() -> Self {
         Self {
-            fids: LruCache::unbounded(),
+            lru: LruCache::unbounded(),
             yielding: 0,
         }
     }
@@ -50,7 +50,7 @@ impl Default for Kept {
 
 /// The directories one process keeps for walks. A forked child keeps none of
 /// its parent's: it starts from its own, and never takes the parent's lock.
-pub(super) struct FidCache(ProcessLocal<Kept>);
+pub(super) struct FidCache(ProcessLocal<CachedFids>);
 
 /// The one every Bind keeps its directories in.
 pub(super) static FIDS: FidCache = FidCache::new();
@@ -64,14 +64,14 @@ impl FidCache {
         Self(ProcessLocal::new())
     }
 
-    fn with<R>(&self, f: impl FnOnce(&mut Kept) -> R) -> R {
+    fn with<R>(&self, f: impl FnOnce(&mut CachedFids) -> R) -> R {
         self.0
-            .with(|kept| f(kept.get_or_insert_with(Kept::default)))
+            .with(|fids| f(fids.get_or_insert_with(CachedFids::default)))
     }
 
     /// The directory kept for `dentry`, now the most recently asked.
     pub(super) fn get(&self, dentry: &Dentry) -> Option<Arc<Dir>> {
-        self.with(|kept| kept.fids.get(&key(dentry)).map(|fid| fid.dir.clone()))
+        self.with(|fids| fids.lru.get(&key(dentry)).map(|fid| fid.dir.clone()))
     }
 
     /// Keep `dir` for `dentry`, walked to through `owner`, unless the bound is
@@ -85,8 +85,8 @@ impl FidCache {
         };
         let replaced =
             self.with(
-                |kept| match kept.yielding == 0 && kept.fids.len() < MAX_CACHED_FIDS.get() {
-                    true => kept.fids.put(key(dentry), fid),
+                |fids| match fids.yielding == 0 && fids.lru.len() < MAX_CACHED_FIDS.get() {
+                    true => fids.lru.put(key(dentry), fid),
                     false => Some(fid),
                 },
             );
@@ -96,15 +96,15 @@ impl FidCache {
     /// Keep the directory for `dentry` no longer, handing it over to close
     /// past the lock.
     pub(super) fn take(&self, dentry: &Dentry) -> Option<Arc<Dir>> {
-        self.with(|kept| kept.fids.pop(&key(dentry)).map(|fid| fid.dir))
+        self.with(|fids| fids.lru.pop(&key(dentry)).map(|fid| fid.dir))
     }
 
     /// Make room for one more, letting the oldest go when the bound is
     /// reached, so a walk's own keep never closes another's.
     pub(super) fn make_room(&self) {
-        let oldest = self.with(|kept| match kept.fids.len() < MAX_CACHED_FIDS.get() {
+        let oldest = self.with(|fids| match fids.lru.len() < MAX_CACHED_FIDS.get() {
             true => None,
-            false => kept.fids.pop_lru(),
+            false => fids.lru.pop_lru(),
         });
         drop(oldest);
     }
@@ -141,7 +141,7 @@ impl FidCache {
     /// Let every kept directory go, one at a time and each closed past the
     /// lock, so a fork about to happen hands the child none of them.
     pub(super) fn drop_all(&self) {
-        while let Some(fid) = self.with(|kept| kept.fids.pop_lru()) {
+        while let Some(fid) = self.with(|fids| fids.lru.pop_lru()) {
             drop(fid);
         }
     }
@@ -149,10 +149,10 @@ impl FidCache {
     /// Let every directory kept through `owner` go, one at a time.
     fn release(&self, owner: usize) {
         let next = || {
-            self.with(|kept| {
-                let found = kept.fids.iter().find(|(_, fid)| fid.owner == owner);
+            self.with(|fids| {
+                let found = fids.lru.iter().find(|(_, fid)| fid.owner == owner);
                 let key = found.map(|(key, _)| *key)?;
-                kept.fids.pop(&key)
+                fids.lru.pop(&key)
             })
         };
         while let Some(fid) = next() {
@@ -163,14 +163,14 @@ impl FidCache {
     /// How many directories are kept.
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
-        self.with(|kept| kept.fids.len())
+        self.with(|fids| fids.lru.len())
     }
 
     /// How many directories are kept through the owner `id` names, which
     /// may since have been let go.
     #[cfg(test)]
     pub(super) fn kept_by(&self, id: usize) -> usize {
-        self.with(|kept| kept.fids.iter().filter(|(_, fid)| fid.owner == id).count())
+        self.with(|fids| fids.lru.iter().filter(|(_, fid)| fid.owner == id).count())
     }
 
     /// Stand in for a fork: what is kept now was kept by another process.
@@ -186,14 +186,14 @@ struct Yielding<'a>(&'a FidCache);
 
 impl<'a> Yielding<'a> {
     fn start(cache: &'a FidCache) -> Self {
-        cache.with(|kept| kept.yielding += 1);
+        cache.with(|fids| fids.yielding += 1);
         Self(cache)
     }
 }
 
 impl Drop for Yielding<'_> {
     fn drop(&mut self) {
-        self.0.with(|kept| kept.yielding -= 1);
+        self.0.with(|fids| fids.yielding -= 1);
     }
 }
 
@@ -223,8 +223,8 @@ pub(super) struct OpenDirFid(Mutex<Weak<Dir>>);
 impl OpenDirFid {
     /// The directory on `dentry`, while a guest holds it open.
     pub(super) fn get(dentry: &Dentry) -> Option<Arc<Dir>> {
-        let kept = dentry.fsdata().get()?.clone().downcast::<Self>().ok()?;
-        let dir = kept.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let fid = dentry.fsdata().get()?.clone().downcast::<Self>().ok()?;
+        let dir = fid.0.lock().unwrap_or_else(PoisonError::into_inner);
         dir.upgrade()
     }
 
@@ -232,18 +232,18 @@ impl OpenDirFid {
     /// already holds there, else `dir`. Every open of a dentry then holds
     /// one directory, so it answers for as long as any of them is held.
     pub(super) fn hold(dentry: &Dentry, dir: Arc<Dir>) -> Arc<Dir> {
-        let kept = dentry
+        let data = dentry
             .fsdata()
             .get_or_init(|| Arc::new(Self::default()))
             .clone();
-        let Ok(kept) = kept.downcast::<Self>() else {
+        let Ok(fid) = data.downcast::<Self>() else {
             return dir;
         };
-        let mut held = kept.0.lock().unwrap_or_else(PoisonError::into_inner);
-        match held.upgrade() {
-            Some(held) => held,
+        let mut slot = fid.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.upgrade() {
+            Some(open) => open,
             None => {
-                *held = Arc::downgrade(&dir);
+                *slot = Arc::downgrade(&dir);
                 dir
             }
         }

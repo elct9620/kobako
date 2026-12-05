@@ -86,11 +86,11 @@ impl RubyPolicy {
     }
 
     /// Ask the `hook` this policy answers, `resolve`, `connect`, or
-    /// `request`, of what `asked` builds.
+    /// `request`, of what `argument_of` builds.
     fn ask(
         &self,
         hook: &'static str,
-        asked: impl FnOnce(&Ruby) -> Result<Value, MagnusError>,
+        argument_of: impl FnOnce(&Ruby) -> Result<Value, MagnusError>,
     ) -> bool {
         let entry = [
             (Key::Borrowed("hook"), TraceValue::text(hook)),
@@ -98,7 +98,7 @@ impl RubyPolicy {
         ];
         gvl::ask_policy("network:policy", &entry, |ruby| {
             let receiver: Value = ruby.get_inner(self.receiver);
-            asked(ruby).and_then(|asked| receiver.funcall(self.method, (asked,)))
+            argument_of(ruby).and_then(|argument| receiver.funcall(self.method, (argument,)))
         })
     }
 }

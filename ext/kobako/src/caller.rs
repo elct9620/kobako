@@ -99,15 +99,18 @@ fn take_guest_thread(
         waiting_runs: waiting_runs.clone(),
         ended: AtomicBool::new(false),
     });
-    let taken = loop {
+    let guest = loop {
         // Ruby woke the Thread with no thread handed over: what it woke it
         // for is taken here, where the wait gave the GVL up itself and Ruby
         // raised nothing into it.
-        let woken = waiter.queued_run.wait().and_then(|handed| match handed {
-            Some(guest) => Ok(Some(guest)),
-            None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),
-        });
-        match woken {
+        let wake = waiter
+            .queued_run
+            .wait()
+            .and_then(|handover| match handover {
+                Some(guest) => Ok(Some(guest)),
+                None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),
+            });
+        match wake {
             Ok(Some(guest)) => break Ok(guest),
             Ok(None) => {}
             Err(error) => break Err(error),
@@ -115,7 +118,7 @@ fn take_guest_thread(
     };
     waiter.end();
     std::hint::black_box(waiter);
-    taken
+    guest
 }
 
 /// A run waiting for a guest thread as Ruby's collector sees it, counted

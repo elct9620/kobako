@@ -188,11 +188,11 @@ impl Bind {
         }
         let file = Arc::new(file);
         let inode = dentry.inode().ok_or(Errno::NotFound)?;
-        let kept = inode
+        let data = inode
             .private()
             .get_or_init(|| Arc::new(OpenFids::default()))
             .clone();
-        if let Ok(fids) = kept.downcast::<OpenFids>() {
+        if let Ok(fids) = data.downcast::<OpenFids>() {
             let mut fids = fids.0.lock().unwrap_or_else(PoisonError::into_inner);
             fids.retain(|(fid, _)| fid.strong_count() > 0);
             fids.push((Arc::downgrade(&file), how.write || how.truncate));

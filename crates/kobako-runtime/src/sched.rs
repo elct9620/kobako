@@ -314,7 +314,7 @@ impl State {
 
 thread_local! {
     // What the thread carries out in another's place, while it does.
-    static CARRIED: RefCell<Option<Task>> = const { RefCell::new(None) };
+    static CARRIED_TASK: RefCell<Option<Task>> = const { RefCell::new(None) };
     // The thread's own task, carried whenever it carries out no other.
     static OWN: Task = Task::default();
 }
@@ -350,7 +350,7 @@ impl Task {
         PARKER
             .get()
             .and_then(|parker| parker.current())
-            .or_else(|| CARRIED.with(|slot| slot.borrow().clone()))
+            .or_else(|| CARRIED_TASK.with(|slot| slot.borrow().clone()))
             .unwrap_or_else(|| OWN.with(Clone::clone))
     }
 
@@ -362,11 +362,11 @@ impl Task {
 
         impl Drop for Before {
             fn drop(&mut self) {
-                CARRIED.with(|slot| *slot.borrow_mut() = self.0.take());
+                CARRIED_TASK.with(|slot| *slot.borrow_mut() = self.0.take());
             }
         }
 
-        let _before = Before(CARRIED.with(|slot| slot.replace(Some(self.clone()))));
+        let _before = Before(CARRIED_TASK.with(|slot| slot.replace(Some(self.clone()))));
         f()
     }
 

@@ -25,7 +25,7 @@ module Kobako
 
     def self.remove: [S < Object] (S subscriber) -> S?
 
-    def self.named_by?: (untyped added, Object subscriber) -> bool
+    def self.named_by?: (untyped member, Object subscriber) -> bool
 
     def self.validate: (untyped subscriber) -> subscriber
 

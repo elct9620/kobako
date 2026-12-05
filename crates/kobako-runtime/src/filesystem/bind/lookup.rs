@@ -91,8 +91,8 @@ fn stored_by_inode(
     for entry in names {
         crate::sched::stop_if_fatal()?;
         let name = entry.file_name();
-        let listed = parent.symlink_metadata(&name);
-        if listed.is_ok_and(|listed| listed.ino() == index) {
+        let metadata = parent.symlink_metadata(&name);
+        if metadata.is_ok_and(|metadata| metadata.ino() == index) {
             return to_guest_name(name);
         }
     }

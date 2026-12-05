@@ -131,7 +131,7 @@ pub(crate) fn charged_to_budget(trap: Trap, limiter: &MemoryLimiter) -> Trap {
 }
 
 /// What `outcome` completes a run as: a guest that ended raising
-/// `NoMemoryError` after the budget refusal a growth failed as the budget's,
+/// `NoMemoryError` after the budget refused a growth failed as the budget's,
 /// while one that collected and went on answers its own outcome.
 pub(crate) fn completion_of(outcome: Outcome, limiter: &MemoryLimiter) -> Completion {
     match (&outcome, limiter.refusal()) {

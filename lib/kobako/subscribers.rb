@@ -21,17 +21,17 @@ module Kobako
       end
 
       def remove(subscriber)
-        rest = @list.reject { |added| named_by?(added, subscriber) }
+        rest = @list.reject { |member| named_by?(member, subscriber) }
         removed = rest.size < @list.size
         @list = rest.freeze
         subscriber if removed
       end
 
-      # Whether +added+ is +subscriber+ itself, or of it when it is a class.
+      # Whether +member+ is +subscriber+ itself, or of it when it is a class.
       # A Host App rarely holds a subscriber a dependency added, so it names
       # one by its class, as Rails's reporters take either.
-      def named_by?(added, subscriber)
-        subscriber.equal?(added) || (subscriber.is_a?(Module) && added.is_a?(subscriber))
+      def named_by?(member, subscriber)
+        subscriber.equal?(member) || (subscriber.is_a?(Module) && member.is_a?(subscriber))
       end
 
       def validate(subscriber)
