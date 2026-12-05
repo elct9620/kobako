@@ -378,7 +378,7 @@ struct Runtime {
     // mutability to guard. A run's guest holds it too, as a guest outlives a
     // caller that never came back for it.
     runtime: Arc<dyn ContractRuntime + Send + Sync>,
-    // Whether each invocation releases Ruby's GVL for its guest span
+    // Whether each invocation releases Ruby's GVL while its guest runs
     // (`gvl: :release`) or holds it throughout (`gvl: :hold`). Fixed at
     // construction; a `bool` carries no interior mutability, so the type
     // stays `Send + Sync`.

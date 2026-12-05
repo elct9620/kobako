@@ -147,7 +147,7 @@ Edges ==
   \cup UNION {E(l, {"run_pins"}) :
               l \in (Groups.vfs \cup Groups.dcache \cup Groups.fsi \cup {"GVL"})}
   \* trace: a frontend writes a run's root holding the GVL, and a guest under
-  \* :hold writes its setup and its guest span with it held
+  \* :hold writes its setup and its `sandbox:guest` span with it held
   \cup E("GVL", {"trace_buffer"})
   \* trace: a guest's connect closes its span as it settles under the
   \* socket's state, and its lookup as the answer arrives under the query's

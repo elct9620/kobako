@@ -3074,3 +3074,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox, keeping or releasing the GVL, whose Service hands the guest's block to another Sandbox's Service. That Service calls the block, which calls a Service in a loop |
 | When | the Host App raises `Interrupt` into the Thread while the block runs |
 | Then | the block's guest stops at its next Service call, and the outer `Sandbox#eval` raises that `Interrupt`. The run whose guest runs the block holds it |
+
+## `S-309` A `throw` from a guest block another run's Service calls reaches its `catch`
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-221` |
+| relates | `S-304`, `S-308` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Service hands the guest's block to another Sandbox's Service. That Service calls the block, which calls a Service that throws |
+| When | the guest calls the first Service with that block, inside a `catch` around the invocation |
+| Then | that `catch` answers the thrown value, and the Sandbox's next run answers |
