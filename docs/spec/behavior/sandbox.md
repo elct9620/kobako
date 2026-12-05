@@ -3037,7 +3037,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block and rescues `Exception`. The block calls a Service that raises `Interrupt` |
 | When | the guest calls the yielding Service with that block |
-| Then | the yielding Service rescues the `Interrupt`, as Ruby passes it through the frames between. The run still ends, as a `Kobako::TrapError`, since the guest cannot go on |
+| Then | the yielding Service rescues the `Interrupt`, as Ruby passes it through the frames between. The run still ends, as a `Kobako::TrapError`, since the guest cannot go on. Its message says the host abandoned the invocation |
 
 ## `S-306` A callback that rescues what ended a run nested in it lets its own run go on
 

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kobako_runtime::dispatch::DispatchHandler;
-use kobako_runtime::endpoint::{Calls, ABANDONED_MESSAGE};
+use kobako_runtime::endpoint::Calls;
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_runtime::profile::Profile;
 
@@ -25,6 +25,7 @@ use wasmtime::{Engine, Store};
 use crate::cache::TickedStore;
 use crate::exports::Exports;
 use crate::limiter::MemoryLimiter;
+use crate::trap::AbandonmentTrap;
 use crate::wasi::Wasi;
 
 /// Per-invocation host state, owned by the invocation's own Store.
@@ -121,7 +122,7 @@ impl Invocation {
     pub(crate) fn abandonment(&self) -> Option<wasmtime::Error> {
         self.calls
             .abandoned()
-            .then(|| wasmtime::Error::msg(ABANDONED_MESSAGE))
+            .then(|| wasmtime::Error::new(AbandonmentTrap))
     }
 
     pub(crate) fn wasi(&self) -> &Wasi {

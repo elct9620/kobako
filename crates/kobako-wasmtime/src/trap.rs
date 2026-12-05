@@ -6,13 +6,15 @@
 //! its own error surface, and hosts the epoch-deadline
 //! callback that raises the wall-clock `TimeoutTrap`, the
 //! `CpuTimeoutTrap`, and the `InterruptTrap` of a frontend's interrupt,
-//! which classifies as `Other`. The classification is a
+//! which classifies as `Other`, as the `AbandonmentTrap` of a host that gave
+//! up on the invocation does. The classification is a
 //! pure function over the error's downcast chain so it can be exercised
 //! from `cargo test` without any frontend.
 
 use wasmtime::{Store, StoreHookState, UpdateDeadline};
 
 use crate::invocation::Invocation;
+use kobako_runtime::endpoint::ABANDONED_MESSAGE;
 use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::sched::{self, FatalSignal};
 
@@ -59,6 +61,19 @@ impl std::fmt::Display for InterruptTrap {
 
 impl std::error::Error for InterruptTrap {}
 
+/// Marker error a run ends with once its host gave up on the invocation, as
+/// a callback it could not answer leaves it.
+#[derive(Debug)]
+pub(crate) struct AbandonmentTrap;
+
+impl std::fmt::Display for AbandonmentTrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(ABANDONED_MESSAGE)
+    }
+}
+
+impl std::error::Error for AbandonmentTrap {}
+
 /// Epoch delta that keeps a test's Store, which installs no deadline
 /// callback, from ever reaching its epoch deadline. Half the epoch range
 /// rather than `u64::MAX`: wasmtime adds the delta to the engine's current
@@ -97,10 +112,23 @@ pub(crate) fn error_of(signal: FatalSignal) -> wasmtime::Error {
 }
 
 /// The message leaves out the ABI export symbol, so the Sandbox layer can
-/// attach the caller's verb instead. A cap trap carries its own message,
-/// since wasmtime's backtrace framing is noise there.
+/// attach the caller's verb instead. A trap kobako ends the run with itself,
+/// a cap's or the host's, carries its own message, since wasmtime's
+/// backtrace framing is noise there.
 pub(crate) fn to_trap(err: &wasmtime::Error) -> Trap {
-    cap_trap_of(err).unwrap_or_else(|| Trap::Other(other_trap_message(err)))
+    cap_trap_of(err)
+        .or_else(|| host_trap_of(err))
+        .unwrap_or_else(|| Trap::Other(other_trap_message(err)))
+}
+
+/// The trap the host ended the run with, interrupting it or giving up on it.
+fn host_trap_of(err: &wasmtime::Error) -> Option<Trap> {
+    if let Some(t) = err.downcast_ref::<InterruptTrap>() {
+        Some(Trap::Other(t.to_string()))
+    } else {
+        err.downcast_ref::<AbandonmentTrap>()
+            .map(|t| Trap::Other(t.to_string()))
+    }
 }
 
 /// Have a Store's guest take its run's fatal signal on every tick, so it

@@ -14,7 +14,8 @@ use crate::guest::Guest;
 use crate::invocation::Invocation;
 use crate::preview1;
 use crate::preview2;
-use kobako_runtime::endpoint::{self, ImportEnd, ABANDONED_MESSAGE};
+use crate::trap::AbandonmentTrap;
+use kobako_runtime::endpoint::{self, ImportEnd};
 use kobako_runtime::error::SetupError;
 use kobako_transport::abi::{HOST_INTERFACE, PREAMBLE, UPCALL};
 
@@ -70,7 +71,7 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
 fn to_import_error(end: ImportEnd<wasmtime::Error>) -> wasmtime::Error {
     match end {
         ImportEnd::Fault(trap) => trap,
-        ImportEnd::Abandoned => wasmtime::Error::msg(ABANDONED_MESSAGE),
+        ImportEnd::Abandoned => wasmtime::Error::new(AbandonmentTrap),
         ImportEnd::Unwritable(reason) => wasmtime::Error::msg(reason),
     }
 }

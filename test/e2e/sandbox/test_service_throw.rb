@@ -59,16 +59,18 @@ class TestE2EServiceThrow < Minitest::Test
     begin
       sandbox.eval("Host::Each.call { Host::Interrupt.call }")
     rescue Exception => e
-      print $rescued, " ", e.class
+      print $rescued, " ", e.class, " ", e.message
     end
   RUBY
 
   %i[hold release].each do |gvl|
     # @behavior S-305
     define_method(:"test_a_service_rescuing_an_interrupt_through_its_yield_keeps_it_under_#{gvl}") do
-      assert_equal "Interrupt Kobako::TrapError", run_ruby(RESCUING_SCRIPT, gvl.to_s),
+      assert_equal "Interrupt Kobako::TrapError Sandbox#eval failed: the host abandoned the invocation",
+                   run_ruby(RESCUING_SCRIPT, gvl.to_s),
                    "a Service rescuing Exception around a yield whose block calls a Service raising Interrupt " \
-                   "must rescue the Interrupt, while Sandbox#eval with gvl: :#{gvl} still raises Kobako::TrapError"
+                   "must rescue the Interrupt, while Sandbox#eval with gvl: :#{gvl} still raises " \
+                   "Kobako::TrapError saying only that the host abandoned the invocation"
     end
 
     # @behavior S-304
