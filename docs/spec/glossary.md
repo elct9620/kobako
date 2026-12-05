@@ -97,7 +97,14 @@ One synchronous round-trip from the host into a Block whose Call is still open.
 
 ### Callback
 
-Host App code a run calls while its guest waits. A Service, a mount's Policy block, a Ruby Filesystem's operation, and a network Policy or credential block are each one. It runs on the run's caller, holding the GVL in the Ruby gem. A Subscriber runs once the run ends, so it is none; nor is a Yield, which runs the other way.
+Host App code a run calls while its guest waits. It runs on the run's caller, holding the GVL in the Ruby gem.
+
+| A callback | Not one |
+|---|---|
+| a Service a Call reaches | a Subscriber, run once the run ends |
+| a mount's Policy block | a Yield, which runs the other way |
+| a Ruby Filesystem's operation | |
+| a network Policy or credential block | |
 
 ### Proxy
 
