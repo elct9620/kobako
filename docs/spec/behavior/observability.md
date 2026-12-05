@@ -1255,3 +1255,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one and whose timeout is short |
 | When | the Host App evaluates a script that loops forever |
 | Then | the `sandbox:guest` exit is marked `forced: true`, since the trap ended the run around it |
+
+## `OB-107` A Host App ending the run closes the guest's span as forced
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-085`, `OB-106` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose sample rate is one, and a Service that raises `Interrupt` |
+| When | the guest calls that Service |
+| Then | the root and the `service:call` exits carry `Interrupt`. The `sandbox:guest` exit is marked `forced: true`, since the exception never ran through the guest |

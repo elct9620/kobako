@@ -39,6 +39,11 @@ class TestObservabilityHeldEndings < Minitest::Test
       box = sandbox(subscriber).bind("Host::Throw", -> { throw :out, 42 })
       catch(:out) { box.eval("Host::Throw.call"); :not_thrown }
     end
+    def exit_of(keeper, name)
+      events = keeper.emits[0][0].events
+      entry = events.find { |event| event.name == name && event.phase == :entry }
+      events.find { |event| event.phase == :exit && event.id == entry.id }.payload
+    end
   RUBY
 
   # Each scenario: what the child prints, what it must print, and the promise
@@ -53,15 +58,21 @@ class TestObservabilityHeldEndings < Minitest::Test
     # @behavior OB-085
     "a_service_that_ends_the_run_closes_its_call_with_what_ended_it" => [
       'stopped(raised = Keeper.new); thrown(threw = Keeper.new)
-       call = lambda do |keeper|
-         events = keeper.emits[0][0].events
-         entry = events.find { |event| event.name == "service:call" && event.phase == :entry }
-         events.find { |event| event.phase == :exit && event.id == entry.id }.payload
-       end
-       print call.(raised)[:exception]&.first, " ", call.(threw) == { forced: true }',
+       print exit_of(raised, "service:call")[:exception]&.first, " ",
+             exit_of(threw, "service:call") == { forced: true }',
       "Interrupt true",
       "a Service raising Interrupt must close its service:call span with Interrupt as the exception, and " \
       "one throwing must close it as forced"
+    ],
+    # @behavior OB-107
+    "a_service_that_ends_the_run_closes_the_guests_span_as_forced" => [
+      'stopped(keeper = Keeper.new)
+       print exit_of(keeper, "sandbox:invocation")[:exception]&.first, " ",
+             exit_of(keeper, "service:call")[:exception]&.first, " ",
+             exit_of(keeper, "sandbox:guest") == { forced: true }',
+      "Interrupt Interrupt true",
+      "a Service raising Interrupt must close sandbox:invocation and service:call with Interrupt, and " \
+      "sandbox:guest as forced with no exception"
     ],
     # @behavior OB-089
     "a_service_a_guest_block_calls_that_ends_the_run_closes_the_yielding_call_with_what_ended_it" => [

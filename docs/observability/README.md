@@ -69,7 +69,7 @@ A span closes with how its work ended. A Service's class is the host's alone, so
 | Span | Closes with |
 |---|---|
 | a failed call or request | its exception |
-| the guest's | the failure its run ends with; forced when a trap ends it |
+| the guest's | its run's failure; forced when a trap or the Host App ends it |
 | a Service or other call into Ruby that ends the run | the exception the host keeps, as the root; forced for a throw |
 | a call whose block the guest trapped in | that trap |
 | one still open when the one around it closes | `forced: true`, keeping what its call learned first, as a request's status |
