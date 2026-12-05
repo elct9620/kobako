@@ -388,7 +388,7 @@ fn take_released(line: &handoff::Line, task: &Task) -> Message {
             Ok(None) => keep_held_jump(run::hold_interrupts),
             Err(error) => {
                 run::keep(error);
-                task.interrupt();
+                run::interrupt_if_pending(task);
             }
         }
     }
