@@ -49,7 +49,7 @@ Each span covers one piece of work, and the table names who writes it.
 |---|---|---|
 | `sandbox:invocation` | the whole run, as the frontend sees it | the frontend |
 | `sandbox:instantiate` | entering `invoke` to calling the export | every Wasm Driver |
-| `sandbox:guest` | the export running | every Wasm Driver |
+| `sandbox:guest` | the export running, until its answer is read | every Wasm Driver |
 | `service:call` | a Service answering one Call | `kobako-runtime` |
 | `service:yield` | the guest's block a Service yields to | `kobako-runtime` |
 | `net:http_request` | sending a request until the guest lets its exchange go | `kobako-runtime` |
