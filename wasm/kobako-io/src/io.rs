@@ -537,28 +537,34 @@ pub(crate) enum Direction {
     Write,
 }
 
-/// `IO::WaitReadable`, `IO::WaitWritable`, and the `Errno::EAGAIN` each marks,
-/// `IO::EAGAINWaitReadable` and `IO::EAGAINWaitWritable`, with their
-/// `EWOULDBLOCK` names, as Linux numbers both alike and CRuby's `io.c`
-/// aliases them.
+/// `IO::WaitReadable`, `IO::WaitWritable`, and the `Errno::EAGAIN` and
+/// `Errno::EINPROGRESS` each marks, as CRuby's `io.c` defines them:
+/// `IO::EAGAINWaitReadable` and its kin, with the `EWOULDBLOCK` names
+/// aliased, as Linux numbers both alike.
 fn define_wait_errors(mrb: &Mrb, io: RClass) -> Result<(), Error> {
-    let again: ExceptionClass = mrb.module_get(c"Errno")?.const_get(mrb, c"EAGAIN")?;
-    for (module, error, alias) in [
+    let errno = mrb.module_get(c"Errno")?;
+    let again: ExceptionClass = errno.const_get(mrb, c"EAGAIN")?;
+    let in_progress: ExceptionClass = errno.const_get(mrb, c"EINPROGRESS")?;
+    for (module, would_block, alias, connecting) in [
         (
             c"WaitReadable",
             c"EAGAINWaitReadable",
             c"EWOULDBLOCKWaitReadable",
+            c"EINPROGRESSWaitReadable",
         ),
         (
             c"WaitWritable",
             c"EAGAINWaitWritable",
             c"EWOULDBLOCKWaitWritable",
+            c"EINPROGRESSWaitWritable",
         ),
     ] {
         let marker = io.define_module(mrb, module)?;
-        let class = io.define_error(mrb, error, again)?;
+        let class = io.define_error(mrb, would_block, again)?;
         class.include_module(mrb, marker)?;
         io.const_set(mrb, alias, class)?;
+        io.define_error(mrb, connecting, in_progress)?
+            .include_module(mrb, marker)?;
     }
     Ok(())
 }

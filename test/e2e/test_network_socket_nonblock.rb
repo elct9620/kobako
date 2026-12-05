@@ -101,4 +101,19 @@ class TestE2ENetworkSocketNonblock < Minitest::Test
       end
     end
   end
+
+  IN_PROGRESS = <<~RUBY
+    [[IO::EINPROGRESSWaitReadable, IO::WaitReadable], [IO::EINPROGRESSWaitWritable, IO::WaitWritable]].map do |error, marker|
+      [error.superclass.to_s, error.include?(marker), error::Errno]
+    end
+  RUBY
+
+  # @behavior NW-259
+  def test_a_script_names_the_classes_a_connect_in_progress_raises_as_crubys
+    value = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(IN_PROGRESS).value
+
+    assert_equal [["Errno::EINPROGRESS", true, 115]] * 2, value,
+                 "IO::EINPROGRESSWaitReadable and IO::EINPROGRESSWaitWritable read through Sandbox#eval must each " \
+                 "be an Errno::EINPROGRESS numbered 115 that is an IO::WaitReadable or IO::WaitWritable"
+  end
 end

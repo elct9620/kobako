@@ -3241,3 +3241,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint whose server refuses the connect, or resets it |
 | When | the script posts a body past what the host holds, with no `write_timeout` |
 | Then | it raises what the request with a short body raises, `Errno::ECONNREFUSED` or `EOFError`. The write waits for nothing. Linux fails a write to a pipe whose reader closed with `EPIPE` |
+
+## `NW-259` A script names the classes a connect in progress raises, as CRuby's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-129` |
+| relates | `NW-130`, `RF-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script under any Sandbox |
+| When | it reads `IO::EINPROGRESSWaitReadable` and `IO::EINPROGRESSWaitWritable` |
+| Then | each is an `Errno::EINPROGRESS`, numbered 115, that is an `IO::WaitReadable` or an `IO::WaitWritable`, as CRuby's `io.c` defines them beside `IO::EAGAINWaitReadable` |
