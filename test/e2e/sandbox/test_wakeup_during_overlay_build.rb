@@ -9,6 +9,7 @@ require "test_helper"
 class TestE2EWakeupDuringOverlayBuild < Minitest::Test
   include E2eGuestHelper
   include Handshake
+  include HeldTmpfsRoot
 
   class Deferred < Exception; end # rubocop:disable Lint/InheritException
   class LetThrough < Exception; end # rubocop:disable Lint/InheritException
@@ -16,11 +17,6 @@ class TestE2EWakeupDuringOverlayBuild < Minitest::Test
   # What a build under the mask must answer: it raised the exception the mask
   # lets through, and the deferred one came as the mask lifted.
   ANSWER_UNDER_THE_MASK = ["LetThrough", true].freeze
-
-  def setup
-    @tmpfs = Kobako::Filesystem::Tmpfs.new
-    @release = Thread::Queue.new
-  end
 
   # @behavior S-282
   def test_an_overlay_build_goes_on_through_wakeups
@@ -105,17 +101,5 @@ class TestE2EWakeupDuringOverlayBuild < Minitest::Test
     wait_until("the build never waited on the held Tmpfs, so it answered or failed first") do
       builder.status == "sleep" || !builder.alive?
     end
-  end
-
-  # A thread whose run holds the Tmpfs's root from its mount's block until
-  # the release is filled, started once the block holds it.
-  def hold_root
-    asking = Thread::Queue.new
-    holder = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: :release)
-    holder.mount("/data", @tmpfs, access: :read_write) do |_path, access|
-      (asking << true) && @release.pop if access == :read_write
-      true
-    end
-    Thread.new { holder.eval('File.write("/data/a", "1")') }.tap { asking.pop }
   end
 end

@@ -8,6 +8,7 @@ require "test_helper"
 # the guest's own, so they run over a Mount.
 class TestE2EIoState < Minitest::Test
   include E2eGuestHelper
+  include WritableNote
 
   # A guest that writes through a copy of a file it already closed — the
   # copy still carries the released descriptor.
@@ -49,11 +50,6 @@ class TestE2EIoState < Minitest::Test
       end
     end
   RUBY
-
-  def sandbox
-    Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                   .mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => ""), access: :read_write)
-  end
 
   # @behavior IO-003
   # The fd allowlist is enforced at the write syscall, not only at

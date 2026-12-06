@@ -372,6 +372,25 @@ impl Drop for Timer {
     }
 }
 
+/// Sockets the net tests hand the reactor.
+#[cfg(test)]
+pub(super) mod testing {
+    use std::sync::{mpsc, Mutex};
+
+    use super::{PollMask, Ready};
+
+    /// A socket the reactor tells of each change through a channel.
+    pub(in crate::net) struct Tells(pub(in crate::net) Mutex<mpsc::Sender<()>>);
+
+    impl Ready for Tells {
+        fn on_event(&self, _events: PollMask) {
+            let _ = self.0.lock().unwrap().send(());
+        }
+
+        fn abort(&self) {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -379,6 +398,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::task::Task;
+    use super::testing::Tells;
     use super::*;
 
     // A reactor started in another process, as a forked child inherits its
@@ -393,17 +413,6 @@ mod tests {
             "Reactor::current must start a reactor of its own once the one it holds was started \
              in another process"
         );
-    }
-
-    /// A socket the reactor tells of each change through a channel.
-    struct Tells(Mutex<mpsc::Sender<()>>);
-
-    impl Ready for Tells {
-        fn on_event(&self, _events: PollMask) {
-            let _ = self.0.lock().unwrap().send(());
-        }
-
-        fn abort(&self) {}
     }
 
     /// A socket that tells only of its abort.

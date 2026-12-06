@@ -10,6 +10,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
   include NetworkSandboxes
+  include ExportedSpans
 
   # A sampler that keeps every span and what each one started with.
   class KeepsStarts
@@ -32,17 +33,9 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   RUBY
 
   def setup
-    @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
     @sampler = KeepsStarts.new
-    @provider = OpenTelemetry::SDK::Trace::TracerProvider.new(sampler: @sampler)
-    @provider.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(@exporter))
+    @provider = exporting_provider(sampler: @sampler)
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider)
-  end
-
-  # The span named +name+ that +execution+'s record becomes.
-  def span_of(execution, name)
-    @subscriber.emit(execution, nil)
-    @exporter.finished_spans.find { |span| span.name == name }
   end
 
   def get(port, path) = http_sandbox(port).eval(format(GET, port: port, path: path))

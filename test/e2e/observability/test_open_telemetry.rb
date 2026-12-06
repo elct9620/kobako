@@ -9,11 +9,10 @@ require "opentelemetry/sdk"
 class TestObservabilityOpenTelemetry < Minitest::Test
   include E2eGuestHelper
   include ChildProcess
+  include ExportedSpans
 
   def setup
-    @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
-    @provider = OpenTelemetry::SDK::Trace::TracerProvider.new
-    @provider.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(@exporter))
+    @provider = exporting_provider
   end
 
   def sandbox

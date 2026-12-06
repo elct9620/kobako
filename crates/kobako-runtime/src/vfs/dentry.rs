@@ -970,7 +970,7 @@ mod tests {
     };
     use crate::mount::{Access, Mount};
     use crate::sched::testing::{join, wait_until, MAX_WAIT};
-    use crate::vfs::kern_path::{kern_path, KernPath};
+    use crate::vfs::kern_path::{kern_path, open_dir, KernPath};
     use crate::vfs::{self, File, Finish, Identity, Inode, OpenHow, Path};
     use crate::Errno;
 
@@ -1132,18 +1132,6 @@ mod tests {
         let mount = Mount::new("/data", filesystem.clone(), Access::ReadWrite)
             .expect("/data is a guest path");
         Path::root(mount.mnt())
-    }
-
-    fn open_dir(start: &Path, path: &str) -> Path {
-        let how = OpenHow {
-            read: true,
-            directory: true,
-            ..OpenHow::default()
-        };
-        match vfs::kern_path::filp_open(&Arc::default(), start, path, &how) {
-            Ok(dir) => dir.path().clone(),
-            Err(_) => panic!("{path} must open as a directory"),
-        }
     }
 
     // Linux's `path_init` reads `rename_lock` with `__read_seqcount_begin`,

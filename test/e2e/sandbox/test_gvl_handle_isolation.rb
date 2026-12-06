@@ -29,15 +29,6 @@ class TestE2EGvlHandleIsolation < Minitest::Test
   ROUNDS = 8
   HANDLES = 20
 
-  # Per-invocation stateful host object. A Handle minted for it carries no
-  # wire representation, so it crosses as a Capability Handle whose +owner+
-  # identifies the invocation whose Vault::Mint produced it.
-  class Token
-    attr_reader :owner
-
-    def initialize(owner) = (@owner = owner)
-  end
-
   # @behavior RT-004
   # A Handle the guest returns as the result is restored to the minting
   # Thread's own host Token, never another Thread's (distinct-Sandbox shape).
@@ -123,7 +114,7 @@ class TestE2EGvlHandleIsolation < Minitest::Test
   # whose Vault::Owner reads the owner off a Handle argument.
   def vault_sandbox(tid)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: :release).tap do |sandbox|
-      sandbox.bind("Vault::Mint", -> { Token.new(tid) })
+      sandbox.bind("Vault::Mint", -> { OwnedToken.new(tid) })
       sandbox.bind("Vault::Owner", lambda(&:owner))
     end
   end
@@ -147,10 +138,10 @@ class TestE2EGvlHandleIsolation < Minitest::Test
   end
 
   def eval_with_identity(sandbox, program, tid)
-    sandbox.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { Token.new(tid) }) }.value
+    sandbox.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
   end
 
   def run_with_identity(sandbox, tid)
-    sandbox.run(:Worker, HANDLES) { |ctx| ctx.bind("Vault::Mint", -> { Token.new(tid) }) }.value
+    sandbox.run(:Worker, HANDLES) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
   end
 end

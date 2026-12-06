@@ -8,11 +8,7 @@ require "test_helper"
 class TestE2EWakeupDuringDirectoryWait < Minitest::Test
   include E2eGuestHelper
   include Handshake
-
-  def setup
-    @tmpfs = Kobako::Filesystem::Tmpfs.new
-    @release = Thread::Queue.new
-  end
+  include HeldTmpfsRoot
 
   %i[hold release].each do |gvl|
     # @behavior S-222
@@ -29,18 +25,6 @@ class TestE2EWakeupDuringDirectoryWait < Minitest::Test
   end
 
   private
-
-  # A thread whose run holds the root from its mount's block until the
-  # release is filled, started once the block holds it.
-  def hold_root
-    asking = Thread::Queue.new
-    holder = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: :release)
-    holder.mount("/data", @tmpfs, access: :read_write) do |_path, access|
-      (asking << true) && @release.pop if access == :read_write
-      true
-    end
-    Thread.new { holder.eval('File.write("/data/a", "1")') }.tap { asking.pop }
-  end
 
   # A thread whose run writes into the root under +gvl+, started once it
   # waits on the directory the holder holds.

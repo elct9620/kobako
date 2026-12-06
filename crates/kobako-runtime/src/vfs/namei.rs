@@ -1553,7 +1553,7 @@ mod tests {
     use crate::policy::Policy;
     use crate::sched::testing::count_waits;
     use crate::security::{FileSecurity, SecurityOperations, SecurityPath};
-    use crate::vfs::kern_path::{kern_path, KernPath};
+    use crate::vfs::kern_path::{kern_path, open_dir, KernPath};
     use crate::vfs::{self, Dentry, FMode, Inode, Mask, OpenHow, Path, RenameFlag};
     use crate::Errno;
 
@@ -3970,14 +3970,6 @@ mod tests {
         ]
     }
 
-    struct RefusesAll;
-
-    impl Policy<MountRequest<'_>> for RefusesAll {
-        fn allows(&self, _request: &MountRequest<'_>) -> bool {
-            false
-        }
-    }
-
     // Linux's answers in a container: `mkdir` of what stands is EEXIST on a
     // read-only mount, `rmdir` and `unlink` of what does not are EROFS.
     // @behavior RT-205
@@ -4000,7 +3992,7 @@ mod tests {
     fn a_policy_is_asked_only_once_a_call_holds_what_stands() {
         assert_eq!(
             answers(
-                |mount| mount.with_policy(Arc::new(RefusesAll)),
+                |mount| mount.with_policy(Arc::new(|_: &MountRequest<'_>| false)),
                 Access::ReadWrite
             ),
             [
@@ -4183,18 +4175,6 @@ mod tests {
         let mount =
             Mount::new("/data", filesystem, Access::ReadWrite).expect("/data is a guest path");
         Path::root(mount.mnt())
-    }
-
-    fn open_dir(start: &Path, path: &str) -> Path {
-        let how = OpenHow {
-            read: true,
-            directory: true,
-            ..OpenHow::default()
-        };
-        match vfs::kern_path::filp_open(&Arc::default(), start, path, &how) {
-            Ok(dir) => dir.path().clone(),
-            Err(_) => panic!("{path} must open as a directory"),
-        }
     }
 
     // The removal pauses between the Filesystem removing the directory and

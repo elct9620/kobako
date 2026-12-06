@@ -262,22 +262,14 @@ mod tests {
         );
     }
 
-    struct RefusesAll;
-
-    impl Policy<MountRequest<'_>> for RefusesAll {
-        fn allows(&self, _request: &MountRequest<'_>) -> bool {
-            false
-        }
-    }
-
     // A file opened to read reaches this with no write the Policy judged, so
     // the call itself must ask.
     // @behavior RT-186
     #[test]
     fn a_policy_is_asked_before_times_are_set() {
         let filesystem = Arc::new(KeepsTimes::default());
-        let mount =
-            mount_of(filesystem.clone(), MountAccess::ReadWrite).with_policy(Arc::new(RefusesAll));
+        let mount = mount_of(filesystem.clone(), MountAccess::ReadWrite)
+            .with_policy(Arc::new(|_: &MountRequest<'_>| false));
         assert_eq!(
             (
                 vfs_utimes(

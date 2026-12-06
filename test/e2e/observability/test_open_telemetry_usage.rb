@@ -7,14 +7,12 @@ require "opentelemetry/sdk"
 # each field an attribute of its own, as an attribute holds a scalar alone.
 class TestObservabilityOpenTelemetryUsage < Minitest::Test
   include E2eGuestHelper
+  include ExportedSpans
 
   DELAY = "kobako.usage.delays."
 
   def setup
-    @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
-    provider = OpenTelemetry::SDK::Trace::TracerProvider.new
-    provider.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(@exporter))
-    subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: provider)
+    subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: exporting_provider)
     @usage = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [subscriber])
                             .eval("1 + 1").usage
   end

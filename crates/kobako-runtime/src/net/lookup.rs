@@ -342,6 +342,7 @@ mod tests {
 
     use super::super::connections::open_within;
     use super::super::family::testing::StallsLookups;
+    use super::super::reactor::testing::Tells;
     use super::super::reactor::{Reactor, Ready};
     use super::*;
 
@@ -422,17 +423,6 @@ mod tests {
         }
     }
 
-    /// A socket that tells of each change.
-    struct TellsEvents(Mutex<mpsc::Sender<()>>);
-
-    impl Ready for TellsEvents {
-        fn on_event(&self, _events: PollMask) {
-            let _ = self.0.lock().unwrap().send(());
-        }
-
-        fn abort(&self) {}
-    }
-
     // One sandbox's lookup taking long holds only the thread that waits on
     // it, so another sandbox's socket hears its peer at once.
     // @behavior NW-236
@@ -454,7 +444,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("the lookup's query is polled");
         let (tx, rx) = mpsc::channel();
-        let ready: Arc<dyn Ready> = Arc::new(TellsEvents(Mutex::new(tx)));
+        let ready: Arc<dyn Ready> = Arc::new(Tells(Mutex::new(tx)));
         let addr = "127.0.0.1:0".parse().unwrap();
         let mut socket = mio::net::UdpSocket::bind(addr).expect("a UDP socket binds");
         let _registration = Reactor::current()

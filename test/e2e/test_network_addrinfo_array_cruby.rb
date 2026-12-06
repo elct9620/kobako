@@ -7,22 +7,7 @@ require "test_helper"
 # Guest Binary with no lookup made.
 class TestE2ENetworkAddrinfoArrayCruby < Minitest::Test
   include E2eGuestHelper
-
-  # Each call's answer, or the class and message it raises, and the
-  # getaddrinfo code a Socket::ResolutionError carries.
-  PROBE = <<~RUBY
-    answer = lambda do |&call|
-      value = call.call
-      value.is_a?(Addrinfo) ? value.inspect : value
-    rescue StandardError => e
-      [e.class.to_s, e.respond_to?(:error_code) ? e.error_code : nil, e.message]
-    end
-  RUBY
-
-  def answers_of(calls)
-    script = PROBE + "[#{calls.join(", ")}].map { |call| answer.call(&call) }"
-    Kobako::Sandbox.new.eval(script).value
-  end
+  include LookupProbe
 
   ARRAYS = [
     '["AF_INET6", 80, nil, "1.2.3.4"]', '["FOO", 80, nil, "1.2.3.4"]', '[2, 80, nil, "1.2.3.4"]',

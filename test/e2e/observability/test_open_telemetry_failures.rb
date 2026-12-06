@@ -9,21 +9,13 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
   include NetworkSandboxes
+  include ExportedSpans
 
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
   NOT_FOUND = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n"
 
   def setup
-    @exporter = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
-    provider = OpenTelemetry::SDK::Trace::TracerProvider.new
-    provider.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(@exporter))
-    @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: provider)
-  end
-
-  # The span named +name+ that +execution+'s record becomes.
-  def span_of(execution, name)
-    @subscriber.emit(execution, nil)
-    @exporter.finished_spans.find { |span| span.name == name }
+    @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: exporting_provider)
   end
 
   # A loopback server answering one request with a 200 head whose body never

@@ -33,6 +33,20 @@ pub(crate) fn filp_open(
     do_file_open(cred, start, path, &build_open_flags(how)?)
 }
 
+/// The directory `path` names beneath `start`, opened to read as a guest
+/// opens one, so a test holds where it stands.
+pub(crate) fn open_dir(start: &Path, path: &str) -> Path {
+    let how = OpenHow {
+        read: true,
+        directory: true,
+        ..OpenHow::default()
+    };
+    match filp_open(&Arc::default(), start, path, &how) {
+        Ok(dir) => dir.path().clone(),
+        Err(_) => panic!("{path} must open as a directory"),
+    }
+}
+
 /// A directory of a Filesystem reached through the VFS, held open as a
 /// descriptor holds it once `open_dir` opened it.
 #[derive(Clone)]

@@ -27,15 +27,6 @@ class TestDispatchSchedulingFuzz < Minitest::Test
 
   THREADS = 8
 
-  # Per-Sandbox stateful host object; a Handle minted for it carries no wire
-  # representation, so it crosses as a Capability Handle whose +owner+
-  # identifies the minting Sandbox's tag.
-  class Token
-    attr_reader :owner
-
-    def initialize(owner) = (@owner = owner)
-  end
-
   def setup
     super
     @iterations = (ENV["KOBAKO_FUZZ_ITERATIONS"] || "100").to_i
@@ -124,7 +115,7 @@ class TestDispatchSchedulingFuzz < Minitest::Test
   def run_shared_batch(shared, specs)
     specs.map do |tid, program, kinds|
       Thread.new do
-        value = shared.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { Token.new(tid) }) }.value
+        value = shared.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
         [tid, kinds, value]
       end
     end.map(&:value)
@@ -134,7 +125,7 @@ class TestDispatchSchedulingFuzz < Minitest::Test
   # +tag+, plus the shared resolve / iterate / wrap services.
   def tagged_sandbox(mode, tag)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: mode).tap do |sandbox|
-      sandbox.bind("Vault::Mint", -> { Token.new(tag) })
+      sandbox.bind("Vault::Mint", -> { OwnedToken.new(tag) })
       bind_vault_services(sandbox)
     end
   end

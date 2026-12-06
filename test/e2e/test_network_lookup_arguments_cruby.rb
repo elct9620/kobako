@@ -8,23 +8,7 @@ require "test_helper"
 # and the flags getaddrinfo and getnameinfo take.
 class TestE2ENetworkLookupArgumentsCruby < Minitest::Test
   include E2eGuestHelper
-
-  # Each call's answer, or the class and message it raises, and the
-  # getaddrinfo code a Socket::ResolutionError carries.
-  PROBE = <<~RUBY
-    answer = lambda do |&call|
-      shown = ->(value) { value.is_a?(Addrinfo) ? value.inspect : value }
-      value = call.call
-      value.is_a?(Array) ? value.map(&shown) : shown.call(value)
-    rescue StandardError => e
-      [e.class.to_s, e.respond_to?(:error_code) ? e.error_code : nil, e.message]
-    end
-  RUBY
-
-  def answers_of(calls)
-    script = PROBE + "[#{calls.join(", ")}].map { |call| answer.call(&call) }"
-    Kobako::Sandbox.new.eval(script).value
-  end
+  include LookupProbe
 
   def resolution(code, words) = ["Socket::ResolutionError", code, "getaddrinfo: #{words}"]
 

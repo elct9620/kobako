@@ -6,6 +6,7 @@ require "test_helper"
 # another closed, through the real Guest Binary.
 class TestE2EIoPosition < Minitest::Test
   include E2eGuestHelper
+  include WritableNote
 
   SEEKS_ON_A_CAPTURE = <<~RUBY
     outcome = lambda do |&call|
@@ -23,11 +24,6 @@ class TestE2EIoPosition < Minitest::Test
     file.close
     [copy.close, copy.closed?]
   RUBY
-
-  def sandbox
-    Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                   .mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => ""), access: :read_write)
-  end
 
   # @behavior IO-045
   def test_a_captured_stream_has_no_position
