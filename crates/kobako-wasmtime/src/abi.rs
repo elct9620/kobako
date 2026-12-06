@@ -17,7 +17,7 @@ use crate::trap;
 use crate::wasi::Wasi;
 use kobako_runtime::endpoint;
 use kobako_runtime::error::SetupError;
-use kobako_runtime::sched::{self, FatalSignal};
+use kobako_runtime::sched;
 
 /// An absent or unequal version is a deterministic artifact fault, so
 /// every failure is a `SetupError`. `setup_timeout` bounds instantiating
@@ -34,15 +34,14 @@ pub(crate) fn verify(
         .map_err(|err| SetupError::Dead(format!("failed to create the probe's store: {err}")))?;
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
-    let past_deadline = |err: &wasmtime::Error| {
-        (trap::signal_of(err) == Some(FatalSignal::Deadline))
-            .then(|| SetupError::setup_timeout(setup_timeout.unwrap_or_default()))
-    };
     sched::run_task(deadline, None, None, || {
         pre.instantiate(store.as_context_mut())
     })
     .0
-    .map_err(|e| past_deadline(&e).unwrap_or_else(|| trap::to_setup_error(e)))?;
+    .map_err(|e| match trap::signal_of(&e) {
+        Some(signal) => SetupError::from_signal(signal, setup_timeout.unwrap_or_default()),
+        None => trap::to_setup_error(e),
+    })?;
     endpoint::verify_abi_version(pre.module().exports().map(|export| export.name()))
 }
 

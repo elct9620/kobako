@@ -119,12 +119,16 @@ impl Trap {
 }
 
 impl SetupError {
-    /// A Guest Binary still being set up once `Limits::setup_timeout`,
-    /// `limit` long, has passed: the runtime could not be constructed.
-    pub fn setup_timeout(limit: Duration) -> SetupError {
-        SetupError::Dead(format!(
-            "the Guest Binary did not finish being set up within {limit:?}"
-        ))
+    /// The setup the fatal `signal` stopped: past `Limits::setup_timeout`,
+    /// `limit` long, a Guest Binary still being set up leaves the runtime
+    /// unconstructed; any other signal names itself.
+    pub fn from_signal(signal: FatalSignal, limit: Duration) -> SetupError {
+        match signal {
+            FatalSignal::Deadline => SetupError::Dead(format!(
+                "the Guest Binary did not finish being set up within {limit:?}"
+            )),
+            signal => SetupError::Dead(signal.to_string()),
+        }
     }
 }
 
@@ -178,3 +182,24 @@ impl fmt::Display for SetupError {
 impl std::error::Error for SetupError {}
 
 impl std::error::Error for InvokeError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @behavior RT-112
+    #[test]
+    fn a_setup_the_deadline_stops_names_the_limit_it_outlived() {
+        let limit = Duration::from_millis(300);
+        assert_eq!(
+            [FatalSignal::Deadline, FatalSignal::Interrupt]
+                .map(|signal| SetupError::from_signal(signal, limit).to_string()),
+            [
+                "the Guest Binary did not finish being set up within 300ms".to_string(),
+                FatalSignal::Interrupt.to_string(),
+            ],
+            "a setup the setup deadline of 300 ms stops must fail saying the Guest Binary did not \
+             finish within it, and one any other signal stops must name that signal"
+        );
+    }
+}
