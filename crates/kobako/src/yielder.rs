@@ -199,7 +199,7 @@ impl RepliesFromScript {
 
     /// A script whose every yield is answered.
     #[cfg(feature = "msgpack")]
-    pub(crate) fn answering(replies: Vec<YieldReply>) -> Self {
+    pub(crate) fn from_replies(replies: Vec<YieldReply>) -> Self {
         Self::new(replies.into_iter().map(Ok).collect())
     }
 }

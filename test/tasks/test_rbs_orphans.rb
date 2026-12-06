@@ -38,7 +38,7 @@ class KobakoRbsOrphansTest < Minitest::Test
   # A constant reached only through a superclass — the case that decides
   # whether resolution walks ancestors.
   class Parent
-    FROM_THE_PARENT = 1
+    PARENT_CONSTANT = 1
   end
 
   class Child < Parent; end
@@ -135,7 +135,7 @@ class KobakoRbsOrphansTest < Minitest::Test
   end
 
   def test_an_inherited_constant_does_not_answer_for_the_namespace_that_never_defined_it
-    found = Orphans.orphans([declaration("Child", :FROM_THE_PARENT, :constant)])
+    found = Orphans.orphans([declaration("Child", :PARENT_CONSTANT, :constant)])
 
     assert_equal 1, found.size,
                  "a constant declared on a subclass but defined only on its parent through .orphans must be " \

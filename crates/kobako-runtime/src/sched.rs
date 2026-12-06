@@ -373,7 +373,7 @@ impl Task {
     /// Have every wait of the run this task carries out stop, as a fatal
     /// signal ends a killable wait; it holds until that run ends. A frontend
     /// interrupts only a run its host gave up, which ends as that
-    /// abandonment.
+    /// abandonment unless its deadline or cpu timeout came first.
     pub fn interrupt(&self) {
         self.0.interrupted.store(true, Ordering::SeqCst);
         self.signal_wake_up();

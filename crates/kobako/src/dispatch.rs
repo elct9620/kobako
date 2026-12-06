@@ -618,7 +618,7 @@ mod tests {
     #[test]
     fn yield_results_flow_back_through_the_receiver_value() {
         let req = block_request("yield_each", vec![Value::Int(1), Value::Int(2)]);
-        let mut yielder = RepliesFromScript::answering(vec![
+        let mut yielder = RepliesFromScript::from_replies(vec![
             arm(YieldReply::Ok, Value::Int(10)),
             arm(YieldReply::Ok, Value::Int(20)),
         ]);
@@ -635,7 +635,7 @@ mod tests {
             "yield_each",
             vec![Value::Int(1), Value::Int(2), Value::Int(3)],
         );
-        let mut yielder = RepliesFromScript::answering(vec![
+        let mut yielder = RepliesFromScript::from_replies(vec![
             arm(YieldReply::Ok, Value::Int(10)),
             YieldReply::Break,
         ]);
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn break_overrides_even_a_receiver_that_swallows_it() {
         let req = block_request("swallow_break", vec![]);
-        let mut yielder = RepliesFromScript::answering(vec![YieldReply::Break]);
+        let mut yielder = RepliesFromScript::from_replies(vec![YieldReply::Break]);
         assert_eq!(
             roundtrip_with(&req, &mut yielder),
             Answer::Break,
@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn a_yield_after_a_break_runs_the_block_and_the_break_goes_on() {
         let req = block_request("yield_after_break", vec![]);
-        let mut yielder = RepliesFromScript::answering(vec![
+        let mut yielder = RepliesFromScript::from_replies(vec![
             YieldReply::Break,
             arm(YieldReply::Ok, Value::Int(7)),
         ]);
@@ -719,7 +719,7 @@ mod tests {
     #[test]
     fn propagated_block_failure_folds_into_a_block_fault() {
         let req = block_request("yield_each", vec![Value::Int(1)]);
-        let mut yielder = RepliesFromScript::answering(vec![YieldReply::Error(ErrorRecord {
+        let mut yielder = RepliesFromScript::from_replies(vec![YieldReply::Error(ErrorRecord {
             name: "LocalJumpError".into(),
             message: "crossed".into(),
             backtrace: Vec::new(),

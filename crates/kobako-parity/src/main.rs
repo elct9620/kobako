@@ -228,7 +228,7 @@ fn install_extension(sandbox: &mut Sandbox, extension: &Json) -> Result<(), Stri
         }
     };
     sandbox
-        .install(Arc::new(InstallsFromScenario {
+        .install(Arc::new(DeclaresFromScenario {
             name,
             source,
             backend,
@@ -239,13 +239,13 @@ fn install_extension(sandbox: &mut Sandbox, extension: &Json) -> Result<(), Stri
 /// A scenario-driven Extension. `backend` rebuilds a fresh `Backend` on
 /// each call so a `per_invocation` lifetime resolves a fresh stub,
 /// mirroring the Ruby executor's `-> { Stubs.build(...) }`.
-struct InstallsFromScenario {
+struct DeclaresFromScenario {
     name: String,
     source: String,
     backend: Option<Json>,
 }
 
-impl Extension for InstallsFromScenario {
+impl Extension for DeclaresFromScenario {
     fn name(&self) -> &str {
         &self.name
     }

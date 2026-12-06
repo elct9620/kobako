@@ -270,8 +270,8 @@ fn reply_to<G: GuestInstance>(
     // A service is the host app's code, so the run pauses while it answers.
     // A handler that raised closes its span with the exception the host
     // kept, as the run's root does, or as forced for what is no exception.
-    // An answer the host cannot write closes it with that failure, which
-    // the guest reads in the answer's place.
+    // An answer the host cannot write closes it as the sandbox's failure,
+    // with the reason the guest reads in the answer's place.
     let span = Span::enter("service:call", &call_payload(&call));
     let answer = {
         let mut yielder = FrameYielder { guest, frame };

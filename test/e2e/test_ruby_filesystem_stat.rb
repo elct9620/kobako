@@ -11,7 +11,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   FIXTURE = TestPaths.fixture("minimal_stat_fields.wat")
   # 1,000 seconds and 500 nanoseconds past the epoch, as preview1 counts them.
   # Windows keeps a time to 100 nanoseconds, so the literal holds there too.
-  MTIME = 1_000_000_000_500
+  TIMESTAMP = 1_000_000_000_500
   # The one file each Filesystem here holds.
   FILE_STAT = FilesystemStat.new(directory: false, size: 5, ino: 42)
 
@@ -83,7 +83,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
     file.define_singleton_method(:stat) { opened_stat }
     seen = fields(HoldsOneFile.new(FILE_STAT, file), profile: :permissive)
 
-    assert_equal [3, MTIME, MTIME, MTIME], seen.open[1, 4],
+    assert_equal [3, TIMESTAMP, TIMESTAMP, TIMESTAMP], seen.open[1, 4],
                  "fd_filestat_get of a file answering stat, through a Ruby Filesystem, must report the count of " \
                  "names and the three times it records"
   end
@@ -126,7 +126,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   def test_a_stat_reports_the_times_and_names_it_records
     filesystem = -> { HoldsOneFile.new(recording_stat(nlink: 3), bare_file) }
 
-    assert_equal [3, MTIME, MTIME, MTIME], fields(filesystem.call, profile: :permissive).path[1, 4],
+    assert_equal [3, TIMESTAMP, TIMESTAMP, TIMESTAMP], fields(filesystem.call, profile: :permissive).path[1, 4],
                  "path_filestat_get through a permissive guest must read the count of names and the times a Ruby " \
                  "Filesystem's stat records"
     assert_equal [3, 0, 0, 0], fields(filesystem.call, profile: :hermetic).path[1, 4],
