@@ -130,6 +130,6 @@ for event in execution.events().unwrap_or_default() {
 |---|---|
 | `Sandbox.new(sample_rate:)` | `Options::sample_rate` |
 | `execution.events` | `execution.events()`, an `Option<&[Event]>` |
-| `Kobako::Event` | `kobako::trace::Event`, with `Phase`, `SpanId`, `Key`, and `Value` |
+| `Kobako::Event` | `kobako::Event`, made of `Phase`, `SpanId`, `Key`, and `Value` from `kobako::trace` |
 | `event.parent_id` | `event.parent` |
 | `time` in Float seconds | `time` as a `Duration` |

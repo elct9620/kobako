@@ -54,12 +54,13 @@ pub mod yielder;
 // names stay in `msgpack`, since a name that vanishes from the root when a
 // feature goes off was never a root name.
 pub use error::{ArgumentKind, Error, Failure};
-pub use execution::{Delay, Delays, Event, Execution, Usage};
+pub use execution::{Delay, Delays, Execution, Usage};
 pub use extension::{Backend, Extension, Lifetime};
 pub use handles::{HandleExhaustedError, Handles};
 pub use kobako_runtime::filesystem::Filesystem;
 pub use kobako_runtime::mount::{Access, MountRequest};
 pub use kobako_runtime::policy::Policy;
+pub use trace::Event;
 
 /// What an `Event` a sampled run recorded is made of, so reading one needs no
 /// crate but this.
