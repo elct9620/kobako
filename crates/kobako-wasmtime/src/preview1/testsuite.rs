@@ -37,7 +37,7 @@ const SUITE: &str = concat!(
 );
 
 /// What may fail, one test per line, with why after a `#`.
-const EXPECTED: &str = include_str!("testsuite-expected.txt");
+const EXPECTED_FAILURES: &str = include_str!("testsuite-expected.txt");
 
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("the copy must make its directory");
@@ -90,7 +90,7 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
 }
 
 fn expected_failures() -> BTreeMap<String, String> {
-    EXPECTED
+    EXPECTED_FAILURES
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| {

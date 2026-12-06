@@ -39,7 +39,7 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
   # @behavior OB-073
   def test_a_response_of_404_marks_its_span_as_an_error_by_its_status
     with_answering_server(NOT_FOUND) do |port|
-      span = span_of(http_sandbox(port).eval(format(GET, port: port, path: "/missing")), "GET")
+      span = export_span(http_sandbox(port).eval(format(GET, port: port, path: "/missing")), "GET")
 
       assert_equal [OpenTelemetry::Trace::Status::ERROR, "", "404", []],
                    [span&.status&.code, span&.status&.description, span&.attributes&.fetch("error.type", nil),
@@ -54,7 +54,8 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
     error = assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }
 
-    assert_equal "RuntimeError", span_of(error.execution, "sandbox:invocation")&.attributes&.fetch("error.type", nil),
+    root = export_span(error.execution, "sandbox:invocation")
+    assert_equal "RuntimeError", root&.attributes&.fetch("error.type", nil),
                  "a script raising RuntimeError must end its root span with error.type RuntimeError"
   end
 
@@ -64,7 +65,7 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
       error = assert_raises(Kobako::TimeoutError) do
         http_sandbox(port, timeout: 0.2).eval(format(GET, port: port, path: "/"))
       end
-      span = span_of(error.execution, "GET")
+      span = export_span(error.execution, "GET")
       kept = span&.attributes.to_h.values_at("http.response.status_code", "kobako.forced", "error.type")
 
       assert_equal [200, true, nil, OpenTelemetry::Trace::Status::UNSET], [*kept, span&.status&.code],

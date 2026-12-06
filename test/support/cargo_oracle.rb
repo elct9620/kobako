@@ -33,7 +33,7 @@ class CargoOracle
   # Set once every oracle is built, and inherited by the processes started
   # after: each then only finds its binary, as a build of its own would
   # re-link the one another process is spawning.
-  BUILT = "KOBAKO_ORACLES_BUILT"
+  BUILT_ENV_VAR = "KOBAKO_ORACLES_BUILT"
 
   # Outcome of a one-shot +cargo build --release+ for a single binary.
   # +status+ is one of +:ok+, +:no_cargo+, +:build_failed+; +error+
@@ -50,14 +50,14 @@ class CargoOracle
     attr_reader :builds
 
     # Build every oracle of +crate_dir+ before the processes driving them
-    # start, and leave BUILT for them. Without cargo the oracle checks say
+    # start, and leave +BUILT_ENV_VAR+ set for them. Without cargo the oracle checks say
     # so themselves.
     def build_all(crate_dir)
       return unless cargo_on_path?
 
       system("cargo", "build", "--release", "--manifest-path", File.join(crate_dir, "Cargo.toml"),
              "--target-dir", TARGET_DIR, "--bins", exception: true)
-      ENV[BUILT] = "1"
+      ENV[BUILT_ENV_VAR] = "1"
     end
 
     # Asks cargo itself rather than a POSIX shell, which Windows lacks.
@@ -111,7 +111,7 @@ class CargoOracle
 
   def cargo_build
     return BuildResult.new(status: :no_cargo, error: nil) unless self.class.cargo_on_path?
-    return existing_build if ENV.key?(BUILT)
+    return existing_build if ENV.key?(BUILT_ENV_VAR)
 
     out, status = Open3.capture2e(
       "cargo", "build", "--release",

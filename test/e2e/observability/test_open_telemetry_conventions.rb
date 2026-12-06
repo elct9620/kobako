@@ -52,7 +52,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   # @behavior OB-071
   def test_a_span_starts_with_what_its_entry_carried
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).bind("Host::Audit", -> { 1 })
-    span_of(sandbox.eval("Host::Audit.call"), "service:call")
+    export_span(sandbox.eval("Host::Audit.call"), "service:call")
 
     assert_equal({ "kobako.target" => "Host::Audit", "kobako.method" => "call" }, @sampler.started["service:call"],
                  "a guest's Host::Audit.call must start its service:call span with kobako.target and " \
@@ -62,7 +62,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   # @behavior OB-072
   def test_an_http_request_becomes_a_client_span_named_by_its_method
     with_http_server do |port, _seen|
-      span = span_of(get(port, "/greeting?lang=en"), "GET")
+      span = export_span(get(port, "/greeting?lang=en"), "GET")
       expected = { "http.request.method" => "GET", "server.address" => "127.0.0.1", "server.port" => port,
                    "url.full" => "http://127.0.0.1:#{port}/greeting?lang=en", "http.response.status_code" => 201 }
 
@@ -77,7 +77,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   def test_the_known_methods_a_host_app_lists_replace_the_conventions_list
     with_http_server do |port, _seen|
       execution = get(port, "/")
-      span = with_known_methods("POST") { span_of(execution, "HTTP") }
+      span = with_known_methods("POST") { export_span(execution, "HTTP") }
 
       assert_equal({ "http.request.method" => "_OTHER", "http.request.method_original" => "GET" },
                    span&.attributes&.slice("http.request.method", "http.request.method_original"),
@@ -89,7 +89,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   # @behavior OB-075
   def test_a_signature_in_a_requests_query_stays_out_of_its_span
     with_http_server do |port, _seen|
-      span = span_of(get(port, "/greeting?sig=secret&si%67=secret&lang=en"), "GET")
+      span = export_span(get(port, "/greeting?sig=secret&si%67=secret&lang=en"), "GET")
 
       assert_equal "http://127.0.0.1:#{port}/greeting?sig=REDACTED&si%67=REDACTED&lang=en",
                    span&.attributes&.fetch("url.full", nil),
@@ -103,7 +103,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
     with_listening_server do |port|
       virtual = localhost_virtual_address("127.0.0.1")
       execution = localhost_sandbox(port).eval(format(CONNECT, address: virtual, port: port))
-      span = span_of(execution, "net:connect")
+      span = export_span(execution, "net:connect")
 
       assert_equal({ "kobako.address" => "#{virtual}:#{port}", "network.peer.address" => "127.0.0.1",
                      "network.peer.port" => port }, span&.attributes,
@@ -117,7 +117,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   def test_a_guest_span_that_left_fields_out_carries_how_many
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
     execution = sandbox.eval(%(Kobako.instrument("parse", a: "y" * 3000, b: "y" * 3000) { 1 }))
-    attributes = span_of(execution, "parse")&.attributes
+    attributes = export_span(execution, "parse")&.attributes
 
     assert_equal [["a"], 1], [attributes&.keys&.grep_v(/\Akobako\./), attributes&.dig("kobako.dropped_fields")],
                  "a guest's Kobako.instrument(\"parse\") with two 3000-byte text fields must become a span " \
@@ -128,7 +128,7 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   def test_a_guest_field_with_an_empty_key_or_no_value_is_left_out_and_counted
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
     execution = sandbox.eval(%(Kobako.instrument("parse", "" => 1, gone: nil, rows: 2) { 1 }))
-    attributes = span_of(execution, "parse")&.attributes
+    attributes = export_span(execution, "parse")&.attributes
 
     assert_equal({ "rows" => 2, "kobako.dropped_fields" => 2 }, attributes,
                  "a guest's Kobako.instrument(\"parse\") with a field under the empty key, gone: nil, and rows: 2 " \

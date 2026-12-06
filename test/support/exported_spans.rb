@@ -16,9 +16,9 @@ module ExportedSpans
     end
   end
 
-  # The span named +name+ that +execution+'s record becomes through
-  # +@subscriber+.
-  def span_of(execution, name)
+  # Export +execution+'s record through +@subscriber+, and answer the span
+  # named +name+ it became.
+  def export_span(execution, name)
     @subscriber.emit(execution, nil)
     exporter.finished_spans.find { |span| span.name == name }
   end

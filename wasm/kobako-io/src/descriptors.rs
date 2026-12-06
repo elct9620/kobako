@@ -9,10 +9,10 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-static OPENED: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
+static OPEN_DESCRIPTORS: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 
 fn lock_opened() -> std::sync::MutexGuard<'static, BTreeSet<i32>> {
-    OPENED
+    OPEN_DESCRIPTORS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

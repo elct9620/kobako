@@ -19,14 +19,14 @@ module KobakoStats
   # Tracked-for-reproducibility artifacts that are not implementation:
   # dependency lock files, vector images, recorded benchmark results,
   # and the +.keep+ placeholders that mount gitignored artifact dirs.
-  EXCLUDED = %r{(?:^|/)(?:Cargo|Gemfile)\.lock\z|\.svg\z|/\.keep\z|\Abenchmark/results\.json\z}
+  EXCLUDED_PATHS = %r{(?:^|/)(?:Cargo|Gemfile)\.lock\z|\.svg\z|/\.keep\z|\Abenchmark/results\.json\z}
 
   def cloc_available?
     system("cloc", "--version", out: File::NULL, err: File::NULL)
   end
 
   def excluded?(path)
-    path.match?(EXCLUDED)
+    path.match?(EXCLUDED_PATHS)
   end
 
   # Count the git-tracked files under +paths+ with cloc, returning one

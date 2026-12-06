@@ -21,7 +21,7 @@ use kobako_runtime::snapshot::Snapshot;
 use kobako_transport::envelope::Preamble;
 
 const READ_NOTE: &str = r#"File.read("/data/note.txt")"#;
-const RESCUE_DENIED: &str =
+const RESCUE_DENIAL: &str =
     r#"begin; File.read("/data/note.txt"); rescue Errno::EACCES; "denied"; end"#;
 
 fn tmpfs(contents: &str) -> Arc<Filesystem> {
@@ -268,7 +268,7 @@ fn a_policy_refusing_an_open_denies_it_and_the_script_goes_on() {
             Arc::new(|_: &MountRequest<'_>| false),
         )
         .unwrap();
-    let value = sandbox.eval(RESCUE_DENIED).unwrap().value().unwrap();
+    let value = sandbox.eval(RESCUE_DENIAL).unwrap().value().unwrap();
 
     assert_eq!(
         text(value),

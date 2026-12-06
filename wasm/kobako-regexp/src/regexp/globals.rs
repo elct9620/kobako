@@ -11,7 +11,7 @@ use super::replace::MatchSpan;
 use super::{match_names, read_state};
 
 /// `$1`..`$9` global names, indexed by capture group minus one.
-const NUMBERED: [&CStr; 9] = [
+const NUMBERED_GLOBALS: [&CStr; 9] = [
     c"$1", c"$2", c"$3", c"$4", c"$5", c"$6", c"$7", c"$8", c"$9",
 ];
 
@@ -66,7 +66,7 @@ fn set_derived(mrb: &Mrb, subject: &str, groups: &[Option<(usize, usize)>]) {
         c"$+",
         last_group.map(|(s, e)| mrb.str_new(&subject.as_bytes()[s..e]).as_value()),
     );
-    for (i, name) in NUMBERED.iter().enumerate() {
+    for (i, name) in NUMBERED_GLOBALS.iter().enumerate() {
         let value = groups
             .get(i + 1)
             .copied()
@@ -117,7 +117,10 @@ pub(super) fn clear_globals(mrb: &Mrb) {
 }
 
 fn clear_derived(mrb: &Mrb) {
-    for name in [c"$&", c"$`", c"$'", c"$+"].iter().chain(NUMBERED.iter()) {
+    for name in [c"$&", c"$`", c"$'", c"$+"]
+        .iter()
+        .chain(NUMBERED_GLOBALS.iter())
+    {
         set_global(mrb, name, None);
     }
 }

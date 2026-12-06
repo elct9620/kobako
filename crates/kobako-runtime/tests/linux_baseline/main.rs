@@ -38,7 +38,7 @@ pub type Snapshot = BTreeMap<String, String>;
 /// Where each setup keeps its directories, a tmpfs in every container.
 const BASE: &str = "/dev/shm/kobako-linux-baseline";
 
-const EXPECTED: &str = include_str!("linux-baseline-expected.txt");
+const KNOWN_DIFFERENCES: &str = include_str!("linux-baseline-expected.txt");
 
 /// What an Overlay leaves out, turned off whatever this kernel defaults to, so
 /// its answers are the ones kobako aligns with.
@@ -352,7 +352,7 @@ fn note(found: &mut BTreeMap<String, Difference>, class: String, calls: &[Call],
 
 /// Fail unless what `found` holds is what the expected file names for `name`.
 fn assert_named(name: &str, found: &BTreeMap<String, Difference>) {
-    let expected: BTreeSet<String> = EXPECTED
+    let expected: BTreeSet<String> = KNOWN_DIFFERENCES
         .lines()
         .filter_map(|line| line.split('#').next())
         .filter_map(|line| line.trim().strip_prefix(name))

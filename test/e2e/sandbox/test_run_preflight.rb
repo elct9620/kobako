@@ -77,19 +77,19 @@ class TestSandboxRunPreflight < Minitest::Test
   # @behavior S-068 S-312
   def test_a_run_refused_before_it_starts_names_its_verb_and_keeps_its_callers_cause
     handled = RuntimeError.new("the host app's own failure")
-    outside = refused_run
-    inside = while_handling(handled) { [refused_run, *traps_after_running] }
+    outside = trap_before_running
+    inside = while_handling(handled) { [trap_before_running, *traps_after_running] }
 
     assert_equal [["Sandbox#run failed: payload exceeds the 16 MiB limit", nil, nil], nil, [handled] * 3],
                  [[outside.message, outside.cause, outside.execution], inside.first.execution, inside.map(&:cause)],
                  "Sandbox#run with arguments past the 16 MiB message cap must raise a TrapError naming the verb " \
-                 "and no Execution, whose cause is what the Host App was handling: none outside a rescue, the " \
-                 "rescued error inside one, as a guest writing no Outcome or an unframeable one traps there"
+                 "and no Execution, whose cause is what the host app was handling: none outside a rescue, the " \
+                 "rescued error inside one, as a guest writing no outcome or an unframeable one traps there"
   end
 
   private
 
-  def refused_run
+  def trap_before_running
     assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, "x" * ((16 << 20) + 1)) }
   end
 

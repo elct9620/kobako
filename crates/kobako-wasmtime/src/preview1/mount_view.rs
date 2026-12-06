@@ -465,7 +465,7 @@ const DIR: (i32, i32) = (930, 3);
 const MISSING_DOT: (i32, i32) = (940, 9);
 const LINK_DOT: (i32, i32) = (970, 10);
 const OUT_OF_LINK: (i32, i32) = (990, 20);
-const HOLDING_NUL: (i32, i32) = (1010, 9);
+const WITH_NUL: (i32, i32) = (1010, 9);
 const NOT_UTF8: (i32, i32) = (1440, 1);
 const DIR_FILE: (i32, i32) = (1030, 12);
 const DIR_AS_DIRECTORY: (i32, i32) = (1050, 4);
@@ -1460,7 +1460,7 @@ fn a_full_table_answers_emfile_whatever_the_path_names() {
         &[grant(file_and_directory(), Access::ReadWrite, None)],
     );
     let too_long = (0, i32::try_from(PATH_MAX).expect("PATH_MAX fits an i32"));
-    let answers = [THROUGH_MISSING, EMPTY, HOLDING_NUL, too_long, NOT_UTF8]
+    let answers = [THROUGH_MISSING, EMPTY, WITH_NUL, too_long, NOT_UTF8]
         .map(|path| guest.call("read_file", path));
     assert_eq!(
         answers, [ERRNO_MFILE; 5],
@@ -3293,7 +3293,7 @@ fn a_dot_dot_after_a_missing_name_names_nothing() {
 #[test]
 fn a_path_holding_a_nul_is_invalid() {
     assert_eq!(
-        read_beneath(HOLDING_NUL),
+        read_beneath(WITH_NUL),
         ERRNO_INVAL,
         "path_open of `file.txt\\0` beneath a Mount through preview1 must answer EINVAL"
     );
@@ -3403,7 +3403,7 @@ fn an_open_of_a_directory_answers_its_other_flags_as_linux_does() {
 
 const UP: (i32, i32) = (1070, 2);
 const THROUGH_UPDIR: (i32, i32) = (1080, 7);
-const IN_LINKED: (i32, i32) = (1090, 4);
+const LINK_WITHIN: (i32, i32) = (1090, 4);
 const TWISTY: (i32, i32) = (1100, 6);
 const DANGLE: (i32, i32) = (1110, 6);
 const DIR_UP: (i32, i32) = (1120, 6);
@@ -3577,7 +3577,7 @@ fn a_link_staying_within_an_opened_directory_is_followed() {
     let answers = |overlay| {
         let mut guest = host.guest(overlay);
         [
-            guest.call("open_following_beneath_dir", IN_LINKED),
+            guest.call("open_following_beneath_dir", LINK_WITHIN),
             guest.call("open_following_beneath_dir", TWISTY),
         ]
     };
