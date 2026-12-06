@@ -256,6 +256,37 @@ fn a_guest_block_that_raises_closes_its_yield_with_the_exception() {
     );
 }
 
+// @behavior OB-113
+#[test]
+fn a_block_answer_too_large_for_a_message_closes_its_yield_with_that_failure() {
+    // A guest String stops at 1 MiB, so the answer is many; room to build
+    // them keeps the guest's own memory cap out of the way.
+    let mut options = with_rate(1.0);
+    options.limits.memory_limit = Some(256 << 20);
+    let Some(mut sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    sandbox
+        .bind("Host::Once", Arc::new(YieldsOnce))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("begin; Host::Once.call { Array.new(18) { 'x' * 1_000_000 } }; rescue; nil; end")
+        .expect("the guest ran");
+
+    assert_eq!(
+        exit_payload_of(&execution, "service:yield"),
+        Some(vec![(
+            Key::Borrowed("exception"),
+            Value::List(vec![
+                Value::Text("Kobako::SandboxError".into()),
+                Value::Text("block result payload exceeds the 16 MiB limit".into())
+            ])
+        )]),
+        "a guest block answering past the 16 MiB message cap inside a Rust Service's yield must close \
+         its service:yield span with Kobako::SandboxError and why the answer could not be read"
+    );
+}
+
 // @behavior OB-092
 #[test]
 fn a_guest_block_a_trap_ends_closes_the_yielding_call_with_what_ended_it() {

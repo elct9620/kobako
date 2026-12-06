@@ -4,6 +4,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use kobako_codec::msgpack::to_vec;
+use kobako_runtime::dispatch::unwritable_answer;
 
 use super::{Arguments, Value};
 
@@ -91,12 +92,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
         let value = self
             .0
             .call(method, &arguments.args, &arguments.kwargs, block, handles)?;
-        to_vec(&value).map_err(|err| {
-            Fault::new(
-                FaultKind::Runtime,
-                format!("Sandbox could not write the Service's answer: {err}"),
-            )
-        })
+        to_vec(&value).map_err(unwritable_answer)
     }
 
     fn responds_to_guest(&self, method: &str) -> bool {

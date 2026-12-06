@@ -1330,3 +1330,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a guest that computes without end |
 | When | another `Thread` kills the `Thread` running the run |
 | Then | the root span's status stays unset, with no `exception` event, and `kobako.aborted` reads `fatal`. A kill carries no exception, as a `throw` does not |
+
+## `OB-113` A block answer too large for a message closes its yield with that failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-111` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and a service that yields to the guest's block |
+| When | the block answers past the 16 MiB message cap, and the service rescues what its yield raises |
+| Then | the `service:yield` exit carries `Kobako::SandboxError` and why the answer could not be read, not forced, as the block answered |

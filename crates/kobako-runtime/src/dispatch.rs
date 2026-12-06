@@ -7,8 +7,20 @@
 //! Proc, a Rust closure — is the frontend's concern; the runtime only sees
 //! this trait.
 
+use std::fmt;
+
 use crate::yielder::Yielder;
-use kobako_transport::envelope::{Call, CallReply};
+use kobako_transport::envelope::{Call, CallReply, Fault, FaultKind};
+
+/// The Fault a Service's answer that cannot be written becomes, naming
+/// `reason`: only the Service can change what it answered, so the guest
+/// reads it as the Service's failure.
+pub fn unwritable_answer(reason: impl fmt::Display) -> Fault {
+    Fault::new(
+        FaultKind::Runtime,
+        format!("Sandbox could not write the Service's answer: {reason}"),
+    )
+}
 
 /// Host-side handler for a guest→host dispatch.
 ///

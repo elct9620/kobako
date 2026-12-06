@@ -23,7 +23,7 @@ use super::buffer::{
 };
 use super::instrument::Spans;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
-use crate::dispatch::{Answer, DispatchHandler, Exception};
+use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
 use crate::error::Trap;
 use crate::sched::FatalSignal;
 use crate::trace::{Key, Span, Value, EXCEPTION};
@@ -105,26 +105,30 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         // inside the service's pause.
         // A block the guest trapped in fails the yield as the trap that
         // ends the run, so the service meets the cap that fired.
-        let reply = sched::resume(|| drive_yield(self.guest, frame, args))
-            .map_err(|msg| self.ending_trap(msg))
-            .and_then(|bytes| {
-                YieldReply::decode(&bytes).map_err(|err| Trap::Other(err.to_string()))
-            });
+        let answered = sched::resume(|| drive_yield(self.guest, frame, args))
+            .map_err(|msg| self.ending_trap(msg));
+        let block_answered = answered.is_ok();
+        let reply = answered.and_then(|ret| block_answer(self.guest, ret));
         // A block that raised closes its span with the exception, as does a
-        // yield the guest does not serve. A yield that failed drops it,
-        // closing it as forced: one the run ended, and one that failed on
-        // the host's side before the block answered, which the guest goes
-        // on from.
-        if let (Some(span), Ok(reply)) = (span, &reply) {
-            match reply {
-                YieldReply::Error(record) => span.exit(&[(
+        // yield the guest does not serve, and one whose answer the host
+        // cannot read closes with the sandbox's failure. A yield that failed
+        // before its block answered drops it, closing it as forced: one the
+        // run ended, and one that failed on the host's side, which the guest
+        // goes on from.
+        if let Some(span) = span {
+            match &reply {
+                Ok(YieldReply::Error(record)) => span.exit(&[(
                     EXCEPTION,
                     Value::exception(record.name.as_str(), record.message.as_str()),
                 )]),
-                YieldReply::Unsupported(_) => {
+                Ok(YieldReply::Unsupported(_)) => {
                     span.exit(&[(EXCEPTION, Value::exception("YieldError", "Unsupported"))])
                 }
-                _ => span.exit(&[]),
+                Ok(_) => span.exit(&[]),
+                Err(trap) if block_answered => {
+                    span.exit(&[(EXCEPTION, Value::exception(SANDBOX_ERROR, trap.to_string()))])
+                }
+                Err(_) => drop(span),
             }
         }
         reply
@@ -170,9 +174,10 @@ pub fn handle<G: GuestInstance>(
     req_len: i32,
     ret: i32,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let reply = reply_to(guest, req_ptr, req_len)
-        .unwrap_or_else(|reason| CallReply::Fault(Fault::new(FaultKind::Internal, reason)));
-    answer_import(guest, &reply.encode(), ret)
+    let reply = reply_to(guest, req_ptr, req_len).unwrap_or_else(|reason| {
+        CallReply::Fault(Fault::new(FaultKind::Internal, reason)).encode()
+    });
+    answer_import(guest, &reply, ret)
 }
 
 /// Answer one `preamble` call with `preamble`, the Invocation's Preamble
@@ -204,24 +209,21 @@ fn answer_import<G: GuestInstance>(
     outcome.map_err(ImportEnd::Unwritable)
 }
 
-/// An answer past the message cap is the Service's to change, as any other
-/// answer the host cannot write is: the Service's call fails with why.
-fn fit_in_message(reply: CallReply) -> Result<CallReply, Fault> {
-    let bytes = reply.encode().len();
-    match checked_payload_len(bytes) {
-        Ok(_) => Ok(reply),
-        Err(limit) => Err(Fault::new(
-            FaultKind::Runtime,
-            format!("Sandbox could not write the Service's answer: {limit}"),
-        )),
-    }
+/// The bytes of a Service's `reply`, held to the message cap. An answer past
+/// it is the Service's to change, as any other answer the host cannot write
+/// is: the Service's call fails with why.
+fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
+    let bytes = reply.encode();
+    checked_payload_len(bytes.len()).map_err(unwritable_answer)?;
+    Ok(bytes)
 }
 
+/// The encoded Reply to the guest's request.
 fn reply_to<G: GuestInstance>(
     guest: &mut G,
     req_ptr: i32,
     req_len: i32,
-) -> Result<CallReply, &'static str> {
+) -> Result<Vec<u8>, &'static str> {
     let req_bytes = read_request(guest, req_ptr, req_len)?;
     // The endpoint decodes the Envelope, here and in `FrameYielder`, so
     // the frontend never sees a frame; the payload inside it stays bytes
@@ -232,16 +234,17 @@ fn reply_to<G: GuestInstance>(
         Ok(Upcall::Call(call)) => call,
         Ok(Upcall::SpanEntry(entry)) => {
             let calls = guest.calls();
-            return Ok(calls.spans.enter(calls.open, entry));
+            return Ok(calls.spans.enter(calls.open, entry).encode());
         }
         Ok(Upcall::SpanExit(exit)) => {
             let calls = guest.calls();
-            return Ok(calls.spans.exit(calls.open, exit));
+            return Ok(calls.spans.exit(calls.open, exit).encode());
         }
         Ok(_) => {
             return Ok(CallReply::Unsupported(Unsupported::new(
                 "the host does not serve this request",
-            )))
+            ))
+            .encode())
         }
         Err(_) => {
             return Err(
@@ -279,11 +282,11 @@ fn reply_to<G: GuestInstance>(
     };
     guest.calls().open -= 1;
     let (answer, exception) = match answer {
-        Ok(Answer { reply, exception }) => match fit_in_message(reply) {
-            Ok(reply) => (Ok(reply), exception),
+        Ok(Answer { reply, exception }) => match reply_bytes(&reply) {
+            Ok(bytes) => (Ok(bytes), exception),
             Err(fault) => {
                 let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
-                (Ok(CallReply::Fault(fault)), Some(failure))
+                (Ok(CallReply::Fault(fault).encode()), Some(failure))
             }
         },
         Err(exception) => (
@@ -365,11 +368,13 @@ fn keep_write_failure<G: GuestInstance>(guest: &mut G, err: WriteError<G::Fault>
     }
 }
 
+/// Run the guest's block for the yield of `frame`, answering where its
+/// answer lies.
 fn drive_yield<G: GuestInstance>(
     guest: &mut G,
     frame: u32,
     args: &[u8],
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<u32, &'static str> {
     let request = Downcall::Yield {
         frame,
         args: args.to_vec(),
@@ -378,19 +383,29 @@ fn drive_yield<G: GuestInstance>(
     let req_ptr = write_from_callback(guest, &request)? as i32;
 
     // The write has already held the length to the payload cap.
-    let ret = guest
+    guest
         .downcall(req_ptr, request.len() as i32)
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
-        .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))?;
-    let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
-    let reply = lift_list(memory, ret).map_err(|err| match err {
-        ReadError::TooLarge => "block result payload exceeds the 16 MiB limit",
-        ReadError::OutOfBounds => "the Sandbox returned an out-of-bounds block result",
+        .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))
+}
+
+/// The answer the guest's block left at `ret`, or the trap of an answer the
+/// host cannot read.
+fn block_answer<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<YieldReply, Trap> {
+    let unreadable = |reason: &str| Trap::Other(reason.to_string());
+    let memory = guest
+        .memory()
+        .ok_or_else(|| unreadable(NOT_KOBAKO_RUNTIME_MESSAGE))?;
+    let reply = lift_list(memory, ret).map_err(|err| {
+        unreadable(match err {
+            ReadError::TooLarge => "block result payload exceeds the 16 MiB limit",
+            ReadError::OutOfBounds => "the Sandbox returned an out-of-bounds block result",
+        })
     })?;
     if reply.is_empty() {
-        return Err("the Sandbox returned an empty block result");
+        return Err(unreadable("the Sandbox returned an empty block result"));
     }
-    Ok(reply)
+    YieldReply::decode(&reply).map_err(|err| Trap::Other(err.to_string()))
 }
 
 #[cfg(test)]
