@@ -1392,8 +1392,8 @@ mod tests {
                 created.map_err(|trap| trap.root_cause().to_string())
             ),
             (
-                Err(kobako_runtime::error::Trap::abandonment().to_string()),
-                Err(kobako_runtime::error::Trap::abandonment().to_string())
+                Err(FatalSignal::Interrupt.to_string()),
+                Err(FatalSignal::Interrupt.to_string())
             ),
             "instance-network and create-tcp-socket answered after the host abandoned the \
              invocation must each trap as abandoned"

@@ -239,7 +239,7 @@ mod tests {
     use crate::sched::FatalSignal;
     use std::time::Duration;
 
-    // An interrupt takes the same path as the abandonment the scenario runs.
+    // An interrupt and an abandonment are the one signal the scenario runs.
     // @behavior S-311
     #[test]
     fn a_run_the_host_ends_keeps_its_trap_past_a_refused_growth() {

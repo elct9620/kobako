@@ -373,7 +373,9 @@ impl Task {
     }
 
     /// Have every wait of the run this task carries out stop, as a fatal
-    /// signal ends a killable wait; it holds until that run ends.
+    /// signal ends a killable wait; it holds until that run ends. A frontend
+    /// interrupts only a run its host gave up, which ends as that
+    /// abandonment.
     pub fn interrupt(&self) {
         self.0.interrupted.store(true, Ordering::SeqCst);
         self.signal_wake_up();
@@ -594,20 +596,19 @@ pub enum FatalSignal {
     /// The run took its cpu timeout, as a Linux task past its hard
     /// `RLIMIT_CPU` is killed.
     CpuTimeout,
-    /// The run's frontend interrupted it.
+    /// The run's host gave it up: its frontend interrupted it, or a call the
+    /// guest makes meets the abandonment first.
     Interrupt,
 }
 
-/// The trap ending a run the signal stops. The caps keep their own kinds. A
-/// frontend interrupts a run only once its host gave it up, which the guest
-/// may also meet at a host call first, so an interrupt ends it as that same
-/// abandonment whichever it meets.
+/// The trap ending a run the signal stops: the caps' own kinds, or the
+/// host's.
 impl From<FatalSignal> for Trap {
     fn from(signal: FatalSignal) -> Self {
         match signal {
             FatalSignal::Deadline => Trap::Timeout(signal.to_string()),
             FatalSignal::CpuTimeout => Trap::CpuTimeout(signal.to_string()),
-            FatalSignal::Interrupt => Trap::abandonment(),
+            FatalSignal::Interrupt => Trap::Host(signal.to_string()),
         }
     }
 }
@@ -619,7 +620,7 @@ impl fmt::Display for FatalSignal {
         f.write_str(match self {
             FatalSignal::Deadline => "wall-clock deadline exceeded",
             FatalSignal::CpuTimeout => "cpu timeout exceeded",
-            FatalSignal::Interrupt => "the guest was interrupted",
+            FatalSignal::Interrupt => "the host abandoned the invocation",
         })
     }
 }

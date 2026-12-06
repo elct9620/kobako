@@ -214,7 +214,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend's thread whose wait any signal ends, for its entry to make again | `Parker::is_interruptible` |
 | the task a Frontend's thread carries, or a run its owner waits out | `Task::current`, `Task::with_owner` |
 | a run's task, made, or carried by a thread taking the run over | `Task::default`, `Task::carry` |
-| a Frontend stopping a run, or ending one wait of it | `Task::interrupt`, `Task::signal` |
+| a frontend stopping a run its host gave up, or ending one wait of it | `Task::interrupt`, `Task::signal` |
 | a wait no Frontend schedules, sleeping on its own | `sched::own_parker` |
 | a Frontend's state a forked child must not inherit | `fork::ProcessLocal` |
 | what a process lets go of, or refuses, before it forks | `Bind::drop_kept_directories`, `net::first_trusted_host` |

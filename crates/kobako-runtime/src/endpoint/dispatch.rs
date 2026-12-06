@@ -28,13 +28,6 @@ use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::yielder::Yielder;
 use crate::{sched, snapshot};
 
-impl Trap {
-    /// The trap ending an invocation its host gave up on, which is the host's.
-    pub fn abandonment() -> Trap {
-        Trap::Host("the host abandoned the invocation".to_string())
-    }
-}
-
 /// The state of the Calls open on one instance: who answers them, how many
 /// stand open, and the first trap a callback into the guest raised, as the
 /// guest counts the Calls it has open.

@@ -4,8 +4,8 @@
 //! Classifies a `wasmtime` run error into the engine-neutral `Trap` kind
 //! that each frontend maps onto its own error surface, and hosts the
 //! epoch-deadline callback that raises the `SignalTrap` of a run's fatal
-//! signal. A `SignalTrap` and the `AbandonmentTrap` of a host that gave up
-//! on the invocation become the trap the runtime names for them. The
+//! signal, a host that gave up on the invocation among them. A `SignalTrap`
+//! becomes the trap the runtime names for its signal. The
 //! classification is a pure function over the error's downcast chain so it
 //! can be exercised from `cargo test` without any frontend.
 
@@ -16,11 +16,12 @@ use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::sched::{self, FatalSignal};
 
 /// Marker error a run ends with once it takes a fatal signal: at a tick of
-/// the guest's code, between the steps of a long host call, or in a
-/// preview2 wait, which has no EINTR. A preview1 wait answers an interrupt
-/// EINTR instead, as a signal ends Linux's `poll`.
+/// the guest's code, between the steps of a long host call, in a preview2
+/// wait, which has no EINTR, or at a host call its host gave it up before.
+/// A preview1 wait answers an interrupt EINTR instead, as a signal ends
+/// Linux's `poll`.
 #[derive(Debug)]
-pub(crate) struct SignalTrap(pub(crate) FatalSignal);
+struct SignalTrap(FatalSignal);
 
 impl std::fmt::Display for SignalTrap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -29,19 +30,6 @@ impl std::fmt::Display for SignalTrap {
 }
 
 impl std::error::Error for SignalTrap {}
-
-/// Marker error a run ends with once its host gave up on the invocation, as
-/// a callback it could not answer leaves it.
-#[derive(Debug)]
-pub(crate) struct AbandonmentTrap;
-
-impl std::fmt::Display for AbandonmentTrap {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Trap::abandonment().fmt(f)
-    }
-}
-
-impl std::error::Error for AbandonmentTrap {}
 
 /// Epoch delta that keeps a test's Store, which installs no deadline
 /// callback, from ever reaching its epoch deadline. Half the epoch range
@@ -88,7 +76,6 @@ pub(crate) fn signal_of(err: &wasmtime::Error) -> Option<FatalSignal> {
 pub(crate) fn to_trap(err: &wasmtime::Error) -> Trap {
     signal_of(err)
         .map(Trap::from)
-        .or_else(|| err.is::<AbandonmentTrap>().then(Trap::abandonment))
         .unwrap_or_else(|| Trap::Other(other_trap_message(err)))
 }
 
@@ -124,7 +111,7 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 
 #[cfg(test)]
 mod tests {
-    use super::{error_of, other_trap_message, to_trap, AbandonmentTrap, NO_TIMEOUT_EPOCH_DELTA};
+    use super::{error_of, other_trap_message, to_trap, NO_TIMEOUT_EPOCH_DELTA};
     use kobako_runtime::error::Trap;
     use kobako_runtime::sched::FatalSignal;
 
@@ -171,37 +158,28 @@ mod tests {
         assert!(matches!(to_trap(&err), Trap::Other(_)));
     }
 
-    // A frontend interrupts a run only once its host gave it up, and the
-    // guest meets either the interrupt or the abandonment first.
+    // An interrupt and an abandonment the guest meets at a host call are the
+    // one signal.
     // @behavior OC-054 S-305
     #[test]
     fn a_trap_the_host_ends_a_run_with_reads_as_its_reason_alone() {
         let framing = "error while executing at wasm backtrace:\n  0: 0x1 - <unknown>";
-        let host_ended = || {
-            [
-                error_of(FatalSignal::Interrupt).context(framing),
-                wasmtime::Error::new(AbandonmentTrap).context(framing),
-            ]
-        };
-        let host_message = |trap: Trap| match trap {
-            Trap::Host(msg) => msg,
-            other => panic!("a host-ended run must trap as the host's, got {other:?}"),
-        };
-        let expected = [
-            Trap::abandonment().to_string(),
-            Trap::abandonment().to_string(),
-        ];
+        let host_ended = || error_of(FatalSignal::Interrupt).context(framing);
+        let expected = Trap::Host("the host abandoned the invocation".to_string());
         assert_eq!(
-            host_ended().map(|err| host_message(to_trap(&err))),
-            expected,
-            "a run the host interrupted or gave up on, trapped beneath the guest's frames, must read \
-             as the host's one reason alone, whichever the guest met"
+            format!("{:?}", to_trap(&host_ended())),
+            format!("{expected:?}"),
+            "a run the host gave up on, trapped beneath the guest's frames, must read as the \
+             host's one reason alone"
         );
         assert_eq!(
-            host_ended().map(|err| host_message(to_trap(&err).in_step("could not allocate input buffer"))),
-            expected,
-            "a run the host interrupted or gave up on while the guest allocated its request must read \
-             as the host's reason alone, not as the allocation's failure"
+            format!(
+                "{:?}",
+                to_trap(&host_ended()).in_step("could not allocate input buffer")
+            ),
+            format!("{expected:?}"),
+            "a run the host gave up on while the guest allocated its request must read as the \
+             host's reason alone, not as the allocation's failure"
         );
     }
 
