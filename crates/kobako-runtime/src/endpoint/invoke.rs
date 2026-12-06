@@ -4,7 +4,10 @@
 
 use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
 
-use super::buffer::{alloc_and_write, checked_payload_len, lift_list, ReadError, WriteError};
+use super::buffer::{
+    alloc_and_write, checked_payload_len, lift_list, ReadError, WriteError,
+    OVERSIZED_PAYLOAD_MESSAGE,
+};
 use super::{GuestInstance, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::error::{InvokeError, Trap};
 use crate::runtime::Entry;
@@ -46,7 +49,7 @@ pub fn write_request<G: GuestInstance>(
 ) -> Result<(i32, i32), InvokeError> {
     let trap = |message: String| -> InvokeError { Trap::Other(message).into() };
     let ptr = alloc_and_write(guest, envelope).map_err(|err| match err {
-        WriteError::TooLarge => trap("payload exceeds the 16 MiB limit".to_string()),
+        WriteError::TooLarge => trap(OVERSIZED_PAYLOAD_MESSAGE.to_string()),
         WriteError::Incompatible(message) => trap(message.to_string()),
         WriteError::Trapped(e) => guest
             .trap_of(&e)

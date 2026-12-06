@@ -16,6 +16,9 @@ use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESS
 // moving the cap fails the build until they are reworded with it.
 const _: () = assert!(MAX_MESSAGE_LEN == 16 << 20);
 
+/// For a payload the host would write past the cap, at any write boundary.
+pub(super) const OVERSIZED_PAYLOAD_MESSAGE: &str = "payload exceeds the 16 MiB limit";
+
 /// The bytes of a return area: a u32 place, then a u32 length.
 const RETURN_AREA_SIZE: usize = 8;
 
@@ -105,14 +108,13 @@ pub(super) fn read_buffer(data: &[u8], ptr: usize, len: usize) -> Result<Vec<u8>
     Ok(data[range].to_vec())
 }
 
-/// Every host write boundary routes its length through here, so the
-/// wire-violation reason is uniform.
+/// Every host write boundary routes its length through here.
 pub(super) fn checked_payload_len(len: usize) -> Result<i32, &'static str> {
     if len > MAX_MESSAGE_LEN {
-        return Err("payload exceeds the 16 MiB limit");
+        return Err(OVERSIZED_PAYLOAD_MESSAGE);
     }
     // The cap above sits below `i32::MAX`, so this conversion cannot wrap.
-    i32::try_from(len).map_err(|_| "payload exceeds the 16 MiB limit")
+    i32::try_from(len).map_err(|_| OVERSIZED_PAYLOAD_MESSAGE)
 }
 
 /// The bytes of guest memory a `(ptr, len)` names.

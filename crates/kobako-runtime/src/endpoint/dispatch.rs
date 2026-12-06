@@ -18,7 +18,8 @@ use kobako_transport::envelope::{
 };
 
 use super::buffer::{
-    alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError, WriteError,
+    alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError,
+    WriteError, OVERSIZED_PAYLOAD_MESSAGE,
 };
 use super::instrument::Spans;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
@@ -338,7 +339,7 @@ fn refuse_after_trap<G: GuestInstance>(guest: &mut G) -> Result<(), &'static str
 /// the write failed.
 fn keep_write_failure<G: GuestInstance>(guest: &mut G, err: WriteError<G::Fault>) -> &'static str {
     match err {
-        WriteError::TooLarge => "payload exceeds the 16 MiB limit",
+        WriteError::TooLarge => OVERSIZED_PAYLOAD_MESSAGE,
         WriteError::Incompatible(message) => message,
         WriteError::Trapped(trap) => keep_trap(
             guest,
