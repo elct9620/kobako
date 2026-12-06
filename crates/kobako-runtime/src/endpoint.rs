@@ -186,6 +186,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_request_past_the_payload_cap_traps_naming_the_cap() {
+        let mut guest = instance();
+        let trap = match write_request(&mut guest, &vec![0; (16 << 20) + 1]) {
+            Err(crate::InvokeError::Trap(trap)) => trap.to_string(),
+            _ => String::new(),
+        };
+        assert_eq!(
+            trap, "payload exceeds the 16 MiB limit",
+            "endpoint::write_request of a request past the 16 MiB cap must trap with the cap's \
+             own reason before the guest allocates"
+        );
+    }
+
     /// An instance whose allocator fails with `fault`, which the host ended
     /// the run with when it names the host.
     struct FailsToAllocate {

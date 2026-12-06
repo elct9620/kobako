@@ -17,7 +17,7 @@ use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESS
 const _: () = assert!(MAX_MESSAGE_LEN == 16 << 20);
 
 /// For a payload the host would write past the cap, at any write boundary.
-pub(super) const OVERSIZED_PAYLOAD_MESSAGE: &str = "payload exceeds the 16 MiB limit";
+const OVERSIZED_PAYLOAD_MESSAGE: &str = "payload exceeds the 16 MiB limit";
 
 /// The bytes of a return area: a u32 place, then a u32 length.
 const RETURN_AREA_SIZE: usize = 8;
@@ -27,10 +27,9 @@ const RETURN_AREA_ALIGN: usize = 4;
 
 /// Why a host write into guest memory failed.
 pub(super) enum WriteError<F> {
-    TooLarge,
-    /// The allocator or the memory is missing or mistyped; carries the
-    /// message for it.
-    Incompatible(&'static str),
+    /// The host refuses the write: the bytes are past the payload cap, or
+    /// the allocator or the memory is missing or mistyped. Carries why.
+    Refused(&'static str),
     Trapped(F),
     OutOfBounds,
 }
@@ -47,18 +46,18 @@ pub(super) fn alloc_and_write<G: GuestInstance>(
     guest: &mut G,
     bytes: &[u8],
 ) -> Result<u32, WriteError<G::Fault>> {
-    let len = checked_payload_len(bytes.len()).map_err(|_| WriteError::TooLarge)?;
+    let len = checked_payload_len(bytes.len()).map_err(WriteError::Refused)?;
     if guest.memory().is_none() {
-        return Err(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE));
+        return Err(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE));
     }
     // Fresh room for a `list<u8>`, which the Canonical ABI aligns to 1.
     let ptr = guest
         .realloc(0, 0, 1, len as u32)
-        .ok_or(WriteError::Incompatible(INCOMPATIBLE_RUNTIME_MESSAGE))?
+        .ok_or(WriteError::Refused(INCOMPATIBLE_RUNTIME_MESSAGE))?
         .map_err(WriteError::Trapped)?;
     let memory = guest
         .memory()
-        .ok_or(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE))?;
+        .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?;
     let range = guest_buffer_range(ptr as usize, bytes.len(), memory.len())
         .map_err(|_| WriteError::OutOfBounds)?;
     memory[range].copy_from_slice(bytes);
@@ -75,13 +74,13 @@ pub(super) fn lower_list<G: GuestInstance>(
 ) -> Result<(), WriteError<G::Fault>> {
     let mem_size = guest
         .memory()
-        .ok_or(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE))?
+        .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?
         .len();
     let area = return_area_range(ret as usize, mem_size).map_err(|_| WriteError::OutOfBounds)?;
     let ptr = alloc_and_write(guest, bytes)?;
     let memory = guest
         .memory()
-        .ok_or(WriteError::Incompatible(NOT_KOBAKO_RUNTIME_MESSAGE))?;
+        .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?;
     // The write has already held the length to the payload cap.
     memory[area.start..area.start + 4].copy_from_slice(&ptr.to_le_bytes());
     memory[area.start + 4..area.end].copy_from_slice(&(bytes.len() as u32).to_le_bytes());

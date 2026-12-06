@@ -19,8 +19,7 @@ use kobako_transport::envelope::{
 };
 
 use super::buffer::{
-    alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError,
-    WriteError, OVERSIZED_PAYLOAD_MESSAGE,
+    alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError, WriteError,
 };
 use super::instrument::Spans;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
@@ -356,8 +355,7 @@ fn refuse_after_trap<G: GuestInstance>(guest: &mut G) -> Result<(), &'static str
 /// the write failed.
 fn keep_write_failure<G: GuestInstance>(guest: &mut G, err: WriteError<G::Fault>) -> &'static str {
     match err {
-        WriteError::TooLarge => OVERSIZED_PAYLOAD_MESSAGE,
-        WriteError::Incompatible(message) => message,
+        WriteError::Refused(message) => message,
         WriteError::Trapped(trap) => keep_trap(
             guest,
             trap,
@@ -377,11 +375,11 @@ fn drive_yield<G: GuestInstance>(
         args: args.to_vec(),
     }
     .encode();
-    let len_i32 = checked_payload_len(request.len())?;
     let req_ptr = write_from_callback(guest, &request)? as i32;
 
+    // The write has already held the length to the payload cap.
     let ret = guest
-        .downcall(req_ptr, len_i32)
+        .downcall(req_ptr, request.len() as i32)
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
         .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))?;
     let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
