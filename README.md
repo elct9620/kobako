@@ -151,6 +151,16 @@ rescue Kobako::TrapError, Kobako::ServiceError, Kobako::SandboxError => e
 end
 ```
 
+### Traces
+
+A sampled run records its spans, and each subscriber is handed the run once it
+ends. kobako ships one for OpenTelemetry.
+
+```ruby
+Kobako.subscribe(Kobako::OpenTelemetry::Subscriber.new)
+sandbox.eval('Kobako.instrument("parse") { 1 + 1 }').events
+```
+
 ### Resource Limits
 
 Each Invocation runs under caps, and reaching one ends that run alone.

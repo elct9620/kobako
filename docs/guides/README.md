@@ -12,6 +12,7 @@ section mapping the Ruby calls to the SDK's.
 |---|---|
 | let guest code call into your host | [Services](services.md) |
 | read what a run produced, or why it failed | [Invocations](invocations.md) |
+| see what a run did, or send it to OpenTelemetry | [Traces](traces.md) |
 | bound what a run may consume | [Resource Limits](limits.md) |
 | run many invocations at once | [Concurrency](concurrency.md) |
 | let guest code read and write files | [Mounts](mounts.md) |
