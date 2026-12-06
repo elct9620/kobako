@@ -12,7 +12,7 @@ class TestDispatchArgumentFault < Minitest::Test
   def test_argument_error_raised_inside_the_service_body_is_an_argument_failure
     @registry.bind("Service::Strict", ->(x) { raise ArgumentError, "bad #{x}" })
 
-    answer = reify(dispatch(build_call("Service::Strict", "call", [1], {})))
+    answer = reify(dispatch(call_for("Service::Strict", "call", [1], {})))
 
     assert_equal [false, "argument"], [answer.ok?, answer.payload.type],
                  "an ArgumentError a Service raises in its own body through dispatch must be an argument failure"

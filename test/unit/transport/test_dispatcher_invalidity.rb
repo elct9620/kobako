@@ -53,7 +53,7 @@ class TestTransportDispatchInvalidity < Minitest::Test
     server_b, table_b = sandbox_b
     server_b.bind("Echo::Wrap", ->(g) { "wrapped:#{g}" })
 
-    call = build_call("Echo::Wrap", "call", [Kobako::Handle.restore(handle_id_in_a)], {})
+    call = call_for("Echo::Wrap", "call", [Kobako::Handle.restore(handle_id_in_a)], {})
     answer = reify(dispatch(call, server: server_b, handles: table_b))
 
     assert_predicate answer, :error?
@@ -72,7 +72,7 @@ class TestTransportDispatchInvalidity < Minitest::Test
   def test_a_stale_reference_fails_only_its_own_call
     @registry.bind("Cfg::Ping", pinger)
     dispatch_handle_target(foreign_handle_id(pinger), "ping")
-    live = reify(dispatch(build_call("Cfg::Ping", "ping")))
+    live = reify(dispatch(call_for("Cfg::Ping", "ping")))
 
     assert_equal [true, "pong"], [live.ok?, live.payload],
                  "a dispatch after a stale reference's refusal in the same invocation must still answer"

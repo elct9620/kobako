@@ -1486,14 +1486,12 @@ mod tests {
     // @behavior RT-183
     #[test]
     fn a_bind_lists_each_entry_as_a_stat_names_it() {
-        let dir = std::env::temp_dir().join(format!("kobako-listed-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("d")).expect("the host directory must make");
+        let dir = crate::filesystem::testing::HostDir::new("file-listed");
+        std::fs::create_dir(dir.join("d")).expect("the host directory must make");
         std::fs::write(dir.join("a"), "x").expect("the host file must write");
         let bind =
             crate::filesystem::Bind::new(&dir).unwrap_or_else(|_| panic!("the Bind must make"));
-        let entries = identities(bind);
-        std::fs::remove_dir_all(&dir).expect("the host directory must go");
-        assert_named_alike("Bind", entries);
+        assert_named_alike("Bind", identities(bind));
     }
 
     // @behavior RT-182

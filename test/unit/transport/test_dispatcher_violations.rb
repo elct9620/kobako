@@ -114,7 +114,7 @@ class TestTransportDispatchViolations < Minitest::Test
   def test_an_answer_the_host_cannot_write_is_the_services_own_failure
     @registry.bind("Cyclic::Answer", ->(_) { [].tap { |a| a << a } })
 
-    answer = reify(dispatch(build_call("Cyclic::Answer", "call", ["x"], {})))
+    answer = reify(dispatch(call_for("Cyclic::Answer", "call", ["x"], {})))
 
     assert_predicate answer, :error?
     assert_equal "runtime", answer.payload.type,
@@ -127,7 +127,7 @@ class TestTransportDispatchViolations < Minitest::Test
   def test_an_unwritable_answer_answers_in_kobakos_own_wording
     @registry.bind("Cyclic::Answer", ->(_) { [].tap { |a| a << a } })
 
-    answer = reify(dispatch(build_call("Cyclic::Answer", "call", ["x"], {})))
+    answer = reify(dispatch(call_for("Cyclic::Answer", "call", ["x"], {})))
 
     refute_match(/Kobako::/, answer.payload.message,
                  "kobako's own refusal must not wear the <class>: <message> shape a Service " \
@@ -141,7 +141,7 @@ class TestTransportDispatchViolations < Minitest::Test
   # exhaustion raise must surface on the fault arm the guest observes.
   # @behavior T-046
   def test_handle_exhaustion_while_encoding_a_return_takes_the_fault_arm
-    answer = reify(dispatch(build_call("Factory::Make", "make", [], {}),
+    answer = reify(dispatch(call_for("Factory::Make", "make", [], {}),
                             server: factory_registry, handles: exhausted_handles))
 
     assert_predicate answer, :error?
@@ -164,7 +164,7 @@ class TestTransportDispatchViolations < Minitest::Test
   # @behavior T-048
   def test_non_standard_error_from_a_service_escapes_the_rescue
     @registry.bind("Boom::Fatal", ->(_) { raise SecurityError, "host fault" })
-    call = build_call("Boom::Fatal", "call", ["x"], {})
+    call = call_for("Boom::Fatal", "call", ["x"], {})
 
     error = assert_raises(SecurityError) { dispatch(call) }
     assert_equal "host fault", error.message,

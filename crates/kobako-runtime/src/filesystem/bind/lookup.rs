@@ -207,6 +207,7 @@ mod linux {
 
         use super::super::{lookup_by_listing, stored_by_inode, Errno};
         use super::{fstatfs, matches_exactly, Dir, EXACT};
+        use crate::filesystem::testing::HostDir;
 
         // A host spelling found by its inode answers as a listing of the
         // same name does, so one condition gives the guest one error.
@@ -215,9 +216,7 @@ mod linux {
         fn a_stored_name_that_is_not_utf8_is_an_illegal_sequence() {
             use std::os::unix::ffi::OsStrExt;
 
-            let path = std::env::temp_dir().join(format!("kobako-ilseq-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("the host directory must be created");
+            let path = HostDir::new("lookup-ilseq");
             let stored = std::ffi::OsStr::from_bytes(b"\xff");
             std::fs::write(path.join(stored), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
@@ -231,7 +230,6 @@ mod linux {
                 .collect::<Result<Vec<_>, _>>()
                 .expect("each listed name must be read");
             let answered = stored_by_inode(&dir, names, &found);
-            let _ = std::fs::remove_dir_all(&path);
             assert_eq!(
                 answered,
                 Err(Errno::IllegalSequence),
@@ -243,16 +241,13 @@ mod linux {
         // @behavior FS-237
         #[test]
         fn a_search_for_a_spelling_past_its_runs_deadline_answers_eintr() {
-            let path = std::env::temp_dir().join(format!("kobako-spell-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("the host directory must be created");
+            let path = HostDir::new("lookup-spell");
             std::fs::write(path.join("a"), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
             let found = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
                 lookup_by_listing(&dir, "a")
             });
-            let _ = std::fs::remove_dir_all(&path);
             assert_eq!(
                 found,
                 Err(Errno::Interrupted),
@@ -268,14 +263,11 @@ mod linux {
         // @behavior FS-081
         #[test]
         fn a_directory_opened_for_its_path_alone_is_known_to_match_exactly() {
-            let path = std::env::temp_dir().join(format!("kobako-exact-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("the host directory must be created");
+            let path = HostDir::new("lookup-exact");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
             let known = fstatfs(&dir).is_ok_and(|stats| EXACT.contains(&(stats.f_type as u32)));
             let exact = matches_exactly(&dir);
-            let _ = std::fs::remove_dir_all(&path);
             if known {
                 assert!(
                     exact,
@@ -291,9 +283,7 @@ mod linux {
         // @behavior FS-081
         #[test]
         fn a_listing_spells_names_it_matches_exactly_as_given() {
-            let path = std::env::temp_dir().join(format!("kobako-listed-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("the host directory must be created");
+            let path = HostDir::new("lookup-listed");
             std::fs::write(path.join("file"), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
@@ -301,7 +291,6 @@ mod linux {
                 lookup_by_listing(&dir, "file").ok(),
                 lookup_by_listing(&dir, "missing").ok(),
             );
-            let _ = std::fs::remove_dir_all(&path);
             assert_eq!(
                 answers,
                 (Some("file".to_string()), Some("missing".to_string())),

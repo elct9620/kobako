@@ -3174,8 +3174,7 @@ mod tests {
     fn an_overlay_directory_held_open_keeps_its_bind_layers_directory_past_the_bound() {
         use crate::mount::{Access, Mount};
         use crate::vfs::{self, OpenHow, Path};
-        let host = std::env::temp_dir().join(format!("kobako-overlay-held-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&host);
+        let host = HostDir::new("overlay-held");
         let deep = host.join(vec!["d"; 100].join("/"));
         std::fs::create_dir_all(&deep).expect("the host tree must be made");
         std::fs::create_dir_all(host.join("held")).expect("the host tree must be made");
@@ -3209,7 +3208,6 @@ mod tests {
             .unwrap_or_else(|_| panic!("the deep directory must stand"));
         std::fs::rename(host.join("held"), host.join("moved")).expect("the host must move it");
         let reached = vfs::vfs_fstatat(&cred, held.path(), "f", false);
-        let _ = std::fs::remove_dir_all(&host);
         assert!(
             reached.is_ok(),
             "vfs::vfs_fstatat through an Overlay directory held open over a Bind Layer, once a \

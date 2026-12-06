@@ -11,6 +11,7 @@ class TestSandboxRunPreflight < Minitest::Test
   include GuestGuard
 
   FIXTURE_PATH = TestPaths.fixture("minimal_abi_ok.wat")
+  UNFRAMED_PATH = TestPaths.fixture("minimal_unframed_outcome.wat")
 
   def setup
     require_fixture(FIXTURE_PATH)
@@ -77,13 +78,13 @@ class TestSandboxRunPreflight < Minitest::Test
   def test_a_run_refused_before_it_starts_names_its_verb_and_keeps_its_callers_cause
     handled = RuntimeError.new("the Host App's own failure")
     outside = refused_run
-    inside = refused_run_while_handling(handled)
+    inside = while_handling(handled) { [refused_run, *traps_after_running] }
 
-    assert_equal [["Sandbox#run failed: payload exceeds the 16 MiB limit", nil, nil], [handled, nil]],
-                 [[outside.message, outside.cause, outside.execution], [inside.cause, inside.execution]],
-                 "Sandbox#run with arguments past the 16 MiB message cap must raise a TrapError naming the " \
-                 "verb and no Execution, whose cause is what the Host App was handling: none outside a " \
-                 "rescue, the rescued error inside one"
+    assert_equal [["Sandbox#run failed: payload exceeds the 16 MiB limit", nil, nil], nil, [handled] * 3],
+                 [[outside.message, outside.cause, outside.execution], inside.first.execution, inside.map(&:cause)],
+                 "Sandbox#run with arguments past the 16 MiB message cap must raise a TrapError naming the verb " \
+                 "and no Execution, whose cause is what the Host App was handling: none outside a rescue, the " \
+                 "rescued error inside one, as a guest writing no Outcome or an unframeable one traps there"
   end
 
   private
@@ -92,9 +93,19 @@ class TestSandboxRunPreflight < Minitest::Test
     assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, "x" * ((16 << 20) + 1)) }
   end
 
-  def refused_run_while_handling(error)
+  # The traps of a guest writing no Outcome, and of one writing an Outcome
+  # the envelope cannot frame.
+  def traps_after_running
+    require_fixture(UNFRAMED_PATH)
+    sandbox = Kobako::Sandbox.new(wasm_path: UNFRAMED_PATH).preload(code: "Worker = 1", name: :Worker)
+    [assert_raises(Kobako::TrapError) { sandbox.eval("nil") },
+     assert_raises(Kobako::TrapError) { sandbox.run(:Worker) }]
+  end
+
+  # What the block answers, run inside the Host App's rescue of +error+.
+  def while_handling(error)
     raise error
   rescue error.class
-    refused_run
+    yield
   end
 end

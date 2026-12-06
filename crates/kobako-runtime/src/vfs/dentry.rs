@@ -970,7 +970,7 @@ mod tests {
     };
     use crate::mount::{Access, Mount};
     use crate::sched::testing::{join, wait_until, MAX_WAIT};
-    use crate::vfs::kern_path::{kern_path, open_dir, KernPath};
+    use crate::vfs::kern_path::{dir_at, kern_path, KernPath};
     use crate::vfs::{self, File, Finish, Identity, Inode, OpenHow, Path};
     use crate::Errno;
 
@@ -1233,7 +1233,7 @@ mod tests {
     fn a_directory_removed_through_the_vfs_makes_nothing_more_whatever_its_filesystem() {
         let tmpfs: Arc<Tmpfs> = Arc::new([("dir/keep", "x")].into_iter().collect());
         let root = root_of(&by_path(&tmpfs));
-        let dir = open_dir(&root, "dir");
+        let dir = dir_at(&root, "dir");
         vfs::filename_unlinkat(&Arc::default(), &root, "dir/keep").expect("the file must go");
         vfs::filename_rmdir(&Arc::default(), &root, "dir").expect("the directory must go");
         vfs::filename_mkdirat(&Arc::default(), &root, "dir")
@@ -1272,7 +1272,7 @@ mod tests {
         let tmpfs: Arc<Tmpfs> = Arc::new([("dir/keep", "x")].into_iter().collect());
         let instance = by_path(&tmpfs);
         let (first, second) = (root_of(&instance), root_of(&instance));
-        let dir = open_dir(&first, "dir");
+        let dir = dir_at(&first, "dir");
         vfs::filename_unlinkat(&Arc::default(), &second, "dir/keep").expect("the file must go");
         vfs::filename_rmdir(&Arc::default(), &second, "dir").expect("the directory must go");
         vfs::filename_mkdirat(&Arc::default(), &second, "dir")

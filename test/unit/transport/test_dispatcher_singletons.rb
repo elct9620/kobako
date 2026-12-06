@@ -17,7 +17,7 @@ class TestDispatchSingletons < Minitest::Test
 
   # @behavior T-227
   def test_an_ordinary_object_keeps_its_singleton_methods_reachable
-    resp = reify(dispatch(build_call("Cfg::Greeter", "greet")))
+    resp = reify(dispatch(call_for("Cfg::Greeter", "greet")))
 
     assert_equal [true, "hi"], [resp.ok?, resp.payload],
                  "a singleton method on an ordinary bound object through guest dispatch must answer"

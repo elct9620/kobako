@@ -23,7 +23,7 @@ class TestObservabilityOpenTelemetry < Minitest::Test
   # +event+'s time as the Integer nanoseconds since the epoch a span records.
   def at(execution, event) = ((execution.started_at + event.time).to_r * 1_000_000_000).to_i
 
-  def spans = @exporter.finished_spans.to_h { |span| [span.name, span] }
+  def spans = exporter.finished_spans.to_h { |span| [span.name, span] }
 
   def thrown
     box = sandbox.bind("Host::Throw", -> { throw :out, 42 })

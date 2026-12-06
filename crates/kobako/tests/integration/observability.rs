@@ -133,19 +133,13 @@ fn a_guest_spans_exit_carries_the_payload_the_block_left() {
     let execution = sandbox
         .eval("Kobako.instrument('parse', rows: 2) { |payload| payload[:ratio] = 1.5 }")
         .expect("the guest ran");
-    let exit = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded")
-        .iter()
-        .find(|e| e.name == "guest:instrument" && e.phase == Phase::Exit)
-        .expect("the guest span closes");
 
     assert_eq!(
-        exit.payload,
-        [
+        exit_payload_of(&execution, "guest:instrument"),
+        Some(vec![
             (Key::Borrowed("rows"), Value::Integer(2)),
             (Key::Borrowed("ratio"), Value::Float(1.5)),
-        ],
+        ]),
         "a guest's instrument block setting ratio: 1.5 on a payload of rows: 2 through Sandbox::eval must \
          close its guest:instrument span carrying both"
     );

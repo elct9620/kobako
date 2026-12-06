@@ -17,7 +17,7 @@ class TestObservabilityOpenTelemetryUsage < Minitest::Test
                             .eval("1 + 1").usage
   end
 
-  def root = @exporter.finished_spans.find { |span| span.name == "sandbox:invocation" }.attributes
+  def root = exporter.finished_spans.find { |span| span.name == "sandbox:invocation" }.attributes
 
   # @behavior OB-030
   def test_the_root_span_carries_the_runs_usage_and_drop_count

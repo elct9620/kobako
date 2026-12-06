@@ -63,7 +63,7 @@ module DispatcherHelpers
   # including test class reads without the namespace. +target+ is a
   # constant-path String or a Handle id Integer — the two forms the core
   # envelope's +kind+ tag already discriminated.
-  def build_call(target, method, args = [], kwargs = {}, block_given: false)
+  def call_for(target, method, args = [], kwargs = {}, block_given: false)
     DispatcherHelpers.call_for(target, method, args, kwargs, block_given: block_given)
   end
 
@@ -78,6 +78,6 @@ module DispatcherHelpers
   # Round-trip a Handle-target Call through the dispatcher: build,
   # dispatch, reify — the shape a guest emits for Handle chaining.
   def dispatch_handle_target(id, method, args = [], kwargs = {}, **dispatch_opts)
-    reify(dispatch(build_call(id, method, args, kwargs), **dispatch_opts))
+    reify(dispatch(call_for(id, method, args, kwargs), **dispatch_opts))
   end
 end

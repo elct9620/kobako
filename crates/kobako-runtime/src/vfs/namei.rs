@@ -1553,7 +1553,7 @@ mod tests {
     use crate::policy::Policy;
     use crate::sched::testing::count_waits;
     use crate::security::{FileSecurity, SecurityOperations, SecurityPath};
-    use crate::vfs::kern_path::{kern_path, open_dir, KernPath};
+    use crate::vfs::kern_path::{dir_at, kern_path, KernPath};
     use crate::vfs::{self, Dentry, FMode, Inode, Mask, OpenHow, Path, RenameFlag};
     use crate::Errno;
 
@@ -4217,7 +4217,7 @@ mod tests {
             ..RunsHooks::default()
         });
         let root = root_of(Filesystem::new(hooked.clone()).expect("the instance must stand"));
-        let held = open_dir(&root, "d");
+        let held = dir_at(&root, "d");
         hooked.stale.store(true, Ordering::SeqCst);
         vfs::filename_unlinkat(&Arc::default(), &root, "d/keep").expect("the file must go");
         vfs::filename_rmdir(&Arc::default(), &root, "d").expect("the directory must go");
@@ -4257,7 +4257,7 @@ mod tests {
             .expect("the removal must reach the Filesystem");
         vfs::filename_mkdirat(&Arc::default(), &root, "d")
             .expect("another directory must be made in its place");
-        let dir = open_dir(&root, "d");
+        let dir = dir_at(&root, "d");
         made.send(()).ok();
         crate::sched::testing::join("the remover", remover).expect("the removal must succeed");
         assert_eq!(
@@ -4450,7 +4450,7 @@ mod tests {
             ..RunsHooks::default()
         };
         let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
-        let kept = open_dir(&path, "kept");
+        let kept = dir_at(&path, "kept");
         root.set(path.clone()).ok();
         assert_eq!(
             vfs::filename_mkdirat(&Arc::default(), &path, "made"),
@@ -4489,7 +4489,7 @@ mod tests {
         };
         let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "b").expect("the directory must be made");
-        let replaced = open_dir(&root, "b");
+        let replaced = dir_at(&root, "b");
         let mover = {
             let root = root.clone();
             thread::spawn(move || vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"))

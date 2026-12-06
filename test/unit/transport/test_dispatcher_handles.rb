@@ -15,7 +15,7 @@ class TestTransportDispatchHandles < Minitest::Test
   # @behavior T-001
   def test_non_wire_return_value_is_wrapped_as_handle
     @registry.bind("Factory::Make", ->(name) { greeter(name) })
-    call = build_call("Factory::Make", "call", ["Alice"], {})
+    call = call_for("Factory::Make", "call", ["Alice"], {})
 
     answer = reify(dispatch(call))
 
@@ -32,7 +32,7 @@ class TestTransportDispatchHandles < Minitest::Test
     held = { bare: BasicObject.new }
     @registry.bind("Factory::Bare", -> { held })
 
-    answer = reify(dispatch(build_call("Factory::Bare", "call", [], {})))
+    answer = reify(dispatch(call_for("Factory::Bare", "call", [], {})))
 
     assert_same held, @handles.fetch(answer.payload.id),
                 "a Service answering a map holding a BasicObject through Dispatcher.dispatch must " \
@@ -42,7 +42,7 @@ class TestTransportDispatchHandles < Minitest::Test
   # @behavior T-002
   def test_primitive_return_value_is_not_wrapped
     @registry.bind("Logger::Echo", ->(arg) { arg })
-    call = build_call("Logger::Echo", "call", ["plain"], {})
+    call = call_for("Logger::Echo", "call", ["plain"], {})
 
     answer = reify(dispatch(call))
 
@@ -61,7 +61,7 @@ class TestTransportDispatchHandles < Minitest::Test
     end.new("Alice")
     handle_id = alloc_id(greeter)
     @registry.bind("Echo::Wrap", ->(g) { "wrapped:#{g.greet}" })
-    call = build_call("Echo::Wrap", "call", [Kobako::Handle.restore(handle_id)], {})
+    call = call_for("Echo::Wrap", "call", [Kobako::Handle.restore(handle_id)], {})
 
     answer = reify(dispatch(call))
 
@@ -76,7 +76,7 @@ class TestTransportDispatchHandles < Minitest::Test
     handle_id = alloc_id(obj)
     capture = []
     @registry.bind("K::Run", target_kwarg_runner(capture))
-    call = build_call("K::Run", "run", [], { target: Kobako::Handle.restore(handle_id) })
+    call = call_for("K::Run", "run", [], { target: Kobako::Handle.restore(handle_id) })
 
     answer = reify(dispatch(call))
 
@@ -87,7 +87,7 @@ class TestTransportDispatchHandles < Minitest::Test
 
   # @behavior T-005
   def test_unknown_handle_arg_returns_undefined_exception
-    call = build_call("Logger::Echo", "call", [Kobako::Handle.restore(999)], {})
+    call = call_for("Logger::Echo", "call", [Kobako::Handle.restore(999)], {})
     @registry.bind("Logger::Echo", ->(x) { x })
 
     answer = reify(dispatch(call))

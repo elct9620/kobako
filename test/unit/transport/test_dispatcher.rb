@@ -12,7 +12,7 @@ class TestTransportDispatchUnit < Minitest::Test
   # @behavior T-137
   def test_dispatches_string_target_and_returns_ok_arm_bytes
     @registry.bind("Logger::Echo", lambda(&:upcase))
-    call = build_call("Logger::Echo", "call", ["hi"], {})
+    call = call_for("Logger::Echo", "call", ["hi"], {})
 
     answer = reify(dispatch(call))
 
@@ -27,7 +27,7 @@ class TestTransportDispatchUnit < Minitest::Test
   def test_passes_kwargs_as_symbols_to_bound_object
     capture = []
     @registry.bind("Logger::Tag", kwarg_tag_recorder(capture))
-    call = build_call("Logger::Tag", "tag", ["x"], { key: "value" })
+    call = call_for("Logger::Tag", "tag", ["x"], { key: "value" })
 
     answer = reify(dispatch(call))
 
@@ -39,7 +39,7 @@ class TestTransportDispatchUnit < Minitest::Test
   # The dispatcher never raises, so an unbound path has to come back as a
   # fault the guest can read rather than as a host-side exception.
   def test_unknown_target_returns_undefined_exception
-    call = build_call("Missing::Method", "call", ["x"], {})
+    call = call_for("Missing::Method", "call", ["x"], {})
 
     answer = reify(dispatch(call))
 
@@ -50,7 +50,7 @@ class TestTransportDispatchUnit < Minitest::Test
   # @behavior T-140
   def test_method_raise_returns_runtime_exception
     @registry.bind("Boom::Bang", ->(_) { raise "boom" })
-    call = build_call("Boom::Bang", "call", ["x"], {})
+    call = call_for("Boom::Bang", "call", ["x"], {})
 
     answer = reify(dispatch(call))
 
@@ -63,7 +63,7 @@ class TestTransportDispatchUnit < Minitest::Test
   def test_argument_error_returns_argument_exception
     @registry.bind("Service::M", ->(_a, _b) { :ok })
     # Missing argument — Ruby ArgumentError on dispatch.
-    call = build_call("Service::M", "call", [], {})
+    call = call_for("Service::M", "call", [], {})
 
     answer = reify(dispatch(call))
 
@@ -83,7 +83,7 @@ class TestTransportDispatchUnit < Minitest::Test
   # one arrives.
   def test_empty_kwargs_dispatches_to_no_kwarg_method
     @registry.bind("Math::Add", ->(a, b) { a + b })
-    call = build_call("Math::Add", "call", [2, 3], {})
+    call = call_for("Math::Add", "call", [2, 3], {})
 
     answer = reify(dispatch(call))
 
@@ -98,7 +98,7 @@ class TestTransportDispatchUnit < Minitest::Test
   # would reach the guest as a refusal about the refusal.
   def test_kwargs_to_no_kwarg_method_returns_argument_exception
     @registry.bind("Math::Add", ->(a, b) { a + b })
-    call = build_call("Math::Add", "call", [2, 3], { extra: 1 })
+    call = call_for("Math::Add", "call", [2, 3], { extra: 1 })
 
     answer = reify(dispatch(call))
 
@@ -114,7 +114,7 @@ class TestTransportDispatchUnit < Minitest::Test
       define_method(:greet) { |name:| "hi,#{name}" }
     end
     @registry.bind("Hello::Greet", klass.new)
-    call = build_call("Hello::Greet", "greet", [], { name: "alice", bogus: "x" })
+    call = call_for("Hello::Greet", "greet", [], { name: "alice", bogus: "x" })
 
     answer = reify(dispatch(call))
 
@@ -128,7 +128,7 @@ class TestTransportDispatchUnit < Minitest::Test
       define_method(:set) { |key, value:| "#{key}=#{value}" }
     end
     @registry.bind("KV::Set", klass.new)
-    call = build_call("KV::Set", "set", ["k"], { value: "v" })
+    call = call_for("KV::Set", "set", ["k"], { value: "v" })
 
     answer = reify(dispatch(call))
 
@@ -140,7 +140,7 @@ class TestTransportDispatchUnit < Minitest::Test
   def test_keyrest_method_accepts_arbitrary_kwargs
     obj = keyrest_recorder
     @registry.bind("K::Cap", obj)
-    call = build_call("K::Cap", "capture", [], { a: 1, b: 2 })
+    call = call_for("K::Cap", "capture", [], { a: 1, b: 2 })
 
     answer = reify(dispatch(call))
 

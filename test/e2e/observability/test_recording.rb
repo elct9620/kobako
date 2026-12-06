@@ -125,9 +125,8 @@ class TestObservabilityRecording < Minitest::Test
     sandbox = sampled
     sandbox.bind("Host::Binary", service)
     events = sandbox.eval("begin; Host::Binary.call; rescue => e; nil; end").events
-    call = events.find { |event| event.name == "service:call" && event.phase == :exit }
 
-    assert_equal ["ArgumentError", "bad \uFFFD byte"], call&.payload&.fetch(:exception),
+    assert_equal ["ArgumentError", "bad \uFFFD byte"], exit_payload_of(events, "service:call")[:exception],
                  "a Service raising ArgumentError with the binary message \"bad \\xFF byte\" must close service:call " \
                  "with that message in UTF-8, the byte UTF-8 cannot spell replaced"
   end

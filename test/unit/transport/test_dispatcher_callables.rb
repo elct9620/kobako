@@ -14,7 +14,7 @@ class TestDispatchCallables < Minitest::Test
     @registry.bind("Cfg::Gadget", Object.new.instance_eval { binding })
   end
 
-  def call(target, method, args = []) = reify(dispatch(build_call(target, method, args)))
+  def call(target, method, args = []) = reify(dispatch(call_for(target, method, args)))
 
   # @behavior T-224
   def test_every_name_on_the_callable_allowlist_reaches_a_bound_callable

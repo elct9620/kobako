@@ -33,9 +33,9 @@ pub(crate) fn filp_open(
     do_file_open(cred, start, path, &build_open_flags(how)?)
 }
 
-/// The directory `path` names beneath `start`, opened to read as a guest
-/// opens one, so a test holds where it stands.
-pub(crate) fn open_dir(start: &Path, path: &str) -> Path {
+/// Where the directory `path` names beneath `start` stands, found as a
+/// guest's open to read it finds it.
+pub(crate) fn dir_at(start: &Path, path: &str) -> Path {
     let how = OpenHow {
         read: true,
         directory: true,
