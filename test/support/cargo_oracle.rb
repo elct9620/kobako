@@ -2,6 +2,7 @@
 
 require "open3"
 require "rbconfig"
+require_relative "paths"
 
 # Test helper for driving a Rust "oracle" subprocess from a Minitest test.
 #
@@ -25,8 +26,14 @@ class CargoOracle
   ERROR_FLAG = 0x8000_0000
 
   # The ext's target directory, so an oracle's release build reuses the
-  # dependencies the ext's build compiled rather than compiling them again.
-  TARGET_DIR = TestPaths.source("target")
+  # dependencies the ext's build compiled rather than compiling them again;
+  # cargo's own +CARGO_TARGET_DIR+ names it where one is set.
+  TARGET_DIR = File.expand_path(ENV.fetch("CARGO_TARGET_DIR") { TestPaths.source("target") })
+
+  # Set once every oracle is built, and inherited by the processes started
+  # after: each then only finds its binary, as a build of its own would
+  # re-link the one another process is spawning.
+  BUILT = "KOBAKO_ORACLES_BUILT"
 
   # Outcome of a one-shot +cargo build --release+ for a single binary.
   # +status+ is one of +:ok+, +:no_cargo+, +:build_failed+; +error+
@@ -41,6 +48,22 @@ class CargoOracle
 
   class << self
     attr_reader :builds
+
+    # Build every oracle of +crate_dir+ before the processes driving them
+    # start, and leave BUILT for them. Without cargo the oracle checks say
+    # so themselves.
+    def build_all(crate_dir)
+      return unless cargo_on_path?
+
+      system("cargo", "build", "--release", "--manifest-path", File.join(crate_dir, "Cargo.toml"),
+             "--target-dir", TARGET_DIR, "--bins", exception: true)
+      ENV[BUILT] = "1"
+    end
+
+    # Asks cargo itself rather than a POSIX shell, which Windows lacks.
+    def cargo_on_path?
+      system("cargo", "--version", out: File::NULL, err: File::NULL)
+    end
   end
 
   # +crate_dir+ is the Rust crate root (the directory containing
@@ -86,13 +109,9 @@ class CargoOracle
 
   private
 
-  # Under parallel_tests, which names each process in +TEST_ENV_NUMBER+, the
-  # suite's rake task built the oracles before any process started, so a
-  # process only finds the binary: a build of its own would re-link the one
-  # another process is spawning.
   def cargo_build
-    return BuildResult.new(status: :no_cargo, error: nil) unless cargo_on_path?
-    return existing_build if ENV.key?("TEST_ENV_NUMBER")
+    return BuildResult.new(status: :no_cargo, error: nil) unless self.class.cargo_on_path?
+    return existing_build if ENV.key?(BUILT)
 
     out, status = Open3.capture2e(
       "cargo", "build", "--release",
@@ -110,11 +129,6 @@ class CargoOracle
 
     BuildResult.new(status: :build_failed,
                     error: "#{binary_path} is missing; `rake test` builds it before the processes start")
-  end
-
-  # Asks cargo itself rather than a POSIX shell, which Windows lacks.
-  def cargo_on_path?
-    system("cargo", "--version", out: File::NULL, err: File::NULL)
   end
 
   def manifest_path

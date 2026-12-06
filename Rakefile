@@ -29,14 +29,10 @@ end
 namespace :test do
   # The Rust oracles the suite drives, built once before its processes start:
   # a cargo build re-links a binary even when nothing changed, and one process
-  # re-linking it fails another spawning it. They build into the ext's target
-  # directory, reusing the release dependencies its build compiled. Without
-  # cargo the oracle checks say so themselves.
+  # re-linking it fails another spawning it.
   task :oracles do
-    next unless system("cargo", "--version", out: File::NULL, err: File::NULL)
-
-    sh "cargo", "build", "--release", "--manifest-path", "crates/kobako-parity/Cargo.toml",
-       "--target-dir", "target", "--bins"
+    require_relative "test/support/cargo_oracle"
+    CargoOracle.build_all(File.join(__dir__, "crates", "kobako-parity"))
   end
 
   desc "Run only the release-tooling suites (test/tasks/)."

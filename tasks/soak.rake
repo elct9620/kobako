@@ -53,10 +53,11 @@ namespace :test do
     # A push holds for a test that failed, never for a soak that ran long:
     # the limit keeps the wait short, and CI runs what it cut off.
     desc "Soak what a push changed, here and on Linux, within #{SOAK_PUSH_LIMIT} seconds"
-    task push: "test:oracles" do
+    task :push do
       paths = Soak.changed(ENV.fetch("SOAK_BASE", "origin/main"))
       next unless Soak.tests_among?(paths)
 
+      Rake::Task["test:oracles"].invoke
       ends = Soak.clock + SOAK_PUSH_LIMIT
       linux = soak_on_linux(paths)
       held = soak_here(paths, SOAK_PUSH_LIMIT / 2)
