@@ -197,10 +197,7 @@ module Kobako
     def eval(code, &block)
       raise TypeError, "code must be a String, got #{code.class}" unless code.is_a?(String)
 
-      source = code.dup.force_encoding(Encoding::UTF_8)
-      raise ArgumentError, "code must be UTF-8 text" unless source.valid_encoding?
-
-      begin_invocation.eval(source, @sampling.draw, &block)
+      begin_invocation.eval(Catalog.to_utf8(code, "code"), @sampling.draw, &block)
     end
 
     # What this Sandbox's runs are doing now, as a Hash, or the one value

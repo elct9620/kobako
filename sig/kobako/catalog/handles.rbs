@@ -5,7 +5,7 @@ module Kobako
 
       def initialize: (?next_id: Integer) -> void
 
-      def alloc: (untyped object) -> Kobako::Handle
+      def alloc: (untyped object, ?refusal: singleton(Exception)) -> Kobako::Handle
 
       def fetch: (Integer id) -> untyped
 

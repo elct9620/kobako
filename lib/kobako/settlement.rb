@@ -36,7 +36,7 @@ module Kobako
     # The Execution the run settles into, or the error raised carrying it.
     def settle(verb, entrypoint)
       trap = @snapshot.trap_error
-      return settle_outcome(verb, entrypoint) unless trap
+      return settle_outcome(entrypoint) unless trap
 
       Settlement.raise_with_verb(trap, verb, execution(nil, failed: true))
     end
@@ -58,17 +58,15 @@ module Kobako
       end.freeze
     end
 
-    # The settle sits in the rescue so a wire-violation trap or a Panic both
-    # attach this run's Execution, just like a guest-call trap does.
+    # The settle sits in the rescue so a Panic or a value the wire cannot
+    # carry attaches this run's Execution, just like a trap does.
     # +entrypoint+ is known to the host and never carried by the wire, so an
     # unresolved one names itself on the error it raises.
-    def settle_outcome(verb, entrypoint)
+    def settle_outcome(entrypoint)
       payload, panic = @snapshot.outcome
       value, carried = Codec.track_handles { Outcome.reify(payload, panic, entrypoint: entrypoint) }
       value = Codec::HandleWalk.deep_restore(value, @handles) if carried
       execution(value, failed: false)
-    rescue Kobako::TrapError => e
-      Settlement.raise_with_verb(e, verb, execution(nil, failed: true))
     rescue Kobako::SandboxError, Kobako::ServiceError => e
       raise e.with_execution(execution(nil, failed: true))
     end
