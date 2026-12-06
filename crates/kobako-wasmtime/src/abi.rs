@@ -35,12 +35,8 @@ pub(crate) fn verify(
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
     let past_deadline = |err: &wasmtime::Error| {
-        (trap::signal_of(err) == Some(FatalSignal::Deadline)).then(|| {
-            SetupError::Dead(format!(
-                "the Guest Binary did not finish being set up within {:?}",
-                setup_timeout.unwrap_or_default()
-            ))
-        })
+        (trap::signal_of(err) == Some(FatalSignal::Deadline))
+            .then(|| SetupError::setup_timeout(setup_timeout.unwrap_or_default()))
     };
     sched::run_task(deadline, None, None, || {
         pre.instantiate(store.as_context_mut())

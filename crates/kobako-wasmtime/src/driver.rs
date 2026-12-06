@@ -175,8 +175,7 @@ impl ContractRuntime for Driver {
     ) -> Result<Snapshot, InvokeError> {
         let recorder = recorder.as_ref();
         let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));
-        let preamble =
-            endpoint::preamble_bytes(preamble).map_err(|msg| Trap::Other(msg.to_string()))?;
+        let preamble = endpoint::preamble_bytes(preamble)?;
         let wasi = Wasi::for_invocation(&self.config, grants)?;
         let mut store = self.new_store(wasi)?;
         store.data_mut().set_preamble(preamble);

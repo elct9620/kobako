@@ -6,6 +6,7 @@
 //! lets any engine implementation produce them unchanged.
 
 use std::fmt;
+use std::time::Duration;
 
 use crate::mount::UnplacedMountError;
 use crate::network::EntryError;
@@ -114,6 +115,16 @@ impl Trap {
             Trap::Other(reason) => Trap::Other(format!("{step}: {reason}")),
             trap => trap,
         }
+    }
+}
+
+impl SetupError {
+    /// A Guest Binary still being set up once `Limits::setup_timeout`,
+    /// `limit` long, has passed: the runtime could not be constructed.
+    pub fn setup_timeout(limit: Duration) -> SetupError {
+        SetupError::Dead(format!(
+            "the Guest Binary did not finish being set up within {limit:?}"
+        ))
     }
 }
 
