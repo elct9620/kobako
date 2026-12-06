@@ -140,8 +140,10 @@ fn return_area_range(ret: usize, mem_size: usize) -> Result<core::ops::Range<usi
 #[cfg(test)]
 mod tests {
     use super::{checked_payload_len, guest_buffer_range, lift_list, lower_list, MAX_MESSAGE_LEN};
+    use crate::endpoint::tests::unbounded_budget;
     use crate::endpoint::{Calls, GuestInstance};
     use crate::error::Trap;
+    use crate::memcg::MemoryBudget;
 
     /// 64 bytes of guest memory whose allocator counts the room it gave.
     #[derive(Default)]
@@ -173,6 +175,10 @@ mod tests {
 
         fn trap_of(&mut self, fault: &String) -> Trap {
             Trap::Other(fault.clone())
+        }
+
+        fn memory_budget(&mut self) -> &MemoryBudget {
+            unbounded_budget()
         }
     }
 

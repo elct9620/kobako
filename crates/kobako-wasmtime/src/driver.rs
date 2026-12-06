@@ -162,8 +162,8 @@ impl ContractRuntime for Driver {
     /// starts, every fault folds into the Snapshot's `Completion` so
     /// captures and usage survive it. Either way a trap of the run's own
     /// steps is attributed to the memory budget here, so none of them
-    /// attributes it; a yield's trap is attributed where the service meets
-    /// it, before the run settles. The handler is only borrowed (see the
+    /// attributes it; the endpoint attributes a yield's trap where the
+    /// service meets it, before the run settles. The handler is only borrowed (see the
     /// trait's safety contract).
     fn invoke(
         &self,

@@ -24,9 +24,9 @@ use super::instrument::Spans;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::dispatch::{Answer, DispatchHandler};
 use crate::error::Trap;
-use crate::sched;
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::yielder::Yielder;
+use crate::{sched, snapshot};
 
 impl Trap {
     /// The trap ending an invocation its host gave up on, which is the host's.
@@ -132,10 +132,13 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
 impl<G: GuestInstance> FrameYielder<'_, G> {
     /// The trap a failed yield ends the run with: the one the guest raised
     /// in its block, or `reason` for a yield that failed on the host's side.
+    /// The service meets it before the run settles, so the budget attributes
+    /// it here.
     fn ending_trap(&mut self, reason: &str) -> Trap {
         match self.guest.calls().reentry_trap.take() {
             Some(fault) => {
-                let trap = self.guest.trap_of(&fault);
+                let kind = self.guest.trap_of(&fault);
+                let trap = snapshot::attributed_trap(kind, self.guest.memory_budget());
                 self.guest.calls().reentry_trap = Some(fault);
                 trap
             }
@@ -379,4 +382,76 @@ fn drive_yield<G: GuestInstance>(
         return Err("the Sandbox returned an empty block result");
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::{Calls, FrameYielder};
+    use crate::endpoint::GuestInstance;
+    use crate::error::Trap;
+    use crate::memcg::MemoryBudget;
+
+    /// An instance whose guest trapped in a block after its budget refused a
+    /// growth.
+    struct TrappedAfterRefusal {
+        calls: Calls<String>,
+        budget: Arc<MemoryBudget>,
+    }
+
+    impl GuestInstance for TrappedAfterRefusal {
+        type Fault = String;
+
+        fn calls(&mut self) -> &mut Calls<String> {
+            &mut self.calls
+        }
+
+        fn memory(&mut self) -> Option<&mut [u8]> {
+            None
+        }
+
+        fn realloc(&mut self, _: u32, _: u32, _: u32, _: u32) -> Option<Result<u32, String>> {
+            None
+        }
+
+        fn downcall(&mut self, _ptr: i32, _len: i32) -> Option<Result<u32, String>> {
+            None
+        }
+
+        fn trap_of(&mut self, fault: &String) -> Trap {
+            Trap::Other(fault.clone())
+        }
+
+        fn memory_budget(&mut self) -> &MemoryBudget {
+            &self.budget
+        }
+    }
+
+    // A block that traps once the budget refused a growth fails the yield as
+    // the budget's trap, the one the run ends with.
+    // @behavior T-391
+    #[test]
+    fn a_block_trapping_after_a_refused_growth_fails_the_yield_as_the_budgets_trap() {
+        let budget = MemoryBudget::new(Some(1 << 20));
+        budget.arm(0);
+        let _ = budget.charge_growth(2 << 20);
+        let mut guest = TrappedAfterRefusal {
+            calls: Calls::default(),
+            budget,
+        };
+        guest.calls.reentry_trap = Some("unreachable".to_string());
+
+        let trap = FrameYielder {
+            guest: &mut guest,
+            frame: 0,
+        }
+        .ending_trap("unused");
+
+        assert!(
+            matches!(trap, Trap::MemoryLimit(_)),
+            "a yield whose block trapped after memory_limit refused a growth must fail as \
+             Trap::MemoryLimit, got {trap:?}"
+        );
+    }
 }

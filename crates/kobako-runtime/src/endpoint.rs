@@ -16,6 +16,7 @@ use std::fmt::Display;
 use kobako_transport::abi::{ABI_VERSION, DOWNCALL_EXPORT, GUEST_INTERFACE};
 
 use crate::error::{SetupError, Trap};
+use crate::memcg::MemoryBudget;
 
 pub use dispatch::{hand_preamble, handle, Calls, ImportEnd};
 pub use invoke::{
@@ -93,17 +94,31 @@ pub trait GuestInstance {
     /// that names its answer.
     fn downcall(&mut self, ptr: i32, len: i32) -> Option<Result<u32, Self::Fault>>;
 
-    /// The trap `fault` ends the invocation with, as its completion names it.
+    /// The kind of trap `fault` ends the invocation with, before the memory
+    /// budget attributes it.
     fn trap_of(&mut self, fault: &Self::Fault) -> Trap;
+
+    /// The budget the guest's growth is charged to, which keeps the growth it
+    /// refused.
+    fn memory_budget(&mut self) -> &MemoryBudget;
 }
 
 #[cfg(test)]
 mod tests {
     //! Witness that the endpoint needs nothing of an Engine: an instance made
     //! of a plain buffer drives a whole request and upcall through it.
+    use std::sync::{Arc, LazyLock};
+
     use kobako_transport::envelope::CallReply;
 
     use super::*;
+
+    /// A budget that bounds nothing and never refuses, for an instance whose
+    /// guest grows no memory.
+    pub(super) fn unbounded_budget() -> &'static MemoryBudget {
+        static BUDGET: LazyLock<Arc<MemoryBudget>> = LazyLock::new(|| MemoryBudget::new(None));
+        &BUDGET
+    }
 
     /// An instance holding a buffer and a bump allocator.
     struct InMemory {
@@ -135,6 +150,10 @@ mod tests {
 
         fn trap_of(&mut self, fault: &String) -> Trap {
             Trap::Other(fault.clone())
+        }
+
+        fn memory_budget(&mut self) -> &MemoryBudget {
+            unbounded_budget()
         }
     }
 
@@ -198,6 +217,10 @@ mod tests {
                 Some(reason) => Trap::Host(reason.to_string()),
                 None => Trap::Other(fault.clone()),
             }
+        }
+
+        fn memory_budget(&mut self) -> &MemoryBudget {
+            unbounded_budget()
         }
     }
 
