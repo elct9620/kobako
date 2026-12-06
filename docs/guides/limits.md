@@ -1,7 +1,7 @@
 # Resource Limits
 
-Each Invocation runs under caps fixed when the Sandbox is built. A cap reached
-stops that run alone, and the Sandbox serves the next one unharmed.
+Each invocation runs under caps fixed when the sandbox is built. A cap reached
+stops that run alone, and the sandbox serves the next one unharmed.
 
 ```ruby
 sandbox = Kobako::Sandbox.new(
@@ -53,25 +53,25 @@ Each cap has a default and its own way to end a run.
 
 ## Cap Scope
 
-Each cap measures one span, so a reused Sandbox never accumulates against a
+Each cap measures one span, so a reused sandbox never accumulates against a
 global budget.
 
 | Cap | Measures |
 |---|---|
-| `timeout` | wall time inside the guest, Service calls included |
+| `timeout` | wall time inside the guest, service calls included |
 | `cpu_timeout` | the run's `usage.cpu_time` |
-| `setup_timeout` | instantiating a Guest Binary and reading its ABI version, not compiling it |
-| `memory_limit` | memory, table, and GC heap growth past what the Guest Binary declares |
+| `setup_timeout` | instantiating a guest binary and reading its ABI version, not compiling it |
+| `memory_limit` | memory, table, and GC heap growth past what the guest binary declares |
 | `open_file_limit` | each descriptor, socket, lookup, HTTP request, and header list one run holds |
 
-`setup_timeout` applies the first time a path is loaded, and later Sandboxes on
+`setup_timeout` applies the first time a path is loaded, and later sandboxes on
 that path skip the check.
 
 ## Host Overhead
 
 What the host holds for a run sits outside `memory_limit`, as a virtual
 machine's runtime sits outside its RAM. Each kind is a count the run already has
-times a fixed size. A Host App adds them up for one run's worst case.
+times a fixed size. A host app adds them up for one run's worst case.
 
 | Held for the run | Count | Each at most |
 |---|---|---|
@@ -85,13 +85,13 @@ times a fixed size. A Host App adds them up for one run's worst case.
 | a name's virtual addresses | the run | 131070 addresses |
 | one host call's copy of guest data | one at a time | `memory_limit`, or 128 MiB with none |
 
-A nested run from a Service is a run of its own, counted apart. The host
+A nested run from a service is a run of its own, counted apart. The host
 kernel's socket buffers grow as the host's `tcp_rmem` and `tcp_wmem` allow, up
 to about 10 MiB per connection on Linux.
 
 ## Host Descriptors
 
-Every run and the Host App share one process's descriptors, so the default of
+Every run and the host app share one process's descriptors, so the default of
 16 keeps one run from taking them all. The cap counts descriptors, as Linux's
 `RLIMIT_NOFILE` does, so the host holds more than it counts in two places.
 
@@ -99,7 +99,7 @@ Every run and the Host App share one process's descriptors, so the default of
 |---|---|---|
 | the standard three and the root | 1 each | — |
 | a file, a socket, an HTTP request, a lookup | 1 each | — |
-| an Overlay directory | 1 | a directory for each Bind Layer holding it |
+| an overlay directory | 1 | a directory for each Bind layer holding it |
 | a connection closed with bytes unsent | 0 | its socket and its place in `open_connection_limit`, until the peer takes them |
 
 Sixteen leaves twelve past the standard three and the root, so six files stay
@@ -109,12 +109,12 @@ open with every connection open.
 
 Besides each run's own, the process's Binds keep up to 64 host directories
 between them for walks. Those give way whenever the host runs out, and a Bind
-the Host App let go of holds its root until Ruby collects it.
+the host app let go of holds its root until Ruby collects it.
 
 | Choose | Because |
 |---|---|
 | `open_file_limit` above what the host leaves | each run's descriptors stay its own |
-| a higher process limit, as `ulimit -n` | collected Binds and runs fit beside the Host App |
+| a higher process limit, as `ulimit -n` | collected Binds and runs fit beside the host app |
 
 ## Network Caps
 
@@ -126,7 +126,7 @@ connection past any of them raises `Errno::EAGAIN` in the guest, a lookup
 |---|---|
 | `open_connection_limit` | each dialed socket, request, and lookup one run holds open at once |
 | `connection_limit` | each lookup, dial, and request one run makes, failed ones included |
-| the process's | every Sandbox's open connections together, none by default |
+| the process's | every sandbox's open connections together, none by default |
 
 `connection_limit` counts what leaves the host, as a Worker counts its
 subrequests. A request spends one for its lookup and first address, and one more
@@ -140,8 +140,8 @@ nothing.
 | a socket to a new name | 2, its lookup and dial | 25 sockets |
 | a socket to a name already looked up | 1 | 49 sockets after the first |
 
-What every Sandbox holds together is the Host App's to size, through how many
-runs it lets in at once times `open_connection_limit`. Only a Rust Host App sets
+What every sandbox holds together is the host app's to size, through how many
+runs it lets in at once times `open_connection_limit`. Only a Rust host app sets
 the process's limit. Lowering it closes nothing already open, and the next
 connection is refused.
 

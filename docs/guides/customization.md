@@ -55,25 +55,25 @@ Each row is one seam a third party can fill, with the endpoint it sits on.
 
 | Point | Interface | Endpoint | Grade |
 |---|---|---|---|
-| Payload Codec | `MrbGuest::Codec: PayloadCodec` | guest | replaceable · methods append-only |
-| Payload Codec | the byte-level payload surface, `msgpack` feature off | Rust SDK | stable |
+| Payload codec | `MrbGuest::Codec: PayloadCodec` | guest | replaceable · methods append-only |
+| Payload codec | the byte-level payload surface, `msgpack` feature off | Rust SDK | stable |
 | Capability set | `MrbGuest::init_gems` | guest | replaceable |
 | Flags | `MrbGuest::apply_flag` | guest | replaceable |
 | Invocation flow | a `Guest` method implemented rather than forwarded | guest | replaceable · methods append-only |
 | The whole guest | `impl kobako_core::Guest` + `export_guest!` | guest | replaceable · methods append-only |
 | Wasm engine | `impl Runtime` + `GuestInstance`, handed to `Sandbox::with_runtime` | Rust SDK | experimental |
 | Wasm engine | `impl Runtime` + `DispatchHandler` + `Yielder` | a frontend of your own | experimental |
-| Filesystem | `impl FileSystemType` + `InodeOperations` + `FileOperations` + `DentryOperations`, behind a Mount | Rust SDK | replaceable · methods append-only |
+| Filesystem | `impl FileSystemType` + `InodeOperations` + `FileOperations` + `DentryOperations`, behind a mount | Rust SDK | replaceable · methods append-only |
 | Host sleep, for a lock or for I/O | `impl Parker`, handed once to `sched::register_parker` | a frontend of your own | experimental |
 | Network policy | `impl Policy<Name>`, `Policy<Connection>`, or `Policy<Request>`, handed to a `network::Builder` | Rust SDK | replaceable |
 | Credential | `impl CredentialSource`, handed to `Credential::new` | Rust SDK | replaceable |
-| Protocol Family | `impl ProtocolFamily`, handed to `Options::network` or `kobako_wasmtime::Config::network` by `Backends::new` | Rust SDK | replaceable · methods append-only |
+| Protocol family | `impl ProtocolFamily`, handed to `Options::network` or `kobako_wasmtime::Config::network` by `Backends::new` | Rust SDK | replaceable · methods append-only |
 | Resolver | `impl Resolver`, handed to `Options::network` or `kobako_wasmtime::Config::network` by `Backends::new` | Rust SDK | replaceable · methods append-only |
 | The network, for a test | `Mock`, handed as both of the above; `Kobako::Network::Mock` as `Sandbox.new(network:)` | Rust SDK, Ruby gem | replaceable |
 | Run trace | an object answering `emit(execution, error)`, handed to `Kobako.subscribe` or `Sandbox.new(subscribers:)`; `Kobako::OpenTelemetry::Subscriber` is kobako's own | Ruby gem | replaceable |
 | security module | `impl SecurityOperations`, handed to `kobako_wasmtime::Config::security` | Rust SDK | replaceable · methods append-only |
 
-A Wasm engine, Wasm Driver, or Frontend of your own stays experimental while kobako builds its own WASI host layer, which reshapes everything beneath `Runtime`.
+A Wasm engine, Wasm driver, or frontend of your own stays experimental while kobako builds its own WASI host layer, which reshapes everything beneath `Runtime`.
 
 ### Graded Names
 
@@ -96,17 +96,17 @@ A re-export keeps the grade of what it re-exports. The `kobako` root re-exports
 `Usage`, `Delays`, `Delay`, `Event`, `Fault`, `FaultKind`, `Access`, `Policy`, `MountRequest`, `Profile`, and `Filesystem`.
 `kobako::trace` re-exports what an `Event` is made of: `Event`, `SpanId`, `Key`, `Phase`, and `Value`.
 `kobako::filesystem` re-exports `kobako_runtime::filesystem`, which names every type
-a Filesystem's operations take, so each name there keeps the grade above.
+a filesystem's operations take, so each name there keeps the grade above.
 `kobako::network` re-exports `kobako_runtime::network`.
 
 ### Fixed Pillar
 
-Two things stay fixed, and the Ruby Frontend takes no Codec seam.
+Two things stay fixed, and the Ruby frontend takes no codec seam.
 
 | Fixed | Why |
 |---|---|
-| the **Envelope** and the **ABI surface** | the same for every assembly, which makes the parts interchangeable at all |
-| the Ruby Frontend's Codec, MessagePack | Ruby's native choice, which the gem speaks directly |
+| the **envelope** and the **ABI surface** | the same for every assembly, which makes the parts interchangeable at all |
+| the Ruby frontend's codec, MessagePack | Ruby's native choice, which the gem speaks directly |
 
 Both wire parts live in `kobako-transport`, which depends on nothing, so an
 implementer picks up the fixed pillar without anyone else's choices
@@ -114,13 +114,13 @@ implementer picks up the fixed pillar without anyone else's choices
 
 ## Payload Codec
 
-A Codec owns the payload positions and nothing else. The Envelope routes and
-attributes without reading a payload byte, so a new Codec leaves the Envelope, the
+A codec owns the payload positions and nothing else. The envelope routes and
+attributes without reading a payload byte, so a new codec leaves the envelope, the
 ABI, and the version untouched.
 
-A guest fills the positions its Codec serves. A Rust host reaches every position,
+A guest fills the positions its codec serves. A Rust host reaches every position,
 because each has a byte-level entry, and the `msgpack` feature adds the bundled
-Codec's spelling beside it.
+codec's spelling beside it.
 
 | Position | Byte-level entry | `msgpack` spelling |
 |---|---|---|
@@ -128,37 +128,37 @@ Codec's spelling beside it.
 | `run` payload | `RunPayload::from_bytes`, `RunPayload::from_fn` | `RunPayload::from_values` |
 | yield | `Yielder::call_payload` | `Yielder::call_values` |
 | invocation result | `Execution::payload` | `Execution::value` |
-| object behind a Handle | `Handles::resolve`, `Execution::resolve` | `resolve_as` |
+| object behind a handle | `Handles::resolve`, `Execution::resolve` | `resolve_as` |
 
-A Handle is resolved by id, since spelling a Handle is the Codec's job and reaching
+A handle is resolved by id, since spelling a handle is the codec's job and reaching
 the object is not. Each spelling is a thin wrapper over its entry, so another
-Codec's overlay is written outside the SDK as extension traits over the same entries.
+codec's overlay is written outside the SDK as extension traits over the same entries.
 
 ### Codec Obligations
 
-A Codec fills positions, not an encoding. Writing a value is the floor every Codec
+A codec fills positions, not an encoding. Writing a value is the floor every codec
 owes. Each other position it serves or refuses as unserved, so a missing feature
 reads apart from a broken guest.
 
 | Position | What serving it obliges | Why |
 |---|---|---|
-| Yield Reply ok body, Outcome ok body | one value — **the floor** | every Invocation answers an Outcome |
-| Call payload, Run payload | positional and keyword arguments, distinguishably | `public_send` and an entrypoint do not interchange them |
-| Yield Call | the arguments alone, as a plain list | a yield carries no keywords |
+| Yield reply ok body, outcome ok body | one value — **the floor** | every invocation answers an outcome |
+| Call payload, run payload | positional and keyword arguments, distinguishably | `public_send` and an entrypoint do not interchange them |
+| Yield call | the arguments alone, as a plain list | a yield carries no keywords |
 
-How an unserved position refuses, and why a Call owes its Reply, is specified in
+How an unserved position refuses, and why a call owes its reply, is specified in
 [codec](../spec/behavior/codec.md). Keep keywords apart from the rest arguments: a
-Codec folding them together makes `KV.get(key, limit: 9)` lose `limit:` with nothing
+codec folding them together makes `KV.get(key, limit: 9)` lose `limit:` with nothing
 raising.
 
-A Handle representation is optional. Without one, Handles ride only the Envelope's
+A handle representation is optional. Without one, handles ride only the envelope's
 `target` field: a guest still reaches a stateful receiver and only forgoes passing
-Handles as arguments. A Reply's fault body is no Codec position either. A Fault is
-kobako's own data and rides the Envelope, so a Codec neither encodes nor reads one.
+handles as arguments. A reply's fault body is no codec position either. A fault is
+kobako's own data and rides the envelope, so a codec neither encodes nor reads one.
 
 ### Naming the Codec
 
-A guest shell names its Codec once, on the associated type.
+A guest shell names its codec once, on the associated type.
 
 ```rust
 impl MrbGuest for MyGuest {
@@ -170,7 +170,7 @@ impl MrbGuest for MyGuest {
 A Rust host names its choice by what it builds against. Every `msgpack` spelling,
 including the `Value` they speak, lives in the `msgpack` module rather than the crate
 root. Turning the feature off removes a spelling rather than leaving a hole, and a
-host with its own Codec then implements the byte-level surface. `run` takes
+host with its own codec then implements the byte-level surface. `run` takes
 whichever payload it is handed, so the feature governs what a host is offered, never
 what it can reach.
 
@@ -183,14 +183,14 @@ app rescues it the same whichever codec met it.
 | a result it cannot read | `Error::invalid_result`, with its own account as the diagnostic |
 | a result naming a handle the invocation never issued | `Error::unknown_handle` |
 
-A type implementing two Codecs' receiver traits has two `into_receiver` in scope.
+A type implementing two codecs' receiver traits has two `into_receiver` in scope.
 Name one (`ValueReceiver::into_receiver(kv)`): binding an object is choosing the
-Codec the guest reaches it through.
+codec the guest reaches it through.
 
 ### Codec-free Builds
 
 Replaceability is a property of the dependency graph, not a flag. Each tier reaches
-a Codec only where it asks for one.
+a codec only where it asks for one.
 
 | Crate | Codec it reaches |
 |---|---|
@@ -200,13 +200,13 @@ a Codec only where it asks for one.
 | `kobako` (Rust SDK) | the `Value` surface, `msgpack` on by default |
 
 A shell naming its own `MrbGuest::Codec` never asks for `msgpack`. The SDK defaults
-to a Codec because an embedder names it directly; with the feature off it reaches no
-payload Codec.
+to a codec because an embedder names it directly; with the feature off it reaches no
+payload codec.
 
 `crates:graph` and `wasm:graph` hold each tier to that table in the default gate, on
 every push and pull request. A tier's tests are held to it too, since a library whose
-tests still need a Codec has not moved it out of the code. A `[dev-dependencies]`
-Codec is allowed, because no consumer installs it.
+tests still need a codec has not moved it out of the code. A `[dev-dependencies]`
+codec is allowed, because no consumer installs it.
 
 ## Capability Set
 
@@ -257,11 +257,11 @@ Counter::mark_carriers(mrb)?;
 ### Reaching the Host
 
 A gem that reaches the host names one more tier: `kobako-mruby`, whose `dispatch`
-rounds one Call through the host. A method taking a block passes it along, as the
+rounds one call through the host. A method taking a block passes it along, as the
 block read off its own frame or `None`; that is the whole obligation. A guest that
 is not mruby calls `kobako_core::proxy::dispatch` directly and states the
-`block_given` bit itself. A yield names the open Call whose block it runs. So the
-guest counts every Call it has open, block or not, from `0` at the outermost.
+`block_given` bit itself. A yield names the open call whose block it runs. So the
+guest counts every call it has open, block or not, from `0` at the outermost.
 
 ```text
 gem ---> dispatch (a) ---> Service
@@ -269,10 +269,10 @@ gem ---> dispatch (a) ---> Service
             +--- yield (b) ---+
 ```
 
-- (a) `dispatch(target, method, Option<Proc>, payload)`; the block parks for the Call.
+- (a) `dispatch(target, method, Option<Proc>, payload)`; the block parks for the call.
 - (b) A yield downcall re-enters while the `dispatch` frame is still on the stack.
 
-That tier carries no payload Codec, so the gem still names its own. It encodes the
+That tier carries no payload codec, so the gem still names its own. It encodes the
 payload before calling and decodes the answer after, so a guest-side raise stays
 clear of the parked block.
 
@@ -280,7 +280,7 @@ clear of the parked block.
 
 `MrbGuest::apply_flag` receives each flag the host set, before any binding or snippet,
 and answers whether the shell recognises it. The default recognises none. An `Err`
-means the Guest Binary could not start the run, which the host raises as `SandboxError`.
+means the guest binary could not start the run, which the host raises as `SandboxError`.
 
 ```rust
 fn apply_flag(mrb: &Mrb, flag: &Flag) -> Result<bool, Error> {
@@ -302,7 +302,7 @@ The host marks each flag, so the marking follows what a skipped flag would chang
 | enables something a script uses | critical | fails with `UnsupportedFlagError` |
 | imposes a restriction | critical | fails rather than run unrestricted |
 
-The Host App sets each flag for every Invocation, critical unless marked advisory.
+The host app sets each flag for every invocation, critical unless marked advisory.
 
 ```ruby
 sandbox.flag(:strict_mode)                         # critical
@@ -319,7 +319,7 @@ the difference.
 
 | Replace | Implement | Obligation |
 |---|---|---|
-| one invocation flow | that `Guest` method, not forwarded | answer with its Outcome, Yield Reply, or Compile Reply |
+| one invocation flow | that `Guest` method, not forwarded | answer with its outcome, yield reply, or compile reply |
 | the whole guest | `kobako_core::Guest` + `export_guest!` | the ABI's exports, import, and version |
 
 `MrbGuest` provides `eval`, `run`, `yield_to_block`, and `compile` over mruby. A non-mruby guest
@@ -329,32 +329,32 @@ shipped shell is not privileged. The ABI is in
 
 ## Wasm Engine
 
-`crates/kobako-runtime` is the Engine-free layer, and `crates/kobako-wasmtime` is
-one Wasm Driver built on it. A Wasm Driver of your own carries the Rust SDK above it
+`crates/kobako-runtime` is the engine-free layer, and `crates/kobako-wasmtime` is
+one Wasm driver built on it. A Wasm driver of your own carries the Rust SDK above it
 through `Sandbox::with_runtime`. Every part below is experimental: kobako promises
 none of it while its own WASI host layer reshapes the runtime.
 
 | Part | Names |
 |---|---|
 | Engine seams | `Runtime`, `DispatchHandler`, `Yielder` |
-| host ABI endpoint | `endpoint`, over a `GuestInstance` the Wasm Driver implements |
+| host ABI endpoint | `endpoint`, over a `GuestInstance` the Wasm driver implements |
 | files | `vfs`, with `File` and `cp_new_stat` |
-| declared Profile | `Profile`, with `clock_due` for a wait |
+| declared profile | `Profile`, with `clock_due` for a wait |
 | per-invocation types | `Snapshot`, `Completion`, `Capture`, `Usage`, `Trap` |
 
 `File` answers what a guest may do with an open file, and `cp_new_stat` what it sees
-of an entry under its Cred's profile.
+of an entry under its cred's profile.
 
-The Rust SDK takes a Wasm Driver at `Sandbox::with_runtime` and keeps the whole tier
-above it: Catalog, Handles, snippet replay, Extension composition. `Sandbox::new` is
+The Rust SDK takes a Wasm driver at `Sandbox::with_runtime` and keeps the whole tier
+above it: catalog, handles, snippet replay, extension composition. `Sandbox::new` is
 the same path with the bundled `kobako_wasmtime::Driver`.
 
 ### Engine Encoding
 
-A Wasm Driver encodes each ABI onto its Engine, and the runtime beneath it decides
+A Wasm driver encodes each ABI onto its engine, and the runtime beneath it decides
 every answer (→ [`isolation/README.md`](../isolation/README.md)).
 
-| Imports a Guest Binary links | The Driver answers them through |
+| Imports a guest binary links | The driver answers them through |
 |---|---|
 | preview1's descriptor calls, `fd_*`, `path_*`, `poll_oneoff` | `vfs` and a descriptor table |
 | `wasi:sockets`, `wasi:http`, and the `wasi:io` they stand on | `net::Namespace` and a resource table |
@@ -362,37 +362,37 @@ every answer (→ [`isolation/README.md`](../isolation/README.md)).
 
 ### Engine Options
 
-Only the Profile and each Invocation's Grants cross that seam. The Engine's own caps
-are configured where the Wasm Driver is built
+Only the profile and each invocation's grants cross that seam. The engine's own caps
+are configured where the Wasm driver is built
 (→ [runtime](../spec/behavior/runtime.md)).
 
 | Option | Left at its default |
 |---|---|
 | `Runtime::compile` | compiles nothing; the SDK replays the preloaded source |
-| `Runtime::supports` | supports no Grant; the SDK refuses a Mount |
-| `Runtime::profile` | required; the SDK checks the Profile it declares |
+| `Runtime::supports` | supports no grant; the SDK refuses a mount |
+| `Runtime::profile` | required; the SDK checks the profile it declares |
 
 ### Engine-free Builds
 
-As with the Codec, the Engine's replaceability is a property of the dependency graph.
+As with the codec, the engine's replaceability is a property of the dependency graph.
 
 | `kobako` build | Way in |
 |---|---|
 | `wasmtime` feature on (default) | `Sandbox::new` or `Sandbox::with_runtime` |
-| `wasmtime` feature off | `Sandbox::with_runtime` only; no Engine reached |
+| `wasmtime` feature off | `Sandbox::with_runtime` only; no engine reached |
 
 `crates:graph` holds the SDK to that table in the default gate, on every push and
 pull request.
 
-The Ruby Frontend takes no such seam. `Kobako::Runtime` is pinned to
-`kobako_wasmtime::Driver`, so choosing an Engine there means choosing a different
-Frontend.
+The Ruby frontend takes no such seam. `Kobako::Runtime` is pinned to
+`kobako_wasmtime::Driver`, so choosing an engine there means choosing a different
+frontend.
 
 ## Filesystem
 
-A Filesystem made from any `impl FileSystemType` plugs in behind a Mount, and an
-Overlay stacks Filesystems as Layers. The Mount decides what a guest may do, so the
-Filesystem behind it need not.
+A filesystem made from any `impl FileSystemType` plugs in behind a mount, and an
+overlay stacks filesystems as layers. The mount decides what a guest may do, so the
+filesystem behind it need not.
 
 ```text
 FileSystemType --> Filesystem --> Mount (a) --> guest
@@ -401,7 +401,7 @@ FileSystemType --> Filesystem --> Mount (a) --> guest
 ```
 
 - (a) Placed at a guest path; it allows reading, or reading and writing.
-- (b) The Overlay stacks Filesystems; it is mounted as one Filesystem.
+- (b) The overlay stacks filesystems; it is mounted as one filesystem.
 
 What each method owes is in the rustdoc of `FileSystemType`, `InodeOperations`,
 `FileOperations`, and `DentryOperations`, which an editor shows as you implement them.

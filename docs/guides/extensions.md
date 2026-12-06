@@ -1,35 +1,35 @@
 # Extensions
 
-An **Extension** teaches guest code a native-style constant. It bundles a guest idiom
+An **extension** teaches guest code a native-style constant. It bundles a guest idiom
 (mruby `source`) with an optional host `backend`. Pure operations such as `Storage.join`
 stay in-guest; privileged ones such as `Storage.read` dispatch to the host backend like
-any bound Service.
+any bound service.
 
 | Part | Lives in |
 |---|---|
 | behavior, setup refusals included | [`spec/behavior/extension.md`](../spec/behavior/extension.md) |
 | the contract in use, a worked example | this document |
-| a concrete Extension | the Host App or a third-party gem |
+| a concrete extension | the host app or a third-party gem |
 
-kobako ships no concrete Extension, only the contract and the `#install` consumer.
+kobako ships no concrete extension, only the contract and the `#install` consumer.
 The [DSL example](../../examples/dsl/) is a worked builder idiom whose every dialect lives on the host.
-The `Storage` used below is illustrative; a Guest Binary's own `File` is reached
-through a Mount instead.
+The `Storage` used below is illustrative; a guest binary's own `File` is reached
+through a mount instead.
 
 ## Extension Contract
 
-An Extension is any object exposing four readers. `Kobako::Extension` is the bundled
+An extension is any object exposing four readers. `Kobako::Extension` is the bundled
 value type; a conforming object of your own is equally valid.
 
 | Reader | Type | Meaning |
 |---|---|---|
-| `name` | Symbol or String matching `/\A[A-Z]\w{0,65533}\z/` | snippet name and `depends_on` key |
-| `source` | String, mandatory | the mruby idiom, preloaded as a snippet |
+| `name` | `Symbol` or `String` matching `/\A[A-Z]\w{0,65533}\z/` | snippet name and `depends_on` key |
+| `source` | `String`, mandatory | the mruby idiom, preloaded as a snippet |
 | `backend` | `Kobako::Extension::Backend` or `nil` | the host attachment; `nil` stays pure-guest |
-| `depends_on` | Array of Symbol or String | Extensions that must also be installed |
+| `depends_on` | `Array` of `Symbol` or `String` | extensions that must also be installed |
 
 The idiom's locally defined methods run in the guest, and the rest fall through to
-the backend. The `name` is the Extension's identity, independent of any bound path.
+the backend. The `name` is the extension's identity, independent of any bound path.
 
 ## Backend Kinds
 
@@ -40,19 +40,19 @@ duck-types on `path`, `object`, and `provider`.
 | Declaration | Bound object | Choose it for |
 |---|---|---|
 | `object:` | the object itself | a shared read-only backend |
-| `provider:` | a no-argument callable's return value | writable state, fresh each Invocation |
-| neither | `Kobako::Unresolved` | a per-Invocation `ctx.bind` to fill |
+| `provider:` | a no-argument callable's return value | writable state, fresh each invocation |
+| neither | `Kobako::Unresolved` | a per-invocation `ctx.bind` to fill |
 
 The kind is a keyword, never inferred from whether the value is callable, so a
-callable static object is simply `object:`. Per-Invocation freshness is a correctness
+callable static object is simply `object:`. Per-invocation freshness is a correctness
 tool: a writable backend uses `provider:` so its state cannot leak across
-Invocations. Pass one `provider:` to several Extensions to share one resource
+invocations. Pass one `provider:` to several extensions to share one resource
 across their paths.
 
 ## Composition
 
-An installed Extension is a Snippet and, when it has a backend, a Service, both
-held in the Sandbox's Catalog. It adds no wire, Codec, or Guest Binary surface.
+An installed extension is a snippet and, when it has a backend, a service, both
+held in the sandbox's catalog. It adds no wire, codec, or guest binary surface.
 
 ```text
 Extension            Catalog
@@ -60,18 +60,18 @@ Extension            Catalog
   backend       --->   Service at path
 ```
 
-Install every Extension before the first Invocation, which seals `#bind`,
+Install every extension before the first invocation, which seals `#bind`,
 `#preload`, `#install`, `#mount`, and `#flag` and checks each `depends_on`. The seal and the dependency
 check are specified in [extension](../spec/behavior/extension.md).
 
 ## Design Boundaries
 
-Two rules keep an Extension one idiom over at most one host object.
+Two rules keep an extension one idiom over at most one host object.
 
 | Rule | Otherwise |
 |---|---|
 | `source` is mandatory | bind a host object with `#bind` directly |
-| at most one backend per Extension | link several Extensions by `depends_on` |
+| at most one backend per extension | link several extensions by `depends_on` |
 
 The first rule is the `install` / `bind` divide. A capability spanning several
 host-backed constants composes as one idiom and one backend each, joined by
@@ -109,7 +109,7 @@ RUBY
 ```
 
 The host backend is an ordinary duck-typed object, here a fresh in-memory store per
-Invocation so writes never leak.
+invocation so writes never leak.
 
 ```ruby
 storage_ext = Kobako::Extension.new(
@@ -138,7 +138,7 @@ backend: Kobako::Extension::Backend.new(path: "Storage", object: read_only_store
 ## Rust SDK
 
 The Rust SDK, `crates/kobako`, reifies the same contract idiomatically. Behavior is
-parity-pinned to the Ruby Frontend; only the API shape differs.
+parity-pinned to the Ruby frontend; only the API shape differs.
 
 ```rust
 pub trait Extension: Send + Sync {
@@ -159,5 +159,5 @@ pub enum Lifetime {
 // Sandbox::install(&mut self, extension: Arc<dyn Extension>) -> Result<(), Error>
 ```
 
-As in Ruby, one provider is one resource: Extensions handed the same `Arc` share one
-object per Invocation, and distinct providers yield distinct objects.
+As in Ruby, one provider is one resource: extensions handed the same `Arc` share one
+object per invocation, and distinct providers yield distinct objects.

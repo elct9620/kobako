@@ -1,7 +1,7 @@
 # Invocations
 
-An Invocation is one run of guest code, by `#eval` or `#run`. It leaves an
-Execution, the frozen record of what the run produced, wrote, and consumed.
+An invocation is one run of guest code, by `#eval` or `#run`. It leaves an
+`Execution`, the frozen record of what the run produced, wrote, and consumed.
 
 ```
 setup (a) --> seal --> invocation 1 --> Execution
@@ -11,31 +11,31 @@ setup (a) --> seal --> invocation 1 --> Execution
 
 - (a) `bind`, `mount`, `network`, `preload`, `install`, and `flag`.
 
-A Sandbox keeps nothing from one Invocation to the next, so the same Sandbox
+A sandbox keeps nothing from one invocation to the next, so the same sandbox
 serves many of them.
 
 ## Invocation Lifecycle
 
-The first `#eval` or `#run` seals the Sandbox. Services, mounts, network
+The first `#eval` or `#run` seals the sandbox. Services, mounts, network
 entries, snippets, and flags then stay fixed, and a later registration raises
 `FrozenError`.
 
-Each Invocation then takes these steps:
+Each invocation then takes these steps:
 
-1. Resolve this run's bindings: `ctx.bind`, `ctx.mount`, `ctx.network`, and Extension providers.
-2. Start from the canonical boot state, baked into the Guest Binary at build time.
+1. Resolve this run's bindings: `ctx.bind`, `ctx.mount`, `ctx.network`, and extension providers.
+2. Start from the canonical boot state, baked into the guest binary at build time.
 3. Replay the preloaded snippets in insertion order.
 4. Run `eval(source)` or `run(:Target, *args, **kwargs)`.
-5. Return the run's Execution.
-6. Discard the instance, which invalidates its Handles and zeroes its memory.
+5. Return the run's `Execution`.
+6. Discard the instance, which invalidates its handles and zeroes its memory.
 
-For workloads that must stay apart, build a Sandbox per scope: per tenant, per
-submission, per agent session. The Engine and the compiled Guest Binary are
-cached per process, so another Sandbox costs little.
+For workloads that must stay apart, build a sandbox per scope: per tenant, per
+submission, per agent session. The engine and the compiled guest binary are
+cached per process, so another sandbox costs little.
 
 ## Execution Record
 
-An Execution carries the guest value beside the run's output and usage.
+An `Execution` carries the guest value beside the run's output and usage.
 
 ```ruby
 execution = sandbox.eval(<<~RUBY)
@@ -63,7 +63,7 @@ a run that produced none.
 
 ## Error Handling
 
-A run that reaches the guest either returns an Execution or raises one of
+A run that reaches the guest either returns an `Execution` or raises one of
 three classes. You route faults by class, never by message. A mistake in the
 call itself raises before the run, as a Ruby core method raises it:
 `TypeError`, `ArgumentError`, or `RangeError`.
@@ -81,7 +81,7 @@ rescue Kobako::SandboxError => e
 end
 ```
 
-Each error carries the failed run's Execution on `#execution`, with its output
+Each error carries the failed run's `Execution` on `#execution`, with its output
 and usage. A refusal before the guest ran leaves `#execution` `nil`.
 
 ### Error Classes
@@ -95,13 +95,13 @@ Each subclass narrows one of the three roots.
 | `MemoryLimitError` | `TrapError` | `memory_limit` ran out |
 | `NoServiceError` | `ServiceError` | nothing callable is bound there |
 | `ServiceArgumentError` | `ServiceError` | the call would not bind |
-| `HandleExhaustedError` | `SandboxError` | One invocation issued 1,000,000 Handles |
+| `HandleExhaustedError` | `SandboxError` | One invocation issued 1,000,000 handles |
 | `BytecodeError` | `SandboxError` | preloaded bytecode failed validation |
 | `UnsupportedFlagError` | `SandboxError` | a critical flag is unrecognised |
 | `UndefinedEntrypointError` | `SandboxError` | `#run` named no snippet's constant |
 
-A `NoServiceError` also covers a dead Handle and a method the guest may not
-call. A `ServiceArgumentError` also covers a Service raising `ArgumentError`.
+A `NoServiceError` also covers a dead handle and a method the guest may not
+call. A `ServiceArgumentError` also covers a service raising `ArgumentError`.
 
 ### Guest Failures
 
@@ -115,7 +115,7 @@ A `SandboxError` or `ServiceError` from the guest carries where it happened.
 
 ### Host Exceptions
 
-A Service, a mount's block, a Ruby Filesystem, or a network entry's policy or
+A service, a mount's block, a Ruby filesystem, or a network entry's policy or
 credential is your code running inside the run. What it raises splits by class.
 
 | Raised by your code | Result |
@@ -123,15 +123,15 @@ credential is your code running inside the run. What it raises splits by class.
 | a `StandardError` | the guest sees a failure it may rescue |
 | `Interrupt`, `exit`, `throw`, `Timeout` | the run ends; the invocation raises it as is |
 
-Ruby cannot tell an exception your code raised from one another Thread sent
-while it ran. So a `Thread#raise` landing in a Service follows the same split:
+Ruby cannot tell an exception your code raised from one another `Thread` sent
+while it ran. So a `Thread#raise` landing in a service follows the same split:
 a `StandardError` reaches the guest. To stop a run from another `Thread`, raise
 one outside `StandardError`, as `Timeout.timeout(n)` does.
 
 ## Rust SDK
 
 `eval` and `run` return `Result<Execution, Error>`. The outer `Err` means the
-guest never started, while a guest failure rides inside the Execution.
+guest never started, while a guest failure rides inside the `Execution`.
 
 ```rust
 let execution = sandbox.eval(script)?;     // Err: the run never started

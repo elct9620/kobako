@@ -56,12 +56,12 @@ These two tables show what is yours at each level, guest side first.
 
 The ⚠ cells are the traps: the freedom looks available from where you stand, and is not.
 An experimental cell is open to you but promised nothing, while kobako builds its own WASI host layer.
-The other fixed cells surprise nobody: you picked the Ruby gem, so you get its Engine.
+The other fixed cells surprise nobody: you picked the Ruby gem, so you get its engine.
 
 ## L1 Bundled Assembly
 
 L1 is `gem "kobako"` and the `data/kobako.wasm` it ships, with every part chosen for you but one.
-The Profile is yours to lower, and it defaults to hermetic.
+The profile is yours to lower, and it defaults to hermetic.
 
 | Part | Choice |
 |---|---|
@@ -76,7 +76,7 @@ A variant is a different artifact, not a different level.
 
 ## L2 Custom Guest
 
-At L2 you build a Guest Binary of your own, and the Ruby gem drives it unchanged.
+At L2 you build a guest binary of your own, and the Ruby gem drives it unchanged.
 
 | Option | What you build |
 |---|---|
@@ -89,14 +89,14 @@ Build the shell as a `cdylib` for `wasm32-wasip1`, then bake its boot state with
 The shipped shell, `wasm/kobako-wasm/src/guest.rs`, is a working one to start from.
 [`quickjs`](../../examples/quickjs) is another interpreter: a JavaScript guest the gem drives unchanged.
 
-The Codec is not yours here ⚠.
-A guest shell names its Codec on `MrbGuest::Codec`, so the freedom looks available.
-The Ruby Frontend has no matching seam: it speaks MessagePack directly.
-A guest answering in anything else has nothing to answer to, so your own Codec means L3.
+The codec is not yours here ⚠.
+A guest shell names its codec on `MrbGuest::Codec`, so the freedom looks available.
+The Ruby frontend has no matching seam: it speaks MessagePack directly.
+A guest answering in anything else has nothing to answer to, so your own codec means L3.
 
 ## L3 Rust Host
 
-At L3 the `kobako` crate, the Rust SDK, is a second Frontend over the same Wasm Driver, and every part below it is yours.
+At L3 the `kobako` crate, the Rust SDK, is a second frontend over the same Wasm driver, and every part below it is yours.
 
 | Part | How you pick it |
 |---|---|
@@ -105,10 +105,10 @@ At L3 the `kobako` crate, the Rust SDK, is a second Frontend over the same Wasm 
 | Engine | anything satisfying the `kobako-runtime` contract, via `Sandbox::with_runtime` |
 
 The host model is the Rust SDK's ⚠.
-Services bind at constant paths, and Handles are minted per Invocation.
-Extensions compose over preload and bind, and registration seals at the first Invocation.
+Services bind at constant paths, and handles are minted per invocation.
+Extensions compose over preload and bind, and registration seals at the first invocation.
 That shape is what the Rust SDK is, the same one the Ruby gem has.
-Both Frontends are held to the same behavior ([`parity.md`](../process/parity.md)), so a different host model means L4.
+Both frontends are held to the same behavior ([`parity.md`](../process/parity.md)), so a different host model means L4.
 [`plugin-rs`](../../examples/plugin-rs) is a host on the SDK, and [`fixed-schema-rs`](../../examples/fixed-schema-rs) replaces the payload schema with protobuf.
 
 ## L4 Custom Frontend
@@ -117,10 +117,10 @@ At L4 you compose `kobako-transport` and `kobako-runtime` directly and write the
 
 | You inherit | You owe |
 |---|---|
-| the Envelope and the ABI | everything above them |
+| the envelope and the ABI | everything above them |
 
 This is not an exotic path: kobako's own Ruby gem is an L4 assembly, as is any host not written in Rust.
-The gem stands on the same Wasm Driver as the Rust SDK without going through it.
+The gem stands on the same Wasm driver as the Rust SDK without going through it.
 [`wire-rs`](../../examples/wire-rs) assembles a host by hand on `kobako-wasmtime`, `kobako-runtime`, `kobako-transport`, and `kobako-codec`.
 
 ## Further Reading

@@ -1,6 +1,6 @@
 # Services
 
-A Service is a host object the guest reaches by a constant name. It is the
+A service is a host object the guest reaches by a constant name. It is the
 guest's only route to host code, so what you bind is what the guest may call.
 
 ```
@@ -37,19 +37,19 @@ sandbox.eval(<<~RUBY)
 RUBY
 ```
 
-Symbol keyword arguments reach the host method's keywords unchanged.
+`Symbol` keyword arguments reach the host method's keywords unchanged.
 
 | A path that | Raises |
 |---|---|
 | has a segment not matching `/\A[A-Z]\w{0,65533}\z/` | `ArgumentError` |
-| sits under `Kobako`, kept by the Guest Binary | `ArgumentError` |
+| sits under `Kobako`, kept by the guest binary | `ArgumentError` |
 | arrives after the first invocation | `FrozenError` |
 
 ## Per-Invocation Bindings
 
 Some objects belong to one run: the current request, the acting user, a
 per-tenant store. `bind(path)` without an object declares a fillable, and the
-`#eval` or `#run` block fills it through the Context.
+`#eval` or `#run` block fills it through the `Context`.
 
 ```ruby
 sandbox.bind("Req::Current")  # declared, unfilled
@@ -59,17 +59,17 @@ sandbox.eval("Req::Current.user_id") { |ctx| ctx.bind("Req::Current", request) }
 
 | Binding | Lives for | Unfilled call |
 |---|---|---|
-| `bind(path, object)` | the Sandbox | — |
+| `bind(path, object)` | the sandbox | — |
 | `bind(path)` | nothing until filled | `Kobako::ServiceError` |
 | `ctx.bind(path, object)` | one invocation, shadowing either | — |
 
-The Context is spent once the block returns, so a `ctx` kept past it raises
+The `Context` is spent once the block returns, so a `ctx` kept past it raises
 `ArgumentError`. The [multi-tenant example](../../examples/multi-tenant/) runs
 this shape end to end.
 
 ## Service Blocks
 
-A Service method may take a guest block with `&blk` and `yield` into it. The
+A service method may take a guest block with `&blk` and `yield` into it. The
 block runs inside the guest, and its `break`, `next`, `return`, and exceptions
 land where they would through a plain method.
 
@@ -79,17 +79,17 @@ sandbox.bind("Seq::Map", ->(items, &blk) { items.map(&blk) })
 sandbox.eval("Seq::Map.call([1, 2, 3]) { |x| x * 2 }").value # => [2, 4, 6]
 ```
 
-A `yield` that cannot complete raises at the Service's call site, so the
-Service may rescue it. Left unrescued, a `BlockError` hands the guest its own
-exception back, and the others fail the Service call.
+A `yield` that cannot complete raises at the service's call site, so the
+service may rescue it. Left unrescued, a `BlockError` hands the guest its own
+exception back, and the others fail the service call.
 
 | Class | Raised at `yield` when |
 |---|---|
 | `Kobako::BlockError` | the guest block raised |
 | `Kobako::YieldValueError` | an argument cannot cross to the guest |
-| `Kobako::UnsupportedError` | the Guest Binary supports no block |
+| `Kobako::UnsupportedError` | the guest binary supports no block |
 | `Kobako::TrapError` | the guest trapped in the block, by the run's own subclass, as `Kobako::TimeoutError` |
-| `ThreadError` | the block runs off the calling Fiber |
+| `ThreadError` | the block runs off the calling `Fiber` |
 | what another `Thread` raised | it landed while the block ran, which ends the run |
 
 The guest cannot go on after such a raise. The run raises it again when it is
@@ -108,8 +108,8 @@ calling Fiber
   +-- Enumerator.new { blk.call }.next --> ThreadError
 ```
 
-`Enumerator#next` counts as another Fiber, because it runs the body on one.
-Internal iteration such as `each` or `map` stays on the calling Fiber.
+`Enumerator#next` counts as another `Fiber`, because it runs the body on one.
+Internal iteration such as `each` or `map` stays on the calling `Fiber`.
 
 ## Handles
 
@@ -130,16 +130,16 @@ sandbox.eval('Factory::Make.call("Bob")').value       # => #<Greeter @name="Bob"
 
 | Where it crosses | Becomes |
 |---|---|
-| a Service's return, or a `#run` argument | a Handle |
+| a service's return, or a `#run` argument | a handle |
 | a value the guest returns | the original object |
 | any other value the wire cannot carry | `Kobako::SandboxError` |
 
-A Handle names its object only within the invocation that issued it. A `break`
-value from a guest block stays in the guest, so a Handle in it stays a Handle.
+A handle names its object only within the invocation that issued it. A `break`
+value from a guest block stays in the guest, so a handle in it stays a handle.
 
 ### Per-dispatch Handles
 
-Each dispatch that returns an object allocates a new Handle, never deduplicated
+Each dispatch that returns an object allocates a new handle, never deduplicated
 by identity. A fluent chain such as an `ActiveRecord::Relation` binds one per hop.
 
 ```
@@ -151,8 +151,8 @@ User.where(active: true) --call--> Relation 1 --> Handle 1
 
 | Consequence | Why |
 |---|---|
-| one object returned twice is two Handles | the guest cannot tell they alias |
-| every Handle stays live to the invocation's end | there is no per-Handle release |
+| one object returned twice is two handles | the guest cannot tell they alias |
+| every handle stays live to the invocation's end | there is no per-handle release |
 | IDs run to 2^31 - 1, reset per invocation | deep chains stay far inside the range |
 
 ## Rust SDK
@@ -166,7 +166,7 @@ bundled payload shape, and `into_receiver` presents it at that seam.
 | `bind(path)` | `bind_fillable(path)` |
 | `eval(code) { \|ctx\| ctx.bind(...) }` | `eval_with(code, \|ctx\| ctx.bind(...))` |
 | `yield` / `blk.call` | `Yielder::call_values` on the `block` argument |
-| a returned object becoming a Handle | `Handles::alloc`, answered as `Value::Handle(id)` |
+| a returned object becoming a handle | `Handles::alloc`, answered as `Value::Handle(id)` |
 | a private `respond_to_guest?` | `Receiver::responds_to_guest` |
 
 ```rust

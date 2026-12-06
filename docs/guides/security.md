@@ -15,15 +15,15 @@ Mounts have their own guide in [mounts](mounts.md).
 +-----------------------+     +-----------------------+
 ```
 
-- (a) Which Services and Mounts cross the boundary.
+- (a) Which services and mounts cross the boundary.
 - (b) The wire and return-value guardrails.
-- (c) Isolation per Invocation and across Sandboxes.
-- (d) One Sandbox per trust context.
+- (c) Isolation per invocation and across sandboxes.
+- (d) One sandbox per trust context.
 
-The guest reaches outward only through a Service you bound, a Filesystem you
+The guest reaches outward only through a service you bound, a filesystem you
 mounted, or a network entry you gave it. Guest code can name any `MyService::KV`
 path, but a forged name resolves only to something you bound. **What you bind,
-mount, and give as network, and each object's Exposure, is the real authorization
+mount, and give as network, and each object's exposure, is the real authorization
 gate.**
 
 ## Built-in Guarantees
@@ -35,11 +35,11 @@ feature that specifies it.
 |---|---|
 | a bound object exposes only what it defines itself | [transport-boundary](../spec/behavior/transport-boundary.md) |
 | reflection, eval, and methods mixed into every object never cross, whatever an object permits | [transport-boundary](../spec/behavior/transport-boundary.md) |
-| the guest cannot forge or dereference a Handle | [transport-boundary](../spec/behavior/transport-boundary.md) |
-| each Invocation starts from the same boot state | [sandbox](../spec/behavior/sandbox.md) |
-| a binding belongs to its own Sandbox | [services](../spec/behavior/services.md) |
+| the guest cannot forge or dereference a handle | [transport-boundary](../spec/behavior/transport-boundary.md) |
+| each invocation starts from the same boot state | [sandbox](../spec/behavior/sandbox.md) |
+| a binding belongs to its own sandbox | [services](../spec/behavior/services.md) |
 | no ambient filesystem, environment, or socket | [runtime](../spec/behavior/runtime.md) |
-| a path the guest gives stays within its Mount, and the Mount's access holds | [runtime](../spec/behavior/runtime.md) |
+| a path the guest gives stays within its mount, and the mount's access holds | [runtime](../spec/behavior/runtime.md) |
 | a socket reaches only what an endpoint admits | [network](../spec/behavior/network.md) |
 | a name is looked up only when an endpoint names it | [network](../spec/behavior/network.md) |
 | a credential leaves only over HTTPS, to the host it binds | [network](../spec/behavior/network.md) |
@@ -47,25 +47,25 @@ feature that specifies it.
 | timeout, memory cap, and output clipping fail cleanly | [sandbox](../spec/behavior/sandbox.md) |
 | the guest holds no more files open than its cap | [sandbox](../spec/behavior/sandbox.md) |
 | a Tmpfs holds no more than its size | [filesystem](../spec/behavior/filesystem.md) |
-| a value the wire cannot carry becomes a Handle or a controlled error | [transport-dispatch](../spec/behavior/transport-dispatch.md) |
+| a value the wire cannot carry becomes a handle or a controlled error | [transport-dispatch](../spec/behavior/transport-dispatch.md) |
 
 ## Profiles
 
 Profiles are ordered `permissive < hermetic`; `Sandbox.new(profile:)` requests
-one and defaults to `:hermetic`. The profiles differ in what the guest reads of time, entropy, and a Mount's entries.
+one and defaults to `:hermetic`. The profiles differ in what the guest reads of time, entropy, and a mount's entries.
 
-| Profile | Clocks and entropy | A Mount's entries | Everything else |
+| Profile | Clocks and entropy | A mount's entries | Everything else |
 |---|---|---|---|
 | `hermetic` | frozen clock, constant entropy | every time at the epoch, an invocation's own inode numbers | no ambient filesystem, `ENV`, or socket |
 | `permissive` | live host time and entropy | real times, a hashed inode number | same as `hermetic` |
 
 Either profile's inode number tells entries apart. A permissive hash hides host numbers; a hermetic guest counts up to 32,768 entries as it meets them.
 
-`hermetic` keeps the guest deterministic except for values a Service injects or a
+`hermetic` keeps the guest deterministic except for values a service injects or a
 network entry brings.
 Requesting `:permissive` trades that reproducibility for real time and entropy;
 every other guarantee holds on both profiles. Live time and entropy reach only a
-third-party guest. The bundled Guest Binaries read no clock, using one only to
+third-party guest. The bundled guest binaries read no clock, using one only to
 bound a wait, and give scripts no randomness.
 
 The request is also a floor. Keep the default when the engine is swappable. An
@@ -83,7 +83,7 @@ leaves the host exposed in its own way.
 | `timeout` | a thread held for as long as the guest runs |
 | `timeout`, with a network | a socket a silent peer holds open as long as the run |
 | `timeout`, with `cpu_timeout` set | the same: `cpu_timeout` ends no guest that waits |
-| `setup_timeout` | `Sandbox.new` held for as long as the Guest Binary takes to start |
+| `setup_timeout` | `Sandbox.new` held for as long as the guest binary takes to start |
 | `memory_limit` | 4 GiB of memory, 128 MiB per host call |
 | `stdout_limit`, `stderr_limit` | host memory without bound, read back after the run ends |
 | `open_file_limit` | host descriptors for each file or directory open beneath a Bind |
@@ -101,7 +101,7 @@ untrusted code.
 ## Network
 
 kobako keeps a socket to what an endpoint admits. What the endpoint itself does
-with what the guest sends is yours to judge, as a Service's behavior is.
+with what the guest sends is yours to judge, as a service's behavior is.
 
 ```
 guest name --> endpoint names it? --> host resolver --> address in its sets?
@@ -150,8 +150,8 @@ echoed by definition, so kobako swaps nothing into one and refuses one with a bo
 ### Timing Reference
 
 A network entry hands the guest a clock. A script sends a request the endpoint
-answers after a known delay, calls a Service, then asks with a zero timeout
-whether the answer arrived. That tells it whether the Service ran longer than
+answers after a known delay, calls a service, then asks with a zero timeout
+whether the answer arrived. That tells it whether the service ran longer than
 the delay.
 
 | Service time difference | What one run tells apart |
@@ -163,7 +163,7 @@ kobako adds no jitter: noise only raises the samples an attacker averages, as
 Cloudflare Workers and the Lucky 13 authors found. The counts are your levers
 instead. `connection_limit` bounds the samples one run takes, so lower it for a
 script that needs few requests. You decide how many runs a script gets. Keep a
-Service's run time independent of any secret it does not return, or give a
+service's run time independent of any secret it does not return, or give a
 script that holds a network entry few runs.
 
 ### Trust Roots
@@ -201,13 +201,13 @@ the guest's own memory, which the host already treats as hostile.
 
 | Blob | Pass it to `preload(binary:)` |
 |---|---|
-| unmodified compiler output of the Guest Binary's mruby release | yes |
+| unmodified compiler output of the guest binary's mruby release | yes |
 | anything else, such as an upload or a hand-edited dump | no; preload the source instead |
 
 ## Guest Advisories
 
 An advisory against the guest's mruby stays inside the Wasm sandbox, as a hostile
-blob does. The table lists those that reach the bundled Guest Binary.
+blob does. The table lists those that reach the bundled guest binary.
 
 | Advisory | What a script reaches | Fixed by |
 |---|---|---|
@@ -215,26 +215,26 @@ blob does. The table lists those that reach the bundled Guest Binary.
 
 ## Service Design
 
-A Service is the one place untrusted code touches your application, so each
+A service is the one place untrusted code touches your application, so each
 binding is a capability you hand out. Ask these questions before you bind one.
 
 | Concern | Lever |
 |---|---|
-| Trust Context | one Sandbox per principal |
+| Trust Context | one sandbox per principal |
 | Exposed Methods | bind a purpose-built object |
 | Self-gating Objects | a private `respond_to_guest?` |
 | Input Validation | reject at method entry |
 | External Effects | allowlist the resolved resource |
 | Returned Values | return terminal values |
-| Work Volume | budget each Invocation |
+| Work Volume | budget each invocation |
 
 ### Trust Context
 
-A Sandbox's bindings *are* its capability set, so one Sandbox shared across contexts
+A sandbox's bindings *are* its capability set, so one sandbox shared across contexts
 turns every binding into ambient authority for all of them. Build one per principal
 — per user, agent session, or submission — and bind only what that context may
 touch. Finish every `bind`, `install`, `mount`, `preload`, and `flag` before the
-first Invocation; the Sandbox refuses each of them from then on.
+first invocation; the sandbox refuses each of them from then on.
 
 ```ruby
 def sandbox_for(session)
@@ -270,20 +270,20 @@ classes from a gem's or the standard library's, and reflective names never cross
 | Case | What the guest meets | Do instead |
 |---|---|---|
 | a class you did not write, such as `Pathname` | its Ruby-source methods, `#rmtree` and `#mkpath` among them | bind your own class, or narrow with `respond_to_guest?` |
-| a Service method named `send`, `eval`, `binding`, `method`, … | a proxy refusal, or for `send` the guest's own `Kernel#send` | rename it; never reuse names across trust layers |
+| a service method named `send`, `eval`, `binding`, `method`, … | a proxy refusal, or for `send` the guest's own `Kernel#send` | rename it; never reuse names across trust layers |
 
 ### Self-gating Objects
 
 A bound object, or anything crossing back as a `Kobako::Handle`, may define a private
 `respond_to_guest?(name)` that decides which names the guest may call. Answer
 `false` for every name and the object is **opaque**: the guest carries it to another
-Service but reads nothing. That is the bearer-token shape a credential wants.
+service but reads nothing. That is the bearer-token shape a credential wants.
 
 Answer `true` for a subset, such as `name == :public_id`, to expose exactly those.
 The predicate chooses among the methods written in Ruby and the names the object
 answers dynamically. A method built into Ruby stays refused, however it was reached.
 So does one a library mixes into every object, such as ActiveSupport's `try` or
-`to_json`; define a Service's own `to_json` to expose one. Keep the predicate
+`to_json`; define a service's own `to_json` to expose one. Keep the predicate
 private all the same. The rules
 live in [transport-boundary](../spec/behavior/transport-boundary.md).
 
@@ -327,7 +327,7 @@ end
 ### Input Validation
 
 Every argument arrives from untrusted code. It may pass `2.5` where you expect an
-Integer, a negative count, or a value large enough to exhaust memory. Reject bad
+`Integer`, a negative count, or a value large enough to exhaust memory. Reject bad
 type, range, and encoding (CR/LF, NUL) at the method entry. A quiet coercion is a
 host-side defect the sandbox cannot catch.
 
@@ -341,7 +341,7 @@ sandbox.bind("Text::Repeat", ->(str, n) {
 ### External Effects
 
 An allowlisted name can resolve to an internal address at use time (DNS rebinding).
-A Service that reaches the network, disk, or another system should allowlist what it
+A service that reaches the network, disk, or another system should allowlist what it
 permits rather than denylist what it forbids. Verify the *resolved resource*, not the
 name the guest handed you, and re-check on every redirect hop.
 
@@ -361,30 +361,30 @@ sandbox.bind("Net::Get", ->(url) {
 A return the wire cannot carry crosses as a `Kobako::Handle`, and its own methods
 become reachable. Return the data the guest needs as a terminal value, not a host
 object it can keep calling into. When the guest must hold the object itself, give it
-a `respond_to_guest?` that seals or narrows its Exposure.
+a `respond_to_guest?` that seals or narrows its exposure.
 
 ```ruby
 sandbox.bind("Search::Docs", ->(q) { index.query(q).map(&:title) })  # => ["...", "..."]
 sandbox.bind("Search::Hit",  ->(q) { index.query(q).first })         # => a Handle whose own methods dispatch back
 ```
 
-A returned collection holding host objects crosses as one Handle too, and the
+A returned collection holding host objects crosses as one handle too, and the
 guest cannot index into it. Map it to terminal values on the host side.
 
-The same applies to failures. An exception a Service raises reaches the guest as
+The same applies to failures. An exception a service raises reaches the guest as
 `<class>: <message>` fault text, and an `ArgumentError` as its message alone. Rescue
 internal errors and re-raise a clean, guest-safe one, so secrets and internal detail
 stay out of the message.
 
 ### Work Volume
 
-The timeout bounds an Invocation's time, Service time included, but not the host
-memory and work each call costs. A Handle costs the guest only its reference, while
-its object stays in host memory until the Invocation ends
+The timeout bounds an invocation's time, service time included, but not the host
+memory and work each call costs. A handle costs the guest only its reference, while
+its object stays in host memory until the invocation ends
 ([transport-dispatch](../spec/behavior/transport-dispatch.md)). kobako's table stops
-at 1,000,000 Handles, but the objects behind them are yours. For hostile input,
-bound the calls and Handles a single Invocation can create, since kobako counts
-no call into your Services, Filesystems, or policies.
+at 1,000,000 handles, but the objects behind them are yours. For hostile input,
+bound the calls and handles a single invocation can create, since kobako counts
+no call into your services, filesystems, or policies.
 
 Each payload the guest sends holds at most 262144 values, whatever `memory_limit` is
 ([payload-msgpack](../wire/payload-msgpack.md)). What one call makes the host build
@@ -404,8 +404,8 @@ end
 sandbox.eval(script) { |ctx| ctx.bind("Cur::Next", budgeted(cursor)) }
 ```
 
-A fresh budget per `ctx.bind` resets the count for every Invocation. A counter
-captured once at `bind` would span the Sandbox's lifetime instead.
+A fresh budget per `ctx.bind` resets the count for every invocation. A counter
+captured once at `bind` would span the sandbox's lifetime instead.
 
 ## Rust SDK
 
@@ -416,7 +416,7 @@ reflection, so its surface is exactly what its `call` answers.
 |---|---|
 | a purpose-built object | a `Receiver` matching only the methods it serves |
 | a private `respond_to_guest?` | `Receiver::responds_to_guest` |
-| a Service raising a clean error | `Err(Fault::new(kind, message))` |
+| a service raising a clean error | `Err(Fault::new(kind, message))` |
 | `profile:` | `Options::profile` |
 | a block on `mount` | `mount_with_policy` |
 

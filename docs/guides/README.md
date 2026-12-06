@@ -1,6 +1,6 @@
 # Guides
 
-These guides cover what a Host App or an implementer relies on, past the
+These guides cover what a host app or an implementer relies on, past the
 features the project README introduces.
 
 ## Host App
@@ -17,7 +17,7 @@ section mapping the Ruby calls to the SDK's.
 | run many invocations at once | [Concurrency](concurrency.md) |
 | let guest code read and write files | [Mounts](mounts.md) |
 | let guest code reach named hosts | [Security Model § Network](security.md#network) |
-| ship guest code with the Sandbox | [Snippets](snippets.md), [Extensions](extensions.md) |
+| ship guest code with the sandbox | [Snippets](snippets.md), [Extensions](extensions.md) |
 | give the guest Regexp or JSON | [Guest Binary Variants](variants.md) |
 | decide what the guest may reach | [Security Model](security.md) |
 
@@ -28,4 +28,4 @@ Pick a guide by how much of kobako you replace.
 | If you want to | Read |
 |---|---|
 | see which parts you own at each level | [Assembly Levels](assembly-levels.md) |
-| build your own Guest Binary, Codec, or Engine | [Customization](customization.md) |
+| build your own guest binary, codec, or engine | [Customization](customization.md) |

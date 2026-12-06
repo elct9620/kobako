@@ -1,7 +1,7 @@
 # Concurrency
 
-A Sandbox keeps no state from any run, so Threads may share one Sandbox or use
-their own. Each Invocation owns its Handles, captures, and usage either way.
+A sandbox keeps no state from any run, so `Thread`s may share one sandbox or use
+their own. Each invocation owns its handles, captures, and usage either way.
 
 ```
 Thread A --eval--> +---------+ --> Execution A
@@ -9,34 +9,34 @@ Thread A --eval--> +---------+ --> Execution A
 Thread B --eval--> +---------+ --> Execution B
 ```
 
-A Fiber runs one Invocation at a time. Each guest runs on a thread kobako keeps.
-So a Fiber suspended inside a Service leaves its Thread free for another
-Fiber's run, and the two end in either order.
+A `Fiber` runs one invocation at a time. Each guest runs on a thread kobako keeps.
+So a `Fiber` suspended inside a service leaves its `Thread` free for another
+`Fiber`'s run, and the two end in either order.
 
 ## Shared Setup
 
-Sharing a Sandbox makes its setup a template every Invocation starts from.
+Sharing a sandbox makes its setup a template every invocation starts from.
 
 | What you set up | Who reaches it | What it owes |
 |---|---|---|
-| `bind`, `mount`, `network` on the Sandbox | every Thread sharing the Sandbox | thread safety; only what every request may reach |
-| `ctx.bind`, `ctx.mount`, `ctx.network`, or an Extension `provider:` | that Invocation alone | nothing |
+| `bind`, `mount`, `network` on the sandbox | every `Thread` sharing the sandbox | thread safety; only what every request may reach |
+| `ctx.bind`, `ctx.mount`, `ctx.network`, or an extension `provider:` | that invocation alone | nothing |
 
 Keep the template minimal and give each request the rest through its
-Context. A Context may grant more than the Sandbox does, but only at a path
-or name the Sandbox declared.
+`Context`. A `Context` may grant more than the sandbox does, but only at a path
+or name the sandbox declared.
 
 ```ruby
 sandbox = Kobako::Sandbox.new.mount("/data", Kobako::Filesystem::Tmpfs.new)
 sandbox.eval(script) { |ctx| ctx.mount("/data", tenant_files, access: :read_write) }
 ```
 
-Choosing per Invocation keeps concurrent requests apart, such as one
+Choosing per invocation keeps concurrent requests apart, such as one
 tenant's files or user from another's.
 
 ## Run Count
 
-A process runs as many Invocations at once as `Kobako.max_guest_threads`, and a
+A process runs as many invocations at once as `Kobako.max_guest_threads`, and a
 run past them waits its turn. It is one for each CPU the process may use, and
 never fewer than two, until you set another.
 
@@ -89,25 +89,25 @@ thread starts that thread. One the process has no room for raises at once.
 
 | Out of | Raises |
 |---|---|
-| threads, building the first Sandbox | `Kobako::SetupError` |
+| threads, building the first sandbox | `Kobako::SetupError` |
 | threads, starting a run | `Kobako::TrapError` |
 | address space, starting a run | `Kobako::TrapError` |
 
-The next run goes on once room is free. The process holds your own Threads and
+The next run goes on once room is free. The process holds your own `Thread`s and
 the guest threads together. On Ruby 3.3, a refused `Thread.new` hangs the whole
-process (Ruby Bug #20779). So keep your Threads below that limit, or move to
+process (Ruby Bug #20779). So keep your `Thread`s below that limit, or move to
 Ruby 3.4.
 
 ## GVL Modes
 
-By default an Invocation holds Ruby's GVL while its guest runs. It hands the GVL
-to a waiting Thread each quantum, as Ruby's own Threads do. The quantum is
+By default an invocation holds Ruby's GVL while its guest runs. It hands the GVL
+to a waiting `Thread` each quantum, as Ruby's own `Thread`s do. The quantum is
 100 ms, or `RUBY_THREAD_TIMESLICE` on Ruby 3.4 and later. Set that before Ruby
 starts, as Ruby reads it then and kobako as it loads. A guest goes on while
-another Thread holds the GVL. So a long run under `:hold` may overlap others
+another `Thread` holds the GVL. So a long run under `:hold` may overlap others
 and use more than one core. Each wait on the host gives the GVL up in either mode,
-so a sleeping guest never stalls other Threads. `gvl: :release`
-drops the GVL while the guest runs and takes it back for each Service call.
+so a sleeping guest never stalls other `Thread`s. `gvl: :release`
+drops the GVL while the guest runs and takes it back for each service call.
 
 ```ruby
 sandbox = Kobako::Sandbox.new(gvl: :release)
@@ -115,10 +115,10 @@ sandbox = Kobako::Sandbox.new(gvl: :release)
 
 | Mode | Throughput | Pays |
 |---|---|---|
-| `:hold` (default) | about 15-20k `#eval`/s in aggregate, at any Thread count | a long run waits for its turn at the GVL |
-| `:release` | scales compute-bound scripts with Threads | a handoff at every Service call |
+| `:hold` (default) | about 15-20k `#eval`/s in aggregate, at any `Thread` count | a long run waits for its turn at the GVL |
+| `:release` | scales compute-bound scripts with `Thread`s | a handoff at every service call |
 
-The mode is fixed per Sandbox. Isolation, Handles, captures, and outcomes stay
+The mode is fixed per sandbox. Isolation, handles, captures, and outcomes stay
 the same. Dispatch-heavy scripts match or trail `:hold` under `:release`;
 `rake bench:row[id]` with the `headline/h3-parallel-*` rows measures both on
 your hardware.
@@ -127,12 +127,12 @@ your hardware.
 
 A run takes what Ruby delivers while the guest runs, within a quantum under
 `:hold`, and stops the guest at what raises. A callback takes interrupts as the
-Host App's own mask allows.
+host app's own mask allows.
 
 | Arrives | In either mode |
 |---|---|
 | while the guest runs, as a raising `trap` block does | the guest stops, and the run raises it; no callback sees it |
-| while a Service or a mount's block runs | that callback takes it, as its mask allows |
+| while a service or a mount's block runs | that callback takes it, as its mask allows |
 
 A run waiting on the host goes on through a `Thread#wakeup` or a
 trap that raises nothing. A wakeup that raises ends the run's waits, and the run
@@ -165,12 +165,12 @@ process that ends through `exit!` showed none.
 
 ## Fiber Schedulers
 
-Each guest runs on a thread kobako keeps, so Fibers of one Thread overlap their
-runs where a Fiber scheduler can switch them.
+Each guest runs on a thread kobako keeps, so `Fiber`s of one `Thread` overlap their
+runs where a `Fiber` scheduler can switch them.
 
-| While a run | Other Fibers of the Thread |
+| While a run | Other `Fiber`s of the `Thread` |
 |---|---|
-| is in a Service doing scheduler-aware I/O | run |
+| is in a service doing scheduler-aware I/O | run |
 | waits on a guest releasing the GVL, off Windows | run |
 | waits on a guest releasing the GVL, on Windows, under a scheduler with `blocking_operation_wait` | run |
 | waits on a guest releasing the GVL, on Windows, under another scheduler | wait, until the run ends |
@@ -182,54 +182,54 @@ what the scheduler raised.
 
 ## Waits in Callbacks
 
-A Ruby Filesystem's callback, or a mount's block, runs while the run holds
-that Filesystem's directory lock. Waiting there on another Thread that may
-reach the same Filesystem deadlocks both.
+A Ruby filesystem's callback, or a mount's block, runs while the run holds
+that filesystem's directory lock. Waiting there on another `Thread` that may
+reach the same filesystem deadlocks both.
 
-The lock is shared only where the Filesystem is. One mounted directly is built
-afresh for each run, so no other Thread reaches its lock. One stacked as an
-Overlay's Layer is built once with the Overlay and shared by every run.
+The lock is shared only where the filesystem is. One mounted directly is built
+afresh for each run, so no other `Thread` reaches its lock. One stacked as an
+overlay's layer is built once with the overlay and shared by every run.
 
 | In a callback | Effect |
 |---|---|
-| a Mutex another Thread holds while it runs a Sandbox on the Filesystem | both Threads wait |
-| `Thread#join` or `Queue#pop` on such a Thread | the same |
-| a run whose Mounts lead back to this Filesystem's callbacks | two such runs may wait on each other |
-| a run on another Fiber of this Thread | as [Other Fibers](#other-fibers) sets |
-| work on the calling Thread alone | safe |
+| a `Mutex` another `Thread` holds while it runs a sandbox on the filesystem | both `Thread`s wait |
+| `Thread#join` or `Queue#pop` on such a `Thread` | the same |
+| a run whose mounts lead back to this filesystem's callbacks | two such runs may wait on each other |
+| a run on another `Fiber` of this `Thread` | as [Other Fibers](#other-fibers) sets |
+| work on the calling `Thread` alone | safe |
 
 Either side ends such a wait: the waiting run at its `timeout`, or an interrupt
-of either Thread. The callback's own wait never ends alone.
+of either `Thread`. The callback's own wait never ends alone.
 
 ### Other Fibers
 
-A run a callback starts on another Fiber of its Thread holds locks as the
-callback's run. CRuby refuses a Mutex another Fiber of the Thread owns the same
-way. Where a Fiber scheduler takes the run's waits, the run holds locks of its
-own, as CRuby leaves a Mutex wait to the scheduler.
+A run a callback starts on another `Fiber` of its `Thread` holds locks as the
+callback's run. CRuby refuses a `Mutex` another `Fiber` of the `Thread` owns the same
+way. Where a `Fiber` scheduler takes the run's waits, the run holds locks of its
+own, as CRuby leaves a `Mutex` wait to the scheduler.
 
-| The Fiber, reaching this Filesystem | Effect |
+| The `Fiber`, reaching this filesystem | Effect |
 |---|---|
-| an `Enumerator`, or any Fiber with no such scheduler | refused at once as a deadlock |
+| an `Enumerator`, or any `Fiber` with no such scheduler | refused at once as a deadlock |
 | one the scheduler runs, left running | waits until the callback returns |
 | one the scheduler runs, resumed and waited on | waits, until its `timeout` |
 
-The scheduler cannot switch back to the Fiber that resumed the waiting one. So
+The scheduler cannot switch back to the `Fiber` that resumed the waiting one. So
 neither goes on until the run's `timeout`.
 
 ### Wait Conditions
 
-Two Threads wait on each other only while all four hold. Taking any one away
+Two `Thread`s wait on each other only while all four hold. Taking any one away
 lets both finish.
 
 | Condition | Taken away by |
 |---|---|
-| the runs share one Filesystem instance | each run mounting its own |
+| the runs share one filesystem instance | each run mounting its own |
 | the callback waits as it changes a directory | a callback that never waits |
-| a Thread runs a Sandbox holding what the callback waits for | holding nothing, or every run taking it first |
+| a `Thread` runs a sandbox holding what the callback waits for | holding nothing, or every run taking it first |
 | that run reaches the directory being changed | a sibling or parent directory |
 
-A Ruby Filesystem's callback runs under the lock even to look a name up, so
+A Ruby filesystem's callback runs under the lock even to look a name up, so
 there the second condition is wider.
 
 ### Safe Callbacks
@@ -238,20 +238,20 @@ Each way takes one condition, or its wait, away.
 
 | Way | Cost |
 |---|---|
-| run no Sandbox while holding a lock the callback takes | the Host App shapes its own critical section |
+| run no sandbox while holding a lock the callback takes | the host app shapes its own critical section |
 | give the callback's wait a deadline of its own | that change is refused once it passes |
 
 ## Forking
 
-A forked child keeps only the Thread that forked, so a lock a run held would
-stay held in the child. Once a Sandbox is built, every fork through Ruby
+A forked child keeps only the `Thread` that forked, so a lock a run held would
+stay held in the child. Once a sandbox is built, every fork through Ruby
 raises while any run is in progress. `Kernel#fork`, `IO.popen("-")`, and
 `Process.daemon` are all checked.
 
 | Fork | Outcome |
 |---|---|
 | while no run is in progress, as a preloading server does | forks at once |
-| while a run on any Thread is in progress | raises `RuntimeError`; fork again once it ends |
+| while a run on any `Thread` is in progress | raises `RuntimeError`; fork again once it ends |
 | on macOS, after a guest's HTTPS | raises `RuntimeError` naming that server |
 
 A run is in progress until its guest ends, its caller collected or not. A run
@@ -269,11 +269,11 @@ Pitchfork forks from another worker.
 | Watch for | Because |
 |---|---|
 | a `fork(2)` another C extension makes | it skips the check; make it while no run is in progress |
-| a `_fork` hook prepended after the first Sandbox that stops a service | it runs before the check; restart the service in `ensure` |
-| a `_fork` hook prepended before the first Sandbox that awaits a run | that run waits for the fork, which waits for it |
+| a `_fork` hook prepended after the first sandbox that stops a service | it runs before the check; restart the service in `ensure` |
+| a `_fork` hook prepended before the first sandbox that awaits a run | that run waits for the fork, which waits for it |
 | a trap handler that awaits a run while a fork is under way | the same |
-| a Fiber left suspended in a run | every fork raises until the Fiber is collected and its guest ends |
-| Threads forking so often their forks always overlap | a starting run waits until they stop |
+| a `Fiber` left suspended in a run | every fork raises until the `Fiber` is collected and its guest ends |
+| `Thread`s forking so often their forks always overlap | a starting run waits until they stop |
 
 ## Rust SDK
 
@@ -297,16 +297,16 @@ safety that Ruby leaves to you.
 ### Forked Children
 
 On macOS the bundled engine takes a guest's faults over a Mach port by
-default, and a forked child cannot run a Sandbox. A host that forks and runs
-Sandboxes in the child turns on the `posix-signals-on-macos` feature. The Ruby
+default, and a forked child cannot run a sandbox. A host that forks and runs
+sandboxes in the child turns on the `posix-signals-on-macos` feature. The Ruby
 gem always has it on.
 
 | Feature | Forked child | A Mach port crash reporter |
 |---|---|---|
-| off, the default | cannot run a Sandbox | sees the guest's faults apart |
-| on | runs Sandboxes as usual | takes the guest's faults as crashes |
+| off, the default | cannot run a sandbox | sees the guest's faults apart |
+| on | runs sandboxes as usual | takes the guest's faults as crashes |
 
-The choice holds for the whole process. A wasmtime Engine the host builds
+The choice holds for the whole process. A wasmtime engine the host builds
 itself must make the same one, or building it panics.
 
 The SDK does not check a fork, as the Ruby gem does. A Rust host forks only

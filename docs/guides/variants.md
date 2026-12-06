@@ -1,6 +1,6 @@
 # Guest Binary Variants
 
-The Guest Binary ships in named variants that compose optional
+The guest binary ships in named variants that compose optional
 capability gems onto a common base. Variants are the artifacts we ship;
 the interfaces a third party replaces are in
 [customization](customization.md).
@@ -23,8 +23,8 @@ the JSON capability ([json](../spec/behavior/json.md)).
 |---|---|
 | mruby core | the interpreter |
 | curated mrbgem allowlist | the standard-library subset |
-| IO / Kernel write ([io](../spec/behavior/io.md)) | the base capability, never an opt-in axis |
-| File and Dir ([file](../spec/behavior/file.md), [dir](../spec/behavior/dir.md)) | the guest's half of a Mount, reaching nothing until one is mounted |
+| `IO` / `Kernel` write ([io](../spec/behavior/io.md)) | the base capability, never an opt-in axis |
+| `File` and `Dir` ([file](../spec/behavior/file.md), [dir](../spec/behavior/dir.md)) | the guest's half of a mount, reaching nothing until one is mounted |
 | `TCPSocket`, `UDPSocket`, and `Net::HTTP` ([network](../spec/behavior/network.md)) | the guest's half of a network entry, reaching nothing until one is given |
 
 ## Variant Matrix
@@ -33,7 +33,7 @@ Each variant names the capabilities it adds beyond the base.
 
 | Variant | Artifact | Capabilities beyond the base |
 |---------|----------|------------------------------|
-| default | `kobako.wasm` | none; files and sockets reach only what a Sandbox grants |
+| default | `kobako.wasm` | none; files and sockets reach only what a sandbox grants |
 | regexp | `kobako+regexp.wasm` | ASCII Regexp / MatchData |
 | regexp-unicode | `kobako+regexp-unicode.wasm` | Regexp / MatchData with Unicode case-insensitive matching |
 | json | `kobako+json.wasm` | JSON parse / generate |
@@ -69,7 +69,7 @@ sleep, or random-seed gem enters it.
 | collections | `mruby-array-ext`, `mruby-hash-ext`, `mruby-enum-ext`, `mruby-range-ext` |
 | objects and text | `mruby-object-ext`, `mruby-proc-ext`, `mruby-string-ext`, `mruby-symbol-ext` |
 
-Guest IO writes to stdout, stderr, and the files and sockets it opened, and to
+Guest `IO` writes to stdout, stderr, and the files and sockets it opened, and to
 no other descriptor.
 
 ### Regexp Surface
@@ -98,7 +98,7 @@ value crosses to the host as any other value does.
 | `Object#as_json` | a `to_json` string splice |
 
 It refuses a value with no JSON form, such as a non-finite number, bytes that
-are not text, or a non-scalar key. Parsing never yields a Handle, and
+are not text, or a non-scalar key. Parsing never yields a handle, and
 generating refuses one wherever it sits.
 
 ## Artifact Naming
@@ -117,9 +117,9 @@ The suffix encodes capability composition, not a version.
 
 ## Packaging Policy
 
-The published gem bundles exactly one Guest Binary, `data/kobako.wasm`.
+The published gem bundles exactly one guest binary, `data/kobako.wasm`.
 This keeps the install
-footprint minimal; a Host App that needs a capability downloads the
+footprint minimal; a host app that needs a capability downloads the
 matching variant.
 
 | Guest Binary | Ships as |
@@ -129,7 +129,7 @@ matching variant.
 
 ## Variant Selection
 
-A Host App selects a variant per Sandbox by pointing `wasm_path:` at the
+A host app selects a variant per sandbox by pointing `wasm_path:` at the
 chosen binary. The binary fixes the capability surface a guest sees;
 there is no runtime capability negotiation.
 
@@ -153,7 +153,7 @@ byte-identical artifact; a build that cannot reproduce its bake fails.
 
 ## Rust SDK
 
-The Rust SDK bundles no Guest Binary, so every Sandbox names the variant it
+The Rust SDK bundles no guest binary, so every sandbox names the variant it
 loads.
 
 ```rust
