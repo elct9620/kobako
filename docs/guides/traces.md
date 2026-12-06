@@ -30,8 +30,8 @@ its exit share an `id`, so a pair is one span.
 | `name` | the span, as `"service:call"` |
 | `phase` | `:entry` or `:exit` |
 | `id`, `parent_id` | the span, and on an entry the span it opened in; `nil` for the root |
-| `time` | Float seconds since the run started |
-| `payload` | a frozen Hash; on an exit, how the span ended |
+| `time` | `Float` seconds since the run started |
+| `payload` | a frozen `Hash`; on an exit, how the span ended |
 
 An exit's payload says how its work ended.
 
@@ -39,7 +39,7 @@ An exit's payload says how its work ended.
 |---|---|
 | `exception` | `[class, message]` of the failure |
 | `forced` | `true`: the span closed before its call answered |
-| `aborted` | `"throw"` or `"fatal"`: a `throw` left the run, or its Thread was killed |
+| `aborted` | `"throw"` or `"fatal"`: a `throw` left the run, or its `Thread` was killed |
 | `dropped_fields` | how many fields a guest span left out |
 
 ## Span Names
@@ -58,8 +58,9 @@ A span's prefix names who did the work.
 ## Subscribers
 
 A subscriber is any object answering `emit(execution, error)`. It is called in
-the caller's Ruby frame once the run ends, with the error the run raises, or
-`nil` after a success.
+the caller's Ruby frame once the run ends, with the error the run raises. The
+error is `nil` when the run raises none: after a success, and after a `throw`
+or a kill, which `execution.failed?` tells apart.
 
 ```ruby
 class LogsRuns
@@ -93,8 +94,8 @@ the tracer `kobako`, and the guest's from `kobako.guest`.
 ## Guest Spans
 
 A script marks its own work with `Kobako.instrument`, as ActiveSupport's
-`instrument` does. The payload is yielded to the block and sent with the exit,
-so what the block adds reaches the trace.
+`instrument` does. The payload is yielded to the block and sent with the exit.
+What the block adds reaches the trace, unless it is a key kobako writes.
 
 ```ruby
 Kobako.instrument("parse", rows: rows.size) do |payload|
@@ -104,17 +105,19 @@ end
 
 | Payload value | Travels as |
 |---|---|
-| `nil`, `true`, `false`, Integer, Float | itself |
-| String, Symbol | its text |
+| `nil`, `true`, `false`, `Integer`, `Float` | itself |
+| `String`, `Symbol` | its text |
 | anything else | its `inspect` |
 
-The block is required, and a key kobako writes, as `exception`, raises
-ArgumentError. The guest never learns whether its run is recorded.
+The block is required. A key kobako writes, as `exception`, raises
+`ArgumentError` when passed to `instrument`. Added by the block, it drops every
+field of the exit, which counts them in `dropped_fields`. The guest never
+learns whether its run is recorded.
 
 ## Rust SDK
 
-The Rust SDK records the same spans and has no subscribers: a Host App reads
-the events from the execution.
+The Rust SDK records the same spans, except the four a Ruby object answers. It
+has no subscribers: a host app reads the events from the execution.
 
 ```rust
 let mut options = Options::default();
@@ -132,4 +135,4 @@ for event in execution.events().unwrap_or_default() {
 | `execution.events` | `execution.events()`, an `Option<&[Event]>` |
 | `Kobako::Event` | `kobako::Event`, made of `Phase`, `SpanId`, `Key`, and `Value` from `kobako::trace` |
 | `event.parent_id` | `event.parent` |
-| `time` in Float seconds | `time` as a `Duration` |
+| `time` in `Float` seconds | `time` as a `Duration` |
