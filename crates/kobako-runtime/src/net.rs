@@ -41,5 +41,5 @@ pub use socket::{
 pub use tcp::{TcpSock, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL};
 pub use tls::first_trusted_host;
 pub(crate) use tls::load_platform_verifier;
-pub(crate) use tls::new_platform_tls;
+pub(crate) use tls::platform_tls;
 pub use udp::{UdpSock, MAX_DATAGRAM};

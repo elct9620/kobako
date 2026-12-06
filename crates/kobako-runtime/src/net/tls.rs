@@ -91,7 +91,7 @@ pub(crate) fn load_platform_verifier() -> Option<&'static (Arc<CryptoProvider>, 
 /// A client configuration trusting the OS's store, over ring, with a session
 /// store of its own, so no session one Invocation opened resumes in another;
 /// `None` where the platform offers no store to verify against.
-pub fn new_platform_tls() -> Option<Arc<ClientConfig>> {
+pub fn platform_tls() -> Option<Arc<ClientConfig>> {
     let (provider, verifier) = load_platform_verifier()?;
     let config = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn each_configuration_holds_a_session_store_of_its_own() {
-        let (Some(first), Some(second)) = (new_platform_tls(), new_platform_tls()) else {
+        let (Some(first), Some(second)) = (platform_tls(), platform_tls()) else {
             return;
         };
         assert!(

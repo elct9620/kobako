@@ -24,7 +24,7 @@ use super::credential::Swap;
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::transport::Connector;
-use super::{new_platform_tls, MAX_SOCKET_BUFFER};
+use super::{platform_tls, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
@@ -1067,7 +1067,7 @@ pub struct HyperOutbound {
 impl HyperOutbound {
     pub fn new() -> Self {
         Self {
-            tls: new_platform_tls(),
+            tls: platform_tls(),
         }
     }
 }
