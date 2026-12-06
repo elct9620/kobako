@@ -58,8 +58,8 @@ module Kobako
       end.freeze
     end
 
-    # The settle sits in the rescue so a Panic or a value the wire cannot
-    # carry attaches this run's Execution, just like a trap does.
+    # The settle sits in the rescue so a panic or a value the wire cannot
+    # carry attaches this run's +Execution+, just like a trap does.
     # +entrypoint+ is known to the host and never carried by the wire, so an
     # unresolved one names itself on the error it raises.
     def settle_outcome(entrypoint)

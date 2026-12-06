@@ -1,5 +1,5 @@
 //! Host directories the crate's tests stage, and the links they stage
-//! beneath a Bind Mount.
+//! beneath a bind mount.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
