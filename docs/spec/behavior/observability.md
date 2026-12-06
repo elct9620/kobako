@@ -1317,3 +1317,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox whose sample rate is one, and a Service whose answer exceeds the 16 MiB message cap |
 | When | the guest calls the Service and rescues the failure |
 | Then | the `service:call` exit carries `Kobako::SandboxError` and the reason the answer could not be written, as the guest read it |
+
+## `OB-112` A kill of a run leaves the root span's status unset
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-032` |
+| relates | `OB-109` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a guest that computes without end |
+| When | another `Thread` kills the `Thread` running the run |
+| Then | the root span's status stays unset, with no `exception` event, and `kobako.aborted` reads `fatal`. A kill carries no exception, as a `throw` does not |
