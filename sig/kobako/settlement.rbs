@@ -8,7 +8,7 @@ module Kobako
 
     def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles) -> void
 
-    def self.with_verb: (Kobako::TrapError err, Symbol verb) -> Kobako::TrapError
+    def self.raise_with_verb: (Kobako::TrapError err, Symbol verb, ?Kobako::Execution? execution) -> bot
 
     def settle: (Symbol verb, Symbol? entrypoint) -> Kobako::Execution
 

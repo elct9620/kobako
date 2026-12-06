@@ -4840,7 +4840,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a run whose host gave it up after its deadline passed |
 | When | a host call returns to it: a WASI call, the upcall, or the `preamble` import |
-| Then | the run ends as timed out, as on a tick. The host giving up is its interrupt, read after the caps |
+| Then | the run ends as timed out, as on a tick. The host giving up is its interrupt, read after the caps. Linux keeps whichever fatal signal came first; kobako gives this one fixed answer instead |
 
 ## `RT-440` A preview2 poll a signal that is not fatal ends waits again
 

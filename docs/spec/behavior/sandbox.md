@@ -3111,7 +3111,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | the guest then runs the yield of `S-305`, whose service rescues the `Interrupt` |
 | Then | the run ends as a `Kobako::TrapError` saying the host abandoned the invocation, not as a `Kobako::MemoryLimitError` |
 
-## `S-312` A run refused before it starts names its verb and nothing beneath
+## `S-312` A run refused before it starts names its verb and keeps its caller's cause
 
 | Attribute | Value |
 | --- | --- |
@@ -3120,5 +3120,5 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox, and run arguments past the 16 MiB message cap |
-| When | `Sandbox#run` is called with them |
-| Then | it raises a `Kobako::TrapError` whose message names `Sandbox#run`. The error has no cause, as a trap after the guest ran has none |
+| When | `Sandbox#run` is called with them, inside the Host App's own rescue or outside any |
+| Then | it raises a `Kobako::TrapError` naming `Sandbox#run`. Its cause is what the Host App was handling, as a trap after the guest ran has |

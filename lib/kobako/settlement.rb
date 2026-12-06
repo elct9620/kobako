@@ -23,9 +23,14 @@ module Kobako
     end
 
     # Every TrapError leaving an invocation names the verb that ran it; the
-    # cap subclasses keep their identity through the rebuild.
-    def self.with_verb(err, verb)
-      err.class.new("Sandbox##{verb} failed: #{err.message}")
+    # cap subclasses keep their identity through the rebuild. The rebuild is
+    # the same failure reworded, so its cause is what the Host App was
+    # handling: once a rescue here has taken +err+, that is +err+'s own cause.
+    def self.raise_with_verb(err, verb, execution = nil)
+      prefixed = err.class.new("Sandbox##{verb} failed: #{err.message}")
+      prefixed.with_execution(execution) if execution
+      handling = $! # rubocop:disable Style/SpecialGlobalVars -- English has no stdlib RBS
+      raise prefixed, cause: err.equal?(handling) ? err.cause : handling
     end
 
     # The Execution the run settles into, or the error raised carrying it.
@@ -33,7 +38,7 @@ module Kobako
       trap = @snapshot.trap_error
       return settle_outcome(verb, entrypoint) unless trap
 
-      raise Settlement.with_verb(trap, verb).with_execution(execution(nil, failed: true))
+      Settlement.raise_with_verb(trap, verb, execution(nil, failed: true))
     end
 
     # +failed+ keeps a +nil+ value from a successful run apart from a failed
@@ -63,7 +68,7 @@ module Kobako
       value = Codec::HandleWalk.deep_restore(value, @handles) if carried
       execution(value, failed: false)
     rescue Kobako::TrapError => e
-      raise Settlement.with_verb(e, verb).with_execution(execution(nil, failed: true)), cause: nil
+      Settlement.raise_with_verb(e, verb, execution(nil, failed: true))
     rescue Kobako::SandboxError, Kobako::ServiceError => e
       raise e.with_execution(execution(nil, failed: true))
     end
