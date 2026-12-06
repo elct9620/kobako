@@ -72,4 +72,14 @@ class TestSandboxRunPreflight < Minitest::Test
     err = assert_raises(TypeError) { @fixture_sandbox.run(:Worker, **{ "bad" => 1 }) }
     assert_match(/keyword argument keys must be Symbols/, err.message)
   end
+
+  # @behavior S-068 S-312
+  def test_a_run_refused_before_it_starts_names_its_verb_and_nothing_beneath
+    err = assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, "x" * ((16 << 20) + 1)) }
+
+    assert_equal ["Sandbox#run failed: payload exceeds the 16 MiB limit", nil, nil],
+                 [err.message, err.cause, err.execution],
+                 "Sandbox#run with arguments past the 16 MiB message cap must raise a TrapError naming the " \
+                 "verb, with no cause and no Execution, since no run started"
+  end
 end

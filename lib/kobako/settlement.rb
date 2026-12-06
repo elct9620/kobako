@@ -63,7 +63,7 @@ module Kobako
       value = Codec::HandleWalk.deep_restore(value, @handles) if carried
       execution(value, failed: false)
     rescue Kobako::TrapError => e
-      raise Settlement.with_verb(e, verb).with_execution(execution(nil, failed: true))
+      raise Settlement.with_verb(e, verb).with_execution(execution(nil, failed: true)), cause: nil
     rescue Kobako::SandboxError, Kobako::ServiceError => e
       raise e.with_execution(execution(nil, failed: true))
     end

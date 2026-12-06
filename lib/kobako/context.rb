@@ -150,7 +150,7 @@ module Kobako
       begin
         snapshot, trace = yield(subscribers && held_emitter(subscribers))
       rescue Kobako::TrapError => e
-        raise Settlement.with_verb(e, verb)
+        raise Settlement.with_verb(e, verb), cause: nil
       end
       settlement = Settlement.new(snapshot, trace, @handles)
       Subscribers.observe(subscribers) { settlement.settle(verb, entrypoint) }

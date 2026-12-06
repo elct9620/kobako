@@ -652,10 +652,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 ## `S-068` A failure before any run produces no Execution to carry
 
-| Attribute | Value |
-| --- | --- |
-| unverifiable | only a full Handle table fails before a run, and filling it takes every id the wire allows |
-
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox given an input refused before the guest runs |
@@ -3114,3 +3110,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a sandbox, keeping or releasing the GVL, whose memory cap is 4 MiB. Its guest rescued a refused growth and let go of what it built |
 | When | the guest then runs the yield of `S-305`, whose service rescues the `Interrupt` |
 | Then | the run ends as a `Kobako::TrapError` saying the host abandoned the invocation, not as a `Kobako::MemoryLimitError` |
+
+## `S-312` A run refused before it starts names its verb and nothing beneath
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-068` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox, and run arguments past the 16 MiB message cap |
+| When | `Sandbox#run` is called with them |
+| Then | it raises a `Kobako::TrapError` whose message names `Sandbox#run`. The error has no cause, as a trap after the guest ran has none |
