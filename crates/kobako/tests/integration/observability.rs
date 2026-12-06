@@ -64,6 +64,62 @@ fn a_service_that_fails_closes_its_call_with_its_fault() {
     );
 }
 
+/// A Service whose every answer is past the message cap.
+struct AnswersPastTheCap;
+
+impl Receiver for AnswersPastTheCap {
+    fn call(
+        &self,
+        _method: &str,
+        _payload: &[u8],
+        _block: Option<&mut Yielder<'_>>,
+        _handles: &Handles<'_>,
+    ) -> Result<Vec<u8>, Fault> {
+        Ok(vec![0xc0; (16 << 20) + 1])
+    }
+}
+
+// @behavior OB-111
+#[test]
+fn a_service_answer_too_large_for_a_message_closes_its_call_with_that_failure() {
+    let Some(mut sandbox) = real_sandbox_with(with_rate(1.0)) else {
+        return;
+    };
+    sandbox
+        .bind("Host::Store", Arc::new(AnswersPastTheCap))
+        .expect("a constant path binds");
+    let execution = sandbox
+        .eval("begin; Host::Store.fetch('a'); rescue => e; e.message; end")
+        .expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let call = events
+        .iter()
+        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
+        .expect("a guest calling a bound Service records a service:call entry");
+    let exit = events
+        .iter()
+        .find(|e| e.phase == Phase::Exit && e.id == call.id)
+        .expect("the service:call span closes");
+
+    assert_eq!(
+        exit.payload,
+        [(
+            Key::Borrowed("exception"),
+            Value::List(vec![
+                Value::Text("Kobako::SandboxError".into()),
+                Value::Text(
+                    "Sandbox could not write the Service's answer: payload exceeds the 16 MiB limit"
+                        .into()
+                )
+            ])
+        )],
+        "a Rust Service answering past the 16 MiB message cap must close its service:call span \
+         with the failure the guest read in its place"
+    );
+}
+
 fn with_rate(sample_rate: f64) -> Options {
     let mut options = Options::default();
     options.sample_rate = sample_rate;
