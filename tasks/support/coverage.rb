@@ -43,10 +43,10 @@ module KobakoCoverage
     return nil unless path.start_with?(LIB_ROOT)
 
     relevant = hits.compact
-    relevant.empty? ? nil : build_entry(path, hits, relevant)
+    relevant.empty? ? nil : entry(path, hits, relevant)
   end
 
-  def build_entry(path, hits, relevant)
+  def entry(path, hits, relevant)
     covered = relevant.count(&:positive?)
     {
       name: path.sub("#{LIB_ROOT}/", ""),

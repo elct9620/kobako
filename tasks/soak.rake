@@ -57,7 +57,7 @@ namespace :test do
       paths = Soak.changed(ENV.fetch("SOAK_BASE", "origin/main"))
       next unless Soak.tests_among?(paths)
 
-      Rake::Task["test:oracles"].invoke
+      Rake::Task["test:oracles"].invoke if Soak.ruby_tests_among?(paths)
       ends = Soak.clock + SOAK_PUSH_LIMIT
       linux = soak_on_linux(paths)
       held = soak_here(paths, SOAK_PUSH_LIMIT / 2)

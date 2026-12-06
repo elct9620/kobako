@@ -48,7 +48,13 @@ module Soak
 
   # Whether any of +paths+ names a test, asked before anything is built.
   def tests_among?(paths)
-    paths.any? { |path| path.match?(RUBY_TEST) || RUST_SOURCES.each_key.any? { |pattern| pattern.match?(path) } }
+    ruby_tests_among?(paths) || paths.any? { |path| RUST_SOURCES.each_key.any? { |pattern| pattern.match?(path) } }
+  end
+
+  # Whether any of +paths+ names a Ruby test, the only kind that drives an
+  # oracle.
+  def ruby_tests_among?(paths)
+    paths.any? { |path| path.match?(RUBY_TEST) }
   end
 
   # The tests +paths+ name: each Ruby test file, and the tests of each Rust
