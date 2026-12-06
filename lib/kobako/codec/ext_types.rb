@@ -30,7 +30,7 @@ module Kobako
 
       # The stateful conversions resolve their per-operation state at call
       # time, so one frozen factory serves every thread.
-      def self.build_factory
+      def self.factory
         factory = MessagePack::Factory.new
         register_symbol(factory)
         register_handle(factory)
@@ -104,7 +104,7 @@ module Kobako
 
     # Registered once at load and only read afterwards, so every thread
     # shares it.
-    FACTORY = ExtTypes.build_factory # :nodoc:
+    FACTORY = ExtTypes.factory # :nodoc:
     private_constant :FACTORY
   end
 end

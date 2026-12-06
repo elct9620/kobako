@@ -661,7 +661,7 @@ mod tests {
     }
 
     // Two yields sent to the script shows the second reached the guest
-    // rather than being answered on the Yielder's own.
+    // rather than being answered on the `Yielder`'s own.
     // @behavior T-295
     #[test]
     fn a_yield_after_a_break_runs_the_block_and_the_break_goes_on() {

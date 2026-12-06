@@ -75,7 +75,7 @@ A span closes with how its work ended. A Service's class is the host's alone, so
 | one still open when the one around it closes | `forced: true`, keeping what its call learned first, as a request's status |
 | a call the guest gave up | `forced: true`, as it gives up |
 | a yield failing on the host before its block answered | `forced: true` |
-| an answer, a Service's or a block's, the host cannot carry | the sandbox's failure, with why |
+| an answer, a service's or a block's, the host cannot carry | the sandbox's failure, with why |
 
 ### Exceptions
 

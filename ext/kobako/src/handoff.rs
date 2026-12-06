@@ -196,7 +196,7 @@ impl<T> Mailbox<T> {
 
     fn size_window(&self, wait: Duration) {
         self.window
-            .with(|window| window.set(window.get().after_sleep(wait)));
+            .with(|window| window.set(window.get().resize(wait)));
     }
 }
 
@@ -887,7 +887,7 @@ mod tests {
     /// A window five waits met just after their spin opened.
     fn open_window() -> Window {
         (0..5).fold(Window::new(), |window, _| {
-            window.after_sleep(Duration::from_micros(190))
+            window.resize(Duration::from_micros(190))
         })
     }
 

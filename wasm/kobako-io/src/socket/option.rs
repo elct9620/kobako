@@ -526,7 +526,7 @@ fn socket_getsockopt(
     Ok(mrb.wrap(option).as_value())
 }
 
-fn new_option(
+fn option(
     mrb: &Mrb,
     class: RClass,
     (family, level, optname): (Value, Value, Value),
@@ -551,7 +551,7 @@ fn option_s_new(
     data: Value,
 ) -> Result<Value, Error> {
     let data = string_bytes_of(mrb, data)?;
-    new_option(mrb, class, (family, level, optname), data)
+    option(mrb, class, (family, level, optname), data)
 }
 
 fn option_s_int(
@@ -565,7 +565,7 @@ fn option_s_int(
     let data = (crate::convert::num2int(mrb, int)? as i32)
         .to_le_bytes()
         .to_vec();
-    new_option(mrb, class, (family, level, optname), data)
+    option(mrb, class, (family, level, optname), data)
 }
 
 fn option_s_bool(
@@ -577,7 +577,7 @@ fn option_s_bool(
     bool: Value,
 ) -> Result<Value, Error> {
     let data = i32::from(bool.to_bool()).to_le_bytes().to_vec();
-    new_option(mrb, class, (family, level, optname), data)
+    option(mrb, class, (family, level, optname), data)
 }
 
 /// `dup` and `clone` copy the payload, which nothing changes afterward.

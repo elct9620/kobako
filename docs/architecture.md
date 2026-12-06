@@ -221,12 +221,12 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Frontend's own call into the runtime, its signals held until the call returns | `sched::run_syscall` |
 | a Frontend's thread waiting for its Frontend to let it run again | `sched::wait_to_run` |
 | where a Frontend or an Engine takes its run's fatal signal | `sched::exit_to_user_mode` |
-| why a run stops as a host call returns, its host giving up included | `Calls::exit_to_user_mode` |
+| why a run stops as a host call returns, its host giving up included | `Calls::syscall_exit_to_user_mode` |
 | a step of a Frontend's long call that a stopping run ends | `sched::stop_if_fatal` |
 | a Frontend's own wait on the runtime's queues | `wait::poll_wait`, `wait::do_poll`, `PollTable`, `WaitQueueHead` |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the trace | an `Exception` beside the Reply in an `Answer` |
-| a Service's answer a Frontend cannot write | `dispatch::unwritable_answer` |
+| a service's answer a Frontend cannot write | `dispatch::unwritable_answer` |
 | the failure a Frontend's verb raises for an Outcome, and its root's exit | `Entry::verb`, `snapshot::exit_of`, `snapshot::unsupported_failure` |
 | the failure a Frontend's yield raises for a block the Guest Binary does not serve | `yielder::UNSUPPORTED_YIELD_MESSAGE` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |

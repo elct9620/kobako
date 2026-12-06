@@ -1306,7 +1306,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | another `Thread` kills the `Thread` running the run |
 | Then | a warning carries the subscriber's error, as after a `throw` |
 
-## `OB-111` A Service answer too large for a message closes its call with that failure
+## `OB-111` A service answer too large for a message closes its call with that failure
 
 | Attribute | Value |
 | --- | --- |
@@ -1314,8 +1314,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service whose answer exceeds the 16 MiB message cap |
-| When | the guest calls the Service and rescues the failure |
+| Given | a sandbox whose sample rate is one, and a service whose answer exceeds the 16 MiB message cap |
+| When | the guest calls the service and rescues the failure |
 | Then | the `service:call` exit carries `Kobako::SandboxError` and the reason the answer could not be written, as the guest read it |
 
 ## `OB-112` A kill of a run leaves the root span's status unset

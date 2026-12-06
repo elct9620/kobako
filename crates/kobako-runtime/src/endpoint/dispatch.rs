@@ -8,7 +8,7 @@
 //! A trap the guest raises during a callback into it ends the invocation
 //! as that trap. A Call the host could not answer is answered as an
 //! internal failure naming why, and an answer too large for a message as
-//! the Service's own failure. Only an answer that cannot be written into
+//! the service's own failure. Only an answer that cannot be written into
 //! guest memory at all ends the invocation, as a trap naming why.
 
 use std::sync::Arc;
@@ -58,10 +58,11 @@ impl<F> Calls<F> {
     }
 
     /// Take the signal pending on the run as a host call returns to it, as
-    /// `sched::exit_to_user_mode` does, and answer why the run stops there.
-    /// The host giving the invocation up is its interrupt, so it is read
-    /// after the caps, in `sched::fatal_signal`'s order.
-    pub fn exit_to_user_mode(&self) -> Option<FatalSignal> {
+    /// Linux's `syscall_exit_to_user_mode` does on a system call's return,
+    /// and answer why the run stops there. The host giving the invocation up
+    /// is its interrupt, so it is read after the caps, in
+    /// `sched::fatal_signal`'s order.
+    pub fn syscall_exit_to_user_mode(&self) -> Option<FatalSignal> {
         sched::exit_to_user_mode().or_else(|| self.abandoned().then_some(FatalSignal::Interrupt))
     }
 
@@ -203,15 +204,15 @@ fn answer_import<G: GuestInstance>(
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
-    if let Some(signal) = guest.calls().exit_to_user_mode() {
+    if let Some(signal) = guest.calls().syscall_exit_to_user_mode() {
         return Err(ImportEnd::Stopped(signal));
     }
     outcome.map_err(ImportEnd::Unwritable)
 }
 
-/// The bytes of a Service's `reply`, held to the message cap. An answer past
-/// it is the Service's to change, as any other answer the host cannot write
-/// is: the Service's call fails with why.
+/// The bytes of a service's `reply`, held to the message cap. An answer past
+/// it is the service's to change, as any other answer the host cannot write
+/// is: the service's call fails with why.
 fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
     let bytes = reply.encode();
     checked_payload_len(bytes.len()).map_err(unwritable_answer)?;

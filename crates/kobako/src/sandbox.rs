@@ -392,7 +392,7 @@ impl Sandbox {
             }
             buffer.finish()
         });
-        Ok(build_execution(snapshot, handles, verb, trace))
+        Ok(execution(snapshot, handles, verb, trace))
     }
 
     /// The seal alone holds the registry lock, so every invocation observes
@@ -427,7 +427,7 @@ fn open_catalog(registry: &mut Mutex<Registry>) -> Result<&mut Catalog, Error> {
 
 /// The `handles` table rides along so the result's Handles resolve on the
 /// Execution, which is also where the payload meets a schema.
-fn build_execution(
+fn execution(
     snapshot: Snapshot,
     handles: Arc<Mutex<HandleTable>>,
     verb: &str,

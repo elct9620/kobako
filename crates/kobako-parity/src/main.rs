@@ -223,7 +223,7 @@ fn install_extension(sandbox: &mut Sandbox, extension: &Json) -> Result<(), Stri
         None | Some(Json::Null) => None,
         Some(spec) => {
             spec["path"].as_str().ok_or("backend must carry path")?;
-            build_lifetime(spec)?; // validate the backend shape at install
+            lifetime(spec)?; // validate the backend shape at install
             Some(spec.clone())
         }
     };
@@ -260,23 +260,23 @@ impl Extension for DeclaresFromScenario {
                 .as_str()
                 .expect("backend path validated at install")
                 .to_string(),
-            lifetime: build_lifetime(spec).expect("lifetime validated at install"),
+            lifetime: lifetime(spec).expect("lifetime validated at install"),
         })
     }
 }
 
 /// `per_invocation` rebuilds a fresh stub each invocation, so a stateful
 /// `counter` resets between invocations.
-fn build_lifetime(backend: &Json) -> Result<Lifetime, String> {
+fn lifetime(backend: &Json) -> Result<Lifetime, String> {
     match backend["lifetime"].as_str() {
         Some("fixed") => Ok(Lifetime::Static(
-            build_backend_stub(&backend["methods"])?.into_receiver(),
+            backend_stub(&backend["methods"])?.into_receiver(),
         )),
         Some("per_invocation") => {
             let methods = backend["methods"].clone();
-            build_backend_stub(&methods)?; // validate; the closure rebuilds
+            backend_stub(&methods)?; // validate; the closure rebuilds
             Ok(Lifetime::PerInvocation(Arc::new(move || {
-                build_backend_stub(&methods)
+                backend_stub(&methods)
                     .expect("methods validated at install")
                     .into_receiver() as Arc<dyn Receiver>
             })))
@@ -287,7 +287,7 @@ fn build_lifetime(backend: &Json) -> Result<Lifetime, String> {
 
 /// opaque / read_label need the shared capability registry, so they are not
 /// backend behaviors.
-fn build_backend_stub(methods: &Json) -> Result<AnswersFromScenario, String> {
+fn backend_stub(methods: &Json) -> Result<AnswersFromScenario, String> {
     let mut discard = Vec::new();
     let mut parsed = HashMap::new();
     if let Some(entries) = methods.as_object() {
@@ -618,7 +618,7 @@ fn run_verb(
                 .ok_or("eval invocation must carry source")?;
             Ok(match invocation["overrides"].as_array() {
                 Some(overrides) => {
-                    let stubs = build_override_stubs(overrides, opaques)?;
+                    let stubs = override_stubs(overrides, opaques)?;
                     sandbox.eval_with(source, move |ctx| {
                         for (path, object) in stubs {
                             ctx.bind(&path, object)?;
@@ -649,7 +649,7 @@ fn run_verb(
             };
             Ok(match invocation["overrides"].as_array() {
                 Some(overrides) => {
-                    let stubs = build_override_stubs(overrides, opaques)?;
+                    let stubs = override_stubs(overrides, opaques)?;
                     sandbox.run_with(target, RunPayload::from_values(args, kwargs), move |ctx| {
                         for (path, object) in stubs {
                             ctx.bind(&path, object)?;
@@ -709,10 +709,7 @@ fn write_observables(observable: &mut Map<String, Json>, execution: Option<&Exec
 type OverrideStubs = Vec<(String, Arc<dyn Receiver>)>;
 
 /// Mirrors the Ruby executor's `ctx.bind` override.
-fn build_override_stubs(
-    overrides: &[Json],
-    opaques: &mut Opaques,
-) -> Result<OverrideStubs, String> {
+fn override_stubs(overrides: &[Json], opaques: &mut Opaques) -> Result<OverrideStubs, String> {
     overrides
         .iter()
         .map(|spec| {

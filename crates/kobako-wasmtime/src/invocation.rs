@@ -10,7 +10,7 @@
 //!
 //! The slot also carries the `MemoryLimiter` charging the guest's growth to
 //! the memory budget its Cred carries, read from the wasmtime
-//! `ResourceLimiter` callback installed in `Driver::new_store`.
+//! `ResourceLimiter` callback installed in `Driver::store`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -120,8 +120,8 @@ impl Invocation {
 
     /// The trap a host call ends the run with as it returns, if the run is to
     /// stop there.
-    pub(crate) fn exit_to_user_mode(&self) -> Option<wasmtime::Error> {
-        self.calls.exit_to_user_mode().map(trap::error_of)
+    pub(crate) fn syscall_exit_to_user_mode(&self) -> Option<wasmtime::Error> {
+        self.calls.syscall_exit_to_user_mode().map(trap::error_of)
     }
 
     pub(crate) fn wasi(&self) -> &Wasi {

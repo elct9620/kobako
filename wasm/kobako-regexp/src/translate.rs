@@ -48,7 +48,7 @@ pub(crate) fn parse_flag_string(flags: &str) -> Option<i64> {
 /// in Ruby; Ruby's `/m` maps to the engine's `s` (DOTALL) flag.
 ///
 /// The answer is the engine's pattern, or MRI's reason for refusing the source.
-pub(crate) fn build_pattern(source: &str, options: i64) -> Result<String, String> {
+pub(crate) fn pattern(source: &str, options: i64) -> Result<String, String> {
     let mut out = String::with_capacity(source.len() + 8);
     out.push_str("(?m");
     if options & IGNORECASE != 0 {
@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(translate(r"[[:^ascii:]x]", 0), r"(?m)[[[:^ascii:]]x]");
         assert_eq!(translate(r"(?a)[[:alpha:]]", 0), r"(?m)(?:[[[:alpha:]]])");
         assert_eq!(translate(r"[:alpha:]", 0), r"(?m)[:alpha:]");
-        assert!(build_pattern("[[:Alpha:]]", 0).is_err());
+        assert!(pattern("[[:Alpha:]]", 0).is_err());
     }
 
     #[test]
@@ -946,9 +946,9 @@ mod tests {
     #[cfg(not(feature = "unicode"))]
     #[test]
     fn refuses_a_class_that_reads_unicode_without_the_unicode_build() {
-        assert!(build_pattern(r"(?u)\w", 0).is_err());
-        assert!(build_pattern(r"[[:alpha:]]", 0).is_err());
-        assert!(build_pattern(r"(?u)a", 0).is_ok());
+        assert!(pattern(r"(?u)\w", 0).is_err());
+        assert!(pattern(r"[[:alpha:]]", 0).is_err());
+        assert!(pattern(r"(?u)a", 0).is_ok());
     }
 
     // @behavior RX-173
@@ -1011,13 +1011,13 @@ mod tests {
     fn reads_a_backreference_level_without_recursion() {
         assert_eq!(translate(r"(?<n>a)\k<n+0>", 0), r"(?m)(?<n>a)\k<n>");
         assert_eq!(translate(r"(a)\k<-1+0>\k<1-1>", 0), r"(?m)(a)\k<-1>(?!)");
-        assert!(build_pattern(r"(?<n>a)\k<n+0>\g<n>", 0).is_err());
-        assert!(build_pattern(r"(?<n>a)(?<n>b)\k<n+0>", 0).is_err());
+        assert!(pattern(r"(?<n>a)\k<n+0>\g<n>", 0).is_err());
+        assert!(pattern(r"(?<n>a)(?<n>b)\k<n+0>", 0).is_err());
         assert_eq!(split_level("-1"), None);
         assert_eq!(split_level("n+"), None);
     }
 
     fn translate(source: &str, options: i64) -> String {
-        build_pattern(source, options).expect("the pattern is not refused")
+        pattern(source, options).expect("the pattern is not refused")
     }
 }

@@ -3,7 +3,7 @@
 # A minimal Hash-backed filesystem backend for the #install E2E. It answers
 # the read / write / exist? calls a native-style guest `File` idiom
 # dispatches to the host, doubling as a worked example of an Extension
-# backend. kobako ships no concrete Extension — this is a test fixture.
+# backend. kobako ships no concrete Extension — this is a test double.
 class KeepsFilesInHash
   def initialize
     @files = {}

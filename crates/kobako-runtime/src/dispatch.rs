@@ -12,9 +12,9 @@ use std::fmt;
 use crate::yielder::Yielder;
 use kobako_transport::envelope::{Call, CallReply, Fault, FaultKind};
 
-/// The Fault a Service's answer that cannot be written becomes, naming
-/// `reason`: only the Service can change what it answered, so the guest
-/// reads it as the Service's failure.
+/// The `Fault` a service's answer that cannot be written becomes, naming
+/// `reason`: only the service can change what it answered, so the guest
+/// reads it as the service's failure.
 pub fn unwritable_answer(reason: impl fmt::Display) -> Fault {
     Fault::new(
         FaultKind::Runtime,

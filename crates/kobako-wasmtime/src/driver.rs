@@ -64,7 +64,7 @@ impl Driver {
     /// what the guest binary declares, so a run that filled its budget can
     /// still raise and rescue. A host with no thread or memory for it stops
     /// the run before the guest starts, as instantiating does.
-    fn new_store(&self, wasi: Wasi) -> Result<WtStore<Invocation>, Trap> {
+    fn store(&self, wasi: Wasi) -> Result<WtStore<Invocation>, Trap> {
         let engine = load_engine().map_err(|err| Trap::Other(err.to_string()))?;
         let mut store = Invocation::new(wasi)
             .into_store(engine)
@@ -141,7 +141,7 @@ impl Driver {
 
     /// Built the same for every `completion`: captures and usage must
     /// survive a trap just as they do an outcome.
-    fn build_snapshot(
+    fn snapshot(
         &self,
         store: &WtStore<Invocation>,
         completion: Completion,
@@ -177,7 +177,7 @@ impl ContractRuntime for Driver {
         let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));
         let preamble = endpoint::preamble_bytes(preamble)?;
         let wasi = Wasi::for_invocation(&self.config, grants)?;
-        let mut store = self.new_store(wasi)?;
+        let mut store = self.store(wasi)?;
         store.data_mut().set_preamble(preamble);
         if let Some(handler) = handler {
             store.data_mut().bind_on_dispatch(handler);
@@ -210,7 +210,7 @@ impl ContractRuntime for Driver {
         if let Some(guest) = guest {
             exit_sandbox_guest_span(guest, &completion, verb);
         }
-        Ok(self.build_snapshot(&store, completion, pauses))
+        Ok(self.snapshot(&store, completion, pauses))
     }
 
     /// Exactly the profile `Config` requested. `Hermetic` freezes ambient time
@@ -234,7 +234,7 @@ impl ContractRuntime for Driver {
     fn compile(&self, preamble: &Preamble) -> Option<Vec<Vec<u8>>> {
         let bytes = endpoint::preamble_bytes(preamble).ok()?;
         let wasi = Wasi::for_compile(&self.config).ok()?;
-        let mut store = self.new_store(wasi).ok()?;
+        let mut store = self.store(wasi).ok()?;
         store.data_mut().set_preamble(bytes);
         let (outcome, _) = self.run_under_caps(&mut store, None, |store| {
             self.downcall(store, &endpoint::compile_request(), None)

@@ -575,7 +575,7 @@ fn get_response(
         _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
     };
     let http: Value = class.funcall(mrb, c"new", [host, port])?;
-    let request = new_request(mrb, c"Get", path, qnil().as_value())?;
+    let request = request(mrb, c"Get", path, qnil().as_value())?;
     send_request(mrb, http, request, None, block)
 }
 
@@ -607,7 +607,7 @@ fn http_delete(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
         [path, header] => (*path, *header),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
-    let request = new_request(mrb, c"Delete", path, header)?;
+    let request = request(mrb, c"Delete", path, header)?;
     send_request(mrb, self_, request, None, None)
 }
 
@@ -619,7 +619,7 @@ fn http_options(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
         [path, header] => (*path, *header),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
-    let request = new_request(mrb, c"Options", path, header)?;
+    let request = request(mrb, c"Options", path, header)?;
     send_request(mrb, self_, request, None, None)
 }
 
@@ -635,7 +635,7 @@ fn http_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         [path, data, header] => (*path, *data, *header),
         _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
     };
-    let request = new_request(mrb, c"Put", path, header)?;
+    let request = request(mrb, c"Put", path, header)?;
     send_request(mrb, self_, request, Some(data), None)
 }
 
@@ -693,7 +693,7 @@ fn send_to_dest(
     // `get` requires its path, and `send_entity`'s callers their data too.
     let required = 1 + usize::from(data.is_some());
     let dest = dest_of(mrb, args, (at, required), false)?;
-    let request = new_request(mrb, class, path, header)?;
+    let request = request(mrb, class, path, header)?;
     // A `dest` beside a block is refused once the response came, as
     // net-http's `read_body` refuses both after the request was sent.
     if dest.is_some() && block.is_some() {
@@ -711,12 +711,7 @@ fn send_to_dest(
 }
 
 /// A `Net::HTTP::<class>` for `path` and `header`.
-fn new_request(
-    mrb: &Mrb,
-    class: &core::ffi::CStr,
-    path: Value,
-    header: Value,
-) -> Result<Value, Error> {
+fn request(mrb: &Mrb, class: &core::ffi::CStr, path: Value, header: Value) -> Result<Value, Error> {
     let http: RClass = mrb.module_get(c"Net")?.const_get(mrb, c"HTTP")?;
     let class: RClass = http.const_get(mrb, class)?;
     class.funcall(mrb, c"new", [path, header])

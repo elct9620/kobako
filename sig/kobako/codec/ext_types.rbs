@@ -5,7 +5,7 @@ module Kobako
       EXT_HANDLE: Integer
       UNREPRESENTABLE_GUARD_ID: Integer
 
-      def self.build_factory: () -> MessagePack::Factory
+      def self.factory: () -> MessagePack::Factory
 
       private
 

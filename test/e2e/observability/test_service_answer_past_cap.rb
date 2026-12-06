@@ -7,7 +7,7 @@ require "test_helper"
 class TestObservabilityServiceAnswerPastCap < Minitest::Test
   include E2eGuestHelper
 
-  # A Service whose answer is past the message cap.
+  # A service whose answer is past the message cap.
   class AnswersPastTheCap
     def fetch = "x" * ((16 << 20) + 1)
   end
@@ -20,11 +20,11 @@ class TestObservabilityServiceAnswerPastCap < Minitest::Test
 
     assert_equal ["Kobako::SandboxError", execution.value],
                  exit_payload_of(execution.events, "service:call")[:exception],
-                 "a Service answering past the 16 MiB message cap must close its service:call span with " \
+                 "a service answering past the 16 MiB message cap must close its service:call span with " \
                  "Kobako::SandboxError and the reason the guest read in place of the answer"
   end
 
-  # A Service that yields once to the guest's block and rescues what its
+  # A service that yields once to the guest's block and rescues what its
   # yield raises.
   class YieldsOnce
     def each

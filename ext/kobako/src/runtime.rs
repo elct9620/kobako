@@ -524,7 +524,7 @@ impl Runtime {
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let name = verb.name();
-        let handler = build_handler(on_dispatch);
+        let handler = handler(on_dispatch);
         let preamble = to_preamble(&ruby, setup)?;
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new()));
@@ -643,7 +643,7 @@ fn to_profile_name(ruby: &Ruby, profile: Profile) -> Symbol {
 /// The Proc stays GC-rooted for the synchronous `#eval` / `#run` call as a
 /// live method argument on the Ruby stack, so the runtime only borrows it
 /// (the safety contract on `kobako_runtime::runtime::Runtime`).
-fn build_handler(on_dispatch: Value) -> Option<Arc<dyn DispatchHandler>> {
+fn handler(on_dispatch: Value) -> Option<Arc<dyn DispatchHandler>> {
     if on_dispatch.is_nil() {
         return None;
     }

@@ -31,8 +31,8 @@ impl Window {
         Self(Duration::ZERO)
     }
 
-    /// The window after a wait that slept and was met, `wait` long.
-    pub(crate) fn after_sleep(self, wait: Duration) -> Self {
+    /// The window resized for a wait that slept and was met, `wait` long.
+    pub(crate) fn resize(self, wait: Duration) -> Self {
         if wait <= self.0 {
             // The spin was refused or lost a race; a spin this long meets it.
             self
@@ -113,7 +113,7 @@ mod tests {
     /// spin ended.
     fn after_near_misses(misses: usize) -> Window {
         (0..misses).fold(Window::new(), |window, _| {
-            window.after_sleep(window.0 + Duration::from_micros(5))
+            window.resize(window.0 + Duration::from_micros(5))
         })
     }
 
@@ -125,7 +125,7 @@ mod tests {
             "a thread's first wait must sleep at once"
         );
         assert_eq!(
-            Window::new().after_sleep(LATE),
+            Window::new().resize(LATE),
             Window(Duration::ZERO),
             "a wait met long after it slept must leave the next one sleeping at once"
         );
@@ -154,11 +154,11 @@ mod tests {
     fn a_wait_spins_half_as_long_each_time_one_is_met_late_and_then_not_at_all() {
         let open = after_near_misses(6);
         assert_eq!(
-            open.after_sleep(LATE),
+            open.resize(LATE),
             Window(Window::MAX / 2),
             "a wait met long after its spin must halve the next spin"
         );
-        let closed = (0..12).fold(open, |window, _| window.after_sleep(LATE));
+        let closed = (0..12).fold(open, |window, _| window.resize(LATE));
         assert_eq!(
             closed,
             Window(Duration::ZERO),
@@ -170,7 +170,7 @@ mod tests {
     fn a_wait_met_within_its_spin_though_it_slept_leaves_the_spin_as_long() {
         let open = after_near_misses(3);
         assert_eq!(
-            open.after_sleep(Duration::from_micros(5)),
+            open.resize(Duration::from_micros(5)),
             open,
             "a wait that slept because no spin was allowed must not change the next spin"
         );

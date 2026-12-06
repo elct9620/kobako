@@ -723,7 +723,7 @@ fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: 
         "pub trait Host: {} {{\n\
          /// The trap a call ends the run with once it answered, if the run is to\n\
          /// stop there, as each preview1 call does.\n\
-         fn exit_to_user_mode(&self) -> Option<wasmtime::Error>;\n\
+         fn syscall_exit_to_user_mode(&self) -> Option<wasmtime::Error>;\n\
          /// `handle`, once the guest holds it as its kind; any other traps as it\n\
          /// is lifted, before the host is asked, as wasmtime lifts a resource.\n\
          fn lift_handle<H: {HOSTS}::table::Handle>(&mut self, handle: H) -> wasmtime::Result<H>;\n\
@@ -877,7 +877,7 @@ fn write_linker(
                 "linker.func_wrap({module:?}, \"[resource-drop]{name}\", \
                  |mut caller: wasmtime::Caller<'_, T>, handle: i32| -> wasmtime::Result<()> {{ \
                  caller.data_mut().{interface}_{}_drop({}(handle as u32))?; \
-                 caller.data().exit_to_user_mode().map_or(Ok(()), Err) }})?;",
+                 caller.data().syscall_exit_to_user_mode().map_or(Ok(()), Err) }})?;",
                 to_snake(name),
                 type_path_of(resolve, ty)
             );
@@ -1256,7 +1256,7 @@ impl Bindgen for FunctionBody<'_> {
                     }
                 };
                 self.src.push_str(
-                    "if let Some(trap) = caller.data().exit_to_user_mode() { return Err(trap); }\n",
+                    "if let Some(trap) = caller.data().syscall_exit_to_user_mode() { return Err(trap); }\n",
                 );
                 if let Some(check) = self.return_area.take() {
                     self.src.push_str(&check);

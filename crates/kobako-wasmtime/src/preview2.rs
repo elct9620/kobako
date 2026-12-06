@@ -43,8 +43,8 @@ pub(crate) mod bindings {
 }
 
 impl bindings::Host for crate::invocation::Invocation {
-    fn exit_to_user_mode(&self) -> Option<wasmtime::Error> {
-        crate::invocation::Invocation::exit_to_user_mode(self)
+    fn syscall_exit_to_user_mode(&self) -> Option<wasmtime::Error> {
+        crate::invocation::Invocation::syscall_exit_to_user_mode(self)
     }
 
     fn lift_handle<H: table::Handle>(&mut self, handle: H) -> wasmtime::Result<H> {

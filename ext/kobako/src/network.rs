@@ -180,7 +180,7 @@ fn normalize_endpoint(
         ["protocol", "addresses", "rules"].map(|name| options.get(ruby.to_symbol(name)));
     let addresses = addresses.map(RArray::try_convert).transpose()?;
     let rules = rules.map(RArray::try_convert).transpose()?;
-    let endpoint = build_endpoint(ruby, host, port, protocol, addresses, rules)?;
+    let endpoint = endpoint(ruby, host, port, protocol, addresses, rules)?;
     let host = ruby.str_new(&endpoint.host);
     host.freeze();
     let addresses = match addresses {
@@ -216,13 +216,13 @@ fn normalize_rule(
     method: Option<Value>,
     path: Value,
 ) -> Result<(bool, Option<String>, String), MagnusError> {
-    let rule = build_rule(ruby, allow, method, path)?;
+    let rule = rule(ruby, allow, method, path)?;
     Ok((rule.action == Action::Allow, rule.method, rule.path))
 }
 
 /// The rule taking `allow` on `method`, or any when `nil`, on paths `path`
 /// matches, each read as a Symbol or a String.
-fn build_rule(
+fn rule(
     ruby: &Ruby,
     allow: bool,
     method: Option<Value>,
@@ -520,7 +520,7 @@ fn to_endpoint(ruby: &Ruby, object: Value) -> Result<Endpoint, MagnusError> {
             false => Ok(None),
         }
     };
-    build_endpoint(
+    endpoint(
         ruby,
         object.funcall("host", ())?,
         object.funcall("port", ())?,
@@ -533,7 +533,7 @@ fn to_endpoint(ruby: &Ruby, object: Value) -> Result<Endpoint, MagnusError> {
 /// The endpoint at `host` and `port`, speaking `protocol`, leading to
 /// `addresses`, and judging by `rules` where each is given, and otherwise
 /// as the contract's `Endpoint::new` makes it.
-fn build_endpoint(
+fn endpoint(
     ruby: &Ruby,
     host: Value,
     port: Value,
@@ -573,12 +573,12 @@ fn build_endpoint(
 }
 
 /// The rule a Ruby object answering `allow?`, `method`, and `path` stands for.
-fn to_rule(ruby: &Ruby, rule: Value) -> Result<HttpRule, MagnusError> {
-    build_rule(
+fn to_rule(ruby: &Ruby, object: Value) -> Result<HttpRule, MagnusError> {
+    rule(
         ruby,
-        rule.funcall::<_, _, Value>("allow?", ())?.to_bool(),
-        rule.funcall("method", ())?,
-        rule.funcall("path", ())?,
+        object.funcall::<_, _, Value>("allow?", ())?.to_bool(),
+        object.funcall("method", ())?,
+        object.funcall("path", ())?,
     )
 }
 

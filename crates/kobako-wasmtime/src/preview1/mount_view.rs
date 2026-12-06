@@ -473,13 +473,6 @@ const GONE_AS_DIRECTORY: (i32, i32) = (1060, 5);
 const ERRNO_EXIST: i32 = 20;
 const OFLAGS_EXCL: i32 = 1 << 2;
 
-/// The default `OpenHow` with `set` applied.
-fn build_how(set: impl FnOnce(&mut OpenHow)) -> OpenHow {
-    let mut how = OpenHow::default();
-    set(&mut how);
-    how
-}
-
 fn grant(
     filesystem: Arc<dyn FileSystemType>,
     access: Access,
@@ -1727,7 +1720,8 @@ impl Hook for AppendsMeanwhile {
         dentry: &Dentry,
         how: &OpenHow,
     ) -> Result<Box<dyn FileOperations>, Errno> {
-        let writes = build_how(|how| how.write = true);
+        let mut writes = OpenHow::default();
+        writes.write = true;
         let file = inner.open(dentry, how)?;
         let other = inner.open(dentry, &writes)?;
         Ok(Box::new(AppendsAhead {

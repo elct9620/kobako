@@ -11,7 +11,7 @@ use crate::common::real_sandbox_with;
 use kobako::trace::{Key, Phase, Value};
 use kobako::{ArgumentKind, Error, Fault, FaultKind, Handles, Options, Receiver, Sandbox, Yielder};
 
-/// A Service that fails every call, as a Rust Service fails: with a Fault.
+/// A service that fails every call, as a Rust service fails: with a `Fault`.
 struct Refuses;
 
 impl Receiver for Refuses {
@@ -64,7 +64,7 @@ fn a_service_that_fails_closes_its_call_with_its_fault() {
     );
 }
 
-/// A Service whose every answer is past the message cap.
+/// A service whose every answer is past the message cap.
 struct AnswersPastTheCap;
 
 impl Receiver for AnswersPastTheCap {
