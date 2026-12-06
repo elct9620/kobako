@@ -25,6 +25,7 @@ use super::instrument::Spans;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::dispatch::{Answer, DispatchHandler};
 use crate::error::Trap;
+use crate::sched::FatalSignal;
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::yielder::Yielder;
 use crate::{sched, snapshot};
@@ -56,9 +57,15 @@ impl<F> Calls<F> {
         self.on_dispatch = Some(handler);
     }
 
-    /// Whether its host gave up on the invocation, which ends at the next
-    /// host call it answers.
-    pub fn abandoned(&self) -> bool {
+    /// Take the signal pending on the run as a host call returns to it, as
+    /// `sched::exit_to_user_mode` does, and answer why the run stops there.
+    /// The host giving the invocation up is its interrupt, so it is read
+    /// after the caps, in `sched::fatal_signal`'s order.
+    pub fn exit_to_user_mode(&self) -> Option<FatalSignal> {
+        sched::exit_to_user_mode().or_else(|| self.abandoned().then_some(FatalSignal::Interrupt))
+    }
+
+    fn abandoned(&self) -> bool {
         self.on_dispatch
             .as_ref()
             .is_some_and(|handler| handler.abandoned())
@@ -70,8 +77,9 @@ impl<F> Calls<F> {
 pub enum ImportEnd<F> {
     /// The guest trapped during a callback into it.
     Fault(F),
-    /// The host gave the invocation up.
-    Abandoned,
+    /// The run is to stop as the import returns: past a cap, or given up by
+    /// its host.
+    Stopped(FatalSignal),
     /// The answer could not be written into guest memory, naming why.
     Unwritable(&'static str),
 }
@@ -179,8 +187,8 @@ pub fn hand_preamble<G: GuestInstance>(
 }
 
 /// Name `answer` in the return area at `ret`, or end the invocation: a trap
-/// a callback raised comes first, then a host that gave the invocation up,
-/// then an answer that could not be written.
+/// a callback raised comes first, then a run that is to stop, then an answer
+/// that could not be written.
 fn answer_import<G: GuestInstance>(
     guest: &mut G,
     answer: &[u8],
@@ -190,8 +198,8 @@ fn answer_import<G: GuestInstance>(
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
-    if guest.calls().abandoned() {
-        return Err(ImportEnd::Abandoned);
+    if let Some(signal) = guest.calls().exit_to_user_mode() {
+        return Err(ImportEnd::Stopped(signal));
     }
     outcome.map_err(ImportEnd::Unwritable)
 }

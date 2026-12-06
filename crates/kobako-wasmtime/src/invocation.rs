@@ -19,7 +19,6 @@ use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint::Calls;
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_runtime::profile::Profile;
-use kobako_runtime::sched::FatalSignal;
 
 use wasmtime::{Engine, Store};
 
@@ -119,11 +118,10 @@ impl Invocation {
         self.calls.bind(handler);
     }
 
-    /// The trap ending an invocation its host gave up on.
-    pub(crate) fn abandonment(&self) -> Option<wasmtime::Error> {
-        self.calls
-            .abandoned()
-            .then(|| trap::error_of(FatalSignal::Interrupt))
+    /// The trap a host call ends the run with as it returns, if the run is to
+    /// stop there.
+    pub(crate) fn exit_to_user_mode(&self) -> Option<wasmtime::Error> {
+        self.calls.exit_to_user_mode().map(trap::error_of)
     }
 
     pub(crate) fn wasi(&self) -> &Wasi {

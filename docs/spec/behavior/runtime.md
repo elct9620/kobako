@@ -4828,3 +4828,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a run, and another run within it on the same task |
 | When | the inner run is interrupted and signalled, and ends |
 | Then | the outer run waits as usual. An interrupt of the outer run still stops the run within it |
+
+## `RT-439` A run its host gave up past its deadline ends as timed out at every return
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-426` |
+| relates | `RT-398`, `S-305` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run whose host gave it up after its deadline passed |
+| When | a host call returns to it: a WASI call, the upcall, or the `preamble` import |
+| Then | the run ends as timed out, as on a tick. The host giving up is its interrupt, read after the caps |

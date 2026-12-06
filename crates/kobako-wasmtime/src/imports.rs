@@ -17,7 +17,6 @@ use crate::preview2;
 use crate::trap;
 use kobako_runtime::endpoint::{self, ImportEnd};
 use kobako_runtime::error::SetupError;
-use kobako_runtime::sched::FatalSignal;
 use kobako_transport::abi::{HOST_INTERFACE, PREAMBLE, UPCALL};
 
 pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
@@ -72,7 +71,7 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
 fn to_import_error(end: ImportEnd<wasmtime::Error>) -> wasmtime::Error {
     match end {
         ImportEnd::Fault(trap) => trap,
-        ImportEnd::Abandoned => trap::error_of(FatalSignal::Interrupt),
+        ImportEnd::Stopped(signal) => trap::error_of(signal),
         ImportEnd::Unwritable(reason) => wasmtime::Error::msg(reason),
     }
 }

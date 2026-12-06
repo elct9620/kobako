@@ -87,7 +87,7 @@ impl Invocation {
     ) -> Answer<T> {
         let fuel = self.hostcall_fuel();
         let answer = call(&mut GuestMemory::new(memory, fuel), self);
-        match self.abandonment().or_else(crate::trap::fatal_signal_trap) {
+        match self.exit_to_user_mode() {
             Some(trap) => Err(types::Error::trap(trap)),
             None => answer,
         }

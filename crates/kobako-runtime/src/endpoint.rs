@@ -112,6 +112,7 @@ mod tests {
     use kobako_transport::envelope::CallReply;
 
     use super::*;
+    use crate::sched::FatalSignal;
 
     /// A budget that bounds nothing and never refuses, for an instance whose
     /// guest grows no memory.
@@ -313,10 +314,32 @@ mod tests {
         assert!(
             matches!(
                 hand_preamble(&mut guest, b"setup", 8),
-                Err(ImportEnd::Abandoned)
+                Err(ImportEnd::Stopped(FatalSignal::Interrupt))
             ),
             "endpoint::hand_preamble for an invocation its host gave up must end the invocation \
              rather than answer"
+        );
+    }
+
+    // @behavior RT-439
+    #[test]
+    fn a_run_its_host_gave_up_past_its_deadline_ends_as_timed_out_at_each_import() {
+        let past = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        let ends = crate::sched::testing::run_task(past, || {
+            let mut guest = instance();
+            guest.calls.bind(std::sync::Arc::new(AbandonsCalls));
+            let request = b"not a call";
+            guest.memory[512..512 + request.len()].copy_from_slice(request);
+            [
+                hand_preamble(&mut guest, b"setup", 8).err(),
+                handle(&mut guest, 512, request.len() as i32, 8).err(),
+            ]
+        });
+        assert!(
+            ends.iter()
+                .all(|end| matches!(end, Some(ImportEnd::Stopped(FatalSignal::Deadline)))),
+            "the preamble and the upcall returning to a run its host gave up after its deadline \
+             passed must end it as timed out, as a tick does"
         );
     }
 
