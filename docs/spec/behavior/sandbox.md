@@ -3111,6 +3111,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox, keeping or releasing the GVL, whose memory cap is 4 MiB. Its guest rescued a refused growth and let go of what it built |
-| When | the guest then runs the yield of `S-305`, whose Service rescues the `Interrupt` |
+| Given | a sandbox, keeping or releasing the GVL, whose memory cap is 4 MiB. Its guest rescued a refused growth and let go of what it built |
+| When | the guest then runs the yield of `S-305`, whose service rescues the `Interrupt` |
 | Then | the run ends as a `Kobako::TrapError` saying the host abandoned the invocation, not as a `Kobako::MemoryLimitError` |

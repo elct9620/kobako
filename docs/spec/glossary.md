@@ -337,7 +337,7 @@ Grant ─┬─ Mount   -> a Filesystem at a guest path
 
 ### Trap
 
-A failed Invocation caused by the engine: a cap was reached, or no Outcome could be framed.
+An invocation failing outside the guest's code: a cap was reached, the host ended it, or no outcome was framed.
 
 ### Yielder
 

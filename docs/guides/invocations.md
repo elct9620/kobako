@@ -125,8 +125,8 @@ credential is your code running inside the run. What it raises splits by class.
 
 Ruby cannot tell an exception your code raised from one another Thread sent
 while it ran. So a `Thread#raise` landing in a Service follows the same split:
-a `StandardError` reaches the guest. To stop a run from another Thread, raise
-one outside `StandardError`, as `Timeout.timeout(n, MyError)` does.
+a `StandardError` reaches the guest. To stop a run from another `Thread`, raise
+one outside `StandardError`, as `Timeout.timeout(n)` does.
 
 ## Rust SDK
 
