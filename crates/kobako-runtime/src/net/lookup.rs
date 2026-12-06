@@ -371,7 +371,8 @@ mod tests {
     // @behavior OB-081
     #[test]
     fn a_lookup_the_guest_gives_up_closes_its_span_as_forced_as_it_gives_up() {
-        use crate::trace::{first_exit, Recorder, TraceBuffer, FORCED_EXIT};
+        use crate::trace::testing::first_exit;
+        use crate::trace::{Recorder, TraceBuffer, FORCED_EXIT};
         let (started, _) = mpsc::channel();
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();

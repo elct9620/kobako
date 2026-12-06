@@ -1336,7 +1336,8 @@ mod tests {
     // @behavior OB-063
     #[test]
     fn a_guests_connect_closes_its_span_as_it_settles() {
-        use crate::trace::{first_exit, Recorder, TraceBuffer, EXCEPTION};
+        use crate::trace::testing::first_exit;
+        use crate::trace::{Recorder, TraceBuffer, EXCEPTION};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open = listener.local_addr().unwrap();
         let closed = TcpListener::bind("127.0.0.1:0")
@@ -1721,7 +1722,8 @@ mod tests {
     // @behavior OB-080
     #[test]
     fn a_connect_the_guest_gives_up_closes_its_span_as_it_gives_up() {
-        use crate::trace::{first_exit, Recorder, TraceBuffer, EXCEPTION, FORCED_EXIT};
+        use crate::trace::testing::first_exit;
+        use crate::trace::{Recorder, TraceBuffer, EXCEPTION, FORCED_EXIT};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let exit_of = |give_up: fn(&TcpSock)| {
             let sock = dial(listener.local_addr().unwrap());
