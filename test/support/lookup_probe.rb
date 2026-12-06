@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# What a script's lookups answer, read through the real Guest Binary with no
+# What a script's lookups answer, read through the real guest binary with no
 # lookup made, for tests that compare each answer with CRuby's on Linux.
 module LookupProbe
-  # Each call's answer, an Addrinfo shown as its inspect, or the class and
+  # Each call's answer, an +Addrinfo+ shown as its inspect, or the class and
   # message it raises, and the getaddrinfo code a Socket::ResolutionError
   # carries.
   PROBE = <<~RUBY

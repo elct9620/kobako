@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The spans a sampled run records, its calls into the Host App's Ruby among
+# The spans a sampled run records, its calls into the host app's Ruby among
 # them, as the observability journeys under test/e2e/ read them back.
 module CallbackSpans
   RESCUING_SCRIPT = <<~RUBY

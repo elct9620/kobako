@@ -3120,5 +3120,5 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox, and run arguments past the 16 MiB message cap |
-| When | `Sandbox#run` is called with them, inside the Host App's own rescue or outside any |
-| Then | it raises a `Kobako::TrapError` naming `Sandbox#run`. Its cause is what the Host App was handling, as a trap after the guest ran has |
+| When | `Sandbox#run` is called with them, inside the host app's own rescue or outside any |
+| Then | it raises a `Kobako::TrapError` naming `Sandbox#run`. Its cause is what the host app was handling, as a trap after the guest ran has |

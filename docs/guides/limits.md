@@ -22,14 +22,14 @@ which caps stay uncapped either way.
 
 `timeout` caps the whole run, and `cpu_timeout` caps only the time the guest
 itself runs. Set both: a short `cpu_timeout` stops a script that computes too
-long, and a longer `timeout` leaves room for a slow Service or network.
+long, and a longer `timeout` leaves room for a slow service or network.
 
 | Time spent | `timeout` | `cpu_timeout` |
 |---|---|---|
-| the guest computing, a block a Service yields to included | counts | counts |
-| starting the guest, and a built-in Filesystem's work | counts | counts |
+| the guest computing, a block a service yields to included | counts | counts |
+| starting the guest, and a built-in filesystem's work | counts | counts |
 | a guest's sleep, and a wait on the network or a lock | counts | does not |
-| a Service, a Ruby Filesystem, a Mount block, a network Policy | counts | does not |
+| a service, a Ruby filesystem, a mount block, a network policy | counts | does not |
 
 Only `timeout` ends a guest that waits, so a run with `cpu_timeout` alone can
 wait without end. Both end the run at once, and the guest rescues neither.

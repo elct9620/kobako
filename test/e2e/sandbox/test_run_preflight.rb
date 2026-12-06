@@ -76,7 +76,7 @@ class TestSandboxRunPreflight < Minitest::Test
 
   # @behavior S-068 S-312
   def test_a_run_refused_before_it_starts_names_its_verb_and_keeps_its_callers_cause
-    handled = RuntimeError.new("the Host App's own failure")
+    handled = RuntimeError.new("the host app's own failure")
     outside = refused_run
     inside = while_handling(handled) { [refused_run, *traps_after_running] }
 
@@ -93,7 +93,7 @@ class TestSandboxRunPreflight < Minitest::Test
     assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, "x" * ((16 << 20) + 1)) }
   end
 
-  # The traps of a guest writing no Outcome, and of one writing an Outcome
+  # The traps of a guest writing no outcome, and of one writing an outcome
   # the envelope cannot frame.
   def traps_after_running
     require_fixture(UNFRAMED_PATH)
@@ -102,7 +102,7 @@ class TestSandboxRunPreflight < Minitest::Test
      assert_raises(Kobako::TrapError) { sandbox.run(:Worker) }]
   end
 
-  # What the block answers, run inside the Host App's rescue of +error+.
+  # What the block answers, run inside the host app's rescue of +error+.
   def while_handling(error)
     raise error
   rescue error.class

@@ -1,4 +1,4 @@
-//! Host directories and links the Filesystem tests stage beneath a Bind.
+//! Host directories and links the filesystem tests stage beneath a bind.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# A Tmpfs whose root one sandbox's run holds, from its mount's block, until
+# A +Tmpfs+ whose root one sandbox's run holds, from its mount's block, until
 # the test fills +@release+, so another run or build waits on it.
 module HeldTmpfsRoot
   def setup
@@ -9,7 +9,7 @@ module HeldTmpfsRoot
     @release = Thread::Queue.new
   end
 
-  # A thread whose run holds the Tmpfs's root from its mount's block until
+  # A thread whose run holds the +Tmpfs+'s root from its mount's block until
   # the release is filled, started once the block holds it.
   def hold_root
     asking = Thread::Queue.new

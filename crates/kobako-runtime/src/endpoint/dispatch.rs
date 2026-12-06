@@ -219,7 +219,7 @@ fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
     Ok(bytes)
 }
 
-/// The encoded Reply to the guest's request.
+/// The encoded reply to the guest's request.
 fn reply_to<G: GuestInstance>(
     guest: &mut G,
     req_ptr: i32,

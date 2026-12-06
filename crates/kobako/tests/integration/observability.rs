@@ -212,7 +212,7 @@ fn a_guest_block_that_raises_closes_its_yield_with_the_exception() {
                 Value::Text("bad pair".into())
             ])
         )]),
-        "a guest block raising ArgumentError, 'bad pair' inside a Rust Service's yield must close its \
+        "a guest block raising ArgumentError, 'bad pair' inside a Rust service's yield must close its \
          service:yield span with that exception"
     );
 }
@@ -220,7 +220,7 @@ fn a_guest_block_that_raises_closes_its_yield_with_the_exception() {
 // @behavior OB-113
 #[test]
 fn a_block_answer_too_large_for_a_message_closes_its_yield_with_that_failure() {
-    // A guest String stops at 1 MiB, so the answer is many; room to build
+    // A guest `String` stops at 1 MiB, so the answer is many; room to build
     // them keeps the guest's own memory cap out of the way.
     let mut options = with_rate(1.0);
     options.limits.memory_limit = Some(256 << 20);
@@ -243,7 +243,7 @@ fn a_block_answer_too_large_for_a_message_closes_its_yield_with_that_failure() {
                 Value::Text("block result payload exceeds the 16 MiB limit".into())
             ])
         )]),
-        "a guest block answering past the 16 MiB message cap inside a Rust Service's yield must close \
+        "a guest block answering past the 16 MiB message cap inside a Rust service's yield must close \
          its service:yield span with Kobako::SandboxError and why the answer could not be read"
     );
 }

@@ -47,18 +47,18 @@ Kobako.max_guest_threads = 64
 
 Raising it starts the waiting runs at once. Lowering it ends no run: the next
 one waits, and the threads past it end once idle. It is the process's, shared
-by every Sandbox.
+by every sandbox.
 
 | A run started | While every guest thread carries a run |
 |---|---|
-| by a Thread running nothing else | waits, as for a Ruby `Mutex` |
-| on a Fiber under a Fiber scheduler, with either `gvl:` | waits, as the Thread's other Fibers run |
-| inside a Service or a mount's block | raises `Kobako::TrapError` |
-| on another Fiber of a Thread with no scheduler | raises `Kobako::TrapError` |
-| on another Fiber, on Windows, under a scheduler without `blocking_operation_wait` | raises `Kobako::TrapError` |
+| by a `Thread` running nothing else | waits, as for a Ruby `Mutex` |
+| on a `Fiber` under a `Fiber` scheduler, with either `gvl:` | waits, as the `Thread`'s other `Fiber`s run |
+| inside a service or a mount's block | raises `Kobako::TrapError` |
+| on another `Fiber` of a `Thread` with no scheduler | raises `Kobako::TrapError` |
+| on another `Fiber`, on Windows, under a scheduler without `blocking_operation_wait` | raises `Kobako::TrapError` |
 
-Windows has no wait such a scheduler can take, so a Fiber waiting there would
-keep the Thread's other Fibers from ending their runs.
+Windows has no wait such a scheduler can take. A `Fiber` waiting there would
+keep the `Thread`'s other `Fiber`s from ending their runs.
 
 A run's `timeout` counts from its guest's start, so the wait is no part of it.
 An interrupt ends the wait, and `Sandbox#stat(:waiting_runs)` counts it.
@@ -69,17 +69,17 @@ A run keeps its guest thread until it ends, whatever it waits on meanwhile.
 
 | A run that | Keeps other runs waiting |
 |---|---|
-| waits in a Service, as on a remote API | for as long as the Service takes |
+| waits in a service, as on a remote API | for as long as the service takes |
 | never ends, with `timeout: nil` | for good, once as many as the guest threads |
 | starts another run in a callback | while that run is refused or runs |
 
 The run a callback starts under keeps its thread until the callback returns.
 So waiting there would never end, and the nested run raises instead. Set the
-limit to the runs your Host App keeps going at once, nested ones counted. A
+limit to the runs your host app keeps going at once, nested ones counted. A
 limit below two is refused, as one run and its nested run need a thread each.
 
 A trap handler or a finalizer can land while a run's guest computes. A run it
-starts on that Fiber raises `Kobako::TrapError`: no callback holds the guest,
+starts on that `Fiber` raises `Kobako::TrapError`: no callback holds the guest,
 so the new run has nothing to nest in.
 
 ### Host Limits
@@ -138,29 +138,29 @@ A run waiting on the host goes on through a `Thread#wakeup` or a
 trap that raises nothing. A wakeup that raises ends the run's waits, and the run
 raises it once it ends.
 
-A Thread of your own may wait for a lock too, as `Overlay.new` waits for a
-Tmpfs a run writes. It waits as it would for a Ruby `Mutex`. What raises is
+A `Thread` of your own may wait for a lock too, as `Overlay.new` waits for a
+`Tmpfs` a run writes. It waits as it would for a Ruby `Mutex`. What raises is
 raised by that call, and an exception your `Thread.handle_interrupt` defers
 stays deferred.
 
 ### M:N Scheduler
 
-Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a Thread between native
-threads. A run follows its Thread wherever Ruby moves it. A Thread waiting
+Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a `Thread` between native
+threads. A run follows its `Thread` wherever Ruby moves it. A `Thread` waiting
 for its guest or for a lock waits in a wait of Ruby's own.
 
 The scheduler itself fails some processes, with or without kobako loaded.
-kobako adds no failure of its own and keeps no Thread off the scheduler.
+kobako adds no failure of its own and keeps no `Thread` off the scheduler.
 
 | Ruby | The scheduler's own failure |
 |---|---|
-| 3.3 | a crash as a Thread starts, seen rarely |
+| 3.3 | a crash as a `Thread` starts, seen rarely |
 | 3.4 | a crash or a process stopped for good, seen rarely |
 | 4.0.0 to 4.0.10 | a crash as the process ends |
 | the development version after 4.0 | none seen |
 
-On Ruby 4.0 the crash comes after every run answered. It follows Threads
-started in rounds, or a Thread woken by `Thread#wakeup` as it waited. A
+On Ruby 4.0 the crash comes after every run answered. It follows `Thread`s
+started in rounds, or a `Thread` woken by `Thread#wakeup` as it waited. A
 process that ends through `exit!` showed none.
 
 ## Fiber Schedulers
@@ -177,7 +177,7 @@ runs where a Fiber scheduler can switch them.
 | waits on a guest keeping the GVL | wait, until the run ends |
 
 A run waits for its guest in a wait of Ruby's own, which Ruby hands to any
-scheduler. A scheduler stopping the waiting Fiber ends the run, which raises
+scheduler. A scheduler stopping the waiting `Fiber` ends the run, which raises
 what the scheduler raised.
 
 ## Waits in Callbacks

@@ -24,7 +24,7 @@ module Kobako
 
     # Every TrapError leaving an invocation names the verb that ran it; the
     # cap subclasses keep their identity through the rebuild. The rebuild is
-    # the same failure reworded, so its cause is what the Host App was
+    # the same failure reworded, so its cause is what the host app was
     # handling: once a rescue here has taken +err+, that is +err+'s own cause.
     def self.raise_with_verb(err, verb, execution = nil)
       prefixed = err.class.new("Sandbox##{verb} failed: #{err.message}")

@@ -120,7 +120,7 @@ impl Trap {
 
 impl SetupError {
     /// The setup the fatal `signal` stopped: past `Limits::setup_timeout`,
-    /// `limit` long when one is set, a Guest Binary still being set up leaves
+    /// `limit` long when one is set, a guest binary still being set up leaves
     /// the runtime unconstructed; any other signal names itself.
     pub fn from_signal(signal: FatalSignal, limit: Option<Duration>) -> SetupError {
         match (signal, limit) {

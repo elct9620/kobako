@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# A Sandbox whose guest reads and writes an empty +/data/note.txt+, for the
-# e2e tests of what an IO it opens on a file answers.
+# A sandbox whose guest reads and writes an empty +/data/note.txt+, for the
+# e2e tests of what an +IO+ it opens on a file answers.
 module WritableNote
   def sandbox
     Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM)
