@@ -4676,7 +4676,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a guest whose run's deadline passed while one of its host calls ran |
 | When | that call returns |
-| Then | the run ends as timed out before the guest reads the answer. Linux's `exit_to_user_mode` ends a task before it reads `EINTR` |
+| Then | the run ends as timed out before the guest reads the answer. Linux's `syscall_exit_to_user_mode` ends a task before it reads `EINTR` |
 
 ## `RT-427` A wait stands once on each queue, however often its sources name it
 

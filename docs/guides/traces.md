@@ -17,8 +17,8 @@ nothing, and its `events` is `nil`; its usage is still counted.
 
 | Set it | For |
 |---|---|
-| `Kobako.sample_rate = 0.1` | every Sandbox built without its own rate; 1.0 unless set |
-| `Sandbox.new(sample_rate: 0.1)` | this Sandbox alone |
+| `Kobako.sample_rate = 0.1` | every sandbox built without its own rate; 1.0 unless set |
+| `Sandbox.new(sample_rate: 0.1)` | this sandbox alone |
 
 ## Events
 
@@ -68,8 +68,8 @@ class LogsRuns
   end
 end
 
-Kobako.subscribe(LogsRuns.new)                           # every Sandbox without its own
-Kobako::Sandbox.new(subscribers: [LogsRuns.new])         # this Sandbox alone
+Kobako.subscribe(LogsRuns.new)                           # every sandbox without its own
+Kobako::Sandbox.new(subscribers: [LogsRuns.new])         # this sandbox alone
 Kobako.unsubscribe(LogsRuns)                             # every subscriber of a class
 ```
 
@@ -114,7 +114,7 @@ ArgumentError. The guest never learns whether its run is recorded.
 ## Rust SDK
 
 The Rust SDK records the same spans and has no subscribers: a Host App reads
-the events from the Execution.
+the events from the execution.
 
 ```rust
 let mut options = Options::default();
