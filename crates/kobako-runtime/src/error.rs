@@ -9,6 +9,7 @@ use std::fmt;
 
 use crate::mount::UnplacedMountError;
 use crate::network::EntryError;
+use crate::sched::FatalSignal;
 
 /// A guest invocation that faulted in the wasm engine, or a host-detected
 /// runtime corruption during invocation, classified into the host-facing
@@ -113,6 +114,30 @@ impl Trap {
             Trap::Other(reason) => Trap::Other(format!("{step}: {reason}")),
             trap => trap,
         }
+    }
+}
+
+/// The trap ending a run the signal stops: the caps' own kinds, or the
+/// host's.
+impl From<FatalSignal> for Trap {
+    fn from(signal: FatalSignal) -> Self {
+        match signal {
+            FatalSignal::Deadline => Trap::Timeout(signal.to_string()),
+            FatalSignal::CpuTimeout => Trap::CpuTimeout(signal.to_string()),
+            FatalSignal::Interrupt => Trap::Host(signal.to_string()),
+        }
+    }
+}
+
+/// Each message names no quantity, so one relayed to a script's author tells
+/// nothing of the host.
+impl fmt::Display for FatalSignal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            FatalSignal::Deadline => "wall-clock deadline exceeded",
+            FatalSignal::CpuTimeout => "cpu timeout exceeded",
+            FatalSignal::Interrupt => "the host abandoned the invocation",
+        })
     }
 }
 
