@@ -1,23 +1,17 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/opens_note"
 
 # E2E — a script syncing a file and the directory a Ruby Filesystem opened.
 class TestE2ERubyFilesystemSync < Minitest::Test
   include E2eGuestHelper
 
-  # One note, its file opened as +file_class+.
-  class OpensNote
-    def initialize(file_class) = @file_class = file_class
-
-    def open(_path, _flags) = @file_class.new
-    def stat(path) = FilesystemStat.new(directory: path.empty?, size: 5, ino: path.empty? ? 1 : 2)
-  end
-
-  # A file answering the read subset and no fsync.
+  # A file of +note+ answering the read subset and no fsync.
   class LacksFsync
-    def pread(length, offset) = "hello".byteslice(offset, length)
-    def size = 5
+    def initialize(note) = @note = note
+    def pread(length, offset) = @note.byteslice(offset, length)
+    def size = @note.bytesize
   end
 
   # The same file, its fsync refusing.

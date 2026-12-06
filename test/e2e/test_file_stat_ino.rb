@@ -17,7 +17,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # The one file +f+ under inode number +ino+, on one device however many times
   # it mounts.
-  class HoldsOneFile
+  class NumbersOneFile
     def initialize(ino)
       @ino = ino
     end
@@ -61,7 +61,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # The inode number preview1 hands a fixture guest, and what a script reads.
   def both_readings(ino)
-    filesystem = HoldsOneFile.new(ino)
+    filesystem = NumbersOneFile.new(ino)
     [sandbox(FIXTURE, filesystem).eval("").value[4],
      Integer(sandbox(REAL_WASM, filesystem).eval('File.stat("/f").ino.to_s').value)]
   end
@@ -114,7 +114,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # @behavior FL-110
   def test_file_identical_matches_nothing_to_an_entry_reporting_no_inode_number
-    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", HoldsOneFile.new(0))
+    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", NumbersOneFile.new(0))
                             .eval('[File.stat("/m/f").ino, File.identical?("/m/f", "/m/f")]').value
 
     assert_equal [0, false], answer,

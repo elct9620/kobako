@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/holds_one_file"
 
 # E2E — what a guest reads of an entry a Filesystem written in Ruby reports.
 # The real Guest Binary reads no time and no inode number from a listing, so a
@@ -27,26 +28,6 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   def recording_stat(nlink:)
     time = Time.at(1000, 500, :nsec)
     RecordingStat.new(directory: false, size: 5, ino: 42, nlink: nlink, atime: time, mtime: time, ctime: time)
-  end
-
-  # The one file +f+, each stat by path answering what +file_stat+ builds and
-  # each open answering +opened+.
-  class HoldsOneFile
-    def initialize(file_stat, opened)
-      @file_stat = file_stat
-      @opened = opened
-    end
-
-    def open(_path, _flags) = @opened
-
-    def children(_path) = ["f"]
-
-    def stat(path)
-      return FilesystemStat.new(directory: true, size: 0, ino: 1) if path.empty?
-      raise Errno::ENOENT, path unless path == "f"
-
-      @file_stat
-    end
   end
 
   def setup

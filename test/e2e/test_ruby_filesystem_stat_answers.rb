@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/holds_one_file"
 
 # E2E — what a script makes of the device and the kind a Filesystem written in
 # Ruby's +stat+ answers, through the real Guest Binary.
@@ -11,22 +12,6 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
   # A stat saying what kind of entry it reports, as +File::Stat+ does.
   KindStat = Data.define(:directory, :size, :ino, :ftype) do
     def directory? = directory
-  end
-
-  # The one file +f+, whose stat by path answers +file_stat+.
-  class HoldsOneFile
-    def initialize(file_stat)
-      @file_stat = file_stat
-    end
-
-    def open(_path, _flags) = raise("the object's open must not be asked")
-
-    def stat(path)
-      return FilesystemStat.new(directory: true, size: 0, ino: 1) if path.empty?
-      raise Errno::ENOENT, path unless path == "f"
-
-      @file_stat
-    end
   end
 
   # A +File.lstat+ backend reports a host's link, whose size is the length of
