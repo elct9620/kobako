@@ -120,14 +120,14 @@ impl Trap {
 
 impl SetupError {
     /// The setup the fatal `signal` stopped: past `Limits::setup_timeout`,
-    /// `limit` long, a Guest Binary still being set up leaves the runtime
-    /// unconstructed; any other signal names itself.
-    pub fn from_signal(signal: FatalSignal, limit: Duration) -> SetupError {
-        match signal {
-            FatalSignal::Deadline => SetupError::Dead(format!(
+    /// `limit` long when one is set, a Guest Binary still being set up leaves
+    /// the runtime unconstructed; any other signal names itself.
+    pub fn from_signal(signal: FatalSignal, limit: Option<Duration>) -> SetupError {
+        match (signal, limit) {
+            (FatalSignal::Deadline, Some(limit)) => SetupError::Dead(format!(
                 "the Guest Binary did not finish being set up within {limit:?}"
             )),
-            signal => SetupError::Dead(signal.to_string()),
+            (signal, _) => SetupError::Dead(signal.to_string()),
         }
     }
 }
@@ -190,7 +190,7 @@ mod tests {
     // @behavior RT-112
     #[test]
     fn a_setup_the_deadline_stops_names_the_limit_it_outlived() {
-        let limit = Duration::from_millis(300);
+        let limit = Some(Duration::from_millis(300));
         assert_eq!(
             [FatalSignal::Deadline, FatalSignal::Interrupt]
                 .map(|signal| SetupError::from_signal(signal, limit).to_string()),

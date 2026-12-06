@@ -39,7 +39,7 @@ pub(crate) fn verify(
     })
     .0
     .map_err(|e| match trap::signal_of(&e) {
-        Some(signal) => SetupError::from_signal(signal, setup_timeout.unwrap_or_default()),
+        Some(signal) => SetupError::from_signal(signal, setup_timeout),
         None => trap::to_setup_error(e),
     })?;
     endpoint::verify_abi_version(pre.module().exports().map(|export| export.name()))
