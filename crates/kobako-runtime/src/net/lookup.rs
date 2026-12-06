@@ -371,7 +371,7 @@ mod tests {
     // @behavior OB-081
     #[test]
     fn a_lookup_the_guest_gives_up_closes_its_span_as_forced_as_it_gives_up() {
-        use crate::trace::{Phase, Recorder, TraceBuffer, FORCED_EXIT};
+        use crate::trace::{first_exit, Recorder, TraceBuffer, FORCED_EXIT};
         let (started, _) = mpsc::channel();
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();
@@ -386,13 +386,12 @@ mod tests {
             drop(lookup);
             buffer.enter("after", None, &[]);
         });
-        let exit = buffer
-            .finish()
-            .events
-            .into_iter()
-            .take_while(|e| e.name != "after")
-            .find(|e| e.name == "net:name_lookup" && e.phase == Phase::Exit)
-            .map(|exit| exit.payload);
+        let events = buffer.finish().events;
+        let exit = first_exit(
+            events.iter().take_while(|e| e.name != "after"),
+            "net:name_lookup",
+        )
+        .map(|exit| exit.payload.clone());
         assert_eq!(
             exit,
             Some(FORCED_EXIT.to_vec()),

@@ -186,10 +186,7 @@ mod tests {
     }
 
     fn guest_exit(trace: &Trace) -> Option<&Event> {
-        trace
-            .events
-            .iter()
-            .find(|e| e.name == GUEST_SPAN && e.phase == Phase::Exit)
+        crate::trace::first_exit(&trace.events, GUEST_SPAN)
     }
 
     // @behavior OB-050

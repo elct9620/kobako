@@ -1336,7 +1336,7 @@ mod tests {
     // @behavior OB-063
     #[test]
     fn a_guests_connect_closes_its_span_as_it_settles() {
-        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer, EXCEPTION};
+        use crate::trace::{first_exit, Recorder, TraceBuffer, EXCEPTION};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open = listener.local_addr().unwrap();
         let closed = TcpListener::bind("127.0.0.1:0")
@@ -1359,10 +1359,7 @@ mod tests {
                 }
             });
             let events = buffer.finish().events;
-            events
-                .iter()
-                .find(|event| event.name == "net:connect" && event.phase == TracePhase::Exit)
-                .map(|exit| exit.payload.clone())
+            first_exit(&events, "net:connect").map(|exit| exit.payload.clone())
         };
         let dialed = |to: SocketAddr| (Key::Borrowed("real_address"), Value::text(to.to_string()));
         let refused = vec![
@@ -1724,7 +1721,7 @@ mod tests {
     // @behavior OB-080
     #[test]
     fn a_connect_the_guest_gives_up_closes_its_span_as_it_gives_up() {
-        use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer, EXCEPTION, FORCED_EXIT};
+        use crate::trace::{first_exit, Recorder, TraceBuffer, EXCEPTION, FORCED_EXIT};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let exit_of = |give_up: fn(&TcpSock)| {
             let sock = dial(listener.local_addr().unwrap());
@@ -1747,11 +1744,11 @@ mod tests {
         };
         // The exit the trace holds before the entry the test opens after giving up.
         let given_up = |events: Vec<crate::trace::Event>| {
-            events
-                .iter()
-                .take_while(|e| e.name != "after")
-                .find(|e| e.name == "net:connect" && e.phase == TracePhase::Exit)
-                .map(|exit| exit.payload.clone())
+            first_exit(
+                events.iter().take_while(|e| e.name != "after"),
+                "net:connect",
+            )
+            .map(|exit| exit.payload.clone())
         };
         let reset = vec![(EXCEPTION, Value::errno_exception(&Errno::ConnectionReset))];
         assert_eq!(

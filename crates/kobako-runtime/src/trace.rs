@@ -481,6 +481,18 @@ fn exit_event(id: SpanId, name: &'static str, time: Duration, payload: &Payload)
     }
 }
 
+/// The first exit of the span `name` among `events`, where a test reads how
+/// that span ended.
+#[cfg(test)]
+pub(crate) fn first_exit<'a>(
+    events: impl IntoIterator<Item = &'a Event>,
+    name: &str,
+) -> Option<&'a Event> {
+    events
+        .into_iter()
+        .find(|event| event.name == name && event.phase == Phase::Exit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
