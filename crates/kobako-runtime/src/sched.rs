@@ -22,6 +22,13 @@ pub trait ThreadParker: Send + Sync {
     /// Sleep the thread this was made on until `unpark` or `until`. An
     /// `unpark` that came first ends the next `park` at once, and a `park`
     /// may end early, so its caller looks again at what it waits for.
+    ///
+    /// A host holding a signal for the thread, when the park begins or while
+    /// it sleeps, ends the park with `Task::signal` on the thread's task, as
+    /// a Linux sender sets `TIF_SIGPENDING` on the task it signals. The park
+    /// is where to look: a frontend thread's wait has no end of its own, so
+    /// it always parks, and a wait with an end runs on a guest's thread,
+    /// whose signals its run's caller hands on.
     fn park(&self, until: Option<Instant>);
 
     /// End the thread's `park`, from any thread.

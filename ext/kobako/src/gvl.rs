@@ -446,9 +446,9 @@ mod tests {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
         a_trap_that_raises_arrives();
-        // The wait's end lies past any slowdown, so the wait reaches its sleep,
-        // where Ruby is asked what it holds; an end already past is answered
-        // before any sleep.
+        // A wait of a Thread outside any run has no end of its own; one past
+        // any slowdown stands for that, so the wait reaches its sleep, where
+        // Ruby is asked what it holds.
         let (made, answer) = waits_made(&ruby, testing::MAX_WAIT);
         let _: Result<Value, _> = ruby.eval(r#"Signal.trap("USR1", "DEFAULT")"#);
         let raised = answer.map_err(|raised| raised.to_string());
