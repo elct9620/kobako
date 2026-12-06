@@ -7,7 +7,7 @@ require "test_helper"
 # the guest as a Capability Handle, not mis-encode as nil. The host codec's
 # BasicObject guard makes non-wire detection an allowlist, so encode_ok wraps
 # the object instead of the msgpack fallback silently dropping it.
-class TestDispatchAnswersEveryNameReturn < Minitest::Test
+class TestDispatchPermissiveReturn < Minitest::Test
   class AnswersEveryName
     def method_missing(_name, *) = nil
     def respond_to_missing?(_name, _include_private = false) = true

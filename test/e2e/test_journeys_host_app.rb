@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "support/in_memory_file_system"
+require "support/keeps_files_in_hash"
 require "support/extension_fixtures"
 
 # E2E — the host app's journeys: routing failures through the three-class
@@ -68,7 +68,7 @@ class TestE2EHostAppJourneys < Minitest::Test
 
   # @behavior J-011
   def test_j09_installed_idiom_answers_a_script_needing_guest_and_host
-    store = InMemoryFileSystem.new
+    store = KeepsFilesInHash.new
     store.write("notes/today.txt", "ship it")
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.install(Kobako::Extension.new(name: :Storage, source: ExtensionFixtures::FILE_SOURCE,

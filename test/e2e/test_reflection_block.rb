@@ -37,7 +37,7 @@ class TestE2EReflectionBlock < Minitest::Test
   # A reference the guest holds is the same proxy shape as a bound
   # constant, so it refuses the same names, and the refusal is one the
   # guest may rescue like any NoMethodError.
-  REFUSED_ON_A_REFERENCE = <<~RUBY
+  REFUSALS_ON_A_REFERENCE = <<~RUBY
     fn = KV::Make.call
     refusals = [-> { fn.to_proc }, -> { fn.curry }].map do |reach|
       reach.call
@@ -53,7 +53,7 @@ class TestE2EReflectionBlock < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("KV::Make", -> { ->(x) { x * 2 } })
 
-    assert_equal [:refused, :refused, 42], sandbox.eval(REFUSED_ON_A_REFERENCE).value,
+    assert_equal [:refused, :refused, 42], sandbox.eval(REFUSALS_ON_A_REFERENCE).value,
                  "a reflective name on a capability reference through #eval must be refused by " \
                  "the guest proxy as a NoMethodError the guest may rescue"
   end

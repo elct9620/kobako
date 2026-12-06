@@ -27,16 +27,16 @@ class TestE2EFileSync < Minitest::Test
     def fsync = @filesystem.synced
   end
 
-  SYNCED = 'File.open("/data/note") { |file| [file.fsync, file.fdatasync] }'
+  SYNCS = 'File.open("/data/note") { |file| [file.fsync, file.fdatasync] }'
 
-  CAPTURED = <<~RUBY
+  CAPTURE_SYNCS = <<~RUBY
     %i[fsync fdatasync].map { |call| begin; $stdout.public_send(call); rescue SystemCallError => e; e.class.to_s; end }
   RUBY
 
   # @behavior FL-059
   def test_a_sync_reaches_the_files_filesystem
     filesystem = CountsSyncs.new
-    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem).eval(SYNCED).value
+    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem).eval(SYNCS).value
 
     assert_equal [[0, 0], 2], [answer, filesystem.syncs],
                  "File#fsync and File#fdatasync through the bundled guest must each answer 0 and ask the " \
@@ -45,7 +45,7 @@ class TestE2EFileSync < Minitest::Test
 
   # @behavior FL-060
   def test_a_sync_of_a_captured_stream_raises_einval
-    assert_equal %w[Errno::EINVAL Errno::EINVAL], Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(CAPTURED).value,
+    assert_equal %w[Errno::EINVAL Errno::EINVAL], Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(CAPTURE_SYNCS).value,
                  "$stdout.fsync and $stdout.fdatasync through the bundled guest must raise Errno::EINVAL, " \
                  "as CRuby does on a pipe"
   end

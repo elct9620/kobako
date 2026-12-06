@@ -97,21 +97,21 @@ class TestE2ENetworkDialCounts < Minitest::Test
     [refused.uniq, connected]
   RUBY
 
-  REFUSED = "93.184.216.99"
+  REFUSED_ADDRESS = "93.184.216.99"
 
   # A sandbox under connection_limit: 2 reaching `app.test`, PUBLIC, and
-  # REFUSED, whose connect policy refuses REFUSED.
+  # REFUSED_ADDRESS, whose connect policy refuses REFUSED_ADDRESS.
   def guarded_sandbox(mock)
     mock_sandbox(mock, connection_limit: 2) do |net|
-      add_tcp_hosts(net, "app.test", PUBLIC, REFUSED)
-      net.policy(:connect) { |connection| connection.host != REFUSED }
+      add_tcp_hosts(net, "app.test", PUBLIC, REFUSED_ADDRESS)
+      net.policy(:connect) { |connection| connection.host != REFUSED_ADDRESS }
     end
   end
 
   # @behavior NW-255
   def test_an_attempt_that_never_leaves_the_host_spends_nothing
     mock = mock_resolving({ "app.test" => PUBLIC })
-    value = guarded_sandbox(mock).eval(format(NEVER_LEAVES, refused: REFUSED, address: PUBLIC)).value
+    value = guarded_sandbox(mock).eval(format(NEVER_LEAVES, refused: REFUSED_ADDRESS, address: PUBLIC)).value
 
     assert_equal [[["Errno::EACCES"], :dialed], ["app.test"]], [value, mock.lookups],
                  "under connection_limit: 2, connects a policy refuses, a lookup of an address, and a second " \

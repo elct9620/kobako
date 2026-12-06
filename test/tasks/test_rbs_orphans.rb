@@ -19,8 +19,8 @@ class KobakoRbsOrphansTest < Minitest::Test
   # singleton method, and an attribute.
   module Fixture
     LIVE = 1
-    HIDDEN = 2
-    private_constant :HIDDEN
+    PRIVATE = 2
+    private_constant :PRIVATE
 
     attr_reader :attribute
 
@@ -38,7 +38,7 @@ class KobakoRbsOrphansTest < Minitest::Test
   # A constant reached only through a superclass — the case that decides
   # whether resolution walks ancestors.
   class Parent
-    INHERITED = 1
+    FROM_THE_PARENT = 1
   end
 
   class Child < Parent; end
@@ -64,7 +64,7 @@ class KobakoRbsOrphansTest < Minitest::Test
 
   # Every live shape in Fixture, as +[name, kind]+.
   LIVE_SHAPES = [
-    %i[LIVE constant], %i[HIDDEN constant],
+    %i[LIVE constant], %i[PRIVATE constant],
     %i[instance_side instance], %i[hidden_side instance], %i[attribute instance],
     %i[singleton_side singleton], %i[either_side singleton_instance]
   ].freeze
@@ -135,7 +135,7 @@ class KobakoRbsOrphansTest < Minitest::Test
   end
 
   def test_an_inherited_constant_does_not_answer_for_the_namespace_that_never_defined_it
-    found = Orphans.orphans([declaration("Child", :INHERITED, :constant)])
+    found = Orphans.orphans([declaration("Child", :FROM_THE_PARENT, :constant)])
 
     assert_equal 1, found.size,
                  "a constant declared on a subclass but defined only on its parent through .orphans must be " \

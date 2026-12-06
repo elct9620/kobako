@@ -9,7 +9,7 @@ class TestJsonPrettyGenerate < Minitest::Test
   # The indented layout for a structure that exercises two-space nesting, a
   # space after each colon, one element per line, and inline empty
   # containers.
-  EXPECTED = <<~JSON.chomp
+  EXPECTED_JSON = <<~JSON.chomp
     {
       "a": [
         1,
@@ -22,7 +22,7 @@ class TestJsonPrettyGenerate < Minitest::Test
 
   # @behavior JS-031
   def test_pretty_generate_indents_with_empty_containers_inline
-    assert_equal EXPECTED, eval_json('JSON.pretty_generate({"a" => [1, 2], "e" => [], "o" => {}})'),
+    assert_equal EXPECTED_JSON, eval_json('JSON.pretty_generate({"a" => [1, 2], "e" => [], "o" => {}})'),
                  "JSON.pretty_generate through the json guest must emit the indented layout, empty containers inline"
   end
 

@@ -460,7 +460,7 @@ mod tests {
         assert!(
             matches!(trap, Trap::MemoryLimit(_)),
             "a yield whose block trapped after memory_limit refused a growth must fail as \
-             Trap::MemoryLimit, got {trap:?}"
+             the memory cap's trap, got {trap:?}"
         );
     }
 }

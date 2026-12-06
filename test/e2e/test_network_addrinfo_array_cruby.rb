@@ -34,15 +34,16 @@ class TestE2ENetworkAddrinfoArrayCruby < Minitest::Test
     '["AF_INET", 80, nil, "::1"], :INET6'
   ].map { |parts| "-> { Addrinfo.new(#{parts}) }" }.freeze
 
-  UNMATCHED = ["Socket::ResolutionError", -9, "getaddrinfo: Address family for hostname not supported"].freeze
+  FAMILY_MISMATCH_ERROR = ["Socket::ResolutionError", -9,
+                           "getaddrinfo: Address family for hostname not supported"].freeze
 
   ARRAY_ANSWERS = [
-    UNMATCHED, ["SocketError", nil, "unknown address family: FOO"],
+    FAMILY_MISMATCH_ERROR, ["SocketError", nil, "unknown address family: FOO"],
     ["TypeError", nil, "no implicit conversion of Integer into String"],
     ["TypeError", nil, "no implicit conversion of Symbol into String"],
     "#<Addrinfo: 1.2.3.4:4464 (:70000)>", "#<Addrinfo: 127.0.0.1:80>",
     ["TypeError", nil, "no implicit conversion of nil into String"], "#<Addrinfo: 1.2.3.4:80>",
-    UNMATCHED, ["Socket::ResolutionError", -7, "getaddrinfo: ai_socktype not supported"],
+    FAMILY_MISMATCH_ERROR, ["Socket::ResolutionError", -7, "getaddrinfo: ai_socktype not supported"],
     ["Socket::ResolutionError", -8, "getaddrinfo: Servname not supported for ai_socktype"],
     ["RangeError", nil, "integer 2147483648 too big to convert to 'int'"],
     ["Socket::ResolutionError", -7, "getaddrinfo: ai_socktype not supported"],

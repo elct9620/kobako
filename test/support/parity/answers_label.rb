@@ -5,6 +5,6 @@ module Parity
   # scenario-declared identity — the Ruby interpretation of the closed
   # +opaque+ tag. It wraps into a capability Handle on every crossing,
   # and +label+ is its only Service surface, mirroring the Rust
-  # runner's OpaqueStub.
-  OpaqueObject = Struct.new(:label)
+  # runner's AnswersLabel.
+  AnswersLabel = Struct.new(:label)
 end

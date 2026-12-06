@@ -31,7 +31,7 @@ CAPS = { memory_limit: 4 << 20, stdout_limit: 1 << 20, stderr_limit: 1 << 20, op
          open_connection_limit: 6, connection_limit: 1_000_000, gvl: ARGV.fetch(0).to_sym }.freeze
 RUN_TIMEOUT = 60
 NEIGHBOUR_TIMEOUT = 240
-WAITED = 60
+WAIT_TIMEOUT = 60
 
 # A loopback peer serving each connection as +each+ does, by its port.
 def serve(&each)
@@ -74,7 +74,7 @@ class SaysAsking
 end
 
 CROWD = RecordsHolds.new
-SHARED = Kobako::Filesystem::Tmpfs.new("p/keep" => "k")
+SHARED_TMPFS = Kobako::Filesystem::Tmpfs.new("p/keep" => "k")
 
 # Each neighbour builds what it writes or reads once: mruby collects by its
 # count of objects, so a large String made each round fills the run's memory
@@ -89,7 +89,7 @@ WRITER = <<~GUEST
   end
 GUEST
 
-PARKED = <<~GUEST
+PARKED_WRITER = <<~GUEST
   File.write("/s/p/park", "1")
   File.write("/s/p/park", "2") while Crowd::Ctl.going?
 GUEST
@@ -161,13 +161,13 @@ def start_computing
   end
 end
 
-def start_writer(at) = start_neighbour(sandbox.mount("/s", SHARED, access: :read_write), format(WRITER, at: at))
+def start_writer(at) = start_neighbour(sandbox.mount("/s", SHARED_TMPFS, access: :read_write), format(WRITER, at: at))
 
 # A writer whose mount's block parks on +gate+ as it first creates
 # /s/p/park, so it holds that directory, saying so through +parked+.
 def start_parked_writer(gate, parked)
   held = false
-  park = sandbox.mount("/s", SHARED, access: :read_write) do |path, access|
+  park = sandbox.mount("/s", SHARED_TMPFS, access: :read_write) do |path, access|
     next true if held || path != "/s/p/park" || access != :read_write
 
     held = true
@@ -175,7 +175,7 @@ def start_parked_writer(gate, parked)
     gate.pop
     true
   end
-  start_neighbour(park, PARKED)
+  start_neighbour(park, PARKED_WRITER)
 end
 
 def start_leaf
@@ -187,7 +187,8 @@ end
 # The run, whose mount's block runs a nested run that round trips once and
 # keeps its answer in +inner+.
 def build_victim(inner, asking)
-  run = sandbox(timeout: RUN_TIMEOUT).mount("/s", SHARED, access: :read_write).mount("/b", bind_for(0), access: :read)
+  run = sandbox(timeout: RUN_TIMEOUT).mount("/s", SHARED_TMPFS, access: :read_write).mount("/b", bind_for(0),
+                                                                                           access: :read)
   run.mount("/m", Kobako::Filesystem::Tmpfs.new, access: :read_write) do
     inner << sandbox(timeout: RUN_TIMEOUT).eval(INNER).value if inner.empty?
     true
@@ -214,14 +215,14 @@ parked = Queue.new
 neighbours = Array.new(3) { |at| ["writer #{at}", start_writer(at)] }.to_h
 neighbours.merge!("computing" => start_computing, "parked" => start_parked_writer(gate, parked),
                   "socket waiter" => start_neighbour(sandbox, SOCKET_WAITER), "leaf" => start_leaf)
-said = Array.new(6) { CROWD.said.pop(timeout: WAITED) or abort "a neighbour never said it holds; its run failed" }
-parked.pop(timeout: WAITED) or abort "the parked writer never reached its mount's block; its run failed"
+said = Array.new(6) { CROWD.said.pop(timeout: WAIT_TIMEOUT) or abort "a neighbour never said it holds; its run failed" }
+parked.pop(timeout: WAIT_TIMEOUT) or abort "the parked writer never reached its mount's block; its run failed"
 
 inner = []
 asking = Queue.new
 victim_run = build_victim(inner, asking)
 run = Thread.new { victim_run.eval(VICTIM).value }
-asking.pop(timeout: WAITED) or abort "the run never reached the parked directory; it failed first"
+asking.pop(timeout: WAIT_TIMEOUT) or abort "the run never reached the parked directory; it failed first"
 forked = fork_beside
 # The gate opens once the run waits on the parked directory.
 ChildHandshake.wait_until("the run never waited on the parked directory") { victim_run.stat(:waiting_runs) == 1 }

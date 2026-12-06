@@ -228,7 +228,7 @@ fn install_extension(sandbox: &mut Sandbox, extension: &Json) -> Result<(), Stri
         }
     };
     sandbox
-        .install(Arc::new(ScenarioExtension {
+        .install(Arc::new(InstallsFromScenario {
             name,
             source,
             backend,
@@ -239,13 +239,13 @@ fn install_extension(sandbox: &mut Sandbox, extension: &Json) -> Result<(), Stri
 /// A scenario-driven Extension. `backend` rebuilds a fresh `Backend` on
 /// each call so a `per_invocation` lifetime resolves a fresh stub,
 /// mirroring the Ruby executor's `-> { Stubs.build(...) }`.
-struct ScenarioExtension {
+struct InstallsFromScenario {
     name: String,
     source: String,
     backend: Option<Json>,
 }
 
-impl Extension for ScenarioExtension {
+impl Extension for InstallsFromScenario {
     fn name(&self) -> &str {
         &self.name
     }
@@ -287,7 +287,7 @@ fn build_lifetime(backend: &Json) -> Result<Lifetime, String> {
 
 /// opaque / read_label need the shared capability registry, so they are not
 /// backend behaviors.
-fn build_backend_stub(methods: &Json) -> Result<StubReceiver, String> {
+fn build_backend_stub(methods: &Json) -> Result<AnswersFromScenario, String> {
     let mut discard = Vec::new();
     let mut parsed = HashMap::new();
     if let Some(entries) = methods.as_object() {
@@ -295,7 +295,7 @@ fn build_backend_stub(methods: &Json) -> Result<StubReceiver, String> {
             parsed.insert(name.clone(), parse_behavior(behavior, &mut discard)?);
         }
     }
-    Ok(StubReceiver {
+    Ok(AnswersFromScenario {
         methods: parsed,
         exposed: None,
     })
@@ -354,7 +354,10 @@ fn bind_service(
         None => None,
     };
     sandbox
-        .bind(path, StubReceiver { methods, exposed }.into_receiver())
+        .bind(
+            path,
+            AnswersFromScenario { methods, exposed }.into_receiver(),
+        )
         .map_err(|err| format!("bind failed: {err}"))
 }
 
@@ -421,7 +424,7 @@ fn parse_behavior(behavior: &Json, opaques: &mut Opaques) -> Result<Behavior, St
 /// Registered so the tagger can recover its identity from a resolved
 /// Handle.
 fn register_opaque(opaques: &mut Opaques, label: &str) -> Arc<dyn Receiver> {
-    let object: Arc<dyn Receiver> = (OpaqueStub {
+    let object: Arc<dyn Receiver> = (AnswersLabel {
         label: label.to_string(),
     })
     .into_receiver();
@@ -431,12 +434,12 @@ fn register_opaque(opaques: &mut Opaques, label: &str) -> Arc<dyn Receiver> {
 
 /// A deliberately non-wire host object with a scenario-declared
 /// identity; its only Service surface is `label`, mirroring the Ruby
-/// executor's `Parity::OpaqueObject` struct.
-struct OpaqueStub {
+/// executor's `Parity::AnswersLabel` struct.
+struct AnswersLabel {
     label: String,
 }
 
-impl ValueReceiver for OpaqueStub {
+impl ValueReceiver for AnswersLabel {
     fn call(
         &self,
         method: &str,
@@ -458,12 +461,12 @@ impl ValueReceiver for OpaqueStub {
 /// A bound receiver whose behavior is fully described by the scenario.
 /// An `exposed` list is the scenario's respond_to_guest? narrowing —
 /// absent means the surface stays unchanged.
-struct StubReceiver {
+struct AnswersFromScenario {
     methods: HashMap<String, Behavior>,
     exposed: Option<Vec<String>>,
 }
 
-impl ValueReceiver for StubReceiver {
+impl ValueReceiver for AnswersFromScenario {
     fn call(
         &self,
         method: &str,
@@ -723,7 +726,7 @@ fn build_override_stubs(
                     methods.insert(name.clone(), parse_behavior(behavior, opaques)?);
                 }
             }
-            let stub: Arc<dyn Receiver> = (StubReceiver {
+            let stub: Arc<dyn Receiver> = (AnswersFromScenario {
                 methods,
                 exposed: None,
             })
@@ -739,7 +742,7 @@ fn late_bind(sandbox: &mut Sandbox, invocation: &Json) -> Result<Result<Value, E
     let path = invocation["name"]
         .as_str()
         .ok_or("late_bind invocation must carry name")?;
-    let stub = StubReceiver {
+    let stub = AnswersFromScenario {
         methods: HashMap::new(),
         exposed: None,
     };

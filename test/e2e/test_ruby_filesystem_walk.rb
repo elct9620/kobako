@@ -92,17 +92,17 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
                  "size its stat answers"
   end
 
-  # A file whose +size+ differs from what its Filesystem's +stat+ answers, so
+  # A file whose +size+ differs from what its filesystem's +stat+ answers, so
   # a script tells which of them answered.
   class SizesApart
     # One open file, answering a size of its own.
-    OpenFile = Data.define(:bytes) do
+    AnswersItsSize = Data.define(:bytes) do
       def size = bytes.bytesize
       def pread(length, offset) = bytes.byteslice(offset, length) || ""
     end
 
     def initialize
-      @names = { "f" => OpenFile.new("hello") }
+      @names = { "f" => AnswersItsSize.new("hello") }
     end
 
     def open(path, _flags) = @names.fetch(path) { raise Errno::ENOENT, path }

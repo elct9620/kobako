@@ -8,9 +8,9 @@ require "test_helper"
 class TestSandboxOptions < Minitest::Test
   # Every option SandboxOptions.new requires, so a test names only the one
   # it is about.
-  GIVEN = { timeout: 60.0, cpu_timeout: nil, setup_timeout: 10.0, memory_limit: 4 << 20, stdout_limit: 1 << 20,
-            stderr_limit: 1 << 20, open_file_limit: 1024, open_connection_limit: 6, connection_limit: 50,
-            profile: :hermetic, gvl: :hold, network: nil }.freeze
+  REQUIRED_OPTIONS = { timeout: 60.0, cpu_timeout: nil, setup_timeout: 10.0, memory_limit: 4 << 20,
+                       stdout_limit: 1 << 20, stderr_limit: 1 << 20, open_file_limit: 1024, open_connection_limit: 6,
+                       connection_limit: 50, profile: :hermetic, gvl: :hold, network: nil }.freeze
 
   # @behavior S-005
   def test_explicit_nil_disables_each_cap
@@ -88,6 +88,6 @@ class TestSandboxOptions < Minitest::Test
   private
 
   def options(**given)
-    Kobako::SandboxOptions.new(**GIVEN, **given)
+    Kobako::SandboxOptions.new(**REQUIRED_OPTIONS, **given)
   end
 end

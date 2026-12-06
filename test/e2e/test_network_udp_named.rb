@@ -10,7 +10,7 @@ class TestE2ENetworkUdpNamed < Minitest::Test
   include E2eGuestHelper
   include NetworkSandboxes
 
-  ADDRESSED = <<~RUBY
+  PEER_ADDRESSES = <<~RUBY
     outcome = lambda do |&call|
       call.call
     rescue StandardError => e
@@ -40,7 +40,7 @@ class TestE2ENetworkUdpNamed < Minitest::Test
   def test_a_connected_udp_socket_sends_to_the_peer_it_names_again
     peers = loopback_peers
     port = peers.first.addr[1]
-    value = localhost_sandbox(port, protocol: :udp).eval(format(ADDRESSED, port: port)).value
+    value = localhost_sandbox(port, protocol: :udp).eval(format(PEER_ADDRESSES, port: port)).value
 
     assert_equal [ADDRESSED_OUTCOMES, %w[a b c]], [value, receive_from_any(peers, 3).sort],
                  "UDPSocket#send naming the host #connect named in any case, or the peer's address, at its port " \

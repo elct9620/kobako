@@ -1240,16 +1240,16 @@ mod tests {
     }
 
     /// A Filesystem listing whole, whose directory cannot be stated.
-    struct CannotStat;
+    struct FailsGetattr;
 
-    impl crate::vfs::FileSystemType for CannotStat {
+    impl crate::vfs::FileSystemType for FailsGetattr {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.d_make_root(Inode::new(&Kstat::new(FileType::Dir, 0), self));
             Ok(())
         }
     }
 
-    impl InodeOperations for CannotStat {
+    impl InodeOperations for FailsGetattr {
         fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
             Err(Errno::Other("no stat".into()))
         }
@@ -1362,7 +1362,7 @@ mod tests {
     fn a_listing_whose_directory_cannot_be_stated_hands_nothing() {
         let mount = Mount::new(
             "/data",
-            Filesystem::new(CannotStat).expect("the instance must stand"),
+            Filesystem::new(FailsGetattr).expect("the instance must stand"),
             Access::Read,
         )
         .expect("/data is a guest path");

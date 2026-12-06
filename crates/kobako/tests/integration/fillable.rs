@@ -36,9 +36,9 @@ impl ValueReceiver for AnswersFixed {
 /// An Extension whose backend is fillable — the guest idiom forwards every
 /// call to the `Store` path, which stays unresolved until a `ctx.bind`
 /// override supplies the object.
-struct StoreExt;
+struct LeavesStoreFillable;
 
-impl Extension for StoreExt {
+impl Extension for LeavesStoreFillable {
     fn name(&self) -> &str {
         "Store"
     }
@@ -112,7 +112,7 @@ fn an_extension_fillable_backend_left_unfilled_fails_closed() {
         return;
     };
     sandbox
-        .install(Arc::new(StoreExt))
+        .install(Arc::new(LeavesStoreFillable))
         .expect("install the fillable-backed Extension");
 
     let err = sandbox
@@ -135,7 +135,7 @@ fn a_ctx_bind_override_fills_an_extension_fillable_backend() {
         return;
     };
     sandbox
-        .install(Arc::new(StoreExt))
+        .install(Arc::new(LeavesStoreFillable))
         .expect("install the fillable-backed Extension");
 
     let value = sandbox

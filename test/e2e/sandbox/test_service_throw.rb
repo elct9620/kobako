@@ -31,7 +31,7 @@ class TestE2EServiceThrow < Minitest::Test
     print caught, " closed=", $closed
   RUBY
 
-  YIELDING = <<~RUBY
+  THROW_OUT_OF_A_YIELD = <<~RUBY
     require "kobako"
     $ensured = 0
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym)
@@ -102,7 +102,7 @@ class TestE2EServiceThrow < Minitest::Test
 
     # @behavior S-304
     define_method(:"test_a_throw_from_a_service_a_guest_block_calls_reaches_its_catch_under_#{gvl}") do
-      assert_equal "42 ensured=1", run_ruby(YIELDING, gvl.to_s),
+      assert_equal "42 ensured=1", run_ruby(THROW_OUT_OF_A_YIELD, gvl.to_s),
                    "a Service's throw :out, 42, called from the guest's block that another Service yields " \
                    "to, must reach the Host App's catch(:out) around Sandbox#eval with gvl: :#{gvl}, " \
                    "running the yielding Service's ensure once"

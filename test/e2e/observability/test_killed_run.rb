@@ -9,7 +9,7 @@ class TestObservabilityKilledRun < Minitest::Test
   include E2eGuestHelper
   include ChildProcess
 
-  KILLED = <<~RUBY
+  KILL_INTO_A_SUBSCRIBER = <<~RUBY
     require "kobako"
     emits = []
     keeper = Object.new
@@ -25,7 +25,7 @@ class TestObservabilityKilledRun < Minitest::Test
     print emits.size, " ", error.nil?, " ", execution.events.last.payload.map { |key, value| "\#{key}=\#{value}" }.join(",")
   RUBY
 
-  KILLED_FAILING = <<~RUBY
+  KILL_BESIDE_A_FAILING_SUBSCRIBER = <<~RUBY
     require "kobako"
     $stderr.reopen($stdout)
     raiser = Object.new
@@ -69,14 +69,14 @@ class TestObservabilityKilledRun < Minitest::Test
     define_method(:"test_a_subscriber_failing_during_a_kill_leaves_a_warning_under_#{gvl}") do
       assert_equal "kobako: a subscriber raised while the run was left without an exception: " \
                    "ArgumentError: subscriber failed\n",
-                   run_ruby(KILLED_FAILING, gvl.to_s),
+                   run_ruby(KILL_BESIDE_A_FAILING_SUBSCRIBER, gvl.to_s),
                    "a subscriber raising after a kill of the Thread running Sandbox#eval with gvl: :#{gvl} " \
                    "must leave a warning carrying its error"
     end
 
     # @behavior OB-109
     define_method(:"test_a_kill_of_the_thread_running_a_run_reaches_the_subscribers_under_#{gvl}") do
-      assert_equal "1 true aborted=fatal", run_ruby(KILLED, gvl.to_s),
+      assert_equal "1 true aborted=fatal", run_ruby(KILL_INTO_A_SUBSCRIBER, gvl.to_s),
                    "a kill of the Thread running Sandbox#eval with gvl: :#{gvl}, whose guest computes without " \
                    "end, must hand the subscriber nil and a root exit marked aborted: \"fatal\""
     end

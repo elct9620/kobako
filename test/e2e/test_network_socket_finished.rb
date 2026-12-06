@@ -9,7 +9,7 @@ class TestE2ENetworkSocketFinished < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
 
-  FINISHED = <<~RUBY
+  CALLS_AFTER_THE_PEER_FINISHES = <<~RUBY
     outcome = lambda do |&call|
       call.call
     rescue StandardError => e
@@ -32,7 +32,7 @@ class TestE2ENetworkSocketFinished < Minitest::Test
   # @behavior NW-222
   def test_a_tcp_socket_both_ends_finished_answers_enotconn_as_crubys
     with_upcase_server do |tcp|
-      value = loopback_sandbox(tcp).eval(format(FINISHED, tcp: tcp)).value
+      value = loopback_sandbox(tcp).eval(format(CALLS_AFTER_THE_PEER_FINISHES, tcp: tcp)).value
 
       assert_equal ANSWERS, value,
                    "after #close_write and a read to the peer's end, TCPSocket#shutdown by any side, " \

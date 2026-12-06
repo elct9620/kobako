@@ -88,12 +88,12 @@ class TestE2EMnThreads < Minitest::Test
     print tally.call(round.call + round.call)
   RUBY
 
-  ALL_BUILT = "160 Kobako::Filesystem::Overlay"
+  EVERY_OVERLAY_BUILD = "160 Kobako::Filesystem::Overlay"
 
   # The Ruby versions whose M:N scheduler crashes a process as it ends, once
   # its Threads ran in rounds or were woken, every run having answered. The
   # version after the last one runs these tests again.
-  CRASHING_AS_A_PROCESS_ENDS = Gem::Version.new("4.0.0")..Gem::Version.new("4.0.10")
+  CRASH_AT_PROCESS_END_VERSIONS = Gem::Version.new("4.0.0")..Gem::Version.new("4.0.10")
 
   # @behavior S-228
   def test_runs_on_threads_of_rubys_mn_scheduler_answer
@@ -109,7 +109,7 @@ class TestE2EMnThreads < Minitest::Test
   def test_threads_of_rubys_mn_scheduler_build_overlays_through_a_lock_wait
     skip_without_mn_scheduler
 
-    assert_equal ALL_BUILT, run_ruby(OUTSIDE_A_RUN, env: mn_threads),
+    assert_equal EVERY_OVERLAY_BUILD, run_ruby(OUTSIDE_A_RUN, env: mn_threads),
                  "Kobako::Filesystem::Overlay.new on four Threads of Ruby's M:N scheduler, over a Tmpfs two " \
                  "other Threads' Sandbox#eval write, in two rounds of Threads, must answer an Overlay for " \
                  "every build"
@@ -119,7 +119,7 @@ class TestE2EMnThreads < Minitest::Test
   def test_services_on_threads_of_rubys_mn_scheduler_build_overlays_through_a_lock_wait
     skip_without_mn_scheduler
 
-    assert_equal ALL_BUILT, run_ruby(IN_A_SERVICE, env: mn_threads),
+    assert_equal EVERY_OVERLAY_BUILD, run_ruby(IN_A_SERVICE, env: mn_threads),
                  "a Service calling Kobako::Filesystem::Overlay.new, in Sandbox#eval on four Threads of Ruby's " \
                  "M:N scheduler woken as they wait, over a Tmpfs two other Threads' Sandbox#eval write, in " \
                  "two rounds of Threads, must answer an Overlay for every run"
@@ -131,7 +131,7 @@ class TestE2EMnThreads < Minitest::Test
 
   def skip_without_mn_scheduler
     skip "Ruby's M:N scheduler runs off Windows only" if Gem.win_platform?
-    return unless CRASHING_AS_A_PROCESS_ENDS.cover?(Gem::Version.new(RUBY_VERSION))
+    return unless CRASH_AT_PROCESS_END_VERSIONS.cover?(Gem::Version.new(RUBY_VERSION))
 
     skip "Ruby 4.0.0 to 4.0.10 crash a process on the M:N scheduler as it ends"
   end

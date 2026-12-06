@@ -43,7 +43,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
     def moved(path, from, to) = path == from || path.start_with?("#{from}/") ? to + path.delete_prefix(from) : path
   end
 
-  HELD = TestPaths.fixture("minimal_held_directory.wat")
+  HELD_DIRECTORY_FIXTURE = TestPaths.fixture("minimal_held_directory.wat")
   ERRNO_NOENT = 44
 
   # A backend whose `dir` moves beneath `refused/` once its stat is
@@ -83,7 +83,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
 
   def setup
     require_fixture(FIXTURE)
-    require_fixture(HELD)
+    require_fixture(HELD_DIRECTORY_FIXTURE)
   end
 
   # Ruby is asked by the path the descriptor's directory stands at in the
@@ -94,7 +94,8 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
     filesystem = MovesDirAfterStat.new
     judged = []
     policy = ->(at, _) { (judged << at) && !at.start_with?("/refused") }
-    errno = Kobako::Sandbox.new(wasm_path: HELD).mount("/", filesystem, access: :read, &policy).eval("").value
+    errno = Kobako::Sandbox.new(wasm_path: HELD_DIRECTORY_FIXTURE).mount("/", filesystem, access: :read,
+                                                                         &policy).eval("").value
 
     assert_equal [ERRNO_NOENT, ["/dir"], ["dir"]],
                  [errno, judged, filesystem.asked.uniq],

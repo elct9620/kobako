@@ -10,7 +10,7 @@ class TestE2EDirGlob < Minitest::Test
   # The class each call raises, or what it answers.
   ATTEMPT = "attempt = ->(call) { begin; call.call; rescue Exception => e; e.class.to_s; end }\n"
 
-  MATCHED = <<~RUBY
+  PATTERNS = <<~RUBY
     Dir.chdir("/t")
     ["*", "**/*.rb", "{a,{b,Z}}.*", "?.rb", "[!a].*", "[a-c].*", "*/", "**/", "sub/**/", ".*",
      "sub/.*", "/t/*.rb", "./*.rb", "sub/../*.rb", "A.RB", "{a.rb", "[a.rb", "\\\\a.rb", "nope/*"]
@@ -18,7 +18,7 @@ class TestE2EDirGlob < Minitest::Test
       [Dir.glob("*", File::FNM_DOTMATCH), Dir.glob("**/*.rb", File::FNM_DOTMATCH)]
   RUBY
 
-  DOTTED = <<~RUBY
+  DOT_PATTERNS = <<~RUBY
     Dir.chdir("/t")
     ["**/.*", "**/.", "sub/**/.*"].map { |pattern| Dir.glob(pattern) } +
       ["**/*", "*/*", "sub/*", "**/"].map { |pattern| Dir.glob(pattern, File::FNM_DOTMATCH) }
@@ -29,7 +29,7 @@ class TestE2EDirGlob < Minitest::Test
     ["{a.rb", "a.rb\\\\", "?.rb", "[あ].rb", "[!a].rb", "*?.rb", "[ぁ-ん].rb", "{a,{b}.rb"].map { |pattern| Dir.glob(pattern) }
   RUBY
 
-  CHOSEN = <<~RUBY
+  GLOBS_FROM_A_BASE = <<~RUBY
     Dir.chdir("/t")
     yielded = []
     [Dir.glob("*.rb", base: "sub"), Dir.glob("*", File::FNM_DOTMATCH, base: "/t/sub"),
@@ -38,7 +38,7 @@ class TestE2EDirGlob < Minitest::Test
      Dir["*.txt", base: "/t"], Dir.glob("*.rb") { |path| yielded << path }, yielded]
   RUBY
 
-  REFUSED = <<~RUBY
+  REFUSALS = <<~RUBY
     [-> { Dir.glob("a\\0b") }, -> { Dir.glob(1) }, -> { Dir.glob("*", sort: nil) }].map(&attempt)
   RUBY
 
@@ -55,7 +55,7 @@ class TestE2EDirGlob < Minitest::Test
                   %w[. .hidden], %w[sub/. sub/.d.rb], %w[/t/Z.rb /t/a.rb], %w[./Z.rb ./a.rb],
                   %w[sub/../Z.rb sub/../a.rb], [], [], [], %w[a.rb], [],
                   %w[. .hidden Z.rb a.rb b.txt sub], %w[Z.rb a.rb sub/.d.rb sub/c.rb sub/deep/e.rb]],
-                 sandbox.eval(MATCHED).value,
+                 sandbox.eval(PATTERNS).value,
                  "Dir.glob through the bundled guest must answer CRuby's paths, in CRuby's order, for " \
                  "wildcards, brackets, braces, **/, a trailing separator, and FNM_DOTMATCH"
   end
@@ -66,7 +66,7 @@ class TestE2EDirGlob < Minitest::Test
                   %w[. .hidden Z.rb a.rb b.txt sub sub/.d.rb sub/c.rb sub/deep sub/deep/e.rb],
                   %w[./.hidden ./Z.rb ./a.rb ./b.txt ./sub sub/.d.rb sub/c.rb sub/deep],
                   %w[sub/. sub/.d.rb sub/c.rb sub/deep], %w[sub/ sub/deep/]],
-                 sandbox.eval(DOTTED).value,
+                 sandbox.eval(DOT_PATTERNS).value,
                  "Dir.glob through the bundled guest must answer a directory as its own . only in the " \
                  "first directory a pattern lists, and never under **/ without FNM_DOTMATCH, as CRuby does"
   end
@@ -85,7 +85,7 @@ class TestE2EDirGlob < Minitest::Test
   def test_a_patterns_options_choose_where_it_reads_and_what_it_answers
     assert_equal [%w[c.rb], %w[. .d.rb c.rb deep], %w[/t/Z.rb /t/a.rb], %w[Z.rb a.rb b.txt sub], [],
                   %w[b.txt Z.rb a.rb], %w[Z.rb a.rb b.txt], %w[b.txt], nil, %w[Z.rb a.rb]],
-                 sandbox.eval(CHOSEN).value,
+                 sandbox.eval(GLOBS_FROM_A_BASE).value,
                  "Dir.glob with base:, sort: false, FNM_NOESCAPE, an Array, or a block, and Dir[] through " \
                  "the bundled guest must answer CRuby's paths, a block yielding each and answering nil"
   end
@@ -110,7 +110,7 @@ class TestE2EDirGlob < Minitest::Test
 
   # @behavior FL-095
   def test_a_pattern_a_glob_cannot_take_raises_as_crubys_does
-    assert_equal %w[ArgumentError TypeError ArgumentError], sandbox.eval(ATTEMPT + REFUSED).value,
+    assert_equal %w[ArgumentError TypeError ArgumentError], sandbox.eval(ATTEMPT + REFUSALS).value,
                  "Dir.glob through the bundled guest must refuse a NUL and sort: nil with ArgumentError, " \
                  "and an Integer pattern with TypeError"
   end

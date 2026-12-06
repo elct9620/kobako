@@ -63,7 +63,7 @@ class TestOutcomeAttributionEdgeCases < Minitest::Test
   # origin decides the layer; the name may only pick a subclass inside it,
   # so what a guest calls its exception cannot move the failure to a layer
   # the attribution did not put it in.
-  NARROWED = {
+  NARROWED_CLASSES = {
     ["service", "Kobako::NoServiceError"] => Kobako::NoServiceError,
     ["service", "Kobako::ServiceArgumentError"] => Kobako::ServiceArgumentError,
     ["sandbox", "Kobako::Transport::Error"] => Kobako::Transport::Error,
@@ -72,7 +72,7 @@ class TestOutcomeAttributionEdgeCases < Minitest::Test
 
   # @behavior OC-011
   def test_a_guest_written_class_name_narrows_within_its_origins_branch
-    NARROWED.each do |(origin, klass), expected|
+    NARROWED_CLASSES.each do |(origin, klass), expected|
       err = assert_raises(expected) { reify_panic(origin: origin, klass: klass, message: "m") }
 
       assert_instance_of expected, err,

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "support/in_memory_file_system"
+require "support/keeps_files_in_hash"
 require "support/extension_fixtures"
 
 # E2E — the #install mechanism through real mruby. A guest `Storage`
@@ -10,7 +10,7 @@ require "support/extension_fixtures"
 # install refused after the seal, and I/O failing closed when no backend is
 # bound.
 #
-# The File source and InMemoryFileSystem backend are illustrative fixtures —
+# The File source and KeepsFilesInHash backend are illustrative fixtures —
 # kobako ships no concrete Extension.
 class TestE2EInstall < Minitest::Test
   include E2eGuestHelper
@@ -18,7 +18,7 @@ class TestE2EInstall < Minitest::Test
 
   # @behavior EX-005 EX-006
   def test_pure_method_is_local_and_io_dispatches_to_the_backend
-    sandbox = install_file(object: InMemoryFileSystem.new)
+    sandbox = install_file(object: KeepsFilesInHash.new)
 
     assert_equal "dir/a.txt", sandbox.eval('Storage.join("dir", Storage.basename("x/a.txt"))').value,
                  "a pure File method must run in-guest through #install"
@@ -28,7 +28,7 @@ class TestE2EInstall < Minitest::Test
 
   # @behavior EX-021
   def test_fixed_backend_persists_across_invocations
-    sandbox = install_file(object: InMemoryFileSystem.new)
+    sandbox = install_file(object: KeepsFilesInHash.new)
 
     sandbox.eval('Storage.write("k", "v1")')
     assert_equal "v1", sandbox.eval('Storage.read("k")').value,
@@ -37,7 +37,7 @@ class TestE2EInstall < Minitest::Test
 
   # @behavior EX-022
   def test_callable_backend_is_isolated_per_invocation
-    sandbox = install_file(provider: -> { InMemoryFileSystem.new })
+    sandbox = install_file(provider: -> { KeepsFilesInHash.new })
 
     sandbox.eval('Storage.write("k", "v1")')
     refute sandbox.eval('Storage.exist?("k")').value,
@@ -46,7 +46,7 @@ class TestE2EInstall < Minitest::Test
 
   # @behavior EX-005
   def test_open_eager_slurps_then_serves_the_buffer_locally
-    sandbox = install_file(object: InMemoryFileSystem.new)
+    sandbox = install_file(object: KeepsFilesInHash.new)
 
     assert_equal "line", sandbox.eval('Storage.write("log", "line"); Storage.open("log") { |f| f.read }').value,
                  "Storage.open serves the eager-slurped buffer in-guest"
@@ -86,7 +86,7 @@ class TestE2EInstall < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.eval("1")
 
-    err = assert_raises(FrozenError) { sandbox.install(file_extension(object: InMemoryFileSystem.new)) }
+    err = assert_raises(FrozenError) { sandbox.install(file_extension(object: KeepsFilesInHash.new)) }
     assert_match(/after first Sandbox invocation/, err.message)
   end
 
@@ -146,7 +146,7 @@ class TestE2EInstall < Minitest::Test
       attempts[0] += 1
       raise "backend unavailable" if attempts[0] == 1
 
-      InMemoryFileSystem.new
+      KeepsFilesInHash.new
     end
   end
 

@@ -38,7 +38,7 @@ class TestE2EHostDescriptors < Minitest::Test
 
   # Descriptors the process holds before and after its Binds kept 100
   # directories, and in a child forked after that.
-  FORKED = <<~RUBY
+  DESCRIPTORS_ACROSS_A_FORK = <<~RUBY
     sandboxed = sandbox(b0: make_tree("b0", count: 100))
     before = open_descriptors
     sandboxed.eval('100.times { |d| File.read("/b0/d" + d.to_s + "/note.txt") }')
@@ -54,7 +54,7 @@ class TestE2EHostDescriptors < Minitest::Test
   # @behavior FS-231
   def test_a_forked_child_inherits_none_of_the_directories_binds_keep
     skip "this platform cannot fork" unless Process.respond_to?(:fork)
-    before, kept, child = run_descriptor_child(FORKED).scan(/\d+/).map(&:to_i)
+    before, kept, child = run_descriptor_child(DESCRIPTORS_ACROSS_A_FORK).scan(/\d+/).map(&:to_i)
     assert_operator kept, :>, before + 32, "a Bind reading 100 directories must keep some of them open"
     assert_operator child, :<=, before + 2,
                     "a child forked after a Bind kept #{kept - before} directories must hold none of them, " \

@@ -7,7 +7,7 @@ require "test_helper"
 class TestE2EFileStatRefusal < Minitest::Test
   include E2eGuestHelper
 
-  MISSING = <<~RUBY
+  STATS_OF_A_MISSING_PATH = <<~RUBY
     [-> { File.stat("/d/none") }, -> { File.lstat("/d/none") }, -> { File.ftype("/d/none") },
      -> { File::Stat.new("/d/none") }].map do |call|
       begin
@@ -18,7 +18,7 @@ class TestE2EFileStatRefusal < Minitest::Test
     end
   RUBY
 
-  UNMOUNTED = <<~RUBY
+  UNMOUNTED_STATS = <<~RUBY
     [:stat, :lstat, :ftype, :symlink?, :size?, :zero?, :empty?].map do |call|
       begin
         File.send(call, "/d/f")
@@ -36,7 +36,7 @@ class TestE2EFileStatRefusal < Minitest::Test
      attempt.call(-> { File.stat(1) })]
   RUBY
 
-  UNDEFINED = <<~RUBY
+  STAT_METHODS = <<~RUBY
     stat = File.stat("/d/f")
     [[:mtime, :atime, :ctime, :birthtime, :dev, :mode, :uid, :gid, :rdev, :blksize, :blocks, :pipe?, :blockdev?,
       :readable?, :writable?, :executable?, :owned?, :<=>, :==].select { |name| stat.respond_to?(name) },
@@ -50,13 +50,13 @@ class TestE2EFileStatRefusal < Minitest::Test
 
   # @behavior FL-041
   def test_each_call_asking_for_a_report_raises_enoent_for_a_missing_file
-    assert_equal %w[Errno::ENOENT] * 4, tmpfs_sandbox.eval(MISSING).value,
+    assert_equal %w[Errno::ENOENT] * 4, tmpfs_sandbox.eval(STATS_OF_A_MISSING_PATH).value,
                  "File.stat, File.lstat, File.ftype, and File::Stat.new of a missing file must raise Errno::ENOENT"
   end
 
   # @behavior FL-042
   def test_a_stat_with_nothing_mounted_is_unimplemented
-    assert_equal %w[NotImplementedError] * 7, Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(UNMOUNTED).value,
+    assert_equal %w[NotImplementedError] * 7, Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(UNMOUNTED_STATS).value,
                  "File.stat and each call built on one must raise NotImplementedError with nothing mounted"
   end
 
@@ -71,7 +71,7 @@ class TestE2EFileStatRefusal < Minitest::Test
   # by its modification time.
   # @behavior FL-047
   def test_what_a_report_cannot_answer_truly_it_does_not_define
-    assert_equal [[], [], false, false, false], tmpfs_sandbox.eval(UNDEFINED).value,
+    assert_equal [[], [], false, false, false], tmpfs_sandbox.eval(STAT_METHODS).value,
                  "File::Stat must define no method it could only answer wrongly, File no call built on one, and IO " \
                  "no stat that outlives a removed File"
   end

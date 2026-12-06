@@ -36,7 +36,7 @@ class TestE2ENetworkSocketTcp < Minitest::Test
 
   # What CRuby's Socket.tcp raises for a lookup still waiting at its
   # resolv_timeout: deadline.
-  TIMED_OUT = ["Errno::ETIMEDOUT", "Connection timed out - user specified timeout"].freeze
+  LOOKUP_TIMEOUT_ERROR = ["Errno::ETIMEDOUT", "Connection timed out - user specified timeout"].freeze
 
   # What CONNECTS answers in a Sandbox reaching loopback at +open+ and
   # +closed+, and `stall.test` at +open+, through a Mock that routes +open+
@@ -57,7 +57,7 @@ class TestE2ENetworkSocketTcp < Minitest::Test
       closed = other_port(open)
       assert_equal [["TCPSocket", false, open], false, true,
                     ["Errno::ECONNREFUSED", "Connection refused - connect(2) for 127.0.0.1:#{closed}"],
-                    "Socket::ResolutionError", [TIMED_OUT, TIMED_OUT]], connects(open, closed),
+                    "Socket::ResolutionError", [LOOKUP_TIMEOUT_ERROR, LOOKUP_TIMEOUT_ERROR]], connects(open, closed),
                    "Socket.tcp must answer a connected TCPSocket, close the block's socket after it and answer the " \
                    "block's value, name a refused end as host:port, and read resolv_timeout: as a deadline: a " \
                    "lookup still waiting at it raises Errno::ETIMEDOUT, and a negative one is already past, so " \

@@ -45,12 +45,12 @@ class TestE2EBindMadeOutOfDescriptors < Minitest::Test
   RUBY
 
   # Ruby before 3.4 collects nothing for Dir.new while collection is disabled.
-  DISABLED = RUBY_VERSION < "3.4" ? "Errno::EMFILE" : "served"
+  ANSWER_WITHOUT_COLLECTION = RUBY_VERSION < "3.4" ? "Errno::EMFILE" : "served"
 
   # @behavior FS-227
   def test_a_bind_made_for_each_request_collects_the_ones_let_go
     answers = ["", "GC.disable\n"].map { |collection| run_descriptor_child(collection + PER_REQUEST) }
-    assert_equal ["served", DISABLED], answers,
+    assert_equal ["served", ANSWER_WITHOUT_COLLECTION], answers,
                  "Bind.new for each of 2000 requests must make each Bind, and with collection disabled answer " \
                  "as Dir.new does on this Ruby"
   end

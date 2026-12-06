@@ -3,7 +3,7 @@
 module Parity
   # Stub receivers built from a scenario method-set, shared by bound
   # Services, Extension backends, and a per-invocation +ctx.bind+
-  # override. The Rust runner's StubReceiver interprets the same tags.
+  # override. The Rust runner's AnswersFromScenario interprets the same tags.
   module Stubs
     # The closed stub-behavior set, one builder per tag.
     # +echo_positional+ takes no keyword arguments on purpose — kwargs
@@ -25,7 +25,7 @@ module Parity
       },
       "yield_each" => ->(_behavior) { ->(*args, **, &blk) { args.map { |arg| blk.call(arg) } } },
       "opaque" => lambda { |behavior|
-        constant = OpaqueObject.new(behavior.fetch(:label))
+        constant = AnswersLabel.new(behavior.fetch(:label))
         ->(*, **) { constant }
       },
       "read_label" => lambda { |_behavior|

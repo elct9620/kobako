@@ -1802,7 +1802,7 @@ mod tests {
         }
     }
 
-    /// A Tmpfs whose directory beneath its root starts the other call the
+    /// A `Tmpfs` whose directory beneath its root starts the other call the
     /// first time one is listed, as a removal's emptiness check lists it.
     impl Hook for StartsAnotherCall {
         fn open(
@@ -1825,14 +1825,14 @@ mod tests {
     #[test]
     fn a_change_through_an_overlay_waits_for_the_one_in_progress() {
         let tmpfs = tmpfs_with("dir/.keep", "");
-        let interleave = Arc::new(StartsAnotherCall::default());
+        let starter = Arc::new(StartsAnotherCall::default());
         on(&tmpfs)
             .vfs_unlink("dir/.keep")
             .expect("the seed must go");
         let mount = crate::mount::Mount::new(
             "/data",
             Filesystem::new(over(
-                Arc::new(Wrap::new(tmpfs, interleave.clone())),
+                Arc::new(Wrap::new(tmpfs, starter.clone())),
                 Arc::new(Tmpfs::new()),
             ))
             .expect("the instance must stand"),
@@ -1840,9 +1840,9 @@ mod tests {
         )
         .expect("/data is a guest path");
         let root = crate::vfs::Path::root(mount.mnt());
-        *interleave.overlay.lock().unwrap() = Some(root.clone());
+        *starter.overlay.lock().unwrap() = Some(root.clone());
         let removed = crate::vfs::filename_rmdir(&Arc::default(), &root, "dir").is_ok();
-        let other = interleave
+        let other = starter
             .other
             .lock()
             .unwrap()
@@ -1852,7 +1852,7 @@ mod tests {
         assert_eq!(
             (
                 removed,
-                *interleave.finished_inside.lock().unwrap(),
+                *starter.finished_inside.lock().unwrap(),
                 crate::vfs::vfs_fstatat(&Arc::default(), &root, "dir/new", false).is_ok()
             ),
             (true, Some(false), false),

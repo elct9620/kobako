@@ -2529,7 +2529,7 @@ mod tests {
         opened: Arc<AtomicUsize>,
     }
 
-    /// A file its Filesystem opens with no operation of its own.
+    /// A file its filesystem opens with no operation of its own.
     struct LacksOperations;
 
     impl FileOperations for LacksOperations {}
@@ -5650,11 +5650,11 @@ mod tests {
     /// Thirty links, `l0` through `l29`, each pointing at the next and the last
     /// at the file `f`, whose first lookup answers ESTALE.
     #[derive(Default)]
-    struct StaleBehindLinks {
+    struct GoesStaleBehindLinks {
         answered_stale: AtomicBool,
     }
 
-    impl FileSystemType for StaleBehindLinks {
+    impl FileSystemType for GoesStaleBehindLinks {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.d_make_root(vfs::Inode::new(
                 &Kstat::new(crate::filesystem::FileType::Dir, 0),
@@ -5664,7 +5664,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for StaleBehindLinks {
+    impl InodeOperations for GoesStaleBehindLinks {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
             Ok(Kstat::new(
                 dentry
@@ -5702,8 +5702,9 @@ mod tests {
     // @behavior RT-327
     #[test]
     fn a_walk_made_again_for_estale_counts_the_links_the_first_followed() {
-        let root =
-            root_of(Filesystem::new(StaleBehindLinks::default()).expect("the instance must stand"));
+        let root = root_of(
+            Filesystem::new(GoesStaleBehindLinks::default()).expect("the instance must stand"),
+        );
         assert_eq!(
             vfs::vfs_fstatat(&Arc::default(), &root, "l0", true).map(|found| found.file_type),
             Err(Errno::FilesystemLoop),

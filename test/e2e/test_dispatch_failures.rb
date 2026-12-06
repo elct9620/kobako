@@ -35,7 +35,7 @@ class TestE2EDispatchFailures < Minitest::Test
 
   # One raises in its own body, one names a path left unfilled, and one
   # is handed an argument it does not take.
-  RESCUED_BY_BASE_CLASS = <<~RUBY
+  RESCUES_BY_BASE_CLASS = <<~RUBY
     [-> { Probe::Raises.call }, -> { Probe::Unfilled.call }, -> { Probe::Takes.call }].map do |call|
       call.call
       :not_raised
@@ -51,7 +51,7 @@ class TestE2EDispatchFailures < Minitest::Test
     sandbox.bind("Probe::Unfilled")
     sandbox.bind("Probe::Takes", ->(value) { value })
 
-    assert_equal %i[rescued rescued rescued], sandbox.eval(RESCUED_BY_BASE_CLASS).value,
+    assert_equal %i[rescued rescued rescued], sandbox.eval(RESCUES_BY_BASE_CLASS).value,
                  "guest code rescuing Kobako::ServiceError through #eval must also catch a call " \
                  "that reached no Service and one whose arguments did not fit"
   end

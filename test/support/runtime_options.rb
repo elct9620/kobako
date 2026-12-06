@@ -5,10 +5,10 @@
 # off so a test states only the option it is about; an override skips
 # +SandboxOptions+, so a test reaches what the runtime refuses itself.
 module RuntimeOptions
-  UNCAPPED = %i[timeout memory_limit stdout_limit stderr_limit open_file_limit open_connection_limit
-                connection_limit].to_h { |cap| [cap, nil] }.freeze
+  NO_CAPS = %i[timeout memory_limit stdout_limit stderr_limit open_file_limit open_connection_limit
+               connection_limit].to_h { |cap| [cap, nil] }.freeze
 
   def runtime_options(**overrides)
-    Kobako::Runtime.default_options.merge(UNCAPPED, overrides)
+    Kobako::Runtime.default_options.merge(NO_CAPS, overrides)
   end
 end

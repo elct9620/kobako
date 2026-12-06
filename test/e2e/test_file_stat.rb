@@ -25,7 +25,7 @@ class TestE2EFileStat < Minitest::Test
      File.ftype("/d/f"), File.ftype("/d/dir")]
   RUBY
 
-  OPEN_AND_KEPT = <<~RUBY
+  STATS_OF_AN_OPEN_FILE = <<~RUBY
     by_path = File.stat("/d/f")
     file = File.open("/d/f")
     kept = file.stat
@@ -34,7 +34,7 @@ class TestE2EFileStat < Minitest::Test
      kept.size, file.stat.size]
   RUBY
 
-  NAMES_GONE = <<~RUBY
+  STATS_AFTER_THE_NAME_GOES = <<~RUBY
     file = File.open("/d/f")
     replaced = File.open("/d/e")
     moved = File.open("/d/dir/inner")
@@ -69,7 +69,7 @@ class TestE2EFileStat < Minitest::Test
 
   # @behavior FL-043
   def test_a_file_reports_itself_and_a_report_keeps_what_it_read
-    answer = tmpfs_sandbox(profile: :permissive, access: :read_write).eval(OPEN_AND_KEPT).value
+    answer = tmpfs_sandbox(profile: :permissive, access: :read_write).eval(STATS_OF_AN_OPEN_FILE).value
 
     assert_equal [true, true, true, true, 5, 7], answer,
                  "File#stat and File#lstat through a permissive guest must read the inode number File.stat does, " \
@@ -79,7 +79,7 @@ class TestE2EFileStat < Minitest::Test
   # Linux's count falls to zero with the last name, while the file stays open.
   # @behavior FL-044
   def test_a_file_whose_name_is_gone_counts_no_names
-    assert_equal [0, 5, 0, 1], tmpfs_sandbox(access: :read_write).eval(NAMES_GONE).value,
+    assert_equal [0, 5, 0, 1], tmpfs_sandbox(access: :read_write).eval(STATS_AFTER_THE_NAME_GOES).value,
                  "File#stat through a Tmpfs must count no names for a file unlinked or replaced while open, keep " \
                  "its size, and count one for a file moved"
   end

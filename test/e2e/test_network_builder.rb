@@ -27,7 +27,7 @@ class TestE2ENetworkBuilder < Minitest::Test
     def connect?(_connection) = !refusing
   end
 
-  # Connect from a Sandbox given that entry and a block whose connect policy
+  # Connect from a sandbox given that entry and a block whose connect policy
   # answers +block_allows+, then once from the host so the server's accept
   # returns whatever the guest did.
   def connect_through(port, refusing:, block_allows:)

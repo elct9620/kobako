@@ -33,7 +33,7 @@ class TestE2EHandleProxy < Minitest::Test
   end
 
   # KV::Lookup exercises the bound-constant (class-level) registration; the
-  # Greets Handle exercises the Handle (instance-level) registration — one
+  # Greets handle exercises the handle (instance-level) registration — one
   # assertion pins both paths.
   # @behavior T-108 T-190
   def test_respond_to_probe_succeeds_on_bound_constant_and_handle

@@ -37,7 +37,7 @@ class TestE2ENetworkNames < Minitest::Test
     end
   end
 
-  TRIED_IN_TURN = <<~RUBY
+  CONNECT_TO_EACH_ADDRESS = <<~RUBY
     socket = TCPSocket.new("localhost", %<port>d)
     socket.write("ping")
     socket.close_write
@@ -49,7 +49,7 @@ class TestE2ENetworkNames < Minitest::Test
   def test_a_tcp_socket_tries_each_address_a_name_leads_to_in_turn
     with_upcase_server do |port|
       sandbox = localhost_ipv4_only_sandbox(port, protocol: :tcp)
-      value = sandbox.eval(format(TRIED_IN_TURN, port: port)).value
+      value = sandbox.eval(format(CONNECT_TO_EACH_ADDRESS, port: port)).value
 
       assert_equal ["PING", localhost_virtual_address("127.0.0.1")], value,
                    "TCPSocket to a name whose first addresses an endpoint refuses must try each in turn and " \
@@ -57,7 +57,7 @@ class TestE2ENetworkNames < Minitest::Test
     end
   end
 
-  DATAGRAM_TRIED_IN_TURN = <<~RUBY
+  DATAGRAM_TO_EACH_ADDRESS = <<~RUBY
     socket = UDPSocket.new
     socket.connect("localhost", %<port>d)
     socket.send("ping", 0, "localhost", %<port>d)
@@ -68,7 +68,7 @@ class TestE2ENetworkNames < Minitest::Test
   def test_a_udp_socket_tries_each_address_a_name_leads_to_in_turn
     with_hello_peer do |port|
       sandbox = localhost_ipv4_only_sandbox(port, protocol: :udp)
-      value = sandbox.eval(format(DATAGRAM_TRIED_IN_TURN, port: port)).value
+      value = sandbox.eval(format(DATAGRAM_TO_EACH_ADDRESS, port: port)).value
 
       assert_equal ["hello", localhost_virtual_address("127.0.0.1")], value,
                    "UDPSocket#connect to a name whose first addresses an endpoint refuses must stream with the one " \

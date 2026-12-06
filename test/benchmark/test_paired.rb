@@ -12,7 +12,7 @@ class KobakoBenchPairedTest < Minitest::Test
 
   # A reading that drifts by one more on every read, as a process warming
   # or cooling does, beside the cost each step adds.
-  class Drifting
+  class DriftsEachRead
     attr_reader :order
 
     def initialize
@@ -27,7 +27,7 @@ class KobakoBenchPairedTest < Minitest::Test
   end
 
   def test_the_step_and_its_minus_run_in_turns_each_first_as_often
-    clock = Drifting.new
+    clock = DriftsEachRead.new
     PAIRED.in_turns(4, [clock.stepper(:step, 5), clock.stepper(:minus, 1)], clock.method(:read))
 
     assert_equal %i[step minus minus step step minus minus step], clock.order,
@@ -35,7 +35,7 @@ class KobakoBenchPairedTest < Minitest::Test
   end
 
   def test_a_steady_drift_cancels_from_the_difference
-    clock = Drifting.new
+    clock = DriftsEachRead.new
     step, minus = PAIRED.in_turns(50, [clock.stepper(:step, 5), clock.stepper(:minus, 1)], clock.method(:read))
 
     assert_in_delta 4.0, PAIRED.difference(step, minus, 1)["time"], 1e-12,

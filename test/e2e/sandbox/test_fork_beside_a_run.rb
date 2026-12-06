@@ -83,7 +83,7 @@ class TestE2EForkBesideARun < Minitest::Test
                  "Service or computing, must answer within two seconds"
   end
 
-  JOINING_THE_FORKING_THREAD = <<~RUBY
+  JOIN_OF_A_FORKING_THREAD = <<~RUBY
     joiner = Object.new
     joiner.define_singleton_method(:join) { Thread.new { fork { exit!(0) } }.join }
     joining = Kobako::Sandbox.new(wasm_path: WASM, timeout: 1).bind("Joiner", joiner)
@@ -99,7 +99,7 @@ class TestE2EForkBesideARun < Minitest::Test
 
   # @behavior S-236
   def test_a_run_whose_service_joins_a_forking_thread_answers
-    assert_equal "Kobako::ServiceError", run_forking_child(JOINING_THE_FORKING_THREAD),
+    assert_equal "Kobako::ServiceError", run_forking_child(JOIN_OF_A_FORKING_THREAD),
                  "a Sandbox#eval whose Service joins a Thread that calls Kernel#fork must fail with " \
                  "Kobako::ServiceError within three seconds, the fork having raised in that Thread"
   end

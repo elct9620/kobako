@@ -52,7 +52,7 @@ class TestE2ENetworkUdp < Minitest::Test
     [shape, selected, refused, written]
   RUBY
 
-  SHUT_READING = <<~RUBY
+  READ_SHUTDOWN = <<~RUBY
     socket = UDPSocket.new
     socket.connect("127.0.0.1", %<port>d)
     socket.shutdown(Socket::SHUT_RD)
@@ -66,7 +66,7 @@ class TestE2ENetworkUdp < Minitest::Test
   # @behavior NW-158
   def test_a_udp_socket_shut_for_reading_polls_readable_yet_still_receives
     with_upcase_peer do |port|
-      value = udp_sandbox(port).eval(format(SHUT_READING, port: port)).value
+      value = udp_sandbox(port).eval(format(READ_SHUTDOWN, port: port)).value
 
       assert_equal [true, true, :wait_readable, "PING"], value,
                    "after UDPSocket#shutdown(SHUT_RD), IO.select and #wait_readable must find the socket readable " \

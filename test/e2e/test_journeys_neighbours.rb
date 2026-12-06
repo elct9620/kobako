@@ -18,8 +18,8 @@ class TestE2EJourneysNeighbours < Minitest::Test
   GVL_MODES = %i[hold release].freeze
   CHILD = File.read(TestPaths.fixture("journey_neighbours.rb")).freeze
 
-  EXPECTED = [["event", "files", "files", "files", "gvl", "leaf refused Errno::EAGAIN Errno::EMFILE"],
-              ["hello", "ping\n", 3_000_000, true], ["inner\n"], :refused, ["hello"], []].inspect.freeze
+  EXPECTED_ANSWERS = [["event", "files", "files", "files", "gvl", "leaf refused Errno::EAGAIN Errno::EMFILE"],
+                      ["hello", "ping\n", 3_000_000, true], ["inner\n"], :refused, ["hello"], []].inspect.freeze
 
   def setup
     super
@@ -42,7 +42,7 @@ class TestE2EJourneysNeighbours < Minitest::Test
     # reaching it means a jam.
     answers = GVL_MODES.map { |mode| [mode, run_ruby(CHILD, mode.to_s, @host, lifetime: 2 * MAX_LIFETIME)] }
 
-    assert_equal GVL_MODES.map { |mode| [mode, EXPECTED] }, answers,
+    assert_equal GVL_MODES.map { |mode| [mode, EXPECTED_ANSWERS] }, answers,
                  "a run beside neighbours computing without end, parking a directory, waiting on a busy socket, " \
                  "and holding their descriptors, each at its own caps, must read a Bind, round trip, fill its " \
                  "memory, ask the parked directory, and run a nested run from its mount's block; a fork beside " \

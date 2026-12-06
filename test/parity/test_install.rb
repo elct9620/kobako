@@ -10,7 +10,7 @@ require "test_helper"
 # lifetime resets it.
 class TestParityInstall < Parity::Case
   PURE_AND_IO = "class Storage; extend Kobako::Proxy; def self.join(*p); p.join('/'); end; end"
-  BACKED_ONLY = "class Storage; extend Kobako::Proxy; end"
+  IO_ONLY = "class Storage; extend Kobako::Proxy; end"
 
   # @behavior EX-005 EX-006 EX-038
   # Storage.join runs in-guest with no round-trip; Storage.read dispatches to
@@ -28,7 +28,7 @@ class TestParityInstall < Parity::Case
   # counter keeps counting across invocations.
   def test_fixed_lifetime_persists_a_stateful_backend
     assert_install(
-      name: "install-fixed-lifetime", source: BACKED_ONLY,
+      name: "install-fixed-lifetime", source: IO_ONLY,
       backend: counter_backend("fixed"), sources: %w[Storage.tick Storage.tick]
     )
   end
@@ -38,7 +38,7 @@ class TestParityInstall < Parity::Case
   # the counter resets — the write cannot leak across invocations.
   def test_per_invocation_lifetime_resets_a_stateful_backend
     assert_install(
-      name: "install-per-invocation-lifetime", source: BACKED_ONLY,
+      name: "install-per-invocation-lifetime", source: IO_ONLY,
       backend: counter_backend("per_invocation"), sources: %w[Storage.tick Storage.tick]
     )
   end

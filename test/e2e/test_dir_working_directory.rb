@@ -11,7 +11,7 @@ class TestE2EDirWorkingDirectory < Minitest::Test
   # The class each call raises, or what it answers.
   ATTEMPT = "attempt = ->(call) { begin; call.call; rescue Exception => e; e.class.to_s; end }\n"
 
-  CHANGED = <<~RUBY
+  CHDIRS = <<~RUBY
     [Dir.pwd, Dir.chdir("/m"), Dir.getwd, Dir.chdir("sub"), Dir.pwd, File.read("c.rb"),
      Dir.children("deep"), Dir.glob("*"), Dir.chdir(".."), Dir.pwd]
   RUBY
@@ -24,7 +24,7 @@ class TestE2EDirWorkingDirectory < Minitest::Test
     [answered, raised, Dir.pwd]
   RUBY
 
-  REFUSED = <<~RUBY
+  REFUSALS = <<~RUBY
     Dir.chdir("/m")
     [-> { Dir.chdir("/m/none") }, -> { Dir.chdir("/m/f") }, -> { Dir.chdir }].map(&attempt) + [Dir.pwd]
   RUBY
@@ -36,7 +36,7 @@ class TestE2EDirWorkingDirectory < Minitest::Test
 
   # @behavior FL-096
   def test_a_script_changes_its_working_directory
-    assert_equal ["/", 0, "/m", 0, "/m/sub", "c", %w[e.rb], %w[c.rb deep], 0, "/m"], sandbox.eval(CHANGED).value,
+    assert_equal ["/", 0, "/m", 0, "/m/sub", "c", %w[e.rb], %w[c.rb deep], 0, "/m"], sandbox.eval(CHDIRS).value,
                  "Dir.chdir through the bundled guest must answer 0 and resolve each relative path from the " \
                  "working directory Dir.pwd names, starting at / and stepping back with .."
   end
@@ -59,7 +59,7 @@ class TestE2EDirWorkingDirectory < Minitest::Test
 
   # @behavior FL-099
   def test_a_change_into_what_is_no_directory_raises_as_crubys_does
-    assert_equal ["Errno::ENOENT", "Errno::ENOTDIR", "ArgumentError", "/m"], sandbox.eval(ATTEMPT + REFUSED).value,
+    assert_equal ["Errno::ENOENT", "Errno::ENOTDIR", "ArgumentError", "/m"], sandbox.eval(ATTEMPT + REFUSALS).value,
                  "Dir.chdir through the bundled guest must raise ENOENT for a missing path, ENOTDIR for a " \
                  "file, and ArgumentError for no path, leaving the working directory where it was"
   end

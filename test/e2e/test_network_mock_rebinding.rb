@@ -12,7 +12,7 @@ class TestE2ENetworkMockRebinding < Minitest::Test
   PUBLIC = "93.184.216.34"
   OTHER_PUBLIC = "93.184.216.35"
 
-  REBOUND = <<~RUBY
+  LOOKUPS_ACROSS_A_REBIND = <<~RUBY
     first = Addrinfo.getaddrinfo("app.test", 80).map(&:ip_address).uniq
     Rebind.call
     again = Addrinfo.getaddrinfo("APP.test.", 80).map(&:ip_address).uniq
@@ -38,7 +38,7 @@ class TestE2ENetworkMockRebinding < Minitest::Test
   # @behavior NW-027
   def test_a_connect_dials_what_the_lookup_answered
     mock = mock_resolving({ "app.test" => PUBLIC })
-    _, _, dialed = rebinding_sandbox(mock, []).eval(REBOUND).value
+    _, _, dialed = rebinding_sandbox(mock, []).eval(LOOKUPS_ACROSS_A_REBIND).value
 
     assert_equal ["Errno::ECONNREFUSED", [[PUBLIC, 80]]], [dialed, mock.dialed_addresses],
                  "a connect to a name's virtual address must dial what its lookup answered, even after the " \
@@ -49,7 +49,7 @@ class TestE2ENetworkMockRebinding < Minitest::Test
   def test_a_name_keeps_its_virtual_address_for_the_invocation
     mock = mock_resolving({ "app.test" => PUBLIC })
     asked = []
-    first, again, = rebinding_sandbox(mock, asked).eval(REBOUND).value
+    first, again, = rebinding_sandbox(mock, asked).eval(LOOKUPS_ACROSS_A_REBIND).value
 
     assert_equal [["198.18.0.0"], ["198.18.0.0"], ["app.test"], %w[app.test app.test]],
                  [first, again, mock.lookups, asked],

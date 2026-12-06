@@ -8,7 +8,7 @@ require "test_helper"
 class TestGuestGuard < Minitest::Test
   include GuestGuard
 
-  MISSING = File.join(__dir__, "no_such_fixture.wat")
+  MISSING_FIXTURE = File.join(__dir__, "no_such_fixture.wat")
 
   def with_ci(value)
     before = ENV.fetch("CI", nil)
@@ -20,7 +20,7 @@ class TestGuestGuard < Minitest::Test
 
   def test_a_missing_fixture_fails_under_ci
     with_ci("true") do
-      error = assert_raises(Minitest::Assertion) { require_fixture(MISSING) }
+      error = assert_raises(Minitest::Assertion) { require_fixture(MISSING_FIXTURE) }
 
       assert_match(/fixture missing under CI/, error.message,
                    "a committed fixture missing under CI must fail the test, never skip it")
@@ -30,7 +30,7 @@ class TestGuestGuard < Minitest::Test
   def test_a_missing_fixture_skips_outside_ci
     with_ci(nil) do
       assert_raises(Minitest::Skip, "a fixture missing in a local checkout must skip the test") do
-        require_fixture(MISSING)
+        require_fixture(MISSING_FIXTURE)
       end
     end
   end

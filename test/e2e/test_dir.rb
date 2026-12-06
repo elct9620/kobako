@@ -10,34 +10,34 @@ class TestE2EDir < Minitest::Test
   # The class each call raises, or what it answers.
   ATTEMPT = "attempt = ->(call) { begin; call.call; rescue Exception => e; e.class.to_s; end }\n"
 
-  LISTED = <<~RUBY
+  LISTINGS = <<~RUBY
     each = []
     answer = Dir.each_child("/m/d") { |name| each << name }
     [Dir.children("/m/d").sort, Dir.entries("/m/d").sort, each.sort, answer]
   RUBY
 
-  MADE_AND_REMOVED = <<~RUBY
+  MKDIR_AND_RMDIR = <<~RUBY
     made = %w[/m/a /m/b /m/c].map { |path| Dir.mkdir(path) }
     seen = %w[/m/a /m/b /m/c].map { |path| Dir.exist?(path) }
     removed = [Dir.rmdir("/m/a"), Dir.delete("/m/b"), Dir.unlink("/m/c")]
     [made, seen, removed, %w[/m/a /m/b /m/c].map { |path| Dir.exist?(path) }]
   RUBY
 
-  ASKED = <<~RUBY
+  QUESTIONS = <<~RUBY
     Dir.mkdir("/m/e")
     paths = %w[/m/f /m/e /m/d /m/none]
     [paths.map { |path| Dir.exist?(path) }, paths.take(3).map { |path| Dir.empty?(path) },
      attempt.(-> { Dir.empty?("/m/none") })]
   RUBY
 
-  REFUSED = <<~RUBY
+  REFUSALS = <<~RUBY
     [-> { Dir.children("/m/none") }, -> { Dir.children("/m/f") }, -> { Dir.mkdir("/m/d") },
      -> { Dir.rmdir("/m/d") }, -> { Dir.rmdir("/m/f") }].map(&attempt)
   RUBY
 
-  MADE_READ_ONLY = "attempt.(-> { Dir.mkdir('/m/new') })"
+  MKDIR_ON_A_READ_ONLY_MOUNT = "attempt.(-> { Dir.mkdir('/m/new') })"
 
-  UNMOUNTED = <<~RUBY
+  CALLS_ON_AN_UNMOUNTED_PATH = <<~RUBY
     [-> { Dir.children("/m") }, -> { Dir.entries("/m") }, -> { Dir.each_child("/m") {} },
      -> { Dir.open("/m") }, -> { Dir.mkdir("/m") }, -> { Dir.rmdir("/m") },
      -> { Dir.exist?("/m") }, -> { Dir.empty?("/m") }, -> { Dir.glob("/m/*") }, -> { Dir["/m/*"] },
@@ -56,7 +56,7 @@ class TestE2EDir < Minitest::Test
 
   # @behavior FL-050
   def test_a_script_lists_a_directory
-    assert_equal [%w[x y], %w[. .. x y], %w[x y], nil], sandbox.eval(LISTED).value,
+    assert_equal [%w[x y], %w[. .. x y], %w[x y], nil], sandbox.eval(LISTINGS).value,
                  "Dir.children, Dir.entries, and Dir.each_child through the bundled guest must answer " \
                  "the directory's names, Dir.entries adding . and .."
   end
@@ -64,7 +64,7 @@ class TestE2EDir < Minitest::Test
   # @behavior FL-051
   def test_a_script_makes_and_removes_directories
     assert_equal [[0, 0, 0], [true, true, true], [0, 0, 0], [false, false, false]],
-                 sandbox.eval(MADE_AND_REMOVED).value,
+                 sandbox.eval(MKDIR_AND_RMDIR).value,
                  "Dir.mkdir, then Dir.rmdir, Dir.delete, and Dir.unlink through the bundled guest must " \
                  "each answer 0, with Dir.exist? following each change"
   end
@@ -72,7 +72,7 @@ class TestE2EDir < Minitest::Test
   # @behavior FL-052
   def test_a_script_asks_whether_a_path_is_a_directory_and_empty
     assert_equal [[false, true, true, false], [false, true, false], "Errno::ENOENT"],
-                 sandbox.eval(ATTEMPT + ASKED).value,
+                 sandbox.eval(ATTEMPT + QUESTIONS).value,
                  "Dir.exist? and Dir.empty? through the bundled guest must answer true only for a " \
                  "directory, and for an empty one, and Dir.empty? of a missing path must raise ENOENT"
   end
@@ -80,14 +80,14 @@ class TestE2EDir < Minitest::Test
   # @behavior FL-055
   def test_a_directory_call_a_path_cannot_take_raises_cruby_errno
     assert_equal %w[Errno::ENOENT Errno::ENOTDIR Errno::EEXIST Errno::ENOTEMPTY Errno::ENOTDIR],
-                 sandbox.eval(ATTEMPT + REFUSED).value,
+                 sandbox.eval(ATTEMPT + REFUSALS).value,
                  "a listing of a missing path or a file, a directory made twice, and a removal of a " \
                  "full directory or a file through the bundled guest must raise CRuby's Errno"
   end
 
   # @behavior FL-056
   def test_making_a_directory_beneath_a_read_only_mount_raises_erofs
-    assert_equal "Errno::EROFS", sandbox(access: :read).eval(ATTEMPT + MADE_READ_ONLY).value,
+    assert_equal "Errno::EROFS", sandbox(access: :read).eval(ATTEMPT + MKDIR_ON_A_READ_ONLY_MOUNT).value,
                  "Dir.mkdir beneath a read-only Mount through the bundled guest must raise Errno::EROFS"
   end
 
@@ -95,7 +95,7 @@ class TestE2EDir < Minitest::Test
   def test_a_directory_call_with_nothing_mounted_is_unimplemented
     unmounted = Kobako::Sandbox.new(wasm_path: REAL_WASM)
 
-    assert_equal ["NotImplementedError"] * 11, unmounted.eval(ATTEMPT + UNMOUNTED).value,
+    assert_equal ["NotImplementedError"] * 11, unmounted.eval(ATTEMPT + CALLS_ON_AN_UNMOUNTED_PATH).value,
                  "every Dir call with nothing mounted through the bundled guest must raise NotImplementedError"
   end
 

@@ -16,9 +16,9 @@ use crate::common::real_sandbox;
 use kobako::{ArgumentKind, Error, Extension};
 
 /// A guest idiom declaring a dependency the test never installs.
-struct FileExt;
+struct DependsOnErrno;
 
-impl Extension for FileExt {
+impl Extension for DependsOnErrno {
     fn name(&self) -> &str {
         "File"
     }
@@ -39,7 +39,7 @@ fn unmet_dependency_raises_at_first_invocation_naming_the_missing_dependency() {
         return;
     };
     sandbox
-        .install(Arc::new(FileExt))
+        .install(Arc::new(DependsOnErrno))
         .expect("install the Extension");
 
     let err = sandbox

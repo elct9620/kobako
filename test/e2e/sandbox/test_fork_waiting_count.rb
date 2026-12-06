@@ -7,7 +7,7 @@ require "test_helper"
 class TestE2EForkWaitingCount < Minitest::Test
   include ForkingChild
 
-  COUNTED_WHILE_WAITING = <<~RUBY
+  COUNT_DURING_A_WAIT = <<~RUBY
     queue = Queue.new
     blocker = BlocksUntilFilled.new(queue)
     blocked = sandbox.bind("Blocker", blocker)
@@ -24,7 +24,7 @@ class TestE2EForkWaitingCount < Minitest::Test
 
   # @behavior S-265
   def test_a_run_waiting_on_a_fork_counts_among_the_waiting_runs
-    assert_equal "[0, :ended]", run_forking_child(PAUSING_HOOK + COUNTED_WHILE_WAITING),
+    assert_equal "[0, :ended]", run_forking_child(PAUSING_HOOK + COUNT_DURING_A_WAIT),
                  "Sandbox#stat(:waiting_runs) must count a Sandbox#eval waiting while Kernel#fork stops in a " \
                  "_fork hook, and count no run once the fork returned and the run went on into a Service"
   end

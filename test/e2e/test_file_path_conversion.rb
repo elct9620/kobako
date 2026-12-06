@@ -7,7 +7,7 @@ require "test_helper"
 class TestE2EFilePathConversion < Minitest::Test
   include E2eGuestHelper
 
-  NAMED = <<~RUBY
+  PATH_CONVERSIONS = <<~RUBY
     by_path = Object.new
     def by_path.to_path; "/m/f"; end
     by_str = Object.new
@@ -40,7 +40,7 @@ class TestE2EFilePathConversion < Minitest::Test
     filesystem = Kobako::Filesystem::Tmpfs.new("f" => "hello", "d/x" => "1")
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", filesystem)
 
-    assert_equal ["hello", "hello", "hello", %w[x]], sandbox.eval(NAMED).value,
+    assert_equal ["hello", "hello", "hello", %w[x]], sandbox.eval(PATH_CONVERSIONS).value,
                  "File.read and Dir.children through the bundled guest must take an object answering " \
                  "to_path or to_str, to_path before to_str, as CRuby does"
   end

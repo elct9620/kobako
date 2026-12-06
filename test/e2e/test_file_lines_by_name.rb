@@ -16,7 +16,7 @@ class TestE2EFileLinesByName < Minitest::Test
      File.readlines("/m/note", ""), File.readlines("/m/note", 2), File.readlines("/m/note", 2.9)]
   RUBY
 
-  WALKED = <<~RUBY
+  LINE_WALKS = <<~RUBY
     lines = []
     chomped = []
     answer = File.foreach("/m/note") { |line| lines << line }
@@ -24,12 +24,12 @@ class TestE2EFileLinesByName < Minitest::Test
     [answer, lines, chomped, attempt.(-> { File.foreach("/m/note") })]
   RUBY
 
-  REFUSED = <<~RUBY
+  REFUSALS = <<~RUBY
     [-> { File.readlines("/m/none") }, -> { File.readlines("/m/d") },
      -> { File.foreach("/m/none") {} }, -> { File.foreach("/m/d") {} }].map(&attempt)
   RUBY
 
-  CHOMPED = <<~RUBY
+  CHOMPS = <<~RUBY
     walked = []
     File.foreach("/m/crlf", chomp: true) { |line| walked << line }
     [File.readlines("/m/crlf", chomp: true), walked, File.readlines("/m/crlf", "", chomp: true),
@@ -55,7 +55,7 @@ class TestE2EFileLinesByName < Minitest::Test
   # @behavior FL-090
   def test_a_script_walks_a_files_lines_by_its_name
     assert_equal [nil, %W[a\n bb\n \n ccc\n], ["a", "bb", "", "ccc"], "ArgumentError"],
-                 sandbox.eval(ATTEMPT + WALKED).value,
+                 sandbox.eval(ATTEMPT + LINE_WALKS).value,
                  "File.foreach of a mounted file through the bundled guest must yield each line and " \
                  "answer nil, and raise ArgumentError without a block"
   end
@@ -63,7 +63,7 @@ class TestE2EFileLinesByName < Minitest::Test
   # @behavior FL-104
   def test_a_chomped_line_drops_its_carriage_return_as_crubys_does
     assert_equal [["a", "b", "", "c\rx\r"], ["a", "b", "", "c\rx\r"], ["a\r\nb\r\n\r\nc\rx\r"], ["a", "b", "\r\nc\r"]],
-                 sandbox.eval(CHOMPED).value,
+                 sandbox.eval(CHOMPS).value,
                  "a line read with chomp: through the bundled guest must drop the carriage return before " \
                  "a lone newline separator, and keep it before any other separator, as CRuby does"
   end
@@ -71,7 +71,7 @@ class TestE2EFileLinesByName < Minitest::Test
   # @behavior FL-091
   def test_a_line_read_by_name_of_a_path_holding_no_file_raises_cruby_errno
     assert_equal %w[Errno::ENOENT Errno::EISDIR Errno::ENOENT Errno::EISDIR],
-                 sandbox.eval(ATTEMPT + REFUSED).value,
+                 sandbox.eval(ATTEMPT + REFUSALS).value,
                  "File.readlines and File.foreach through the bundled guest must raise ENOENT for a " \
                  "missing path and EISDIR for a directory"
   end

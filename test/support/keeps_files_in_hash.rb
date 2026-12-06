@@ -4,7 +4,7 @@
 # the read / write / exist? calls a native-style guest `File` idiom
 # dispatches to the host, doubling as a worked example of an Extension
 # backend. kobako ships no concrete Extension — this is a test fixture.
-class InMemoryFileSystem
+class KeepsFilesInHash
   def initialize
     @files = {}
   end

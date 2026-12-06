@@ -7,7 +7,7 @@ require "test_helper"
 class TestE2EIoPosition < Minitest::Test
   include E2eGuestHelper
 
-  CAPTURED = <<~RUBY
+  SEEKS_ON_A_CAPTURE = <<~RUBY
     outcome = lambda do |&call|
       call.call
     rescue StandardError => e
@@ -31,7 +31,7 @@ class TestE2EIoPosition < Minitest::Test
 
   # @behavior IO-045
   def test_a_captured_stream_has_no_position
-    assert_equal ["Errno::ESPIPE"] * 4, sandbox.eval(CAPTURED).value,
+    assert_equal ["Errno::ESPIPE"] * 4, sandbox.eval(SEEKS_ON_A_CAPTURE).value,
                  "$stdout#seek, #rewind, #pos, and $stderr#pos= must raise Errno::ESPIPE, as CRuby's do on a pipe"
   end
 

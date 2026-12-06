@@ -15,7 +15,7 @@ class TestE2EWakeupDuringOverlayBuild < Minitest::Test
 
   # What a build under the mask must answer: it raised the exception the mask
   # lets through, and the deferred one came as the mask lifted.
-  DEFERRED_TO_THE_LIFT = ["LetThrough", true].freeze
+  ANSWER_UNDER_THE_MASK = ["LetThrough", true].freeze
 
   def setup
     @tmpfs = Kobako::Filesystem::Tmpfs.new
@@ -39,7 +39,7 @@ class TestE2EWakeupDuringOverlayBuild < Minitest::Test
 
   # @behavior S-283
   def test_a_deferred_exception_stays_deferred_across_an_overlay_build
-    assert_equal DEFERRED_TO_THE_LIFT, raised_under_a_deferring_mask { |entered| (entered << true) && build },
+    assert_equal ANSWER_UNDER_THE_MASK, raised_under_a_deferring_mask { |entered| (entered << true) && build },
                  "Kobako::Filesystem::Overlay.new waiting on a held Tmpfs, under Thread.handle_interrupt " \
                  "deferring one exception, with that exception and then another raised into its Thread, " \
                  "must raise the other alone, and the deferred one must be raised as the mask lifts"
@@ -53,7 +53,7 @@ class TestE2EWakeupDuringOverlayBuild < Minitest::Test
       sandbox.eval("Host::Build.call").value
     end
 
-    assert_equal DEFERRED_TO_THE_LIFT, raised,
+    assert_equal ANSWER_UNDER_THE_MASK, raised,
                  "a Service calling Kobako::Filesystem::Overlay.new on a held Tmpfs, in Sandbox#eval under " \
                  "Thread.handle_interrupt deferring one exception, with that exception and then another " \
                  "raised into its Thread, must have Sandbox#eval raise the other alone, and the deferred " \

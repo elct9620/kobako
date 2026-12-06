@@ -205,12 +205,12 @@ mod tests {
     use super::*;
     use crate::receiver::AnswersNothing;
 
-    struct TestExt {
+    struct DeclaresDependencies {
         name: &'static str,
         depends_on: &'static [&'static str],
     }
 
-    impl Extension for TestExt {
+    impl Extension for DeclaresDependencies {
         fn name(&self) -> &str {
             self.name
         }
@@ -225,7 +225,7 @@ mod tests {
     }
 
     fn ext(name: &'static str, depends_on: &'static [&'static str]) -> Arc<dyn Extension> {
-        Arc::new(TestExt { name, depends_on })
+        Arc::new(DeclaresDependencies { name, depends_on })
     }
 
     // Install each into a scratch Catalog, the way a Sandbox does.
@@ -294,11 +294,11 @@ mod tests {
     // Drive Extensions::resolve with per-invocation backends built from the
     // given (path, provider) pairs.
     fn resolve_specs(specs: &[(&'static str, ProviderFn)]) -> Resolutions {
-        struct BackendExt {
+        struct ProvidesPerInvocation {
             path: &'static str,
             provider: ProviderFn,
         }
-        impl Extension for BackendExt {
+        impl Extension for ProvidesPerInvocation {
             fn name(&self) -> &str {
                 self.path
             }
@@ -313,7 +313,7 @@ mod tests {
             }
         }
         install_all(specs.iter().map(|(path, provider)| {
-            Arc::new(BackendExt {
+            Arc::new(ProvidesPerInvocation {
                 path,
                 provider: provider.clone(),
             }) as Arc<dyn Extension>

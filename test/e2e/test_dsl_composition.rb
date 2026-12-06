@@ -43,14 +43,14 @@ class TestE2EDslComposition < Minitest::Test
     end
   end
 
-  # The factory Service: +root+ returns the document's root node as a Handle.
+  # The factory service: +root+ returns the document's root node as a handle.
   class MakesRoot
     def root(name)
       GrowsTree.new(name)
     end
   end
 
-  EXPECTED = {
+  EXPECTED_DOCUMENT = {
     "doc" => [
       { "body" => [{ "text" => "hello" }, { "inner" => [{ "text" => "deep" }] }] }
     ]
@@ -138,7 +138,7 @@ class TestE2EDslComposition < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Builder", MakesRoot.new)
 
-    assert_equal EXPECTED, sandbox.eval(IMPLICIT_SCRIPT).value,
+    assert_equal EXPECTED_DOCUMENT, sandbox.eval(IMPLICIT_SCRIPT).value,
                  "an instance_eval-driven guest idiom over host-returned child Handles " \
                  "must build the nested structure host-side (guest-local instance_eval " \
                  "is outside the dispatch-scoped denial)"
@@ -151,7 +151,7 @@ class TestE2EDslComposition < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Builder", MakesRoot.new)
 
-    assert_equal EXPECTED, sandbox.eval(BLOCK_PARAM_SCRIPT).value,
+    assert_equal EXPECTED_DOCUMENT, sandbox.eval(BLOCK_PARAM_SCRIPT).value,
                  "a block-parameter guest idiom over host-returned child Handles must " \
                  "build the same nested structure host-side"
   end

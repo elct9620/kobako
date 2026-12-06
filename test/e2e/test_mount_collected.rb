@@ -17,7 +17,7 @@ class TestE2EMountCollected < Minitest::Test
   # How many of RUNS +Tmpfs+ instances, each filled by one run under +gvl+ and
   # let go, are alive once every run ended. Each is made in a frame of its
   # own, so none stays on the stack the count is read from.
-  DROPPED = <<~RUBY.freeze
+  SURVIVORS_OF_DROPPED_MOUNTS = <<~RUBY.freeze
     require "weakref"
     def fill_and_drop(sandbox)
       tmpfs = Kobako::Filesystem::Tmpfs.new
@@ -33,7 +33,7 @@ class TestE2EMountCollected < Minitest::Test
   # @behavior MT-066
   def test_a_dropped_tmpfs_is_collected_without_being_asked
     %w[hold release].each do |gvl|
-      alive = run_collection_child(DROPPED, gvl, thresholds: BY_REPORTED_MEMORY).to_i
+      alive = run_collection_child(SURVIVORS_OF_DROPPED_MOUNTS, gvl, thresholds: BY_REPORTED_MEMORY).to_i
 
       assert_operator alive, :<, RUNS / 2,
                       "#{RUNS} Tmpfs instances each filled through Sandbox#eval (gvl: #{gvl}) and let go " \
@@ -42,7 +42,7 @@ class TestE2EMountCollected < Minitest::Test
   end
 
   # How many times Ruby collected while a run filled its +Tmpfs+.
-  FILLED = <<~RUBY.freeze
+  COLLECTIONS_DURING_A_FILL = <<~RUBY.freeze
     sandbox = Kobako::Sandbox.new(wasm_path: WASM)
                              .mount("/t", Kobako::Filesystem::Tmpfs.new, access: :read_write)
     sandbox.eval("nil")
@@ -55,7 +55,7 @@ class TestE2EMountCollected < Minitest::Test
   # asked for.
   # @behavior MT-067
   def test_a_tmpfs_that_fills_collects_no_garbage
-    assert_equal "0", run_collection_child(FILLED, thresholds: PAST_ANY_RUN),
+    assert_equal "0", run_collection_child(COLLECTIONS_DURING_A_FILL, thresholds: PAST_ANY_RUN),
                  "a Tmpfs filled to Errno::ENOSPC through Sandbox#eval must leave GC.count as it was"
   end
 end

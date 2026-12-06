@@ -9,17 +9,17 @@ require "test_helper"
 class TestUnframedOutcome < Minitest::Test
   include GuestGuard
 
-  UNFRAMED = TestPaths.fixture("minimal_unframed_outcome.wat")
+  UNFRAMED_FIXTURE = TestPaths.fixture("minimal_unframed_outcome.wat")
 
   def setup
-    require_fixture(UNFRAMED)
+    require_fixture(UNFRAMED_FIXTURE)
   end
 
   # @behavior OC-001
   # The message stays in caller vocabulary — a zero length is a wire
   # detail a Host App cannot act on, so it never appears in it.
   def test_a_guest_that_wrote_nothing_settles_as_a_trap
-    sandbox = Kobako::Sandbox.new(wasm_path: UNFRAMED)
+    sandbox = Kobako::Sandbox.new(wasm_path: UNFRAMED_FIXTURE)
 
     err = assert_raises(Kobako::TrapError) { sandbox.eval("nil") }
 
@@ -31,7 +31,7 @@ class TestUnframedOutcome < Minitest::Test
   # The next invocation runs on a fresh instance, so the message names the
   # failure and asks nothing of the Sandbox the caller holds.
   def test_a_result_the_envelope_cannot_frame_settles_as_a_trap
-    sandbox = Kobako::Sandbox.new(wasm_path: UNFRAMED)
+    sandbox = Kobako::Sandbox.new(wasm_path: UNFRAMED_FIXTURE)
     sandbox.preload(code: "Worker = 1", name: :Worker)
 
     err = assert_raises(Kobako::TrapError) { sandbox.run(:Worker) }

@@ -195,7 +195,7 @@ class KobakoReleaseWiringDependencyBumpTest < Minitest::Test
     kobako-runtime = { path = "../kobako-runtime" }
   TOML
 
-  BUMPED = {
+  BUMP_CONFIG = {
     "extra-files" => [
       { "type" => "toml", "path" => "/crates/kobako-codec/Cargo.toml",
         "jsonpath" => "$.dependencies['kobako-transport'].version" }
@@ -211,7 +211,7 @@ class KobakoReleaseWiringDependencyBumpTest < Minitest::Test
   end
 
   def test_a_rewritten_path_dependency_and_a_registry_one_yield_no_violation
-    assert_empty Reader.missing_bumps("crates/kobako-codec/Cargo.toml", MANIFEST, BUMPED),
+    assert_empty Reader.missing_bumps("crates/kobako-codec/Cargo.toml", MANIFEST, BUMP_CONFIG),
                  "a path dependency its package rewrites must pass, as must a registry dependency no " \
                  "release of ours moves"
   end

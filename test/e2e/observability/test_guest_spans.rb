@@ -75,7 +75,7 @@ class TestObservabilityGuestSpans < Minitest::Test
                  "a guest's Kobako.instrument(\"x\") { 42 } on a Sandbox with sample_rate: 0.0 must answer 42"
   end
 
-  RAISING = <<~RUBY
+  RAISE_IN_A_SPAN = <<~RUBY
     begin
       Kobako.instrument("x") { raise "boom" }
     rescue => e
@@ -85,14 +85,14 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-047
   def test_a_failing_instrument_block_closes_its_span_with_the_exception
-    assert_equal %w[RuntimeError boom], exit_of(sampled.eval(RAISING).events)&.payload&.fetch(:exception, nil),
+    assert_equal %w[RuntimeError boom], exit_of(sampled.eval(RAISE_IN_A_SPAN).events)&.payload&.fetch(:exception, nil),
                  "a guest's instrument block raising RuntimeError, 'boom' must close its guest:instrument span " \
                  "with that class and message"
   end
 
   # @behavior OB-048
   def test_a_failing_instrument_block_raises_its_exception_again
-    assert_equal %w[RuntimeError boom], sampled.eval(RAISING).value,
+    assert_equal %w[RuntimeError boom], sampled.eval(RAISE_IN_A_SPAN).value,
                  "a guest rescuing around Kobako.instrument must receive the RuntimeError, 'boom' its block raised"
   end
 

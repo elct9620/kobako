@@ -21,7 +21,7 @@ module DescriptorChild
     WASM = ENV.fetch("KOBAKO_WASM")
     HOSTS = Dir.mktmpdir("kobako-host-descriptors")
     at_exit do
-      HELD.each(&:close)
+      OPEN_FILES.each(&:close)
       FileUtils.remove_entry(HOSTS)
     end
 
@@ -58,14 +58,14 @@ module DescriptorChild
       opened.each(&:close)
     end
 
-    HELD = []
+    OPEN_FILES = []
 
     # Fill the process, then free exactly +free+.
     def leave(free)
-      loop { HELD << File.open(File::NULL) }
+      loop { OPEN_FILES << File.open(File::NULL) }
     rescue Errno::EMFILE
-      abort "only \#{HELD.size} could be freed: the child inherited more than 256 leaves room for" if HELD.size < free
-      free.times { HELD.pop.close }
+      abort "only \#{OPEN_FILES.size} could be freed: the child inherited more than 256 leaves room for" if OPEN_FILES.size < free
+      free.times { OPEN_FILES.pop.close }
       abort "room is \#{room}, not \#{free}: something else in the child opened or closed one" unless room == free
     end
 
