@@ -18,7 +18,7 @@
 //! as Linux does, which `mount_view` holds to literal answers.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
@@ -36,6 +36,7 @@ use crate::cache::load_engine;
 use crate::config::Config;
 use crate::imports;
 use crate::invocation::Invocation;
+use crate::preview1::testing;
 use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 use crate::wasi::Wasi;
 
@@ -216,21 +217,20 @@ const CALLS: &[Call] = &[
 /// A host directory of the probe's own, holding `a`, `d/f`, `d/e/`, a
 /// link `l` to `a`, and a link `n` to `d/e`, whose parent is not the
 /// root, removed when it drops.
-struct HostDir(PathBuf);
+struct HostDir(testing::HostDir);
 
 impl HostDir {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "kobako-differential-{}-{}",
-            std::process::id(),
+        let path = testing::HostDir::new(&format!(
+            "differential-{}",
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir_all(path.join("d/e")).expect("the host directory must be created");
         fs::write(path.join("a"), "hello").expect("the host file must be written");
         fs::write(path.join("d/f"), "inner").expect("the host file must be written");
         for (target, link) in [("a", "l"), ("d/e", "n"), ("nowhere", "g")] {
-            crate::preview1::testing::symlink(target, path.join(link));
+            testing::symlink(target, path.join(link));
         }
         Self(path)
     }
@@ -266,12 +266,6 @@ impl HostDir {
         walk(&self.0, &self.0, &mut out);
         out.sort();
         out
-    }
-}
-
-impl Drop for HostDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

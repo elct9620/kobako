@@ -28,6 +28,7 @@ use crate::cache::load_engine;
 use crate::config::Config;
 use crate::imports;
 use crate::invocation::Invocation;
+use crate::preview1::testing::HostDir;
 use crate::trap::arm_ticks;
 use crate::wasi::Wasi;
 
@@ -104,7 +105,7 @@ fn expected_failures() -> BTreeMap<String, String> {
 /// with, by name. The tests share nothing, so they run on as many threads as
 /// the host has cores.
 fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
-    let scratch = std::env::temp_dir().join(format!("kobako-testsuite-{}", std::process::id()));
+    let scratch = HostDir::new("testsuite");
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(BTreeMap::new());
     let workers = thread::available_parallelism().map_or(1, usize::from);
@@ -132,7 +133,6 @@ fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
             });
         }
     });
-    let _ = fs::remove_dir_all(&scratch);
     failed.into_inner().unwrap_or_else(PoisonError::into_inner)
 }
 

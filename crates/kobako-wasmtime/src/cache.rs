@@ -338,6 +338,7 @@ fn is_cache_entry_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preview1::testing::HostDir;
     use wasmtime::ModuleVersionStrategy;
 
     fn engine_with(version: &str) -> WtEngine {
@@ -389,15 +390,13 @@ mod tests {
     // @behavior RT-113
     #[test]
     fn two_writers_of_one_artifact_never_share_a_temp_file() {
-        let root = std::env::temp_dir().join(format!("kobako-temp-{}", std::process::id()));
+        let host = HostDir::new("temp");
+        let root = host.join("cache");
         PrivateDir::create(&root).expect("a scratch directory");
         let dir = PrivateDir::open(&root).expect("a private directory");
         let name = std::ffi::OsStr::new("entry.cwasm");
         let first = dir.create_temp(name).map(|(path, _)| path);
         let second = dir.create_temp(name).map(|(path, _)| path);
-        // Let go first: Windows keeps a held directory from being removed.
-        drop(dir);
-        fs::remove_dir_all(&root).expect("the scratch directory removed");
         let (first, second) = (
             first.expect("a temp file"),
             second.expect("a second temp file"),
@@ -413,14 +412,13 @@ mod tests {
     // @behavior RT-412
     #[test]
     fn an_artifact_one_build_stores_is_the_one_the_next_build_reads() {
-        let root = std::env::temp_dir().join(format!("kobako-reread-{}", std::process::id()));
+        let root = HostDir::new("reread");
         let artifact = root.join("kobako").join("entry.cwasm");
         let engine = load_engine().expect("an engine");
         let module = WtModule::new(engine, b"\0asm\x01\0\0\0").expect("an empty module compiles");
         store_artifact(&module, &artifact);
         let stored = artifact.exists();
         let read = load_artifact(engine, &artifact).is_some();
-        let _ = fs::remove_dir_all(&root);
         assert_eq!(
             (stored, read),
             (true, true),

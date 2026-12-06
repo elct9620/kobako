@@ -26,7 +26,7 @@ mod differential;
 #[cfg(test)]
 mod mount_view;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod testsuite;
 

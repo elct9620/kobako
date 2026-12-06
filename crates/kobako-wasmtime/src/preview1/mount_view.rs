@@ -27,6 +27,7 @@ use crate::cache::load_engine;
 use crate::config::Config;
 use crate::imports;
 use crate::invocation::Invocation;
+use crate::preview1::testing::HostDir;
 use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 use crate::wasi::Wasi;
 use wrap::{Hook, Wrap};
@@ -933,10 +934,8 @@ fn a_hermetic_guest_tells_entries_apart_by_numbers_of_its_own() {
 }
 
 /// A host directory holding only `a.txt`, which a Bind reads whole to list.
-fn host_dir_with_a_file(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("kobako-listing-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the host directory must be created");
+fn host_dir_with_a_file(name: &str) -> HostDir {
+    let dir = HostDir::new(&format!("listing-{name}"));
     std::fs::write(dir.join("a.txt"), "").expect("the host file must be written");
     dir
 }
@@ -1476,13 +1475,11 @@ fn a_full_table_answers_emfile_whatever_the_path_names() {
 // @behavior RT-152
 #[test]
 fn an_overlay_directory_takes_one_descriptor_however_many_layers_it_spans() {
-    let host = std::env::temp_dir().join(format!("kobako-bind-lower-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&host);
+    let host = HostDir::new("bind-lower");
     std::fs::create_dir_all(host.join("dir")).expect("the host directory must be created");
     std::fs::write(host.join("file.txt"), "granted").expect("the host file must be written");
     std::fs::write(host.join("dir/inner"), "x").expect("the host file must be written");
-    let lower = std::env::temp_dir().join(format!("kobako-bind-lowest-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&lower);
+    let lower = HostDir::new("bind-lowest");
     std::fs::create_dir_all(lower.join("dir")).expect("the host directory must be created");
     std::fs::write(lower.join("dir/lower"), "l").expect("the host file must be written");
     // Each Bind Layer holds a host directory behind the descriptor, which the
@@ -1516,8 +1513,6 @@ fn an_overlay_directory_takes_one_descriptor_however_many_layers_it_spans() {
              descriptor for each, however many Layers hold the directory"
         );
     }
-    std::fs::remove_dir_all(&host).expect("the host directory must be removed");
-    std::fs::remove_dir_all(&lower).expect("the host directory must be removed");
 }
 
 // The open looks the directory up without following a link at its end, so
@@ -1759,7 +1754,7 @@ const FILETYPE_SYMBOLIC_LINK: u8 = 7;
 /// A host directory of its own holding `file.txt` as a link to `target`,
 /// made by `make_target`, and a guest handed it as a read-only Bind
 /// Mount.
-fn mount_link(name: &str, make_target: fn(&std::path::Path)) -> (std::path::PathBuf, Guest) {
+fn mount_link(name: &str, make_target: fn(&std::path::Path)) -> (HostDir, Guest) {
     mount_link_under(name, make_target, Access::Read, None)
 }
 
@@ -1769,10 +1764,8 @@ fn mount_link_under(
     make_target: fn(&std::path::Path),
     access: Access,
     policy: Option<Arc<dyn for<'a> Policy<MountRequest<'a>>>>,
-) -> (std::path::PathBuf, Guest) {
-    let host = std::env::temp_dir().join(format!("kobako-granted-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&host);
-    std::fs::create_dir_all(&host).expect("the host directory must be created");
+) -> (HostDir, Guest) {
+    let host = HostDir::new(&format!("granted-{name}"));
     make_target(&host.join("target"));
     super::testing::symlink("target", host.join("file.txt"));
     let directory = Bind::new(&host).expect("the host directory must open");
@@ -1788,8 +1781,8 @@ fn stat_link(
     make_target: fn(&std::path::Path),
     stats: &[((i32, i32), i32)],
 ) -> Vec<(i32, u8)> {
-    let (host, mut guest) = mount_link(name, make_target);
-    let answers = stats
+    let (_host, mut guest) = mount_link(name, make_target);
+    stats
         .iter()
         .map(|&(path, flags)| {
             let errno = guest.stat_flagged(path, flags);
@@ -1799,9 +1792,7 @@ fn stat_link(
                 .expect("probe exports its memory");
             (errno, memory.data(&guest.store)[384 + 16])
         })
-        .collect();
-    let _ = std::fs::remove_dir_all(&host);
-    answers
+        .collect()
 }
 
 // A FIFO with no writer would hold an open that waits for one, so only
@@ -1810,9 +1801,7 @@ fn stat_link(
 #[cfg(unix)]
 #[test]
 fn a_guest_sees_a_fifo_as_of_an_unknown_type_and_cannot_open_it() {
-    let host = std::env::temp_dir().join(format!("kobako-granted-fifo-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&host);
-    std::fs::create_dir_all(&host).expect("the host directory must be created");
+    let host = HostDir::new("granted-fifo");
     let made = std::process::Command::new("mkfifo")
         .arg(host.join("file.txt"))
         .status()
@@ -1829,7 +1818,6 @@ fn a_guest_sees_a_fifo_as_of_an_unknown_type_and_cannot_open_it() {
         .to_vec();
     let nlink = u64::from_le_bytes(filestat[24..32].try_into().expect("nlink is 8 bytes"));
     let opened = guest.call("read_file", FILE);
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         (stat, filestat[16], nlink, opened),
         (0, FILETYPE_UNKNOWN, 1, ERRNO_ACCES),
@@ -1844,9 +1832,7 @@ fn a_guest_sees_a_fifo_as_of_an_unknown_type_and_cannot_open_it() {
 #[cfg(unix)]
 #[test]
 fn a_guest_sees_a_socket_as_one_and_cannot_open_it() {
-    let host = std::env::temp_dir().join(format!("kobako-granted-sock-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&host);
-    std::fs::create_dir_all(&host).expect("the host directory must be created");
+    let host = HostDir::new("granted-sock");
     let _socket = std::os::unix::net::UnixListener::bind(host.join("file.txt"))
         .expect("the socket must be bound");
     let directory = Bind::new(&host).expect("the host directory must open");
@@ -1858,7 +1844,6 @@ fn a_guest_sees_a_socket_as_one_and_cannot_open_it() {
         .expect("probe exports its memory")
         .data(&guest.store)[384 + 16];
     let opened = guest.call("read_file", FILE);
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         (stat, filetype, opened),
         (0, 6, ERRNO_ACCES),
@@ -1890,12 +1875,11 @@ fn a_stat_following_no_link_reports_the_link_itself() {
 // @behavior RT-173
 #[test]
 fn a_link_reports_no_size_however_its_filesystem_sizes_it() {
-    let (host, mut guest) = mount_link("link-size", |target| {
+    let (_host, mut guest) = mount_link("link-size", |target| {
         std::fs::write(target, "granted").expect("the host file must be written")
     });
     let answered = guest.stat_flagged(FILE, 0);
     let size = guest.stat_field(32);
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         (answered, size),
         (0, 0),
@@ -2046,7 +2030,6 @@ fn change_link_named_as_directory(
         guest.call_pair("rename_paths", FILE_AS_DIRECTORY, MOVED),
     ];
     let kept = host.join("file.txt").symlink_metadata().is_ok();
-    let _ = std::fs::remove_dir_all(&host);
     (answers, kept)
 }
 
@@ -2073,11 +2056,7 @@ fn a_link_named_with_a_trailing_slash_is_neither_removed_nor_moved() {
 // @behavior RT-134
 #[test]
 fn an_unlink_with_a_trailing_slash_answers_for_the_name_itself() {
-    let host = std::env::temp_dir().join(format!(
-        "kobako-granted-unlink-slash-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&host);
+    let host = HostDir::new("granted-unlink-slash");
     std::fs::create_dir_all(host.join("dir")).expect("the host directory must be created");
     std::fs::write(host.join("file.txt"), "granted").expect("the host file must be written");
     super::testing::symlink("nowhere", host.join("gone"));
@@ -2091,7 +2070,6 @@ fn an_unlink_with_a_trailing_slash_answers_for_the_name_itself() {
     ]
     .map(|path| guest.call("unlink_path", path));
     let kept = ["dir", "file.txt", "gone"].map(|name| host.join(name).symlink_metadata().is_ok());
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         (answers, kept),
         (
@@ -2162,15 +2140,12 @@ fn an_allocation_grows_a_file_to_where_its_room_ends_and_shortens_none() {
         (answer, len.ok().map(|len| len as usize), held)
     };
     let through_bind = |seed: &str| {
-        let dir = std::env::temp_dir().join(format!("kobako-allocate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("the host directory must be created");
+        let dir = HostDir::new("allocate");
         std::fs::write(dir.join("file.txt"), seed).expect("the host file must be written");
         let bind = Bind::new(&dir).expect("the host directory must open");
         let answer = Guest::new(&[grant(Arc::new(bind), Access::ReadWrite, None)])
             .call("allocate_file", FILE);
         let (len, held) = read(std::fs::read(dir.join("file.txt")).expect("the file stands"));
-        let _ = std::fs::remove_dir_all(&dir);
         (answer, Some(len), held)
     };
     let bind_answers = match cfg!(target_os = "linux") {
@@ -2218,14 +2193,13 @@ fn an_allocation_past_a_tmpfs_size_answers_enospc() {
 // @behavior RT-100
 #[test]
 fn an_open_following_no_link_refuses_a_link_to_a_directory() {
-    let (host, mut guest) = mount_link("open-nofollow", |target| {
+    let (_host, mut guest) = mount_link("open-nofollow", |target| {
         std::fs::create_dir(target).expect("the host directory must be created")
     });
     let answers = [
         guest.call_flagged(FILE, 0, 0),
         guest.call_flagged(FILE_AS_DIRECTORY, 0, 0),
     ];
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         answers,
         [ERRNO_LOOP, 0],
@@ -2257,9 +2231,8 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
         guest.call("unlink_path", THROUGH_FILE),
     ];
     let kept = host.join("target/key").exists();
-    let _ = std::fs::remove_dir_all(&host);
     let allows: Arc<dyn for<'a> Policy<MountRequest<'a>>> = Arc::new(AllowsAll);
-    let (host, mut guest) = mount_link_under(
+    let (_host, mut guest) = mount_link_under(
         "policy-link-allowed",
         directory_with_key,
         Access::ReadWrite,
@@ -2269,7 +2242,6 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
         guest.call("read_file", THROUGH_FILE),
         guest.call("open_following", FILE),
     ];
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         (refused, kept, followed),
         ([ERRNO_ACCES; 2], true, [0, 0]),
@@ -2285,8 +2257,8 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
 // @behavior RT-125
 #[test]
 fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
-    let outside = std::env::temp_dir().join(format!("kobako-outside-{}", std::process::id()));
-    directory_with_key(&outside);
+    let outside = HostDir::new("outside");
+    std::fs::write(outside.join("key"), "secret").expect("the host file must be written");
     let targets = [
         outside.to_string_lossy().into_owned(),
         format!("../{}", outside.file_name().unwrap().to_string_lossy()),
@@ -2296,12 +2268,7 @@ fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
         .iter()
         .enumerate()
         .map(|(index, target)| {
-            let host = std::env::temp_dir().join(format!(
-                "kobako-granted-escaping-{index}-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&host);
-            std::fs::create_dir_all(&host).expect("the host directory must be created");
+            let host = HostDir::new(&format!("granted-escaping-{index}"));
             super::testing::symlink(target, host.join("file.txt"));
             let directory = Bind::new(&host).expect("the host directory must open");
             let policy: Arc<dyn for<'a> Policy<MountRequest<'a>>> = Arc::new(AllowsAll);
@@ -2312,12 +2279,10 @@ fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
                 guest.call("unlink_path", FILE),
             ];
             let removed = host.join("file.txt").symlink_metadata().is_err();
-            let _ = std::fs::remove_dir_all(&host);
             (answers, removed)
         })
         .collect();
     let kept = outside.join("key").exists();
-    let _ = std::fs::remove_dir_all(&outside);
     assert_eq!(
         (answers, kept),
         (
@@ -2511,9 +2476,7 @@ fn a_create_of_what_already_stands_changes_nothing() {
 // @behavior RT-103
 #[test]
 fn a_create_of_a_host_file_that_only_reads_opens_it() {
-    let host = std::env::temp_dir().join(format!("kobako-granted-creat-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&host);
-    std::fs::create_dir_all(&host).expect("the host directory must be created");
+    let host = HostDir::new("granted-creat");
     let file = host.join("file.txt");
     std::fs::write(&file, "granted").expect("the host file must be written");
     let mut read_only = std::fs::metadata(&file)
@@ -2527,7 +2490,6 @@ fn a_create_of_a_host_file_that_only_reads_opens_it() {
         OFLAGS_CREAT,
         0,
     );
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         answer, 0,
         "path_open with O_CREAT and no write of a read-only host file beneath a Bind Mount \
@@ -2538,12 +2500,11 @@ fn a_create_of_a_host_file_that_only_reads_opens_it() {
 /// A host directory of the test's own beneath a read-write Bind Mount,
 /// `dir` a link to the directory `real` and `gone` a link to nothing,
 /// removed when it drops.
-struct LinkedHost(std::path::PathBuf);
+struct LinkedHost(HostDir);
 
 impl LinkedHost {
     fn new(name: &str) -> Self {
-        let host = std::env::temp_dir().join(format!("kobako-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&host);
+        let host = HostDir::new(name);
         std::fs::create_dir_all(host.join("real/inner")).expect("the host tree must be made");
         super::testing::symlink("real", host.join("dir"));
         super::testing::symlink("nowhere", host.join("gone"));
@@ -2553,12 +2514,6 @@ impl LinkedHost {
     fn guest(&self) -> Guest {
         let directory = Bind::new(&self.0).expect("the host directory must open");
         Guest::new(&[grant(Arc::new(directory), Access::ReadWrite, None)])
-    }
-}
-
-impl Drop for LinkedHost {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -3208,7 +3163,6 @@ fn an_open_following_no_link_finds_a_dangling_link_as_itself() {
         guest.call_flagged(FILE, OFLAGS_CREAT | OFLAGS_EXCL, 0),
     ];
     let made = host.join("target").exists();
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         (answers, made),
         ([ERRNO_LOOP, ERRNO_EXIST], false),
@@ -3418,13 +3372,11 @@ const DIR_SUB_Y: (i32, i32) = (1420, 9);
 /// `twisty`), links leading out of it (`up`, `updir`), links pointing at
 /// nothing out of it (`dangle`) and within it (`nowhere`), and a link
 /// pointing at itself (`loop`).
-struct LinkedBeneath(std::path::PathBuf);
+struct LinkedBeneath(HostDir);
 
 impl LinkedBeneath {
     fn new(name: &str) -> Self {
-        let host =
-            std::env::temp_dir().join(format!("kobako-beneath-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&host);
+        let host = HostDir::new(&format!("beneath-{name}"));
         std::fs::create_dir_all(host.join("dir/sub/inner"))
             .expect("the host directory must be created");
         std::fs::create_dir_all(host.join("other")).expect("the host directory must be created");
@@ -3461,12 +3413,6 @@ impl LinkedBeneath {
             directory
         };
         Guest::new(&[grant(filesystem, Access::ReadWrite, None)])
-    }
-}
-
-impl Drop for LinkedBeneath {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -3615,13 +3561,12 @@ fn a_create_through_a_dangling_link_beneath_an_opened_directory_makes_its_target
 #[test]
 fn a_link_leading_out_of_a_mount_escapes_it() {
     let host = LinkedBeneath::new("mount");
-    let outside =
-        std::env::temp_dir().join(format!("kobako-beneath-outside-{}", std::process::id()));
+    let beside = HostDir::new("beneath-outside");
+    let outside = beside.join("file");
     std::fs::write(&outside, "host").expect("the outside file must be written");
     std::fs::remove_file(host.0.join("dir/up")).expect("the link must be removed");
     super::testing::symlink(&outside, host.0.join("dir/up"));
     let errno = host.guest(false).call("open_following", DIR_UP);
-    let _ = std::fs::remove_file(&outside);
     assert_eq!(
         errno, ERRNO_NOTCAPABLE,
         "an open through preview1 from a Bind Mount's root of a link to a file outside its \
@@ -3680,13 +3625,12 @@ impl Policy<MountRequest<'_>> for SwapsWhileAsked {
 #[cfg(unix)]
 #[test]
 fn a_link_swapped_in_after_a_policy_judges_a_path_is_not_followed() {
-    let host = std::env::temp_dir().join(format!("kobako-swapped-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&host);
+    let host = HostDir::new("swapped");
     for dir in ["pub", "secret"] {
         std::fs::create_dir_all(host.join(dir)).expect("the host directory must be created");
         std::fs::write(host.join(dir).join("x"), dir).expect("the host file must be written");
     }
-    let policy = SwapsWhileAsked(host.clone(), std::sync::atomic::AtomicBool::new(true));
+    let policy = SwapsWhileAsked(host.to_path_buf(), std::sync::atomic::AtomicBool::new(true));
     let directory = Bind::new(&host).expect("the host directory must open");
     let mut guest = Guest::new(&[grant(
         Arc::new(directory),
@@ -3694,7 +3638,6 @@ fn a_link_swapped_in_after_a_policy_judges_a_path_is_not_followed() {
         Some(Arc::new(policy)),
     )]);
     let answer = (guest.call("read_file", PUB_X), guest.read_back());
-    let _ = std::fs::remove_dir_all(&host);
     assert_eq!(
         answer,
         (0, b"pub".to_vec()),
