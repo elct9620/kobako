@@ -34,8 +34,8 @@ fn evaluate<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Result<Ou
     // array when scripts are loaded via the bare `mrb_load_nstring`.
     let filename = c"(eval)";
     let result = {
-        let cxt = Ccontext::new(mrb, filename)
-            .ok_or_else(|| panic::boot_panic("failed to initialize the Sandbox interpreter"))?;
+        let cxt =
+            Ccontext::new(mrb, filename).ok_or_else(|| panic::boot_panic(boot::CONTEXT_REFUSAL))?;
         cxt.load_nstring(source)
         // `cxt` drops here — `mrb_ccontext_free` runs automatically.
     };

@@ -1,7 +1,7 @@
 //! Owned match spans and gsub/sub replacement expansion — the engine-borrow
 //! bridge the String integration builds results from.
 
-use crate::errors::{index_error, regexp_error, replace_expression_error};
+use crate::errors::{regexp_error, replace_expression_error, undefined_group_name};
 use beni::{Error, Mrb, Value};
 
 use super::{group_of_name, named_groups, read_state, RegexpState};
@@ -73,9 +73,7 @@ pub(crate) fn expand_replacement(
                 let name = read_group_name(mrb, &mut chars, replacement)?;
                 let index = state
                     .and_then(|s| name_to_index(s, span, &name))
-                    .ok_or_else(|| {
-                        index_error(mrb, &format!("undefined group name reference: {name}"))
-                    })?;
+                    .ok_or_else(|| undefined_group_name(mrb, &name))?;
                 push_group(&mut out, subject, span, index);
             }
             Some(digit) if digit.is_ascii_digit() => {

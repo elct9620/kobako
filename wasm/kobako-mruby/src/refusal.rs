@@ -17,6 +17,10 @@ use crate::codec::CodecError;
 // instead of by name.
 pub(crate) use kobako_transport::envelope::{SANDBOX_ERROR, TRANSPORT_ERROR};
 
+/// What the guest reads when a proxied Call's exchange did not complete,
+/// its message unreadable or its exchange broken.
+pub(crate) const PROXY_DISPATCH_FAILED_MESSAGE: &str = "transport envelope error (proxy dispatch)";
+
 /// A place a payload codec is asked to carry a value across.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Position {
@@ -85,9 +89,7 @@ impl Position {
     /// failed to read and an encode position failed to write.
     fn unreadable_message(self) -> &'static str {
         match self {
-            Position::CallArguments | Position::ReplyValue => {
-                "transport envelope error (proxy dispatch)"
-            }
+            Position::CallArguments | Position::ReplyValue => PROXY_DISPATCH_FAILED_MESSAGE,
             Position::RunArguments => "failed to decode the invocation arguments",
             Position::YieldArguments => "failed to read the block argument",
             Position::BlockReturnValue => "failed to write the block return value",

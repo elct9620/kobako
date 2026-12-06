@@ -104,7 +104,7 @@ enum LookBehind {
     Negative,
 }
 
-const LOOK_BEHIND_REFUSAL: &str = "invalid pattern in look-behind";
+pub(super) const LOOK_BEHIND_REFUSAL: &str = "invalid pattern in look-behind";
 const UNDEFINED_OPTION: &str = "undefined group option";
 
 /// What holds until the group a frame belongs to closes.

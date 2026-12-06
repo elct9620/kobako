@@ -7,7 +7,7 @@
 //! byte-based, as fancy-regex reports them. The originating
 //! `Regexp` is held as the `@regexp` ivar so the mruby GC keeps it alive.
 
-use crate::errors::{index_error, no_method_error};
+use crate::errors::{index_error, no_method_error, undefined_group_name};
 use crate::regexp;
 use beni::prelude::*;
 use beni::typed_data::Obj;
@@ -122,10 +122,7 @@ fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<i64
             .find(|(n, _)| *n == name)
             .and_then(|(_, indexes)| state.group_of(indexes));
         let Some(index) = index else {
-            return Err(index_error(
-                mrb,
-                &format!("undefined group name reference: {name}"),
-            ));
+            return Err(undefined_group_name(mrb, &name));
         };
         return Ok(Some(index as i64));
     }

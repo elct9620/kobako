@@ -10,6 +10,7 @@ use beni::prelude::*;
 use beni::{Mrb, Proc, RArray, RHash, Symbol, Value};
 
 use crate::codec::CodecError;
+use crate::refusal::PROXY_DISPATCH_FAILED_MESSAGE;
 use crate::runtime::codec_slot;
 
 /// Ambient reflection / eval method names the guest proxy refuses to
@@ -153,9 +154,6 @@ fn forward_to_dispatch(
         Err(_) => Err(kobako.transport_error(PROXY_DISPATCH_FAILED_MESSAGE)),
     }
 }
-
-/// What the guest reads when a proxied Call's exchange did not complete.
-const PROXY_DISPATCH_FAILED_MESSAGE: &str = "transport envelope error (proxy dispatch)";
 
 /// The attribution itself is `crate::refusal`'s; this only delivers it
 /// into a running script.

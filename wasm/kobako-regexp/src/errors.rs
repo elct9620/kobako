@@ -28,6 +28,11 @@ pub(crate) fn index_error(mrb: &Mrb, message: &str) -> Error {
     exception(mrb, mrb.exception_index_error(), message)
 }
 
+/// CRuby's `IndexError` for a group `name` the pattern does not define.
+pub(crate) fn undefined_group_name(mrb: &Mrb, name: &str) -> Error {
+    index_error(mrb, &format!("undefined group name reference: {name}"))
+}
+
 pub(crate) fn type_error(mrb: &Mrb, message: &str) -> Error {
     exception(mrb, mrb.exception_type_error(), message)
 }

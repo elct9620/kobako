@@ -452,7 +452,7 @@ impl<'n, 's> Rewriter<'n, 's> {
                 in_negative_look_behind,
             } => {
                 if in_negative_look_behind && !named {
-                    return Err("invalid pattern in look-behind".to_string());
+                    return Err(pieces::LOOK_BEHIND_REFUSAL.to_string());
                 }
                 self.out.push_str(if named { "(?:" } else { "(" });
                 Role::Opening { look_around: false }

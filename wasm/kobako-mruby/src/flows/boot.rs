@@ -161,9 +161,11 @@ pub(super) fn snippet_context<'mrb>(
     kobako: &'mrb Kobako,
     filename: &std::ffi::CStr,
 ) -> Result<Ccontext<'mrb>, Panic> {
-    Ccontext::new(kobako.mrb(), filename)
-        .ok_or_else(|| boot_panic("failed to initialize the Sandbox interpreter"))
+    Ccontext::new(kobako.mrb(), filename).ok_or_else(|| boot_panic(CONTEXT_REFUSAL))
 }
+
+/// What a run that could not get a compile context for its source fails with.
+pub(super) const CONTEXT_REFUSAL: &str = "failed to initialize the Sandbox interpreter";
 
 /// A blob that fails its structural check never ran, so it is a
 /// `Kobako::BytecodeError`; a program that loaded and then raised keeps the
