@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.22.0...kobako-sdk-v0.23.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **observability:** name the record's parts as their precedents do
+* **codec:** Encode::encode now takes &mut Encoder and returns (), and Decode::decode takes &mut Decoder; use kobako_codec::msgpack::to_vec and from_slice for bytes. kobako::msgpack::Value::read, read_sole, and write are gone: use Decode::decode, from_slice, and Encode::encode. Arguments::decode_with_value_budget is gone: build a Decoder with with_value_budget, call Arguments::decode, then Decoder::end.
+* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
+* **codec:** kobako_codec::msgpack::Value and kobako_codec::msgpack::payload::Arguments are now kobako::msgpack::Value and kobako::msgpack::Arguments. Encoder::encode, Encoder::write_value, Decoder::read_value, and Decoder::read_sole_value are gone: use Value::encode, Value::write, Value::read, and Value::read_sole, or read into a Build of your own with Decoder::read_into and read_sole_into.
+* **kobako:** `Handles::alloc` returns `Result<u32, HandleExhaustedError>` instead of `Result<u32, Fault>`. `?` inside `Receiver::call` keeps working through `From<HandleExhaustedError> for Fault`; code that mapped the `Fault` itself converts with `Fault::from` first.
+
+### Features
+
+* **kobako:** let a host's own Codec report what the bundled one does ([dc68ad5](https://github.com/elct9620/kobako/commit/dc68ad532920629fb0230a13dda8ed3acd964b74))
+* **kobako:** record sampled runs on the Rust SDK's Execution ([ed31f29](https://github.com/elct9620/kobako/commit/ed31f29dee425435897ca4f71c304ee362d6ec40))
+* **runtime:** give a guest's spans a room of their own in a run's record ([b7d3f9a](https://github.com/elct9620/kobako/commit/b7d3f9a217728acd6e324dfc8dd3c70e1499c571))
+* **runtime:** give each run a Recorder its tracepoints write to ([5b3a73e](https://github.com/elct9620/kobako/commit/5b3a73ed2e8d78c69b619357116b15e09438d879))
+* **runtime:** record each Service call and its yields as spans ([34f09b6](https://github.com/elct9620/kobako/commit/34f09b6d5bd2e3bab2341192a6844fc1df299324))
+* **sandbox:** cap the time a guest runs apart from its whole run ([311c453](https://github.com/elct9620/kobako/commit/311c4538918b7fa1282f9ddfb94525ea7775f367))
+* **sandbox:** name a guest span by its label in OpenTelemetry ([3a47519](https://github.com/elct9620/kobako/commit/3a47519ab4a2bf0b6cc96b93568b43ce820f90d3))
+* **sandbox:** report a run's cpu time and the delays it waited on ([e5a3625](https://github.com/elct9620/kobako/commit/e5a3625083491d3d222dd9378794d56cb458690c))
+* **sdk:** re-export the key an event's payload is carried under ([b30c0a9](https://github.com/elct9620/kobako/commit/b30c0a934b5f0393a5a19714eccde372e95c7b74))
+
+
+### Bug Fixes
+
+* **codec:** bound what an overlay reserves for a list or a map by a mebibyte ([72364c1](https://github.com/elct9620/kobako/commit/72364c1c89d518e738460880986d4d7bcbfd8434))
+* **observability:** close a Service call that ends the run with what ended it ([e8b51b9](https://github.com/elct9620/kobako/commit/e8b51b976e9543835a9842c9de501a4886132195))
+* **observability:** close a Service's call with the failure an oversized answer meets ([8e3eaee](https://github.com/elct9620/kobako/commit/8e3eaee1965dd62486fb2a0d035dbc13ecac28f4))
+* **observability:** close a Service's yield with how the guest's block ended ([244d9c4](https://github.com/elct9620/kobako/commit/244d9c442ac40e00802b666fd39bb3b7cee4406a))
+* **observability:** close a yield with the failure its block's oversized answer meets ([81177fa](https://github.com/elct9620/kobako/commit/81177fa66086595b20b057ef86aef6cde4cdd751))
+* **observability:** close a yielding Service's call with the trap its block ended the run with ([bba6aef](https://github.com/elct9620/kobako/commit/bba6aef0a7d4310e94fe32148012dc5ebfbb5e5a))
+* **observability:** close an unsupported run's root with the error it raises ([297ca31](https://github.com/elct9620/kobako/commit/297ca317ded7f3d4a740f3240776fe137252d9de))
+* **observability:** close the guest's span with how its run ended ([4324fcd](https://github.com/elct9620/kobako/commit/4324fcdeb7d99fff0d70dfea52d428061919079d))
+* **observability:** count a guest exit kept only in part as dropped ([fcd1e8f](https://github.com/elct9620/kobako/commit/fcd1e8f152ade6ab284f36ab7fff39d89fce7fa1))
+* **observability:** count a guest exit's left-out fields on its span ([c853c67](https://github.com/elct9620/kobako/commit/c853c67faa8e72e76dc5959c533e893f5bcce9fe))
+* **observability:** record a yield's trap on a Rust Service's call only when the Service fails with it ([07ac252](https://github.com/elct9620/kobako/commit/07ac252c1ade2dbdd738b637f3d38b6ffb195151))
+* **observability:** record a yield's trap on a Rust Service's call only when the Service propagates it ([8a9b2bb](https://github.com/elct9620/kobako/commit/8a9b2bb9d6ceb72f29e8f0ae54ad4c8a0c8c81d5))
+* **runtime:** keep the host's reason for a run it ends ([2fc391c](https://github.com/elct9620/kobako/commit/2fc391c4fe49b0d318a837aece084ccda432f26a))
+
+
+### Code Refactoring
+
+* **codec:** hand each decoded value to an overlay's Visitor ([c977a86](https://github.com/elct9620/kobako/commit/c977a8640c0758bba6332908d606f06aa6836478))
+* **codec:** let each endpoint own the value tree it builds ([5e40425](https://github.com/elct9620/kobako/commit/5e40425da286dc2daadfc1201ea2d4520479ce5e))
+* **codec:** let Encode and Decode work through the codec's Encoder and Decoder ([5a139bb](https://github.com/elct9620/kobako/commit/5a139bb59e807a33df740d75586fec8127238800))
+* **observability:** name the record's parts as their precedents do ([b64da7b](https://github.com/elct9620/kobako/commit/b64da7b0ebfc5f04c3388dc81a2fbd670a303942))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.21.0...kobako-sdk-v0.22.0) (2026-11-27)
 
 
