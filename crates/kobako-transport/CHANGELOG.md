@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.22.0...kobako-transport-v0.23.0) (2026-12-06)
+
+
+### Features
+
+* **transport:** carry a guest's span entry and exit as upcalls ([61e5378](https://github.com/elct9620/kobako/commit/61e53788b77608d6588477edc8a6b30a3dc044ca))
+
+
+### Bug Fixes
+
+* **observability:** count a guest exit's left-out fields on its span ([c853c67](https://github.com/elct9620/kobako/commit/c853c67faa8e72e76dc5959c533e893f5bcce9fe))
+* **observability:** keep each guest span field apart, counting the ones the guest cannot read ([a63cf8e](https://github.com/elct9620/kobako/commit/a63cf8e30cf6352d1fa632847fc59af9cb296632))
+* **observability:** refuse the aborted key a guest's span would carry ([4b8cc33](https://github.com/elct9620/kobako/commit/4b8cc33e824a34b8626582c9027fd112dceaf559))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.21.0...kobako-transport-v0.22.0) (2026-11-27)
 
 

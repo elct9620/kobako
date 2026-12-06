@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.22.0...kobako-io-v0.23.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **io:** define IO::EINPROGRESSWaitReadable and IO::EINPROGRESSWaitWritable ([d1aaa6d](https://github.com/elct9620/kobako/commit/d1aaa6d2442e79dfec2c58bdb6fba806fef46baf))
+* **io:** raise EINPROGRESS and EISCONN under their own Errno classes ([f2daa56](https://github.com/elct9620/kobako/commit/f2daa566f66fabe7dbdc3cde8f905c904033f27f))
+* **net:** end a request body once its request ends ([e76b7da](https://github.com/elct9620/kobako/commit/e76b7dabe31e35d8b79ad3b31da5c9fddb38af66))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.21.0...kobako-io-v0.22.0) (2026-11-27)
 
 

@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.22.0...kobako-wasmtime-v0.23.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **observability:** name the record's parts as their precedents do
+* **runtime:** kobako_runtime::sched::Blocking is Parker, registered with register_parker in place of register_blocking; it hands each thread a ThreadParker with park and unpark, and answers interruptible for the thread in place of sched::interruptible. sched::Current is merged into sched::Task: call Task::current() for Current::get(), and signal the Task itself where current.task() was. sched::run_killable is sched::syscall, and sched::pending_fatal_signal is sched::fatal_signal.
+
+### Features
+
+* **runtime:** count a run's cpu time and the delays it waited on ([ac0b1d9](https://github.com/elct9620/kobako/commit/ac0b1d9762bc5ce46bfeb87fbaef970e178deefa))
+* **runtime:** give each run a Recorder its tracepoints write to ([5b3a73e](https://github.com/elct9620/kobako/commit/5b3a73ed2e8d78c69b619357116b15e09438d879))
+* **runtime:** record each Service call and its yields as spans ([34f09b6](https://github.com/elct9620/kobako/commit/34f09b6d5bd2e3bab2341192a6844fc1df299324))
+* **sandbox:** cap the time a guest runs apart from its whole run ([311c453](https://github.com/elct9620/kobako/commit/311c4538918b7fa1282f9ddfb94525ea7775f367))
+* **wasmtime:** record a run's setup and its guest as two spans ([56d3ff5](https://github.com/elct9620/kobako/commit/56d3ff500853aac2d7d61c2b0200418cc381b1ee))
+
+
+### Bug Fixes
+
+* **observability:** close a Service call that ends the run with what ended it ([e8b51b9](https://github.com/elct9620/kobako/commit/e8b51b976e9543835a9842c9de501a4886132195))
+* **observability:** close a yielding Service's call with the trap its block ended the run with ([bba6aef](https://github.com/elct9620/kobako/commit/bba6aef0a7d4310e94fe32148012dc5ebfbb5e5a))
+* **observability:** close the guest's span with how its run ended ([4324fcd](https://github.com/elct9620/kobako/commit/4324fcdeb7d99fff0d70dfea52d428061919079d))
+* **runtime:** end a run its host gave up on with one reason, however the guest meets it ([73e0d1e](https://github.com/elct9620/kobako/commit/73e0d1e7f06d2decbf7e032fa5e3711c86eca25a))
+* **runtime:** have a Bind answer for what a Windows volume holds and names ([8ac04ef](https://github.com/elct9620/kobako/commit/8ac04ef24154ba9d7f52695d22e9b820938bca40))
+* **runtime:** have a cpu timeout end a long call between its steps ([f61abe7](https://github.com/elct9620/kobako/commit/f61abe7958797061a9cd9a5ce8cc96ddfeaac3ad))
+* **runtime:** keep the host's reason for a run it ends ([2fc391c](https://github.com/elct9620/kobako/commit/2fc391c4fe49b0d318a837aece084ccda432f26a))
+* **runtime:** stop a run at a host call's return in one order ([09dabce](https://github.com/elct9620/kobako/commit/09dabcebd09fd6b1db80c5d8297159fc4b43c8dd))
+* **wasmtime:** end a run the host interrupted or gave up on with that reason alone ([2df2c5c](https://github.com/elct9620/kobako/commit/2df2c5cbc0b615ec659f2386bab765264739f97a))
+* **wasmtime:** have a listing an error stops answer the error ([fac0cf2](https://github.com/elct9620/kobako/commit/fac0cf2744bfaddc97ce40d1d6f0fa00d88e5c46))
+* **wasmtime:** make a preview1 call again once a signal that is not fatal ended its wait ([5c4846a](https://github.com/elct9620/kobako/commit/5c4846affb10e46cbf1c03bbaf55b4c098485a82))
+* **wasmtime:** wait again when a preview2 poll's wait ends on a signal that is not fatal ([55a06d7](https://github.com/elct9620/kobako/commit/55a06d7894af3277399ab655e8ebeac0fb65aa51))
+
+
+### Performance Improvements
+
+* **wasmtime:** have the epoch ticker sleep while no Store is ticked ([1903389](https://github.com/elct9620/kobako/commit/1903389aeda8b0a82aa57ea92d87dfd8066217af))
+
+
+### Code Refactoring
+
+* **observability:** name the record's parts as their precedents do ([b64da7b](https://github.com/elct9620/kobako/commit/b64da7b0ebfc5f04c3388dc81a2fbd670a303942))
+* **runtime:** sleep a waiting thread through its parker ([38f08fe](https://github.com/elct9620/kobako/commit/38f08fe7a6f635c9930db4e841df4c32a132526e))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.21.0...kobako-wasmtime-v0.22.0) (2026-11-27)
 
 

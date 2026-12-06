@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.22.0...kobako-runtime-v0.23.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **observability:** name the record's parts as their precedents do
+* **runtime:** kobako_runtime::sched::Blocking is Parker, registered with register_parker in place of register_blocking; it hands each thread a ThreadParker with park and unpark, and answers interruptible for the thread in place of sched::interruptible. sched::Current is merged into sched::Task: call Task::current() for Current::get(), and signal the Task itself where current.task() was. sched::run_killable is sched::syscall, and sched::pending_fatal_signal is sched::fatal_signal.
+
+### Features
+
+* **ext:** record each call into the Host App's Ruby as a span ([6cf6482](https://github.com/elct9620/kobako/commit/6cf648287e56119ac0a87c7112b7bfe316b25753))
+* **otel:** have the subscriber's spans read as the semantic conventions name them ([ecac3d2](https://github.com/elct9620/kobako/commit/ecac3d27f8788b1443ee787205cd3ce170512bf3))
+* **runtime:** count a run's cpu time and the delays it waited on ([ac0b1d9](https://github.com/elct9620/kobako/commit/ac0b1d9762bc5ce46bfeb87fbaef970e178deefa))
+* **runtime:** give a guest's spans a room of their own in a run's record ([b7d3f9a](https://github.com/elct9620/kobako/commit/b7d3f9a217728acd6e324dfc8dd3c70e1499c571))
+* **runtime:** give each run a Recorder its tracepoints write to ([5b3a73e](https://github.com/elct9620/kobako/commit/5b3a73ed2e8d78c69b619357116b15e09438d879))
+* **runtime:** let a run's Usage be printed with Debug ([355bb59](https://github.com/elct9620/kobako/commit/355bb59b39aabf52cb31ff071f18b5456a1b86b6))
+* **runtime:** record a guest's name lookups and TCP connects as spans ([41bbbd3](https://github.com/elct9620/kobako/commit/41bbbd3b8b7cc824d94e511c3d4e11383761d726))
+* **runtime:** record a guest's span requests at the endpoint ([e325cad](https://github.com/elct9620/kobako/commit/e325cad32662a02866dc3317b69b765d9f2fe0b1))
+* **runtime:** record each HTTP request a guest sends as a span ([842836d](https://github.com/elct9620/kobako/commit/842836d2317497289927436c22718c912f862d1b))
+* **runtime:** record each Service call and its yields as spans ([34f09b6](https://github.com/elct9620/kobako/commit/34f09b6d5bd2e3bab2341192a6844fc1df299324))
+* **sandbox:** cap the time a guest runs apart from its whole run ([311c453](https://github.com/elct9620/kobako/commit/311c4538918b7fa1282f9ddfb94525ea7775f367))
+
+
+### Bug Fixes
+
+* **ext:** make a nested run's task before taking the run's task list ([f00eafb](https://github.com/elct9620/kobako/commit/f00eafb4e8b3caa050c46c3c5a0070223a024ddd))
+* **ext:** take what a real File::Stat and Dir.children answer on each host ([91f9696](https://github.com/elct9620/kobako/commit/91f969681970b7c62b6e4332475358b7d0bbfba7))
+* **ext:** wait for a lock as a Ruby Mutex does when Ruby wakes the Thread ([8c0f815](https://github.com/elct9620/kobako/commit/8c0f8157bd62baab072e8a53ada69d0380596c5f))
+* **net:** answer a refused connect as ECONNREFUSED on macOS too ([04d1f28](https://github.com/elct9620/kobako/commit/04d1f287bb8a06a416383854f9bef0bb6ce37266))
+* **net:** end a request body once its request ends ([e76b7da](https://github.com/elct9620/kobako/commit/e76b7dabe31e35d8b79ad3b31da5c9fddb38af66))
+* **observability:** close a Ruby callback that ends the run with what ended it ([c176a3f](https://github.com/elct9620/kobako/commit/c176a3f03a82e13283bdd06159f0b7a6084430d0))
+* **observability:** close a Service call that ends the run with what ended it ([e8b51b9](https://github.com/elct9620/kobako/commit/e8b51b976e9543835a9842c9de501a4886132195))
+* **observability:** close a Service's call with the failure an oversized answer meets ([8e3eaee](https://github.com/elct9620/kobako/commit/8e3eaee1965dd62486fb2a0d035dbc13ecac28f4))
+* **observability:** close a Service's yield with how the guest's block ended ([244d9c4](https://github.com/elct9620/kobako/commit/244d9c442ac40e00802b666fd39bb3b7cee4406a))
+* **observability:** close a yield with the failure its block's oversized answer meets ([81177fa](https://github.com/elct9620/kobako/commit/81177fa66086595b20b057ef86aef6cde4cdd751))
+* **observability:** close a yielding Service's call with the trap its block ended the run with ([bba6aef](https://github.com/elct9620/kobako/commit/bba6aef0a7d4310e94fe32148012dc5ebfbb5e5a))
+* **observability:** close an unsupported run's root with the error it raises ([297ca31](https://github.com/elct9620/kobako/commit/297ca317ded7f3d4a740f3240776fe137252d9de))
+* **observability:** close the guest's span with how its run ended ([4324fcd](https://github.com/elct9620/kobako/commit/4324fcdeb7d99fff0d70dfea52d428061919079d))
+* **observability:** count a guest exit kept only in part as dropped ([fcd1e8f](https://github.com/elct9620/kobako/commit/fcd1e8f152ade6ab284f36ab7fff39d89fce7fa1))
+* **observability:** count a guest exit's left-out fields on its span ([c853c67](https://github.com/elct9620/kobako/commit/c853c67faa8e72e76dc5959c533e893f5bcce9fe))
+* **observability:** count a guest span's exception within its exit's 4096 bytes ([22dc620](https://github.com/elct9620/kobako/commit/22dc6202153f51b81e1afa8f0c257a60e8a81143))
+* **observability:** keep each guest span field apart, counting the ones the guest cannot read ([a63cf8e](https://github.com/elct9620/kobako/commit/a63cf8e30cf6352d1fa632847fc59af9cb296632))
+* **observability:** name a connect's peer by the address it dialed ([ccdf37c](https://github.com/elct9620/kobako/commit/ccdf37c6e930c6aa5eba5d8efec584f6ec880631))
+* **observability:** record a Filesystem failure with no errno as the EIO the guest rescues ([253f6c9](https://github.com/elct9620/kobako/commit/253f6c9ab4fe2d5229978aef029f9be820ca4efb))
+* **observability:** record a yield's trap on a Rust Service's call only when the Service propagates it ([8a9b2bb](https://github.com/elct9620/kobako/commit/8a9b2bb9d6ceb72f29e8f0ae54ad4c8a0c8c81d5))
+* **observability:** refuse the aborted key a guest's span would carry ([4b8cc33](https://github.com/elct9620/kobako/commit/4b8cc33e824a34b8626582c9027fd112dceaf559))
+* **observability:** warn of a failing subscriber without naming a throw for a kill ([a1ace23](https://github.com/elct9620/kobako/commit/a1ace238d8e968b2be28b67bbe071ec4632788ae))
+* **runtime:** ask what ends a wait for a name in lookup inside the wait ([608fa7e](https://github.com/elct9620/kobako/commit/608fa7e640369cb47a648160317f435b73e89ecb))
+* **runtime:** close a span where the guest gives its call up ([9018c20](https://github.com/elct9620/kobako/commit/9018c20b7e3f4be6b7661834cc6d8a942824de95))
+* **runtime:** count what a wait computes once it wakes as cpu time ([9b1d04b](https://github.com/elct9620/kobako/commit/9b1d04b7c565db9e41251dee26a3b58f3ed636c3))
+* **runtime:** end a run its host gave up on with one reason, however the guest meets it ([73e0d1e](https://github.com/elct9620/kobako/commit/73e0d1e7f06d2decbf7e032fa5e3711c86eca25a))
+* **runtime:** end the signals a run within another took as it ends ([2846ad4](https://github.com/elct9620/kobako/commit/2846ad4122ddf992d8aea0dceab0588c8385ded7))
+* **runtime:** give each wait a parker of its own ([502e3a8](https://github.com/elct9620/kobako/commit/502e3a8664a968da628efb261271a1f68c35f8e1))
+* **runtime:** have a Bind answer for what a Windows volume holds and names ([8ac04ef](https://github.com/elct9620/kobako/commit/8ac04ef24154ba9d7f52695d22e9b820938bca40))
+* **runtime:** have a cpu timeout end a long call between its steps ([f61abe7](https://github.com/elct9620/kobako/commit/f61abe7958797061a9cd9a5ce8cc96ddfeaac3ad))
+* **runtime:** have a span that outlives its call stand beside what follows it ([e0d1970](https://github.com/elct9620/kobako/commit/e0d1970333bb3ac9d6f511d62ac64aa8a9e6ffd5))
+* **runtime:** have each field of a guest's span exit take room in its record ([1a71bc1](https://github.com/elct9620/kobako/commit/1a71bc1468d7b2b5843af0dee816e9aeb1f325cb))
+* **runtime:** have every open of a Bind's directory hold one host directory ([2713f84](https://github.com/elct9620/kobako/commit/2713f84af69bec05bb38d5233a087a7351bf91cc))
+* **runtime:** keep the host's reason for a run it ends ([2fc391c](https://github.com/elct9620/kobako/commit/2fc391c4fe49b0d318a837aece084ccda432f26a))
+* **runtime:** keep the status a request received when the run closes it ([be3a02e](https://github.com/elct9620/kobako/commit/be3a02e6cdeaa924889e42a61b25de4eae2a4017))
+* **runtime:** leave a signal handled inside a wait out of its delay ([6eed3fe](https://github.com/elct9620/kobako/commit/6eed3fe37b9c1b3509f5f83c013944593dd764ce))
+* **runtime:** leave a wait inside a pause paused through its looks ([99dd402](https://github.com/elct9620/kobako/commit/99dd40237a25724ade82ad52b593ed98d48bbee0))
+* **runtime:** read who is running from the frontend before the thread ([bc5db1e](https://github.com/elct9620/kobako/commit/bc5db1ed43b1448652e5202ef83f9383f1872baf))
+* **runtime:** record a failed system call under the class Ruby raises for it ([23d929c](https://github.com/elct9620/kobako/commit/23d929c6190c9beadea09e9d415a069c598f700d))
+* **runtime:** stop a run at a host call's return in one order ([09dabce](https://github.com/elct9620/kobako/commit/09dabcebd09fd6b1db80c5d8297159fc4b43c8dd))
+* **sandbox:** keep the Host App's own cause on an error that names its verb ([a8da15c](https://github.com/elct9620/kobako/commit/a8da15c4f2793206d7f2c9bf61c5d06341a30b90))
+* **wasmtime:** wait again when a preview2 poll's wait ends on a signal that is not fatal ([55a06d7](https://github.com/elct9620/kobako/commit/55a06d7894af3277399ab655e8ebeac0fb65aa51))
+
+
+### Code Refactoring
+
+* **observability:** name the record's parts as their precedents do ([b64da7b](https://github.com/elct9620/kobako/commit/b64da7b0ebfc5f04c3388dc81a2fbd670a303942))
+* **runtime:** sleep a waiting thread through its parker ([38f08fe](https://github.com/elct9620/kobako/commit/38f08fe7a6f635c9930db4e841df4c32a132526e))
+
 ## [0.22.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.21.0...kobako-runtime-v0.22.0) (2026-11-27)
 
 
