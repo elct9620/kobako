@@ -34,8 +34,10 @@ def soak_here(paths, budget)
 end
 
 namespace :test do
+  # The oracles are built first, as for the suite: a run's budget is for the
+  # test, and copies building one at once re-link what another spawns.
   desc "Run the tests changed since origin/main (or [files]) many times at once, for SOAK_BUDGET seconds"
-  task :soak, [:files] do |_task, args|
+  task :soak, [:files] => "test:oracles" do |_task, args|
     abort "[soak] a test failed under load" unless soak_here(soak_paths(args), Float(ENV.fetch("SOAK_BUDGET", "60")))
   end
 
@@ -51,7 +53,7 @@ namespace :test do
     # A push holds for a test that failed, never for a soak that ran long:
     # the limit keeps the wait short, and CI runs what it cut off.
     desc "Soak what a push changed, here and on Linux, within #{SOAK_PUSH_LIMIT} seconds"
-    task :push do
+    task push: "test:oracles" do
       paths = Soak.changed(ENV.fetch("SOAK_BASE", "origin/main"))
       next unless Soak.tests_among?(paths)
 
