@@ -50,14 +50,19 @@ class CargoOracle
     attr_reader :builds
 
     # Build every oracle of +crate_dir+ before the processes driving them
-    # start, and leave +BUILT_ENV_VAR+ set for them. Without cargo the oracle checks say
-    # so themselves.
+    # start, and leave +BUILT_ENV_VAR+ set for them. Without cargo the
+    # oracle checks say so themselves.
     def build_all(crate_dir)
       return unless cargo_on_path?
 
-      system("cargo", "build", "--release", "--manifest-path", File.join(crate_dir, "Cargo.toml"),
-             "--target-dir", TARGET_DIR, "--bins", exception: true)
+      system(*build_command(crate_dir, "--bins"), exception: true)
       ENV[BUILT_ENV_VAR] = "1"
+    end
+
+    # The release build of +crate_dir+'s binaries +selection+ names.
+    def build_command(crate_dir, *selection)
+      ["cargo", "build", "--release", "--manifest-path", File.join(crate_dir, "Cargo.toml"),
+       "--target-dir", TARGET_DIR, *selection]
     end
 
     # Asks cargo itself rather than a POSIX shell, which Windows lacks.
@@ -110,15 +115,10 @@ class CargoOracle
   private
 
   def cargo_build
-    return BuildResult.new(status: :no_cargo, error: nil) unless self.class.cargo_on_path?
     return existing_build if ENV.key?(BUILT_ENV_VAR)
+    return BuildResult.new(status: :no_cargo, error: nil) unless self.class.cargo_on_path?
 
-    out, status = Open3.capture2e(
-      "cargo", "build", "--release",
-      "--manifest-path", manifest_path,
-      "--target-dir", TARGET_DIR,
-      "--bin", @bin_name
-    )
+    out, status = Open3.capture2e(*self.class.build_command(@crate_dir, "--bin", @bin_name))
     return BuildResult.new(status: :ok, error: nil) if status.success? && File.executable?(binary_path)
 
     BuildResult.new(status: :build_failed, error: out)
@@ -129,10 +129,6 @@ class CargoOracle
 
     BuildResult.new(status: :build_failed,
                     error: "#{binary_path} is missing; `rake test` builds it before the processes start")
-  end
-
-  def manifest_path
-    File.join(@crate_dir, "Cargo.toml")
   end
 
   # Framed I/O channel to a spawned oracle subprocess. +send_frame+

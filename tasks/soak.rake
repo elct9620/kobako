@@ -24,20 +24,22 @@ def soak_report(outcome)
   outcome.unfinished.each { |label| puts "[soak] no run of #{label} ended in time" }
 end
 
+# The oracles are built first when a Ruby test may drive one, as for the
+# suite: a run's budget is for the test, and copies building one at once
+# re-link what another spawns.
 def soak_here(paths, budget)
   targets = Soak.targets(paths)
   return puts("[soak] no test among the files named") || true if targets.empty?
 
+  Rake::Task["test:oracles"].invoke if Soak.ruby_tests_among?(paths)
   outcome = Soak.run(targets, budget: budget, logs: SOAK_LOGS, runs: Integer(ENV.fetch("SOAK_RUNS", Soak::RUNS)))
   soak_report(outcome)
   outcome.held?
 end
 
 namespace :test do
-  # The oracles are built first, as for the suite: a run's budget is for the
-  # test, and copies building one at once re-link what another spawns.
   desc "Run the tests changed since origin/main (or [files]) many times at once, for SOAK_BUDGET seconds"
-  task :soak, [:files] => "test:oracles" do |_task, args|
+  task :soak, [:files] do |_task, args|
     abort "[soak] a test failed under load" unless soak_here(soak_paths(args), Float(ENV.fetch("SOAK_BUDGET", "60")))
   end
 
@@ -57,7 +59,6 @@ namespace :test do
       paths = Soak.changed(ENV.fetch("SOAK_BASE", "origin/main"))
       next unless Soak.tests_among?(paths)
 
-      Rake::Task["test:oracles"].invoke if Soak.ruby_tests_among?(paths)
       ends = Soak.clock + SOAK_PUSH_LIMIT
       linux = soak_on_linux(paths)
       held = soak_here(paths, SOAK_PUSH_LIMIT / 2)
