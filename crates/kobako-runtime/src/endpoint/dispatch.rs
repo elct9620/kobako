@@ -389,12 +389,12 @@ mod tests {
 
     /// An instance whose guest trapped in a block after its budget refused a
     /// growth.
-    struct TrappedAfterRefusal {
+    struct TrapsAfterRefusal {
         calls: Calls<String>,
         budget: Arc<MemoryBudget>,
     }
 
-    impl GuestInstance for TrappedAfterRefusal {
+    impl GuestInstance for TrapsAfterRefusal {
         type Fault = String;
 
         fn calls(&mut self) -> &mut Calls<String> {
@@ -424,13 +424,13 @@ mod tests {
 
     // A block that traps once the budget refused a growth fails the yield as
     // the budget's trap, the one the run ends with.
-    // @behavior T-391
+    // @behavior T-392
     #[test]
     fn a_block_trapping_after_a_refused_growth_fails_the_yield_as_the_budgets_trap() {
         let budget = MemoryBudget::new(Some(1 << 20));
         budget.arm(0);
         let _ = budget.charge_growth(2 << 20);
-        let mut guest = TrappedAfterRefusal {
+        let mut guest = TrapsAfterRefusal {
             calls: Calls::default(),
             budget,
         };

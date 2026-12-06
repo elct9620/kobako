@@ -4,9 +4,9 @@
 //! Every list the ABI carries is named by a return area: two little-endian
 //! u32, its place then its length, 4-byte aligned, as the Canonical ABI lays
 //! a `list<u8>` out. The shared steps answer an error kind, and each caller
-//! words it, because depth decides what the same problem means: before the
+//! carries it, because depth decides what the same problem means: before the
 //! export call it is a `Trap`, inside a callback it is a wire failure the
-//! guest receives.
+//! guest receives. An oversized payload reads the same at either depth.
 
 use kobako_transport::abi::MAX_MESSAGE_LEN;
 
@@ -149,13 +149,13 @@ mod tests {
 
     /// 64 bytes of guest memory whose allocator counts the room it gave.
     #[derive(Default)]
-    struct Counted {
+    struct CountsRoom {
         memory: Vec<u8>,
         given: u32,
         calls: Calls<String>,
     }
 
-    impl GuestInstance for Counted {
+    impl GuestInstance for CountsRoom {
         type Fault = String;
 
         fn calls(&mut self) -> &mut Calls<String> {
@@ -286,9 +286,9 @@ mod tests {
     // @behavior WE-093
     #[test]
     fn an_answer_for_a_return_area_the_guest_cannot_hold_is_never_copied() {
-        let mut guest = Counted {
+        let mut guest = CountsRoom {
             memory: vec![0; 64],
-            ..Counted::default()
+            ..CountsRoom::default()
         };
         let refused = [1, 60, u32::MAX - 3]
             .iter()

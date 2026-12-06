@@ -121,13 +121,13 @@ mod tests {
     }
 
     /// An instance holding a buffer and a bump allocator.
-    struct InMemory {
+    struct BumpAllocates {
         memory: Vec<u8>,
         next: u32,
         calls: Calls<String>,
     }
 
-    impl GuestInstance for InMemory {
+    impl GuestInstance for BumpAllocates {
         type Fault = String;
 
         fn calls(&mut self) -> &mut Calls<String> {
@@ -157,8 +157,8 @@ mod tests {
         }
     }
 
-    fn instance() -> InMemory {
-        InMemory {
+    fn instance() -> BumpAllocates {
+        BumpAllocates {
             memory: vec![0; 1024],
             next: 16,
             calls: Calls::default(),
@@ -166,7 +166,7 @@ mod tests {
     }
 
     /// The list the return area at `ret` names in `guest`.
-    fn named_by(guest: &InMemory, ret: usize) -> &[u8] {
+    fn named_by(guest: &BumpAllocates, ret: usize) -> &[u8] {
         let word = |at: usize| u32::from_le_bytes(guest.memory[at..at + 4].try_into().unwrap());
         let (ptr, len) = (word(ret) as usize, word(ret + 4) as usize);
         &guest.memory[ptr..ptr + len]

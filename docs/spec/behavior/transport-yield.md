@@ -662,3 +662,15 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a Sandbox with a timeout, and a Service yielding to a block |
 | When | the guest's block loops until the timeout |
 | Then | the Service's yield fails as the trap the run fails with, here the Sandbox's timeout. CRuby's `Timeout` raises in whatever code is running |
+
+## `T-392` A block that traps after a refused growth fails the yield as the memory cap's trap
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-391` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose memory cap refused a growth of its guest |
+| When | the guest's block then traps inside a service's yield |
+| Then | the yield fails as the memory cap's trap, before the run settles |
