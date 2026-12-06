@@ -47,16 +47,33 @@ impl From<GuestError> for types::Error {
 /// The code a call's failure reaches the guest as: the one the POSIX name
 /// it is answered as stands for, or `IO` where preview1 has none. A path
 /// escaping its descriptor is `NOTCAPABLE`, as preview1 names a capability
-/// the guest does not hold, where Linux answers EXDEV.
+/// the guest does not hold, where Linux answers EXDEV. A call to make again
+/// never reaches the guest: it is a `RestartCall` the call's return takes.
 impl From<kobako_runtime::Errno> for types::Error {
     fn from(error: kobako_runtime::Errno) -> Self {
         match error {
-            kobako_runtime::Errno::Escape => Errno::Notcapable,
-            error => from_posix_name(error.answered_posix_name()).unwrap_or(Errno::Io),
+            kobako_runtime::Errno::Restart => Self::trap(wasmtime::Error::new(RestartCall)),
+            kobako_runtime::Errno::Escape => Errno::Notcapable.into(),
+            error => from_posix_name(error.answered_posix_name())
+                .unwrap_or(Errno::Io)
+                .into(),
         }
-        .into()
     }
 }
+
+/// A call whose interruptible wait a signal that is not fatal ended, to make
+/// again once its return took the signal, as Linux restarts a call that
+/// answered ERESTARTSYS when its task has no handler for the signal.
+#[derive(Debug)]
+pub(crate) struct RestartCall;
+
+impl std::fmt::Display for RestartCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a call to make again")
+    }
+}
+
+impl std::error::Error for RestartCall {}
 
 #[cfg(test)]
 mod tests {

@@ -34,7 +34,7 @@ use wasmtime::Linker;
 use wiggle::GuestPtr;
 
 use crate::invocation::Invocation;
-use errno::Answer;
+use errno::{Answer, RestartCall};
 use memory::GuestMemory;
 
 // wiggle gives each generated call one parameter per witx argument, and no
@@ -80,17 +80,27 @@ impl Invocation {
     /// answers unless its host has given the invocation up by then, or the
     /// run is to stop as the call returns: that ends the run there, as Linux's
     /// `syscall_exit_to_user_mode` ends a task before it reads what the call
-    /// answered.
+    /// answered. A call a signal that is not fatal ended is made again once
+    /// its return took the signal, as Linux restarts it.
     fn answer<T>(
         &mut self,
         memory: &mut wiggle::GuestMemory<'_>,
-        call: impl FnOnce(&mut GuestMemory<'_, '_>, &mut Invocation) -> Answer<T>,
+        mut call: impl FnMut(&mut GuestMemory<'_, '_>, &mut Invocation) -> Answer<T>,
     ) -> Answer<T> {
-        let fuel = self.hostcall_fuel();
-        let answer = call(&mut GuestMemory::new(memory, fuel), self);
-        match self.syscall_exit_to_user_mode() {
-            Some(trap) => Err(types::Error::trap(trap)),
-            None => answer,
+        loop {
+            let fuel = self.hostcall_fuel();
+            let answer = call(&mut GuestMemory::new(memory, fuel), self);
+            if let Some(trap) = self.syscall_exit_to_user_mode() {
+                return Err(types::Error::trap(trap));
+            }
+            match answer {
+                Err(error) => match error.downcast() {
+                    Ok(errno) => return Err(errno.into()),
+                    Err(trap) if trap.downcast_ref::<RestartCall>().is_some() => {}
+                    Err(trap) => return Err(types::Error::trap(trap)),
+                },
+                answer => return answer,
+            }
         }
     }
 }
@@ -588,6 +598,52 @@ mod tests {
             "a random_get returning once its run's deadline passed must end the run as timed \
              out before the guest reads what it answered; got {:?}",
             ended.map_err(|trap| trap.to_string())
+        );
+    }
+
+    /// What a call answering ERESTARTSYS once, then `5`, answers through
+    /// `answer` on a run signalled before it, and how often it was made.
+    fn restarted_once(signal: impl FnOnce()) -> (Result<u32, String>, usize) {
+        let config = Config::for_profile(Profile::Hermetic);
+        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let mut invocation = Invocation::new(wasi);
+        let mut bytes = [0u8; 8];
+        let mut memory = wiggle::GuestMemory::Unshared(&mut bytes);
+        let mut made = 0;
+        let answer = run_task(None, || {
+            signal();
+            invocation.answer(&mut memory, |_, _| {
+                made += 1;
+                match made {
+                    1 => Err(kobako_runtime::Errno::Restart.into()),
+                    _ => Ok(5),
+                }
+            })
+        });
+        (answer.map_err(|error| format!("{error:?}")), made)
+    }
+
+    // @behavior RT-441
+    #[test]
+    fn a_call_a_signal_that_is_not_fatal_ended_is_made_again() {
+        let (answer, made) = restarted_once(|| kobako_runtime::sched::Task::current().signal());
+        assert_eq!(
+            (answer, made),
+            (Ok(5), 2),
+            "a preview1 call answering ERESTARTSYS on a run a signal that is not fatal reached \
+             must be made again once its return took the signal, answering what the second \
+             call answers"
+        );
+    }
+
+    // @behavior RT-441
+    #[test]
+    fn a_call_a_fatal_signal_ended_is_not_made_again() {
+        let (answer, made) = restarted_once(|| kobako_runtime::sched::Task::current().interrupt());
+        assert!(
+            answer.is_err() && made == 1,
+            "a preview1 call answering ERESTARTSYS on a run an interrupt reached must end the run \
+             at its return, not be made again; got {answer:?} after {made} calls"
         );
     }
 }

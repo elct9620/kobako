@@ -4854,3 +4854,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a guest polling a clock, its wait made interruptible by its frontend |
 | When | a signal that is not fatal ends the wait |
 | Then | the signal is taken and the poll waits again, answering once the clock is due. Linux restarts an interrupted call the same way |
+
+## `RT-441` A preview1 call a signal that is not fatal ended is made again
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-433` |
+| relates | `RT-440` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a preview1 call whose interruptible wait answered ERESTARTSYS |
+| When | the call returns on a run its signal did not stop |
+| Then | the signal is taken and the call is made again, so the guest never reads ERESTARTSYS |

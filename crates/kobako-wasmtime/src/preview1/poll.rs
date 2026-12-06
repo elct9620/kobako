@@ -7,8 +7,7 @@
 //! a file, ready at once. A clock is due as the profile has it: at once on
 //! the hermetic profile's frozen clocks, and in host time on the permissive
 //! profile, never past the invocation's deadline. What only preview1 has
-//! stays here: which descriptor answers what, and EINTR for a wait the
-//! frontend interrupts.
+//! stays here: which descriptor answers what.
 
 use std::time::{Duration, Instant};
 

@@ -16,10 +16,8 @@ use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::sched::{self, FatalSignal};
 
 /// Marker error a run ends with once it takes a fatal signal: at a tick of
-/// the guest's code, between the steps of a long host call, in a preview2
-/// wait, which has no EINTR, or at a host call its host gave it up before.
-/// A preview1 wait answers an interrupt EINTR instead, as a signal ends
-/// Linux's `poll`.
+/// the guest's code, between the steps of a long host call, in a wait, or at
+/// a host call its host gave it up before.
 #[derive(Debug)]
 struct SignalTrap(FatalSignal);
 
