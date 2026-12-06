@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/answers_read"
 
 # Coverage for Kobako::Sandbox#run host→guest argument auto-wrap —
 # non-wire-representable args / kwargs values are routed through the
@@ -12,13 +13,6 @@ require "test_helper"
 # auto-wrap happy path against the real data/kobako.wasm.
 class TestSandboxRunAutoWrap < Minitest::Test
   include E2eGuestHelper
-
-  # A request body the Host App wrote: no wire representation, and a
-  # +#read+ of its own for the guest to call back through.
-  class AnswersRead
-    def initialize(text) = @text = text
-    def read = @text
-  end
 
   # A host object arrives as a positional argument. The host wraps it as
   # a Handle; the guest receives a proxy at the same arg position and

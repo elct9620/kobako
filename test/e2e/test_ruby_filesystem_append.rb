@@ -1,24 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/opens_note"
 
 # E2E — a script appending to a file a Ruby Filesystem opened, through the
 # real Guest Binary's File.
 class TestE2ERubyFilesystemAppend < Minitest::Test
   include E2eGuestHelper
-
-  # One note held in a String, its file opened as +file_class+.
-  class OpensNote
-    attr_reader :note
-
-    def initialize(file_class)
-      @note = +"hello"
-      @file_class = file_class
-    end
-
-    def open(_path, _flags) = @file_class.new(@note)
-    def stat(path) = FilesystemStat.new(directory: path.empty?, size: @note.bytesize, ino: path.empty? ? 1 : 2)
-  end
 
   # A file answering the write subset without an append.
   class LacksAppend

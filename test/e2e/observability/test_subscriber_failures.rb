@@ -1,27 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/sampled_subscribers"
 
 # E2E — what a subscriber's own failure does to the run it was handed and
 # to the subscribers after it, through the real Guest Binary.
 class TestObservabilitySubscriberFailures < Minitest::Test
   include E2eGuestHelper
-
-  # A subscriber that keeps every record handed to it.
-  class KeepsRecords
-    attr_reader :emits
-
-    def initialize = @emits = []
-
-    def emit(execution, error) = @emits << [execution, error]
-  end
-
-  # A subscriber that raises on every record handed to it.
-  class RaisesOnEmit
-    def emit(*) = raise(ArgumentError, "subscriber failed")
-  end
-
-  def sandbox(*subscribers, **) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers:, **)
+  include SampledSubscribers
 
   # @behavior OB-018
   def test_a_subscriber_that_raises_leaves_the_others_to_run

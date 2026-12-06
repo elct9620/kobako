@@ -7,26 +7,9 @@
 //! overlay. The byte-level path they share is walked in `byte_surface.rs`.
 #![cfg(all(feature = "msgpack", feature = "wasmtime"))]
 
-use crate::common::real_sandbox;
+use crate::common::{real_sandbox, AnswersFixed};
 use kobako::msgpack::{Value, ValueReceiver};
-use kobako::{ArgumentKind, Error, Fault, Handles, RunPayload, Yielder};
-
-/// A host store the guest reaches as the bound constant; `get` returns its
-/// fixed value so a test can witness which object backed the path.
-struct AnswersFixed(&'static str);
-
-impl ValueReceiver for AnswersFixed {
-    fn call(
-        &self,
-        _method: &str,
-        _args: &[Value],
-        _kwargs: &[(String, Value)],
-        _block: Option<&mut Yielder<'_>>,
-        _handles: &Handles<'_>,
-    ) -> Result<Value, Fault> {
-        Ok(Value::Str(self.0.to_string()))
-    }
-}
+use kobako::{ArgumentKind, Error, RunPayload};
 
 // @behavior SV-022
 #[test]

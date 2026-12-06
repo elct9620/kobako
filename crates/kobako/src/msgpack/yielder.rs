@@ -42,45 +42,18 @@ fn decode_body(body: &[u8]) -> Result<Value, YieldError> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
-
     use kobako_codec::msgpack::{to_vec, MAX_PAYLOAD_VALUES};
-    use kobako_runtime::error::Trap;
-    use kobako_runtime::yielder::Yielder as RawYielder;
     use kobako_transport::envelope::YieldReply;
 
+    use crate::yielder::RepliesFromScript;
+
     use super::*;
-
-    /// A raw yielder answering from a canned script, recording
-    /// what the Yielder sent into the guest.
-    struct RepliesFromScript {
-        replies: VecDeque<Result<YieldReply, Trap>>,
-        sent: Vec<Vec<u8>>,
-    }
-
-    impl RawYielder for RepliesFromScript {
-        fn frame(&self) -> u32 {
-            0
-        }
-
-        fn yield_to_block(&mut self, _frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
-            self.sent.push(args.to_vec());
-            self.replies.pop_front().expect("script exhausted")
-        }
-    }
-
-    fn script(replies: Vec<YieldReply>) -> RepliesFromScript {
-        RepliesFromScript {
-            replies: replies.into_iter().map(Ok).collect(),
-            sent: Vec::new(),
-        }
-    }
 
     // @behavior T-172
     #[test]
     fn call_ships_the_args_as_one_msgpack_array() {
         let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
-        let mut raw = script(vec![reply]);
+        let mut raw = RepliesFromScript::answering(vec![reply]);
 
         Yielder::new(&mut raw)
             .call_values(&[Value::Int(21)])
@@ -98,7 +71,7 @@ mod tests {
     #[test]
     fn call_reads_the_answer_back() {
         let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
-        let mut raw = script(vec![reply]);
+        let mut raw = RepliesFromScript::answering(vec![reply]);
 
         let answer = Yielder::new(&mut raw)
             .call_values(&[Value::Int(21)])
@@ -118,7 +91,7 @@ mod tests {
         let mut wide = vec![0xdd];
         wide.extend_from_slice(&(MAX_PAYLOAD_VALUES as u32).to_be_bytes());
         wide.resize(wide.len() + MAX_PAYLOAD_VALUES, 0x01);
-        let mut raw = script(vec![YieldReply::Ok(wide)]);
+        let mut raw = RepliesFromScript::answering(vec![YieldReply::Ok(wide)]);
 
         let answer = Yielder::new(&mut raw).call_values(&[]);
 
@@ -137,7 +110,7 @@ mod tests {
     // @behavior T-166
     #[test]
     fn an_ok_arm_this_schema_cannot_read_aborts() {
-        let mut raw = script(vec![YieldReply::Ok(vec![0xc1])]);
+        let mut raw = RepliesFromScript::answering(vec![YieldReply::Ok(vec![0xc1])]);
 
         let answer = Yielder::new(&mut raw).call_values(&[]);
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/opens_host_files"
 require "fileutils"
 require "tmpdir"
 
@@ -19,13 +20,6 @@ class TestE2EFileOpenMatrix < Minitest::Test
   SEED = (0..20).flat_map do |i|
     [["f#{i}", "hello"], ["d#{i}/keep", "keep"], ["i#{i}", "hello"], ["n#{i}", "hello"]]
   end.to_h.freeze
-
-  # Files a host directory holds, each opened as a real ::File.
-  class OpensHostFiles
-    def initialize(root) = @root = root
-    def open(path, flags) = File.open(File.join(@root, path), flags)
-    def stat(path) = File.stat(File.join(@root, path))
-  end
 
   # What the script answers beneath a Mount at /data of +filesystem+.
   def answers(filesystem, **, &block)

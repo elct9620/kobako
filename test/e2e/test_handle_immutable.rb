@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/greets"
 
 # E2E — in-guest Handle immutability through real mruby. A
 # decoder-minted Kobako::Handle is frozen, so the guest cannot re-point its
@@ -9,11 +10,6 @@ require "test_helper"
 # because the seam only reads the id.
 class TestE2EHandleImmutable < Minitest::Test
   include E2eGuestHelper
-
-  class Greets
-    def initialize(name) = (@name = name)
-    def greet = "hi,#{@name}"
-  end
 
   # Probe a held Handle: re-point its id ivar (capturing the raised exception
   # class), then collect greet / frozen? / dup.frozen? into one Array for the

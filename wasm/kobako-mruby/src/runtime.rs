@@ -261,19 +261,10 @@ mod tests {
     use beni::{Error, Mrb};
 
     use super::Kobako;
-    use crate::codec::{CodecError, PayloadCodec};
+    use crate::codec::ServesNothing;
 
     thread_local! {
         static BRIDGE_SEEN_BY_HOOK: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// The capability floor alone; booting never reaches it.
-    struct ServesNothing;
-
-    impl PayloadCodec for ServesNothing {
-        fn encode_value(_kobako: &Kobako, _value: beni::Value) -> Result<Vec<u8>, CodecError> {
-            Err(CodecError::Unserved)
-        }
     }
 
     struct RecordsBridge;

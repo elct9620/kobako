@@ -12,26 +12,9 @@
 
 use std::sync::Arc;
 
-use crate::common::real_sandbox;
+use crate::common::{real_sandbox, AnswersFixed};
 use kobako::msgpack::{Value, ValueReceiver};
-use kobako::{Backend, Error, Extension, Fault, Handles, Lifetime, Yielder};
-
-/// A host store the guest reaches through the filled backend; `get` returns
-/// its fixed value so a test can witness the fill.
-struct AnswersFixed(&'static str);
-
-impl ValueReceiver for AnswersFixed {
-    fn call(
-        &self,
-        _method: &str,
-        _args: &[Value],
-        _kwargs: &[(String, Value)],
-        _block: Option<&mut Yielder<'_>>,
-        _handles: &Handles<'_>,
-    ) -> Result<Value, Fault> {
-        Ok(Value::Str(self.0.to_string()))
-    }
-}
+use kobako::{Backend, Error, Extension, Lifetime};
 
 /// An Extension whose backend is fillable — the guest idiom forwards every
 /// call to the `Store` path, which stays unresolved until a `ctx.bind`

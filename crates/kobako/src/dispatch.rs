@@ -147,7 +147,7 @@ mod tests {
     use kobako_transport::envelope::{ErrorRecord, YieldReply};
 
     use crate::msgpack::ValueReceiver;
-    use crate::yielder::YieldError;
+    use crate::yielder::{RepliesFromScript, YieldError};
 
     use super::*;
 
@@ -168,32 +168,9 @@ mod tests {
         }
     }
 
-    /// A yielder answering from a canned script of Yield Replies.
-    struct RepliesFromScript(std::collections::VecDeque<YieldReply>);
-
-    impl RepliesFromScript {
-        fn new(replies: Vec<YieldReply>) -> Self {
-            RepliesFromScript(replies.into())
-        }
-    }
-
     /// A value-carrying Yield Reply arm over a codec-encoded payload.
     fn arm(make: fn(Vec<u8>) -> YieldReply, value: Value) -> YieldReply {
         make(to_vec(&value).unwrap())
-    }
-
-    impl RawYielder for RepliesFromScript {
-        fn frame(&self) -> u32 {
-            0
-        }
-
-        fn yield_to_block(
-            &mut self,
-            _frame: u32,
-            _args: &[u8],
-        ) -> Result<YieldReply, kobako_runtime::error::Trap> {
-            Ok(self.0.pop_front().expect("script exhausted"))
-        }
     }
 
     /// A Handle-table entry for the chaining tests: answers `label`
@@ -641,7 +618,7 @@ mod tests {
     #[test]
     fn yield_results_flow_back_through_the_receiver_value() {
         let req = block_request("yield_each", vec![Value::Int(1), Value::Int(2)]);
-        let mut yielder = RepliesFromScript::new(vec![
+        let mut yielder = RepliesFromScript::answering(vec![
             arm(YieldReply::Ok, Value::Int(10)),
             arm(YieldReply::Ok, Value::Int(20)),
         ]);
@@ -658,8 +635,10 @@ mod tests {
             "yield_each",
             vec![Value::Int(1), Value::Int(2), Value::Int(3)],
         );
-        let mut yielder =
-            RepliesFromScript::new(vec![arm(YieldReply::Ok, Value::Int(10)), YieldReply::Break]);
+        let mut yielder = RepliesFromScript::answering(vec![
+            arm(YieldReply::Ok, Value::Int(10)),
+            YieldReply::Break,
+        ]);
         assert_eq!(
             roundtrip_with(&req, &mut yielder),
             Answer::Break,
@@ -672,7 +651,7 @@ mod tests {
     #[test]
     fn break_overrides_even_a_receiver_that_swallows_it() {
         let req = block_request("swallow_break", vec![]);
-        let mut yielder = RepliesFromScript::new(vec![YieldReply::Break]);
+        let mut yielder = RepliesFromScript::answering(vec![YieldReply::Break]);
         assert_eq!(
             roundtrip_with(&req, &mut yielder),
             Answer::Break,
@@ -681,18 +660,20 @@ mod tests {
         );
     }
 
-    // The script holding nothing afterwards shows the second yield reached
-    // the guest rather than being answered on the Yielder's own.
+    // Two yields sent to the script shows the second reached the guest
+    // rather than being answered on the Yielder's own.
     // @behavior T-295
     #[test]
     fn a_yield_after_a_break_runs_the_block_and_the_break_goes_on() {
         let req = block_request("yield_after_break", vec![]);
-        let mut yielder =
-            RepliesFromScript::new(vec![YieldReply::Break, arm(YieldReply::Ok, Value::Int(7))]);
+        let mut yielder = RepliesFromScript::answering(vec![
+            YieldReply::Break,
+            arm(YieldReply::Ok, Value::Int(7)),
+        ]);
         let answer = roundtrip_with(&req, &mut yielder);
         assert_eq!(
-            (answer, yielder.0.len()),
-            (Answer::Break, 0),
+            (answer, yielder.sent.len()),
+            (Answer::Break, 2),
             "a receiver yielding again after a break through call_values must run the block, \
              and the Call must still answer the first break"
         );
@@ -738,7 +719,7 @@ mod tests {
     #[test]
     fn propagated_block_failure_folds_into_a_block_fault() {
         let req = block_request("yield_each", vec![Value::Int(1)]);
-        let mut yielder = RepliesFromScript::new(vec![YieldReply::Error(ErrorRecord {
+        let mut yielder = RepliesFromScript::answering(vec![YieldReply::Error(ErrorRecord {
             name: "LocalJumpError".into(),
             message: "crossed".into(),
             backtrace: Vec::new(),

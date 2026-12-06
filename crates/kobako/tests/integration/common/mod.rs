@@ -19,6 +19,25 @@ pub fn real_sandbox() -> Option<Sandbox> {
     real_sandbox_with(Options::default())
 }
 
+/// A host store the guest reaches through a path; `get` answers its fixed
+/// value so a test can witness which object backed the path.
+#[cfg(all(feature = "msgpack", feature = "wasmtime"))]
+pub struct AnswersFixed(pub &'static str);
+
+#[cfg(all(feature = "msgpack", feature = "wasmtime"))]
+impl kobako::msgpack::ValueReceiver for AnswersFixed {
+    fn call(
+        &self,
+        _method: &str,
+        _args: &[kobako::msgpack::Value],
+        _kwargs: &[(String, kobako::msgpack::Value)],
+        _block: Option<&mut kobako::Yielder<'_>>,
+        _handles: &kobako::Handles<'_>,
+    ) -> Result<kobako::msgpack::Value, kobako::Fault> {
+        Ok(kobako::msgpack::Value::Str(self.0.to_string()))
+    }
+}
+
 /// `real_sandbox` under the caps `options` set.
 pub fn real_sandbox_with(options: Options) -> Option<Sandbox> {
     if !guest_binary::built(Path::new(WASM).exists(), "data/kobako.wasm") {

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/answers_read"
 
 # GC-safety regression coverage for the host-side dispatch Proc.
 #
@@ -28,12 +29,6 @@ require "test_helper"
 # not leak into the rest of the suite.
 class TestE2EDispatchGcSafety < Minitest::Test
   include E2eGuestHelper
-
-  # A host object with a +#read+ of its own, crossing as a Handle argument.
-  class AnswersRead
-    def initialize(text) = @text = text
-    def read = @text
-  end
 
   def teardown
     GC.stress = false

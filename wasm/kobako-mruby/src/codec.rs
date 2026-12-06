@@ -142,3 +142,15 @@ pub trait PayloadCodec {
         Err(CodecError::Unserved)
     }
 }
+
+/// The capability floor alone, refusing even that — for the tests whose
+/// guest never writes a value.
+#[cfg(test)]
+pub(crate) struct ServesNothing;
+
+#[cfg(test)]
+impl PayloadCodec for ServesNothing {
+    fn encode_value(_kobako: &Kobako, _value: beni::Value) -> Result<Vec<u8>, CodecError> {
+        Err(CodecError::Unserved)
+    }
+}

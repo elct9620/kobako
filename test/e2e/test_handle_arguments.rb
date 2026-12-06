@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/greets"
 
 # E2E — a Capability Handle the guest received earlier
 # in the invocation, passed back to a Service as a dispatch argument, resolves
@@ -9,12 +10,6 @@ require "test_helper"
 # Handle arrive as a string in both the args and the kwargs positions.
 class TestE2EHandleArguments < Minitest::Test
   include E2eGuestHelper
-
-  # Source returns this fixed instance so a test can pin identity, not equality.
-  class Greets
-    def initialize(name) = (@name = name)
-    def greet = "hi,#{@name}"
-  end
 
   # Captures the positional args and kwargs a Service dispatch delivered, so the
   # test can assert a Handle argument arrived as the original host object.

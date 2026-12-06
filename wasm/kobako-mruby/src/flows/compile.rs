@@ -50,15 +50,7 @@ mod tests {
     use beni::{Error, Mrb};
 
     use super::*;
-    use crate::codec::{CodecError, PayloadCodec};
-
-    struct ServesNothing;
-
-    impl PayloadCodec for ServesNothing {
-        fn encode_value(_kobako: &Kobako, _value: beni::Value) -> Result<Vec<u8>, CodecError> {
-            Err(CodecError::Unserved)
-        }
-    }
+    use crate::codec::ServesNothing;
 
     struct InstallsNothing;
 

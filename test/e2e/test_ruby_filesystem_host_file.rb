@@ -1,19 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/opens_host_files"
 require "tmpdir"
 
 # E2E — a Ruby Filesystem handing each open on to a real ::File in a host
 # directory, reached through the real Guest Binary's File.
 class TestE2ERubyFilesystemHostFile < Minitest::Test
   include E2eGuestHelper
-
-  # Files a host directory holds, each opened as a real ::File.
-  class OpensHostFiles
-    def initialize(root) = @root = root
-    def open(path, flags) = File.open(File.join(@root, path), flags)
-    def stat(path) = File.stat(File.join(@root, path))
-  end
 
   # The host follows a link a real ::File opens unless told not to, so the
   # link's target holds what a followed open would read.

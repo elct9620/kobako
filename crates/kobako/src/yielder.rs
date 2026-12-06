@@ -173,47 +173,55 @@ impl<'y> Yielder<'y> {
     }
 }
 
+/// A raw yielder answering from a canned script, recording what the
+/// `Yielder` sent into the guest — for the tests that drive a yield without
+/// a guest.
+#[cfg(test)]
+pub(crate) struct RepliesFromScript {
+    replies: std::collections::VecDeque<Result<YieldReply, Trap>>,
+    pub(crate) sent: Vec<Vec<u8>>,
+    pub(crate) frames: Vec<u32>,
+}
+
+#[cfg(test)]
+impl RepliesFromScript {
+    /// The frame this double stands in for, apart from `0` so a yield that
+    /// names no frame shows.
+    const FRAME: u32 = 3;
+
+    pub(crate) fn new(replies: Vec<Result<YieldReply, Trap>>) -> Self {
+        RepliesFromScript {
+            replies: replies.into(),
+            sent: Vec::new(),
+            frames: Vec::new(),
+        }
+    }
+
+    /// A script whose every yield is answered.
+    #[cfg(feature = "msgpack")]
+    pub(crate) fn answering(replies: Vec<YieldReply>) -> Self {
+        Self::new(replies.into_iter().map(Ok).collect())
+    }
+}
+
+#[cfg(test)]
+impl RawYielder for RepliesFromScript {
+    fn frame(&self) -> u32 {
+        Self::FRAME
+    }
+
+    fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
+        self.frames.push(frame);
+        self.sent.push(args.to_vec());
+        self.replies.pop_front().expect("script exhausted")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
-
     use kobako_transport::envelope::ErrorRecord;
 
     use super::*;
-
-    /// A raw yielder answering from a canned script, recording
-    /// what the Yielder sent into the guest.
-    struct RepliesFromScript {
-        replies: VecDeque<Result<YieldReply, Trap>>,
-        sent: Vec<Vec<u8>>,
-        frames: Vec<u32>,
-    }
-
-    impl RepliesFromScript {
-        /// The frame this double stands in for, apart from `0` so a yield
-        /// that names no frame shows.
-        const FRAME: u32 = 3;
-
-        fn new(replies: Vec<Result<YieldReply, Trap>>) -> Self {
-            RepliesFromScript {
-                replies: replies.into(),
-                sent: Vec::new(),
-                frames: Vec::new(),
-            }
-        }
-    }
-
-    impl RawYielder for RepliesFromScript {
-        fn frame(&self) -> u32 {
-            Self::FRAME
-        }
-
-        fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
-            self.frames.push(frame);
-            self.sent.push(args.to_vec());
-            self.replies.pop_front().expect("script exhausted")
-        }
-    }
 
     // A receiver's Yielder borrows its own dispatch frame, so the block it
     // runs is always the one its Call carried.

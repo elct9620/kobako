@@ -1,22 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/opens_note"
 
 # E2E — a Ruby Filesystem's file answering more than the guest asked for,
 # through the real Guest Binary's File.
 class TestE2ERubyFilesystemReplies < Minitest::Test
   include E2eGuestHelper
-
-  # One note held in a String, its file opened as +file_class+.
-  class OpensNote
-    def initialize(file_class)
-      @note = +"hello"
-      @file_class = file_class
-    end
-
-    def open(_path, _flags) = @file_class.new(@note)
-    def stat(path) = FilesystemStat.new(directory: path.empty?, size: @note.bytesize, ino: path.empty? ? 1 : 2)
-  end
 
   # A file that claims ten times what it wrote.
   class OverclaimsWrites

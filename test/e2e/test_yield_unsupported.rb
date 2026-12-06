@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/keeps_yield_failure"
 
 # The real Guest Binary serves every block, so a hand-written guest answers
 # the host's yield as unsupported and the Service records what its yield
@@ -9,18 +10,6 @@ class TestYieldUnsupported < Minitest::Test
   include GuestGuard
 
   FIXTURE_PATH = TestPaths.fixture("minimal_unsupported_guest.wat")
-
-  # Yields once and keeps whatever the yield raised.
-  class KeepsYieldFailure
-    attr_reader :failure
-
-    def each
-      yield
-    rescue Kobako::Error => e
-      @failure = e
-      nil
-    end
-  end
 
   def setup
     require_fixture(FIXTURE_PATH)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/sampled_subscribers"
 
 # E2E — who a sampled run's trace reaches once the run ends, through the
 # real Guest Binary. The process-wide sample rate is process state with no
@@ -9,22 +10,7 @@ require "test_helper"
 class TestObservabilitySubscribers < Minitest::Test
   include E2eGuestHelper
   include ChildProcess
-
-  # A subscriber that keeps every record handed to it.
-  class KeepsRecords
-    attr_reader :emits
-
-    def initialize = @emits = []
-
-    def emit(execution, error) = @emits << [execution, error]
-  end
-
-  # A subscriber that raises on every record handed to it.
-  class RaisesOnEmit
-    def emit(*) = raise(ArgumentError, "subscriber failed")
-  end
-
-  def sandbox(*subscribers, **) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers:, **)
+  include SampledSubscribers
 
   # Run the block with +subscriber+ on the process list, then remove it.
   def subscribed(subscriber)

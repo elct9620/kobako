@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/greets"
 
 # E2E — host-object restoration of a Capability Handle returned
 # across the boundary through real mruby: a Handle the guest
@@ -10,13 +11,6 @@ require "test_helper"
 # it rides back to the guest untouched and still routes to that object.
 class TestE2EHandleRestoration < Minitest::Test
   include E2eGuestHelper
-
-  # Stateful host object bound behind Source::Get so restoration pins
-  # identity, not just equality.
-  class Greets
-    def initialize(name) = (@name = name)
-    def greet = "hi,#{@name}"
-  end
 
   # Source binds a fixed instance so the test can pin identity, not just
   # equality.

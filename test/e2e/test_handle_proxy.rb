@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/greets"
 
 # E2E — the guest-side Capability Handle / bound-constant proxy
 # surface through real mruby: chaining a Service-returned Handle as the next
@@ -10,13 +11,6 @@ require "test_helper"
 # identity.
 class TestE2EHandleProxy < Minitest::Test
   include E2eGuestHelper
-
-  # Stateful object handed to the chain tests — Factory::Make returns one,
-  # the guest then routes greet() to it directly.
-  class Greets
-    def initialize(name) = (@name = name)
-    def greet = "hi,#{@name}"
-  end
 
   # @behavior T-006
   def test_handle_chain_service_returns_handle_used_as_target

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/keeps_yield_failure"
 
 # The real Guest Binary always frames its Yield Reply, so a hand-written
 # guest stages the two ways one can fail to frame — no bytes at all, and a
@@ -9,18 +10,6 @@ class TestYieldUnframedReply < Minitest::Test
   include GuestGuard
 
   FIXTURE_PATH = TestPaths.fixture("minimal_unframed_yield.wat")
-
-  # Yields once and keeps whatever the yield raised.
-  class KeepsYieldFailure
-    attr_reader :failure
-
-    def each
-      yield
-    rescue Kobako::Error => e
-      @failure = e
-      nil
-    end
-  end
 
   def setup
     require_fixture(FIXTURE_PATH)
