@@ -1292,3 +1292,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a subscriber, and a guest that computes without end |
 | When | another `Thread` kills the `Thread` running the run |
 | Then | the subscriber received `nil` with a root exit marked `aborted: "fatal"`, the name Ruby gives a kill |
+
+## `OB-110` A subscriber failing during a kill leaves a warning
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-109` |
+| relates | `OB-022` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that raises, and a guest that computes without end |
+| When | another `Thread` kills the `Thread` running the run |
+| Then | a warning carries the subscriber's error, as after a `throw` |
