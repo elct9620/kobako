@@ -103,7 +103,7 @@ pub(crate) fn restart_call<T>(
         let answer = call();
         let restart = matches!(answer, Err(Errno::Restart));
         if restart {
-            sched::exit_to_user_mode();
+            sched::exit_to_user_mode_loop();
         }
         if let Some(error) = current::take_held() {
             return Err(error);

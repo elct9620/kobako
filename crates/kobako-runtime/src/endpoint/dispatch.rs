@@ -62,7 +62,8 @@ impl<F> Calls<F> {
     /// is its interrupt, so it is read after the caps, in
     /// `sched::fatal_signal`'s order.
     pub fn syscall_exit_to_user_mode(&self) -> Option<FatalSignal> {
-        sched::exit_to_user_mode().or_else(|| self.abandoned().then_some(FatalSignal::Interrupt))
+        sched::exit_to_user_mode_loop()
+            .or_else(|| self.abandoned().then_some(FatalSignal::Interrupt))
     }
 
     fn abandoned(&self) -> bool {

@@ -382,7 +382,8 @@ impl Task {
 
     /// Leave a signal that is not fatal pending on the task and wake the waits
     /// its threads sleep in: a killable wait sleeps on and an interruptible
-    /// one ends. It holds until `exit_to_user_mode` takes it or the run ends.
+    /// one ends. It holds until `exit_to_user_mode_loop` takes it or the run
+    /// ends.
     pub fn signal(&self) {
         self.0.signalled.store(true, Ordering::SeqCst);
         self.signal_wake_up();
@@ -659,11 +660,12 @@ pub(crate) fn signal_pending_state() -> Option<Errno> {
 }
 
 /// Take the signal pending on the calling thread's run, then answer the fatal
-/// signal pending on it, as Linux's `exit_to_user_mode` does each time a task
-/// goes back to running its own code. A frontend calls it where it tells its
-/// own signal apart: an engine as its guest ticks or a call returns, and an
-/// entry whose wait ended with `Errno::Restart` before it calls again.
-pub fn exit_to_user_mode() -> Option<FatalSignal> {
+/// signal pending on it, as Linux's `exit_to_user_mode_loop` does its pending
+/// work each time a task goes back to running its own code. A frontend calls
+/// it where it tells its own signal apart: an engine as its guest ticks or a
+/// call returns, and an entry whose wait ended with `Errno::Restart` before
+/// it calls again.
+pub fn exit_to_user_mode_loop() -> Option<FatalSignal> {
     Task::current().0.signalled.store(false, Ordering::SeqCst);
     fatal_signal()
 }

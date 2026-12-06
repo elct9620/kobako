@@ -4763,7 +4763,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a thread whose interruptible wait on a held directory a signal ended |
-| When | it takes the signal, as Linux's `exit_to_user_mode` does, and makes the call again |
+| When | it takes the signal, as Linux's `exit_to_user_mode_loop` does, and makes the call again |
 | Then | the call waits until the other lets go, then holds the directory |
 
 ## `RT-434` A file id wider than an inode number keeps an identity

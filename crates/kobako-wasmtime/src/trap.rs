@@ -54,7 +54,7 @@ pub(crate) fn epoch_deadline_callback(
 /// and finds a fatal one, as the guest's code meets on each tick and a long
 /// host call meets between its steps.
 pub(crate) fn fatal_signal_trap() -> Option<wasmtime::Error> {
-    sched::exit_to_user_mode().map(error_of)
+    sched::exit_to_user_mode_loop().map(error_of)
 }
 
 /// The error a run ends with for the fatal `signal` it took, which traps it.

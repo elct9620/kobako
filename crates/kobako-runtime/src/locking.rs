@@ -652,7 +652,7 @@ mod tests {
                 let answer = sched::testing::waiting_interruptible(|| rwsem.down_write().map(drop));
                 answers_tx.send(answer).expect("the test reads each answer");
                 if takes_signal {
-                    sched::exit_to_user_mode();
+                    sched::exit_to_user_mode_loop();
                 }
             }
         }));
@@ -702,7 +702,7 @@ mod tests {
             (first, again),
             (Err(DownError::Restart), Ok(())),
             "a wait for a held directory a signal ended, made again once the thread took \
-             the signal as exit_to_user_mode does, must wait and hold the directory once \
+             the signal as exit_to_user_mode_loop does, must wait and hold the directory once \
              the owner lets go"
         );
     }
