@@ -49,7 +49,7 @@ pub fn decode(bytes: &[u8]) -> Result<Plain, Error> {
 fn write(encoder: &mut Encoder, value: &Plain) -> Result<(), Error> {
     match value {
         Plain::Nil => encoder.write_nil(),
-        Plain::Int(n) => encoder.write_int(*n),
+        Plain::Int(n) => encoder.write_sint(*n),
         Plain::Str(text) => encoder.write_str(text),
         Plain::List(items) => {
             encoder.write_array_len(items.len())?;

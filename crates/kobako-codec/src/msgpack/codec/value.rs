@@ -39,9 +39,9 @@ pub fn write_value(encoder: &mut Encoder, value: &Value) -> Result<(), Error> {
     match value {
         Value::Nil => encoder.write_nil(),
         Value::Bool(b) => encoder.write_bool(*b),
-        Value::Int(n) => encoder.write_int(*n),
+        Value::Int(n) => encoder.write_sint(*n),
         Value::UInt(n) => encoder.write_uint(*n),
-        Value::Float(f) => encoder.write_float(*f),
+        Value::Float(f) => encoder.write_f64(*f),
         Value::Str(s) => encoder.write_str(s),
         Value::Bin(b) => encoder.write_bin(b),
         Value::Array(items) => {

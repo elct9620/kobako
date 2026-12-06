@@ -43,7 +43,7 @@ use kobako_codec::msgpack::{Decoder, Encoder};
 let mut encoder = Encoder::new();
 encoder.write_array_len(2)?;
 encoder.write_array_len(1)?;
-encoder.write_int(42)?;
+encoder.write_sint(42)?;
 encoder.write_map_len(1)?;
 encoder.write_sym("force")?;
 encoder.write_bool(true)?;

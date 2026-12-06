@@ -134,7 +134,7 @@ impl Kobako {
         // Scalar leaves downcast through the safe `FromValue` seam.
         if let Some(int) = Integer::from_value(value) {
             return match int.to_i64(mrb) {
-                Ok(n) => Ok(encoder.write_int(n)?),
+                Ok(n) => Ok(encoder.write_sint(n)?),
                 // msgpack's two integer families together reach from −2⁶³ to
                 // 2⁶⁴−1, so a guest Integer outside both has no wire form.
                 Err(_) => match int.to_u64(mrb) {
@@ -144,7 +144,7 @@ impl Kobako {
             };
         }
         if let Some(f) = f64::from_value(value) {
-            return Ok(encoder.write_float(f)?);
+            return Ok(encoder.write_f64(f)?);
         }
         if value.is_nil() {
             return Ok(encoder.write_nil()?);

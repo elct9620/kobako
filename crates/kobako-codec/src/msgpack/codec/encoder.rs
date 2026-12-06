@@ -35,7 +35,7 @@ impl Encoder {
         write_bool(&mut self.buf, value).map_err(|_| Error::Truncated)
     }
 
-    pub fn write_int(&mut self, value: i64) -> Result<(), Error> {
+    pub fn write_sint(&mut self, value: i64) -> Result<(), Error> {
         write_sint(&mut self.buf, value)
             .map(|_| ())
             .map_err(|_| Error::Truncated)
@@ -47,7 +47,7 @@ impl Encoder {
             .map_err(|_| Error::Truncated)
     }
 
-    pub fn write_float(&mut self, value: f64) -> Result<(), Error> {
+    pub fn write_f64(&mut self, value: f64) -> Result<(), Error> {
         write_f64(&mut self.buf, value).map_err(|_| Error::Truncated)
     }
 

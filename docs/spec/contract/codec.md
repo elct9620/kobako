@@ -313,13 +313,13 @@ impl Encoder {
 }
 ```
 
-## `Encoder::write_int`
+## `Encoder::write_sint`
 
-Append a signed integer.
+Append a signed integer in its shortest form.
 
 ```rust
 impl Encoder {
-    pub fn write_int(&mut self, value: i64) -> Result<(), Error> {}
+    pub fn write_sint(&mut self, value: i64) -> Result<(), Error> {}
 }
 ```
 
@@ -333,13 +333,13 @@ impl Encoder {
 }
 ```
 
-## `Encoder::write_float`
+## `Encoder::write_f64`
 
-Append a float.
+Append a float as a 64-bit float.
 
 ```rust
 impl Encoder {
-    pub fn write_float(&mut self, value: f64) -> Result<(), Error> {}
+    pub fn write_f64(&mut self, value: f64) -> Result<(), Error> {}
 }
 ```
 
