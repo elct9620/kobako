@@ -217,9 +217,9 @@ const CALLS: &[Call] = &[
 /// A host directory of the probe's own, holding `a`, `d/f`, `d/e/`, a
 /// link `l` to `a`, and a link `n` to `d/e`, whose parent is not the
 /// root, removed when it drops.
-struct HostDir(testing::HostDir);
+struct ProbeDir(testing::HostDir);
 
-impl HostDir {
+impl ProbeDir {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = testing::HostDir::new(&format!(
@@ -287,7 +287,7 @@ fn observe<T>(
     linker: &Linker<T>,
     call: Call,
     path: &str,
-    host: &HostDir,
+    host: &ProbeDir,
 ) -> Observation {
     static MODULE: OnceLock<Module> = OnceLock::new();
     let module = MODULE
@@ -354,19 +354,19 @@ fn observe<T>(
 }
 
 fn through_kobako(call: Call, path: &str) -> Observation {
-    let host = HostDir::new();
+    let host = ProbeDir::new();
     let (store, linker) = kobako_preopen(&host);
     observe(store, &linker, call, path, &host)
 }
 
 fn through_wasmtime_wasi(call: Call, path: &str) -> Observation {
-    let host = HostDir::new();
+    let host = ProbeDir::new();
     let (store, linker) = wasmtime_wasi_preopen(&host);
     observe(store, &linker, call, path, &host)
 }
 
 /// `host` behind a kobako `Bind` Mount at `AT`.
-fn kobako_preopen(host: &HostDir) -> (Store<Invocation>, Linker<Invocation>) {
+fn kobako_preopen(host: &ProbeDir) -> (Store<Invocation>, Linker<Invocation>) {
     let engine = load_engine().expect("shared engine must be constructible");
     let config = Config::for_profile(Profile::Hermetic);
     let directory = Bind::new(&host.0).expect("the host directory must open");
@@ -386,7 +386,7 @@ fn kobako_preopen(host: &HostDir) -> (Store<Invocation>, Linker<Invocation>) {
 }
 
 /// `host` behind wasmtime-wasi's own preopen at `AT`.
-fn wasmtime_wasi_preopen(host: &HostDir) -> (Store<WasiP1Ctx>, Linker<WasiP1Ctx>) {
+fn wasmtime_wasi_preopen(host: &ProbeDir) -> (Store<WasiP1Ctx>, Linker<WasiP1Ctx>) {
     let engine = load_engine().expect("shared engine must be constructible");
     let ctx = WasiCtxBuilder::new()
         .preopened_dir(&host.0, AT, FsPerms::ReadWrite)
@@ -476,7 +476,7 @@ fn predict(call: Call, path: &str, mut oracle: Observation) -> Observation {
         fdstat: [0; 4],
         rights: 0,
         filetype: 0,
-        tree: HostDir::new().tree(),
+        tree: ProbeDir::new().tree(),
     };
     let refused_first = matches!(oracle.errno, Some(ERRNO_BUSY | ERRNO_INVAL | ERRNO_NOTSUP));
     if steps_out_of_a_link(path) && acts_on_a_dot(call, path) {
@@ -499,7 +499,7 @@ fn predict(call: Call, path: &str, mut oracle: Observation) -> Observation {
     // A trailing `/` makes Linux's `lstat` follow the link at the end,
     // where cap-std leaves it, so the host's own `lstat` answers.
     if matches!(call, Call::StatNoFollow) && path.ends_with('/') {
-        let host = HostDir::new();
+        let host = ProbeDir::new();
         match fs::symlink_metadata(host.0.join(path)) {
             Ok(metadata) if metadata.is_dir() => {
                 if oracle.errno == Some(0) {
@@ -521,7 +521,7 @@ fn predict(call: Call, path: &str, mut oracle: Observation) -> Observation {
         && path.ends_with('/')
         && oracle.errno.is_some_and(|errno| errno != 0)
     {
-        let host = HostDir::new();
+        let host = ProbeDir::new();
         match (
             call,
             fs::symlink_metadata(host.0.join(path.trim_end_matches('/'))),
@@ -603,7 +603,7 @@ fn a_listing_holding_a_name_that_is_not_utf8_answers_as_a_wasmtime_wasi_preopen(
             .ok()
     }
 
-    let host = HostDir::new();
+    let host = ProbeDir::new();
     fs::write(host.0.join(std::ffi::OsStr::from_bytes(b"\xff")), "")
         .expect("the host file must be written");
     let (store, linker) = kobako_preopen(&host);

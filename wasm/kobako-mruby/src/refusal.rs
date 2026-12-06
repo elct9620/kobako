@@ -17,7 +17,7 @@ use crate::codec::CodecError;
 // instead of by name.
 pub(crate) use kobako_transport::envelope::{SANDBOX_ERROR, TRANSPORT_ERROR};
 
-/// What the guest reads when a proxied Call's exchange did not complete,
+/// What the guest reads when a proxied call's exchange did not complete,
 /// its message unreadable or its exchange broken.
 pub(crate) const PROXY_DISPATCH_FAILED_MESSAGE: &str = "transport envelope error (proxy dispatch)";
 

@@ -2211,7 +2211,12 @@ fn an_open_following_no_link_refuses_a_link_to_a_directory() {
 /// A host directory linked in as `file.txt`, holding `key`.
 fn directory_with_key(target: &std::path::Path) {
     std::fs::create_dir(target).expect("the host directory must be created");
-    std::fs::write(target.join("key"), "secret").expect("the host file must be written");
+    write_key(target);
+}
+
+/// Writes `key`, holding `secret`, into `directory`.
+fn write_key(directory: &std::path::Path) {
+    std::fs::write(directory.join("key"), "secret").expect("the host file must be written");
 }
 
 // The link itself is allowed; only judging where it leads refuses the key, so
@@ -2258,7 +2263,7 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
 #[test]
 fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
     let outside = HostDir::new("outside");
-    std::fs::write(outside.join("key"), "secret").expect("the host file must be written");
+    write_key(&outside);
     let targets = [
         outside.to_string_lossy().into_owned(),
         format!("../{}", outside.file_name().unwrap().to_string_lossy()),
@@ -2371,7 +2376,7 @@ impl SecurityOperations for RefusesMkdir {
     }
 }
 
-/// A Policy that, first asked about `new.txt`, says so and holds the make,
+/// A `Policy` that, first asked about `new.txt`, says so and holds the make,
 /// and with it the directory the make holds, until the test lets it go.
 struct HoldsFirstMake {
     asked: Mutex<Option<std::sync::mpsc::Sender<()>>>,
@@ -2397,7 +2402,7 @@ impl Policy<MountRequest<'_>> for HoldsFirstMake {
     }
 }
 
-// The second make waits for the root the first holds as its Policy is asked,
+// The second make waits for the root the first holds as its policy is asked,
 // in a wait a signal that is not fatal ends with ERESTARTSYS.
 // @behavior RT-441
 #[test]

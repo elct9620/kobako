@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 static OPEN_DESCRIPTORS: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 
-fn lock_opened() -> std::sync::MutexGuard<'static, BTreeSet<i32>> {
+fn lock_open_descriptors() -> std::sync::MutexGuard<'static, BTreeSet<i32>> {
     OPEN_DESCRIPTORS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -23,14 +23,14 @@ pub(crate) fn is_channel(fd: i32) -> bool {
 }
 
 pub(crate) fn is_reachable(fd: i32) -> bool {
-    is_channel(fd) || lock_opened().contains(&fd)
+    is_channel(fd) || lock_open_descriptors().contains(&fd)
 }
 
 pub(crate) fn remember(fd: i32) {
-    lock_opened().insert(fd);
+    lock_open_descriptors().insert(fd);
 }
 
 /// Whether `fd` was one this guest opened, forgetting it either way.
 pub(crate) fn forget(fd: i32) -> bool {
-    lock_opened().remove(&fd)
+    lock_open_descriptors().remove(&fd)
 }
