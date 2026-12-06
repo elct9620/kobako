@@ -2371,6 +2371,99 @@ impl SecurityOperations for RefusesMkdir {
     }
 }
 
+/// A Policy that, first asked about `new.txt`, says so and holds the make,
+/// and with it the directory the make holds, until the test lets it go.
+struct HoldsFirstMake {
+    asked: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Policy<MountRequest<'_>> for HoldsFirstMake {
+    fn allows(&self, request: &MountRequest<'_>) -> bool {
+        let first = request
+            .path
+            .ends_with("new.txt")
+            .then(|| self.asked.lock().expect("the ask is not poisoned").take())
+            .flatten();
+        if let Some(asked) = first {
+            asked.send(()).expect("the test hears the ask");
+            self.release
+                .lock()
+                .expect("the release is not poisoned")
+                .recv()
+                .expect("the test lets the make go");
+        }
+        true
+    }
+}
+
+// The second make waits for the root the first holds as its Policy is asked,
+// in a wait a signal that is not fatal ends with ERESTARTSYS.
+// @behavior RT-441
+#[test]
+fn a_make_a_signal_ended_as_it_waited_for_its_directory_is_made_again() {
+    use crate::waits::{count_waits, wait_until, INTERRUPTIBLE, MAX_WAIT};
+    use kobako_runtime::sched::Task;
+    use std::sync::mpsc;
+
+    let (asked_tx, asked_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let policy: Arc<dyn for<'a> Policy<MountRequest<'a>>> = Arc::new(HoldsFirstMake {
+        asked: Mutex::new(Some(asked_tx)),
+        release: Mutex::new(release_rx),
+    });
+    let filesystem = Filesystem::new(file_and_directory()).expect("the instance must stand");
+    let shared = || {
+        Grant::Mount(
+            Mount::new("/", filesystem.clone(), Access::ReadWrite)
+                .expect("/ is a guest path")
+                .with_policy(policy.clone()),
+        )
+    };
+    let (first, second) = (shared(), shared());
+    let holder = std::thread::spawn(move || Guest::new(&[first]).call("make_dir", NEW));
+    asked_rx
+        .recv_timeout(MAX_WAIT)
+        .expect("the first make asks its Policy as it holds the root");
+    let (task_tx, task_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        INTERRUPTIBLE.with(|interruptible| interruptible.set(true));
+        let sleeps = count_waits();
+        let mut guest = Guest::new(&[second]);
+        crate::run_task(None, || {
+            task_tx
+                .send((Task::current(), sleeps))
+                .expect("the test takes the task");
+            guest.call("make_dir", MOVED)
+        })
+    });
+    let (task, sleeps) = task_rx
+        .recv()
+        .expect("the waiting thread hands its task over");
+    wait_until("the second make to sleep on the held root", || {
+        sleeps.load(Ordering::SeqCst) >= 1
+    });
+    task.signal();
+    wait_until(
+        "the second make, made again, to sleep on the root again",
+        || sleeps.load(Ordering::SeqCst) >= 2,
+    );
+    release_tx
+        .send(())
+        .expect("the first make hears its release");
+    let answers = (
+        holder.join().expect("the holding thread finishes"),
+        waiter.join().expect("the waiting thread finishes"),
+    );
+    assert_eq!(
+        answers,
+        (0, 0),
+        "a path_create_directory waiting, interruptibly, for a directory another run's \
+         path_create_directory holds must, once a signal that is not fatal ends its wait, \
+         be made again, wait anew, and make its directory once the holder lets go"
+    );
+}
+
 // The Mount allows every change and has no Policy, so only the module the
 // Driver was built with refuses the make.
 // @behavior RT-329
