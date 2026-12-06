@@ -16,14 +16,14 @@ use super::{open_dir_nofollow, Errno};
 /// a walk holds at most two descriptors of its own at once.
 pub(super) fn walk(dir: &Dir, names: &[String]) -> Result<Dir, Errno> {
     FIDS.open(|| match kernel::walk(dir, names) {
-        None | Some(Err(Errno::InvalidFilename)) => by_name(dir, names),
+        None | Some(Err(Errno::InvalidFilename)) => walk_each_name(dir, names),
         Some(opened) => opened,
     })
 }
 
 /// Each name opened in turn, the way every host can, a run that is to stop
 /// stopping between two.
-fn by_name(dir: &Dir, names: &[String]) -> Result<Dir, Errno> {
+fn walk_each_name(dir: &Dir, names: &[String]) -> Result<Dir, Errno> {
     let (first, rest) = names.split_first().ok_or(Errno::InvalidInput)?;
     rest.iter()
         .try_fold(open_dir_nofollow(dir, first)?, |dir, name| {
@@ -208,11 +208,11 @@ mod tests {
 
     // @behavior FS-236
     #[test]
-    fn a_walk_by_name_past_its_runs_deadline_answers_eintr() {
-        let tree = Tree::new("by-name-deadline");
+    fn a_walk_of_each_name_past_its_runs_deadline_answers_eintr() {
+        let tree = Tree::new("each-name-deadline");
         let dir = tree.dir();
         let walked = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
-            answer(by_name, &dir, "a/b/c")
+            answer(walk_each_name, &dir, "a/b/c")
         });
         assert_eq!(
             walked,
@@ -238,7 +238,7 @@ mod tests {
         ] {
             assert_eq!(
                 answer(walk, &dir, path),
-                answer(by_name, &dir, path),
+                answer(walk_each_name, &dir, path),
                 "{path} opened beneath a directory by the kernel must answer as each name opened \
                  in turn answers"
             );
