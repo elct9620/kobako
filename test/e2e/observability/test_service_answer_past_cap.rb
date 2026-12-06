@@ -5,6 +5,7 @@ require "test_helper"
 # E2E — an answer past the 16 MiB message cap, a service's or a block's, is
 # met as a failure in its place, and its span closes with that same failure.
 class TestObservabilityServiceAnswerPastCap < Minitest::Test
+  include CallbackSpans
   include E2eGuestHelper
 
   # A service whose answer is past the message cap.
@@ -48,15 +49,5 @@ class TestObservabilityServiceAnswerPastCap < Minitest::Test
                    "a guest block answering past the 16 MiB message cap must close its service:yield span " \
                    "with Kobako::SandboxError and why the answer could not be read, under gvl: #{gvl}"
     end
-  end
-
-  private
-
-  def exit_payload_of(events, name)
-    entry = events.find { |event| event.name == name && event.phase == :entry } or
-      flunk("the run recorded no #{name} entry: that part never started")
-    exit = events.find { |event| event.phase == :exit && event.id == entry.id } or
-      flunk("the #{name} span never closed: the run ended inside it")
-    exit.payload
   end
 end

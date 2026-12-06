@@ -38,27 +38,16 @@ fn a_service_that_fails_closes_its_call_with_its_fault() {
     let execution = sandbox
         .eval("begin; Host::Store.fetch('a'); rescue => e; e.message; end")
         .expect("the guest ran");
-    let events = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded");
-    let call = events
-        .iter()
-        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
-        .expect("a guest calling a bound Service records a service:call entry");
-    let exit = events
-        .iter()
-        .find(|e| e.phase == Phase::Exit && e.id == call.id)
-        .expect("the service:call span closes");
 
     assert_eq!(
-        exit.payload,
-        [(
+        exit_payload_of(&execution, "service:call"),
+        Some(vec![(
             Key::Borrowed("exception"),
             Value::List(vec![
                 Value::Text("runtime".into()),
                 Value::Text("no such key".into())
             ])
-        )],
+        )]),
         "a Rust Service failing with a runtime Fault must close its service:call span with the fault's \
          kind and message as the exception"
     );
@@ -91,21 +80,10 @@ fn a_service_answer_too_large_for_a_message_closes_its_call_with_that_failure() 
     let execution = sandbox
         .eval("begin; Host::Store.fetch('a'); rescue => e; e.message; end")
         .expect("the guest ran");
-    let events = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded");
-    let call = events
-        .iter()
-        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
-        .expect("a guest calling a bound Service records a service:call entry");
-    let exit = events
-        .iter()
-        .find(|e| e.phase == Phase::Exit && e.id == call.id)
-        .expect("the service:call span closes");
 
     assert_eq!(
-        exit.payload,
-        [(
+        exit_payload_of(&execution, "service:call"),
+        Some(vec![(
             Key::Borrowed("exception"),
             Value::List(vec![
                 Value::Text("Kobako::SandboxError".into()),
@@ -114,7 +92,7 @@ fn a_service_answer_too_large_for_a_message_closes_its_call_with_that_failure() 
                         .into()
                 )
             ])
-        )],
+        )]),
         "a Rust Service answering past the 16 MiB message cap must close its service:call span \
          with the failure the guest read in its place"
     );
@@ -230,27 +208,16 @@ fn a_guest_block_that_raises_closes_its_yield_with_the_exception() {
     let execution = sandbox
         .eval("begin; Host::Once.call { raise ArgumentError, 'bad pair' }; rescue; nil; end")
         .expect("the guest ran");
-    let events = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded");
-    let entry = events
-        .iter()
-        .find(|e| e.name == "service:yield" && e.phase == Phase::Entry)
-        .expect("a Service yielding to the guest's block records a service:yield entry");
-    let exit = events
-        .iter()
-        .find(|e| e.phase == Phase::Exit && e.id == entry.id)
-        .expect("the service:yield span closes");
 
     assert_eq!(
-        exit.payload,
-        [(
+        exit_payload_of(&execution, "service:yield"),
+        Some(vec![(
             Key::Borrowed("exception"),
             Value::List(vec![
                 Value::Text("ArgumentError".into()),
                 Value::Text("bad pair".into())
             ])
-        )],
+        )]),
         "a guest block raising ArgumentError, 'bad pair' inside a Rust Service's yield must close its \
          service:yield span with that exception"
     );
@@ -301,27 +268,14 @@ fn a_guest_block_a_trap_ends_closes_the_yielding_call_with_what_ended_it() {
     let execution = sandbox
         .eval("Host::Once.call { loop {} }")
         .expect("the guest ran");
-    let events = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded");
-    let exit_of = |name: &str| {
-        let entry = events
-            .iter()
-            .find(|e| e.name == name && e.phase == Phase::Entry)
-            .unwrap_or_else(|| panic!("the run records a {name} entry"));
-        events
-            .iter()
-            .find(|e| e.phase == Phase::Exit && e.id == entry.id)
-            .map(|e| e.payload.clone())
-    };
-    let root = exit_of("sandbox:invocation");
+    let root = exit_payload_of(&execution, "sandbox:invocation");
 
     assert!(
         matches!(&root, Some(payload) if matches!(payload.first(), Some((_, Value::List(pair))) if pair.first() == Some(&Value::Text("Timeout".into())))),
         "a guest block looping until a 100 ms timeout must end the run as Timeout on its root; got {root:?}"
     );
     assert_eq!(
-        exit_of("service:call"),
+        exit_payload_of(&execution, "service:call"),
         root,
         "a guest block looping inside a Rust Service's yield until a 100 ms timeout must close the \
          service:call span with the exception the sandbox:invocation root carries"
@@ -359,20 +313,9 @@ fn a_service_that_rescues_its_blocks_trap_closes_its_call_as_it_returned() {
     let execution = sandbox
         .eval("Host::GoesOn.call { loop {} }")
         .expect("the guest ran");
-    let events = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded");
-    let call = events
-        .iter()
-        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
-        .expect("the run records a service:call entry");
-    let exit = events
-        .iter()
-        .find(|e| e.phase == Phase::Exit && e.id == call.id)
-        .map(|e| e.payload.clone());
 
     assert_eq!(
-        exit,
+        exit_payload_of(&execution, "service:call"),
         Some(Vec::new()),
         "a Rust Service that goes on after a guest block looping until a 100 ms timeout must close \
          its service:call span with no exception"
@@ -412,17 +355,7 @@ fn a_service_that_rescues_its_blocks_trap_and_fails_on_its_own_closes_its_call_w
     let execution = sandbox
         .eval("Host::Fails.call { loop {} }")
         .expect("the guest ran");
-    let events = execution
-        .events()
-        .expect("a run at sample_rate 1.0 is recorded");
-    let call = events
-        .iter()
-        .find(|e| e.name == "service:call" && e.phase == Phase::Entry)
-        .expect("the run records a service:call entry");
-    let exit = events
-        .iter()
-        .find(|e| e.phase == Phase::Exit && e.id == call.id)
-        .map(|e| e.payload.clone());
+    let exit = exit_payload_of(&execution, "service:call");
 
     assert!(
         matches!(&exit, Some(payload) if matches!(payload.first(), Some((_, Value::List(pair))) if pair.get(1) == Some(&Value::Text("own failure".into())))),

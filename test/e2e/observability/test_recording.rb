@@ -7,18 +7,12 @@ require "test_helper"
 # failure leaves on the root's exit. A run left out of the sample carries no
 # trace at all, which differs from a trace that holds nothing.
 class TestObservabilityRecording < Minitest::Test
+  include CallbackSpans
   include E2eGuestHelper
 
   def sampled = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
 
   def points(execution) = execution.events.map { |event| [event.name, event.phase] }
-
-  def guest_exit_of(execution)
-    entry = execution.events.find { |event| event.name == "sandbox:guest" && event.phase == :entry }
-    flunk "the run recorded no sandbox:guest entry, so the guest never started" unless entry
-    execution.events.find { |event| event.phase == :exit && event.id == entry.id } ||
-      flunk("the sandbox:guest span never closed")
-  end
 
   # @behavior OB-001
   def test_a_sampled_run_opens_and_closes_its_invocation_as_the_root
@@ -110,7 +104,7 @@ class TestObservabilityRecording < Minitest::Test
   def test_a_guest_failure_closes_the_sandbox_guest_span_with_the_guests_exception
     error = assert_raises(Kobako::SandboxError) { sampled.eval('raise "boom"') }
 
-    assert_equal({ exception: %w[RuntimeError boom] }, guest_exit_of(error.execution).payload,
+    assert_equal({ exception: %w[RuntimeError boom] }, exit_payload_of(error.execution.events, "sandbox:guest"),
                  "a sampled script raising RuntimeError, 'boom' must close sandbox:guest with that class and " \
                  "message, as it closes sandbox:invocation")
   end
@@ -120,7 +114,7 @@ class TestObservabilityRecording < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.05)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") }
 
-    assert_equal({ forced: true }, guest_exit_of(error.execution).payload,
+    assert_equal({ forced: true }, exit_payload_of(error.execution.events, "sandbox:guest"),
                  "a sampled run past its timeout must close sandbox:guest with forced: true and no exception")
   end
 

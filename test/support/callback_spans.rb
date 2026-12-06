@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# The spans a sampled run records for its calls into the Host App's Ruby, as
-# the observability journeys under test/e2e/ read them back.
+# The spans a sampled run records, its calls into the Host App's Ruby among
+# them, as the observability journeys under test/e2e/ read them back.
 module CallbackSpans
   RESCUING_SCRIPT = <<~RUBY
     begin
@@ -23,6 +23,15 @@ module CallbackSpans
   def span(events, name, **asked)
     entry = events.find { |event| event.name == name && event.phase == :entry && asked <= event.payload }
     [entry, events.find { |event| event.phase == :exit && event.id == entry&.id }]
+  end
+
+  # The payload of the exit closing the first +name+ span. A span that never
+  # opened or never closed fails the test, saying which.
+  def exit_payload_of(events, name)
+    entry, exit = span(events, name)
+    flunk("the run recorded no #{name} entry: that part never started") unless entry
+    flunk("the #{name} span never closed: the run ended inside it") unless exit
+    exit.payload
   end
 
   # Evaluate +script+ in +sandbox+, answering the class of the SystemCallError

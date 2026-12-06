@@ -7,6 +7,7 @@ require "test_helper"
 # lookup with the addresses it found or its failure, a connect once it
 # connected or with the errno that refused it.
 class TestObservabilityNetworkSettles < Minitest::Test
+  include CallbackSpans
   include E2eGuestHelper
   include NetworkLoopback
   include NetworkSandboxes
@@ -29,11 +30,6 @@ class TestObservabilityNetworkSettles < Minitest::Test
       e.class.to_s
     end
   RUBY
-
-  def span(events, name)
-    entry = events.find { |event| event.name == name && event.phase == :entry }
-    [entry, events.find { |event| event.phase == :exit && event.id == entry&.id }]
-  end
 
   def lookup(sandbox, name)
     execution = sandbox.eval(format(LOOKUP, name: name))

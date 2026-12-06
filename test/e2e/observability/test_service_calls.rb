@@ -7,6 +7,7 @@ require "test_helper"
 # beneath it. A Service's failure closes its span with the exception the host
 # saw, which the guest never reads.
 class TestObservabilityServiceCalls < Minitest::Test
+  include CallbackSpans
   include E2eGuestHelper
 
   # A Service answering, raising, and yielding as the scenarios ask.
@@ -57,24 +58,12 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.eval(script).events
   end
 
-  def yield_exit_payload_of(events)
-    yielded = entry(events, "service:yield") or flunk("the run recorded no service:yield entry: the Service never " \
-                                                      "yielded to the guest's block, or the yield went unrecorded")
-    exit_of(events, yielded)&.payload
-  end
-
-  def entry(events, name) = events.find { |event| event.name == name && event.phase == :entry }
-
-  def exit_of(events, entry) = events.find { |event| event.phase == :exit && event.id == entry.id }
-
-  def exception_of(events, name) = exit_of(events, entry(events, name))&.payload&.dig(:exception)
-
   # @behavior OB-035
   def test_a_service_call_is_recorded_under_the_guest
     events = events_of('Host::Store.fetch("a")')
-    call = entry(events, "service:call")
+    call, = span(events, "service:call")
 
-    assert_equal [entry(events, "sandbox:guest").id, { target: "Host::Store", method: "fetch" }],
+    assert_equal [span(events, "sandbox:guest").first.id, { target: "Host::Store", method: "fetch" }],
                  [call&.parent_id, call&.payload],
                  "a guest calling Host::Store.fetch on a sampled Sandbox must record a service:call entry under " \
                  "sandbox:guest carrying the target and the method"
@@ -83,7 +72,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   # @behavior OB-036
   def test_a_service_that_raises_closes_its_call_with_the_exception
     events = events_of('begin; Host::Store.fetch("missing"); rescue => e; e.message; end')
-    exception = exit_of(events, entry(events, "service:call")).payload[:exception]
+    exception = exit_payload_of(events, "service:call")[:exception]
 
     assert_equal "KeyError", exception&.first,
                  "a Service raising KeyError must close its service:call span with KeyError as the exception"
@@ -95,7 +84,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   def test_a_block_breaking_out_of_a_service_call_closes_the_call_as_a_success
     events = events_of("Host::Store.each_pair { |k, _| break k }")
 
-    assert_equal({}, exit_of(events, entry(events, "service:call")).payload,
+    assert_equal({}, exit_payload_of(events, "service:call"),
                  "a guest block breaking out of Host::Store.each_pair must close the service:call span with " \
                  "no exception")
   end
@@ -103,7 +92,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   # @behavior OB-038
   def test_a_service_yielding_to_a_block_records_the_yield_under_its_call
     events = events_of("Host::Store.each_pair { |k, v| v }")
-    call = entry(events, "service:call")
+    call, = span(events, "service:call")
     yields = events.select { |event| event.name == "service:yield" && event.phase == :entry }
 
     assert_equal [call.id, call.id], yields.map(&:parent_id),
@@ -115,7 +104,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   def test_a_guest_block_that_raises_closes_its_yield_with_the_exception
     events = events_of('begin; Host::Store.each_pair { raise ArgumentError, "bad pair" }; rescue; nil; end')
 
-    assert_equal({ exception: ["ArgumentError", "bad pair"] }, yield_exit_payload_of(events),
+    assert_equal({ exception: ["ArgumentError", "bad pair"] }, exit_payload_of(events, "service:yield"),
                  "a guest block raising ArgumentError, \"bad pair\" inside Host::Store.each_pair must close its " \
                  "service:yield span with that exception")
   end
@@ -126,7 +115,7 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.bind("Host::Store", FetchesAndYields.new)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }
 
-    assert_equal({ forced: true }, yield_exit_payload_of(error.execution.events),
+    assert_equal({ forced: true }, exit_payload_of(error.execution.events, "service:yield"),
                  "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close its " \
                  "service:yield span as forced")
   end
@@ -137,7 +126,9 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: UNSUPPORTED_GUEST, sample_rate: 1.0)
     sandbox.bind("S", YieldsOnce.new)
 
-    assert_equal({ exception: %w[YieldError Unsupported] }, yield_exit_payload_of(sandbox.run(:Anything).events),
+    events = sandbox.run(:Anything).events
+
+    assert_equal({ exception: %w[YieldError Unsupported] }, exit_payload_of(events, "service:yield"),
                  "a yield a Guest Binary answers as unsupported through a sampled Sandbox#run must close its " \
                  "service:yield span with YieldError and Unsupported as the exception")
   end
@@ -147,9 +138,9 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
     sandbox.bind("Host::Store", FetchesAndYields.new)
     events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }.execution.events
-    root = exception_of(events, "sandbox:invocation")
+    root = exit_payload_of(events, "sandbox:invocation")[:exception]
 
-    assert_equal ["Kobako::TimeoutError", root], [root&.first, exception_of(events, "service:call")],
+    assert_equal ["Kobako::TimeoutError", root], [root&.first, exit_payload_of(events, "service:call")[:exception]],
                  "a guest block looping inside Host::Store.each_pair until timeout: 0.1 must close the " \
                  "service:call span with Kobako::TimeoutError, the exception the sandbox:invocation root carries"
   end
@@ -161,8 +152,8 @@ class TestObservabilityServiceCalls < Minitest::Test
     events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::GoesOn.call { loop {} }") }.execution.events
 
     assert_equal [{}, "Kobako::TimeoutError"],
-                 [exit_of(events, entry(events, "service:call"))&.payload,
-                  exception_of(events, "sandbox:invocation")&.first],
+                 [exit_payload_of(events, "service:call"),
+                  exit_payload_of(events, "sandbox:invocation")[:exception]&.first],
                  "a Service rescuing Kobako::TrapError around a guest block looping until timeout: 0.1 must close " \
                  "its service:call span with no exception, while the sandbox:invocation root carries " \
                  "Kobako::TimeoutError"
@@ -174,7 +165,7 @@ class TestObservabilityServiceCalls < Minitest::Test
     sandbox.bind("Host::Fails", FailsOnItsOwn.new)
     events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Fails.call { loop {} }") }.execution.events
 
-    assert_equal ["ArgumentError", "own failure"], exception_of(events, "service:call"),
+    assert_equal ["ArgumentError", "own failure"], exit_payload_of(events, "service:call")[:exception],
                  "a Service rescuing Kobako::TrapError around a guest block looping until timeout: 0.1 and then " \
                  "raising ArgumentError, 'own failure' must close its service:call span with that ArgumentError, " \
                  "not the timeout"
