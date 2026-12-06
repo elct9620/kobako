@@ -385,6 +385,7 @@ mod tests {
             "exception",
             "forced",
             "dropped_fields",
+            "aborted",
             "kobako.event",
         ] {
             let trace = recorded(|spans, _| {

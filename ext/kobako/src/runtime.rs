@@ -40,7 +40,7 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
-    Key, Recorder, TraceBuffer, Value as TraceValue, EXCEPTION, ROOT_SPAN,
+    Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
 };
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
@@ -68,10 +68,7 @@ fn root_exit_of(
     let exception = |failure: Exception| vec![(EXCEPTION, TraceValue::from(&failure))];
     if let Some(escape) = escape {
         if let ErrorType::Jump(tag) = escape.error().error_type() {
-            return vec![(
-                Key::Borrowed("aborted"),
-                TraceValue::text(tag.to_string().to_lowercase()),
-            )];
+            return vec![(ABORTED, TraceValue::text(tag.to_string().to_lowercase()))];
         }
         return exception_of(ruby, escape.error())
             .map(exception)

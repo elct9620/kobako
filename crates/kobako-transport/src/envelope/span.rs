@@ -26,8 +26,18 @@ pub const FORCED_KEY: &str = "forced";
 /// The key an exit counts the fields it left out under.
 pub const DROPPED_FIELDS_KEY: &str = "dropped_fields";
 
+/// The key a run's root exit carries how a `throw` or a kill left the run
+/// under.
+pub const ABORTED_KEY: &str = "aborted";
+
 /// The keys kobako writes on a span itself.
-const RESERVED_KEYS: [&str; 4] = [LABEL_KEY, EXCEPTION_KEY, FORCED_KEY, DROPPED_FIELDS_KEY];
+const RESERVED_KEYS: [&str; 5] = [
+    LABEL_KEY,
+    EXCEPTION_KEY,
+    FORCED_KEY,
+    DROPPED_FIELDS_KEY,
+    ABORTED_KEY,
+];
 
 /// The prefix kobako's own names stand under.
 const RESERVED_PREFIX: &str = "kobako.";

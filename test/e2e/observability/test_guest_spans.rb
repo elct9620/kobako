@@ -107,7 +107,7 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-049
   def test_an_instrument_payload_naming_a_key_kobako_writes_is_refused
-    %w[label exception forced dropped_fields kobako.event].each do |key|
+    %w[label exception forced dropped_fields aborted kobako.event].each do |key|
       assert_equal :refused, sampled.eval(format(RESERVED_KEY, key: key)).value,
                    "a guest's Kobako.instrument with the payload key #{key.inspect} must raise ArgumentError " \
                    "before its block runs"

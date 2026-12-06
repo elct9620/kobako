@@ -127,7 +127,7 @@ Guest                     Endpoint                  Recorder
 |---|---|
 | a room of 2048 events apart from kobako's | a guest cannot crowd out kobako's spans |
 | an exit's exception and fields up to 4096 bytes, as Linux's `trace_marker` | one event stays one bounded write |
-| `label`, `exception`, `forced`, `dropped_fields`, and `kobako.` keys refused | a guest cannot pass for kobako |
+| `label`, `exception`, `forced`, `dropped_fields`, `aborted`, and `kobako.` keys refused | a guest cannot pass for kobako |
 | a host without spans answers unsupported once | the guest runs each block unmarked |
 
 ## Sampling

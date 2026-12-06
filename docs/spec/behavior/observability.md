@@ -550,7 +550,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, `dropped_fields`, or `kobako.` key |
+| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, `dropped_fields`, `aborted`, or `kobako.` key |
 | Then | the call raises `ArgumentError` before its block runs |
 
 ## `OB-050` A guest span's label keeps 64 bytes
@@ -788,7 +788,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | an open guest span |
-| When | the guest closes it with a `label`, `exception`, `forced`, `dropped_fields`, or `kobako.` key among its fields |
+| When | the guest closes it with a `label`, `exception`, `forced`, `dropped_fields`, `aborted`, or `kobako.` key among its fields |
 | Then | the span closes with none of its fields, counting each in `dropped_fields`. A later span thus never opens inside one its guest already left |
 
 ## `OB-070` A Service called while a response is held is recorded beside the request

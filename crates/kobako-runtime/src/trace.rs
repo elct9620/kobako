@@ -117,6 +117,10 @@ impl From<&crate::dispatch::Exception> for Value {
 /// shapes.
 pub const EXCEPTION: Key = Key::Borrowed(span::EXCEPTION_KEY);
 
+/// The key a run's root exit carries how a `throw` or a kill left the run
+/// under.
+pub const ABORTED: Key = Key::Borrowed(span::ABORTED_KEY);
+
 /// The first `max` bytes of `text`, cut on a character boundary.
 pub(crate) fn truncate(text: &str, max: usize) -> &str {
     if text.len() <= max {
