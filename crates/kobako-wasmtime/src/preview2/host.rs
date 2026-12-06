@@ -15,7 +15,6 @@ use kobako_runtime::net::{
     resolve, sock_alloc_file, sys_bind, sys_connect, AddressFamily, Namespace, ProtoOps, SockOpt,
     TcpSock, UdpSock, MAX_DATAGRAM, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL,
 };
-use kobako_runtime::sched::{self, FatalSignal};
 use kobako_runtime::vfs::PollMask;
 use kobako_runtime::wait::{do_poll, PollTable};
 use kobako_runtime::Errno;
@@ -45,7 +44,7 @@ use super::table;
 use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
-use crate::trap::error_of;
+use crate::trap::fatal_signal_trap;
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -171,10 +170,13 @@ impl Invocation {
                         return Ok(answer);
                     }
                 }
+                // A signal ended the wait: a fatal one stops the run, and any
+                // other is taken and the wait made again, as Linux restarts
+                // a call a signal interrupted.
                 Err(_) => {
-                    return Err(error_of(
-                        sched::fatal_signal().unwrap_or(FatalSignal::Interrupt),
-                    ))
+                    if let Some(trap) = fatal_signal_trap() {
+                        return Err(trap);
+                    }
                 }
             }
         }
@@ -1222,10 +1224,11 @@ mod tests {
     use super::super::error::IntoAnswer;
     use super::*;
     use crate::run_task;
-    use crate::waits::MAX_WAIT;
+    use crate::waits::{count_waits, wait_until, INTERRUPTIBLE, MAX_WAIT};
     use crate::wasi::Wasi;
     use kobako_runtime::network;
     use kobako_runtime::profile::Profile;
+    use kobako_runtime::sched::{FatalSignal, Task};
 
     /// Imports one function of each preview2 interface kobako answers, with a
     /// bump `cabi_realloc` from 4096.
@@ -1635,6 +1638,36 @@ mod tests {
                 && spent < Duration::from_secs(5),
             "poll of one pollable on fifty milliseconds of subscribe-duration on the permissive \
              profile must answer [0] once they pass, got {len} index {index} after {spent:?}"
+        );
+    }
+
+    // @behavior RT-440
+    #[test]
+    fn a_poll_a_signal_that_is_not_fatal_ends_waits_again_until_it_is_due() {
+        let (mut store, instance) = guest(Profile::Permissive, None);
+        let sleeps = count_waits();
+        INTERRUPTIBLE.with(|interruptible| interruptible.set(true));
+        let pollable =
+            call::<i64, i32>(&mut store, &instance, "subscribe", 300_000_000).expect("a pollable");
+        let started = Instant::now();
+        let answered = run_task(Some(started + MAX_WAIT), || {
+            let task = Task::current();
+            let signaller = std::thread::spawn(move || {
+                wait_until("the poll's wait to sleep", || {
+                    sleeps.load(Ordering::SeqCst) > 0
+                });
+                task.signal();
+            });
+            let answered = call::<(i32, i32), ()>(&mut store, &instance, "poll", (pollable, 1));
+            signaller.join().expect("the signalling thread finishes");
+            answered
+        });
+        let spent = started.elapsed();
+        assert!(
+            answered.is_ok() && spent >= Duration::from_millis(300),
+            "poll on three hundred milliseconds of subscribe-duration, its interruptible wait ended \
+             by a signal that is not fatal, must wait again and answer once they pass; got \
+             {answered:?} after {spent:?}"
         );
     }
 

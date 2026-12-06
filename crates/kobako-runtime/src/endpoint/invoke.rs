@@ -45,7 +45,7 @@ pub fn write_request<G: GuestInstance>(
     envelope: &[u8],
 ) -> Result<(i32, i32), InvokeError> {
     let trap = |message: String| -> InvokeError { Trap::Other(message).into() };
-    let ptr = alloc_and_write(guest, envelope).map_err(|err| match err {
+    let (ptr, len) = alloc_and_write(guest, envelope).map_err(|err| match err {
         WriteError::Refused(message) => trap(message.to_string()),
         WriteError::Trapped(e) => guest
             .trap_of(&e)
@@ -55,8 +55,7 @@ pub fn write_request<G: GuestInstance>(
             trap("the input buffer lies outside the Sandbox's memory".to_string())
         }
     })?;
-    // The write has already held the length to the payload cap.
-    Ok((ptr as i32, envelope.len() as i32))
+    Ok((ptr as i32, len as i32))
 }
 
 /// A guest that answered without an Outcome the envelope can frame — an

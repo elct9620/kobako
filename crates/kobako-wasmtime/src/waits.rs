@@ -3,7 +3,7 @@
 //! the one this module registers, and each counts only the waits of the
 //! thread that asked.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
@@ -12,6 +12,9 @@ use kobako_runtime::sched::{own_parker, register_parker, Parker, ThreadParker};
 
 thread_local! {
     static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
+    /// Set to let any signal end this thread's waits, as a frontend whose
+    /// thread runs host code makes them.
+    pub(crate) static INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
 }
 
 struct CountsWaits;
@@ -45,6 +48,10 @@ impl Parker for CountsWaits {
             counts: COUNTS.with(|counts| counts.borrow().clone()),
             slept: AtomicBool::new(false),
         })
+    }
+
+    fn is_interruptible(&self) -> bool {
+        INTERRUPTIBLE.with(Cell::get)
     }
 }
 

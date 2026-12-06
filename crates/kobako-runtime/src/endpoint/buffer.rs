@@ -41,18 +41,18 @@ pub(super) enum ReadError {
 }
 
 /// Take room from the guest's `cabi_realloc` and copy `bytes` into it,
-/// answering the room's address.
+/// answering the room's address and length.
 pub(super) fn alloc_and_write<G: GuestInstance>(
     guest: &mut G,
     bytes: &[u8],
-) -> Result<u32, WriteError<G::Fault>> {
+) -> Result<(u32, u32), WriteError<G::Fault>> {
     let len = checked_payload_len(bytes.len()).map_err(WriteError::Refused)?;
     if guest.memory().is_none() {
         return Err(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE));
     }
     // Fresh room for a `list<u8>`, which the Canonical ABI aligns to 1.
     let ptr = guest
-        .realloc(0, 0, 1, len as u32)
+        .realloc(0, 0, 1, len)
         .ok_or(WriteError::Refused(INCOMPATIBLE_RUNTIME_MESSAGE))?
         .map_err(WriteError::Trapped)?;
     let memory = guest
@@ -61,7 +61,7 @@ pub(super) fn alloc_and_write<G: GuestInstance>(
     let range = guest_buffer_range(ptr as usize, bytes.len(), memory.len())
         .map_err(|_| WriteError::OutOfBounds)?;
     memory[range].copy_from_slice(bytes);
-    Ok(ptr)
+    Ok((ptr, len))
 }
 
 /// Write `bytes` into the guest and name them in the return area at `ret`.
@@ -77,13 +77,12 @@ pub(super) fn lower_list<G: GuestInstance>(
         .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?
         .len();
     let area = return_area_range(ret as usize, mem_size).map_err(|_| WriteError::OutOfBounds)?;
-    let ptr = alloc_and_write(guest, bytes)?;
+    let (ptr, len) = alloc_and_write(guest, bytes)?;
     let memory = guest
         .memory()
         .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?;
-    // The write has already held the length to the payload cap.
     memory[area.start..area.start + 4].copy_from_slice(&ptr.to_le_bytes());
-    memory[area.start + 4..area.end].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+    memory[area.start + 4..area.end].copy_from_slice(&len.to_le_bytes());
     Ok(())
 }
 
@@ -107,13 +106,13 @@ pub(super) fn read_buffer(data: &[u8], ptr: usize, len: usize) -> Result<Vec<u8>
     Ok(data[range].to_vec())
 }
 
-/// Every host write boundary routes its length through here.
-pub(super) fn checked_payload_len(len: usize) -> Result<i32, &'static str> {
+/// Every host write boundary routes its length through here, and takes it
+/// back as the ABI's width, which the cap keeps whole.
+pub(super) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
     if len > MAX_MESSAGE_LEN {
         return Err(OVERSIZED_PAYLOAD_MESSAGE);
     }
-    // The cap above sits below `i32::MAX`, so this conversion cannot wrap.
-    i32::try_from(len).map_err(|_| OVERSIZED_PAYLOAD_MESSAGE)
+    Ok(len as u32)
 }
 
 /// The bytes of guest memory a `(ptr, len)` names.
@@ -188,7 +187,7 @@ mod tests {
     fn a_transfer_of_nothing_or_at_the_cap_is_admitted() {
         assert_eq!(
             (checked_payload_len(0), checked_payload_len(MAX_MESSAGE_LEN)),
-            (Ok(0), Ok(MAX_MESSAGE_LEN as i32)),
+            (Ok(0), Ok(MAX_MESSAGE_LEN as u32)),
             "0 bytes and MAX_MESSAGE_LEN bytes through checked_payload_len must be admitted"
         );
     }

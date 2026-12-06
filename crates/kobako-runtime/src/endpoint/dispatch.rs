@@ -329,9 +329,12 @@ fn keep_trap<G: GuestInstance>(
     reason
 }
 
-/// Write `bytes` into the guest from inside a callback, answering where. A
-/// guest that has already trapped is not called again.
-fn write_from_callback<G: GuestInstance>(guest: &mut G, bytes: &[u8]) -> Result<u32, &'static str> {
+/// Write `bytes` into the guest from inside a callback, answering where and
+/// how long. A guest that has already trapped is not called again.
+fn write_from_callback<G: GuestInstance>(
+    guest: &mut G,
+    bytes: &[u8],
+) -> Result<(u32, u32), &'static str> {
     refuse_after_trap(guest)?;
     alloc_and_write(guest, bytes).map_err(|err| keep_write_failure(guest, err))
 }
@@ -380,11 +383,9 @@ fn drive_yield<G: GuestInstance>(
         args: args.to_vec(),
     }
     .encode();
-    let req_ptr = write_from_callback(guest, &request)? as i32;
-
-    // The write has already held the length to the payload cap.
+    let (req_ptr, req_len) = write_from_callback(guest, &request)?;
     guest
-        .downcall(req_ptr, request.len() as i32)
+        .downcall(req_ptr as i32, req_len as i32)
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
         .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))
 }

@@ -4841,3 +4841,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a run whose host gave it up after its deadline passed |
 | When | a host call returns to it: a WASI call, the upcall, or the `preamble` import |
 | Then | the run ends as timed out, as on a tick. The host giving up is its interrupt, read after the caps |
+
+## `RT-440` A preview2 poll a signal that is not fatal ends waits again
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-339` |
+| relates | `RT-432`, `RT-433` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest polling a clock, its wait made interruptible by its frontend |
+| When | a signal that is not fatal ends the wait |
+| Then | the signal is taken and the poll waits again, answering once the clock is due. Linux restarts an interrupted call the same way |
