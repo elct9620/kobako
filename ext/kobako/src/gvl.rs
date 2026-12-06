@@ -341,13 +341,17 @@ mod tests {
         );
     }
 
-    /// How many times a wait on time alone is made before it answers, and what
-    /// it answers, each made through `restart_call`.
-    fn waits_made(ruby: &Ruby) -> (usize, Result<Result<Option<()>, Errno>, MagnusError>) {
+    /// How many times a wait on time alone, ending `after` it is made, is
+    /// made before it answers, and what it answers, each made through
+    /// `restart_call`.
+    fn waits_made(
+        ruby: &Ruby,
+        after: Duration,
+    ) -> (usize, Result<Result<Option<()>, Errno>, MagnusError>) {
         let mut made = 0;
         let answer = restart_call(ruby, || {
             made += 1;
-            let ends = Instant::now() + Duration::from_millis(10);
+            let ends = Instant::now() + after;
             do_poll(|| Some(ends), |_| None::<()>)
         });
         (made, answer)
@@ -375,7 +379,7 @@ mod tests {
         testing::kobako(&ruby);
         what_raises_nothing_is_pending();
         let started = Instant::now();
-        let (_, answer) = waits_made(&ruby);
+        let (_, answer) = waits_made(&ruby, Duration::from_millis(10));
         assert_eq!(
             (answer.ok(), started.elapsed() >= Duration::from_millis(10)),
             (Some(Ok(None)), true),
@@ -442,14 +446,21 @@ mod tests {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
         a_trap_that_raises_arrives();
-        let (made, answer) = waits_made(&ruby);
+        // The wait's end lies past any slowdown, so the wait reaches its sleep,
+        // where Ruby is asked what it holds; an end already past is answered
+        // before any sleep.
+        let (made, answer) = waits_made(&ruby, testing::MAX_WAIT);
         let _: Result<Value, _> = ruby.eval(r#"Signal.trap("USR1", "DEFAULT")"#);
-        let raised = answer.err().map(|raised| raised.to_string());
+        let raised = answer.map_err(|raised| raised.to_string());
         assert_eq!(
-            (made, raised.is_some_and(|raised| raised.contains("late"))),
-            (1, true),
+            (
+                made,
+                raised.as_ref().err().map(|raised| raised.contains("late"))
+            ),
+            (1, Some(true)),
             "a wait outside any run, begun as a trap whose handler raises is pending, must \
-             end at once, and the call must raise what the handler raised"
+             end at once, and the call must raise what the handler raised; it answered \
+             {raised:?}"
         );
     }
 }

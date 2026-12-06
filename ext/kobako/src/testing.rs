@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use magnus::{value::ReprValue, Error, RModule, Ruby, Value};
 
 /// Far past any slowdown, so reaching it means the other side jammed.
-const MAX_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const MAX_WAIT: Duration = Duration::from_secs(10);
 
 /// `Kobako`, with what a run needs registered once for the test binary's
 /// one Ruby VM.
