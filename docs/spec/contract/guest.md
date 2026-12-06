@@ -38,6 +38,25 @@ than `cabi_realloc` is entered, and never again.
 pub fn run_ctors_once() {}
 ```
 
+## `enter_span`
+
+Open a span of the guest's own, answering the id its exit names. None comes
+back when the host serves no spans. The answer is the same whether the run is
+recorded.
+
+```rust
+pub fn enter_span(label: &str) -> Option<u32> {}
+```
+
+## `exit_span`
+
+Close the span an exit names. A span the host could not close leaves the
+guest as it was.
+
+```rust
+pub fn exit_span(exit: SpanExit<'_>) {}
+```
+
 ## `Guest`
 
 A Guest Binary's invocation surface: the entry points the bundled macro's

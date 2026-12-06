@@ -93,7 +93,8 @@ The types those seams carry, by grade:
 | **experimental** | `kobako_runtime::{Runtime, GuestInstance, DispatchHandler, Answer, Exception, Yielder, Parker, ThreadParker, Recorder, TraceBuffer}` · `kobako_runtime::sched::pause` · every other public name of `kobako-runtime` |
 
 A re-export keeps the grade of what it re-exports. The `kobako` root re-exports
-`Usage`, `Delays`, `Delay`, `Event`, `SpanId`, `Phase`, `Value`, `Fault`, `FaultKind`, `Access`, `Policy`, `MountRequest`, `Profile`, and `Filesystem`.
+`Usage`, `Delays`, `Delay`, `Event`, `Fault`, `FaultKind`, `Access`, `Policy`, `MountRequest`, `Profile`, and `Filesystem`.
+`kobako::trace` re-exports what an `Event` is made of: `Event`, `SpanId`, `Key`, `Phase`, and `Value`.
 `kobako::filesystem` re-exports `kobako_runtime::filesystem`, which names every type
 a Filesystem's operations take, so each name there keeps the grade above.
 `kobako::network` re-exports `kobako_runtime::network`.
