@@ -7,6 +7,8 @@ require "tempfile"
 # Thread of the process able to run a timeout, so code that may deadlock
 # runs in a child instead.
 module ChildProcess
+  include GuestGuard
+
   # The longest a child lives before it counts as deadlocked. It only ends a
   # test that would never finish, so it sits past any slowdown a loaded host
   # causes.

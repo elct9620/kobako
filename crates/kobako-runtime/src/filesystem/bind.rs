@@ -984,9 +984,9 @@ impl FileOperations for BindFile {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
 
     use super::*;
+    use crate::filesystem::testing::HostDir;
     use crate::vfs::kern_path::{kern_path, KernPath};
 
     /// A Bind reports times only where the host names them.
@@ -1044,7 +1044,7 @@ mod tests {
 
         /// A host directory holding `dir/file.txt`.
         fn host_with_a_file(name: &str) -> HostDir {
-            let host = HostDir::new(name);
+            let host = HostDir::new(&format!("directory-{name}"));
             fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
             fs::write(host.0.join("dir/file.txt"), "x").expect("the host file must be written");
             host
@@ -1151,25 +1151,6 @@ mod tests {
         ))
     }
 
-    /// A fresh host directory of the test's own, removed when it drops.
-    struct HostDir(PathBuf);
-
-    impl HostDir {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("kobako-directory-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("the host directory must be created");
-            Self(path)
-        }
-    }
-
-    impl Drop for HostDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
     /// A Bind over `depth` nested directories each named `d`, with the file
     /// `f` at the bottom, and the path to that file.
     fn nested_tree(host: &HostDir, depth: usize) -> (Arc<Bind>, String) {
@@ -1187,7 +1168,7 @@ mod tests {
     #[test]
     fn an_exclusive_bind_keeps_the_directory_it_found() {
         let size_after_a_move = |name: &str, exclusive: bool| {
-            let host = HostDir::new(name);
+            let host = HostDir::new(&format!("directory-{name}"));
             fs::create_dir(host.0.join("d")).expect("the host directory must be made");
             fs::write(host.0.join("d/f"), "x").expect("the host file must be written");
             let bind = Bind::new(&host.0)
@@ -1227,8 +1208,8 @@ mod tests {
             ..OpenHow::default()
         };
         let hosts = [
-            HostDir::new("bounded-fids-a"),
-            HostDir::new("bounded-fids-b"),
+            HostDir::new("directory-bounded-fids-a"),
+            HostDir::new("directory-bounded-fids-b"),
         ];
         let opened = hosts.iter().map(|host| {
             let (bind, file) = nested_tree(host, 100);
@@ -1255,7 +1236,7 @@ mod tests {
     // @behavior FS-221
     #[test]
     fn a_bind_let_go_closes_the_directories_its_walks_kept() {
-        let host = HostDir::new("released-fids");
+        let host = HostDir::new("directory-released-fids");
         let (bind, file) = nested_tree(&host, 8);
         let owner = bind.fids.id();
         let root = kern_path(bind);
@@ -1279,7 +1260,7 @@ mod tests {
     // @behavior FS-243
     #[test]
     fn a_directory_removed_is_kept_open_no_longer() {
-        let host = HostDir::new("removed-fid");
+        let host = HostDir::new("directory-removed-fid");
         let (bind, _) = nested_tree(&host, 1);
         let owner = bind.fids.id();
         let root = kern_path(bind);
@@ -1301,7 +1282,7 @@ mod tests {
     #[test]
     fn a_directory_of_each_built_in_filesystem_answers_its_read_as_a_directory() {
         use crate::vfs::File;
-        let host = HostDir::new("reads-directory");
+        let host = HostDir::new("directory-reads-directory");
         let read = |fs: Arc<dyn FileSystemType>| {
             let mount = crate::mount::Mount::new(
                 "/data",
@@ -1343,7 +1324,7 @@ mod tests {
     #[test]
     fn a_name_kept_as_absent_shows_what_the_host_made_there() {
         use crate::vfs::{self, Path as VfsPath};
-        let host = HostDir::new("kept-absent");
+        let host = HostDir::new("directory-kept-absent");
         let mount = crate::mount::Mount::new(
             "/data",
             crate::filesystem::Filesystem::new(
@@ -1372,7 +1353,7 @@ mod tests {
     #[test]
     fn a_directory_made_where_a_name_was_kept_as_absent_is_found() {
         use crate::vfs::{self, Path as VfsPath};
-        let host = HostDir::new("made-at-absent");
+        let host = HostDir::new("directory-made-at-absent");
         let mount = crate::mount::Mount::new(
             "/data",
             crate::filesystem::Filesystem::new(
@@ -1403,7 +1384,7 @@ mod tests {
     #[test]
     fn a_name_kept_for_the_next_walk_reaches_nothing_the_host_moved_out() {
         use crate::vfs::{self, OpenHow, Path as VfsPath};
-        let host = HostDir::new("kept-name");
+        let host = HostDir::new("directory-kept-name");
         fs::create_dir_all(host.0.join("m/x")).expect("the host tree must be made");
         fs::create_dir(host.0.join("outside")).expect("the host tree must be made");
         fs::write(host.0.join("m/x/secret"), "s").expect("the host file must be written");
@@ -1458,7 +1439,7 @@ mod tests {
             }
         }
 
-        let host = HostDir::new("open-identity");
+        let host = HostDir::new("directory-open-identity");
         for dir in ["public", "archive"] {
             fs::create_dir(host.0.join(dir)).expect("the host tree must be made");
         }
@@ -1512,7 +1493,7 @@ mod tests {
     #[test]
     fn a_directory_held_open_keeps_its_host_directory_past_the_bound() {
         use crate::vfs::{self, OpenHow, Path as VfsPath};
-        let host = HostDir::new("held-past-bound");
+        let host = HostDir::new("directory-held-past-bound");
         fs::create_dir_all(host.0.join("held")).expect("the host tree must be made");
         fs::write(host.0.join("held/f"), "x").expect("the host file must be written");
         let (bind, file) = nested_tree(&host, 100);
@@ -1557,7 +1538,7 @@ mod tests {
     fn a_directory_remade_by_the_host_leaves_the_moved_ones_descriptor_alive() {
         use crate::mount::Mount;
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("remade");
+        let host = HostDir::new("directory-remade");
         fs::create_dir_all(host.0.join("a")).expect("the host directory must be made");
         let filesystem = crate::filesystem::Filesystem::new(
             Bind::new(&host.0).expect("the host directory must open"),
@@ -1596,7 +1577,7 @@ mod tests {
     fn a_bind_reads_the_directory_standing_where_it_was_made() {
         use crate::mount::Mount;
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("made-over");
+        let host = HostDir::new("directory-made-over");
         let (made, moved) = (host.0.join("root"), host.0.join("moved"));
         fs::create_dir_all(made.join("d0")).expect("the host directory must be made");
         fs::write(made.join("d0/note.txt"), "hello").expect("the host file must be written");
@@ -1646,7 +1627,7 @@ mod tests {
     fn a_walk_through_a_held_directory_the_host_moved_reaches_nothing_the_policy_refuses() {
         use crate::mount::Mount;
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("held-ancestor");
+        let host = HostDir::new("directory-held-ancestor");
         fs::create_dir_all(host.0.join("a/d")).expect("the host tree must be made");
         fs::create_dir_all(host.0.join("refused")).expect("the host tree must be made");
         fs::write(host.0.join("a/d/secret"), "s").expect("the host file must be written");
@@ -1723,7 +1704,7 @@ mod tests {
     #[test]
     fn a_file_removed_while_open_still_reports_itself() {
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("removed-open");
+        let host = HostDir::new("directory-removed-open");
         let read = OpenHow {
             read: true,
             ..OpenHow::default()
@@ -1751,7 +1732,7 @@ mod tests {
     #[test]
     fn a_file_removed_while_open_can_still_be_sized() {
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("removed-sized");
+        let host = HostDir::new("directory-removed-sized");
         let write = OpenHow {
             write: true,
             ..OpenHow::default()
@@ -1780,7 +1761,7 @@ mod tests {
     #[test]
     fn a_file_replaced_while_open_answers_apart_from_its_path() {
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("replaced-open");
+        let host = HostDir::new("directory-replaced-open");
         let [_, (_, root), _] = each_holding_five_bytes(&host);
         let read = OpenHow {
             read: true,
@@ -1815,7 +1796,7 @@ mod tests {
         use crate::filesystem::{Overlay, Tmpfs};
         use crate::mount::{Access, Mount};
         use crate::vfs::{self, OpenHow};
-        let host = HostDir::new("overlay-replaced");
+        let host = HostDir::new("directory-overlay-replaced");
         fs::create_dir(host.0.join("a")).expect("the host directory must be made");
         let lower = Filesystem::new(Bind::new(&host.0).expect("the host directory must open"))
             .expect("the instance must stand");
@@ -1861,7 +1842,7 @@ mod tests {
     // @behavior FS-166
     #[test]
     fn a_directory_that_cannot_open_answers_why() {
-        let host = HostDir::new("gone-before-open");
+        let host = HostDir::new("directory-gone-before-open");
         fs::create_dir_all(host.0.join("a")).expect("the host directory must be made");
         let filesystem = crate::filesystem::Filesystem::new(
             Bind::new(&host.0).expect("the host directory must open"),
@@ -1892,7 +1873,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_directory_the_host_replaced_is_not_walked_to_in_its_place() {
-        let host = HostDir::new("replaced-before-walk");
+        let host = HostDir::new("directory-replaced-before-walk");
         fs::create_dir_all(host.0.join("a")).expect("the host directory must be made");
         let filesystem = crate::filesystem::Filesystem::new(
             Bind::new(&host.0).expect("the host directory must open"),
@@ -1920,7 +1901,7 @@ mod tests {
     // @behavior FS-163
     #[test]
     fn a_filesystem_taking_no_rename_flag_refuses_one() {
-        let host = HostDir::new("rename-flag");
+        let host = HostDir::new("directory-rename-flag");
         fs::write(host.0.join("a"), "a").expect("the host file must be written");
         let filesystem = crate::filesystem::Filesystem::new(
             Bind::new(&host.0).expect("the host directory must open"),
@@ -1953,7 +1934,7 @@ mod tests {
     // followed meanwhile leads to it, as 9p's walk reads them then.
     #[test]
     fn a_directory_named_before_a_move_opens_where_its_dentry_went() {
-        let host = HostDir::new("named-then-moved");
+        let host = HostDir::new("directory-named-then-moved");
         fs::create_dir_all(host.0.join("a")).expect("the host directory must be made");
         fs::write(host.0.join("a/note"), "n").expect("the host file must be written");
         let filesystem = crate::filesystem::Filesystem::new(
@@ -1984,7 +1965,7 @@ mod tests {
     /// A host directory of the test's own holding the FIFO `pipe`.
     #[cfg(unix)]
     fn make_fifo_host(name: &str) -> HostDir {
-        let host = HostDir::new(name);
+        let host = HostDir::new(&format!("directory-{name}"));
         let made = std::process::Command::new("mkfifo")
             .arg(host.0.join("pipe"))
             .status()
@@ -2090,7 +2071,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_directory_reports_the_kind_its_host_gives_a_special_file() {
-        let host = HostDir::new("special");
+        let host = HostDir::new("directory-special");
         let _socket = std::os::unix::net::UnixListener::bind(host.0.join("sock"))
             .expect("the socket must be bound");
         let kind = |directory: KernPath, name| directory.vfs_lstat(name).map(|stat| stat.file_type);
@@ -2108,7 +2089,7 @@ mod tests {
     // @behavior FS-005
     #[test]
     fn a_directory_serves_the_files_of_its_host_directory() {
-        let host = HostDir::new("serves");
+        let host = HostDir::new("directory-serves");
         fs::write(host.0.join("data.csv"), "a,b").expect("the host file must be written");
 
         let directory = bind_host(&host.0);
@@ -2135,7 +2116,7 @@ mod tests {
     // @behavior FS-006
     #[test]
     fn a_directory_writes_into_its_host_directory() {
-        let host = HostDir::new("writes");
+        let host = HostDir::new("directory-writes");
         let directory = bind_host(&host.0);
         directory
             .open_or_create(
@@ -2174,7 +2155,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_directory_on_windows_refuses_a_name_holding_a_backslash() {
-        let host = HostDir::new("backslash");
+        let host = HostDir::new("directory-backslash");
         fs::create_dir_all(host.0.join("d")).expect("the host directory must be created");
         fs::write(host.0.join("d").join("f"), "x").expect("the host file must be written");
         let directory = bind_host(&host.0);
@@ -2192,7 +2173,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_directory_on_windows_refuses_a_name_it_reads_as_another() {
-        let host = HostDir::new("aliases");
+        let host = HostDir::new("directory-aliases");
         fs::write(host.0.join("secret"), "x").expect("the host file must be written");
         let directory = bind_host(&host.0);
         assert!(
@@ -2212,7 +2193,7 @@ mod tests {
     // @behavior FS-065
     #[test]
     fn a_directory_answers_a_host_failure_as_the_error_naming_it() {
-        let host = HostDir::new("names");
+        let host = HostDir::new("directory-names");
         let directory = bind_host(&host.0);
         let created = directory.open_or_create(
             &"x".repeat(300),
@@ -2352,7 +2333,7 @@ mod tests {
     // @behavior FS-171
     #[test]
     fn a_binds_root_syncs() {
-        let host = HostDir::new("sync-root");
+        let host = HostDir::new("directory-sync-root");
         let mount = crate::mount::Mount::new(
             "/data",
             Filesystem::new(Bind::new(&host.0).expect("the host directory must open"))
@@ -2390,7 +2371,7 @@ mod tests {
     // @behavior FS-190
     #[test]
     fn a_directory_past_the_hosts_path_limit_is_reached() {
-        let host = HostDir::new("past-path-max");
+        let host = HostDir::new("directory-past-path-max");
         let top = Dir::open_ambient_dir(&host.0, ambient_authority()).expect("the host directory");
         let names = vec!["n".repeat(200); 30];
         let deepest = names
@@ -2421,7 +2402,7 @@ mod tests {
     fn a_directory_the_host_lets_no_one_read_refuses_an_open_to_read() {
         use std::os::unix::fs::PermissionsExt;
 
-        let host = HostDir::new("unreadable");
+        let host = HostDir::new("directory-unreadable");
         let dir = host.0.join("sealed");
         fs::create_dir(&dir).expect("the host directory must be made");
         let mode = |mode| fs::Permissions::from_mode(mode);
@@ -2460,7 +2441,7 @@ mod tests {
     fn a_bind_of_a_directory_the_host_lets_no_one_read_is_refused() {
         use std::os::unix::fs::PermissionsExt;
 
-        let host = HostDir::new("unreadable-root");
+        let host = HostDir::new("directory-unreadable-root");
         let mode = |mode| fs::Permissions::from_mode(mode);
         fs::set_permissions(&host.0, mode(0o100)).expect("the host directory's mode must be set");
         let enforced = fs::read_dir(&host.0).is_err();
@@ -2484,7 +2465,7 @@ mod tests {
     fn a_directory_a_host_lets_be_searched_reports_itself() {
         use std::os::unix::fs::PermissionsExt;
 
-        let host = HostDir::new("search-only");
+        let host = HostDir::new("directory-search-only");
         fs::create_dir(host.0.join("searched")).expect("the host directory must be made");
         let mode = |mode| fs::Permissions::from_mode(mode);
         fs::set_permissions(host.0.join("searched"), mode(0o111))
@@ -2513,7 +2494,7 @@ mod tests {
     // @behavior FS-205
     #[test]
     fn a_rename_to_another_spelling_of_one_name_changes_nothing() {
-        let host = HostDir::new("case-only-rename");
+        let host = HostDir::new("directory-case-only-rename");
         fs::write(host.0.join("a"), "x").expect("the host file must be written");
         if !host.0.join("A").exists() {
             return;
@@ -2549,7 +2530,7 @@ mod tests {
     fn a_name_beneath_a_directory_the_host_lets_only_be_searched_is_refused() {
         use std::os::unix::fs::PermissionsExt;
 
-        let host = HostDir::new("search-only-name");
+        let host = HostDir::new("directory-search-only-name");
         fs::create_dir(host.0.join("searched")).expect("the host directory must be made");
         fs::write(host.0.join("searched/x"), "x").expect("the host file must be written");
         let mode = |mode| fs::Permissions::from_mode(mode);
@@ -2593,7 +2574,7 @@ mod tests {
             use std::os::windows::ffi::OsStringExt;
             std::ffi::OsString::from_wide(&[0xD800])
         };
-        let host = HostDir::new("ilseq");
+        let host = HostDir::new("directory-ilseq");
         fs::write(host.0.join(name), "").expect("the host file must be written");
         let directory = bind_host(&host.0);
         assert_eq!(
@@ -2609,7 +2590,7 @@ mod tests {
     // @behavior FS-064
     #[test]
     fn a_directory_opens_a_file_already_there_without_writing_to_create_it() {
-        let host = HostDir::new("create-existing");
+        let host = HostDir::new("directory-create-existing");
         let note = host.0.join("note");
         fs::write(&note, "x").expect("the host file must be written");
         let mut read_only = fs::metadata(&note)
@@ -2639,7 +2620,7 @@ mod tests {
     // @behavior FS-047
     #[test]
     fn a_directory_opens_no_link() {
-        let host = HostDir::new("nofollow");
+        let host = HostDir::new("directory-nofollow");
         fs::write(host.0.join("target"), "x").expect("the host file must be written");
         crate::filesystem::testing::symlink("target", host.0.join("link"));
         let opened = bind_host(&host.0)
@@ -2663,7 +2644,7 @@ mod tests {
     // @behavior FS-047
     #[test]
     fn a_directory_refuses_a_link_put_in_place_of_what_it_opens() {
-        let host = HostDir::new("nofollow-swapped");
+        let host = HostDir::new("directory-nofollow-swapped");
         fs::write(host.0.join("target"), "x").expect("the host file must be written");
         crate::filesystem::testing::symlink("target", host.0.join("link"));
         let dir = Dir::open_ambient_dir(&host.0, ambient_authority()).expect("the host directory");
@@ -2684,7 +2665,7 @@ mod tests {
     // @behavior FS-048
     #[test]
     fn a_directory_reports_a_link_a_lookup_does_not_follow_as_a_link() {
-        let host = HostDir::new("lstat");
+        let host = HostDir::new("directory-lstat");
         fs::write(host.0.join("target"), "hello").expect("the host file must be written");
         crate::filesystem::testing::symlink("target", host.0.join("link"));
         let directory = bind_host(&host.0);
@@ -2710,7 +2691,7 @@ mod tests {
     // @behavior FS-138
     #[test]
     fn a_directory_reports_the_size_its_host_reports() {
-        let host = HostDir::new("dir-size");
+        let host = HostDir::new("directory-dir-size");
         fs::create_dir(host.0.join("sub")).expect("the host directory must be created");
         fs::write(host.0.join("sub/file"), "hello").expect("the host file must be written");
         let directory = bind_host(&host.0);
@@ -2727,7 +2708,7 @@ mod tests {
     // @behavior FS-028
     #[test]
     fn a_directory_refuses_to_remove_a_directory_as_a_file() {
-        let host = HostDir::new("unlink-dir");
+        let host = HostDir::new("directory-unlink-dir");
         fs::create_dir(host.0.join("sub")).expect("the host directory must be created");
         let directory = bind_host(&host.0);
         assert_eq!(
@@ -2740,7 +2721,7 @@ mod tests {
     /// A host directory holding `dir/sub/y` and `secret`, with `dir/in`
     /// linking to `sub` and `dir/up` to `../secret`.
     fn make_links(name: &str) -> HostDir {
-        let host = HostDir::new(name);
+        let host = HostDir::new(&format!("directory-{name}"));
         fs::create_dir_all(host.0.join("dir/sub")).expect("the host directory must be created");
         fs::write(host.0.join("dir/sub/y"), "inner").expect("the inner file must be written");
         fs::write(host.0.join("secret"), "outer").expect("the outer file must be written");
@@ -2844,9 +2825,9 @@ mod tests {
     // @behavior FS-007
     #[test]
     fn a_directory_reaches_nothing_outside_its_host_directory() {
-        let outside = HostDir::new("outside");
+        let outside = HostDir::new("directory-outside");
         fs::write(outside.0.join("secret"), "host").expect("the outside file must be written");
-        let host = HostDir::new("confined");
+        let host = HostDir::new("directory-confined");
         crate::filesystem::testing::symlink(outside.0.join("secret"), host.0.join("escape"));
 
         let directory = bind_host(&host.0);
@@ -2892,7 +2873,7 @@ mod tests {
     // @behavior FS-071
     #[test]
     fn a_directory_reports_the_identity_its_host_gives_a_path() {
-        let host = HostDir::new("identity");
+        let host = HostDir::new("directory-identity");
         fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
         let expected = host_identity(&host.0.join("dir"));
         let directory = bind_host(&host.0);
@@ -2913,7 +2894,7 @@ mod tests {
     // @behavior FS-069
     #[test]
     fn a_directory_appends_at_its_host_files_end_in_one_step() {
-        let host = HostDir::new("append");
+        let host = HostDir::new("directory-append");
         fs::write(host.0.join("log.txt"), "").expect("the host file must be written");
         let directory = bind_host(&host.0);
 
@@ -2962,7 +2943,7 @@ mod tests {
     fn a_directory_opened_keeps_its_inode_number_from_the_next_one_made() {
         use std::os::unix::fs::MetadataExt;
 
-        let host = HostDir::new("held");
+        let host = HostDir::new("directory-held");
         let ino = |path: &str| {
             fs::metadata(host.0.join(path))
                 .expect("it must stand")
@@ -3006,7 +2987,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_directory_opened_from_a_directory_follows_it_when_the_host_moves_it() {
-        let host = HostDir::new("opened-moves");
+        let host = HostDir::new("directory-opened-moves");
         fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
         let directory = bind_host(&host.0);
         let dir = directory
@@ -3035,7 +3016,7 @@ mod tests {
     // @behavior FS-081
     #[test]
     fn a_directory_spells_names_it_matches_exactly_as_given() {
-        let host = HostDir::new("spelled");
+        let host = HostDir::new("directory-spelled");
         fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
         fs::write(host.0.join("dir/file"), "x").expect("the host file must be written");
         let directory = bind_host(&host.0);
@@ -3056,7 +3037,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_directory_spells_a_path_as_a_folding_host_stores_it() {
-        let host = HostDir::new("folded");
+        let host = HostDir::new("directory-folded");
         fs::create_dir(host.0.join("private")).expect("the host directory must be made");
         fs::write(host.0.join("private/caf\u{e9}"), "x").expect("the host file must be written");
         if !host.0.join("PRIVATE").exists() {

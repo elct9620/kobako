@@ -1,6 +1,41 @@
-//! Host links the Filesystem tests stage beneath a Bind.
+//! Host directories and links the Filesystem tests stage beneath a Bind.
 
-use std::path::Path;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+
+/// A fresh host directory of the test's own, `kobako-{name}-{pid}` beneath
+/// the host's temporary directory, removed when it drops. `name` is unique
+/// among the crate's tests, so tests running at once never share one.
+pub(crate) struct HostDir(pub(crate) PathBuf);
+
+impl HostDir {
+    pub(crate) fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("kobako-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("the host directory must be created");
+        Self(path)
+    }
+}
+
+impl Deref for HostDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for HostDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for HostDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// Make a host link at `at` leading to `target`, spelled as a unix path.
 /// Windows makes a link to a directory apart from one to a file, so there

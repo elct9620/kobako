@@ -161,21 +161,19 @@ mod kernel {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
 
     use cap_std::ambient_authority;
 
     use super::*;
+    use crate::filesystem::testing::HostDir;
 
     /// A host tree of the test's own: `a/b/c`, a file `a/file`, and a link
     /// `a/link` to `b`, removed when it drops.
-    struct Tree(PathBuf);
+    struct Tree(HostDir);
 
     impl Tree {
         fn new(name: &str) -> Self {
-            let path =
-                std::env::temp_dir().join(format!("kobako-beneath-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
+            let path = HostDir::new(&format!("beneath-{name}"));
             fs::create_dir_all(path.join("a/b/c")).expect("the tree must be made");
             fs::write(path.join("a/file"), "x").expect("the file must be made");
             crate::filesystem::testing::symlink("b", path.join("a/link"));
@@ -184,12 +182,6 @@ mod tests {
 
         fn dir(&self) -> Dir {
             Dir::open_ambient_dir(&self.0, ambient_authority()).expect("the tree must open")
-        }
-    }
-
-    impl Drop for Tree {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

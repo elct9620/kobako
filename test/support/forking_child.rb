@@ -60,7 +60,7 @@ module ForkingChild
 
   def setup
     super
-    skip "this platform cannot fork" unless Process.respond_to?(:fork)
+    require_fork
   end
 
   # What +script+ prints, run after the prelude in a child.

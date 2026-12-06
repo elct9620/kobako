@@ -32,7 +32,7 @@ class TestE2EForkedDeadline < Minitest::Test
 
   def setup
     super
-    skip "this platform cannot fork" unless Process.respond_to?(:fork)
+    require_fork
   end
 
   # @behavior S-216

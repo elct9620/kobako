@@ -59,6 +59,12 @@ module GuestGuard
     skip "Windows sends SIGINT to the whole console, not one child process" if Gem.win_platform?
   end
 
+  # A host that can fork, which Windows cannot, so a test needing it skips
+  # there, under CI too.
+  def require_fork
+    skip "this platform cannot fork" unless Process.respond_to?(:fork)
+  end
+
   # A host whose +ps+ reports when a process started, which the bench lock
   # records so the Stop hook's guard can tell a reused pid. Windows has no
   # +ps+, so a test needing it skips there.

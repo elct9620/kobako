@@ -53,7 +53,7 @@ class TestE2EHostDescriptors < Minitest::Test
 
   # @behavior FS-231
   def test_a_forked_child_inherits_none_of_the_directories_binds_keep
-    skip "this platform cannot fork" unless Process.respond_to?(:fork)
+    require_fork
     before, kept, child = run_descriptor_child(DESCRIPTORS_ACROSS_A_FORK).scan(/\d+/).map(&:to_i)
     assert_operator kept, :>, before + 32, "a Bind reading 100 directories must keep some of them open"
     assert_operator child, :<=, before + 2,

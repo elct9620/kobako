@@ -437,6 +437,7 @@ mod tests {
     use super::super::wrap::{Hook, Wrap};
     use super::super::{FileType, Finish, Kiocb};
     use super::*;
+    use crate::filesystem::testing::HostDir;
     use crate::vfs::kern_path::{kern_path, KernPath};
     use crate::vfs::Mask;
 
@@ -697,14 +698,12 @@ mod tests {
     /// A host directory holding `target`, `dir/inner`, and the links `link`
     /// to `target`, `dirlink` to `dir`, and `dangling` to nothing, removed
     /// when it drops.
-    struct LinkTree(std::path::PathBuf);
+    struct LinkTree(HostDir);
 
     impl LinkTree {
         fn new(name: &str) -> Self {
-            let path =
-                std::env::temp_dir().join(format!("kobako-overlay-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(path.join("dir")).expect("the host directory must be created");
+            let path = HostDir::new(&format!("overlay-{name}"));
+            std::fs::create_dir(path.join("dir")).expect("the host directory must be created");
             std::fs::write(path.join("target"), "lower").expect("the host file must be written");
             std::fs::write(path.join("dir/inner"), "lower").expect("the host file must be written");
             for (target, link) in [
@@ -752,12 +751,6 @@ mod tests {
             "a name beneath a directory an upper Layer holds, where a lower Layer holds a link, \
              through vfs_lstat and its listing must show nothing the link leads to"
         );
-    }
-
-    impl Drop for LinkTree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
     }
 
     // The link stands in the Bind Layer beneath a Tmpfs one, so only
@@ -2276,14 +2269,12 @@ mod tests {
 
     /// A host directory holding `dir/a`, `dir/b`, and `dir/c`, removed when it
     /// drops.
-    struct HostDir(std::path::PathBuf);
+    struct ListedDir(HostDir);
 
-    impl HostDir {
+    impl ListedDir {
         fn new(name: &str) -> Self {
-            let path =
-                std::env::temp_dir().join(format!("kobako-overlay-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(path.join("dir")).expect("the host directory must be made");
+            let path = HostDir::new(&format!("overlay-{name}"));
+            std::fs::create_dir(path.join("dir")).expect("the host directory must be made");
             for file in ["a", "b", "c"] {
                 std::fs::write(path.join("dir").join(file), "x").expect("the file must be made");
             }
@@ -2291,15 +2282,9 @@ mod tests {
         }
     }
 
-    impl Drop for HostDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     /// `dir` of a `Tmpfs`, of a `Bind` of `host`, and of an `Overlay`, each holding
     /// `a`, `b`, and `c`, opened to list.
-    fn listed_kinds(host: &HostDir) -> Vec<(&'static str, KernPath)> {
+    fn listed_kinds(host: &ListedDir) -> Vec<(&'static str, KernPath)> {
         let files = || -> Tmpfs {
             ["dir/a", "dir/b", "dir/c"]
                 .map(|path| (path, "x"))
@@ -2322,7 +2307,7 @@ mod tests {
     // @behavior FS-232
     #[test]
     fn a_listing_past_its_runs_deadline_answers_eintr() {
-        let host = HostDir::new("listing-deadline");
+        let host = ListedDir::new("listing-deadline");
         let answers: Vec<_> = listed_kinds(&host)
             .iter()
             .map(|(kind, dir)| {
