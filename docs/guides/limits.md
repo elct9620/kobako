@@ -99,7 +99,7 @@ Every run and the host app share one process's descriptors, so the default of
 |---|---|---|
 | the standard three and the root | 1 each | — |
 | a file, a socket, an HTTP request, a lookup | 1 each | — |
-| an overlay directory | 1 | a directory for each Bind layer holding it |
+| an overlay directory | 1 | a directory for each `Bind` layer holding it |
 | a connection closed with bytes unsent | 0 | its socket and its place in `open_connection_limit`, until the peer takes them |
 
 Sixteen leaves twelve past the standard three and the root, so six files stay
@@ -107,14 +107,14 @@ open with every connection open.
 
 ### Process Descriptors
 
-Besides each run's own, the process's Binds keep up to 64 host directories
-between them for walks. Those give way whenever the host runs out, and a Bind
+Besides each run's own, the process's `Bind`s keep up to 64 host directories
+between them for walks. Those give way whenever the host runs out, and a `Bind`
 the host app let go of holds its root until Ruby collects it.
 
 | Choose | Because |
 |---|---|
 | `open_file_limit` above what the host leaves | each run's descriptors stay its own |
-| a higher process limit, as `ulimit -n` | collected Binds and runs fit beside the host app |
+| a higher process limit, as `ulimit -n` | collected `Bind`s and runs fit beside the host app |
 
 ## Network Caps
 

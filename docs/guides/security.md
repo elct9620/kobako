@@ -46,7 +46,7 @@ feature that specifies it.
 | no live time or entropy under the default `:hermetic` | [runtime](../spec/behavior/runtime.md) |
 | timeout, memory cap, and output clipping fail cleanly | [sandbox](../spec/behavior/sandbox.md) |
 | the guest holds no more files open than its cap | [sandbox](../spec/behavior/sandbox.md) |
-| a Tmpfs holds no more than its size | [filesystem](../spec/behavior/filesystem.md) |
+| a `Tmpfs` holds no more than its size | [filesystem](../spec/behavior/filesystem.md) |
 | a value the wire cannot carry becomes a handle or a controlled error | [transport-dispatch](../spec/behavior/transport-dispatch.md) |
 
 ## Profiles
@@ -86,12 +86,12 @@ leaves the host exposed in its own way.
 | `setup_timeout` | `Sandbox.new` held for as long as the guest binary takes to start |
 | `memory_limit` | 4 GiB of memory, 128 MiB per host call |
 | `stdout_limit`, `stderr_limit` | host memory without bound, read back after the run ends |
-| `open_file_limit` | host descriptors for each file or directory open beneath a Bind |
+| `open_file_limit` | host descriptors for each file or directory open beneath a `Bind` |
 | `open_file_limit`, with a network | sockets bounded only by `open_connection_limit` |
 | `open_connection_limit` | host sockets bounded only by the process's limit, none by default |
 | `connection_limit` | a run dialing and looking names up again and again, each closed connection making room |
-| a Tmpfs's `size:` | host memory without bound; one write far past a file's end fills the gap |
-| a Tmpfs's `nr_inodes:` | an entry for every file and directory it makes |
+| a `Tmpfs`'s `size:` | host memory without bound; one write far past a file's end fills the gap |
+| a `Tmpfs`'s `nr_inodes:` | an entry for every file and directory it makes |
 
 An uncapped output is the sharpest: a guest writing one buffer in a loop grows the
 capture on the host, not in its own memory. Reading that capture back also runs

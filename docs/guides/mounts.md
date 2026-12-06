@@ -9,7 +9,7 @@ which paths a policy allows, is the host app's choice.
 | the guest beneath its mount | which filesystem to mount |
 | the mount's access | read, or read and write |
 | each path a policy judges | what the policy allows |
-| a Tmpfs within its caps | `size:` and `nr_inodes:` |
+| a `Tmpfs` within its caps | `size:` and `nr_inodes:` |
 
 The isolation boundary around a mount is in [Security Model](security.md), and
 how the filesystems are built is in [Filesystem](../filesystem/README.md).
@@ -32,10 +32,10 @@ end
 |---|---|
 | `Tmpfs.new(files = {}, size:, nr_inodes:)` | files in memory |
 | `Bind.new(path)` | a host directory; nothing outside it is reachable |
-| `Overlay.new(lower: [fs, ...], upper: tmpfs)` | read-only layers under a Tmpfs that takes every change |
+| `Overlay.new(lower: [fs, ...], upper: tmpfs)` | read-only layers under a `Tmpfs` that takes every change |
 
 Every invocation reaches the same filesystem, its space included. So `/tmp`
-above stays read-only, and each run writes to a Tmpfs of its own through
+above stays read-only, and each run writes to a `Tmpfs` of its own through
 `ctx.mount`. `ctx.mount` replaces only a path already mounted. Mounts seal with the sandbox, and a mount may sit
 inside another.
 
@@ -65,7 +65,7 @@ stands at a path by a walk from `/`, however it spells the path.
 
 ### Tmpfs Bounds
 
-A Tmpfs is bounded as a Linux tmpfs mount is. Past either bound, the guest
+A `Tmpfs` is bounded as a Linux tmpfs mount is. Past either bound, the guest
 raises `Errno::ENOSPC`.
 
 | Bound | Unless given | `nil` |
@@ -73,7 +73,7 @@ raises `Errno::ENOSPC`.
 | `size:` | 4 MiB of file bytes | no bound |
 | `nr_inodes:` | one entry per 4 KiB of `size`, and the root | no bound |
 
-A Tmpfs belongs to the host app and outlives every run that writes to it. It
+A `Tmpfs` belongs to the host app and outlives every run that writes to it. It
 counts toward no run's caps, so its two bounds are all that hold it. Each
 entry costs about 1.25 KiB beside its file bytes, a 255-byte name included.
 
@@ -81,15 +81,15 @@ entry costs about 1.25 KiB beside its file bytes, a 255-byte name included.
 memory held <= size + nr_inodes * 1.25 KiB    # about 5.3 MiB by default
 ```
 
-Ruby counts that memory, so a Tmpfs the host app lets go is collected on
-Ruby's own schedule, without `GC.start`. A full Tmpfs triggers no collection.
-An overlay's upper Tmpfs bounds its copy-ups too: changing a lower file larger
+Ruby counts that memory, so a `Tmpfs` the host app lets go is collected on
+Ruby's own schedule, without `GC.start`. A full `Tmpfs` triggers no collection.
+An overlay's upper `Tmpfs` bounds its copy-ups too: changing a lower file larger
 than its room raises `Errno::ENOSPC`.
 
 ### Overlays
 
 An overlay stacks layers as Linux's overlayfs does. The lower layers, topmost
-first, are never written, and the upper must be a Tmpfs, so the host stays as
+first, are never written, and the upper must be a `Tmpfs`, so the host stays as
 it was.
 
 ```ruby
@@ -108,7 +108,7 @@ sandbox.mount("/app", overlay, access: :read_write)
 
 Without `upper:`, every change raises `Errno::EROFS`, and two lower layers are
 needed. An overlay takes at most 500 lower layers and stacks at most two deep.
-The upper Tmpfs keeps changes in `upper/` and builds each in `work/` first, the
+The upper `Tmpfs` keeps changes in `upper/` and builds each in `work/` first, the
 shape gVisor also requires.
 
 ### Ruby Objects
@@ -167,25 +167,25 @@ raises `Errno::EOVERFLOW`, and `profile: :permissive` lifts the bound.
 
 ## Mount Choices
 
-A Bind opens only files and directories: a FIFO, socket, or device raises
+A `Bind` opens only files and directories: a FIFO, socket, or device raises
 `Errno::EACCES`. On Windows, so does a spelling the host lists under no name.
 
 | Choose | Because |
 |---|---|
 | `access: :read` unless the guest must write | a read-only mount refuses every change |
-| a Tmpfs over a Bind | a Bind is a real host path the guest changes |
+| a `Tmpfs` over a `Bind` | a `Bind` is a real host path the guest changes |
 | `size:` and `nr_inodes:` sized to the task | the defaults hold 4 MiB and 1025 entries |
 | `open_file_limit:` sized against the host's own | what the guest opens holds host descriptors |
 | no writable grant over kobako's compile cache | the host runs what that cache holds as native code |
 
 Each file the guest holds open holds one host descriptor. Each directory it
-holds open holds one for each Bind it spans, so an overlay's directory holds one
-per layer that is a Bind, though `open_file_limit` counts it once. The
-process's Binds also keep up to 64 directories between them for walks,
+holds open holds one for each `Bind` it spans. An overlay's directory thus holds
+one per layer that is a `Bind`, though `open_file_limit` counts it once. The
+process's `Bind`s also keep up to 64 directories between them for walks,
 besides their roots. [Host Descriptors](limits.md#host-descriptors) sizes both.
 
 The compile cache is `$XDG_CACHE_HOME/kobako` when it is set, else
-`~/.cache/kobako` on Unix and `%LOCALAPPDATA%\kobako` on Windows. A Bind of the
+`~/.cache/kobako` on Unix and `%LOCALAPPDATA%\kobako` on Windows. A `Bind` of the
 home directory covers it, and so does a Ruby filesystem or service that writes
 there.
 
@@ -305,17 +305,17 @@ or a walk from a directory the guest opened.
 
 ### Host Directories
 
-A Bind is a live host directory, and an overlay's layers may be too.
+A `Bind` is a live host directory, and an overlay's layers may be too.
 
 | Risk | Where it lies |
 |---|---|
-| another process changing a Bind's host files | the host directory |
-| a Bind's host disk | kobako caps no space there; the host directory's own quota does |
-| a Bind's directories stacked past `PATH_MAX` by moves | the host's own tools may refuse or slow on them |
-| a time a guest sets on a Bind's entry, third-party | it stands on the host; a hermetic guest still reads the epoch |
-| a device swapped into a Bind as the guest opens a file | never opened on Linux; elsewhere opened once before its refusal |
-| a directory the guest lists in steps | a Tmpfs lists as it stands; others hold entries |
-| a host call into a Bind that never returns, as a hung network share's | runs waiting beside it leave at their `timeout:`; that call is the host's |
+| another process changing a `Bind`'s host files | the host directory |
+| a `Bind`'s host disk | kobako caps no space there; the host directory's own quota does |
+| a `Bind`'s directories stacked past `PATH_MAX` by moves | the host's own tools may refuse or slow on them |
+| a time a guest sets on a `Bind`'s entry, third-party | it stands on the host; a hermetic guest still reads the epoch |
+| a device swapped into a `Bind` as the guest opens a file | never opened on Linux; elsewhere opened once before its refusal |
+| a directory the guest lists in steps | a `Tmpfs` lists as it stands; others hold entries |
+| a host call into a `Bind` that never returns, as a hung network share's | runs waiting beside it leave at their `timeout:`; that call is the host's |
 | a directory the host swaps in just as a policy judges an opened one, third-party | the host's race |
 
 A filesystem holding a listing's entries raises `Errno::ENOMEM` once they pass
@@ -324,13 +324,13 @@ A filesystem holding a listing's entries raises `Errno::ENOMEM` once they pass
 ### Host Links
 
 The guest makes no link through the bundled guest binaries, but a host link in
-a Bind still leads somewhere.
+a `Bind` still leads somewhere.
 
 | Risk | Where it lies |
 |---|---|
-| a hard link or mount point inside a Bind | the guest reaches what it leads to |
-| a link swapped in between kobako's check and its open, without a policy | the host's race, never leading beyond the Bind |
-| a link in a Bind | followed within the Bind; its target is never read |
+| a hard link or mount point inside a `Bind` | the guest reaches what it leads to |
+| a link swapped in between kobako's check and its open, without a policy | the host's race, never leading beyond the `Bind` |
+| a link in a `Bind` | followed within the `Bind`; its target is never read |
 | where such a link leads | told by what the guest finds there |
 | a link through a directory the guest opened, third-party | followed only within it; leading out raises `Errno::EACCES` |
 | a link loop | `Errno::ELOOP` after 40 links, as Linux answers |
@@ -355,10 +355,10 @@ Windows reads some names differently and holds open directories in place.
 
 | Risk | Where it lies |
 |---|---|
-| a `\` in a path on a Bind | `Errno::EINVAL`, never asked of the host |
-| a name Windows reads as another on a Bind | `Errno::EINVAL`: a stream, a device, a wildcard, or a trailing dot or space |
-| a directory a Bind holds open | the host cannot move or remove it until the Bind is collected |
-| a file ReFS names by more than 64 bits, on a Bind | no identity: `File.identical?` is false, and another case of its name raises `Errno::EACCES` |
+| a `\` in a path on a `Bind` | `Errno::EINVAL`, never asked of the host |
+| a name Windows reads as another on a `Bind` | `Errno::EINVAL`: a stream, a device, a wildcard, or a trailing dot or space |
+| a directory a `Bind` holds open | the host cannot move or remove it until the `Bind` is collected |
+| a file ReFS names by more than 64 bits, on a `Bind` | no identity: `File.identical?` is false, and another case of its name raises `Errno::EACCES` |
 
 ### Concurrent Invocations
 
@@ -368,7 +368,7 @@ state.
 | Risk | Where it lies |
 |---|---|
 | one overlay's upper shared by another, or mounted on its own | undefined, as overlayfs leaves it; no crash or deadlock |
-| one Tmpfs handed to two filesystem instances in the Rust SDK | undefined under concurrent moves, as each instance has its own locks |
+| one `Tmpfs` handed to two filesystem instances in the Rust SDK | undefined under concurrent moves, as each instance has its own locks |
 | one filesystem mounted in invocations that run at once | a change to one entry waits for the other, until `timeout:` or an interrupt |
 | one writable filesystem every invocation shares | its space too; one filling it leaves the rest `Errno::ENOSPC` |
 | a path whose `..` meets a move landing during its walk | reaches where the directory stands now, or `Errno::EAGAIN` while moves keep landing |
