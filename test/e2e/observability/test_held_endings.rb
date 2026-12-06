@@ -102,7 +102,8 @@ class TestObservabilityHeldEndings < Minitest::Test
     # @behavior OB-022
     "a_subscriber_failing_during_a_throw_leaves_a_warning" => [
       '$stderr.reopen($stdout); print " caught=", thrown(Raiser.new)',
-      "kobako: a subscriber raised while a throw left the run: ArgumentError: subscriber failed\n caught=42",
+      "kobako: a subscriber raised while the run was left without an exception: " \
+      "ArgumentError: subscriber failed\n caught=42",
       "a subscriber raising during a Service's throw must leave a warning, and the throw must reach its catch"
     ],
     # @behavior OB-023

@@ -140,8 +140,9 @@ pub type Payload = [(Key, Value)];
 /// its exit share `id`; only an entry names its `parent`. `time` counts from
 /// the moment the run's trace began. An exit's `payload` carries
 /// `exception` for a failure, `forced` for a span closed before its call
-/// answered, `aborted` for a run a `throw` left, and `dropped_fields` for a
-/// guest span that left fields out.
+/// answered, `aborted` for a run a frontend left without an exception
+/// (`"throw"`, or `"fatal"` for a killed `Thread`), and `dropped_fields` for
+/// a guest span that left fields out.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Event {

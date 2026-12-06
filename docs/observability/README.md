@@ -70,7 +70,7 @@ A span closes with how its work ended. A Service's class is the host's alone, so
 |---|---|
 | a failed call or request | its exception |
 | the guest's | its run's failure; forced when a trap or the Host App ends it |
-| a Service or other call into Ruby that ends the run | the exception the host keeps, as the root; forced for a throw |
+| a Service or other call into Ruby that ends the run | the exception the host keeps, as the root; forced for a throw or a kill |
 | a call whose block the guest trapped in | that trap |
 | one still open when the one around it closes | `forced: true`, keeping what its call learned first, as a request's status |
 | a call the guest gave up | `forced: true`, as it gives up |
@@ -154,7 +154,7 @@ Every way a started run ends reaches the subscribers once it is back in Ruby; a 
 | a kill of the `Thread` running it | `nil` | `aborted: "fatal"` |
 | never started: setting up or writing the request failed | no subscriber is called | no trace is kept |
 
-A run the Host App ends never returns its Snapshot to Ruby, so the ext ends the run and calls the subscribers before raising. A subscriber's own run is then a run of its own, and a `throw` keeps its target. A subscriber failing with a `StandardError` never stops the others. The first to fail becomes the run's error's cause, a warning after a `throw`, or the raised error after a success. Each later one is a warning. An error already caused by the run's keeps the run's error as it was, so no cause loops. Anything else, as an `Interrupt`, is the process's to hear, so it is raised at once.
+A run the Host App ends never returns its Snapshot to Ruby, so the ext ends the run and calls the subscribers before raising. A subscriber's own run is then a run of its own, and a `throw` keeps its target. A subscriber failing with a `StandardError` never stops the others. The first to fail becomes the run's error's cause, a warning after a `throw` or a kill, or the raised error after a success. Each later one is a warning. An error already caused by the run's keeps the run's error as it was, so no cause loops. Anything else, as an `Interrupt`, is the process's to hear, so it is raised at once.
 
 ## Trace Capacity
 

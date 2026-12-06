@@ -79,16 +79,17 @@ module Kobako
         execution
       end
 
-      # Hand +subscribers+ the Execution of a run +exception+ ended, the Host
-      # App's exception, or +nil+ for a +throw+, before it is raised again.
-      # A subscriber failing becomes +exception+'s cause; a +throw+ carries no
+      # Hand +subscribers+ the Execution of a run +exception+ ended, the host
+      # app's exception, or +nil+ for a +throw+ or a killed +Thread+, before
+      # it is raised again or goes on. A subscriber failing becomes
+      # +exception+'s cause; a run left without an exception carries no
       # cause, so a warning says so instead.
       def emit_held(subscribers, execution, exception)
         failure = notify(subscribers, execution, exception)
         return unless failure
         raise exception, cause: cause_of(exception, failure) if exception
 
-        warn_of(failure, "while a throw left the run")
+        warn_of(failure, "while the run was left without an exception")
       end
 
       private
