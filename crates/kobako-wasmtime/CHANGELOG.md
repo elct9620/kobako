@@ -3,11 +3,6 @@
 ## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.22.0...kobako-wasmtime-v0.23.0) (2026-12-06)
 
 
-### ⚠ BREAKING CHANGES
-
-* **observability:** name the record's parts as their precedents do
-* **runtime:** kobako_runtime::sched::Blocking is Parker, registered with register_parker in place of register_blocking; it hands each thread a ThreadParker with park and unpark, and answers interruptible for the thread in place of sched::interruptible. sched::Current is merged into sched::Task: call Task::current() for Current::get(), and signal the Task itself where current.task() was. sched::run_killable is sched::syscall, and sched::pending_fatal_signal is sched::fatal_signal.
-
 ### Features
 
 * **runtime:** count a run's cpu time and the delays it waited on ([ac0b1d9](https://github.com/elct9620/kobako/commit/ac0b1d9762bc5ce46bfeb87fbaef970e178deefa))

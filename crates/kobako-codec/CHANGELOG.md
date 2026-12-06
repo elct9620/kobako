@@ -5,9 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **codec:** Encode::encode now takes &mut Encoder and returns (), and Decode::decode takes &mut Decoder; use kobako_codec::msgpack::to_vec and from_slice for bytes. kobako::msgpack::Value::read, read_sole, and write are gone: use Decode::decode, from_slice, and Encode::encode. Arguments::decode_with_value_budget is gone: build a Decoder with with_value_budget, call Arguments::decode, then Decoder::end.
-* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
-* **codec:** kobako_codec::msgpack::Value and kobako_codec::msgpack::payload::Arguments are now kobako::msgpack::Value and kobako::msgpack::Arguments. Encoder::encode, Encoder::write_value, Decoder::read_value, and Decoder::read_sole_value are gone: use Value::encode, Value::write, Value::read, and Value::read_sole, or read into a Build of your own with Decoder::read_into and read_sole_into.
+* **codec:** `Value` and `payload::Arguments` leave `kobako_codec::msgpack`: use `kobako::msgpack::Value` and `kobako::msgpack::Arguments`, or decode into a type of your own. `Encode::encode` now takes `&mut Encoder` and returns `()`, and `Decode::decode` takes `&mut Decoder`; `kobako_codec::msgpack::to_vec` and `from_slice` turn a value into bytes and back. `Encoder::encode` and `Encoder::write_value` are gone: use `to_vec`, or the `Encoder::write_*` methods. `Decoder::read_value` and `read_sole_value` are gone: `Decoder::read` takes a `Visitor`, whose `visit_seq` and `visit_map` read through `SeqAccess` and `MapAccess`, and `Decoder::end` refuses any bytes after the value. `Arguments::decode_with_value_budget` is gone: build a `Decoder` with `with_value_budget`, call `Arguments::decode`, then `Decoder::end`.
 
 ### Bug Fixes
 

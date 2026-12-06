@@ -5,11 +5,8 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **observability:** name the record's parts as their precedents do
-* **codec:** Encode::encode now takes &mut Encoder and returns (), and Decode::decode takes &mut Decoder; use kobako_codec::msgpack::to_vec and from_slice for bytes. kobako::msgpack::Value::read, read_sole, and write are gone: use Decode::decode, from_slice, and Encode::encode. Arguments::decode_with_value_budget is gone: build a Decoder with with_value_budget, call Arguments::decode, then Decoder::end.
-* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
-* **codec:** kobako_codec::msgpack::Value and kobako_codec::msgpack::payload::Arguments are now kobako::msgpack::Value and kobako::msgpack::Arguments. Encoder::encode, Encoder::write_value, Decoder::read_value, and Decoder::read_sole_value are gone: use Value::encode, Value::write, Value::read, and Value::read_sole, or read into a Build of your own with Decoder::read_into and read_sole_into.
-* **kobako:** `Handles::alloc` returns `Result<u32, HandleExhaustedError>` instead of `Result<u32, Fault>`. `?` inside `Receiver::call` keeps working through `From<HandleExhaustedError> for Fault`; code that mapped the `Fault` itself converts with `Fault::from` first.
+* **codec:** `kobako::msgpack::Value` is the SDK's own type, with the same variants, rather than a re-export of `kobako_codec::msgpack::Value`, and `kobako::msgpack::Arguments` joins it; both implement the codec's `Encode` and `Decode`, so `kobako_codec::msgpack::to_vec` and `from_slice` encode and decode them.
+* **kobako:** `Handles::alloc` fails with `HandleExhaustedError` instead of `Fault`. `?` inside `Receiver::call` keeps working, since `Fault` converts from `HandleExhaustedError`; code that mapped the `Fault` itself converts with `Fault::from` first.
 
 ### Features
 

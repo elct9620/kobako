@@ -5,8 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **observability:** name the record's parts as their precedents do
-* **runtime:** kobako_runtime::sched::Blocking is Parker, registered with register_parker in place of register_blocking; it hands each thread a ThreadParker with park and unpark, and answers interruptible for the thread in place of sched::interruptible. sched::Current is merged into sched::Task: call Task::current() for Current::get(), and signal the Task itself where current.task() was. sched::run_killable is sched::syscall, and sched::pending_fatal_signal is sched::fatal_signal.
+* **runtime:** in the experimental `kobako_runtime::sched`, `Blocking` is `Parker`, registered with `register_parker` in place of `register_blocking`: it hands each thread a `ThreadParker` with `park` and `unpark` where `Blocking` ran a `wait`, says through `is_interruptible` whether any signal ends a wait, and has no `handle_signal`. `Current` is merged into `Task`: call `Task::current()` for `Current::get()`, and use the `Task` itself where `current.task()` was. `run_interruptible` is `run_syscall`, `pending_fatal_signal` is `fatal_signal`, and `exit_to_user_mode` is `exit_to_user_mode_loop`. `run_task` also takes the run's CPU timeout and a `trace::Recorder`, and returns the run's `Pauses` beside its value.
 
 ### Features
 

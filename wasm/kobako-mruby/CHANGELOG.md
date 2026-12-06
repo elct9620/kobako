@@ -3,10 +3,6 @@
 ## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.22.0...kobako-mruby-v0.23.0) (2026-12-06)
 
 
-### ⚠ BREAKING CHANGES
-
-* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
-
 ### Features
 
 * **mruby:** let a script mark its own spans with Kobako.instrument ([c1871dc](https://github.com/elct9620/kobako/commit/c1871dc86cec0991d2331ca1185a33d81d76d0c1))

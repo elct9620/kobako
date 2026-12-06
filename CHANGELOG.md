@@ -6,10 +6,6 @@
 ### ⚠ BREAKING CHANGES
 
 * **sandbox:** `Sandbox#stat(:runs_waiting)` and the `:runs_waiting` key of `Sandbox#stat` are now `:waiting_runs`.
-* **observability:** name the record's parts as their precedents do
-* **codec:** Encode::encode now takes &mut Encoder and returns (), and Decode::decode takes &mut Decoder; use kobako_codec::msgpack::to_vec and from_slice for bytes. kobako::msgpack::Value::read, read_sole, and write are gone: use Decode::decode, from_slice, and Encode::encode. Arguments::decode_with_value_budget is gone: build a Decoder with with_value_budget, call Arguments::decode, then Decoder::end.
-* **codec:** kobako_codec::msgpack::Build is replaced by Visitor, SeqAccess, and MapAccess. Decoder::read_into becomes Decoder::read, which takes the visitor by value; read_sole_into is read followed by Decoder::end; read_sole_items_into is gone: read an array with a visitor whose visit_seq collects the elements.
-* **codec:** kobako_codec::msgpack::Value and kobako_codec::msgpack::payload::Arguments are now kobako::msgpack::Value and kobako::msgpack::Arguments. Encoder::encode, Encoder::write_value, Decoder::read_value, and Decoder::read_sole_value are gone: use Value::encode, Value::write, Value::read, and Value::read_sole, or read into a Build of your own with Decoder::read_into and read_sole_into.
 * **ext:** a process runs as many Sandboxes at once as it has CPUs, and at least two, where it ran as many as its Threads started; a run past that count waits for one to end, so Services that wait, as on a remote API, now bound how many run at once. A Sandbox#eval or #run made inside a Service or a mount's block, or on another Fiber of a Thread whose run is in progress with no Fiber scheduler, raises Kobako::TrapError saying no guest thread is free while every guest thread carries a run, where it ran. Rescue it, or keep such callers fewer than the guest threads.
 
 ### Features
