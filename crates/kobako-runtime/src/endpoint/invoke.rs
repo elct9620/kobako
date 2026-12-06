@@ -4,7 +4,7 @@
 
 use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
 
-use super::buffer::{alloc_and_write, checked_payload_len, lift_list, ReadError, WriteError};
+use super::buffer::{alloc_and_write, checked_payload_len, lift_list, WriteError};
 use super::{GuestInstance, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::error::{InvokeError, Trap};
 use crate::runtime::Entry;
@@ -62,7 +62,7 @@ pub fn write_request<G: GuestInstance>(
 /// empty answer included — has nothing left to attribute, so it is a
 /// `Trap` like every other way of failing to read the result.
 pub fn read_outcome<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<Outcome, Trap> {
-    let bytes = read_answer(guest, ret)?;
+    let bytes = read_answer(guest, ret, "result")?;
     Outcome::decode(&bytes).map_err(|_| {
         Trap::Other(
             if bytes.is_empty() {
@@ -78,25 +78,22 @@ pub fn read_outcome<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<Outcome
 /// Held to the same 16 MiB bound as an Outcome; an answer that does not
 /// frame is a `Trap` the caller treats like any other failed compile.
 pub fn read_compile_reply<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<CompileReply, Trap> {
-    let bytes = read_answer(guest, ret)?;
+    let bytes = read_answer(guest, ret, "result")?;
     CompileReply::decode(&bytes)
         .map_err(|_| Trap::Other("Sandbox produced an unrecognised compile answer".to_string()))
 }
 
-/// The answer the return area at `ret` names.
-fn read_answer<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<Vec<u8>, Trap> {
+/// The guest's `what` the return area at `ret` names, or the trap of one the
+/// host cannot read.
+pub(super) fn read_answer<G: GuestInstance>(
+    guest: &mut G,
+    ret: u32,
+    what: &str,
+) -> Result<Vec<u8>, Trap> {
     let memory = guest
         .memory()
         .ok_or_else(|| Trap::Other(NOT_KOBAKO_RUNTIME_MESSAGE.to_string()))?;
-    lift_list(memory, ret).map_err(|err| {
-        Trap::Other(
-            match err {
-                ReadError::TooLarge => "result payload exceeds the 16 MiB limit",
-                ReadError::OutOfBounds => "the Sandbox result is out of bounds",
-            }
-            .to_string(),
-        )
-    })
+    lift_list(memory, ret).map_err(|err| Trap::Other(err.reason(what)))
 }
 
 /// What a compile answered, to replay in place of `preamble`'s source

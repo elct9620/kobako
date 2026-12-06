@@ -89,6 +89,7 @@ An exception is a class and a message. kobako's own failures have no Ruby except
 | an HTTP request | `HttpError` | the failure's kind, as `Denied` |
 | a name lookup | `LookupError` | the failure's kind, as `NoName` |
 | a yield the guest does not serve | `YieldError` | `Unsupported` |
+| an answer too large for a message, a service's or a block's | `Kobako::SandboxError`, in either Frontend | why the answer could not be carried |
 
 ## Tracepoint Placement
 

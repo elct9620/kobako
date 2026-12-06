@@ -18,10 +18,9 @@ use kobako_transport::envelope::{
     SANDBOX_ERROR,
 };
 
-use super::buffer::{
-    alloc_and_write, checked_payload_len, lift_list, lower_list, read_buffer, ReadError, WriteError,
-};
+use super::buffer::{alloc_and_write, checked_payload_len, lower_list, read_buffer, WriteError};
 use super::instrument::Spans;
+use super::invoke::read_answer;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
 use crate::error::Trap;
@@ -224,7 +223,7 @@ fn reply_to<G: GuestInstance>(
     guest: &mut G,
     req_ptr: i32,
     req_len: i32,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<Vec<u8>, String> {
     let req_bytes = read_request(guest, req_ptr, req_len)?;
     // The endpoint decodes the Envelope, here and in `FrameYielder`, so
     // the frontend never sees a frame; the payload inside it stays bytes
@@ -249,7 +248,8 @@ fn reply_to<G: GuestInstance>(
         }
         Err(_) => {
             return Err(
-                "the guest sent a malformed Call envelope — please report this as a kobako bug",
+                "the guest sent a malformed Call envelope — please report this as a kobako bug"
+                    .to_string(),
             )
         }
     };
@@ -291,7 +291,7 @@ fn reply_to<G: GuestInstance>(
             }
         },
         Err(exception) => (
-            Err("a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug"),
+            Err("a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug".to_string()),
             exception,
         ),
     };
@@ -311,12 +311,10 @@ fn read_request<G: GuestInstance>(
     guest: &mut G,
     req_ptr: i32,
     req_len: i32,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<Vec<u8>, String> {
     let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
-    read_buffer(memory, req_ptr as u32 as usize, req_len as u32 as usize).map_err(|err| match err {
-        ReadError::TooLarge => "request payload exceeds the 16 MiB limit",
-        ReadError::OutOfBounds => "the Sandbox produced an out-of-bounds request",
-    })
+    read_buffer(memory, req_ptr as u32 as usize, req_len as u32 as usize)
+        .map_err(|err| err.reason("request"))
 }
 
 /// Keep a trap the guest raised during a callback into it for the upcall to
@@ -394,18 +392,11 @@ fn drive_yield<G: GuestInstance>(
 /// The answer the guest's block left at `ret`, or the trap of an answer the
 /// host cannot read.
 fn block_answer<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<YieldReply, Trap> {
-    let unreadable = |reason: &str| Trap::Other(reason.to_string());
-    let memory = guest
-        .memory()
-        .ok_or_else(|| unreadable(NOT_KOBAKO_RUNTIME_MESSAGE))?;
-    let reply = lift_list(memory, ret).map_err(|err| {
-        unreadable(match err {
-            ReadError::TooLarge => "block result payload exceeds the 16 MiB limit",
-            ReadError::OutOfBounds => "the Sandbox returned an out-of-bounds block result",
-        })
-    })?;
+    let reply = read_answer(guest, ret, "block result")?;
     if reply.is_empty() {
-        return Err(unreadable("the Sandbox returned an empty block result"));
+        return Err(Trap::Other(
+            "the Sandbox returned an empty block result".to_string(),
+        ));
     }
     YieldReply::decode(&reply).map_err(|err| Trap::Other(err.to_string()))
 }

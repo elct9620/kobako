@@ -40,6 +40,17 @@ pub(super) enum ReadError {
     OutOfBounds,
 }
 
+impl ReadError {
+    /// Why the host could not read the guest's `what`, whichever depth
+    /// carries it.
+    pub(super) fn reason(&self, what: &str) -> String {
+        match self {
+            Self::TooLarge => format!("{what} {OVERSIZED_PAYLOAD_MESSAGE}"),
+            Self::OutOfBounds => format!("the Sandbox produced an out-of-bounds {what}"),
+        }
+    }
+}
+
 /// Take room from the guest's `cabi_realloc` and copy `bytes` into it,
 /// answering the room's address and length.
 pub(super) fn alloc_and_write<G: GuestInstance>(
