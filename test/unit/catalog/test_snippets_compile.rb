@@ -9,7 +9,7 @@ module Kobako
   # no real guest can be made to give on demand.
   class CatalogSnippetsCompileTest < Minitest::Test
     # Records each table it is handed and answers the same thing every time.
-    class AnsweringCompiler
+    class AnswersCompiles
       attr_reader :requests
 
       def initialize(answer)
@@ -27,7 +27,7 @@ module Kobako
 
     # A compile of +table+ on its own thread, held inside the compiler until
     # #release, as an engine a host app brings may take as long as it likes.
-    class HeldCompile
+    class HoldsCompile
       def initialize(table)
         began = Thread::Queue.new
         @release = Thread::Queue.new
@@ -66,7 +66,7 @@ module Kobako
 
     # @behavior S-186
     def test_compiled_source_replays_as_bytecode_and_is_compiled_once
-      compiler = AnsweringCompiler.new(["RITE\x00alpha".b, "RITE\x00beta".b])
+      compiler = AnswersCompiles.new(["RITE\x00alpha".b, "RITE\x00beta".b])
 
       2.times { @table.compile(&compiler) }
 
@@ -78,7 +78,7 @@ module Kobako
     end
 
     def test_compile_hands_the_compiler_the_table
-      compiler = AnsweringCompiler.new(nil)
+      compiler = AnswersCompiles.new(nil)
 
       @table.compile(&compiler)
 
@@ -88,7 +88,7 @@ module Kobako
 
     # @behavior S-187
     def test_source_nothing_compiled_keeps_replaying_and_is_not_compiled_again
-      compiler = AnsweringCompiler.new(nil)
+      compiler = AnswersCompiles.new(nil)
       before = @table.entries
 
       2.times { @table.compile(&compiler) }
@@ -101,7 +101,7 @@ module Kobako
     # @behavior S-195
     def test_a_compile_that_raises_leaves_the_source_replaying
       before = @table.entries
-      second = AnsweringCompiler.new(["unused"])
+      second = AnswersCompiles.new(["unused"])
 
       error = assert_raises(RuntimeError) { @table.compile { raise "engine fault" } }
       @table.compile(&second)
@@ -114,8 +114,8 @@ module Kobako
     # @behavior S-261
     def test_a_compile_holds_up_no_other_invocation
       before = @table.entries
-      second = AnsweringCompiler.new(["unused"])
-      held = HeldCompile.new(@table)
+      second = AnswersCompiles.new(["unused"])
+      held = HoldsCompile.new(@table)
 
       @table.compile(&second)
       during = @table.entries
@@ -129,7 +129,7 @@ module Kobako
     def test_a_table_without_source_asks_for_no_compile
       table = Catalog::Snippets.new
       table.register(binary: "RITE\x00only")
-      compiler = AnsweringCompiler.new(["unused"])
+      compiler = AnswersCompiles.new(["unused"])
 
       table.compile(&compiler)
 

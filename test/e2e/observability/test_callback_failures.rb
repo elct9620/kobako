@@ -13,14 +13,14 @@ class TestObservabilityCallbackFailures < Minitest::Test
   include CallbackSpans
 
   # A Ruby Filesystem whose open fails with no errno.
-  class FailingFilesystem
+  class FailsOpen
     def open(_path, _flags) = raise("no disk")
     def stat(_path) = File.stat(__FILE__)
   end
 
   # @behavior OB-099
   def test_a_ruby_filesystems_failure_with_no_errno_records_the_host_apps_exception
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", FailingFilesystem.new)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", FailsOpen.new)
 
     value, _, exit = eval_rescuing(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
 
@@ -31,14 +31,14 @@ class TestObservabilityCallbackFailures < Minitest::Test
   end
 
   # A Ruby Filesystem whose open fails with an errno preview1 has no code for.
-  class HostDownFilesystem
+  class FailsOpenAsHostDown
     def open(_path, _flags) = raise(Errno::EHOSTDOWN)
     def stat(_path) = File.stat(__FILE__)
   end
 
   # @behavior OB-108
   def test_a_failure_wasi_renames_for_the_guest_records_the_errno_answered
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", HostDownFilesystem.new)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).mount("/m", FailsOpenAsHostDown.new)
 
     value, _, exit = eval_rescuing(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
 

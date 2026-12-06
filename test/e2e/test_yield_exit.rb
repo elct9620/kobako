@@ -9,7 +9,7 @@ class TestE2EYieldExit < Minitest::Test
   include E2eGuestHelper
 
   # Records that its ensure clause ran.
-  class Guarded
+  class RecordsEnsure
     attr_reader :cleaned
 
     def run
@@ -20,7 +20,7 @@ class TestE2EYieldExit < Minitest::Test
   end
 
   # Guards its yield with a bare rescue.
-  class Rescuing
+  class RescuesYield
     def run
       yield
     rescue StandardError
@@ -29,7 +29,7 @@ class TestE2EYieldExit < Minitest::Test
   end
 
   # Yields once more from its ensure clause and keeps what that answered.
-  class Reyielding
+  class YieldsFromEnsure
     attr_reader :second
 
     def run
@@ -43,7 +43,7 @@ class TestE2EYieldExit < Minitest::Test
   # must run that clause as Ruby runs it for a plain method.
   # @behavior T-293
   def test_a_block_exit_runs_the_services_ensure
-    service = Guarded.new
+    service = RecordsEnsure.new
 
     result = eval_with(service, "Probe::Service.run { break :out }")
 
@@ -56,7 +56,7 @@ class TestE2EYieldExit < Minitest::Test
   # stop a `break`, so the guest's exit is never swallowed.
   # @behavior T-294
   def test_a_service_cannot_rescue_a_block_exit
-    result = eval_with(Rescuing.new, "Probe::Service.run { break :out }")
+    result = eval_with(RescuesYield.new, "Probe::Service.run { break :out }")
 
     assert_equal :out, result,
                  "a `break` through Sandbox#eval must answer its value even past a Service " \
@@ -68,7 +68,7 @@ class TestE2EYieldExit < Minitest::Test
   # mruby and CRuby both do.
   # @behavior T-295
   def test_a_yield_from_the_ensure_runs_the_block_before_the_exit_goes_on
-    service = Reyielding.new
+    service = YieldsFromEnsure.new
 
     result = eval_with(service, "Probe::Service.run { |x| break :first if x == 1; :second }")
 

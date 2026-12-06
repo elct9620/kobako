@@ -100,7 +100,7 @@ class TestE2EMemoryBudget < Minitest::Test
 
   # A service answering a call by yielding once, so each round trips both
   # ways.
-  class Echo
+  class YieldsOnce
     def once = yield(1)
   end
 
@@ -124,7 +124,7 @@ class TestE2EMemoryBudget < Minitest::Test
   # @behavior S-262
   def test_a_call_or_a_yield_once_answered_keeps_none_of_the_memory_budget
     peaks = [5_000, 20_000].map do |calls|
-      Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: nil).bind("Echo", Echo.new)
+      Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: nil).bind("Echo", YieldsOnce.new)
                      .eval(format(ROUND_TRIPS, calls: calls)).usage.memory_peak
     end
 

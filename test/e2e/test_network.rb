@@ -89,7 +89,7 @@ class TestE2ENetwork < Minitest::Test
   end
 
   # An entry answering only endpoints, each any object with the fields read.
-  DuckEntry = Struct.new(:endpoints)
+  AnswersEndpoints = Struct.new(:endpoints)
   HostAndPort = Struct.new(:host, :port)
   AddressedEndpoint = Struct.new(:host, :port, :addresses)
 
@@ -101,8 +101,8 @@ class TestE2ENetwork < Minitest::Test
   # @behavior NW-008
   def test_a_duck_typed_endpoint_with_a_port_out_of_range_raises_argument_error
     [70_000, 0, -1].each do |port|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck,
-                                                                  DuckEntry.new([HostAndPort.new("x.example", port)]))
+      entry = AnswersEndpoints.new([HostAndPort.new("x.example", port)])
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, entry)
 
       assert_raises(ArgumentError,
                     "Sandbox#network with an endpoint object whose port is #{port} must refuse the run as an " \
@@ -114,8 +114,8 @@ class TestE2ENetwork < Minitest::Test
   def test_a_duck_typed_endpoint_takes_the_defaults_and_an_ipaddr
     with_http_server do |port, _seen|
       public_port = other_port(port)
-      entry = DuckEntry.new([HostAndPort.new("localhost", public_port),
-                             AddressedEndpoint.new("localhost", port, [IPAddr.new("127.0.0.0/8")])])
+      entry = AnswersEndpoints.new([HostAndPort.new("localhost", public_port),
+                                    AddressedEndpoint.new("localhost", port, [IPAddr.new("127.0.0.0/8")])])
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, entry)
 
       assert_equal [:refused, "201"], sandbox.eval(format(LOCALHOST_GETS, public: public_port, port: port)).value,

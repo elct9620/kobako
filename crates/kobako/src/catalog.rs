@@ -105,12 +105,12 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
-    use crate::receiver::Probe;
+    use crate::receiver::AnswersNothing;
 
     use super::*;
 
     fn bound(catalog: &mut Catalog, path: &str) -> Result<(), Error> {
-        catalog.bind(path, Arc::new(Probe))
+        catalog.bind(path, Arc::new(AnswersNothing))
     }
 
     // @behavior SV-001

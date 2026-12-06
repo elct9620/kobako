@@ -139,9 +139,9 @@ mod tests {
     }
 
     /// A directory answering every call but `setattr` by default.
-    struct NoSetattr;
+    struct LacksSetattr;
 
-    impl FileSystemType for NoSetattr {
+    impl FileSystemType for LacksSetattr {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.d_make_root(crate::vfs::Inode::new(
                 &crate::vfs::Kstat::new(crate::vfs::FileType::Dir, 0),
@@ -151,7 +151,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for NoSetattr {
+    impl InodeOperations for LacksSetattr {
         fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
             Ok(Kstat::new(FileType::Dir, 0))
         }
@@ -160,7 +160,7 @@ mod tests {
     // @behavior RT-186
     #[test]
     fn an_entry_without_setattr_answers_enotsup() {
-        let mount = mount_of(Arc::new(NoSetattr), MountAccess::ReadWrite);
+        let mount = mount_of(Arc::new(LacksSetattr), MountAccess::ReadWrite);
         assert_eq!(
             vfs_utimes(&Arc::default(), &Path::root(mount.mnt()), &times()),
             Err(Errno::Unsupported),

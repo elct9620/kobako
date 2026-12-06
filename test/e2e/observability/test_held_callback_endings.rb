@@ -13,11 +13,11 @@ class TestObservabilityHeldCallbackEndings < Minitest::Test
 
   PRELUDE = <<~RUBY
     require "kobako"
-    class Keeper
+    class KeepsExecution
       attr_reader :execution
       def emit(execution, _error) = @execution = execution
     end
-    class Stopping
+    class InterruptsOpen
       def open(*) = raise(Interrupt)
       def stat(_path) = File.stat(RbConfig.ruby)
     end
@@ -39,17 +39,17 @@ class TestObservabilityHeldCallbackEndings < Minitest::Test
   RUBY
 
   SCRIPT = <<~RUBY
-    filesystem = Keeper.new
+    filesystem = KeepsExecution.new
     begin
-      sandbox(filesystem).mount("/m", Stopping.new).eval('File.read("/m/a")')
+      sandbox(filesystem).mount("/m", InterruptsOpen.new).eval('File.read("/m/a")')
     rescue Interrupt
     end
-    policy = Keeper.new
+    policy = KeepsExecution.new
     tmpfs = Kobako::Filesystem::Tmpfs.new
     catch(:out) { sandbox(policy).mount("/d", tmpfs, access: :read_write) { throw :out }.eval('File.write("/d/a", "x")') }
-    credential = Keeper.new
+    credential = KeepsExecution.new
     catch(:out) { credential_sandbox(credential) { throw :out }.eval(REQUEST) }
-    network = Keeper.new
+    network = KeepsExecution.new
     resolving = Kobako::Network::Mock.new.tap { |m| m.resolve("api.test", to: "93.184.216.34") }
     catch(:out) do
       sandbox(network, network: resolving).network(:web) do |net|

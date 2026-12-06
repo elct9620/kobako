@@ -25,7 +25,7 @@ class TestE2EGuestThreadRefusal < Minitest::Test
     rescue Kobako::TrapError => e
       e.message.include?("#{REFUSAL}")
     end)
-    standing = Standing.new(sandbox)
+    standing = HoldsRuns.new(sandbox)
     outer = Thread.new { sandbox.eval("Host::Nest.call").value }
     arrived.pop
     waiter = standing.fill
@@ -42,7 +42,7 @@ class TestE2EGuestThreadRefusal < Minitest::Test
     sandbox.bind("Host::Yield", -> { Fiber.yield; 1 })
     suspended = Queue.new
     go = Queue.new
-    standing = Standing.new(sandbox)
+    standing = HoldsRuns.new(sandbox)
     beside = Thread.new do
       fiber = Fiber.new { sandbox.eval("Host::Yield.call").value }
       fiber.resume

@@ -8,7 +8,7 @@ class TestE2ERubyFilesystemAppend < Minitest::Test
   include E2eGuestHelper
 
   # One note held in a String, its file opened as +file_class+.
-  class NoteFilesystem
+  class OpensNote
     attr_reader :note
 
     def initialize(file_class)
@@ -21,7 +21,7 @@ class TestE2ERubyFilesystemAppend < Minitest::Test
   end
 
   # A file answering the write subset without an append.
-  class NoteFile
+  class LacksAppend
     def initialize(note) = @note = note
 
     def pread(length, offset) = @note.byteslice(offset, length)
@@ -33,9 +33,9 @@ class TestE2ERubyFilesystemAppend < Minitest::Test
     end
   end
 
-  # A NoteFile appending in one step, answering where the file then ends,
+  # The same file appending in one step, answering where the file then ends,
   # and keeping each append it took.
-  class AppendingFile < NoteFile
+  class AppendsAtOnce < LacksAppend
     class << self
       attr_accessor :appends
     end
@@ -57,18 +57,18 @@ class TestE2ERubyFilesystemAppend < Minitest::Test
   # only the append the file kept shows which way they went.
   # @behavior RF-018
   def test_a_script_appends_through_a_ruby_filesystems_file
-    AppendingFile.appends = []
-    filesystem = NoteFilesystem.new(AppendingFile)
+    AppendsAtOnce.appends = []
+    filesystem = OpensNote.new(AppendsAtOnce)
     run_script(filesystem, APPEND)
 
-    assert_equal ["hello world", [" world"]], [filesystem.note, AppendingFile.appends],
+    assert_equal ["hello world", [" world"]], [filesystem.note, AppendsAtOnce.appends],
                  "IO#write to a file opened to append through a Ruby Filesystem must land at its end " \
                  "through the file's append"
   end
 
   # @behavior RF-019
   def test_a_ruby_filesystems_file_without_append_refuses_an_append
-    filesystem = NoteFilesystem.new(NoteFile)
+    filesystem = OpensNote.new(LacksAppend)
     answer = run_script(filesystem, "begin; #{APPEND}; rescue Errno::ENOTSUP; \"refused\"; end")
 
     assert_equal %w[refused hello], [answer, filesystem.note],

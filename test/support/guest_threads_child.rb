@@ -16,7 +16,7 @@ module GuestThreadsChild
     WASM = ENV.fetch("KOBAKO_WASM")
 
     # Runs of +sandbox+ standing in a Service until the script lets each go on.
-    class Standing
+    class HoldsRuns
       attr_reader :threads
 
       def initialize(sandbox)
@@ -89,7 +89,7 @@ module GuestThreadsChild
   # answer, and how many were refused a guest thread.
   NAPPING_FIBERS = <<~RUBY
     require "async"
-    counted = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
+    counted = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
     waiter = counted.fill
     counted.release_all(more: 1)
     (counted.threads + [waiter]).each(&:join)

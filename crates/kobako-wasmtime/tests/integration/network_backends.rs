@@ -25,12 +25,12 @@ const OTHER_PUBLIC: [u8; 4] = [93, 184, 216, 35];
 /// A family refusing every dial and a resolver answering two names, each
 /// recording what it was asked.
 #[derive(Default)]
-struct Recorded {
+struct RecordsCalls {
     dialed: Mutex<Vec<SocketAddr>>,
     resolved: Mutex<Vec<String>>,
 }
 
-impl ProtocolFamily for Recorded {
+impl ProtocolFamily for RecordsCalls {
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
         self.dialed.lock().unwrap().push(addr);
         Err(io::ErrorKind::ConnectionRefused.into())
@@ -41,7 +41,7 @@ impl ProtocolFamily for Recorded {
     }
 }
 
-impl Resolver for Recorded {
+impl Resolver for RecordsCalls {
     fn resolve(&self, name: &str) -> Resolving {
         self.resolved.lock().unwrap().push(name.to_string());
         Box::pin(std::future::ready(Ok(vec![match name {
@@ -226,7 +226,7 @@ fn a_mocks_held_name_answers_once_its_hold_ends() {
 // @behavior NW-211
 #[test]
 fn a_host_apps_own_backends_dial_and_resolve_beneath_the_rules() {
-    let recorded = Arc::new(Recorded::default());
+    let recorded = Arc::new(RecordsCalls::default());
     let backends = Backends::new(recorded.clone(), recorded.clone());
     let Some(driver) = support::bundled_driver_with(|config| config.network = backends) else {
         return;

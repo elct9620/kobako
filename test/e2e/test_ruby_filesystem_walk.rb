@@ -9,7 +9,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
 
   # One file three directories deep, recording each path its `stat` is
   # asked about.
-  class DeepFilesystem
+  class HoldsDeepFile
     DIRECTORIES = ["", "a", "a/b", "a/b/c"].freeze
 
     attr_reader :asked
@@ -38,7 +38,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   # read itself asks the object nothing more.
   # @behavior RF-022
   def test_a_path_through_directories_asks_stat_about_each_name
-    filesystem = DeepFilesystem.new
+    filesystem = HoldsDeepFile.new
     Kobako::Sandbox.new(wasm_path: REAL_WASM)
                    .mount("/data", filesystem, access: :read)
                    .eval('File.read("/data/a/b/c/note.txt")')
@@ -48,14 +48,14 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
                  "once about each name on the way, and again about the file once open"
   end
 
-  # A DeepFilesystem vouching that only the guest changes it.
-  class ExclusiveDeepFilesystem < DeepFilesystem
+  # The same deep file, vouching that only the guest changes it.
+  class ClaimsExclusive < HoldsDeepFile
     def exclusive? = true
   end
 
   # @behavior RF-040
   def test_an_exclusive_filesystem_is_asked_about_a_directory_once
-    filesystem = ExclusiveDeepFilesystem.new
+    filesystem = ClaimsExclusive.new
     Kobako::Sandbox.new(wasm_path: REAL_WASM)
                    .mount("/data", filesystem, access: :read)
                    .eval('2.times { File.read("/data/a/b/c/note.txt") }')
@@ -65,15 +65,15 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
                  "exclusive? answers true must ask its stat about each directory once"
   end
 
-  # A DeepFilesystem that cannot say whether only the guest changes it.
-  class UnsureDeepFilesystem < DeepFilesystem
+  # The same deep file, unable to say whether only the guest changes it.
+  class FailsExclusive < HoldsDeepFile
     def exclusive? = raise(IOError, "cannot tell")
   end
 
   # @behavior RF-041
   def test_what_exclusive_raises_reaches_the_mount
     err = assert_raises(IOError) do
-      Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", UnsureDeepFilesystem.new, access: :read)
+      Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", FailsExclusive.new, access: :read)
     end
 
     assert_equal "cannot tell", err.message,
@@ -84,7 +84,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   # @behavior RF-026
   def test_a_directory_reports_the_size_its_stat_answers
     size = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                          .mount("/data", DeepFilesystem.new, access: :read)
+                          .mount("/data", HoldsDeepFile.new, access: :read)
                           .eval('File.size("/data/a/b")').value
 
     assert_equal 7, size,
@@ -94,7 +94,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
 
   # A file whose +size+ differs from what its Filesystem's +stat+ answers, so
   # a script tells which of them answered.
-  class SizedApartFilesystem
+  class SizesApart
     # One open file, answering a size of its own.
     OpenFile = Data.define(:bytes) do
       def size = bytes.bytesize
@@ -130,7 +130,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   # @behavior RF-027
   def test_an_open_file_keeps_its_answers_apart_from_its_paths
     sizes = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                           .mount("/data", SizedApartFilesystem.new, access: :read_write)
+                           .mount("/data", SizesApart.new, access: :read_write)
                            .eval(SIZES_APART).value
 
     assert_equal [5, 105, 5], sizes,
@@ -140,7 +140,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
 
   # A directory that becomes a file under the same inode number once a file in
   # it opens, while still answering for the name beneath it.
-  class KindChangingFilesystem
+  class ChangesKind
     def open(_path, _flags)
       @replaced = true
       StringIO.new(+"held")
@@ -161,7 +161,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   # @behavior RF-035
   def test_a_name_whose_kind_changed_is_found_afresh
     exists = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                            .mount("/data", KindChangingFilesystem.new, access: :read)
+                            .mount("/data", ChangesKind.new, access: :read)
                             .eval('held = File.open("/data/dir/inner"); [File.exist?("/data/dir/inner"), held.read]')
                             .value
 

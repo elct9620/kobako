@@ -8,7 +8,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   include E2eGuestHelper
 
   # A Ruby Filesystem whose open raises the Errno it is handed.
-  class RaisingFilesystem
+  class RaisesOnOpen
     def initialize(error) = @error = error
     def open(_path, _flags) = raise(@error)
     def stat(_path) = File.stat(__FILE__)
@@ -59,7 +59,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   end
 
   # A Ruby Filesystem whose stat names no identity.
-  class NamelessFilesystem
+  class StatsNoIdentity
     Stat = Data.define(:directory?, :size)
 
     def open(path, _flags) = raise(Errno::ENOENT, path)
@@ -70,13 +70,13 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   # lacking the method fails the call.
   # @behavior RF-017
   def test_a_ruby_filesystems_stat_names_an_identity
-    assert_equal "Errno::EIO", read_class(NamelessFilesystem.new),
+    assert_equal "Errno::EIO", read_class(StatsNoIdentity.new),
                  "a read through Sandbox#eval of a Ruby Filesystem whose stat answers no ino must raise " \
                  "Errno::EIO in the script"
   end
 
   # A Ruby Filesystem whose root lists +names+.
-  class ListingFilesystem
+  class ListsNames
     Stat = Data.define(:directory?, :size, :ino)
 
     def initialize(names) = @names = names
@@ -88,7 +88,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   # Dir.children answers a Linux host's name as its bytes, whatever they spell.
   # @behavior RF-044
   def test_a_name_that_is_not_utf8_fails_the_listing_as_an_illegal_sequence
-    filesystem = ListingFilesystem.new(["f", "b\xFF".b.force_encoding(Encoding::UTF_8)])
+    filesystem = ListsNames.new(["f", "b\xFF".b.force_encoding(Encoding::UTF_8)])
     listed = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
                             .eval('begin; Dir.children("/data"); rescue SystemCallError => e; e.class.to_s; end').value
 
@@ -99,7 +99,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
 
   private
 
-  def rescued_class(error) = read_class(RaisingFilesystem.new(error))
+  def rescued_class(error) = read_class(RaisesOnOpen.new(error))
 
   def read_class(filesystem)
     Kobako::Sandbox.new(wasm_path: REAL_WASM)

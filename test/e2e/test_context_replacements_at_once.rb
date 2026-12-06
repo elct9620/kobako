@@ -19,7 +19,7 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
 
   # A network entry that refuses every lookup, recording which tenant's
   # entry judged which name.
-  RecordingEntry = Struct.new(:tenant, :judged) do
+  RecordsJudgments = Struct.new(:tenant, :judged) do
     def resolve?(name)
       judged << [tenant, name]
       false
@@ -41,7 +41,7 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
   # @behavior NW-234
   def test_invocations_at_once_each_reach_only_the_entry_their_own_context_gave
     judged = Queue.new
-    sandbox = releasing_sandbox.network(:api, RecordingEntry.new(:shared, judged))
+    sandbox = releasing_sandbox.network(:api, RecordsJudgments.new(:shared, judged))
     at_once { |tenant, round| look_up_through_own_entry(sandbox, tenant, round, judged) }
 
     assert_equal expected_lookups, drain(judged),
@@ -74,7 +74,7 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
   end
 
   def look_up_through_own_entry(sandbox, tenant, round, judged)
-    own = RecordingEntry.new(tenant, judged)
+    own = RecordsJudgments.new(tenant, judged)
     sandbox.eval(format(LOOKUP_SCRIPT, tenant: tenant)) { |ctx| ctx.network(:api, own) && round.meet }
   end
 

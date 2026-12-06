@@ -13,15 +13,15 @@ use kobako::{ArgumentKind, Error, Fault, Handles, RunPayload, Sandbox, Yielder};
 /// A host object that answers `"reached"` and records that the guest
 /// called it.
 #[derive(Clone, Default)]
-struct Probe(Arc<AtomicBool>);
+struct RecordsReach(Arc<AtomicBool>);
 
-impl Probe {
+impl RecordsReach {
     fn reached(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
 }
 
-impl ValueReceiver for Probe {
+impl ValueReceiver for RecordsReach {
     fn call(
         &self,
         _method: &str,
@@ -37,7 +37,7 @@ impl ValueReceiver for Probe {
 
 /// A Sandbox whose `Worker` entrypoint calls the bound `Probe` first, so a
 /// run the guest began leaves the probe reached.
-fn sandbox_reaching(probe: &Probe) -> Option<Sandbox> {
+fn sandbox_reaching(probe: &RecordsReach) -> Option<Sandbox> {
     let mut sandbox = real_sandbox()?;
     sandbox
         .bind("Probe", probe.clone().into_receiver())
@@ -57,7 +57,7 @@ fn a_run_argument_carrying_a_written_handle_fails_before_the_guest_runs() {
         Value::Map(vec![(Value::Str("k".into()), Value::Handle(1))]),
     ];
     for value in written {
-        let probe = Probe::default();
+        let probe = RecordsReach::default();
         let Some(sandbox) = sandbox_reaching(&probe) else {
             return;
         };
@@ -89,7 +89,7 @@ fn a_run_argument_carrying_a_written_handle_fails_before_the_guest_runs() {
 // @behavior T-389
 #[test]
 fn a_host_object_handed_to_run_still_crosses_as_a_capability_reference() {
-    let probe = Probe::default();
+    let probe = RecordsReach::default();
     let Some(mut sandbox) = real_sandbox() else {
         return;
     };

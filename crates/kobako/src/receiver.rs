@@ -82,10 +82,10 @@ pub trait Receiver: Any + Send + Sync {
 /// standing at a path or in a Handle table rather than a Service with
 /// behaviour. Byte-level, so those tests stand without a payload codec.
 #[cfg(test)]
-pub(crate) struct Probe;
+pub(crate) struct AnswersNothing;
 
 #[cfg(test)]
-impl Receiver for Probe {
+impl Receiver for AnswersNothing {
     fn call(
         &self,
         _method: &str,

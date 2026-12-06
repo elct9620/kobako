@@ -13,7 +13,7 @@ class TestE2EHandleRestoration < Minitest::Test
 
   # Stateful host object bound behind Source::Get so restoration pins
   # identity, not just equality.
-  class Greeter
+  class Greets
     def initialize(name) = (@name = name)
     def greet = "hi,#{@name}"
   end
@@ -22,7 +22,7 @@ class TestE2EHandleRestoration < Minitest::Test
   # equality.
   # @behavior T-054
   def test_returned_handle_is_restored_to_the_original_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
 
@@ -35,7 +35,7 @@ class TestE2EHandleRestoration < Minitest::Test
 
   # @behavior T-055
   def test_returned_handle_is_restored_inside_nested_containers
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
 
@@ -52,7 +52,7 @@ class TestE2EHandleRestoration < Minitest::Test
   # Kobako::Handle where it expects the object.
   # @behavior T-056
   def test_returned_handle_is_restored_in_hash_key_position
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
 
@@ -69,7 +69,7 @@ class TestE2EHandleRestoration < Minitest::Test
   # the yield site received.
   # @behavior T-057
   def test_returned_handle_is_restored_on_the_yield_block_result
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     captured = nil
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
@@ -86,7 +86,7 @@ class TestE2EHandleRestoration < Minitest::Test
   # guest's own reference all along.
   # @behavior T-058
   def test_broken_handle_returns_to_guest_and_still_routes_to_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
     sandbox.bind("Probe::Each", ->(items, &blk) { items.each(&blk) })

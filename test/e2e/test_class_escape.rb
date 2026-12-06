@@ -31,7 +31,7 @@ class TestE2EClassEscape < Minitest::Test
   # specific, non-default choice that would hand a guest an unwrappable
   # domain class. +File+ is the worst case: +File.popen+ inherits +IO+'s
   # singleton surface.
-  class TagService
+  class ReturnsClasses
     def backend_type = File
     def meta = Kernel
   end
@@ -52,7 +52,7 @@ class TestE2EClassEscape < Minitest::Test
   # @behavior T-132
   def test_returned_class_is_refused_at_the_mint_point
     sandbox = real_sandbox
-    sandbox.bind("App::Store", TagService.new)
+    sandbox.bind("App::Store", ReturnsClasses.new)
     err = assert_raises(Kobako::ServiceError,
                         "a Service returning a bare Class must be refused, not minted into a Handle") do
       sandbox.eval("App::Store.backend_type").value
@@ -64,7 +64,7 @@ class TestE2EClassEscape < Minitest::Test
   # @behavior T-132
   def test_returned_module_is_refused_at_the_mint_point
     sandbox = real_sandbox
-    sandbox.bind("App::Store", TagService.new)
+    sandbox.bind("App::Store", ReturnsClasses.new)
     err = assert_raises(Kobako::ServiceError,
                         "a Service returning a bare Module must be refused, not minted into a Handle") do
       sandbox.eval("App::Store.meta").value
@@ -78,7 +78,7 @@ class TestE2EClassEscape < Minitest::Test
   # @behavior T-132
   def test_returned_class_cannot_be_driven_to_host_command_output
     sandbox = real_sandbox
-    sandbox.bind("App::Store", TagService.new)
+    sandbox.bind("App::Store", ReturnsClasses.new)
     script = %(App::Store.backend_type.popen("echo #{SENTINEL}").read)
     err = assert_raises(Kobako::ServiceError,
                         "a File.popen chain through a returned Class must be refused before any process runs") do

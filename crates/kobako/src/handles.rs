@@ -147,21 +147,21 @@ impl DetachedHandles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::receiver::Probe;
+    use crate::receiver::AnswersNothing;
 
     // @behavior T-009
     #[test]
     fn ids_start_at_one_and_increase_monotonically() {
         let mut table = HandleTable::default();
-        assert_eq!(table.alloc(Arc::new(Probe)), Ok(1));
-        assert_eq!(table.alloc(Arc::new(Probe)), Ok(2));
+        assert_eq!(table.alloc(Arc::new(AnswersNothing)), Ok(1));
+        assert_eq!(table.alloc(Arc::new(AnswersNothing)), Ok(2));
     }
 
     // @behavior T-012 T-185
     #[test]
     fn the_millionth_handle_is_issued_and_the_next_is_refused() {
         let mut table = HandleTable::default();
-        let object: Arc<dyn Receiver> = Arc::new(Probe);
+        let object: Arc<dyn Receiver> = Arc::new(AnswersNothing);
         let last = (0..1_000_000).map(|_| table.alloc(object.clone())).last();
         let past = table.alloc(object);
         assert_eq!(
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn get_rejects_the_zero_sentinel_and_unissued_ids() {
         let mut table = HandleTable::default();
-        table.alloc(Arc::new(Probe)).unwrap();
+        table.alloc(Arc::new(AnswersNothing)).unwrap();
         assert!(table.get(0).is_none());
         assert!(table.get(2).is_none());
     }
@@ -196,7 +196,7 @@ mod tests {
     fn facade_round_trips_an_object_through_alloc_and_resolve() {
         let table = Mutex::new(HandleTable::default());
         let handles = Handles::new(&table);
-        let object: Arc<dyn Receiver> = Arc::new(Probe);
+        let object: Arc<dyn Receiver> = Arc::new(AnswersNothing);
         let token = handles.alloc(object.clone()).unwrap();
         let resolved = handles.resolve(token).expect("the id is live");
         assert!(
@@ -210,13 +210,13 @@ mod tests {
     fn a_resolved_receiver_downcasts_to_its_concrete_type() {
         let table = Mutex::new(HandleTable::default());
         let handles = Handles::new(&table);
-        let token = handles.alloc(Arc::new(Probe)).unwrap();
+        let token = handles.alloc(Arc::new(AnswersNothing)).unwrap();
         let resolved = handles.resolve(token).expect("the id is live");
 
         let any: Arc<dyn std::any::Any + Send + Sync> = resolved;
 
         assert!(
-            any.downcast::<Probe>().is_ok(),
+            any.downcast::<AnswersNothing>().is_ok(),
             "a resolved Handle through the Any upcast must recover the concrete receiver type"
         );
     }

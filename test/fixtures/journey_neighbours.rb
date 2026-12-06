@@ -53,7 +53,7 @@ def bind_for(at) = Kobako::Filesystem::Bind.new(File.join(HOST, "b#{at}"))
 
 # What each neighbour says it holds; every one goes round for as long as
 # the process lives.
-class Crowd
+class RecordsHolds
   attr_reader :said
 
   def initialize
@@ -73,7 +73,7 @@ class SaysAsking
   def now = (@queue << true) && nil
 end
 
-CROWD = Crowd.new
+CROWD = RecordsHolds.new
 SHARED = Kobako::Filesystem::Tmpfs.new("p/keep" => "k")
 
 # Each neighbour builds what it writes or reads once: mruby collects by its

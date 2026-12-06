@@ -9,21 +9,21 @@ class TestE2ERubyFilesystemTruncate < Minitest::Test
 
   # One note, emptied when its open is handed TRUNC. Its file answers no
   # truncate, which the runtime would report as read-only if it asked.
-  class NoteFilesystem
+  class EmptiesOnTrunc
     attr_reader :note
 
     def initialize(note) = @note = +note
 
     def open(_path, flags)
       @note.clear if flags.anybits?(File::TRUNC)
-      NoteFile.new(@note)
+      LacksTruncate.new(@note)
     end
 
     def stat(path) = FilesystemStat.new(directory: path.empty?, size: @note.bytesize, ino: path.empty? ? 1 : 2)
   end
 
   # The note, open.
-  class NoteFile
+  class LacksTruncate
     def initialize(note) = @note = note
 
     def pread(length, offset) = @note.byteslice(offset, length)
@@ -38,7 +38,7 @@ class TestE2ERubyFilesystemTruncate < Minitest::Test
 
   # @behavior RF-033
   def test_a_truncating_open_is_answered_by_the_ruby_objects_open
-    filesystem = NoteFilesystem.new("older and longer")
+    filesystem = EmptiesOnTrunc.new("older and longer")
     Kobako::Sandbox.new(wasm_path: REAL_WASM)
                    .mount("/data", filesystem, access: :read_write)
                    .eval('File.open("/data/note.txt", "w") { |file| file.write("new") }; nil')
@@ -49,7 +49,7 @@ class TestE2ERubyFilesystemTruncate < Minitest::Test
   end
 
   # A note whose inode number a replacement changes.
-  class ReplacedFilesystem < NoteFilesystem
+  class ReplacesIno < EmptiesOnTrunc
     def replace = @ino = 3
 
     def stat(path) = FilesystemStat.new(directory: path.empty?, size: note.bytesize, ino: path.empty? ? 1 : @ino || 2)
@@ -57,7 +57,7 @@ class TestE2ERubyFilesystemTruncate < Minitest::Test
 
   # @behavior RF-034
   def test_an_open_reaches_only_the_entry_it_judged
-    filesystem = ReplacedFilesystem.new("judged")
+    filesystem = ReplacesIno.new("judged")
     judged = lambda { |_path, _access|
       filesystem.replace
       true

@@ -17,7 +17,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # The one file +f+ under inode number +ino+, on one device however many times
   # it mounts.
-  class OneFileFilesystem
+  class HoldsOneFile
     def initialize(ino)
       @ino = ino
     end
@@ -33,7 +33,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # A directory listing +a+ and +gone+, where +gone+ went before a stat after
   # the listing reaches it, as an entry another writer moves away does.
-  class VanishingFilesystem
+  class VanishesAfterListing
     def initialize = @asked = Hash.new(0)
 
     def open(_path, _flags) = StringIO.new(+"")
@@ -61,7 +61,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # The inode number preview1 hands a fixture guest, and what a script reads.
   def both_readings(ino)
-    filesystem = OneFileFilesystem.new(ino)
+    filesystem = HoldsOneFile.new(ino)
     [sandbox(FIXTURE, filesystem).eval("").value[4],
      Integer(sandbox(REAL_WASM, filesystem).eval('File.stat("/f").ino.to_s').value)]
   end
@@ -114,7 +114,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   # @behavior FL-110
   def test_file_identical_matches_nothing_to_an_entry_reporting_no_inode_number
-    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", OneFileFilesystem.new(0))
+    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", HoldsOneFile.new(0))
                             .eval('[File.stat("/m/f").ino, File.identical?("/m/f", "/m/f")]').value
 
     assert_equal [0, false], answer,
@@ -124,7 +124,7 @@ class TestE2EFileStatIno < Minitest::Test
   # @behavior RT-429
   def test_a_hermetic_listing_reads_every_name_past_an_entry_gone_since
     children = %i[hermetic permissive].map do |profile|
-      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/m", VanishingFilesystem.new)
+      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/m", VanishesAfterListing.new)
                      .eval('Dir.children("/m")').value
     end
 

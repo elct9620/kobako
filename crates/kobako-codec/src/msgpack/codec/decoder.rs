@@ -962,16 +962,16 @@ mod tests {
     }
 
     /// Reads an array's first element and stops.
-    struct FirstOnly;
+    struct ReadsFirstElement;
 
-    impl Visitor for FirstOnly {
+    impl Visitor for ReadsFirstElement {
         type Value = ();
 
         fn visit_i64(self, _: i64) -> Result<(), Error> {
             Ok(())
         }
         fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<(), Error> {
-            seq.next_element_seed(FirstOnly).map(|_| ())
+            seq.next_element_seed(ReadsFirstElement).map(|_| ())
         }
     }
 
@@ -980,7 +980,7 @@ mod tests {
         // [1, 2]: the visitor reads only the 1.
         let mut decoder = Decoder::new(&[0x92, 0x01, 0x02]);
         assert!(
-            matches!(decoder.read(FirstOnly), Err(Error::Malformed(_))),
+            matches!(decoder.read(ReadsFirstElement), Err(Error::Malformed(_))),
             "an array whose visitor stops before its last element must be refused, \
              or the next read would start inside it"
         );
@@ -991,7 +991,7 @@ mod tests {
         // "a", a str the visitor has no `visit_str` for.
         let mut decoder = Decoder::new(&[0xa1, b'a']);
         assert!(
-            matches!(decoder.read(FirstOnly), Err(Error::Malformed(_))),
+            matches!(decoder.read(ReadsFirstElement), Err(Error::Malformed(_))),
             "a value of a type the visitor does not take must be refused, not dropped"
         );
     }
@@ -999,7 +999,9 @@ mod tests {
     #[test]
     fn end_refuses_bytes_left_after_the_value() {
         let mut decoder = Decoder::new(&[0x01, 0x02]);
-        decoder.read(FirstOnly).expect("the first value reads");
+        decoder
+            .read(ReadsFirstElement)
+            .expect("the first value reads");
         assert!(
             matches!(decoder.end(), Err(Error::Malformed(_))),
             "bytes left after the payload value must be refused"
@@ -1007,16 +1009,16 @@ mod tests {
     }
 
     /// Reads a map's first key and stops before its value.
-    struct KeyOnly;
+    struct ReadsFirstKey;
 
-    impl Visitor for KeyOnly {
+    impl Visitor for ReadsFirstKey {
         type Value = ();
 
         fn visit_i64(self, _: i64) -> Result<(), Error> {
             Ok(())
         }
         fn visit_map<A: MapAccess>(self, mut map: A) -> Result<(), Error> {
-            map.next_key_seed(KeyOnly).map(|_| ())
+            map.next_key_seed(ReadsFirstKey).map(|_| ())
         }
     }
 
@@ -1025,7 +1027,7 @@ mod tests {
         // {1 => 2}: the visitor reads the key and not its value.
         let mut decoder = Decoder::new(&[0x81, 0x01, 0x02]);
         assert!(
-            matches!(decoder.read(KeyOnly), Err(Error::Malformed(_))),
+            matches!(decoder.read(ReadsFirstKey), Err(Error::Malformed(_))),
             "a map whose visitor stops after a key must be refused, \
              or the next read would start at that key's value"
         );

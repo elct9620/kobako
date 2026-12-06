@@ -53,12 +53,12 @@ mod tests {
 
     /// A raw yielder answering from a canned script, recording
     /// what the Yielder sent into the guest.
-    struct ScriptedYielder {
+    struct RepliesFromScript {
         replies: VecDeque<Result<YieldReply, Trap>>,
         sent: Vec<Vec<u8>>,
     }
 
-    impl RawYielder for ScriptedYielder {
+    impl RawYielder for RepliesFromScript {
         fn frame(&self) -> u32 {
             0
         }
@@ -69,8 +69,8 @@ mod tests {
         }
     }
 
-    fn script(replies: Vec<YieldReply>) -> ScriptedYielder {
-        ScriptedYielder {
+    fn script(replies: Vec<YieldReply>) -> RepliesFromScript {
+        RepliesFromScript {
             replies: replies.into_iter().map(Ok).collect(),
             sent: Vec::new(),
         }

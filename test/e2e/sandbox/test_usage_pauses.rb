@@ -13,7 +13,7 @@ class TestSandboxUsagePauses < Minitest::Test
 
   # A Service that sleeps, and yields to a block once it has, keeping how long
   # the block took.
-  class Napper
+  class Naps
     attr_reader :block_took
 
     def nap = sleep(NAP)
@@ -75,7 +75,7 @@ class TestSandboxUsagePauses < Minitest::Test
 
   # @behavior S-271
   def test_a_block_a_service_yields_to_counts_in_the_cpu_time
-    napper = Napper.new
+    napper = Naps.new
     usage = napping("Host::Napper.nap_then_yield { (1..300_000).reduce(:+) }", napper).usage
 
     assert_operator usage.cpu_time, :>=, napper.block_took / 2,
@@ -86,7 +86,7 @@ class TestSandboxUsagePauses < Minitest::Test
 
   def permissive(**) = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive, **)
 
-  def napping(script, napper = Napper.new)
+  def napping(script, napper = Naps.new)
     sandbox = permissive
     sandbox.bind("Host::Napper", napper)
     sandbox.eval(script)

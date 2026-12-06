@@ -45,9 +45,9 @@ fn text(value: Value) -> String {
 }
 
 /// A runtime that presents no filesystem, so it never reaches a guest.
-struct NoFilesystem;
+struct LacksFilesystem;
 
-impl Runtime for NoFilesystem {
+impl Runtime for LacksFilesystem {
     fn invoke(
         &self,
         _entry: Entry<'_>,
@@ -167,7 +167,7 @@ fn a_mount_nested_inside_another_reaches_its_own_filesystem() {
 // @behavior MT-006
 #[test]
 fn a_runtime_presenting_no_filesystem_refuses_the_mount() {
-    let mut sandbox = Sandbox::with_runtime(NoFilesystem, Profile::Hermetic).unwrap();
+    let mut sandbox = Sandbox::with_runtime(LacksFilesystem, Profile::Hermetic).unwrap();
 
     assert!(
         matches!(
@@ -302,11 +302,11 @@ fn a_context_replaces_a_mount_for_its_invocation_only() {
 
 /// One read-only file, `note.txt`, written against `kobako::filesystem`
 /// alone, as a Host App brings a Filesystem of its own.
-struct OneNote(&'static [u8]);
+struct HoldsOneNote(&'static [u8]);
 
-struct NoteFile(&'static [u8]);
+struct ReadsNote(&'static [u8]);
 
-impl FileOperations for NoteFile {
+impl FileOperations for ReadsNote {
     fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
         let rest = self.0.get(iocb.pos as usize..).unwrap_or_default();
         let read = rest.len().min(buf.len());
@@ -321,14 +321,14 @@ impl FileOperations for NoteFile {
 }
 
 /// The directory holding `note.txt`.
-impl FileSystemType for OneNote {
+impl FileSystemType for HoldsOneNote {
     fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
         sb.d_make_root(Inode::new(&Kstat::new(FileType::Dir, 0), self));
         Ok(())
     }
 }
 
-impl InodeOperations for OneNote {
+impl InodeOperations for HoldsOneNote {
     fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
         Ok(Kstat::new(FileType::Dir, 0))
     }
@@ -337,21 +337,21 @@ impl InodeOperations for OneNote {
         Ok(match dentry.name().as_str() {
             "note.txt" => {
                 let found = Kstat::new(FileType::RegFile, self.0.len() as u64);
-                Lookup::Found(Inode::new(&found, Arc::new(Note(self.0))))
+                Lookup::Found(Inode::new(&found, Arc::new(OpensNote(self.0))))
             }
             _ => Lookup::Absent,
         })
     }
 
     fn open(&self, _dentry: &Dentry, _options: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-        Ok(Box::new(NoteDir))
+        Ok(Box::new(ListsNote))
     }
 }
 
 /// The directory holding `note.txt`, open.
-struct NoteDir;
+struct ListsNote;
 
-impl FileOperations for NoteDir {
+impl FileOperations for ListsNote {
     fn has_iterate_shared(&self) -> bool {
         true
     }
@@ -368,15 +368,15 @@ impl FileOperations for NoteDir {
 }
 
 /// `note.txt` itself.
-struct Note(&'static [u8]);
+struct OpensNote(&'static [u8]);
 
-impl InodeOperations for Note {
+impl InodeOperations for OpensNote {
     fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
         Ok(Kstat::new(FileType::RegFile, self.0.len() as u64))
     }
 
     fn open(&self, _dentry: &Dentry, _options: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-        Ok(Box::new(NoteFile(self.0)))
+        Ok(Box::new(ReadsNote(self.0)))
     }
 }
 
@@ -389,7 +389,7 @@ fn a_filesystem_a_rust_host_app_writes_mounts_like_the_kinds_kobako_ships() {
     sandbox
         .mount(
             "/data",
-            Filesystem::new(OneNote(b"written in rust")).expect("the instance must stand"),
+            Filesystem::new(HoldsOneNote(b"written in rust")).expect("the instance must stand"),
             Access::Read,
         )
         .unwrap();

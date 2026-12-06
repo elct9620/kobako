@@ -12,7 +12,7 @@ class TestE2EForkBesideARun < Minitest::Test
   BESIDE_A_WAITING_RUN = <<~RUBY
     print(%i[hold release].map do |gvl|
       queue = Queue.new
-      blocker = Blocker.new(queue)
+      blocker = BlocksUntilFilled.new(queue)
       blocked = Kobako::Sandbox.new(wasm_path: WASM, gvl: gvl).bind("Blocker", blocker)
       run = Thread.new { blocked.eval("Blocker.wait; :ended").value }
       blocker.await_arrival

@@ -10,7 +10,7 @@ require "test_helper"
 class TestE2EHandleImmutable < Minitest::Test
   include E2eGuestHelper
 
-  class Greeter
+  class Greets
     def initialize(name) = (@name = name)
     def greet = "hi,#{@name}"
   end
@@ -32,7 +32,7 @@ class TestE2EHandleImmutable < Minitest::Test
   # @behavior T-111 T-112 T-199 T-200
   def test_held_handle_is_frozen_and_still_dispatches
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Factory::Make", ->(name) { Greeter.new(name) })
+    sandbox.bind("Factory::Make", ->(name) { Greets.new(name) })
 
     result = sandbox.eval(IMMUTABILITY_SCRIPT).value
 
@@ -94,7 +94,7 @@ class TestE2EHandleImmutable < Minitest::Test
   # @behavior T-221
   def test_the_copy_hook_refuses_a_second_argument
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Factory::Make", ->(name) { Greeter.new(name) })
+    sandbox.bind("Factory::Make", ->(name) { Greets.new(name) })
 
     seen = sandbox.eval(COPY_HOOK_ARITY_SCRIPT).value
 
@@ -108,7 +108,7 @@ class TestE2EHandleImmutable < Minitest::Test
   # Run COPY_AND_REWRITE_SCRIPT and answer its four observations in order.
   def copy_and_rewrite
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Factory::Make", ->(name) { Greeter.new(name) })
+    sandbox.bind("Factory::Make", ->(name) { Greets.new(name) })
     sandbox.eval(COPY_AND_REWRITE_SCRIPT).value
   end
 end

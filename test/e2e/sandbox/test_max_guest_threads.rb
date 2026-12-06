@@ -10,7 +10,7 @@ class TestE2EMaxGuestThreads < Minitest::Test
 
   SET_CHILD = <<~RUBY
     Kobako.max_guest_threads = 3
-    standing = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym))
+    standing = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym))
     waiter = standing.fill
     stood = standing.threads.size
     standing.release_all(more: 1)
@@ -23,7 +23,7 @@ class TestE2EMaxGuestThreads < Minitest::Test
   RAISED_CHILD = <<~RUBY
     Kobako.max_guest_threads = 2
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym)
-    standing = Standing.new(sandbox)
+    standing = HoldsRuns.new(sandbox)
     waiters = [standing.fill, standing.start_waiting(2)]
     Kobako.max_guest_threads = 4
     arrived = [standing.await_arrival, standing.await_arrival]
@@ -36,7 +36,7 @@ class TestE2EMaxGuestThreads < Minitest::Test
   # once one stands, so it is still waiting after two of the four ended.
   LOWERED_CHILD = <<~RUBY
     Kobako.max_guest_threads = 4
-    standing = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym))
+    standing = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym))
     waiter = standing.fill
     Kobako.max_guest_threads = 2
     waited = Array.new(2) do |at|

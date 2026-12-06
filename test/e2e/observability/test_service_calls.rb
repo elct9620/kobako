@@ -10,7 +10,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   include E2eGuestHelper
 
   # A Service answering, raising, and yielding as the scenarios ask.
-  class Store
+  class FetchesAndYields
     def fetch(key) = { "a" => 1 }.fetch(key)
 
     def each_pair
@@ -23,7 +23,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   # Service it calls, which yields once and lets the failure go.
   UNSUPPORTED_GUEST = TestPaths.fixture("minimal_unsupported_guest.wat")
 
-  class Each
+  class YieldsOnce
     def each
       yield
     rescue Kobako::UnsupportedError
@@ -53,7 +53,7 @@ class TestObservabilityServiceCalls < Minitest::Test
 
   def events_of(script)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
-    sandbox.bind("Host::Store", Store.new)
+    sandbox.bind("Host::Store", FetchesAndYields.new)
     sandbox.eval(script).events
   end
 
@@ -123,7 +123,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   # @behavior OB-088
   def test_a_guest_block_the_run_ends_closes_its_yield_as_forced
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
-    sandbox.bind("Host::Store", Store.new)
+    sandbox.bind("Host::Store", FetchesAndYields.new)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }
 
     assert_equal({ forced: true }, yield_exit_payload_of(error.execution.events),
@@ -135,7 +135,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   def test_a_yield_the_guest_does_not_serve_closes_its_yield_with_the_failure
     require_fixture(UNSUPPORTED_GUEST)
     sandbox = Kobako::Sandbox.new(wasm_path: UNSUPPORTED_GUEST, sample_rate: 1.0)
-    sandbox.bind("S", Each.new)
+    sandbox.bind("S", YieldsOnce.new)
 
     assert_equal({ exception: %w[YieldError Unsupported] }, yield_exit_payload_of(sandbox.run(:Anything).events),
                  "a yield a Guest Binary answers as unsupported through a sampled Sandbox#run must close its " \
@@ -145,7 +145,7 @@ class TestObservabilityServiceCalls < Minitest::Test
   # @behavior OB-092
   def test_a_guest_block_a_trap_ends_closes_the_yielding_call_with_what_ended_it
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, timeout: 0.1)
-    sandbox.bind("Host::Store", Store.new)
+    sandbox.bind("Host::Store", FetchesAndYields.new)
     events = assert_raises(Kobako::TimeoutError) { sandbox.eval("Host::Store.each_pair { loop {} }") }.execution.events
     root = exception_of(events, "sandbox:invocation")
 

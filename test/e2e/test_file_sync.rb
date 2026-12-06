@@ -8,18 +8,18 @@ class TestE2EFileSync < Minitest::Test
   include E2eGuestHelper
 
   # One note, its file counting each sync it is asked for.
-  class NoteFilesystem
+  class CountsSyncs
     attr_reader :syncs
 
     def initialize = @syncs = 0
 
-    def open(_path, _flags) = NoteFile.new(self)
+    def open(_path, _flags) = ReportsSyncs.new(self)
     def stat(path) = FilesystemStat.new(directory: path.empty?, size: 5, ino: path.empty? ? 1 : 2)
     def synced = @syncs += 1
   end
 
   # A file answering the read subset and counting its syncs on its Filesystem.
-  class NoteFile
+  class ReportsSyncs
     def initialize(filesystem) = @filesystem = filesystem
 
     def pread(length, offset) = "hello".byteslice(offset, length)
@@ -35,7 +35,7 @@ class TestE2EFileSync < Minitest::Test
 
   # @behavior FL-059
   def test_a_sync_reaches_the_files_filesystem
-    filesystem = NoteFilesystem.new
+    filesystem = CountsSyncs.new
     answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem).eval(SYNCED).value
 
     assert_equal [[0, 0], 2], [answer, filesystem.syncs],

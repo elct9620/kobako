@@ -28,7 +28,7 @@ class TestE2EDelegatorEscape < Minitest::Test
   def real_sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
 
   # A Service that answers a transparent forwarder as an ordinary value.
-  class WrapService
+  class ReturnsDelegator
     def wrapped = SimpleDelegator.new(Object.new)
   end
 
@@ -53,7 +53,7 @@ class TestE2EDelegatorEscape < Minitest::Test
   # @behavior T-206
   def test_returned_forwarder_is_refused_at_the_mint_point
     sandbox = real_sandbox
-    sandbox.bind("App::Store", WrapService.new)
+    sandbox.bind("App::Store", ReturnsDelegator.new)
     err = assert_raises(Kobako::ServiceError,
                         "a Service answering a transparent forwarder must be refused, not minted into a Handle") do
       sandbox.eval("App::Store.wrapped").value
@@ -77,7 +77,7 @@ class TestE2EDelegatorEscape < Minitest::Test
   def test_returned_forwarder_cannot_be_driven_to_host_command
     with_marker_path do |marker|
       sandbox = real_sandbox
-      sandbox.bind("App::Store", WrapService.new)
+      sandbox.bind("App::Store", ReturnsDelegator.new)
       script = %(App::Store.wrapped.method_missing(:method_missing, :system, #{touch_command(marker)}))
       assert_raises(Kobako::ServiceError) { sandbox.eval(script).value }
       refute_path_exists(marker,

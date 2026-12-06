@@ -852,9 +852,9 @@ mod tests {
 
     /// A file its Filesystem opens with no position, whose reads answer the
     /// position they were handed and move it past what they took.
-    struct Stream;
+    struct EchoesPosition;
 
-    impl FileOperations for Stream {
+    impl FileOperations for EchoesPosition {
         fn is_stream(&self) -> bool {
             true
         }
@@ -907,7 +907,7 @@ mod tests {
     // @behavior RT-328
     #[test]
     fn a_stream_read_keeps_no_position() {
-        let mut file = open_one(|| Box::new(Stream));
+        let mut file = open_one(|| Box::new(EchoesPosition));
         let mut read = || {
             let mut buf = [9; 4];
             file.read(&mut buf).map(|_| buf[0])
@@ -926,7 +926,7 @@ mod tests {
     // @behavior RT-273
     #[test]
     fn a_file_its_filesystem_opens_as_a_stream_takes_no_position() {
-        let mut file = open_one(|| Box::new(Stream));
+        let mut file = open_one(|| Box::new(EchoesPosition));
         assert_eq!(
             (
                 file.llseek(0, Whence::Set),
@@ -956,14 +956,14 @@ mod tests {
     }
 
     /// A file its Filesystem gives no operation at all.
-    struct NoSeek;
+    struct LacksLlseek;
 
-    impl FileOperations for NoSeek {}
+    impl FileOperations for LacksLlseek {}
 
     // @behavior RT-280
     #[test]
     fn a_file_without_llseek_takes_no_seek() {
-        let mut file = open_one(|| Box::new(NoSeek));
+        let mut file = open_one(|| Box::new(LacksLlseek));
         assert_eq!(
             (file.llseek(0, Whence::Set), file.pos()),
             (Err(Errno::NotSeekable), 0),
@@ -1819,8 +1819,8 @@ mod tests {
     // a pseudo file that is none shows what `alloc_file` itself gives.
     #[test]
     fn a_pseudo_file_reads_and_writes_at_no_position() {
-        struct NoOperations;
-        impl FileOperations for NoOperations {}
+        struct LacksOperations;
+        impl FileOperations for LacksOperations {}
         let how = OpenHow {
             read: true,
             write: true,
@@ -1828,8 +1828,13 @@ mod tests {
         };
         let inode = Inode::new(&Kstat::new(FileType::RegFile, 0), Arc::new(OpensNothing));
         let mnt = open(true, false).path().mnt().clone();
-        let mut file =
-            alloc_file_pseudo(inode, &mnt, &how, Box::new(NoOperations), &Arc::default());
+        let mut file = alloc_file_pseudo(
+            inode,
+            &mnt,
+            &how,
+            Box::new(LacksOperations),
+            &Arc::default(),
+        );
         assert_eq!(
             (file.pread(&mut [0], 0), file.pwrite(b"x", 0)),
             (Err(Errno::NotSeekable), Err(Errno::NotSeekable)),
@@ -1841,8 +1846,8 @@ mod tests {
     // @behavior RT-181
     #[test]
     fn an_allocation_refuses_in_linuxs_order() {
-        struct NoOperations;
-        impl FileOperations for NoOperations {}
+        struct LacksOperations;
+        impl FileOperations for LacksOperations {}
         let (_, mut pipe) = create_pipe_files(&PipeInodeInfo::new(1), &Arc::default());
         let how = OpenHow {
             write: true,
@@ -1855,7 +1860,7 @@ mod tests {
                 open(true, false).fallocate(0, 1),
                 File::new(
                     path,
-                    Box::new(NoOperations),
+                    Box::new(LacksOperations),
                     FMode::of(&how),
                     &how,
                     &Arc::default(),

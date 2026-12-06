@@ -41,7 +41,7 @@ class TestE2ESandboxDescriptors < Minitest::Test
   AT_ONCE = <<~RUBY.freeze
     #{ChildProcess::BLOCKER}
     queue = Queue.new
-    blocker = Blocker.new(queue)
+    blocker = BlocksUntilFilled.new(queue)
     sandboxed = Kobako::Sandbox.new(wasm_path: WASM, gvl: :release).bind("Blocker", blocker)
     leave(0)
     runs = Array.new(2) { |at| Thread.new { sandboxed.eval("Blocker.wait; \#{at}").value } }

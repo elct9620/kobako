@@ -920,8 +920,8 @@ mod tests {
         }
 
         fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-            struct Empty;
-            impl FileOperations for Empty {
+            struct ReadsNothing;
+            impl FileOperations for ReadsNothing {
                 fn read_iter(
                     &mut self,
                     _iocb: &mut Kiocb,
@@ -930,7 +930,7 @@ mod tests {
                     Ok(0)
                 }
             }
-            Ok(Box::new(Empty))
+            Ok(Box::new(ReadsNothing))
         }
     }
 
@@ -1766,13 +1766,13 @@ mod tests {
     /// of its own and held for until it waits or finishes, recording whether
     /// it finished before the call starting it went on.
     #[derive(Default)]
-    struct Interleave {
+    struct StartsAnotherCall {
         overlay: Mutex<Option<crate::vfs::Path>>,
         finished_inside: Mutex<Option<bool>>,
         other: Mutex<Option<thread::JoinHandle<()>>>,
     }
 
-    impl Interleave {
+    impl StartsAnotherCall {
         fn start(&self) {
             let Some(overlay) = self.overlay.lock().unwrap().take() else {
                 return;
@@ -1802,9 +1802,9 @@ mod tests {
         }
     }
 
-    /// A Tmpfs whose directory beneath its root starts `Interleave` the first
-    /// time one is listed, as a removal's emptiness check lists it.
-    impl Hook for Interleave {
+    /// A Tmpfs whose directory beneath its root starts the other call the
+    /// first time one is listed, as a removal's emptiness check lists it.
+    impl Hook for StartsAnotherCall {
         fn open(
             &self,
             inner: &dyn InodeOperations,
@@ -1825,7 +1825,7 @@ mod tests {
     #[test]
     fn a_change_through_an_overlay_waits_for_the_one_in_progress() {
         let tmpfs = tmpfs_with("dir/.keep", "");
-        let interleave = Arc::new(Interleave::default());
+        let interleave = Arc::new(StartsAnotherCall::default());
         on(&tmpfs)
             .vfs_unlink("dir/.keep")
             .expect("the seed must go");
@@ -2435,9 +2435,9 @@ mod tests {
     }
 
     /// A directory of a `FoldsCase`, open.
-    struct FoldedDir(KernPath);
+    struct ListsFolded(KernPath);
 
-    impl FileOperations for FoldedDir {
+    impl FileOperations for ListsFolded {
         fn has_iterate_shared(&self) -> bool {
             true
         }
@@ -2483,7 +2483,7 @@ mod tests {
 
         fn open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
             if dentry.file_type() == Ok(FileType::Dir) {
-                return Ok(Box::new(FoldedDir(self.root.clone())));
+                return Ok(Box::new(ListsFolded(self.root.clone())));
             }
             self.root.open(&folded_path_of(dentry), how)
         }

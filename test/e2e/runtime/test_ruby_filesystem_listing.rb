@@ -14,7 +14,7 @@ class TestE2ERubyFilesystemListing < Minitest::Test
   # The files +a+, +b+, and +c+ at its root, the stat of +a+ taking as long
   # as the run's timeout from its own call, past the timeout that began
   # before it, each stat of a file recorded.
-  class SlowFirstStat
+  class SlowsFirstStat
     attr_reader :asked
 
     def initialize
@@ -36,7 +36,7 @@ class TestE2ERubyFilesystemListing < Minitest::Test
 
   # @behavior RT-425
   def test_a_listing_past_its_timeout_asks_no_further_stat
-    filesystem = SlowFirstStat.new
+    filesystem = SlowsFirstStat.new
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: TIMEOUT).mount("/", filesystem)
 
     assert_raises(Kobako::TimeoutError, "a guest listing past its timeout must raise Kobako::TimeoutError") do

@@ -198,7 +198,7 @@ fn classify_panic(panic: Panic) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::receiver::Probe;
+    use crate::receiver::AnswersNothing;
 
     /// An Execution whose table already holds `object`, paired with the
     /// id that invocation issued for it.
@@ -222,7 +222,7 @@ mod tests {
     // @behavior T-010
     #[test]
     fn resolve_recovers_the_object_the_outcome_handle_id_stands_for() {
-        let object: Arc<dyn Receiver> = Arc::new(Probe);
+        let object: Arc<dyn Receiver> = Arc::new(AnswersNothing);
         let (execution, id) = hold_in_execution(object.clone());
 
         let resolved = execution.resolve(id).expect("the invocation issued id");
@@ -237,7 +237,7 @@ mod tests {
     // @behavior T-017
     #[test]
     fn resolve_refuses_an_id_the_invocation_never_issued() {
-        let (execution, id) = hold_in_execution(Arc::new(Probe));
+        let (execution, id) = hold_in_execution(Arc::new(AnswersNothing));
 
         assert!(
             execution.resolve(id + 1).is_none(),

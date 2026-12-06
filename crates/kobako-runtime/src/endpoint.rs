@@ -289,9 +289,9 @@ mod tests {
     }
 
     /// A host that gave the invocation up and answers no Call.
-    struct GaveUp;
+    struct AbandonsCalls;
 
-    impl crate::dispatch::DispatchHandler for GaveUp {
+    impl crate::dispatch::DispatchHandler for AbandonsCalls {
         fn dispatch(
             &self,
             _call: kobako_transport::envelope::Call<'_>,
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn the_preamble_asked_for_after_the_host_gave_up_ends_the_invocation() {
         let mut guest = instance();
-        guest.calls.bind(std::sync::Arc::new(GaveUp));
+        guest.calls.bind(std::sync::Arc::new(AbandonsCalls));
         assert!(
             matches!(
                 hand_preamble(&mut guest, b"setup", 8),

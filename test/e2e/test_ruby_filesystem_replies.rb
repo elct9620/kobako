@@ -8,7 +8,7 @@ class TestE2ERubyFilesystemReplies < Minitest::Test
   include E2eGuestHelper
 
   # One note held in a String, its file opened as +file_class+.
-  class NoteFilesystem
+  class OpensNote
     def initialize(file_class)
       @note = +"hello"
       @file_class = file_class
@@ -19,19 +19,19 @@ class TestE2ERubyFilesystemReplies < Minitest::Test
   end
 
   # A file that claims ten times what it wrote.
-  class OverclaimingFile
+  class OverclaimsWrites
     def initialize(note) = @note = note
     def pwrite(data, offset) = (@note[offset, data.bytesize] = data).bytesize * 10
   end
 
   # A file that answers a read with twice what was asked.
-  class OveransweringFile
+  class OveranswersReads
     def initialize(note) = @note = note
     def pread(length, offset) = @note.byteslice(offset, length) * 2
   end
 
   def eval_on(file_class, script, access: :read)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", NoteFilesystem.new(file_class), access: access)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", OpensNote.new(file_class), access: access)
                    .eval(script).value
   end
 
@@ -39,7 +39,7 @@ class TestE2ERubyFilesystemReplies < Minitest::Test
   def test_a_write_a_ruby_filesystem_overclaims_raises_eio
     script = 'begin; File.open("/data/note.txt", "w") { |f| f.write("hi") }; rescue Errno::EIO; "refused"; end'
 
-    assert_equal "refused", eval_on(OverclaimingFile, script, access: :read_write),
+    assert_equal "refused", eval_on(OverclaimsWrites, script, access: :read_write),
                  "IO#write whose Ruby file answers more bytes written than it was handed must raise Errno::EIO"
   end
 
@@ -47,7 +47,7 @@ class TestE2ERubyFilesystemReplies < Minitest::Test
   def test_a_read_a_ruby_filesystem_overanswers_raises_eio
     script = 'begin; File.open("/data/note.txt") { |f| f.read(2) }; rescue Errno::EIO; "refused"; end'
 
-    assert_equal "refused", eval_on(OveransweringFile, script),
+    assert_equal "refused", eval_on(OveranswersReads, script),
                  "IO#read whose Ruby file answers pread with more bytes than it was asked for must raise Errno::EIO"
   end
 end

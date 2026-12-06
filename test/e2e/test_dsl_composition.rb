@@ -21,14 +21,14 @@ class TestE2EDslComposition < Minitest::Test
   # A two-level host dialect tree. +node+ returns the child (a fresh Handle)
   # so the guest can descend into it; +text+ is a leaf; +result+
   # serializes the whole host-held tree to a wire-representable Hash.
-  class Node
+  class GrowsTree
     def initialize(name)
       @name = name
       @children = []
     end
 
     def node(name)
-      child = Node.new(name)
+      child = GrowsTree.new(name)
       @children << child
       child
     end
@@ -43,10 +43,10 @@ class TestE2EDslComposition < Minitest::Test
     end
   end
 
-  # The factory Service: +root+ returns the document's root Node as a Handle.
-  class Builder
+  # The factory Service: +root+ returns the document's root node as a Handle.
+  class MakesRoot
     def root(name)
-      Node.new(name)
+      GrowsTree.new(name)
     end
   end
 
@@ -122,7 +122,7 @@ class TestE2EDslComposition < Minitest::Test
     root.handle.result
   RUBY
 
-  # A name the host Node dialect does not define, forwarded through the
+  # A name the host's node dialect does not define, forwarded through the
   # generic wrapper.
   UNBOUND_VOCAB_SCRIPT = <<~RUBY.freeze
     #{IMPLICIT_IDIOM}
@@ -136,7 +136,7 @@ class TestE2EDslComposition < Minitest::Test
   # @behavior T-072
   def test_implicit_self_idiom_builds_nested_structure_over_handles
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Builder", Builder.new)
+    sandbox.bind("Builder", MakesRoot.new)
 
     assert_equal EXPECTED, sandbox.eval(IMPLICIT_SCRIPT).value,
                  "an instance_eval-driven guest idiom over host-returned child Handles " \
@@ -149,7 +149,7 @@ class TestE2EDslComposition < Minitest::Test
   # @behavior T-073
   def test_block_param_idiom_builds_nested_structure_over_handles
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Builder", Builder.new)
+    sandbox.bind("Builder", MakesRoot.new)
 
     assert_equal EXPECTED, sandbox.eval(BLOCK_PARAM_SCRIPT).value,
                  "a block-parameter guest idiom over host-returned child Handles must " \
@@ -161,7 +161,7 @@ class TestE2EDslComposition < Minitest::Test
   # @behavior T-074
   def test_dialect_vocabulary_is_bounded_by_the_host_method_set
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Builder", Builder.new)
+    sandbox.bind("Builder", MakesRoot.new)
 
     assert_raises(Kobako::ServiceError,
                   "a name the host dialect does not define, forwarded through the " \

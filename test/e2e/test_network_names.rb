@@ -95,14 +95,14 @@ class TestE2ENetworkNames < Minitest::Test
   end
 
   # An entry object naming `localhost` whose +resolve?+ refuses it.
-  RefusingEntry = Struct.new(:endpoints) do
+  RefusesLocalhost = Struct.new(:endpoints) do
     def resolve?(name) = name != "localhost"
   end
 
   # @behavior NW-036
   def test_an_entrys_resolve_refuses_a_name_an_endpoint_names
     endpoint = Kobako::Network::Endpoint.new(host: "localhost", port: 4567, protocol: :tcp, addresses: [:local])
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:local, RefusingEntry.new([endpoint]))
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:local, RefusesLocalhost.new([endpoint]))
     value = sandbox.eval(format(UNRESOLVED_NAME, name: "LocalHost.")).value
 
     assert_equal "Socket::ResolutionError", value&.first,

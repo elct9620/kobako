@@ -15,7 +15,7 @@ class TestE2EInstallConcurrency < Minitest::Test
 
   # The backend object a provider yields, carrying an identity the guest
   # can read back.
-  class Backend
+  class AnswersItsId
     def id = object_id
   end
 
@@ -36,7 +36,7 @@ class TestE2EInstallConcurrency < Minitest::Test
 
   def concurrent_sandbox
     rendezvous = Rendezvous.new(INVOCATIONS)
-    backend = Kobako::Extension::Backend.new(path: "Store", provider: -> { Backend.new })
+    backend = Kobako::Extension::Backend.new(path: "Store", provider: -> { AnswersItsId.new })
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: :release)
     sandbox.install(Kobako::Extension.new(name: :Store, source: "", backend: backend))
     sandbox.bind("Gate::Meet", -> { rendezvous.meet })

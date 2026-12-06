@@ -17,7 +17,7 @@ module ChildProcess
   # run tells the script it arrived, as a Thread's status reads "sleep" once
   # its run lets the GVL go, before the guest reaches the service.
   BLOCKER = <<~RUBY
-    class Blocker
+    class BlocksUntilFilled
       def initialize(queue)
         @queue = queue
         @arrived = Queue.new

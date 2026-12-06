@@ -1610,12 +1610,12 @@ mod tests {
         }
     }
 
-    /// The root of an `AskedOfAbsent`, with what counts its lookups and
+    /// The root of a `CountsRevalidations`, with what counts its lookups and
     /// revalidations.
     fn counted_lookups(deleted: bool, stands: bool) -> (Path, Arc<AtomicUsize>, Arc<AtomicUsize>) {
         let lookups = Arc::new(AtomicUsize::new(0));
         let revalidations = Arc::new(AtomicUsize::new(0));
-        let ops = AskedOfAbsent {
+        let ops = CountsRevalidations {
             deleted,
             stands,
             lookups: lookups.clone(),
@@ -1633,14 +1633,14 @@ mod tests {
     /// A Filesystem whose one answer for every name is `stands`, counting what it
     /// is asked, keeping a name unless `deleted`.
     #[derive(Clone)]
-    struct AskedOfAbsent {
+    struct CountsRevalidations {
         deleted: bool,
         stands: bool,
         lookups: Arc<AtomicUsize>,
         revalidations: Arc<AtomicUsize>,
     }
 
-    impl DentryOperations for AskedOfAbsent {
+    impl DentryOperations for CountsRevalidations {
         fn revalidate(&self, _dir: &dyn InodeOperations, _dentry: &Dentry) -> Result<bool, Errno> {
             self.revalidations.fetch_add(1, Ordering::SeqCst);
             Ok(true)
@@ -1651,7 +1651,7 @@ mod tests {
         }
     }
 
-    impl FileSystemType for AskedOfAbsent {
+    impl FileSystemType for CountsRevalidations {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.set_default_d_op(self.clone());
             sb.d_make_root(vfs::Inode::new(
@@ -1662,7 +1662,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for AskedOfAbsent {
+    impl InodeOperations for CountsRevalidations {
         fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
             Ok(Kstat::new(FileType::Dir, 0))
         }
@@ -2529,9 +2529,10 @@ mod tests {
         opened: Arc<AtomicUsize>,
     }
 
-    struct NoOperations;
+    /// A file its Filesystem opens with no operation of its own.
+    struct LacksOperations;
 
-    impl FileOperations for NoOperations {}
+    impl FileOperations for LacksOperations {}
 
     impl FileSystemType for CreatesOnly {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
@@ -2563,7 +2564,7 @@ mod tests {
 
         fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
             self.opened.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(NoOperations))
+            Ok(Box::new(LacksOperations))
         }
     }
 
@@ -2754,7 +2755,7 @@ mod tests {
             let found = Kstat::new(FileType::RegFile, 0);
             dentry.add(Some(Inode::new(&found, Arc::new(self.clone()))));
             Ok(Finish::Open {
-                file: Box::new(NoOperations),
+                file: Box::new(LacksOperations),
                 created: false,
             })
         }
@@ -2822,7 +2823,7 @@ mod tests {
             let found = Kstat::new(FileType::RegFile, 0);
             dentry.add(Some(Inode::new(&found, Arc::new(self.clone()))));
             Ok(Finish::Open {
-                file: Box::new(NoOperations),
+                file: Box::new(LacksOperations),
                 created: false,
             })
         }
@@ -2998,7 +2999,7 @@ mod tests {
         fn atomic_open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Finish, Errno> {
             let file = Kstat::new(FileType::RegFile, 0);
             Ok(Finish::Spelled {
-                file: Box::new(NoOperations),
+                file: Box::new(LacksOperations),
                 name: "F".to_string(),
                 inode: Inode::new(&file, Arc::new(self.clone())),
             })
@@ -3240,9 +3241,9 @@ mod tests {
 
     /// A read-only directory holding a file at every name, whose permission
     /// refuses every write.
-    struct ReadOnlyRefusingWrites;
+    struct RefusesWrites;
 
-    impl FileSystemType for ReadOnlyRefusingWrites {
+    impl FileSystemType for RefusesWrites {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.set_rdonly();
             sb.d_make_root(vfs::Inode::new(
@@ -3253,7 +3254,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for ReadOnlyRefusingWrites {
+    impl InodeOperations for RefusesWrites {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
             Ok(match dentry.is_root() {
                 false => Kstat::new(FileType::RegFile, 0),
@@ -3281,7 +3282,7 @@ mod tests {
     fn a_read_only_filesystem_refuses_a_write_before_its_permission_is_asked() {
         let mount = Mount::new(
             "/data",
-            Filesystem::new(ReadOnlyRefusingWrites).expect("the instance must stand"),
+            Filesystem::new(RefusesWrites).expect("the instance must stand"),
             Access::ReadWrite,
         )
         .expect("/data is a guest path");
@@ -3346,9 +3347,9 @@ mod tests {
         }
     }
 
-    struct LinkAtL(Arc<dyn InodeOperations>);
+    struct LinksAtL(Arc<dyn InodeOperations>);
 
-    impl wrap::Hook for LinkAtL {
+    impl wrap::Hook for LinksAtL {
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
             if dentry.name() != "l" {
                 return inner.lookup(dentry);
@@ -3372,7 +3373,7 @@ mod tests {
             from,
             to,
         };
-        let wrapped = Wrap::new(Arc::new(tmpfs), Arc::new(LinkAtL(Arc::new(link))));
+        let wrapped = Wrap::new(Arc::new(tmpfs), Arc::new(LinksAtL(Arc::new(link))));
         let mount = Mount::new(
             "/data",
             Filesystem::new(wrapped).expect("the instance must stand"),
@@ -3426,7 +3427,7 @@ mod tests {
         };
         let wrapped = Wrap::new(
             Arc::new(Tmpfs::default()),
-            Arc::new(LinkAtL(Arc::new(link))),
+            Arc::new(LinksAtL(Arc::new(link))),
         );
         let inner = Mount::new(
             "/data/inner",
@@ -3469,7 +3470,7 @@ mod tests {
             to,
         };
         let tmpfs: Tmpfs = files.iter().copied().collect();
-        let wrapped = Wrap::new(Arc::new(tmpfs), Arc::new(LinkAtL(Arc::new(link))));
+        let wrapped = Wrap::new(Arc::new(tmpfs), Arc::new(LinksAtL(Arc::new(link))));
         Filesystem::new(wrapped).expect("the instance must stand")
     }
 
@@ -3709,7 +3710,7 @@ mod tests {
     /// directory it opens is the Tmpfs's own, so only calls on the root
     /// are stepped into.
     #[derive(Default)]
-    struct HookedTmpfs {
+    struct RunsHooks {
         tmpfs: Tmpfs,
         removed: Option<Hook>,
         making: Option<Hook>,
@@ -3719,17 +3720,17 @@ mod tests {
     }
 
     /// Every held dentry stale once its flag is set, and valid until then.
-    struct HookedDentry(Arc<AtomicBool>);
+    struct GoesStale(Arc<AtomicBool>);
 
-    impl DentryOperations for HookedDentry {
+    impl DentryOperations for GoesStale {
         fn revalidate(&self, _dir: &dyn InodeOperations, _dentry: &Dentry) -> Result<bool, Errno> {
             Ok(!self.0.load(Ordering::SeqCst))
         }
     }
 
-    impl FileSystemType for HookedTmpfs {
+    impl FileSystemType for RunsHooks {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
-            sb.set_default_d_op(Arc::new(HookedDentry(self.stale.clone())));
+            sb.set_default_d_op(Arc::new(GoesStale(self.stale.clone())));
             sb.d_make_root(vfs::Inode::new(
                 &Kstat::new(crate::filesystem::FileType::Dir, 0),
                 self,
@@ -3738,7 +3739,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for HookedTmpfs {
+    impl InodeOperations for RunsHooks {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
             self.tmpfs.getattr(dentry)
         }
@@ -3813,9 +3814,9 @@ mod tests {
     }
 
     /// A directory of a `FoldsToUpper`, open.
-    struct FoldedDir(KernPath);
+    struct ListsFolded(KernPath);
 
-    impl FileOperations for FoldedDir {
+    impl FileOperations for ListsFolded {
         fn has_iterate_shared(&self) -> bool {
             true
         }
@@ -3864,7 +3865,7 @@ mod tests {
 
         fn open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
             if dentry.file_type() == Ok(crate::filesystem::FileType::Dir) {
-                return Ok(Box::new(FoldedDir(self.root.clone())));
+                return Ok(Box::new(ListsFolded(self.root.clone())));
             }
             self.root.open(&folded_path_of(dentry), how)
         }
@@ -3937,10 +3938,8 @@ mod tests {
         }
 
         fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-            struct OpenLink;
-            impl FileOperations for OpenLink {}
             self.0.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(OpenLink))
+            Ok(Box::new(LacksOperations))
         }
     }
 
@@ -4043,9 +4042,9 @@ mod tests {
 
     /// A directory where every name is one entry, as hard links are, counting
     /// each move it is asked for.
-    struct OneEntry(Arc<AtomicUsize>);
+    struct CountsMoves(Arc<AtomicUsize>);
 
-    impl FileSystemType for OneEntry {
+    impl FileSystemType for CountsMoves {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.d_make_root(vfs::Inode::new(
                 &Kstat::new(crate::filesystem::FileType::Dir, 0),
@@ -4055,7 +4054,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for OneEntry {
+    impl InodeOperations for CountsMoves {
         fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
             Ok(Kstat::new(crate::filesystem::FileType::Dir, 0))
         }
@@ -4085,7 +4084,7 @@ mod tests {
     fn a_move_between_two_names_of_one_entry_changes_nothing() {
         let moves = Arc::new(AtomicUsize::new(0));
         let root =
-            root_of(Filesystem::new(OneEntry(moves.clone())).expect("the instance must stand"));
+            root_of(Filesystem::new(CountsMoves(moves.clone())).expect("the instance must stand"));
         assert_eq!(
             (
                 vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"),
@@ -4233,9 +4232,9 @@ mod tests {
     // dentry of its own and the directory a descriptor holds stays alive.
     #[test]
     fn a_dentry_its_filesystem_answers_stale_is_dropped_without_dying() {
-        let hooked = Arc::new(HookedTmpfs {
+        let hooked = Arc::new(RunsHooks {
             tmpfs: [("d/keep", "x")].into_iter().collect(),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         });
         let root = root_of(Filesystem::new(hooked.clone()).expect("the instance must stand"));
         let held = open_dir(&root, "d");
@@ -4255,7 +4254,7 @@ mod tests {
         let (removed, removing) = mpsc::channel();
         let (made, making) = mpsc::channel::<()>();
         let (removed, making) = (Mutex::new(removed), Mutex::new(making));
-        let hooked = HookedTmpfs {
+        let hooked = RunsHooks {
             removed: Some(Box::new(move || {
                 removed.lock().expect("unpoisoned").send(()).ok();
                 let making = making.lock().expect("unpoisoned");
@@ -4265,7 +4264,7 @@ mod tests {
                 );
                 Ok(())
             })),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         };
         let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "d").expect("the directory must be made");
@@ -4379,7 +4378,7 @@ mod tests {
     // @behavior RT-164
     #[test]
     fn a_directory_moved_beneath_itself_is_refused_whatever_its_filesystem() {
-        let hooked = Arc::new(HookedTmpfs::default());
+        let hooked = Arc::new(RunsHooks::default());
         let root = root_of(Filesystem::new(hooked.clone()).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "a").expect("the directory must be made");
         vfs::filename_mkdirat(&Arc::default(), &root, "a/b")
@@ -4402,7 +4401,7 @@ mod tests {
     #[test]
     fn a_filesystem_changing_the_directory_its_own_change_holds_answers_a_deadlock() {
         let root = Arc::new(OnceLock::<Path>::new());
-        let hooked = HookedTmpfs {
+        let hooked = RunsHooks {
             making: Some(Box::new({
                 let root = root.clone();
                 move || match vfs::filename_mkdirat(
@@ -4414,7 +4413,7 @@ mod tests {
                     _ => Ok(()),
                 }
             })),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         };
         let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         root.set(path.clone()).ok();
@@ -4432,7 +4431,7 @@ mod tests {
     #[test]
     fn a_walk_passing_through_a_directory_holds_it_to_find_a_name() {
         let root = Arc::new(OnceLock::<Path>::new());
-        let hooked = HookedTmpfs {
+        let hooked = RunsHooks {
             making: Some(Box::new({
                 let root = root.clone();
                 move || {
@@ -4440,7 +4439,7 @@ mod tests {
                     vfs::vfs_fstatat(&Arc::default(), start, "passing/through", false).map(|_| ())
                 }
             })),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         };
         let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         root.set(path.clone()).ok();
@@ -4459,7 +4458,7 @@ mod tests {
     #[test]
     fn a_walk_to_a_name_a_lookup_answered_waits_on_no_directory() {
         let root = Arc::new(OnceLock::<Path>::new());
-        let hooked = HookedTmpfs {
+        let hooked = RunsHooks {
             tmpfs: [("kept/x", "x")].into_iter().collect(),
             making: Some(Box::new({
                 let root = root.clone();
@@ -4468,7 +4467,7 @@ mod tests {
                     vfs::vfs_fstatat(&Arc::default(), start, "kept", false).map(|_| ())
                 }
             })),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         };
         let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         let kept = open_dir(&path, "kept");
@@ -4492,7 +4491,7 @@ mod tests {
         let counts = count_waits();
         let (renamed, renaming) = mpsc::channel();
         let renamed = Mutex::new(renamed);
-        let hooked = HookedTmpfs {
+        let hooked = RunsHooks {
             tmpfs: [("a/keep", "x")].into_iter().collect(),
             renaming: Some(Box::new({
                 let counts = counts.clone();
@@ -4506,7 +4505,7 @@ mod tests {
                     Ok(())
                 }
             })),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         };
         let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "b").expect("the directory must be made");
@@ -4536,7 +4535,7 @@ mod tests {
         let counts = count_waits();
         let (removed, removing) = mpsc::channel();
         let removed = Mutex::new(removed);
-        let hooked = HookedTmpfs {
+        let hooked = RunsHooks {
             removed: Some(Box::new({
                 let counts = counts.clone();
                 move || {
@@ -4549,7 +4548,7 @@ mod tests {
                     Ok(())
                 }
             })),
-            ..HookedTmpfs::default()
+            ..RunsHooks::default()
         };
         let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "d").expect("the directory must be made");
@@ -4855,10 +4854,6 @@ mod tests {
     #[derive(Clone, Default)]
     struct RecordsCalls(Arc<Mutex<Vec<&'static str>>>);
 
-    /// A file answering no call but those it records.
-    struct RecordedFile;
-    impl FileOperations for RecordedFile {}
-
     impl FileSystemType for RecordsCalls {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.d_make_root(vfs::Inode::new(
@@ -4894,7 +4889,7 @@ mod tests {
 
         fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
             self.0.lock().expect("never poisoned").push("open");
-            Ok(Box::new(RecordedFile))
+            Ok(Box::new(LacksOperations))
         }
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
@@ -4911,7 +4906,7 @@ mod tests {
             let file = Kstat::new(crate::filesystem::FileType::RegFile, 0);
             dentry.add(Some(Inode::new(&file, Arc::new(self.clone()))));
             Ok(Finish::Open {
-                file: Box::new(RecordedFile),
+                file: Box::new(LacksOperations),
                 created: true,
             })
         }
@@ -5148,7 +5143,7 @@ mod tests {
         }
 
         fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-            Ok(Box::new(RecordedFile))
+            Ok(Box::new(LacksOperations))
         }
 
         fn setattr(&self, _dentry: &Dentry, _attr: &vfs::Iattr) -> Result<(), Errno> {
@@ -5169,7 +5164,7 @@ mod tests {
             let file = Kstat::new(crate::filesystem::FileType::RegFile, 0);
             dentry.add(Some(Inode::new(&file, Arc::new(self.clone()))));
             Ok(Finish::Open {
-                file: Box::new(RecordedFile),
+                file: Box::new(LacksOperations),
                 created: true,
             })
         }

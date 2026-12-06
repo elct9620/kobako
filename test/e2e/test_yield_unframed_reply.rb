@@ -11,7 +11,7 @@ class TestYieldUnframedReply < Minitest::Test
   FIXTURE_PATH = TestPaths.fixture("minimal_unframed_yield.wat")
 
   # Yields once and keeps whatever the yield raised.
-  class Recorder
+  class KeepsYieldFailure
     attr_reader :failure
 
     def each
@@ -24,7 +24,7 @@ class TestYieldUnframedReply < Minitest::Test
 
   def setup
     require_fixture(FIXTURE_PATH)
-    @recorder = Recorder.new
+    @recorder = KeepsYieldFailure.new
     @sandbox = Kobako::Sandbox.new(wasm_path: FIXTURE_PATH)
     @sandbox.bind("S", @recorder)
   end

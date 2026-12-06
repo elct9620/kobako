@@ -11,11 +11,11 @@ require "forwardable"
 # count as built in, and the per-table class cache — while
 # test/e2e/test_own_surface.rb walks the same rule through a live Sandbox.
 class TestExposure < Minitest::Test
-  class Base
+  class DefinesHelper
     def helper = :base
   end
 
-  class Store < Base
+  class OwnsGet < DefinesHelper
     attr_reader :name
 
     def get = :got
@@ -24,20 +24,20 @@ class TestExposure < Minitest::Test
 
   # A predicate answering everything, reachable only through a public
   # definition — a forwarder in front of it must not borrow it.
-  class Permissive
+  class PermitsEveryName
     def secret = :secret
     def respond_to_guest?(_name) = true
   end
 
   # Claims to respond to every name without defining any of them.
-  class CatchAll
+  class ClaimsEveryName
     def respond_to_missing?(_name, _include_private = false) = true
     def method_missing(name, *) = name
   end
 
   # Defines no respond_to? of its own, so any reflection on it has to be
   # bound from Kernel.
-  class Bare < BasicObject
+  class LacksKernel < BasicObject
     def ping = :pong
   end
 
@@ -45,7 +45,7 @@ class TestExposure < Minitest::Test
 
   # @behavior T-129 T-208
   def test_a_subclass_exposes_its_own_methods_and_accessors_but_not_its_parents
-    store = Store.new
+    store = OwnsGet.new
 
     %i[get name to_s].each do |own|
       assert exposes?(store, own), "#{own} defined in the object's own class through Exposure.of must be exposed"
@@ -73,7 +73,7 @@ class TestExposure < Minitest::Test
 
   # @behavior T-126
   def test_a_private_singleton_predicate_narrows_the_object
-    object = Store.new
+    object = OwnsGet.new
     object.define_singleton_method(:respond_to_guest?) { |name| name == :name }
     object.singleton_class.class_eval { private :respond_to_guest? }
 
@@ -83,13 +83,13 @@ class TestExposure < Minitest::Test
 
   # @behavior T-215
   def test_answering_every_name_is_not_a_predicate
-    refute exposes?(CatchAll.new, :anything),
+    refute exposes?(ClaimsEveryName.new, :anything),
            "an object whose respond_to_missing? answers every name through Exposure.of must not expose dynamic names"
   end
 
   # @behavior T-214
   def test_a_forwarder_does_not_borrow_its_targets_predicate
-    forwarder = SimpleDelegator.new(Permissive.new)
+    forwarder = SimpleDelegator.new(PermitsEveryName.new)
 
     refute exposes?(forwarder, :secret),
            "a forwarder in front of a permissive predicate through Exposure.of must expose nothing"
@@ -98,7 +98,7 @@ class TestExposure < Minitest::Test
   # @behavior T-256
   def test_a_forwarder_that_narrows_itself_is_asked
     guarded = Class.new(SimpleDelegator) { private def respond_to_guest?(name) = name == :secret }
-                   .new(Permissive.new)
+                   .new(PermitsEveryName.new)
 
     assert exposes?(guarded, :secret),
            "a forwarder defining its own predicate through Exposure.of must be asked rather than emptied"
@@ -106,22 +106,22 @@ class TestExposure < Minitest::Test
 
   # @behavior T-257
   def test_a_basic_object_derives_without_its_own_reflection
-    assert exposes?(Bare.new, :ping), "a BasicObject's own method through Exposure.of must be exposed"
+    assert exposes?(LacksKernel.new, :ping), "a BasicObject's own method through Exposure.of must be exposed"
   end
 
   # @behavior T-258
   def test_one_table_enumerates_a_class_once_and_still_adds_singletons
     surfaces = {}.compare_by_identity
-    plain = Store.new
-    tagged = Store.new
+    plain = OwnsGet.new
+    tagged = OwnsGet.new
     def tagged.tag = :tag
 
     Kobako::Transport::Exposure.of(plain, surfaces)
     exposure = Kobako::Transport::Exposure.of(tagged, surfaces)
 
-    assert_equal [Store], surfaces.keys, "two objects of one class through Exposure.of must share one cached surface"
+    assert_equal [OwnsGet], surfaces.keys, "two objects of one class through Exposure.of must share one cached surface"
     assert exposure.exposes?(:tag), "a singleton method through a cached class surface must still be exposed"
-    refute Kobako::Transport::Exposure.of(Store.new, surfaces).exposes?(:tag),
+    refute Kobako::Transport::Exposure.of(OwnsGet.new, surfaces).exposes?(:tag),
            "a singleton method through a cached class surface must not leak to a sibling object"
   end
 

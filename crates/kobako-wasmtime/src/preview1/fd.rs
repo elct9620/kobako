@@ -648,9 +648,9 @@ mod tests {
     }
 
     /// A file its Filesystem opens with no position.
-    struct Stream;
+    struct LacksPosition;
 
-    impl FileOperations for Stream {
+    impl FileOperations for LacksPosition {
         fn is_stream(&self) -> bool {
             true
         }
@@ -764,7 +764,7 @@ mod tests {
         how.write = true;
         let fd = wasi
             .push_file(open_held(
-                Holds(FileType::RegFile, || Box::new(Stream)),
+                Holds(FileType::RegFile, || Box::new(LacksPosition)),
                 &how,
             ))
             .expect("a descriptor to set");

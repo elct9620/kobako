@@ -20,7 +20,7 @@ class TestE2EFilesystemNeighbours < Minitest::Test
 
   # What every attacker asks between rounds, and how the test knows each one
   # is in its loop.
-  class Crowd
+  class TracksAttackers
     attr_reader :going
 
     def initialize
@@ -130,7 +130,7 @@ class TestE2EFilesystemNeighbours < Minitest::Test
   # went round, so none failed and was counted as done. A victim reaching its
   # timeout raises, the one way this test reads a jam.
   def run_beside_attackers(filesystem, mode)
-    crowd = Crowd.new
+    crowd = TracksAttackers.new
     attackers = start_attackers(filesystem, mode, crowd)
     crowd.wait_started(attackers.size)
     answer = sandbox(filesystem, mode, MAX_RUN_TIME).eval(VICTIM).value

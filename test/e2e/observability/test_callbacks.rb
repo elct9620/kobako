@@ -13,14 +13,14 @@ class TestObservabilityCallbacks < Minitest::Test
   include CallbackSpans
 
   # A Ruby Filesystem whose open refuses as EPERM.
-  class RefusingFilesystem
+  class RefusesOpen
     def open(_path, _flags) = raise(Errno::EPERM)
     def stat(_path) = File.stat(__FILE__)
   end
 
   # @behavior OB-064
   def test_a_ruby_filesystems_method_is_recorded_from_the_call_to_its_answer
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", RefusingFilesystem.new)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", RefusesOpen.new)
     value, entry, exit = eval_rescuing(sandbox, 'File.read("/m/a.txt")', "filesystem:call", method: "open")
 
     assert_equal ["Errno::EPERM", { method: "open" }, { exception: %w[Errno::EPERM NotPermitted] }],

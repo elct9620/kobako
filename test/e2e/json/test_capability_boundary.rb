@@ -10,7 +10,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
 
   # A host object a bound Service returns, reaching the guest as a
   # Kobako::Handle.
-  class Greeter
+  class Greets
     def greet = "hi"
   end
 
@@ -38,7 +38,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
   # @behavior JS-042
   def test_generate_refuses_a_bare_handle
     sandbox = Kobako::Sandbox.new(wasm_path: JsonGuestHelper::JSON_WASM)
-    sandbox.bind("Source::Get", -> { Greeter.new })
+    sandbox.bind("Source::Get", -> { Greets.new })
 
     err = assert_raises(Kobako::SandboxError) { sandbox.eval("h = Source::Get.call; JSON.generate(h)") }
 
@@ -51,7 +51,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
   # @behavior JS-043
   def test_generate_refuses_a_handle_nested_in_an_as_json_result
     sandbox = Kobako::Sandbox.new(wasm_path: JsonGuestHelper::JSON_WASM)
-    sandbox.bind("Source::Get", -> { Greeter.new })
+    sandbox.bind("Source::Get", -> { Greets.new })
 
     err = assert_raises(Kobako::SandboxError) { sandbox.eval(NESTED_HANDLE) }
 
@@ -64,7 +64,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
   # @behavior JS-044
   def test_generate_refuses_a_handle_used_as_a_hash_key
     sandbox = Kobako::Sandbox.new(wasm_path: JsonGuestHelper::JSON_WASM)
-    sandbox.bind("Source::Get", -> { Greeter.new })
+    sandbox.bind("Source::Get", -> { Greets.new })
 
     err = assert_raises(Kobako::SandboxError) { sandbox.eval("h = Source::Get.call; JSON.generate({ h => 1 })") }
 
@@ -78,7 +78,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
   # @behavior JS-045
   def test_calling_as_json_on_a_handle_raises_locally_without_host_dispatch
     sandbox = Kobako::Sandbox.new(wasm_path: JsonGuestHelper::JSON_WASM)
-    sandbox.bind("Source::Get", -> { Greeter.new })
+    sandbox.bind("Source::Get", -> { Greets.new })
 
     err = assert_raises(Kobako::SandboxError) { sandbox.eval("h = Source::Get.call; h.as_json") }
 
@@ -88,7 +88,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
 
   # A bound Service answering every serialization name, counting each call:
   # a count above zero is the host having been reached.
-  class CountingService
+  class CountsCalls
     attr_reader :calls
 
     def initialize = @calls = 0
@@ -109,7 +109,7 @@ class TestJsonCapabilityBoundary < Minitest::Test
   # @behavior JS-048 JS-049 JS-050
   def test_a_bound_constant_is_refused_without_reaching_the_host
     BOUND_CONSTANT_SOURCES.each do |source|
-      service = CountingService.new
+      service = CountsCalls.new
       sandbox = Kobako::Sandbox.new(wasm_path: JsonGuestHelper::JSON_WASM)
       sandbox.bind("Source::Svc", service)
 

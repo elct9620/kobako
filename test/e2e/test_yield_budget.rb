@@ -64,7 +64,7 @@ class TestE2EYieldBudget < Minitest::Test
   end
 
   # A Service that yields once and keeps the trap its yield raised.
-  class TrapKeeper
+  class KeepsTrap
     attr_reader :raised
 
     def call
@@ -76,7 +76,7 @@ class TestE2EYieldBudget < Minitest::Test
 
   # @behavior T-391
   def test_a_block_the_guest_traps_in_fails_the_yield_as_the_runs_own_trap
-    keeper = TrapKeeper.new
+    keeper = KeepsTrap.new
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 0.1)
     sandbox.bind("Probe::Yields", keeper)
 

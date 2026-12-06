@@ -13,15 +13,15 @@ class TestObservabilityHeldEndings < Minitest::Test
 
   PRELUDE = <<~RUBY
     require "kobako"
-    class Keeper
+    class KeepsRecords
       attr_reader :emits
       def initialize = @emits = []
       def emit(execution, error) = @emits << [execution, error]
     end
-    class Raiser
+    class RaisesOnEmit
       def emit(*) = raise(ArgumentError, "subscriber failed")
     end
-    class Nested
+    class RunsAnotherSandbox
       attr_reader :value
       def emit(*) = @value = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).eval("6 * 7").value
     end
@@ -51,13 +51,13 @@ class TestObservabilityHeldEndings < Minitest::Test
   SCENARIOS = {
     # @behavior OB-019
     "an_exception_the_host_app_raises_in_a_run_reaches_the_subscribers" => [
-      "keeper = Keeper.new; rescued = stopped(keeper); print keeper.emits.size, keeper.emits[0][1].equal?(rescued)",
+      "kept = KeepsRecords.new; rescued = stopped(kept); print kept.emits.size, kept.emits[0][1].equal?(rescued)",
       "1true",
       "a Service raising Interrupt must reach the subscriber with that Interrupt, the one the caller rescues"
     ],
     # @behavior OB-085
     "a_service_that_ends_the_run_closes_its_call_with_what_ended_it" => [
-      'stopped(raised = Keeper.new); thrown(threw = Keeper.new)
+      'stopped(raised = KeepsRecords.new); thrown(threw = KeepsRecords.new)
        print exit_of(raised, "service:call")[:exception]&.first, " ",
              exit_of(threw, "service:call") == { forced: true }',
       "Interrupt true",
@@ -66,7 +66,7 @@ class TestObservabilityHeldEndings < Minitest::Test
     ],
     # @behavior OB-107
     "a_service_that_ends_the_run_closes_the_sandbox_guest_span_as_forced" => [
-      'stopped(keeper = Keeper.new)
+      'stopped(keeper = KeepsRecords.new)
        print exit_of(keeper, "sandbox:invocation")[:exception]&.first, " ",
              exit_of(keeper, "service:call")[:exception]&.first, " ",
              exit_of(keeper, "sandbox:guest") == { forced: true }',
@@ -76,7 +76,7 @@ class TestObservabilityHeldEndings < Minitest::Test
     ],
     # @behavior OB-089
     "a_service_a_guest_block_calls_that_ends_the_run_closes_the_yielding_call_with_what_ended_it" => [
-      'keeper = Keeper.new
+      'keeper = KeepsRecords.new
        box = sandbox(keeper).bind("Host::Each", ->(&block) { block.call }).bind("Host::Stop", -> { raise Interrupt })
        begin; box.eval("Host::Each.call { Host::Stop.call }"); rescue Interrupt; end
        events = keeper.emits[0][0].events
@@ -88,27 +88,27 @@ class TestObservabilityHeldEndings < Minitest::Test
     ],
     # @behavior OB-020
     "a_subscriber_failing_after_a_host_app_exception_is_its_cause" => [
-      'rescued = stopped(Raiser.new); print rescued.class, " ", rescued.cause&.message',
+      'rescued = stopped(RaisesOnEmit.new); print rescued.class, " ", rescued.cause&.message',
       "Interrupt subscriber failed",
       "a subscriber raising after a Service's Interrupt must leave the Interrupt raised, its cause the subscriber's"
     ],
     # @behavior OB-021
     "a_throw_out_of_a_run_reaches_its_catch_after_the_subscribers_ran" => [
-      'keeper = Keeper.new; caught = thrown(keeper); execution, error = keeper.emits[0]
+      'keeper = KeepsRecords.new; caught = thrown(keeper); execution, error = keeper.emits[0]
        print caught, " ", error.nil?, " ", execution.events.last.payload == { aborted: "throw" }',
       "42 true true",
       "a Service's throw :out, 42 must reach catch(:out) after the subscriber got nil and aborted: \"throw\""
     ],
     # @behavior OB-022
     "a_subscriber_failing_during_a_throw_leaves_a_warning" => [
-      '$stderr.reopen($stdout); print " caught=", thrown(Raiser.new)',
+      '$stderr.reopen($stdout); print " caught=", thrown(RaisesOnEmit.new)',
       "kobako: a subscriber raised while the run was left without an exception: " \
       "ArgumentError: subscriber failed\n caught=42",
       "a subscriber raising during a Service's throw must leave a warning, and the throw must reach its catch"
     ],
     # @behavior OB-023
     "a_run_inside_a_subscriber_leaves_the_outer_exception_to_the_outer_run" => [
-      'nested = Nested.new; rescued = stopped(nested); print nested.value, " ", rescued.class',
+      'nested = RunsAnotherSandbox.new; rescued = stopped(nested); print nested.value, " ", rescued.class',
       "42 Interrupt",
       "a subscriber's own Sandbox run during a Service's Interrupt must succeed, and the caller rescue the Interrupt"
     ]

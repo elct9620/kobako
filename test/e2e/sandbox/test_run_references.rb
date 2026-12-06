@@ -10,13 +10,13 @@ class TestE2ERunReferences < Minitest::Test
   include E2eGuestHelper
 
   # A request body the Host App wrote; it has no wire representation.
-  class Body
+  class AnswersRead
     def read = "payload"
   end
 
   # @behavior T-246
   def test_a_wrapped_argument_passed_to_a_service_arrives_as_the_original_object
-    body = Body.new
+    body = AnswersRead.new
     received = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Store::Keep", ->(item) { received << item })
@@ -31,7 +31,7 @@ class TestE2ERunReferences < Minitest::Test
 
   # @behavior T-247
   def test_an_entrypoint_returning_a_service_reference_hands_back_the_original_object
-    body = Body.new
+    body = AnswersRead.new
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Store::Fetch", -> { body })
     sandbox.preload(code: "Fetched = ->(*) { Store::Fetch.call }", name: :Fetched)
@@ -43,7 +43,7 @@ class TestE2ERunReferences < Minitest::Test
 
   # @behavior T-247
   def test_an_entrypoint_returning_its_wrapped_argument_hands_back_the_original_object
-    body = Body.new
+    body = AnswersRead.new
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.preload(code: "Given = ->(item) { item }", name: :Given)
 

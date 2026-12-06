@@ -26,7 +26,7 @@ class TestDispatchAmbientMixins < Minitest::Test
   end
   Module.include(ListSubclasses)
 
-  class Wide
+  class PermitsEveryName
     def initialize = @secret = "TOPSECRET"
     def own = "ok"
 
@@ -35,14 +35,14 @@ class TestDispatchAmbientMixins < Minitest::Test
     def respond_to_guest?(_name) = true
   end
 
-  class WideClass
+  class PermitsOnItsClass
     def self.respond_to_guest?(_name) = true
     private_class_method :respond_to_guest?
   end
 
   # Copies mixins under names of its own, as OpenStruct aliases each public
   # method to +name!+ when it loads, so each copy's owner is this class.
-  class Copies
+  class CopiesMixins
     alias kobako_try! kobako_try
     define_method(:kobako_dump!, DumpState.instance_method(:kobako_dump))
 
@@ -50,7 +50,7 @@ class TestDispatchAmbientMixins < Minitest::Test
     def own = "ok"
   end
 
-  class WideCopies < Copies
+  class PermitsCopies < CopiesMixins
     private
 
     def respond_to_guest?(_name) = true
@@ -70,10 +70,10 @@ class TestDispatchAmbientMixins < Minitest::Test
   def setup
     @handles = Kobako::Catalog::Handles.new
     @services = Kobako::Catalog::Services.new
-    @services.bind("Cfg::Wide", Wide.new)
-    @services.bind("Cfg::Klass", WideClass)
-    @services.bind("Cfg::Copies", Copies.new)
-    @services.bind("Cfg::WideCopies", WideCopies.new)
+    @services.bind("Cfg::Wide", PermitsEveryName.new)
+    @services.bind("Cfg::Klass", PermitsOnItsClass)
+    @services.bind("Cfg::Copies", CopiesMixins.new)
+    @services.bind("Cfg::WideCopies", PermitsCopies.new)
   end
 
   def refused_copies(target)
@@ -117,7 +117,7 @@ class TestDispatchAmbientMixins < Minitest::Test
   def test_an_object_narrowing_nothing_exposes_no_copy_of_a_mixed_in_method
     refused = COPIES.keys.to_h { |name| [name, [false, "undefined"]] }
     assert_equal [refused, refused],
-                 [refused_copies("Cfg::Copies"), refused_copies(@handles.alloc(Copies.new).id)],
+                 [refused_copies("Cfg::Copies"), refused_copies(@handles.alloc(CopiesMixins.new).id)],
                  "a copy of a method mixed into Object, through guest dispatch on a bound object or a Handle " \
                  "narrowing nothing, must be refused as undefined"
     assert_equal [true, "ok"], dispatch("Cfg::Copies", "own").then { |resp| [resp.ok?, resp.payload] },

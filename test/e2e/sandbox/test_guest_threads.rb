@@ -11,7 +11,7 @@ class TestE2EGuestThreads < Minitest::Test
   # One run ends while another waits, which then reaches the Service.
   WAITS_CHILD = <<~RUBY
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym)
-    standing = Standing.new(sandbox)
+    standing = HoldsRuns.new(sandbox)
     waiter = standing.fill
     waiting = sandbox.stat(:waiting_runs)
     standing.release
@@ -26,7 +26,7 @@ class TestE2EGuestThreads < Minitest::Test
   # anything, so the process counts those as its own.
   CPUS_CHILD = <<~RUBY
     system("taskset", "-cp", ARGV.fetch(0), Process.pid.to_s, out: File::NULL, exception: true)
-    standing = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
+    standing = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
     waiter = standing.fill
     standing.release_all(more: 1)
     (standing.threads + [waiter]).each(&:join)

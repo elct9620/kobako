@@ -575,9 +575,9 @@ mod tests {
 
     /// Whether a task waiting here was woken.
     #[derive(Default)]
-    struct Woken(std::sync::atomic::AtomicBool);
+    struct RecordsWake(std::sync::atomic::AtomicBool);
 
-    impl std::task::Wake for Woken {
+    impl std::task::Wake for RecordsWake {
         fn wake(self: Arc<Self>) {
             self.0.store(true, Ordering::SeqCst);
         }
@@ -607,7 +607,7 @@ mod tests {
         let sock = dial(&namespace, &cred, listener.local_addr().unwrap()).unwrap();
         let (_peer, _) = listener.accept().unwrap();
         settle(&sock);
-        let woken = Arc::new(Woken::default());
+        let woken = Arc::new(RecordsWake::default());
         sock.sk_sleep().add(&std::task::Waker::from(woken.clone()));
         let mut file = crate::net::sock_alloc_file(sock, &cred);
         let request = crate::net::send(

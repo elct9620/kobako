@@ -18,9 +18,9 @@ use kobako::{Backend, Error, Extension, Fault, Handles, Lifetime, Yielder};
 
 /// A host store the guest reaches through the filled backend; `get` returns
 /// its fixed value so a test can witness the fill.
-struct Kv(&'static str);
+struct AnswersFixed(&'static str);
 
-impl ValueReceiver for Kv {
+impl ValueReceiver for AnswersFixed {
     fn call(
         &self,
         _method: &str,
@@ -140,7 +140,7 @@ fn a_ctx_bind_override_fills_an_extension_fillable_backend() {
 
     let value = sandbox
         .eval_with("Store.get(1)", |ctx| {
-            ctx.bind("Store", Kv("filled").into_receiver())
+            ctx.bind("Store", AnswersFixed("filled").into_receiver())
         })
         .expect("the guest ran")
         .value()

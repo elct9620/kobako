@@ -7,17 +7,17 @@ require "delegate"
 # below permits every name yet holds a method built into Ruby, reached by a
 # path other than Kernel's own, so an owner list alone would miss it.
 class TestDispatchAuthorship < Minitest::Test
-  class Inner
+  class SaysHello
     def hello = "inner"
   end
 
-  class Forwarder < SimpleDelegator
+  class ForwardsPermissively < SimpleDelegator
     private
 
     def respond_to_guest?(_name) = true
   end
 
-  class KernelCopy
+  class CopiesKernel
     include Kernel.dup
 
     private
@@ -25,7 +25,7 @@ class TestDispatchAuthorship < Minitest::Test
     def respond_to_guest?(_name) = true
   end
 
-  class PrivateForwarder
+  class ForwardsMissing
     def respond_to_missing?(_name, _include_private = false) = true
     def method_missing(name, *) = Object.new.__send__(name, *)
 
@@ -34,7 +34,7 @@ class TestDispatchAuthorship < Minitest::Test
     def respond_to_guest?(_name) = true
   end
 
-  class AliasedBuiltin
+  class AliasesBuiltin
     alias report format
     public :report
 
@@ -43,7 +43,7 @@ class TestDispatchAuthorship < Minitest::Test
     def respond_to_guest?(_name) = true
   end
 
-  class BuiltFromBuiltin
+  class DefinesFromBuiltin
     define_method(:report, Kernel.instance_method(:inspect))
 
     private
@@ -62,8 +62,8 @@ class TestDispatchAuthorship < Minitest::Test
   def setup
     @handles = Kobako::Catalog::Handles.new
     @services = Kobako::Catalog::Services.new
-    { Forward: Forwarder.new(Inner.new), Copy: KernelCopy.new, Private: PrivateForwarder.new,
-      Alias: AliasedBuiltin.new, Built: BuiltFromBuiltin.new }
+    { Forward: ForwardsPermissively.new(SaysHello.new), Copy: CopiesKernel.new, Private: ForwardsMissing.new,
+      Alias: AliasesBuiltin.new, Built: DefinesFromBuiltin.new }
       .each { |name, service| @services.bind("Cfg::#{name}", service) }
   end
 

@@ -42,12 +42,12 @@ mod tests {
     use super::*;
     use crate::handles::DetachedHandles;
     use crate::msgpack::Value;
-    use crate::receiver::{Fault, Probe, Receiver};
+    use crate::receiver::{AnswersNothing, Fault, Receiver};
     use crate::yielder::Yielder;
 
-    struct Kv;
+    struct AnswersNil;
 
-    impl ValueReceiver for Kv {
+    impl ValueReceiver for AnswersNil {
         fn call(
             &self,
             _method: &str,
@@ -65,9 +65,9 @@ mod tests {
     fn resolve_as_hands_back_the_type_that_was_bound() {
         let table = DetachedHandles::new();
         let handles = table.as_handles();
-        let id = handles.alloc(Kv.into_receiver()).unwrap();
+        let id = handles.alloc(AnswersNil.into_receiver()).unwrap();
 
-        let kv: Option<Arc<Kv>> = handles.resolve_as(id);
+        let kv: Option<Arc<AnswersNil>> = handles.resolve_as(id);
 
         assert!(
             kv.is_some(),
@@ -81,9 +81,11 @@ mod tests {
     fn resolve_as_refuses_an_id_standing_for_another_type() {
         let table = DetachedHandles::new();
         let handles = table.as_handles();
-        let id = handles.alloc(Arc::new(Probe) as Arc<dyn Receiver>).unwrap();
+        let id = handles
+            .alloc(Arc::new(AnswersNothing) as Arc<dyn Receiver>)
+            .unwrap();
 
-        let kv: Option<Arc<Kv>> = handles.resolve_as(id);
+        let kv: Option<Arc<AnswersNil>> = handles.resolve_as(id);
 
         assert!(
             kv.is_none(),
@@ -97,9 +99,9 @@ mod tests {
     fn resolve_as_refuses_an_id_the_invocation_never_issued() {
         let table = DetachedHandles::new();
         let handles = table.as_handles();
-        let id = handles.alloc(Kv.into_receiver()).unwrap();
+        let id = handles.alloc(AnswersNil.into_receiver()).unwrap();
 
-        let kv: Option<Arc<Kv>> = handles.resolve_as(id + 1);
+        let kv: Option<Arc<AnswersNil>> = handles.resolve_as(id + 1);
 
         assert!(
             kv.is_none(),

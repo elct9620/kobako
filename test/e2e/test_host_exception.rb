@@ -16,7 +16,7 @@ class TestE2EHostException < Minitest::Test
   RESCUED_OPEN = 'begin; File.read("/data/note.txt"); rescue => e; e.class.to_s; end'
 
   # A Ruby Filesystem whose open raises what it is handed.
-  class RaisingFilesystem
+  class RaisesOnOpen
     def initialize(&open) = @open = open
     def open(_path, _flags) = @open.call
     def stat(_path) = File.stat(__FILE__)
@@ -28,7 +28,7 @@ class TestE2EHostException < Minitest::Test
 
   # @behavior RF-014
   def test_an_interrupt_a_ruby_filesystem_raises_ends_the_run
-    sandbox = marking_sandbox.mount("/data", RaisingFilesystem.new { raise Interrupt })
+    sandbox = marking_sandbox.mount("/data", RaisesOnOpen.new { raise Interrupt })
 
     assert_raises(Interrupt,
                   "an Interrupt from a Ruby Filesystem's open through Sandbox#eval must raise in the Host App") do
@@ -43,7 +43,7 @@ class TestE2EHostException < Minitest::Test
   # @behavior RF-014
   def test_an_exception_raised_into_a_ruby_filesystems_open_reaches_the_host_app
     entered = Queue.new
-    sandbox = marking_sandbox.mount("/data", RaisingFilesystem.new { wait_in_open(entered) })
+    sandbox = marking_sandbox.mount("/data", RaisesOnOpen.new { wait_in_open(entered) })
     run = Thread.new { sandbox.eval(RESCUING_OPEN) }.tap { |thread| thread.report_on_exception = false }
     wait_until("the guest never reached the Ruby Filesystem's open") { !entered.empty? }
     run.raise(Interrupt)
@@ -57,7 +57,7 @@ class TestE2EHostException < Minitest::Test
 
   # @behavior RF-014
   def test_a_throw_from_a_ruby_filesystem_reaches_its_catch
-    sandbox = marking_sandbox.mount("/data", RaisingFilesystem.new { throw :host, :caught })
+    sandbox = marking_sandbox.mount("/data", RaisesOnOpen.new { throw :host, :caught })
 
     assert_equal :caught, catch(:host) { sandbox.eval(RESCUING_OPEN) },
                  "a throw from a Ruby Filesystem's open through Sandbox#eval must reach the Host App's catch"
@@ -102,7 +102,7 @@ class TestE2EHostException < Minitest::Test
   %i[hold release].each do |gvl|
     # @behavior S-306
     define_method(:"test_a_ruby_filesystem_that_rescues_a_nested_runs_interrupt_lets_its_run_go_on_under_#{gvl}") do
-      filesystem = RaisingFilesystem.new { rescue_nested_interrupt(gvl) and raise Errno::ENOENT }
+      filesystem = RaisesOnOpen.new { rescue_nested_interrupt(gvl) and raise Errno::ENOENT }
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl).mount("/data", filesystem)
 
       assert_equal "Errno::ENOENT", sandbox.eval(RESCUED_OPEN).value,
@@ -137,7 +137,7 @@ class TestE2EHostException < Minitest::Test
   # what that run raises; whether it raised Interrupt.
   def rescue_nested_interrupt(gvl)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
-                   .mount("/data", RaisingFilesystem.new { raise Interrupt })
+                   .mount("/data", RaisesOnOpen.new { raise Interrupt })
                    .eval('File.read("/data/note.txt")')
     false
   rescue Interrupt

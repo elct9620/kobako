@@ -11,9 +11,9 @@ require "test_helper"
 class TestE2EHandleProxy < Minitest::Test
   include E2eGuestHelper
 
-  # Stateful object handed to the chain tests — Factory::Make returns a
-  # Greeter, the guest then routes greet() to it directly.
-  class Greeter
+  # Stateful object handed to the chain tests — Factory::Make returns one,
+  # the guest then routes greet() to it directly.
+  class Greets
     def initialize(name) = (@name = name)
     def greet = "hi,#{@name}"
   end
@@ -21,7 +21,7 @@ class TestE2EHandleProxy < Minitest::Test
   # @behavior T-006
   def test_handle_chain_service_returns_handle_used_as_target
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Factory::Make", ->(name) { Greeter.new(name) })
+    sandbox.bind("Factory::Make", ->(name) { Greets.new(name) })
 
     result = sandbox.eval(<<~RUBY).value
       g = Factory::Make.call("Bob")
@@ -33,13 +33,13 @@ class TestE2EHandleProxy < Minitest::Test
   end
 
   # KV::Lookup exercises the bound-constant (class-level) registration; the
-  # Greeter Handle exercises the Handle (instance-level) registration — one
+  # Greets Handle exercises the Handle (instance-level) registration — one
   # assertion pins both paths.
   # @behavior T-108 T-190
   def test_respond_to_probe_succeeds_on_bound_constant_and_handle
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("KV::Lookup", ->(key) { "value:#{key}" })
-    sandbox.bind("Factory::Make", ->(name) { Greeter.new(name) })
+    sandbox.bind("Factory::Make", ->(name) { Greets.new(name) })
 
     result = sandbox.eval(<<~RUBY).value
       handle = Factory::Make.call("Bob")
@@ -56,7 +56,7 @@ class TestE2EHandleProxy < Minitest::Test
   # @behavior T-109
   def test_bound_proxy_construction_yields_a_capability_inert_instance
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Models::User", Greeter.new("bound"))
+    sandbox.bind("Models::User", Greets.new("bound"))
 
     result = sandbox.eval(<<~RUBY).value
       [(Models::User.new.greet rescue "inert"), Models::User.greet]
@@ -68,7 +68,7 @@ class TestE2EHandleProxy < Minitest::Test
 
   # A Service that counts every call it receives, so a test can show the
   # host was never asked.
-  class Counter
+  class CountsCalls
     attr_reader :calls
 
     def initialize = (@calls = 0)
@@ -93,13 +93,13 @@ class TestE2EHandleProxy < Minitest::Test
 
   # @behavior T-272
   def test_a_bound_proxy_instance_is_built_in_the_guest
-    assert_equal [true, true], proxy_sandbox(Counter.new).eval(BUILT_INSTANCES).value,
+    assert_equal [true, true], proxy_sandbox(CountsCalls.new).eval(BUILT_INSTANCES).value,
                  "constructing a bound proxy by new or allocate through #eval must answer an instance"
   end
 
   # @behavior T-234
   def test_building_a_bound_proxy_instance_never_calls_the_bound_object
-    counter = Counter.new
+    counter = CountsCalls.new
     proxy_sandbox(counter).eval(INERT_INSTANCES)
 
     assert_equal 0, counter.calls,
@@ -108,7 +108,7 @@ class TestE2EHandleProxy < Minitest::Test
 
   # @behavior T-235
   def test_a_bound_proxy_instance_forwards_nothing
-    assert_equal %i[no_method no_method], proxy_sandbox(Counter.new).eval(INERT_INSTANCES).value,
+    assert_equal %i[no_method no_method], proxy_sandbox(CountsCalls.new).eval(INERT_INSTANCES).value,
                  "a method on a bound proxy instance through #eval must raise NoMethodError in the guest"
   end
 

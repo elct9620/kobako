@@ -268,18 +268,18 @@ mod tests {
     }
 
     /// The capability floor alone; booting never reaches it.
-    struct FloorCodec;
+    struct ServesNothing;
 
-    impl PayloadCodec for FloorCodec {
+    impl PayloadCodec for ServesNothing {
         fn encode_value(_kobako: &Kobako, _value: beni::Value) -> Result<Vec<u8>, CodecError> {
             Err(CodecError::Unserved)
         }
     }
 
-    struct BridgeOnly;
+    struct RecordsBridge;
 
-    impl crate::MrbGuest for BridgeOnly {
-        type Codec = FloorCodec;
+    impl crate::MrbGuest for RecordsBridge {
+        type Codec = ServesNothing;
 
         fn init_gems(mrb: &Mrb) -> Result<(), Error> {
             let bridged = mrb.module_get(c"Kobako").is_ok();
@@ -294,7 +294,7 @@ mod tests {
         let mrb = Mrb::open().expect("the interpreter must open");
 
         assert!(
-            Kobako::init::<BridgeOnly>(&mrb).is_ok(),
+            Kobako::init::<RecordsBridge>(&mrb).is_ok(),
             "a shell whose init_gems installs nothing must still boot"
         );
     }
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn a_hook_finds_the_bridge_already_installed() {
         let mrb = Mrb::open().expect("the interpreter must open");
-        Kobako::init::<BridgeOnly>(&mrb).expect("a bridge-only shell must boot");
+        Kobako::init::<RecordsBridge>(&mrb).expect("a bridge-only shell must boot");
 
         assert!(
             BRIDGE_SEEN_BY_HOOK.with(Cell::get),

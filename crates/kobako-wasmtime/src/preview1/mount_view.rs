@@ -1616,11 +1616,11 @@ fn every_invocation_reaches_the_filesystem_its_mount_holds() {
 /// A Tmpfs holding `file.txt` that counts every change it is asked for,
 /// so a test can tell the runtime refused before asking it.
 #[derive(Default)]
-struct ChangeCounter {
+struct CountsChanges {
     changes: AtomicUsize,
 }
 
-impl ChangeCounter {
+impl CountsChanges {
     /// A counter, and a Tmpfs holding `file.txt` it counts the changes of.
     fn over_file() -> (Arc<Self>, Arc<Wrap<Self>>) {
         let counter = Arc::new(Self::default());
@@ -1633,7 +1633,7 @@ impl ChangeCounter {
     }
 }
 
-impl Hook for ChangeCounter {
+impl Hook for CountsChanges {
     fn mkdir(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<(), Errno> {
         self.change();
         inner.mkdir(dentry)
@@ -1690,14 +1690,14 @@ fn a_directory_beneath_a_mount_with_a_policy_does_not_move() {
 /// A Tmpfs whose files take another writer's `bbb` at their end as one
 /// is written, once the length the write would land at is known and
 /// before it lands, as another invocation sharing the file could.
-struct AppendedMeanwhile;
+struct AppendsMeanwhile;
 
-struct AppendedMeanwhileFile {
+struct AppendsAhead {
     file: Box<dyn FileOperations>,
     other: std::sync::Mutex<Box<dyn FileOperations>>,
 }
 
-impl AppendedMeanwhileFile {
+impl AppendsAhead {
     fn other_appends(&self) -> Result<(), Errno> {
         self.other
             .lock()
@@ -1707,7 +1707,7 @@ impl AppendedMeanwhileFile {
     }
 }
 
-impl FileOperations for AppendedMeanwhileFile {
+impl FileOperations for AppendsAhead {
     fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
         self.file.read_iter(iocb, buf)
     }
@@ -1720,7 +1720,7 @@ impl FileOperations for AppendedMeanwhileFile {
     }
 }
 
-impl Hook for AppendedMeanwhile {
+impl Hook for AppendsMeanwhile {
     fn open(
         &self,
         inner: &dyn InodeOperations,
@@ -1730,7 +1730,7 @@ impl Hook for AppendedMeanwhile {
         let writes = build_how(|how| how.write = true);
         let file = inner.open(dentry, how)?;
         let other = inner.open(dentry, &writes)?;
-        Ok(Box::new(AppendedMeanwhileFile {
+        Ok(Box::new(AppendsAhead {
             file,
             other: std::sync::Mutex::new(other),
         }))
@@ -1743,7 +1743,7 @@ impl Hook for AppendedMeanwhile {
 #[test]
 fn an_append_lands_after_another_writers_append() {
     let tmpfs = tmpfs_with("file.txt", "granted");
-    let shared = Wrap::new(tmpfs.clone(), Arc::new(AppendedMeanwhile));
+    let shared = Wrap::new(tmpfs.clone(), Arc::new(AppendsMeanwhile));
     let mut guest = Guest::new(&[grant(shared, Access::ReadWrite, None)]);
     assert_eq!(
         (
@@ -1966,9 +1966,9 @@ fn a_time_another_profile_wrote_reaches_the_hermetic_profile_as_the_epoch() {
 /// A Filesystem holding `file.txt`, modified in the year 2600, more
 /// nanoseconds after the epoch than a `u64` counts. A guest sets a time in
 /// those nanoseconds, so only a Filesystem of its own can report one.
-struct ModifiedIn2600;
+struct ReportsYear2600;
 
-impl ModifiedIn2600 {
+impl ReportsYear2600 {
     fn stat(path: &str) -> Option<Kstat> {
         let year_2600 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(19_880_879_760);
         match path {
@@ -1981,7 +1981,7 @@ impl ModifiedIn2600 {
     }
 }
 
-impl FileSystemType for ModifiedIn2600 {
+impl FileSystemType for ReportsYear2600 {
     fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
         sb.d_make_root(vfs::Inode::new(
             &vfs::Kstat::new(vfs::FileType::Dir, 0),
@@ -1991,7 +1991,7 @@ impl FileSystemType for ModifiedIn2600 {
     }
 }
 
-impl InodeOperations for ModifiedIn2600 {
+impl InodeOperations for ReportsYear2600 {
     fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
         Self::stat(&dentry.path_raw()[1..]).ok_or(Errno::NotFound)
     }
@@ -2009,7 +2009,7 @@ impl InodeOperations for ModifiedIn2600 {
 fn a_file_time_past_what_a_timestamp_holds_answers_overflow() {
     let mut guest = Guest::for_profile(
         Profile::Permissive,
-        &[grant(Arc::new(ModifiedIn2600), Access::Read, None)],
+        &[grant(Arc::new(ReportsYear2600), Access::Read, None)],
     );
     assert_eq!(
         guest.stat_flagged(FILE, 0),
@@ -3227,7 +3227,7 @@ fn an_open_following_no_link_finds_a_dangling_link_as_itself() {
 /// What each root-changing export answers, and how many changes the
 /// Filesystem was asked for along the way.
 fn change_root(exports: &[&str]) -> (Vec<i32>, usize) {
-    let (counted, filesystem) = ChangeCounter::over_file();
+    let (counted, filesystem) = CountsChanges::over_file();
     let mut guest = Guest::new(&[grant(filesystem, Access::ReadWrite, None)]);
     let answers = exports.iter().map(|name| guest.call_bare(name)).collect();
     (answers, counted.changes.load(Ordering::Relaxed))

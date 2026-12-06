@@ -12,11 +12,11 @@ require "stringio"
 class TestE2EOwnSurface < Minitest::Test
   include E2eGuestHelper
 
-  class Base
+  class DefinesHelper
     def helper = "inherited"
   end
 
-  class Store < Base
+  class OwnsGet < DefinesHelper
     def get = "own"
   end
 
@@ -24,7 +24,7 @@ class TestE2EOwnSurface < Minitest::Test
     def shared = "mixed in"
   end
 
-  class Mixed
+  class MixesIn
     include Shared
 
     def own = "own"
@@ -34,19 +34,19 @@ class TestE2EOwnSurface < Minitest::Test
   Point = Struct.new(:x)
 
   # Answers every name dynamically, and says so, without a predicate.
-  class Dynamic
+  class AnswersEveryName
     def respond_to_missing?(_name, _include_private = false) = true
     def method_missing(name, *) = "dynamic:#{name}"
   end
 
   # A permissive public predicate in front of which a forwarder stands.
-  class Permissive
+  class PermitsEveryName
     def read = "secret"
     def respond_to_guest?(_name) = true
   end
 
   # Defines one method of each visibility, each answering on its own.
-  class Guarded
+  class DefinesEachVisibility
     def open = "public"
 
     protected
@@ -59,7 +59,7 @@ class TestE2EOwnSurface < Minitest::Test
   end
 
   # Permits an inherited name through its own predicate.
-  class Opened < Base
+  class PermitsHelper < DefinesHelper
     private
 
     def respond_to_guest?(name) = name == :helper
@@ -71,7 +71,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-208
   def test_a_method_inherited_from_a_superclass_is_refused
-    sandbox = sandbox_with("App::Store", Store.new)
+    sandbox = sandbox_with("App::Store", OwnsGet.new)
 
     assert_equal "own", sandbox.eval("App::Store.get").value
     assert_raises(Kobako::NoServiceError, "an inherited method through a bound object must be refused") do
@@ -87,7 +87,7 @@ class TestE2EOwnSurface < Minitest::Test
     sandbox.bind("App::Store")
 
     assert_raises(Kobako::NoServiceError, "an inherited method through a ctx.bind override must be refused") do
-      sandbox.eval("App::Store.helper") { |ctx| ctx.bind("App::Store", Store.new) }
+      sandbox.eval("App::Store.helper") { |ctx| ctx.bind("App::Store", OwnsGet.new) }
     end
   end
 
@@ -95,7 +95,7 @@ class TestE2EOwnSurface < Minitest::Test
   # resolution is held to the same default as a setup binding.
   # @behavior T-208
   def test_a_provided_backend_refuses_an_inherited_method
-    backend = Kobako::Extension::Backend.new(path: "App::Store", provider: -> { Store.new })
+    backend = Kobako::Extension::Backend.new(path: "App::Store", provider: -> { OwnsGet.new })
     sandbox = Kobako::Sandbox.new.install(Kobako::Extension.new(name: :Probe, source: "nil", backend: backend))
 
     assert_equal "own", sandbox.eval("App::Store.get").value
@@ -106,7 +106,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-209
   def test_a_method_mixed_in_from_a_module_is_refused
-    sandbox = sandbox_with("App::Mixed", Mixed.new)
+    sandbox = sandbox_with("App::Mixed", MixesIn.new)
 
     assert_raises(Kobako::NoServiceError, "a mixed-in method through a bound object must be refused") do
       sandbox.eval("App::Mixed.shared")
@@ -141,7 +141,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-213
   def test_a_method_defined_after_the_binding_is_not_reachable
-    store = Store.new
+    store = OwnsGet.new
     sandbox = sandbox_with("App::Store", store)
     def store.late = "late"
 
@@ -152,7 +152,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-214
   def test_a_forwarder_bound_directly_answers_none_of_its_forwarded_names
-    sandbox = sandbox_with("App::Wrap", SimpleDelegator.new(Permissive.new))
+    sandbox = sandbox_with("App::Wrap", SimpleDelegator.new(PermitsEveryName.new))
 
     assert_raises(Kobako::NoServiceError, "a forwarded name through a bound forwarder must be refused") do
       sandbox.eval("App::Wrap.read")
@@ -161,7 +161,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-215
   def test_a_dynamic_name_is_refused_without_a_predicate
-    sandbox = sandbox_with("App::Dynamic", Dynamic.new)
+    sandbox = sandbox_with("App::Dynamic", AnswersEveryName.new)
 
     assert_raises(Kobako::NoServiceError,
                   "a dynamically answered name through an object without a predicate must be refused") do
@@ -171,7 +171,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-251
   def test_a_method_its_own_class_keeps_private_or_protected_is_refused
-    sandbox = sandbox_with("App::Guarded", Guarded.new)
+    sandbox = sandbox_with("App::Guarded", DefinesEachVisibility.new)
 
     assert_equal "public", sandbox.eval("App::Guarded.open").value
     assert_raises(Kobako::NoServiceError, "a protected method through a bound object must be refused") do
@@ -184,7 +184,7 @@ class TestE2EOwnSurface < Minitest::Test
 
   # @behavior T-252
   def test_a_name_the_predicate_permits_reaches_even_an_inherited_method
-    sandbox = sandbox_with("App::Opened", Opened.new)
+    sandbox = sandbox_with("App::Opened", PermitsHelper.new)
 
     assert_equal "inherited", sandbox.eval("App::Opened.helper").value,
                  "a name the predicate permits through a bound object must reach the method it inherits"

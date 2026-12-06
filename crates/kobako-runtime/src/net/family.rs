@@ -158,14 +158,14 @@ pub(crate) mod testing {
     impl Resolver for StallsLookups {
         fn resolve(&self, _name: &str) -> crate::net::Resolving {
             let _ = self.starts.lock().unwrap().send(());
-            Box::pin(Stalled(self.cancelled.clone()))
+            Box::pin(NeverAnswers(self.cancelled.clone()))
         }
     }
 
     /// One query that never answers, counted as it drops.
-    struct Stalled(Arc<AtomicUsize>);
+    struct NeverAnswers(Arc<AtomicUsize>);
 
-    impl Future for Stalled {
+    impl Future for NeverAnswers {
         type Output = Result<Vec<IpAddr>, LookupError>;
 
         fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
@@ -173,7 +173,7 @@ pub(crate) mod testing {
         }
     }
 
-    impl Drop for Stalled {
+    impl Drop for NeverAnswers {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::SeqCst);
         }

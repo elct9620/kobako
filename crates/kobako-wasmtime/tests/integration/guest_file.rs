@@ -672,12 +672,12 @@ where
     }
 }
 
-struct CountedFile {
+struct CountsReads {
     file: Box<dyn FileOperations>,
     reads: Arc<AtomicUsize>,
 }
 
-impl FileOperations for CountedFile {
+impl FileOperations for CountsReads {
     fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.file.read_iter(iocb, buf)
@@ -695,7 +695,7 @@ impl FileOperations for CountedFile {
 fn a_read_of_a_length_asks_the_filesystem_once() {
     let reads = Arc::new(AtomicUsize::new(0));
     let counted = reads.clone();
-    let filesystem = WrapsFiles::over_note(&"x".repeat(6400), move |file| CountedFile {
+    let filesystem = WrapsFiles::over_note(&"x".repeat(6400), move |file| CountsReads {
         file,
         reads: counted.clone(),
     });

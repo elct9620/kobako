@@ -19,7 +19,7 @@ class TestE2ENetworkBuilder < Minitest::Test
 
   # An entry naming one loopback TCP endpoint, whose own connect? refuses
   # every connect while +refusing+.
-  Given = Struct.new(:port, :refusing) do
+  RefusesWhileTold = Struct.new(:port, :refusing) do
     def endpoints
       [Kobako::Network::Endpoint.new(host: "127.0.0.1", port: port, protocol: :tcp, addresses: [:local])]
     end
@@ -27,11 +27,11 @@ class TestE2ENetworkBuilder < Minitest::Test
     def connect?(_connection) = !refusing
   end
 
-  # Connect from a Sandbox given Given and a block whose connect policy
+  # Connect from a Sandbox given that entry and a block whose connect policy
   # answers +block_allows+, then once from the host so the server's accept
   # returns whatever the guest did.
   def connect_through(port, refusing:, block_allows:)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:given, Given.new(port, refusing)) do |net|
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:given, RefusesWhileTold.new(port, refusing)) do |net|
       net.policy(:connect) { block_allows }
     end
     value = sandbox.eval(format(CONNECT, port: port)).value

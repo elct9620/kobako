@@ -9,7 +9,7 @@ class TestE2ERubyFilesystemHostFile < Minitest::Test
   include E2eGuestHelper
 
   # Files a host directory holds, each opened as a real ::File.
-  class HostFilesystem
+  class OpensHostFiles
     def initialize(root) = @root = root
     def open(path, flags) = File.open(File.join(@root, path), flags)
     def stat(path) = File.stat(File.join(@root, path))
@@ -23,7 +23,7 @@ class TestE2ERubyFilesystemHostFile < Minitest::Test
     TestPaths.host_directory do |root|
       File.write(File.join(root, "target"), "reached")
       File.symlink("target", File.join(root, "link"))
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", HostFilesystem.new(root))
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", OpensHostFiles.new(root))
       read = 'begin; File.read("/data/link"); rescue Errno::ELOOP; :refused; end'
 
       assert_equal :refused, sandbox.eval(read).value,
@@ -38,7 +38,7 @@ class TestE2ERubyFilesystemHostFile < Minitest::Test
   def test_a_real_file_a_ruby_filesystem_opens_reads_to_its_end
     TestPaths.host_directory do |root|
       File.write(File.join(root, "note.txt"), "hello")
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", HostFilesystem.new(root))
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", OpensHostFiles.new(root))
 
       assert_equal "hello", sandbox.eval('File.read("/data/note.txt")').value,
                    "File.read through a Sandbox#mount of a Ruby Filesystem whose open answers a real ::File " \
@@ -52,7 +52,7 @@ class TestE2ERubyFilesystemHostFile < Minitest::Test
   def test_an_open_asks_for_no_nofollow_where_the_hosts_ruby_has_none
     TestPaths.host_directory do |root|
       File.write(File.join(root, "note.txt"), "hello")
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", HostFilesystem.new(root))
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", OpensHostFiles.new(root))
 
       assert_equal "hello", without_nofollow { sandbox.eval('File.read("/data/note.txt")').value },
                    "File.read through a Sandbox#mount of a Ruby Filesystem on a host whose Ruby defines no " \

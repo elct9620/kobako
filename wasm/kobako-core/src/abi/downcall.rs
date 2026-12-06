@@ -56,9 +56,9 @@ mod tests {
 
     /// A guest that opts out of block support by leaving the
     /// `yield_to_block` default in place.
-    struct NoBlockGuest;
+    struct LacksBlocks;
 
-    impl Guest for NoBlockGuest {
+    impl Guest for LacksBlocks {
         fn eval(_preamble: Preamble, _source: Vec<u8>) -> Outcome {
             Outcome::Ok(Vec::new())
         }
@@ -70,7 +70,7 @@ mod tests {
     // @behavior T-181
     #[test]
     fn a_guest_supporting_no_block_answers_a_yield_as_unsupported() {
-        let answer = handle::<NoBlockGuest>(&[0x03, 0, 0, 0, 0, 0x90]);
+        let answer = handle::<LacksBlocks>(&[0x03, 0, 0, 0, 0, 0x90]);
 
         assert!(
             matches!(YieldReply::decode(&answer), Ok(YieldReply::Unsupported(_))),
@@ -87,7 +87,7 @@ mod tests {
     fn a_guest_that_does_not_compile_answers_a_compile_as_unsupported() {
         assert!(
             matches!(
-                NoBlockGuest::compile(Preamble::default()),
+                LacksBlocks::compile(Preamble::default()),
                 CompileReply::Unsupported(_)
             ),
             "a compile against a guest with the default Guest::compile must answer as \
@@ -98,7 +98,7 @@ mod tests {
     // @behavior T-277
     #[test]
     fn a_tag_the_guest_does_not_support_is_answered_as_unsupported() {
-        let answer = handle::<NoBlockGuest>(&[0x0B]);
+        let answer = handle::<LacksBlocks>(&[0x0B]);
 
         assert_eq!(
             answer[0], 0x15,
@@ -109,7 +109,7 @@ mod tests {
     // @behavior OC-044
     #[test]
     fn an_unframed_run_answers_as_the_sandboxs_wire_failure() {
-        let answer = handle::<NoBlockGuest>(&[0x02, 0xff]);
+        let answer = handle::<LacksBlocks>(&[0x02, 0xff]);
         let Ok(Outcome::Panic(panic)) = Outcome::decode(&answer) else {
             panic!("a run whose body does not frame must answer the invocation with a Panic");
         };
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn a_request_the_wire_refuses_answers_as_the_sandboxs_wire_failure() {
         for request in [&[0x00][..], &[0x04, 0x90][..]] {
-            let answer = handle::<NoBlockGuest>(request);
+            let answer = handle::<LacksBlocks>(request);
 
             assert!(
                 matches!(

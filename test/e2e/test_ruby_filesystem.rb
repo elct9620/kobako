@@ -9,7 +9,7 @@ class TestE2ERubyFilesystem < Minitest::Test
 
   # Files held in a Hash, flat beneath the root. It answers no change
   # method, so it takes writes to its files but nothing else.
-  class HashFilesystem
+  class KeepsFilesInHash
     attr_reader :files
 
     def initialize(files)
@@ -20,7 +20,7 @@ class TestE2ERubyFilesystem < Minitest::Test
       raise Errno::ENOENT, path unless @files.key?(path) || flags.anybits?(File::CREAT)
 
       @files[path] = "".b if !@files.key?(path) || flags.anybits?(File::TRUNC)
-      HashFile.new(@files, path)
+      ServesHashEntry.new(@files, path)
     end
 
     def stat(path)
@@ -31,8 +31,8 @@ class TestE2ERubyFilesystem < Minitest::Test
     end
   end
 
-  # One file of a HashFilesystem, answering the IO subset a file needs.
-  class HashFile
+  # One file of a +KeepsFilesInHash+, answering the IO subset a file needs.
+  class ServesHashEntry
     def initialize(files, path)
       @files = files
       @path = path
@@ -56,18 +56,18 @@ class TestE2ERubyFilesystem < Minitest::Test
   end
 
   def raising_on_open(error)
-    Class.new(HashFilesystem) { define_method(:open) { |*| raise error } }.new("note.txt" => "hello")
+    Class.new(KeepsFilesInHash) { define_method(:open) { |*| raise error } }.new("note.txt" => "hello")
   end
 
   # @behavior RF-001
   def test_a_ruby_object_answering_open_and_stat_mounts_as_a_filesystem
-    assert_equal "hello", read_note(HashFilesystem.new("note.txt" => "hello")),
+    assert_equal "hello", read_note(KeepsFilesInHash.new("note.txt" => "hello")),
                  "a file a Ruby Filesystem holds read through Sandbox#mount must read back its content"
   end
 
   # @behavior RF-002
   def test_a_script_writes_through_a_ruby_filesystem
-    filesystem = HashFilesystem.new({})
+    filesystem = KeepsFilesInHash.new({})
     read_note(filesystem, 'File.write("/data/new.txt", "made"); nil', access: :read_write)
 
     assert_equal "made", filesystem.files["new.txt"],
@@ -78,7 +78,7 @@ class TestE2ERubyFilesystem < Minitest::Test
   def test_a_change_a_ruby_filesystem_does_not_answer_is_refused_as_read_only
     script = 'begin; File.delete("/data/note.txt"); rescue Errno::EROFS; "refused"; end'
 
-    assert_equal "refused", read_note(HashFilesystem.new("note.txt" => "hello"), script, access: :read_write),
+    assert_equal "refused", read_note(KeepsFilesInHash.new("note.txt" => "hello"), script, access: :read_write),
                  "File.delete through a Ruby Filesystem with no unlink must raise Errno::EROFS"
   end
 
@@ -103,8 +103,8 @@ class TestE2ERubyFilesystem < Minitest::Test
   # @behavior RF-006 RF-020
   def test_a_close_a_ruby_filesystems_file_refuses_fails_the_scripts_close
     %w[EACCES ENOTSUP].each do |errno|
-      refusing = Class.new(HashFile) { define_method(:close) { raise Errno.const_get(errno) } }
-      filesystem = HashFilesystem.new("note.txt" => "hello")
+      refusing = Class.new(ServesHashEntry) { define_method(:close) { raise Errno.const_get(errno) } }
+      filesystem = KeepsFilesInHash.new("note.txt" => "hello")
       filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
       script = %(f = File.open("/data/note.txt"); begin; f.close; "closed"; rescue Errno::#{errno}; "refused"; end)
 
@@ -120,7 +120,7 @@ class TestE2ERubyFilesystem < Minitest::Test
   def test_a_file_the_script_holds_open_outlives_the_hosts_garbage_collection
     script = 'f = File.open("/data/note.txt"); a = f.read(2); Host::Churn.call; a + f.read(3)'
     GC.stress = true
-    read = read_note(HashFilesystem.new("note.txt" => "hello"), script) do |sandbox|
+    read = read_note(KeepsFilesInHash.new("note.txt" => "hello"), script) do |sandbox|
       sandbox.bind("Host::Churn", -> { Array.new(20) { |i| "s#{i}" }.size })
     end
 
@@ -133,7 +133,7 @@ class TestE2ERubyFilesystem < Minitest::Test
   # script renames a file beneath a mount with a block.
   def told_on_rename
     told = []
-    filesystem = HashFilesystem.new("a" => "x")
+    filesystem = KeepsFilesInHash.new("a" => "x")
     filesystem.define_singleton_method(:rename) do |*args, **kwargs|
       told << [args, kwargs]
       files[args[1]] = files.delete(args[0])
@@ -153,7 +153,7 @@ class TestE2ERubyFilesystem < Minitest::Test
   end
 
   def overlay_of_a_ruby_filesystem
-    Kobako::Filesystem::Overlay.new(lower: [HashFilesystem.new("note.txt" => "hello")],
+    Kobako::Filesystem::Overlay.new(lower: [KeepsFilesInHash.new("note.txt" => "hello")],
                                     upper: Kobako::Filesystem::Tmpfs.new)
   end
 

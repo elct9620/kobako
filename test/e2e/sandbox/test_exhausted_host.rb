@@ -10,7 +10,7 @@ class TestE2EExhaustedHost < Minitest::Test
 
   NO_THREAD_FOR_A_RUN = <<~RUBY
     queue = Queue.new
-    blocker = Blocker.new(queue)
+    blocker = BlocksUntilFilled.new(queue)
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: %<gvl>s).bind("Blocker", blocker)
     neighbour = Thread.new { sandbox.eval("Blocker.wait; :ended").value }
     blocker.await_arrival
@@ -49,7 +49,7 @@ class TestE2EExhaustedHost < Minitest::Test
 
   NO_ROOM_FOR_AN_INSTANCE = <<~RUBY
     queue = Queue.new
-    blocker = Blocker.new(queue)
+    blocker = BlocksUntilFilled.new(queue)
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: %<gvl>s).bind("Blocker", blocker)
     neighbour = Thread.new { sandbox.eval("Blocker.wait; :ended").value }
     blocker.await_arrival

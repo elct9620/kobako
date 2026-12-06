@@ -3191,9 +3191,9 @@ mod tests {
     }
 
     /// A body that never ends, a frame ready at every poll.
-    struct EndlessBody;
+    struct NeverEnds;
 
-    impl Body for EndlessBody {
+    impl Body for NeverEnds {
         type Data = Bytes;
         type Error = HttpError;
 
@@ -3218,7 +3218,7 @@ mod tests {
                         status: 200,
                         headers: Vec::new(),
                     },
-                    body: EndlessBody.boxed_unsync(),
+                    body: NeverEnds.boxed_unsync(),
                 })
             })
         }

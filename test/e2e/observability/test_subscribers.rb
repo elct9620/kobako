@@ -11,7 +11,7 @@ class TestObservabilitySubscribers < Minitest::Test
   include ChildProcess
 
   # A subscriber that keeps every record handed to it.
-  class Keeper
+  class KeepsRecords
     attr_reader :emits
 
     def initialize = @emits = []
@@ -20,7 +20,7 @@ class TestObservabilitySubscribers < Minitest::Test
   end
 
   # A subscriber that raises on every record handed to it.
-  class Raiser
+  class RaisesOnEmit
     def emit(*) = raise(ArgumentError, "subscriber failed")
   end
 
@@ -60,7 +60,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-013
   def test_a_subscriber_receives_each_sampled_run_once_it_ends
-    subscribed(Keeper.new) do |keeper|
+    subscribed(KeepsRecords.new) do |keeper|
       execution = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
       assert_equal [[execution, nil]], keeper.emits,
@@ -71,7 +71,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-014
   def test_a_subscriber_hears_nothing_of_a_run_left_out_of_the_sample
-    subscribed(Keeper.new) do |keeper|
+    subscribed(KeepsRecords.new) do |keeper|
       Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0).eval("1")
 
       assert_empty keeper.emits, "a subscriber must not have emit called for a run on a Sandbox with sample_rate: 0"
@@ -80,8 +80,8 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-015
   def test_a_sandboxs_subscribers_replace_the_process_list
-    subscribed(Keeper.new) do |process|
-      own = Keeper.new
+    subscribed(KeepsRecords.new) do |process|
+      own = KeepsRecords.new
       sandbox(own).eval("1")
 
       assert_equal [0, 1], [process.emits.size, own.emits.size],
@@ -91,7 +91,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-083
   def test_a_subscriber_the_host_app_removes_hears_no_later_run
-    keeper = Kobako.subscribe(Keeper.new)
+    keeper = Kobako.subscribe(KeepsRecords.new)
     removed = Kobako.unsubscribe(keeper)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
@@ -104,11 +104,11 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-091
   def test_a_subscriber_class_the_host_app_removes_takes_every_subscriber_of_it
-    added = [Kobako.subscribe(Keeper.new), Kobako.subscribe(Keeper.new)]
-    removed = Kobako.unsubscribe(Keeper)
+    added = [Kobako.subscribe(KeepsRecords.new), Kobako.subscribe(KeepsRecords.new)]
+    removed = Kobako.unsubscribe(KeepsRecords)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
-    assert_equal [Keeper, [[], []]], [removed, added.map(&:emits)],
+    assert_equal [KeepsRecords, [[], []]], [removed, added.map(&:emits)],
                  "Kobako.unsubscribe handed the class of two subscribers Kobako.subscribe added must return that " \
                  "class and leave both subscribers' emit uncalled for a later #eval"
   ensure
@@ -117,7 +117,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-016
   def test_a_failed_run_hands_its_error_to_the_subscribers
-    keeper = Keeper.new
+    keeper = KeepsRecords.new
     error = assert_raises(Kobako::SandboxError) { sandbox(keeper).eval('raise "boom"') }
 
     assert_equal [[error.execution, error]], keeper.emits,
@@ -126,7 +126,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-017
   def test_a_run_that_never_started_reaches_no_subscriber
-    keeper = Keeper.new
+    keeper = KeepsRecords.new
     backend = Kobako::Extension::Backend.new(path: "Storage", provider: -> { raise "backend unavailable" })
     sandbox = sandbox(keeper).install(Kobako::Extension.new(name: :Storage, source: "", backend: backend))
 

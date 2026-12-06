@@ -10,7 +10,7 @@ class TestE2EYieldStoredBlock < Minitest::Test
 
   # Stores the block +wrap+ was given, then yields to it; +fire+ runs the
   # stored block from inside its own Call.
-  class Relay
+  class StoresBlock
     def wrap(&block)
       @block = block
       yield(1)
@@ -75,6 +75,6 @@ class TestE2EYieldStoredBlock < Minitest::Test
   private
 
   def relay_sandbox
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).tap { |sandbox| sandbox.bind("S", Relay.new) }
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).tap { |sandbox| sandbox.bind("S", StoresBlock.new) }
   end
 end

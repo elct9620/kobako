@@ -203,7 +203,7 @@ impl Extensions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::receiver::Probe;
+    use crate::receiver::AnswersNothing;
 
     struct TestExt {
         name: &'static str,
@@ -270,7 +270,7 @@ mod tests {
     // @behavior EX-017
     #[test]
     fn resolve_shares_one_object_across_paths_of_a_shared_provider() {
-        let shared: ProviderFn = Arc::new(|| Arc::new(Probe) as Arc<dyn Receiver>);
+        let shared: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
         let resolved = resolve_specs(&[("File", shared.clone()), ("Dir", shared.clone())]);
         assert_eq!(resolved.len(), 2);
         assert!(
@@ -282,8 +282,8 @@ mod tests {
     // @behavior EX-018
     #[test]
     fn resolve_gives_distinct_providers_distinct_objects() {
-        let a: ProviderFn = Arc::new(|| Arc::new(Probe) as Arc<dyn Receiver>);
-        let b: ProviderFn = Arc::new(|| Arc::new(Probe) as Arc<dyn Receiver>);
+        let a: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
+        let b: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
         let resolved = resolve_specs(&[("File", a), ("Dir", b)]);
         assert!(
             !Arc::ptr_eq(&resolved[0].1, &resolved[1].1),

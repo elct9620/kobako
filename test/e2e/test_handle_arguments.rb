@@ -11,14 +11,14 @@ class TestE2EHandleArguments < Minitest::Test
   include E2eGuestHelper
 
   # Source returns this fixed instance so a test can pin identity, not equality.
-  class Greeter
+  class Greets
     def initialize(name) = (@name = name)
     def greet = "hi,#{@name}"
   end
 
   # Captures the positional args and kwargs a Service dispatch delivered, so the
   # test can assert a Handle argument arrived as the original host object.
-  class Recorder
+  class RecordsArguments
     attr_reader :args, :kwargs
 
     def take(*args, **kwargs)
@@ -28,10 +28,10 @@ class TestE2EHandleArguments < Minitest::Test
     end
   end
 
-  # Wire Source (returns +greeter+) + Sink (a Recorder), run +code+, and return
-  # the Recorder so the three argument-shape tests share one setup.
+  # Wire Source (returns +greeter+) + Sink (a RecordsArguments), run +code+, and
+  # return the RecordsArguments so the three argument-shape tests share one setup.
   def record_handle_argument(greeter, code)
-    recorder = Recorder.new
+    recorder = RecordsArguments.new
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
     sandbox.bind("Sink::Take", recorder)
@@ -41,7 +41,7 @@ class TestE2EHandleArguments < Minitest::Test
 
   # @behavior T-049
   def test_handle_as_positional_argument_resolves_to_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     recorder = record_handle_argument(greeter, "h = Source::Get.call; Sink::Take.take(h)")
 
     assert_same greeter, recorder.args[0],
@@ -51,7 +51,7 @@ class TestE2EHandleArguments < Minitest::Test
 
   # @behavior T-050
   def test_handle_as_keyword_argument_resolves_to_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     recorder = record_handle_argument(greeter, "h = Source::Get.call; Sink::Take.take(cred: h)")
 
     assert_same greeter, recorder.kwargs[:cred],
@@ -61,7 +61,7 @@ class TestE2EHandleArguments < Minitest::Test
 
   # @behavior T-051
   def test_handle_as_mixed_positional_and_keyword_arguments_resolves_to_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     recorder = record_handle_argument(greeter, "h = Source::Get.call; Sink::Take.take(h, cred: h)")
 
     assert_same greeter, recorder.args[0],
@@ -72,7 +72,7 @@ class TestE2EHandleArguments < Minitest::Test
 
   # @behavior T-052
   def test_handle_nested_in_array_argument_resolves_to_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     recorder = record_handle_argument(greeter, "h = Source::Get.call; Sink::Take.take([h])")
 
     assert_same greeter, recorder.args[0][0],
@@ -82,7 +82,7 @@ class TestE2EHandleArguments < Minitest::Test
 
   # @behavior T-053
   def test_handle_nested_in_hash_keyword_value_resolves_to_host_object
-    greeter = Greeter.new("Bob")
+    greeter = Greets.new("Bob")
     recorder = record_handle_argument(greeter, "h = Source::Get.call; Sink::Take.take(opts: { cred: h })")
 
     assert_same greeter, recorder.kwargs[:opts][:cred],

@@ -113,9 +113,9 @@ mod tests {
 
     /// Answers `echo` with its first positional argument, and narrows
     /// every other name away.
-    struct Echo;
+    struct EchoesArgument;
 
-    impl ValueReceiver for Echo {
+    impl ValueReceiver for EchoesArgument {
         fn call(
             &self,
             _method: &str,
@@ -138,7 +138,7 @@ mod tests {
         let payload = to_vec(&Arguments::new(vec![Value::Int(42)], Vec::new())).unwrap();
         let table = DetachedHandles::new();
 
-        let answer = Echo
+        let answer = EchoesArgument
             .into_receiver()
             .call("echo", &payload, None, &table.as_handles())
             .unwrap();
@@ -158,9 +158,10 @@ mod tests {
 
         // A truncated msgpack str header — framed as a payload, unreadable
         // as one.
-        let refusal = Echo
-            .into_receiver()
-            .call("echo", &[0xd9], None, &table.as_handles());
+        let refusal =
+            EchoesArgument
+                .into_receiver()
+                .call("echo", &[0xd9], None, &table.as_handles());
 
         assert!(
             matches!(refusal, Err(fault) if fault.kind == FaultKind::Internal),
@@ -180,7 +181,7 @@ mod tests {
         wide.resize(wide.len() + nils, 0xc0);
         wide.push(0x80);
 
-        let refusal = Echo
+        let refusal = EchoesArgument
             .into_receiver()
             .call("echo", &wide, None, &table.as_handles());
 
@@ -198,9 +199,9 @@ mod tests {
 
     /// Answers every name with an array nested one level past the deepest
     /// the schema writes.
-    struct TooDeep;
+    struct AnswersTooDeep;
 
-    impl ValueReceiver for TooDeep {
+    impl ValueReceiver for AnswersTooDeep {
         fn call(
             &self,
             _method: &str,
@@ -218,9 +219,10 @@ mod tests {
         let payload = to_vec(&Arguments::new(Vec::new(), Vec::new())).unwrap();
         let table = DetachedHandles::new();
 
-        let refusal = TooDeep
-            .into_receiver()
-            .call("answer", &payload, None, &table.as_handles());
+        let refusal =
+            AnswersTooDeep
+                .into_receiver()
+                .call("answer", &payload, None, &table.as_handles());
 
         assert!(
             matches!(&refusal, Err(fault) if fault.kind == FaultKind::Runtime
@@ -233,7 +235,7 @@ mod tests {
     // @behavior T-126
     #[test]
     fn the_seam_forwards_the_wrapped_receivers_narrowing() {
-        let bound = Echo.into_receiver();
+        let bound = EchoesArgument.into_receiver();
 
         assert!(
             bound.responds_to_guest("echo") && !bound.responds_to_guest("label"),

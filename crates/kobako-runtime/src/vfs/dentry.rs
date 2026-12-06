@@ -1006,11 +1006,11 @@ mod tests {
     /// as one written in Ruby does, so a removed directory it opened
     /// reaches whatever stands at that path later and keeps no death of
     /// its own.
-    struct ByPath {
+    struct AnswersByPath {
         root: KernPath,
     }
 
-    /// The path `dentry` stands at beneath a `ByPath`'s root, as a path-based
+    /// The path `dentry` stands at beneath an `AnswersByPath`'s root, as a path-based
     /// Filesystem builds its own from `dentry_path_raw`.
     fn at(dentry: &Dentry) -> String {
         dentry.path_raw()[1..].to_owned()
@@ -1018,13 +1018,13 @@ mod tests {
 
     /// A name it recorded nothing for is looked up again, as a Ruby Filesystem's
     /// `revalidate` answers, so one it made is found where the make left it.
-    impl super::DentryOperations for ByPath {
+    impl super::DentryOperations for AnswersByPath {
         fn revalidate(&self, _dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
             Ok(dentry.inode().is_some())
         }
     }
 
-    impl crate::vfs::FileSystemType for ByPath {
+    impl crate::vfs::FileSystemType for AnswersByPath {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
             sb.set_default_d_op(self.clone());
             sb.d_make_root(Inode::new(&Kstat::new(FileType::Dir, 0), self));
@@ -1032,7 +1032,7 @@ mod tests {
         }
     }
 
-    impl InodeOperations for ByPath {
+    impl InodeOperations for AnswersByPath {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
             self.root.vfs_lstat(&at(dentry))
         }
@@ -1052,7 +1052,7 @@ mod tests {
 
         fn open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
             if dentry.file_type() == Ok(FileType::Dir) {
-                return Ok(Box::new(ByPathDir(self.root.clone())));
+                return Ok(Box::new(ListsByPath(self.root.clone())));
             }
             self.root.open(&at(dentry), how)
         }
@@ -1100,10 +1100,10 @@ mod tests {
         }
     }
 
-    /// A directory of a `ByPath`, open.
-    struct ByPathDir(KernPath);
+    /// A directory of an `AnswersByPath`, open.
+    struct ListsByPath(KernPath);
 
-    impl FileOperations for ByPathDir {
+    impl FileOperations for ListsByPath {
         fn has_iterate_shared(&self) -> bool {
             true
         }
@@ -1122,7 +1122,7 @@ mod tests {
     }
 
     fn by_path(tmpfs: &Arc<Tmpfs>) -> Arc<Filesystem> {
-        Filesystem::new(ByPath {
+        Filesystem::new(AnswersByPath {
             root: kern_path(tmpfs.clone()),
         })
         .expect("the instance must stand")

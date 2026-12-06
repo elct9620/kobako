@@ -52,18 +52,18 @@ mod tests {
     use super::*;
     use crate::codec::{CodecError, PayloadCodec};
 
-    struct FloorCodec;
+    struct ServesNothing;
 
-    impl PayloadCodec for FloorCodec {
+    impl PayloadCodec for ServesNothing {
         fn encode_value(_kobako: &Kobako, _value: beni::Value) -> Result<Vec<u8>, CodecError> {
             Err(CodecError::Unserved)
         }
     }
 
-    struct BridgeOnly;
+    struct InstallsNothing;
 
-    impl crate::MrbGuest for BridgeOnly {
-        type Codec = FloorCodec;
+    impl crate::MrbGuest for InstallsNothing {
+        type Codec = ServesNothing;
 
         fn init_gems(_mrb: &Mrb) -> Result<(), Error> {
             Ok(())
@@ -81,7 +81,7 @@ mod tests {
     /// replays in another, as a host does.
     fn compile_fresh(snippets: &[Snippet]) -> Result<Vec<Vec<u8>>, Panic> {
         let mrb = Mrb::open().expect("the interpreter must open");
-        let kobako = Kobako::init::<BridgeOnly>(&mrb).expect("a bridge-only shell must boot");
+        let kobako = Kobako::init::<InstallsNothing>(&mrb).expect("a bridge-only shell must boot");
         compile_sources(&kobako, snippets)
     }
 

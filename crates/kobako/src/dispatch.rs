@@ -152,9 +152,9 @@ mod tests {
     use super::*;
 
     /// A yielder for tests: the handler under test never yields.
-    struct NoYield;
+    struct PanicsOnYield;
 
-    impl RawYielder for NoYield {
+    impl RawYielder for PanicsOnYield {
         fn frame(&self) -> u32 {
             0
         }
@@ -169,11 +169,11 @@ mod tests {
     }
 
     /// A yielder answering from a canned script of Yield Replies.
-    struct ScriptedYielder(std::collections::VecDeque<YieldReply>);
+    struct RepliesFromScript(std::collections::VecDeque<YieldReply>);
 
-    impl ScriptedYielder {
+    impl RepliesFromScript {
         fn new(replies: Vec<YieldReply>) -> Self {
-            ScriptedYielder(replies.into())
+            RepliesFromScript(replies.into())
         }
     }
 
@@ -182,7 +182,7 @@ mod tests {
         make(to_vec(&value).unwrap())
     }
 
-    impl RawYielder for ScriptedYielder {
+    impl RawYielder for RepliesFromScript {
         fn frame(&self) -> u32 {
             0
         }
@@ -198,9 +198,9 @@ mod tests {
 
     /// A Handle-table entry for the chaining tests: answers `label`
     /// with its tag.
-    struct TaggedEntry(&'static str);
+    struct AnswersLabel(&'static str);
 
-    impl ValueReceiver for TaggedEntry {
+    impl ValueReceiver for AnswersLabel {
         fn call(
             &self,
             method: &str,
@@ -216,9 +216,9 @@ mod tests {
         }
     }
 
-    struct Echo;
+    struct AnswersByMethod;
 
-    impl ValueReceiver for Echo {
+    impl ValueReceiver for AnswersByMethod {
         fn call(
             &self,
             method: &str,
@@ -266,7 +266,7 @@ mod tests {
                     block.call_values(&[Value::Int(1)]).map_err(Fault::from)
                 }
                 "make" => Ok(Value::Handle(
-                    handles.alloc(TaggedEntry("bob").into_receiver())?,
+                    handles.alloc(AnswersLabel("bob").into_receiver())?,
                 )),
                 "read_label" => {
                     // A Handle is an id wherever it travels; this schema
@@ -300,7 +300,7 @@ mod tests {
     fn handler() -> CatalogHandler {
         let mut catalog = Catalog::default();
         catalog
-            .bind("MyService::KV", Echo.into_receiver())
+            .bind("MyService::KV", AnswersByMethod.into_receiver())
             .expect("a constant path binds");
         CatalogHandler::new(Arc::new(catalog), Arc::default(), Vec::new())
     }
@@ -348,7 +348,7 @@ mod tests {
     }
 
     fn roundtrip(request: &Sent) -> Answer {
-        roundtrip_with(request, &mut NoYield)
+        roundtrip_with(request, &mut PanicsOnYield)
     }
 
     fn roundtrip_with(request: &Sent, yielder: &mut dyn RawYielder) -> Answer {
@@ -436,25 +436,25 @@ mod tests {
     }
 
     // Per-invocation resolution wins over the sealed Catalog: the placeholder
-    // bound at install (Echo, no `label`) is shadowed by the fresh object.
+    // bound at install (`AnswersByMethod`, no `label`) is shadowed by the fresh object.
     // @behavior SV-021
     #[test]
     fn resolution_wins_over_the_sealed_catalog() {
         let mut catalog = Catalog::default();
         catalog
-            .bind("File", Echo.into_receiver())
+            .bind("File", AnswersByMethod.into_receiver())
             .expect("a single segment is a whole path");
         let handler = CatalogHandler::new(
             Arc::new(catalog),
             Arc::default(),
             vec![(
                 "File".to_string(),
-                TaggedEntry("fresh").into_receiver() as Arc<dyn Receiver>,
+                AnswersLabel("fresh").into_receiver() as Arc<dyn Receiver>,
             )],
         );
         let req = request(Target::Path("File"), "label", vec![]);
         assert_eq!(
-            roundtrip_on(&handler, &req, &mut NoYield),
+            roundtrip_on(&handler, &req, &mut PanicsOnYield),
             Answer::Ok(Value::Str("fresh".into())),
             "a path resolved for this invocation must win over the sealed Catalog"
         );
@@ -465,7 +465,7 @@ mod tests {
     fn allocated_handle_routes_the_next_dispatch_to_its_object() {
         let handler = handler();
         let make = request(Target::Path("MyService::KV"), "make", vec![]);
-        let Answer::Ok(token) = roundtrip_on(&handler, &make, &mut NoYield) else {
+        let Answer::Ok(token) = roundtrip_on(&handler, &make, &mut PanicsOnYield) else {
             panic!("make must answer with a Handle token");
         };
         assert_eq!(
@@ -479,16 +479,17 @@ mod tests {
         };
         let chained = request(Target::Handle(id), "label", vec![]);
         assert_eq!(
-            roundtrip_on(&handler, &chained, &mut NoYield),
+            roundtrip_on(&handler, &chained, &mut PanicsOnYield),
             Answer::Ok(Value::Str("bob".into())),
             "a Handle target must route to the very object the allocation bound"
         );
     }
 
-    /// An Echo narrowed to its `echo` method by the opt-in predicate.
-    struct NarrowedEcho;
+    /// An `AnswersByMethod` narrowed to its `echo` method by the opt-in
+    /// predicate.
+    struct ExposesOnlyEcho;
 
-    impl ValueReceiver for NarrowedEcho {
+    impl ValueReceiver for ExposesOnlyEcho {
         fn call(
             &self,
             method: &str,
@@ -497,7 +498,7 @@ mod tests {
             block: Option<&mut Yielder<'_>>,
             handles: &Handles<'_>,
         ) -> Result<Value, Fault> {
-            Echo.call(method, args, kwargs, block, handles)
+            AnswersByMethod.call(method, args, kwargs, block, handles)
         }
 
         fn responds_to_guest(&self, method: &str) -> bool {
@@ -514,7 +515,7 @@ mod tests {
     fn narrowing_predicate_rejects_an_unexposed_method_before_it_runs() {
         let mut catalog = Catalog::default();
         catalog
-            .bind("MyService::Narrow", NarrowedEcho.into_receiver())
+            .bind("MyService::Narrow", ExposesOnlyEcho.into_receiver())
             .expect("a constant path binds");
         let handler = CatalogHandler::new(Arc::new(catalog), Arc::default(), Vec::new());
         let visible = request(
@@ -523,13 +524,13 @@ mod tests {
             vec![Value::Int(7)],
         );
         assert_eq!(
-            roundtrip_on(&handler, &visible, &mut NoYield),
+            roundtrip_on(&handler, &visible, &mut PanicsOnYield),
             Answer::Ok(Value::Int(7)),
             "a truthy predicate answer leaves the call unchanged"
         );
         let hidden = request(Target::Path("MyService::Narrow"), "explode", vec![]);
         assert_eq!(
-            fault_type(&roundtrip_on(&handler, &hidden, &mut NoYield)),
+            fault_type(&roundtrip_on(&handler, &hidden, &mut PanicsOnYield)),
             "undefined",
             "a falsy predicate answer must reject the dispatch as undefined before the method runs"
         );
@@ -542,17 +543,17 @@ mod tests {
         let id = handles
             .lock()
             .unwrap()
-            .alloc(NarrowedEcho.into_receiver())
+            .alloc(ExposesOnlyEcho.into_receiver())
             .unwrap();
         let handler = CatalogHandler::new(Arc::new(Catalog::default()), handles, Vec::new());
         let visible = request(Target::Handle(id), "echo", vec![Value::Int(7)]);
         assert_eq!(
-            roundtrip_on(&handler, &visible, &mut NoYield),
+            roundtrip_on(&handler, &visible, &mut PanicsOnYield),
             Answer::Ok(Value::Int(7))
         );
         let hidden = request(Target::Handle(id), "explode", vec![]);
         assert_eq!(
-            fault_type(&roundtrip_on(&handler, &hidden, &mut NoYield)),
+            fault_type(&roundtrip_on(&handler, &hidden, &mut PanicsOnYield)),
             "undefined",
             "a Handle-table entry's narrowing predicate must reject the dispatch as undefined like a bound Service's"
         );
@@ -563,12 +564,12 @@ mod tests {
     fn handle_argument_resolves_to_the_live_object() {
         let handler = handler();
         let make = request(Target::Path("MyService::KV"), "make", vec![]);
-        let Answer::Ok(token) = roundtrip_on(&handler, &make, &mut NoYield) else {
+        let Answer::Ok(token) = roundtrip_on(&handler, &make, &mut PanicsOnYield) else {
             panic!("make must answer with a Handle token");
         };
         let read = request(Target::Path("MyService::KV"), "read_label", vec![token]);
         assert_eq!(
-            roundtrip_on(&handler, &read, &mut NoYield),
+            roundtrip_on(&handler, &read, &mut PanicsOnYield),
             Answer::Ok(Value::Str("bob".into())),
             "a Handle passed back as an argument must resolve to the bound object"
         );
@@ -587,7 +588,7 @@ mod tests {
             payload: &[0xd9],
         };
         let reply = handler()
-            .dispatch(call, &mut NoYield)
+            .dispatch(call, &mut PanicsOnYield)
             .expect("this handler never fails itself");
         assert_eq!(
             fault_type(&answer(reply)),
@@ -602,7 +603,7 @@ mod tests {
     fn a_call_it_cannot_route_answers_undefined_before_reading_the_payload() {
         let mut catalog = Catalog::default();
         catalog
-            .bind("MyService::Narrow", NarrowedEcho.into_receiver())
+            .bind("MyService::Narrow", ExposesOnlyEcho.into_receiver())
             .expect("a constant path binds");
         let handler = CatalogHandler::new(Arc::new(catalog), Arc::default(), Vec::new());
         let types = [
@@ -617,7 +618,7 @@ mod tests {
                 payload: &[0xd9],
             };
             let reply = handler
-                .dispatch(call, &mut NoYield)
+                .dispatch(call, &mut PanicsOnYield)
                 .expect("this handler never fails itself");
             fault_type(&answer(reply)).to_string()
         });
@@ -640,7 +641,7 @@ mod tests {
     #[test]
     fn yield_results_flow_back_through_the_receiver_value() {
         let req = block_request("yield_each", vec![Value::Int(1), Value::Int(2)]);
-        let mut yielder = ScriptedYielder::new(vec![
+        let mut yielder = RepliesFromScript::new(vec![
             arm(YieldReply::Ok, Value::Int(10)),
             arm(YieldReply::Ok, Value::Int(20)),
         ]);
@@ -658,7 +659,7 @@ mod tests {
             vec![Value::Int(1), Value::Int(2), Value::Int(3)],
         );
         let mut yielder =
-            ScriptedYielder::new(vec![arm(YieldReply::Ok, Value::Int(10)), YieldReply::Break]);
+            RepliesFromScript::new(vec![arm(YieldReply::Ok, Value::Int(10)), YieldReply::Break]);
         assert_eq!(
             roundtrip_with(&req, &mut yielder),
             Answer::Break,
@@ -671,7 +672,7 @@ mod tests {
     #[test]
     fn break_overrides_even_a_receiver_that_swallows_it() {
         let req = block_request("swallow_break", vec![]);
-        let mut yielder = ScriptedYielder::new(vec![YieldReply::Break]);
+        let mut yielder = RepliesFromScript::new(vec![YieldReply::Break]);
         assert_eq!(
             roundtrip_with(&req, &mut yielder),
             Answer::Break,
@@ -687,7 +688,7 @@ mod tests {
     fn a_yield_after_a_break_runs_the_block_and_the_break_goes_on() {
         let req = block_request("yield_after_break", vec![]);
         let mut yielder =
-            ScriptedYielder::new(vec![YieldReply::Break, arm(YieldReply::Ok, Value::Int(7))]);
+            RepliesFromScript::new(vec![YieldReply::Break, arm(YieldReply::Ok, Value::Int(7))]);
         let answer = roundtrip_with(&req, &mut yielder);
         assert_eq!(
             (answer, yielder.0.len()),
@@ -704,7 +705,7 @@ mod tests {
     fn an_unrecovered_yield_refusal_is_the_receivers_failure() {
         let req = block_request("yield_too_deep", vec![]);
         assert_eq!(
-            fault_type(&roundtrip_with(&req, &mut NoYield)),
+            fault_type(&roundtrip_with(&req, &mut PanicsOnYield)),
             "runtime",
             "a receiver propagating the refusal of a yield argument the host cannot write \
              must answer as that receiver's failure, not as an exchange that failed"
@@ -716,7 +717,7 @@ mod tests {
     fn a_receiver_recovering_its_yield_refusal_answers_what_it_returned() {
         let req = block_request("yield_too_deep_recovering", vec![]);
         assert_eq!(
-            roundtrip_with(&req, &mut NoYield),
+            roundtrip_with(&req, &mut PanicsOnYield),
             Answer::Ok(Value::Sym("recovered".into())),
             "a receiver matching the refusal of yield arguments nested past the wire bound \
              must answer with what it returned"
@@ -728,7 +729,7 @@ mod tests {
     fn receiver_that_never_yields_discards_the_block() {
         let req = block_request("ignores_block", vec![]);
         assert_eq!(
-            roundtrip_with(&req, &mut NoYield),
+            roundtrip_with(&req, &mut PanicsOnYield),
             Answer::Ok(Value::Sym("ok".into()))
         );
     }
@@ -737,7 +738,7 @@ mod tests {
     #[test]
     fn propagated_block_failure_folds_into_a_block_fault() {
         let req = block_request("yield_each", vec![Value::Int(1)]);
-        let mut yielder = ScriptedYielder::new(vec![YieldReply::Error(ErrorRecord {
+        let mut yielder = RepliesFromScript::new(vec![YieldReply::Error(ErrorRecord {
             name: "LocalJumpError".into(),
             message: "crossed".into(),
             backtrace: Vec::new(),

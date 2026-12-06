@@ -15,7 +15,7 @@ class TestSandboxRunAutoWrap < Minitest::Test
 
   # A request body the Host App wrote: no wire representation, and a
   # +#read+ of its own for the guest to call back through.
-  class Body
+  class AnswersRead
     def initialize(text) = @text = text
     def read = @text
   end
@@ -28,7 +28,7 @@ class TestSandboxRunAutoWrap < Minitest::Test
     sandbox = Kobako::Sandbox.new
     sandbox.preload(code: "Echo = ->(body) { body.read.upcase }", name: :Echo)
 
-    assert_equal "HELLO WORLD", sandbox.run(:Echo, Body.new("hello world")).value
+    assert_equal "HELLO WORLD", sandbox.run(:Echo, AnswersRead.new("hello world")).value
   end
 
   # Same auto-wrap path through the kwargs branch — exercises the
@@ -38,7 +38,7 @@ class TestSandboxRunAutoWrap < Minitest::Test
     sandbox = Kobako::Sandbox.new
     sandbox.preload(code: "App = ->(opts) { opts[:body].read }", name: :App)
 
-    assert_equal "payload", sandbox.run(:App, body: Body.new("payload")).value
+    assert_equal "payload", sandbox.run(:App, body: AnswersRead.new("payload")).value
   end
 
   # Auto-wrap applies to Hash values, not keys: a non-wire-representable
@@ -136,7 +136,7 @@ class TestSandboxRunAutoWrap < Minitest::Test
     entered = []
     sandbox = probe_sandbox(-> { entered << true })
 
-    err = assert_raises(TypeError) { sandbox.run(:App, Body.new("body"), Kernel) }
+    err = assert_raises(TypeError) { sandbox.run(:App, AnswersRead.new("body"), Kernel) }
 
     assert_match(/a Module cannot cross as a Capability Handle/, err.message,
                  "#run given an argument handing over host reflection must raise TypeError " \

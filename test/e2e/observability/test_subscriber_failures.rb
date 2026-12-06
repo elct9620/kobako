@@ -8,7 +8,7 @@ class TestObservabilitySubscriberFailures < Minitest::Test
   include E2eGuestHelper
 
   # A subscriber that keeps every record handed to it.
-  class Keeper
+  class KeepsRecords
     attr_reader :emits
 
     def initialize = @emits = []
@@ -17,7 +17,7 @@ class TestObservabilitySubscriberFailures < Minitest::Test
   end
 
   # A subscriber that raises on every record handed to it.
-  class Raiser
+  class RaisesOnEmit
     def emit(*) = raise(ArgumentError, "subscriber failed")
   end
 
@@ -25,8 +25,8 @@ class TestObservabilitySubscriberFailures < Minitest::Test
 
   # @behavior OB-018
   def test_a_subscriber_that_raises_leaves_the_others_to_run
-    keeper = Keeper.new
-    error = assert_raises(ArgumentError) { sandbox(Raiser.new, keeper).eval("1") }
+    keeper = KeepsRecords.new
+    error = assert_raises(ArgumentError) { sandbox(RaisesOnEmit.new, keeper).eval("1") }
 
     assert_equal "subscriber failed", error.message,
                  "a run after which a subscriber raised must raise that subscriber's error to the caller"
@@ -38,7 +38,7 @@ class TestObservabilitySubscriberFailures < Minitest::Test
     second = Object.new
     def second.emit(*) = raise(TypeError, "second failed")
 
-    failing_twice = sandbox(Raiser.new, second, Keeper.new)
+    failing_twice = sandbox(RaisesOnEmit.new, second, KeepsRecords.new)
     error = nil
     _, warned = capture_io { error = assert_raises(ArgumentError) { failing_twice.eval("1") } }
 
@@ -49,7 +49,7 @@ class TestObservabilitySubscriberFailures < Minitest::Test
 
   # @behavior OB-077
   def test_a_subscriber_failing_after_a_failed_run_is_that_runs_errors_cause
-    error = assert_raises(Kobako::SandboxError) { sandbox(Raiser.new).eval('raise "boom"') }
+    error = assert_raises(Kobako::SandboxError) { sandbox(RaisesOnEmit.new).eval('raise "boom"') }
 
     assert_equal ["boom", ArgumentError, "subscriber failed"],
                  [error.message, error.cause.class, error.cause&.message],
@@ -73,7 +73,7 @@ class TestObservabilitySubscriberFailures < Minitest::Test
   def test_a_subscriber_raising_an_interrupt_ends_the_run_at_once
     interrupter = Object.new
     def interrupter.emit(*) = raise(Interrupt, "stop")
-    keeper = Keeper.new
+    keeper = KeepsRecords.new
 
     assert_raises(Interrupt, "#eval must raise the Interrupt a subscriber raised") do
       sandbox(interrupter, keeper).eval("1")

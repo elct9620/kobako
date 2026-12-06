@@ -9,7 +9,7 @@ class TestE2EForkWaitingCount < Minitest::Test
 
   COUNTED_WHILE_WAITING = <<~RUBY
     queue = Queue.new
-    blocker = Blocker.new(queue)
+    blocker = BlocksUntilFilled.new(queue)
     blocked = sandbox.bind("Blocker", blocker)
     forking = pause_a_fork
     run = Thread.new { blocked.eval("Blocker.wait; :ended").value }

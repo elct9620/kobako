@@ -192,9 +192,9 @@ mod tests {
 
     /// A Policy allowing everything, counting how often it is asked.
     #[derive(Default)]
-    struct Counts(std::sync::atomic::AtomicUsize);
+    struct CountsAsks(std::sync::atomic::AtomicUsize);
 
-    impl Policy<MountRequest<'_>> for Counts {
+    impl Policy<MountRequest<'_>> for CountsAsks {
         fn allows(&self, _request: &MountRequest<'_>) -> bool {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             true
@@ -258,7 +258,7 @@ mod tests {
     // @behavior RT-302
     #[test]
     fn an_open_standing_for_a_path_asks_no_policy() {
-        let policy = Arc::new(Counts::default());
+        let policy = Arc::new(CountsAsks::default());
         let filesystem = Filesystem::new([("f", "x")].into_iter().collect::<Tmpfs>())
             .expect("the instance must stand");
         let mount = Mount::new("/data", filesystem, Access::ReadWrite)
@@ -338,7 +338,7 @@ mod tests {
     // @behavior RT-204
     #[test]
     fn a_path_a_policy_cannot_be_handed_is_too_long() {
-        let policy = Arc::new(Counts::default());
+        let policy = Arc::new(CountsAsks::default());
         let asked = policy.clone();
         let made = made_past_the_limit(move |mount| mount.with_policy(policy));
         let asked_past_the_limit = asked.0.load(std::sync::atomic::Ordering::SeqCst);
@@ -395,7 +395,7 @@ mod tests {
     ) -> (Arc<Cred>, crate::vfs::File, Mount, WalkGuard) {
         let guarded = Mount::new("/guarded", filesystem.clone(), Access::ReadWrite)
             .expect("/guarded is a guest path")
-            .with_policy(Arc::new(Counts::default()));
+            .with_policy(Arc::new(CountsAsks::default()));
         let plain =
             Mount::new("/plain", filesystem, Access::ReadWrite).expect("/plain is a guest path");
         let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Mount(guarded.clone())])

@@ -11,7 +11,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
   FIXTURE = TestPaths.fixture("minimal_moved_directory.wat")
 
   # Directories and files held by path, recording each path stat is asked.
-  class TreeFilesystem
+  class RecordsStats
     attr_reader :asked
 
     def initialize
@@ -49,7 +49,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
   # A backend whose `dir` moves beneath `refused/` once its stat is
   # answered, leaving another `dir` holding another `inner`, as a store
   # shared outside the runtime changes behind it.
-  class MovingFilesystem
+  class MovesDirAfterStat
     attr_reader :asked
 
     def initialize
@@ -91,7 +91,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
   # so the walk ends rather than reach beneath a path the block refuses.
   # @behavior RF-025
   def test_a_directory_a_ruby_filesystems_backend_moved_reaches_nothing_a_policy_refuses
-    filesystem = MovingFilesystem.new
+    filesystem = MovesDirAfterStat.new
     judged = []
     policy = ->(at, _) { (judged << at) && !at.start_with?("/refused") }
     errno = Kobako::Sandbox.new(wasm_path: HELD).mount("/", filesystem, access: :read, &policy).eval("").value
@@ -107,7 +107,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
   # lookup asking by the path the directory moved to finds it.
   # @behavior RF-024
   def test_a_directory_opened_from_a_ruby_filesystem_follows_it_when_it_moves
-    filesystem = TreeFilesystem.new
+    filesystem = RecordsStats.new
     errno = Kobako::Sandbox.new(wasm_path: FIXTURE).mount("/", filesystem, access: :read_write).eval("").value
 
     assert_equal [0, "moved/inner"], [errno, filesystem.asked.last],

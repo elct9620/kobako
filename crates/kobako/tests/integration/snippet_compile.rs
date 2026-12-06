@@ -27,7 +27,7 @@ use kobako::{Profile, Sandbox};
 /// records what every request and every invocation was handed. With `held`
 /// set, each compile waits until the test lets it go.
 #[derive(Default)]
-struct Compiler {
+struct AnswersCompiles {
     answer: Option<Vec<Vec<u8>>>,
     panics: bool,
     held: Option<WaitsForRelease>,
@@ -45,7 +45,7 @@ struct WaitsForRelease {
 /// The snippet table each invocation was handed, in invocation order.
 type Replays = Arc<Mutex<Vec<Vec<Snippet>>>>;
 
-impl Runtime for Compiler {
+impl Runtime for AnswersCompiles {
     fn invoke(
         &self,
         _entry: Entry<'_>,
@@ -83,7 +83,7 @@ impl Runtime for Compiler {
 
 /// A Sandbox over `engine` preloading one source snippet, with the
 /// counters the engine shares.
-fn preload_snippet(engine: Compiler) -> (Sandbox, Arc<Mutex<usize>>, Replays) {
+fn preload_snippet(engine: AnswersCompiles) -> (Sandbox, Arc<Mutex<usize>>, Replays) {
     let (compiles, replayed) = (engine.compiles.clone(), engine.replayed.clone());
     let mut sandbox = Sandbox::with_runtime(engine, Profile::Hermetic).unwrap();
     sandbox.preload("Alpha", "A = 1").unwrap();
@@ -93,9 +93,9 @@ fn preload_snippet(engine: Compiler) -> (Sandbox, Arc<Mutex<usize>>, Replays) {
 /// Two invocations of a Sandbox preloading one source snippet: how many
 /// compiles it asked for, and the snippet table each invocation replayed.
 fn invoked_twice(answer: Option<Vec<Vec<u8>>>) -> (usize, Vec<Vec<Snippet>>) {
-    let (sandbox, compiles, replayed) = preload_snippet(Compiler {
+    let (sandbox, compiles, replayed) = preload_snippet(AnswersCompiles {
         answer,
-        ..Compiler::default()
+        ..AnswersCompiles::default()
     });
 
     sandbox.eval("A").unwrap();
@@ -146,9 +146,9 @@ fn source_nothing_compiled_keeps_replaying_and_is_not_compiled_again() {
 // @behavior S-195
 #[test]
 fn a_compile_that_panics_leaves_the_source_replaying() {
-    let (sandbox, _, replayed) = preload_snippet(Compiler {
+    let (sandbox, _, replayed) = preload_snippet(AnswersCompiles {
         panics: true,
-        ..Compiler::default()
+        ..AnswersCompiles::default()
     });
 
     let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sandbox.eval("A")));
@@ -178,13 +178,13 @@ const MAX_WAIT: Duration = Duration::from_secs(10);
 fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
     let (began, compiling) = mpsc::channel();
     let (release, released) = mpsc::channel();
-    let (sandbox, compiles, replayed) = preload_snippet(Compiler {
+    let (sandbox, compiles, replayed) = preload_snippet(AnswersCompiles {
         answer: Some(vec![b"RITE\x00alpha".to_vec()]),
         held: Some(WaitsForRelease {
             began,
             release: Mutex::new(released),
         }),
-        ..Compiler::default()
+        ..AnswersCompiles::default()
     });
     let sandbox = Arc::new(sandbox);
 
@@ -247,7 +247,7 @@ impl kobako::Extension for NeedsErrno {
 // @behavior S-196
 #[test]
 fn an_unmet_dependency_is_refused_before_any_compile() {
-    let (mut sandbox, compiles, _) = preload_snippet(Compiler::default());
+    let (mut sandbox, compiles, _) = preload_snippet(AnswersCompiles::default());
     sandbox.install(Arc::new(NeedsErrno)).unwrap();
 
     let refused = sandbox.eval("A").is_err();

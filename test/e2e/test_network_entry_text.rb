@@ -8,7 +8,7 @@ class TestE2ENetworkEntryText < Minitest::Test
   include E2eGuestHelper
 
   # An entry answering only endpoints, each any object with the fields read.
-  DuckEntry = Struct.new(:endpoints)
+  AnswersEndpoints = Struct.new(:endpoints)
   HostAndPort = Struct.new(:host, :port)
   RuledEndpoint = Struct.new(:host, :port, :rules)
 
@@ -31,7 +31,7 @@ class TestE2ENetworkEntryText < Minitest::Test
       "host" => HostAndPort.new(123, 443),
       "rule path" => RuledEndpoint.new("x.example", 443, [DuckRule.new("GET", 42)])
     }.each do |field, endpoint|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, DuckEntry.new([endpoint]))
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, AnswersEndpoints.new([endpoint]))
 
       assert_raises(TypeError,
                     "Sandbox#network with an endpoint object whose #{field} is an Integer must raise TypeError at " \

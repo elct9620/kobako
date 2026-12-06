@@ -834,13 +834,13 @@ pub(crate) mod testing {
     struct CountsWaits;
 
     /// One wait's parker, counted the first time the wait sleeps.
-    struct Counted {
+    struct CountsSleeps {
         parker: Arc<dyn ThreadParker>,
         counts: Option<Arc<AtomicUsize>>,
         slept: AtomicBool,
     }
 
-    impl ThreadParker for Counted {
+    impl ThreadParker for CountsSleeps {
         fn park(&self, until: Option<Instant>) {
             if let Some(counts) = &self.counts {
                 if !self.slept.swap(true, Ordering::SeqCst) {
@@ -857,7 +857,7 @@ pub(crate) mod testing {
 
     impl Parker for CountsWaits {
         fn thread(&self) -> Arc<dyn ThreadParker> {
-            Arc::new(Counted {
+            Arc::new(CountsSleeps {
                 parker: own_parker(),
                 counts: COUNTS.with(|counts| counts.borrow().clone()),
                 slept: AtomicBool::new(false),

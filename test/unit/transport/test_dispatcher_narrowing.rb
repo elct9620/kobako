@@ -11,7 +11,7 @@ require "test_helper"
 class TestDispatchGuestNarrowing < Minitest::Test
   # respond_to_guest? false for every name: holdable and passable, but the
   # guest can call nothing on it.
-  class Opaque
+  class HidesEveryName
     def token = "s3cr3t"
     def decrypt = "plain"
 
@@ -21,7 +21,7 @@ class TestDispatchGuestNarrowing < Minitest::Test
   end
 
   # respond_to_guest? truthy for a chosen subset: the Exposure is that subset.
-  class Subset
+  class ExposesASubset
     def headers = { authorization: "Bearer x" }
     def body = "private"
 
@@ -32,7 +32,7 @@ class TestDispatchGuestNarrowing < Minitest::Test
 
   # respond_to_guest? permits every name; the floor must still reject the
   # reflection surface, so a bound object cannot widen past it.
-  class Widener
+  class PermitsEveryName
     def safe = "ok"
 
     private
@@ -41,12 +41,12 @@ class TestDispatchGuestNarrowing < Minitest::Test
   end
 
   # No predicate: the methods its own class defines stay reachable.
-  class Plain
+  class LacksPredicate
     def hello = "hi"
   end
 
   # No predicate, and none of Kernel's reflection to ask it through.
-  class Bare < BasicObject
+  class LacksKernel < BasicObject
     def hello = "hi"
   end
 
@@ -54,7 +54,7 @@ class TestDispatchGuestNarrowing < Minitest::Test
   # permits every name. respond_to_guest? answers permission, not existence,
   # so a permitted name that the dynamic dispatch cannot satisfy still *runs*
   # and fails as a runtime fault — it is never the undefined narrowing fault.
-  class Dynamic
+  class ResolvesDynamically
     def respond_to_missing?(_name, _include_private = false) = true
 
     def method_missing(name, *)
@@ -71,7 +71,8 @@ class TestDispatchGuestNarrowing < Minitest::Test
   def setup
     @handles = Kobako::Catalog::Handles.new
     @services = Kobako::Catalog::Services.new
-    { Cred: Opaque.new, Report: Subset.new, Wide: Widener.new, Open: Plain.new, Bare: Bare.new, Dyn: Dynamic.new }
+    { Cred: HidesEveryName.new, Report: ExposesASubset.new, Wide: PermitsEveryName.new, Open: LacksPredicate.new,
+      Bare: LacksKernel.new, Dyn: ResolvesDynamically.new }
       .each { |name, service| @services.bind("Cfg::#{name}", service) }
     @yield = ->(_bytes) { raise "no block" }
   end
@@ -100,7 +101,7 @@ class TestDispatchGuestNarrowing < Minitest::Test
   # by the same chokepoint as a bound constant — the guest holds it but calls nothing.
   # @behavior T-125 T-197
   def test_opaque_object_is_narrowed_through_a_handle_target
-    id = @handles.alloc(Opaque.new).id
+    id = @handles.alloc(HidesEveryName.new).id
     resp = dispatch(id, "token")
     assert_equal false, resp.ok?,
                  "an opaque object reached as a Handle target must be narrowed identically to a bound constant"

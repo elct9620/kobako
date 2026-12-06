@@ -11,7 +11,7 @@ class TestE2EGuestThreadWait < Minitest::Test
 
   # A run with a short timeout waits for a guest thread three times as long.
   TIMEOUT_CHILD = <<~RUBY
-    standing = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
+    standing = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
     waiter = standing.fill
     timed = Kobako::Sandbox.new(wasm_path: WASM, timeout: 0.2)
     late = Thread.new { timed.eval("1 + 1").value }
@@ -25,7 +25,7 @@ class TestE2EGuestThreadWait < Minitest::Test
   # and a run started after takes the thread it left.
   INTERRUPT_CHILD = <<~RUBY
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym)
-    standing = Standing.new(sandbox)
+    standing = HoldsRuns.new(sandbox)
     waiter = standing.fill
     waiter.report_on_exception = false
     waiter.raise(RuntimeError, "stop")

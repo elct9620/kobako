@@ -1712,9 +1712,9 @@ mod tests {
     struct CountsCancelledLookups(Arc<std::sync::atomic::AtomicUsize>);
 
     /// Counts a query on its resolver as cancelled once dropped.
-    struct Cancelled(Arc<std::sync::atomic::AtomicUsize>);
+    struct CountsDrop(Arc<std::sync::atomic::AtomicUsize>);
 
-    impl Drop for Cancelled {
+    impl Drop for CountsDrop {
         fn drop(&mut self) {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
@@ -1722,7 +1722,7 @@ mod tests {
 
     impl kobako_runtime::net::Resolver for CountsCancelledLookups {
         fn resolve(&self, _name: &str) -> kobako_runtime::net::Resolving {
-            let cancelled = Cancelled(self.0.clone());
+            let cancelled = CountsDrop(self.0.clone());
             Box::pin(std::future::poll_fn(move |_| {
                 let _ = &cancelled;
                 std::task::Poll::Pending

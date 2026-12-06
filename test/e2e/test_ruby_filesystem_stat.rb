@@ -31,7 +31,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # The one file +f+, each stat by path answering what +file_stat+ builds and
   # each open answering +opened+.
-  class OneFileFilesystem
+  class HoldsOneFile
     def initialize(file_stat, opened)
       @file_stat = file_stat
       @opened = opened
@@ -64,7 +64,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   # inode number comes from what its lookup recorded.
   # @behavior RF-028
   def test_an_open_file_keeps_the_identity_its_lookup_recorded
-    seen = fields(OneFileFilesystem.new(FILE_STAT, bare_file), profile: :permissive)
+    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
 
     assert_equal [0, 0, 0, 0], seen.errnos, "each preview1 call the fixture makes must succeed"
     refute_equal 0, seen.open[0],
@@ -81,7 +81,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
     file = bare_file
     opened_stat = recording_stat(nlink: 3)
     file.define_singleton_method(:stat) { opened_stat }
-    seen = fields(OneFileFilesystem.new(FILE_STAT, file), profile: :permissive)
+    seen = fields(HoldsOneFile.new(FILE_STAT, file), profile: :permissive)
 
     assert_equal [3, MODIFIED, MODIFIED, MODIFIED], seen.open[1, 4],
                  "fd_filestat_get of a file answering stat, through a Ruby Filesystem, must report the count of " \
@@ -90,7 +90,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # @behavior RF-029
   def test_an_open_file_without_stat_reports_one_name_and_no_time
-    seen = fields(OneFileFilesystem.new(recording_stat(nlink: 3), bare_file), profile: :permissive)
+    seen = fields(HoldsOneFile.new(recording_stat(nlink: 3), bare_file), profile: :permissive)
 
     assert_equal [1, 0, 0, 0], seen.open[1, 4],
                  "fd_filestat_get of a file with no stat, through a Ruby Filesystem, must report one name and time " \
@@ -101,7 +101,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   # literal: a Ruby Filesystem names a listed entry as a stat of it does.
   # @behavior RT-183
   def test_a_permissive_guest_reads_one_inode_number_in_a_stat_and_a_listing
-    seen = fields(OneFileFilesystem.new(FILE_STAT, bare_file), profile: :permissive)
+    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
 
     refute_equal 0, seen.listed,
                  "fd_readdir of a Ruby Filesystem's directory through a permissive guest must name an inode number"
@@ -111,7 +111,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # @behavior RT-183
   def test_a_hermetic_guest_reads_one_number_of_its_own_for_a_ruby_filesystems_file
-    seen = fields(OneFileFilesystem.new(FILE_STAT, bare_file), profile: :hermetic)
+    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :hermetic)
     numbers = [seen.path[0], seen.open[0], seen.listed]
 
     assert_equal 1, numbers.uniq.size,
@@ -124,7 +124,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # @behavior RF-031
   def test_a_stat_reports_the_times_and_names_it_records
-    filesystem = -> { OneFileFilesystem.new(recording_stat(nlink: 3), bare_file) }
+    filesystem = -> { HoldsOneFile.new(recording_stat(nlink: 3), bare_file) }
 
     assert_equal [3, MODIFIED, MODIFIED, MODIFIED], fields(filesystem.call, profile: :permissive).path[1, 4],
                  "path_filestat_get through a permissive guest must read the count of names and the times a Ruby " \
@@ -136,7 +136,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # @behavior RF-031
   def test_a_stat_recording_neither_reports_one_name_and_time_zero
-    seen = fields(OneFileFilesystem.new(FILE_STAT, bare_file), profile: :permissive)
+    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
 
     assert_equal [1, 0, 0, 0], seen.path[1, 4],
                  "path_filestat_get of a Ruby Filesystem's stat answering no nlink and no time must read one name " \
@@ -144,7 +144,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   end
 
   # The file +f+, a listing naming +names+ too, and the paths asked about.
-  class ListsNames < OneFileFilesystem
+  class ListsNames < HoldsOneFile
     attr_reader :asked
 
     def initialize(names)

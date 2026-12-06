@@ -21,7 +21,7 @@ class TestE2EFileOpenMatrix < Minitest::Test
   end.to_h.freeze
 
   # Files a host directory holds, each opened as a real ::File.
-  class HostFilesystem
+  class OpensHostFiles
     def initialize(root) = @root = root
     def open(path, flags) = File.open(File.join(@root, path), flags)
     def stat(path) = File.stat(File.join(@root, path))
@@ -110,7 +110,7 @@ class TestE2EFileOpenMatrix < Minitest::Test
   # @behavior FL-034
   def test_a_ruby_filesystem_answers_as_cruby_does_but_refuses_an_append
     assert_equal refusing_appends(READ_WRITE),
-                 up_to_refusal(answers(HostFilesystem.new(seeded_root), access: :read_write)),
+                 up_to_refusal(answers(OpensHostFiles.new(seeded_root), access: :read_write)),
                  "File.open beneath a Ruby Filesystem Mount through Sandbox#eval must answer as CRuby does " \
                  "over a read-write Linux directory, but raise ENOTSUP for each append write"
   end

@@ -275,10 +275,10 @@ fn an_entry_with_an_empty_name_is_refused() {
 /// An entry reaching any name beneath `example.com`, led only to private
 /// addresses.
 #[cfg(feature = "wasmtime")]
-struct WildcardToPrivate;
+struct ReachesPrivateWildcard;
 
 #[cfg(feature = "wasmtime")]
-impl Entry for WildcardToPrivate {
+impl Entry for ReachesPrivateWildcard {
     fn endpoints(&self) -> Vec<Endpoint> {
         vec![Endpoint::new("*.example.com", 443)
             .expect("a host and a port stand")
@@ -294,7 +294,7 @@ fn a_wildcard_endpoint_leading_to_private_addresses_is_an_argument_error() {
         return;
     };
     sandbox
-        .network("api", Arc::new(WildcardToPrivate))
+        .network("api", Arc::new(ReachesPrivateWildcard))
         .expect("the entry registers; its endpoints compile per invocation");
 
     let err = sandbox

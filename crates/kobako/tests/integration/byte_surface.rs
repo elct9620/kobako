@@ -35,19 +35,19 @@ fn decode(bytes: &[u8]) -> Plain {
 /// A Receiver on the byte seam: it records the payload bytes it was handed
 /// and answers with bytes it encoded itself, never touching a `Value`
 /// shortcut.
-struct ByteEcho {
+struct EchoesBytes {
     seen: Mutex<Vec<Vec<u8>>>,
 }
 
-impl ByteEcho {
+impl EchoesBytes {
     fn new() -> Arc<Self> {
-        Arc::new(ByteEcho {
+        Arc::new(EchoesBytes {
             seen: Mutex::new(Vec::new()),
         })
     }
 }
 
-impl Receiver for ByteEcho {
+impl Receiver for EchoesBytes {
     fn call(
         &self,
         _method: &str,
@@ -102,7 +102,7 @@ fn a_run_carries_the_host_s_own_bytes_and_payload_hands_them_back() {
 // @behavior T-168
 #[test]
 fn a_receiver_answers_through_a_detached_handle_table() {
-    let echo = ByteEcho::new();
+    let echo = EchoesBytes::new();
     let table = DetachedHandles::new();
 
     let answer = echo
@@ -124,7 +124,7 @@ fn a_byte_seam_receiver_sees_the_payload_the_guest_sent() {
     let Some(mut sandbox) = real_sandbox() else {
         return;
     };
-    let echo = ByteEcho::new();
+    let echo = EchoesBytes::new();
     sandbox
         .bind("Probe::Echo", echo.clone())
         .expect("bind the Receiver");
@@ -154,9 +154,9 @@ fn a_byte_seam_receiver_sees_the_payload_the_guest_sent() {
 
 /// A Receiver that yields on the byte seam, encoding the yield arguments
 /// and decoding the block's answer itself.
-struct ByteYielder;
+struct YieldsBytes;
 
-impl Receiver for ByteYielder {
+impl Receiver for YieldsBytes {
     fn call(
         &self,
         _method: &str,
@@ -175,9 +175,9 @@ impl Receiver for ByteYielder {
 
 /// A Receiver that propagates an unsupported yield, standing in for a
 /// yield a guest did not serve: the bundled guest serves every block.
-struct UnsupportedYield;
+struct FailsToYield;
 
-impl Receiver for UnsupportedYield {
+impl Receiver for FailsToYield {
     fn call(
         &self,
         _method: &str,
@@ -199,7 +199,7 @@ fn an_unrescued_unsupported_yield_answers_in_kobakos_own_wording() {
         return;
     };
     sandbox
-        .bind("Probe::U", Arc::new(UnsupportedYield))
+        .bind("Probe::U", Arc::new(FailsToYield))
         .expect("bind the Receiver");
 
     let execution = sandbox
@@ -221,7 +221,7 @@ fn call_payload_yields_with_host_encoded_bytes_and_returns_the_block_s_own() {
         return;
     };
     sandbox
-        .bind("Probe::Y", Arc::new(ByteYielder))
+        .bind("Probe::Y", Arc::new(YieldsBytes))
         .expect("bind the Receiver");
 
     let execution = sandbox
@@ -245,7 +245,7 @@ fn a_built_run_payload_past_the_handle_ceiling_fails_the_run_before_the_guest_st
     sandbox
         .preload("Echo", "class Echo; def self.call(value) = value; end")
         .expect("preload the entrypoint");
-    let object: Arc<dyn Receiver> = ByteEcho::new();
+    let object: Arc<dyn Receiver> = EchoesBytes::new();
 
     let result = sandbox.run(
         "Echo",

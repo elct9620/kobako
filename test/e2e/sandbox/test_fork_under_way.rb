@@ -39,7 +39,7 @@ class TestE2EForkUnderWay < Minitest::Test
   # could take a turn of its own.
   FORK_AGAIN_AS_ONE_RETURNS = <<~RUBY
     queue = Queue.new
-    blocked = sandbox.bind("Blocker", Blocker.new(queue))
+    blocked = sandbox.bind("Blocker", BlocksUntilFilled.new(queue))
     $again = false
     Process.singleton_class.prepend(Module.new do
       def _fork

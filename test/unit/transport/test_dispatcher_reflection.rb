@@ -9,19 +9,19 @@ require "delegate"
 # `public_send(:send, :eval, code)` into host RCE; a bound lambda's own
 # `Proc#binding` reached `Binding#eval` for the same effect.
 class TestDispatchReflectionRefusal < Minitest::Test
-  class Service
+  class AnswersColor
     def color = "blue"
   end
 
   # A Service that defines its own public method named +tap+ — a name that is
   # rejected when its owner is +Kernel+. The guard decides on the resolved
   # owner, so this +tap+ (owned by the Service) stays reachable.
-  class Tappable
+  class DefinesTap
     def tap = "tapped"
   end
 
   # Answers every name, the dynamic method_missing shape the floor admits.
-  class Dynamic
+  class AnswersEveryName
     def respond_to_missing?(_name, _include_private = false) = true
     def method_missing(name, *) = name.to_s
   end
@@ -29,8 +29,8 @@ class TestDispatchReflectionRefusal < Minitest::Test
   def setup
     @handles = Kobako::Catalog::Handles.new
     @services = Kobako::Catalog::Services.new
-    { Theme: Service.new, Fn: ->(x) { x * 2 }, Meth: "abc".method(:upcase), Own: Tappable.new,
-      Klass: File, Mod: Kernel, Wrap: SimpleDelegator.new(Object.new), Any: Dynamic.new }
+    { Theme: AnswersColor.new, Fn: ->(x) { x * 2 }, Meth: "abc".method(:upcase), Own: DefinesTap.new,
+      Klass: File, Mod: Kernel, Wrap: SimpleDelegator.new(Object.new), Any: AnswersEveryName.new }
       .each { |name, service| @services.bind("Cfg::#{name}", service) }
     @yield = ->(_bytes) { raise "no block" }
   end

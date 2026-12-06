@@ -26,7 +26,7 @@ class TestE2EGuestThreadCollected < Minitest::Test
     end
 
     sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: :release)
-    standing = Standing.new(sandbox)
+    standing = HoldsRuns.new(sandbox)
     waiter = standing.fill
     Thread.new do
       Fiber.set_scheduler(Abandons.new)
@@ -42,7 +42,7 @@ class TestE2EGuestThreadCollected < Minitest::Test
     kept = standing.threads.size
     standing.release_all(more: 1)
     (standing.threads + [waiter]).each(&:join)
-    again = Standing.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
+    again = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
     last = again.fill
     again.release_all(more: 1)
     (again.threads + [last]).each(&:join)

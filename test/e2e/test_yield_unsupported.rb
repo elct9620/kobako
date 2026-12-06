@@ -11,7 +11,7 @@ class TestYieldUnsupported < Minitest::Test
   FIXTURE_PATH = TestPaths.fixture("minimal_unsupported_guest.wat")
 
   # Yields once and keeps whatever the yield raised.
-  class Recorder
+  class KeepsYieldFailure
     attr_reader :failure
 
     def each
@@ -28,7 +28,7 @@ class TestYieldUnsupported < Minitest::Test
 
   # @behavior T-278
   def test_a_yield_the_guest_does_not_serve_raises_at_the_services_yield
-    recorder = Recorder.new
+    recorder = KeepsYieldFailure.new
     sandbox = Kobako::Sandbox.new(wasm_path: FIXTURE_PATH)
     sandbox.bind("S", recorder)
 

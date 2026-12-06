@@ -9,7 +9,7 @@ class TestE2ECtxBind < Minitest::Test
   include E2eGuestHelper
 
   # A minimal host store the guest reaches as the bound constant.
-  class Kv
+  class AnswersFixed
     def initialize(value) = (@value = value)
     def get(_key) = @value
   end
@@ -19,7 +19,7 @@ class TestE2ECtxBind < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Store")
 
-    result = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", Kv.new("filled")) }.value
+    result = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", AnswersFixed.new("filled")) }.value
 
     assert_equal "filled", result,
                  "ctx.bind must fill a fillable so the guest dispatch reaches the supplied object"
@@ -31,7 +31,7 @@ class TestE2ECtxBind < Minitest::Test
     sandbox.preload(code: "Worker = ->(*_a, **_k) { Store.get(1) }", name: :Worker)
     sandbox.bind("Store")
 
-    result = sandbox.run(:Worker) { |ctx| ctx.bind("Store", Kv.new("filled")) }.value
+    result = sandbox.run(:Worker) { |ctx| ctx.bind("Store", AnswersFixed.new("filled")) }.value
 
     assert_equal "filled", result,
                  "ctx.bind on the #run path must fill a fillable so the entrypoint reaches the object"
@@ -40,9 +40,9 @@ class TestE2ECtxBind < Minitest::Test
   # @behavior SV-026 SV-027
   def test_ctx_bind_shadows_a_static_binding_for_one_invocation_only
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Store", Kv.new("base"))
+    sandbox.bind("Store", AnswersFixed.new("base"))
 
-    overridden = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", Kv.new("override")) }.value
+    overridden = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", AnswersFixed.new("override")) }.value
     plain = sandbox.eval("Store.get(1)").value
 
     assert_equal "override", overridden,
@@ -74,7 +74,7 @@ class TestE2ECtxBind < Minitest::Test
     assert_raises(ArgumentError,
                   "ctx.bind on a ctx whose block has returned must raise ArgumentError — the same " \
                   "API-misuse channel as an undeclared path") do
-      escaped.bind("Store", Kv.new("late"))
+      escaped.bind("Store", AnswersFixed.new("late"))
     end
   end
 
@@ -83,10 +83,10 @@ class TestE2ECtxBind < Minitest::Test
   # so it wins over what the provider resolves for every invocation.
   def test_an_override_outranks_the_object_a_provider_yields
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    backend = Kobako::Extension::Backend.new(path: "Store", provider: -> { Kv.new("provided") })
+    backend = Kobako::Extension::Backend.new(path: "Store", provider: -> { AnswersFixed.new("provided") })
     sandbox.install(Kobako::Extension.new(name: :Store, source: "", backend: backend))
 
-    result = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", Kv.new("override")) }.value
+    result = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", AnswersFixed.new("override")) }.value
 
     assert_equal "override", result,
                  "ctx.bind through #eval must outrank the object a per-invocation provider yields " \
@@ -118,7 +118,7 @@ class TestE2ECtxBind < Minitest::Test
 
     assert_raises(ArgumentError,
                   "ctx.bind on a path never declared must raise inside the block, keeping the bound paths fixed") do
-      sandbox.eval("1") { |ctx| ctx.bind("Undeclared", Kv.new("x")) }
+      sandbox.eval("1") { |ctx| ctx.bind("Undeclared", AnswersFixed.new("x")) }
     end
   end
 end

@@ -8,10 +8,10 @@ require "delegate"
 # host reflection (a returned Binding -> Binding#eval), the second hop of the
 # reflection escape.
 class TestDispatchGadgetReturn < Minitest::Test
-  class Service
+  class ReturnsGadgets
     def a_method = method(:a_method)
     def a_binding = binding
-    def an_unbound = Service.instance_method(:a_method)
+    def an_unbound = ReturnsGadgets.instance_method(:a_method)
     def a_proc = -> { 1 }
     def a_class = File
     def a_module = Kernel
@@ -21,7 +21,7 @@ class TestDispatchGadgetReturn < Minitest::Test
   def setup
     @handles = Kobako::Catalog::Handles.new
     @services = Kobako::Catalog::Services.new
-    @services.bind("Cfg::S", Service.new)
+    @services.bind("Cfg::S", ReturnsGadgets.new)
     @yield = ->(_bytes) { raise "no block" }
   end
 
