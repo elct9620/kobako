@@ -744,7 +744,7 @@ impl InodeOperations for Bind {
     }
 
     /// What this made is recorded on `dentry`, as 9p's `v9fs_vfs_mkdir_dotl`
-    /// calls `d_instantiate`, so an exclusive Bind's next walk reaches it.
+    /// calls `d_instantiate`, so the next walk takes it without looking it up.
     fn mkdir(&self, dentry: &Dentry) -> Result<(), Errno> {
         let made = self.at(dentry, |dir, name| {
             dir.create_dir(name).map_err(to_error)?;
