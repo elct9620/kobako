@@ -113,6 +113,22 @@ class TestE2ERubyFilesystem < Minitest::Test
     end
   end
 
+  # A store taking a file whole at its close refuses it there, as a write
+  # landing before the close cannot tell.
+  # @behavior RF-047
+  def test_a_close_a_ruby_file_refuses_fails_a_whole_file_read_or_write
+    refusing = Class.new(ServesHashEntry) { define_method(:close) { raise Errno::EACCES } }
+    ['File.read("/data/note.txt")', 'File.write("/data/note.txt", "x")'].each do |call|
+      filesystem = KeepsFilesInHash.new("note.txt" => "hello")
+      filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
+      script = %(begin; #{call}; "answered"; rescue Errno::EACCES; "refused"; end)
+
+      assert_equal "refused", read_note(filesystem, script, access: :read_write),
+                   "#{call} through a Ruby Filesystem whose file's close raises Errno::EACCES must raise " \
+                   "Errno::EACCES in the script"
+    end
+  end
+
   # The file object is referred to from the guest's descriptor alone, so
   # only its registration keeps a collection at every allocation from
   # freeing it between two reads.

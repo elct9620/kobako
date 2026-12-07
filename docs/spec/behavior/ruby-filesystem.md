@@ -601,3 +601,15 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | Given | a Ruby Filesystem whose `exclusive?` answers true |
 | When | the script makes a directory and writes a file into it |
 | Then | the directory stands and the write lands, as Linux's `->mkdir` records the directory it made |
+
+## `RF-047` A close a Ruby file refuses fails a whole-file read or write
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RF-006` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Filesystem whose file's `close` raises `Errno::EACCES` |
+| When | the script calls `File.write` or `File.read` on it |
+| Then | the call raises `Errno::EACCES`, as CRuby closes the file it opened before it answers |

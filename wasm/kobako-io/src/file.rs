@@ -10,7 +10,7 @@
 use core::ffi::{c_char, c_int};
 use std::ffi::CString;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 
 use beni::prelude::*;
 use beni::scan_args::scan_args;
@@ -196,11 +196,11 @@ fn file_s_truncate(mrb: &Mrb, _self: Value, path: Value, length: i64) -> Result<
     Ok(0.into_value(mrb))
 }
 
-fn file_s_read(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
+/// The whole of the file `path` names, closed before it answers, so a close its
+/// Filesystem refuses raises, as CRuby's `rb_io_s_read` ensures.
+fn file_s_read(mrb: &Mrb, file: Value, path: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.read")?;
-    let path = path_arg(mrb, path)?;
-    let bytes = fs::read(&path).map_err(|err| errno::from_io(mrb, &err, &path))?;
-    Ok(mrb.str_new(&bytes).as_value())
+    with_opened(mrb, file, path, |opened| opened.funcall(mrb, c"read", ()))
 }
 
 /// `readlines(name, sep = $/, limit = nil, chomp: false)`: every line of the
@@ -246,16 +246,15 @@ fn with_opened(
     close_after(mrb, file.funcall(mrb, c"new", [path])?, read)
 }
 
-fn file_s_write(mrb: &Mrb, _self: Value, path: Value, data: Value) -> Result<Value, Error> {
+/// `data` written over the file `path` names, closed before it answers how many
+/// bytes it wrote, so a close its Filesystem refuses raises, as CRuby's
+/// `rb_io_s_write` ensures.
+fn file_s_write(mrb: &Mrb, file: Value, path: Value, data: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.write")?;
-    let path = path_arg(mrb, path)?;
-    let bytes = crate::convert::obj_as_bytes(mrb, data)?;
-    fs::File::create(&path)
-        .and_then(|mut file| file.write_all(&bytes))
-        .map_err(|err| errno::from_io(mrb, &err, &path))?;
-    Ok(i64::try_from(bytes.len())
-        .unwrap_or(i64::MAX)
-        .into_value(mrb))
+    let mode = mrb.str_new(b"w").as_value();
+    close_after(mrb, file.funcall(mrb, c"new", [path, mode])?, |opened| {
+        opened.funcall(mrb, c"write", [data])
+    })
 }
 
 /// What the entry `path` names reports, none where nothing answers, for a
