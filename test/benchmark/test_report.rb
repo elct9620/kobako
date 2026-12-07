@@ -4,89 +4,131 @@ require "test_helper"
 require "tmpdir"
 
 require_relative "../../benchmark/report"
-require_relative "../../benchmark/rows/headline"
-require_relative "../../benchmark/rows/micro"
+require_relative "report_fixture"
 
-# The README a result reads as: each number from the result, set against
-# its references and the previous release, and the hand-written section
-# kept when the page is generated again.
+# The README a result reads as, for an agent framework's author choosing a
+# sandbox: a summary quoting the figures that decide it, the script every
+# comparison runs, kobako set beside the other ways to isolate a step, where
+# a step's time goes, how values grow beside the previous release, and the
+# guest's VM beside CRuby, each table described before it and explained
+# after it; a part none of whose rows ran left out.
 class KobakoBenchReportTest < Minitest::Test
+  include BenchReportFixture
+
   REPORT = Kobako::Bench::Report
+  SECTIONS = Kobako::Bench::Sections
 
-  def side(time) = { "time" => time, "instructions" => 1.0, "allocations" => 1.0, "spread" => 0.01 }
+  def test_the_summary_quotes_each_figure_beside_what_it_is_set_against
+    summary = part(REPORT.render(result([code_mode_step])), "Summary")
 
-  FINGERPRINT = { "cpu" => "Test CPU", "cores" => 8, "os" => "TestOS 1", "ruby" => "ruby 3.4",
-                  "load" => [1.0, 1.5] }.freeze
-  CURRENT = { "version" => "0.33.0", "revision" => "0123456789abcdef", "wasmtime" => "50.0.3" }.freeze
-
-  def result
-    { "fingerprint" => FINGERPRINT, "versions" => { "previous" => nil, "current" => CURRENT }, "gated" => true,
-      "rows" => [code_mode_step, runaway_loop, memory_bomb] }
+    assert_includes summary, "takes 400 µs. 99% of these steps take at most 900 µs.",
+                    "a summary sentence must quote kobako's step time and its 99th percentile"
+    refute_includes summary, "A cold start", "a sentence whose figures did not run must be left out"
   end
 
-  def code_mode_step
-    { "id" => "headline/h1-code-mode-step", "previous" => side(0.0005), "current" => side(0.0004),
-      "references" => { "CRuby" => 0.0001, "fork" => 0.0016 }, "gate" => "pass" }
+  def test_the_step_every_comparison_runs_is_shown_as_its_script
+    assert_includes part(REPORT.render(result([code_mode_step])), "Code Mode Step"),
+                    "```ruby\n#{Kobako::Bench::Workloads::CODE_MODE_STEP}```",
+                    "the page must show the script that every comparison runs"
   end
 
-  def reported(name, value) = { "quantities" => { name => value }, "spread" => 0.1 }
+  def test_a_table_is_described_before_it_and_explained_after_it
+    page = REPORT.render(result([code_mode_step]))
+    latency = SECTIONS::ISOLATION.first
+    table = page.index("| Setup | Cold start |")
 
-  def runaway_loop
-    { "id" => "headline/h4-runaway-loop", "previous" => reported("overshoot", 0.009),
-      "current" => reported("overshoot", 0.011), "references" => { "kill" => { "overshoot" => 0.001 } },
-      "gate" => "ungated" }
+    assert_operator page.index(latency.text), :<, table, "what runs must be described before the table"
+    assert_operator page.index(latency.notes.join(" ")), :>, table, "how to read it must follow the table"
   end
 
-  def memory_bomb
-    { "id" => "headline/h4-memory-bomb", "previous" => nil, "current" => reported("stop", 0.0011),
-      "references" => {}, "gate" => "new" }
+  def test_each_way_to_isolate_a_step_is_a_row_with_a_cell_per_workload
+    page = REPORT.render(result([code_mode_step]))
+
+    assert_includes page, "| Setup | Cold start | Warm start | Stop time, max |\n",
+                    "the approaches must share one column per workload"
+    assert_equal "| Forked child | 1.60 ms | n/a | — |\n", line(page, "Isolation", "Forked child"),
+                 "a workload an approach has no unit for must read n/a, and one not measured a dash"
+    assert_equal "| kobako | — | 400 µs | — |\n", line(page, "Isolation", "kobako"),
+                 "kobako's row must take kobako's own value of each workload"
   end
 
-  def line(page, title) = page.lines.find { |line| line.start_with?("| #{title} |") }
+  def test_memory_and_cpu_are_never_in_one_table
+    isolation = part(REPORT.render(result([waiting])), "Isolation")
 
-  def test_a_timed_row_is_set_against_its_references_and_the_previous_release
-    assert_equal "| One Code Mode step | 400 µs | 4.0× CRuby, 0.25× fork | 0.80× |\n",
-                 line(REPORT.render(result), "One Code Mode step"),
-                 "a timed row must show its time, its ratio to each reference, and its ratio to the previous release"
+    assert_equal ["Memory of Waiting Sessions", "CPU of Waiting Sessions"],
+                 isolation.scan(/^### (.*Waiting.*)$/).flatten,
+                 "each quantity of waiting sessions must have a table of its own, its heading naming the quantity"
+    assert_equal 2, isolation.scan("| Sessions waiting | kobako | Forked child | kobako ÷ Forked child |\n").size,
+                 "each table must run its rows along the number of sessions and set kobako beside a forked child"
   end
 
-  def test_a_value_read_at_its_largest_is_never_compared_with_the_previous_release
-    assert_equal "| A runaway loop past its timeout | 11.0 ms overshoot | 11× kill overshoot | upper bound |\n",
-                 line(REPORT.render(result), "A runaway loop past its timeout"),
-                 "an upper bound must be shown as one, never as a ratio to the previous release"
+  def test_no_isolation_is_compared_only_in_the_vm
+    page = REPORT.render(result([code_mode_step, vm_loop]))
+
+    refute_includes part(page, "Isolation"), "CRuby", "a run with no isolation must not be a setup to isolate with"
+    assert_equal "| Loop script | 4.00 ms | 1.00 ms | 4.0× |\n", line(page, "mruby VM", "Loop script"),
+                 "a script must show kobako, CRuby, and kobako over CRuby"
   end
 
-  def test_a_row_the_previous_release_never_ran_is_new
-    assert_match(/\| 1\.10 ms stop \| — \| new \|/, line(REPORT.render(result), "A memory bomb up to its cap"),
-                 "a row without a previous value must be marked new, and one without references must say so")
+  def test_a_value_shows_no_more_figures_than_its_spread_allows
+    loop = spread_over(vm_loop.merge("current" => side(0.00412)), [0.00412, 0.002, 0.006])
+
+    assert_equal "| Loop script | 4 ms ± 50% | 1.00 ms | 4.1× |\n",
+                 line(REPORT.render(result([loop])), "mruby VM", "Loop script"),
+                 "a value spreading by half must show one significant figure and its spread in its cell, " \
+                 "its reference three figures"
   end
 
-  def service_call
-    { "id" => "micro/service-call-k20", "previous" => nil, "current" => side(0.00001),
-      "references" => { "method" => 0.0000001 }, "gate" => "new" }
+  def test_a_step_is_split_into_its_segments_and_its_percentiles
+    page = REPORT.render(result([code_mode_step]))
+
+    assert_equal "| Code Mode step | 400 µs | 30.0 µs | 350 µs | 60.0 µs | 10.0 µs |\n",
+                 line(page, "Cost Breakdown", "Code Mode step"),
+                 "a step must show its time beside the setup, guest, service, and wait of its recorded runs"
+    assert_includes part(page, "Cost Breakdown"), "| Code Mode step | 400 µs | 390 µs | 900 µs |\n",
+                    "a step must show its mean beside the p50 and p99 of its step times"
   end
 
-  def test_a_micro_row_is_shown_in_a_micro_section_the_opening_lists
-    page = REPORT.render(result.merge("rows" => [code_mode_step, service_call]))
+  def test_a_value_with_no_counterpart_is_set_beside_the_previous_release
+    page = REPORT.render(result([argument(0.00004)], previous: BUILD))
 
-    assert_match(/^\| Micro \| /, page, "a page with micro rows must list the Micro section in its opening")
-    assert_equal "| A Service call | 10.0 µs | 100× method | new |\n", line(page, "A Service call"),
-                 "a micro row must show what one call costs against its plain Ruby reference"
+    assert_includes part(page, "Scaling"), "| String size | Argument | vs. previous | Result | vs. previous |\n",
+                    "each way a String crosses must be a column, each followed by its ratio to the previous release"
+    assert_equal "| 64 B | 20.0 µs | 0.50× | — | — |\n", line(page, "Scaling", "64 B"),
+                 "a payload size must show kobako's value and its ratio to the previous release in each way's columns"
   end
 
-  def test_a_page_without_micro_rows_lists_no_micro_section
-    refute_match(/^\| Micro \| /, REPORT.render(result), "a page without micro rows must not list a Micro section")
+  def test_a_part_holding_none_of_the_rows_is_left_out
+    page = REPORT.render(result([code_mode_step]))
+
+    assert_includes page, "## Cost Breakdown", "a part with a row that ran must appear"
+    refute_includes page, "## Scaling", "a part none of whose rows ran must not appear"
   end
 
-  def test_the_hand_written_section_is_kept_when_the_page_is_written_again
+  def test_a_row_no_reading_shows_is_refused
+    error = assert_raises(ArgumentError) do
+      REPORT.render(result([code_mode_step.merge("id" => "headline/h9-unplaced")]))
+    end
+
+    assert_match(%r{headline/h9-unplaced}, error.message, "a row with no place in the pages must be named")
+  end
+
+  def test_every_registered_row_has_a_reading
+    unplaced = Kobako::Bench.rows.map(&:id).grep(%r{\A(headline|features|micro)/}) - SECTIONS.placed
+
+    assert_empty unplaced, "every headline, feature, and micro row must be read in benchmark/sections/readings.rb"
+  end
+
+  def test_the_project_readme_quotes_the_summary_between_its_marks
     Dir.mktmpdir do |dir|
       path = File.join(dir, "README.md")
-      REPORT.write(result, path)
-      File.write(path, File.read(path).sub(/(whats-changed:begin -->\n).*?(\n<!-- whats-changed:end)/m, "\\1Kept.\\2"))
-      REPORT.write(result, path)
+      File.write(path, "Before\n\n#{REPORT::SUMMARY_MARKS.join("\nstale\n")}\n\nAfter\n")
+      REPORT.quote(result([code_mode_step]), path)
+      page = File.read(path)
 
-      assert_equal "Kept.", REPORT.whats_changed(File.read(path)),
-                   "writing the page again must keep what the maintainer wrote in Release Changes"
+      assert_includes page, "takes 400 µs.", "the summary must be quoted between the marks"
+      refute_includes page, "stale", "what the marks held before must be replaced"
+      assert_match(/\ABefore\n.*After\n\z/m, page, "what lies outside the marks must be kept")
     end
   end
 end

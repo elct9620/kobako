@@ -1,147 +1,106 @@
 # frozen_string_literal: true
 
 require_relative "registry"
-require_relative "cells"
+require_relative "sections"
+require_relative "body"
+require_relative "environment"
+require_relative "workloads"
 
 module Kobako
   module Bench
     # The README a session's result reads as, for an agent framework's
-    # author: the machine, each headline row's value against its
-    # references and the previous release, and what each row measures.
-    # Everything but the Release Changes section comes from the result and
-    # the rows' registrations; that section, between its markers, is
-    # written by hand and kept as the page is generated again.
+    # author choosing a sandbox: the figures that decide it, the machine and
+    # the method, the step every comparison runs, then kobako beside process
+    # isolation, where a step's time goes, how values grow, and the guest's
+    # VM beside CRuby. Every reading, release to release, is on the results
+    # page.
     module Report
-      BEGIN_MARK = "<!-- whats-changed:begin -->"
-      END_MARK = "<!-- whats-changed:end -->"
-      PLACEHOLDER = <<~MARKDOWN.chomp
-        The maintainer writes this section after reading the results.
+      INTRO = <<~MARKDOWN.chomp
+        # kobako Benchmark
 
-        | Change | Detail |
-        |---|---|
-        | Rows | none described yet |
+        This page shows the cost of kobako for an agent framework that chooses a sandbox.
+        [RESULTS.md](RESULTS.md) gives all measurements.
       MARKDOWN
-
-      # The headline scenarios in reading order: the id prefix of their
-      # rows, the heading, and the question they answer.
-      SCENARIOS = [
-        ["headline/h1-", "Code Mode Step",
-         "One step runs an agent's script on a reused Sandbox, calling its tools four times."],
-        ["headline/h2-", "New Session",
-         "A new session waits from building its Sandbox to its first step, by what is already cached."],
-        ["headline/h3-", "Sessions Together",
-         "Many sessions share one process, waiting on a model or running one per core at once."],
-        ["headline/h4-", "Runaway Script",
-         "A script that never ends is stopped, while a neighbour on another Thread keeps working."]
-      ].freeze
+      SUMMARY_MARKS = ["<!-- benchmark-summary:begin -->", "<!-- benchmark-summary:end -->"].freeze
 
       module_function
 
-      # The page for +result+, keeping +whats_changed+, the hand-written
-      # section's body, or a placeholder when there is none yet.
-      def render(result, whats_changed = nil)
-        rows = result["rows"]
-        micro = micro(rows)
-        [intro(micro), environment(result), reading, "## Headline",
-         *SCENARIOS.filter_map { |prefix, heading, question| scenario(rows, prefix, heading, question) },
-         micro, changes(whats_changed)].compact.join("\n\n") << "\n"
+      # The page for +result+. Every row in +result+ must have a place in
+      # Sections.
+      def render(result)
+        placed!(result["rows"])
+        rows = rows(result)
+        lead = ("## Summary\n\n#{summary(rows)}" if summary(rows))
+        [INTRO, *lead, Environment.section(result), format(METHOD, **sampling(result)), STEP,
+         *Body.parts(rows, !result["versions"]["previous"].nil?)]
+          .join("\n\n") << "\n"
       end
 
-      # Write the page for +result+ to +path+, keeping the Release Changes
-      # section already there.
-      def write(result, path)
-        File.write(path, render(result, whats_changed(File.exist?(path) ? File.read(path) : "")))
+      def write(result, path) = File.write(path, render(result))
+
+      # Replace the summary between SUMMARY_MARKS in the page at +path+,
+      # as the project's README quotes it.
+      def quote(result, path)
+        begins, ends = SUMMARY_MARKS
+        quoted = [begins, summary(rows(result)), "", conditions(result), ends].join("\n")
+        File.write(path, File.read(path).sub(/#{Regexp.escape(begins)}.*?#{Regexp.escape(ends)}/m) { quoted })
       end
 
-      # The hand-written section's body in +page+, or +nil+.
-      def whats_changed(page)
-        page[/#{Regexp.escape(BEGIN_MARK)}\n(.*?)\n#{Regexp.escape(END_MARK)}/m, 1]
+      def rows(result) = result["rows"].to_h { |row| [row["id"], row] }
+
+      # How the session sampled: its starts and the seconds a sample ran at
+      # least.
+      def sampling(result) = result.fetch("method").to_h { |key, value| [key.to_sym, value] }
+
+      def summary(rows) = TableView.summary(Sections::SUMMARY, rows)
+
+      def placed!(rows)
+        unplaced = rows.map { |row| row["id"] } - Sections.placed
+        raise ArgumentError, "no reading in benchmark/sections/ shows #{unplaced.join(", ")}" unless unplaced.empty?
       end
 
-      # The page's opening, listing the Micro section when +micro+, its
-      # text, is there.
-      def intro(micro)
-        sections = [["Environment", "Where the numbers come from"], ["Reading the Tables", "What each column means"],
-                    ["Headline", "What a step, a session, and a runaway script cost"],
-                    (["Micro", "What each part of a step costs against plain Ruby"] if micro),
-                    ["Release Changes", "What moved since the previous release"]].compact
-        <<~MARKDOWN.chomp
-          # kobako Benchmark
-
-          This page shows what kobako costs an agent framework choosing a sandbox, measured on one machine.
-          `rake bench` writes every number to `results.json`, and `rake bench:readme` writes this page from it.
-
-          #{table(%w[Section Answers], sections)}
-        MARKDOWN
+      # Where the figures hold, in one sentence.
+      def conditions(result)
+        fingerprint = result["fingerprint"]
+        "These values are from #{fingerprint["cpu"]} with #{fingerprint["ruby"][/\Aruby \S+/]} and kobako " \
+          "#{result["versions"]["current"]["version"]}."
       end
 
-      def environment(result)
-        section("## Environment", "The numbers hold only for the machine and versions below.",
-                table(%w[Field Value], [*machine(result["fingerprint"]), *versions(result["versions"]),
-                                        ["Gated", result["gated"] ? "yes" : "no"]]))
-      end
+      METHOD = <<~MARKDOWN.chomp
+        ## Method
 
-      def machine(fingerprint)
-        [["CPU", fingerprint["cpu"]], ["Cores", fingerprint["cores"]], ["OS", fingerprint["os"]],
-         ["Ruby", fingerprint["ruby"]],
-         ["Load average", fingerprint["load"].map { |load| load&.round(2) }.join(" → ")]]
-      end
+        The benchmark repeats one measurement cycle %<starts>d times:
 
-      def versions(versions)
-        [["kobako", build(versions["current"])],
-         ["Previous release", versions["previous"] ? build(versions["previous"]) : "none"],
-         ["wasmtime", versions["current"]["wasmtime"]]]
-      end
+        1. Start a worker process for this release.
+        2. Run 3 warm-up steps for each measurement. The first cold start in a process has no warm-up.
+        3. Before each measurement, wait until the load average is at most 0.5 per core.
+        4. Run each measurement for at least %<run_duration>g s and at least its set number of steps. Record the time of each step.
+        5. If the load average was above 0.5 per core at the start or the end, do the measurement again, up to 3 times.
 
-      def build(build) = "#{build["version"]} (`#{build["revision"][0, 9]}`)"
+        The values of the previous release come from its committed result, on the same machine.
+        If the machine or Ruby changes, `rake bench:ab` runs the two releases in one session, in alternate order.
 
-      def reading
-        rows = [
-          ["Value", "The median across worker starts"], ["Against", "How many times each reference the value is"],
-          ["Previous", "The value over the previous release's"], ["new", "No previous release ran the row"],
-          ["unstable", "Its counts spread too far to gate"], ["upper bound", "The largest value, never compared"]
-        ]
-        section("## Reading the Tables", "Each result table reads the same way.", table(%w[Term Means], rows))
-      end
+        Each value is the median of the %<starts>d results, as `benchmark_driver --repeat-result median` gives it.
+        p50 and p99 are the median and the 99th percentile of the step times in one result.
+        The value after ± is the coefficient of variation (CV) of the %<starts>d kobako results.
+        The CV sets how many significant figures a kobako value shows.
+        The values of the other setups have 3 significant figures.
+        A ratio below 1× shows that kobako uses less than the other setup.
 
-      def scenario(rows, prefix, heading, question)
-        chosen = rows.select { |row| row["id"].start_with?(prefix) }
-        return if chosen.empty?
+        `rake bench` writes all values to `results.json`. `rake bench:readme` writes this page from that file.
+      MARKDOWN
 
-        section("### #{heading}", question, results(chosen), definitions(chosen), references(chosen))
-      end
+      STEP = <<~MARKDOWN.chomp
+        ## Code Mode Step
 
-      def micro(rows)
-        chosen = rows.select { |row| row["id"].start_with?("micro/") }
-        return if chosen.empty?
+        An agent in Code Mode writes one script for each step, and the script calls tools.
+        All comparisons on this page run this script, unless a section gives a different one.
+        The tools are Services that give fixed data from memory, so no step uses the network.
 
-        section("## Micro", "Each micro row varies one part of a Code Mode step.",
-                results(chosen), definitions(chosen), references(chosen))
-      end
-
-      def changes(whats_changed)
-        "## Release Changes\n\n#{BEGIN_MARK}\n#{whats_changed || PLACEHOLDER}\n#{END_MARK}"
-      end
-
-      def results(rows)
-        table(%w[Row Value Against Previous], rows.map { |row| Cells.of(Bench.fetch_row(row["id"]), row) })
-      end
-
-      def definitions(rows)
-        table(%w[Row Measures], rows.map { |row| Bench.fetch_row(row["id"]).then { |r| [r.title, r.unit] } })
-      end
-
-      def references(rows)
-        named = rows.flat_map { |row| Bench.fetch_row(row["id"]).references.map { |name, ref| [name, ref.title] } }
-        table(%w[Reference Means], named.uniq) unless named.empty?
-      end
-
-      def section(heading, sentence, *visuals) = [heading, sentence, *visuals.compact].join("\n\n")
-
-      def table(header, rows)
-        lines = ["| #{header.join(" | ")} |", "|#{"---|" * header.size}"]
-        lines.concat(rows.map { |cells| "| #{cells.join(" | ")} |" }).join("\n")
-      end
+        ```ruby
+        #{Workloads::CODE_MODE_STEP.chomp}
+        ```
+      MARKDOWN
     end
   end
 end
