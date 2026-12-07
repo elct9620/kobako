@@ -109,11 +109,18 @@ fn acquire_vm<G: crate::MrbGuest>() -> Result<Kobako, Panic> {
 }
 
 /// Panics on failure, so a bake aborts loudly instead of shipping a
-/// half-booted image.
+/// half-booted image. A full collection closes the bake, so the image
+/// keeps no garbage and sets the collector's next threshold from the live
+/// heap alone; every invocation then starts that far from a collection,
+/// rather than paying one on its first few allocations.
 pub(crate) fn bake_boot<G: crate::MrbGuest>() {
     if let Err(panic) = boot_vm::<G>() {
         panic!("canonical boot state bake failed: {}", panic.error.message);
     }
+    super::mrb_slot::MRB
+        .as_ref()
+        .expect("MRB installed by boot_vm above")
+        .gc_start();
 }
 
 fn install_bindings(kobako: &Kobako, paths: &[String]) -> Result<(), Panic> {
