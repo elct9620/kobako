@@ -39,11 +39,20 @@ module Kobako
         root
       end
 
-      # The newest release tag from the baseline on, or +nil+ while none
-      # exists.
+      # The newest release tag before the working tree's version, from the
+      # baseline on, or +nil+ while none exists.
       def previous_release
-        tag = git("tag", "--list", "v*", "--sort=-v:refname").lines.first&.strip
-        tag if tag && Gem::Version.new(tag.delete_prefix("v")) >= BASELINE
+        version = File.read(File.join(ROOT, "lib", "kobako", "version.rb"))[/VERSION = "([^"]+)"/, 1]
+        release_before(git("tag", "--list", "v*").lines.map(&:strip), Gem::Version.new(version))
+      end
+
+      # The newest of +tags+ older than +version+, from the baseline on: the
+      # release a version is measured against, never itself.
+      def release_before(tags, version)
+        tags.grep(/\Av\d+(\.\d+)*\z/)
+            .map { |tag| [Gem::Version.new(tag.delete_prefix("v")), tag] }
+            .select { |release, _| release >= BASELINE && release < version }
+            .max_by(&:first)&.last
       end
 
       # A fresh worktree at +commit+, seeded with the current wasi-sdk so it
