@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.23.0...kobako-runtime-v0.23.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **filesystem:** find a name an exclusive Bind's folding host made by another spelling ([678a46b](https://github.com/elct9620/kobako/commit/678a46b022a214759bdb38f610a2b2ca2656ec19))
+* **filesystem:** reach a directory made through an exclusive mount ([eada1f6](https://github.com/elct9620/kobako/commit/eada1f651b6eb55a303c90b1c5f8b554b0c48ab1))
+* **runtime:** stand a wait for room in a request body on its queue before moving the request ([38ab633](https://github.com/elct9620/kobako/commit/38ab6330b3cbfeec9a67fe6fd69e64ae1e1f5f09))
+
 ## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.22.0...kobako-runtime-v0.23.0) (2026-12-06)
 
 

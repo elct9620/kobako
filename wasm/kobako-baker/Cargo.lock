@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "kobako-baker"
-version = "0.23.0"
+version = "0.23.1"
 dependencies = [
  "anyhow",
  "kobako-transport",

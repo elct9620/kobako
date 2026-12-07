@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-io-v0.23.0...kobako-io-v0.23.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **io:** raise what a Filesystem refuses as File.read or File.write closes ([5e89851](https://github.com/elct9620/kobako/commit/5e89851a5b587a13dadb5007a2a483f511cad8a2))
+
 ## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.22.0...kobako-io-v0.23.0) (2026-12-06)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-transport-v0.23.0...kobako-transport-v0.23.1) (2026-12-07)
+
+
+### Miscellaneous Chores
+
+* **kobako-transport:** Synchronize kobako crates versions
+
 ## [0.23.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.22.0...kobako-transport-v0.23.0) (2026-12-06)
 
 
