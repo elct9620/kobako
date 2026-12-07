@@ -36,7 +36,11 @@ class KobakoBenchBaselineTest < Minitest::Test
                  "a stored result from another machine must be refused and the side-by-side run named")
   end
 
+  # Git's empty tree, which every repository holds, even a shallow clone
+  # with no tag: a ref with no file at all, so with no committed result.
+  EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
   def test_a_ref_with_no_committed_result_has_no_baseline
-    assert_nil BASELINE.stored("v0.32.0"), "a release that committed no result must give no previous side"
+    assert_nil BASELINE.stored(EMPTY_TREE), "a release that committed no result must give no previous side"
   end
 end
