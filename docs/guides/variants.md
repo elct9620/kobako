@@ -26,6 +26,7 @@ the JSON capability ([json](../spec/behavior/json.md)).
 | `IO` / `Kernel` write ([io](../spec/behavior/io.md)) | the base capability, never an opt-in axis |
 | `File` and `Dir` ([file](../spec/behavior/file.md), [dir](../spec/behavior/dir.md)) | the guest's half of a mount, reaching nothing until one is mounted |
 | `TCPSocket`, `UDPSocket`, and `Net::HTTP` ([network](../spec/behavior/network.md)) | the guest's half of a network entry, reaching nothing until one is given |
+| `URI` ([uri](../spec/behavior/uri.md)) | building addresses and query strings, compute the guest does on its own |
 
 ## Variant Matrix
 

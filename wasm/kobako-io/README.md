@@ -3,7 +3,7 @@
 Sandbox IO / File / Kernel capability gem for
 [kobako](https://github.com/elct9620/kobako) mruby guests. It carries
 `$stdout` / `$stderr` and the host's preopened directories over
-wasi-libc, and sockets and `Net::HTTP` over WASI 0.2.
+wasi-libc, sockets and `Net::HTTP` over WASI 0.2, and the `URI` they take.
 
 A `beni::Gem` installing the Ruby IO and File surface.
 
@@ -18,6 +18,7 @@ A `beni::Gem` installing the Ruby IO and File surface.
 | The address surface | `Socket.tcp`, `Socket.getaddrinfo`, `IPSocket.getaddress`, and `::Addrinfo`, a name answering its virtual address |
 | The constants | the `Socket` constants the guest takes, on `Socket` and `Socket::Constants` alike |
 | The HTTP surface | a `Net::HTTP` subset over `wasi:http`, its TLS ended on the host |
+| The URI surface | CRuby's `URI` for the HTTP, WebSocket, and file schemes, parsing by RFC 3986 |
 | The errors | `IOError`, `EOFError`, `SystemCallError`, and the `Errno` classes a file operation raises |
 | The Kernel delegators | `print` / `puts` / `printf` / `p` / `putc` / `warn`, private, dispatching through those globals at call time |
 

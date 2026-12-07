@@ -5,7 +5,8 @@
 //! the directories the host preopens, the errors a file operation raises,
 //! the private Kernel writers (`print` / `puts` / `printf` / `p` / `putc` /
 //! `warn`) that reach those globals at call time, the sockets and `IO.select`
-//! over the network the host gives, and `Net::HTTP` over its outbound seam.
+//! over the network the host gives, `Net::HTTP` over its outbound seam, and
+//! the `URI` it takes.
 //!
 //! Pure Rust over `beni`: the entire Ruby-level surface is defined
 //! through the typed wrapper — no mrblib, no mrbc / RITE pipeline.
