@@ -218,6 +218,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
         (c"request_head", beni::method!(http_request_head, -1)),
         (c"request_post", beni::method!(http_request_post, -1)),
         (c"request_put", beni::method!(http_request_put, -1)),
+        (c"send_request", beni::method!(http_send_request, -1)),
     ] {
         http.define_method(mrb, name, func)?;
     }
@@ -820,6 +821,34 @@ fn http_request_post(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, E
 /// `request_put(path, data, initheader = nil) { |response| }`.
 fn http_request_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     request_through(mrb, self_, c"Put", args, true)
+}
+
+/// `send_request(name, path, data = nil, header = nil)`: a generic request
+/// of the method `name`, carrying a body only with `data` and permitting a
+/// response body unless it is a HEAD, sent through `request`, as net-http's.
+fn http_send_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (name, path, data, header) = match args {
+        [name, path] => (*name, *path, qnil().as_value(), qnil().as_value()),
+        [name, path, data] => (*name, *path, *data, qnil().as_value()),
+        [name, path, data, header] => (*name, *path, *data, *header),
+        _ => return Err(Error::argnum(mrb, args.len(), 2, 4)),
+    };
+    let response_has_body = to_text(mrb, name)? != "HEAD";
+    let generic: RClass = mrb
+        .module_get(c"Net")?
+        .const_get(mrb, c"HTTPGenericRequest")?;
+    let request = generic.funcall(
+        mrb,
+        c"new",
+        [
+            name,
+            data.to_bool().into_value(mrb),
+            response_has_body.into_value(mrb),
+            path,
+            header,
+        ],
+    )?;
+    call_request(mrb, self_, request, Some(data), None)
 }
 
 /// A `Net::HTTP::<class>` of the path and headers among `args`, sent with

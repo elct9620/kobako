@@ -3294,3 +3294,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a loopback server |
 | When | the script builds `Net::HTTPGenericRequest.new` with a method, whether each body is permitted, and a path, then sends it |
 | Then | the server reads that method. `request_body_permitted?` and `response_body_permitted?` answer what it was told, as CRuby's do |
+
+## `NW-263` A script's Net::HTTP `send_request` sends the method it names, as CRuby's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-262` |
+| relates | `NW-261` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a loopback server |
+| When | the script calls `send_request` for `PATCH` with data, then for `HEAD` and `PURGE` without |
+| Then | the server reads each method, path, and data. A `HEAD` answer's body is `nil`, as CRuby's `send_request` permits it none |

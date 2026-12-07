@@ -58,6 +58,25 @@ class TestE2ENetworkHttpRequest < Minitest::Test
      http.request_post("/p", "pp").body, http.request_put("/u", "uu").body]
   RUBY
 
+  SEND_REQUEST = <<~RUBY
+    http = Net::HTTP.new("127.0.0.1", %<port>d)
+    patched = http.send_request("PATCH", "/s", "ss")
+    [[patched.class.to_s, patched.body], http.send_request("HEAD", "/sh").body, http.send_request("PURGE", "/q").body]
+  RUBY
+
+  # @behavior NW-263
+  def test_send_request_sends_the_method_it_names
+    with_recording_server do |port, seen|
+      value = http_sandbox(port).eval(format(SEND_REQUEST, port: port)).value
+
+      assert_equal [[["Net::HTTPOK", "ok"], nil, "ok"],
+                    [["PATCH /s HTTP/1.1", "ss"], ["HEAD /sh HTTP/1.1", nil], ["PURGE /q HTTP/1.1", nil]]],
+                   [value, recorded(seen, 3)],
+                   "Net::HTTP#send_request must send the method it names with its data, reading no body for a " \
+                   "HEAD, as CRuby's does"
+    end
+  end
+
   # @behavior NW-260
   def test_the_request_helpers_send_through_request
     with_recording_server do |port, seen|
