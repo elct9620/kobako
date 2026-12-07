@@ -2668,3 +2668,16 @@ both live in the upper and never show, so no name is reserved
 | Given | a Bind made exclusive, and a name a walk found nothing at |
 | When | the guest makes a directory at that name |
 | Then | the next walk reaches it, as Linux's `->mkdir` records the directory it made |
+
+## `FS-247` An exclusive Bind on a folding host finds a name made in another case
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-082` |
+| relates | `FS-207` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Bind made exclusive over a macOS host directory, where a lookup of `FOO` found nothing |
+| When | the guest makes `foo` |
+| Then | a lookup of `FOO` finds it, as a Linux filesystem folding case keeps no name it found nothing at |

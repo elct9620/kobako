@@ -98,7 +98,7 @@ impl Bind {
         })
     }
 
-    /// This Bind trusting the names it found when `exclusive`, the Host App
+    /// This Bind trusting the entries it found when `exclusive`, the Host App
     /// vouching that only the guest changes the directory, as gVisor's
     /// exclusive mount skips revalidation. A change made on the host meanwhile
     /// may go unseen.
@@ -570,10 +570,14 @@ impl DentryOperations for Bind {
         }
     }
 
+    /// An exclusive Bind keeps no name it found nothing at: a host folding
+    /// names makes one by another spelling, which its `revalidate` cannot
+    /// tell, so it keeps none, as xfs's `xfs_vn_ci_lookup` does.
     fn delete(&self, dentry: &Dentry) -> bool {
-        dentry
-            .inode()
-            .is_some_and(|inode| inode.identity().is_none())
+        match dentry.inode() {
+            Some(inode) => inode.identity().is_none(),
+            None => self.exclusive,
+        }
     }
 }
 
@@ -3090,6 +3094,30 @@ mod tests {
             ),
             "a name asked of Bind::lookup in another case and Unicode form on a host \
              folding both must come back as the host stores it, one it does not hold as given"
+        );
+    }
+
+    // @behavior FS-247
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_exclusive_bind_finds_a_name_made_in_another_case() {
+        let host = HostDir::new("exclusive-folded");
+        fs::write(host.0.join("probe"), "x").expect("the host file must be written");
+        if !host.0.join("PROBE").exists() {
+            eprintln!("the host volume matches names exactly; nothing folds to witness");
+            return;
+        }
+        let bind = Bind::new(&host.0)
+            .expect("the host directory must open")
+            .with_exclusive(true);
+        let root = kern_path(Arc::new(bind));
+        let missing = root.vfs_lstat("FOO").map(|stat| stat.file_type);
+        root.vfs_mkdir("foo").expect("the directory must be made");
+        assert_eq!(
+            (missing, root.vfs_lstat("FOO").map(|stat| stat.file_type)),
+            (Err(Errno::NotFound), Ok(FileType::Dir)),
+            "a lookup of FOO through an exclusive Bind on a host folding case must find the foo \
+             the guest made after an earlier lookup of FOO found nothing"
         );
     }
 }

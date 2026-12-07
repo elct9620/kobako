@@ -14,8 +14,8 @@ module Kobako
   # [<tt>Bind.new(path, exclusive: false)</tt>]
   #   A host directory and everything beneath it. Nothing outside it is
   #   reachable, a symbolic link pointing out included. With +exclusive+
-  #   the Host App vouches that only the guest changes the directory, so a
-  #   name the guest found is not looked up on the host again; a change the
+  #   the Host App vouches that only the guest changes the directory, so an
+  #   entry the guest found is not looked up on the host again; a change the
   #   host makes meanwhile may go unseen.
   # [<tt>Overlay.new(lower: [filesystem, ...], upper: tmpfs)</tt>]
   #   Read-only lower Layers, topmost first, under an upper Tmpfs that

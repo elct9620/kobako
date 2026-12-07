@@ -1862,7 +1862,7 @@ impl Bind {
 
 ## `Bind::with_exclusive`
 
-This Bind trusting the names it found, when only the guest changes its
+This Bind trusting the entries it found, when only the guest changes its
 directory.
 
 ```rust
