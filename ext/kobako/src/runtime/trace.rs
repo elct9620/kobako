@@ -62,7 +62,7 @@ impl Trace {
                 "new",
                 (magnus::kwargs!(
                     "name" => name,
-                    "phase" => ruby.to_symbol(phase),
+                    "phase" => ruby.sym_new(phase),
                     "id" => event.id.get(),
                     "parent_id" => event.parent.map(|parent| parent.get()),
                     "time" => event.time.as_secs_f64(),

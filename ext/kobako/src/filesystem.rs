@@ -79,8 +79,8 @@ fn tmpfs_new(args: &[Value]) -> Result<TmpfsFs, MagnusError> {
     let mut files = Vec::new();
     let mut size = Some(Tmpfs::DEFAULT_SIZE);
     let mut nr_inodes = None;
-    let size_key = ruby.to_symbol("size");
-    let nr_inodes_key = ruby.to_symbol("nr_inodes");
+    let size_key = ruby.sym_new("size");
+    let nr_inodes_key = ruby.sym_new("nr_inodes");
     for hash in args.optional.0.into_iter().chain([args.keywords]) {
         hash.foreach(|key: Value, value: Value| {
             match Symbol::from_value(key) {

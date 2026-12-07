@@ -24,8 +24,8 @@ mod trace;
 
 use magnus::{
     error::ErrorType, function, method, prelude::*, typed_data::DataTypeFunctions, value::Opaque,
-    Error as MagnusError, IntoValue, RArray, RHash, RModule, RString, Ruby, Symbol, TypedData,
-    Value,
+    Error as MagnusError, IntoValue, RArray, RHash, RModule, RString, Ruby, StaticSymbol, Symbol,
+    TypedData, Value,
 };
 
 use std::path::Path;
@@ -110,7 +110,7 @@ fn to_utf8(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
         "encode",
         (
             ruby.utf8_encoding(),
-            magnus::kwargs!("invalid" => ruby.to_symbol("replace"), "undef" => ruby.to_symbol("replace")),
+            magnus::kwargs!("invalid" => ruby.sym_new("replace"), "undef" => ruby.sym_new("replace")),
         ),
     )
 }
@@ -242,7 +242,7 @@ fn set_max_guest_threads(max: usize) -> Result<usize, MagnusError> {
 fn to_limits(ruby: &Ruby, caps: RHash) -> Result<Limits, MagnusError> {
     let mut limits = Limits::default();
     for (name, cap) in limits.caps_mut() {
-        let value = caps.fetch(ruby.to_symbol(name))?;
+        let value = caps.fetch(ruby.sym_new(name))?;
         match cap {
             Cap::Deadline(deadline) => *deadline = to_deadline(ruby, name, value)?,
             Cap::Count(count) => *count = to_count(ruby, name, value)?,
@@ -260,7 +260,7 @@ fn caps_of(ruby: &Ruby, limits: &Limits) -> Result<RHash, MagnusError> {
     let caps = ruby.hash_new();
     let mut limits = *limits;
     for (name, cap) in limits.caps_mut() {
-        let key = ruby.to_symbol(name);
+        let key = ruby.sym_new(name);
         match cap {
             Cap::Deadline(deadline) => caps.aset(key, deadline.map(|d| d.as_secs_f64()))?,
             Cap::Count(count) => caps.aset(key, *count)?,
@@ -393,11 +393,11 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let options = caps_of(&ruby, &Limits::default())?;
         options.aset(
-            ruby.to_symbol("profile"),
+            ruby.sym_new("profile"),
             to_profile_name(&ruby, Profile::default()),
         )?;
-        options.aset(ruby.to_symbol("gvl"), ruby.to_symbol("hold"))?;
-        options.aset(ruby.to_symbol("network"), ruby.qnil())?;
+        options.aset(ruby.sym_new("gvl"), ruby.sym_new("hold"))?;
+        options.aset(ruby.sym_new("network"), ruby.qnil())?;
         Ok(options)
     }
 
@@ -407,8 +407,8 @@ impl Runtime {
     fn from_path(path: String, options: RHash) -> Result<Self, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let limits = to_limits(&ruby, options)?;
-        let profile: Value = options.fetch(ruby.to_symbol("profile"))?;
-        let gvl: Value = options.fetch(ruby.to_symbol("gvl"))?;
+        let profile: Value = options.fetch(ruby.sym_new("profile"))?;
+        let gvl: Value = options.fetch(ruby.sym_new("gvl"))?;
         // A value kobako does not name a profile has no profile to stand
         // for, so it is refused rather than read as a weaker one.
         let Some(profile) =
@@ -435,7 +435,7 @@ impl Runtime {
         };
 
         // `nil` is the host's own network; anything else must be a Mock.
-        let mock: Value = options.fetch(ruby.to_symbol("network"))?;
+        let mock: Value = options.fetch(ruby.sym_new("network"))?;
         let backends = match mock.is_nil() {
             true => Backends::default(),
             false => <&network::MockNet>::try_convert(mock)?.backends(),
@@ -587,7 +587,7 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let stat = ruby.hash_new();
         stat.aset(
-            ruby.to_symbol("waiting_runs"),
+            ruby.sym_new("waiting_runs"),
             self.waiting_runs.load(Ordering::SeqCst),
         )?;
         Ok(stat)
@@ -620,7 +620,7 @@ impl Runtime {
     }
 
     /// The isolation profile the runtime declares it built.
-    fn profile(&self) -> Symbol {
+    fn profile(&self) -> StaticSymbol {
         let ruby = Ruby::get().expect("Ruby thread");
         to_profile_name(&ruby, self.runtime.profile())
     }
@@ -633,8 +633,8 @@ const PROFILE_NAMES: [(Profile, &str); 2] = [
 ];
 
 /// `profile` as the Symbol the `profile:` option names it by.
-fn to_profile_name(ruby: &Ruby, profile: Profile) -> Symbol {
-    ruby.to_symbol(name_of(&PROFILE_NAMES, &profile).expect("every profile has a name"))
+fn to_profile_name(ruby: &Ruby, profile: Profile) -> StaticSymbol {
+    ruby.sym_new(name_of(&PROFILE_NAMES, &profile).expect("every profile has a name"))
 }
 
 /// The Proc stays GC-rooted for the synchronous `#eval` / `#run` call as a

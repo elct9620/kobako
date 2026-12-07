@@ -10,7 +10,9 @@ use core::ptr::NonNull;
 use std::sync::Arc;
 
 use magnus::value::{Opaque, ReprValue};
-use magnus::{method, prelude::*, Error as MagnusError, RModule, RString, Ruby, Symbol, Value};
+use magnus::{
+    method, prelude::*, Error as MagnusError, RModule, RString, Ruby, StaticSymbol, Symbol, Value,
+};
 
 use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
 use kobako_runtime::yielder::{Yielder, UNSUPPORTED_YIELD_MESSAGE};
@@ -133,7 +135,7 @@ impl GuestYielder {
 
     /// The arm is named here off the decoded Yield Reply, so the host
     /// `Transport::Yielder` decodes only a payload.
-    fn call(&self, args: RString) -> Result<(Symbol, RString, Option<String>), MagnusError> {
+    fn call(&self, args: RString) -> Result<(StaticSymbol, RString, Option<String>), MagnusError> {
         let ruby = Ruby::get().expect("Ruby handle unavailable in the block bridge");
         let innermost = self.open_frames.innermost().filter(|_| self.live.get());
         let Some(mut ptr) = innermost else {
@@ -171,15 +173,15 @@ impl GuestYielder {
                 )
             })?;
         Ok(match reply {
-            YieldReply::Ok(body) => (ruby.to_symbol(ARM_OK), ruby.str_from_slice(&body), None),
-            YieldReply::Break => (ruby.to_symbol(ARM_BREAK), ruby.str_from_slice(&[]), None),
+            YieldReply::Ok(body) => (ruby.sym_new(ARM_OK), ruby.str_from_slice(&body), None),
+            YieldReply::Break => (ruby.sym_new(ARM_BREAK), ruby.str_from_slice(&[]), None),
             YieldReply::Error(record) => (
-                ruby.to_symbol(ARM_ERROR),
+                ruby.sym_new(ARM_ERROR),
                 ruby.str_new(&record.message),
                 Some(record.name),
             ),
             YieldReply::Unsupported(_) => (
-                ruby.to_symbol(ARM_UNSUPPORTED),
+                ruby.sym_new(ARM_UNSUPPORTED),
                 ruby.str_new(UNSUPPORTED_YIELD_MESSAGE),
                 None,
             ),

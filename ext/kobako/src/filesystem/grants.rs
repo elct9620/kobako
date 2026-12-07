@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use magnus::value::{Opaque, ReprValue};
-use magnus::{prelude::*, Error as MagnusError, RArray, RString, Ruby, Symbol, Value};
+use magnus::{prelude::*, Error as MagnusError, RArray, RString, Ruby, StaticSymbol, Value};
 
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount, MountRequest};
@@ -55,8 +55,8 @@ fn to_access(access: Value) -> Result<Access, MagnusError> {
 }
 
 /// `access` as the Symbol the `access:` option names it by.
-fn to_access_name(ruby: &Ruby, access: Access) -> Symbol {
-    ruby.to_symbol(name_of(&ACCESS_NAMES, &access).expect("every access has a name"))
+fn to_access_name(ruby: &Ruby, access: Access) -> StaticSymbol {
+    ruby.sym_new(name_of(&ACCESS_NAMES, &access).expect("every access has a name"))
 }
 
 /// A mount's block, asked what its access allows. A block raising a

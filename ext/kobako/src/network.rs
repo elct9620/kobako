@@ -14,7 +14,7 @@ use std::sync::Arc;
 use magnus::value::{Lazy, Opaque, ReprValue};
 use magnus::{
     function, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby,
-    Symbol, Value,
+    StaticSymbol, Value,
 };
 
 use kobako_runtime::grant::Grant;
@@ -175,9 +175,9 @@ fn normalize_endpoint(
     host: Value,
     port: Value,
     options: RHash,
-) -> Result<(RString, u16, Symbol, RArray, RArray), MagnusError> {
+) -> Result<(RString, u16, StaticSymbol, RArray, RArray), MagnusError> {
     let [protocol, addresses, rules] =
-        ["protocol", "addresses", "rules"].map(|name| options.get(ruby.to_symbol(name)));
+        ["protocol", "addresses", "rules"].map(|name| options.get(ruby.sym_new(name)));
     let addresses = addresses.map(RArray::try_convert).transpose()?;
     let rules = rules.map(RArray::try_convert).transpose()?;
     let endpoint = endpoint(ruby, host, port, protocol, addresses, rules)?;
@@ -276,9 +276,9 @@ const ADDRESS_SET_NAMES: [(Addresses, &str); 3] = [
 ];
 
 /// `protocol` as the Symbol Ruby names it by.
-fn to_protocol_name(ruby: &Ruby, protocol: Protocol) -> Result<Symbol, MagnusError> {
+fn to_protocol_name(ruby: &Ruby, protocol: Protocol) -> Result<StaticSymbol, MagnusError> {
     name_of(&PROTOCOL_NAMES, &protocol)
-        .map(|name| ruby.to_symbol(name))
+        .map(|name| ruby.sym_new(name))
         .ok_or_else(|| to_unnamed_error(ruby, protocol))
 }
 
@@ -294,7 +294,7 @@ fn to_unnamed_error(ruby: &Ruby, value: impl std::fmt::Debug) -> MagnusError {
 /// or a CIDR String.
 fn to_addresses_name(ruby: &Ruby, addresses: &Addresses) -> Result<Value, MagnusError> {
     if let Some(name) = name_of(&ADDRESS_SET_NAMES, addresses) {
-        return Ok(ruby.to_symbol(name).as_value());
+        return Ok(ruby.sym_new(name).as_value());
     }
     match addresses {
         Addresses::Cidr(address, prefix) => {
@@ -449,7 +449,7 @@ fn to_entry(
         builder.credential(credential);
     }
     let blocks_of = |hook: &str| -> Result<RArray, MagnusError> {
-        RArray::try_convert(policies.aref::<_, Value>(ruby.to_symbol(hook))?)
+        RArray::try_convert(policies.aref::<_, Value>(ruby.sym_new(hook))?)
     };
     for (hook, blocks) in [
         ("resolve", blocks_of("resolve")?),
