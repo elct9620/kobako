@@ -46,8 +46,8 @@
 ### ⚠ BREAKING CHANGES
 
 * **guest:** call kobako_core::abi::handle and return_reply in place of serve and answer.
-* **guest:** call Kobako::exc_backtrace in place of
-* **guest:** call Kobako::handle_id_of, Kobako::backtrace_of,
+* **guest:** call Kobako::exc_backtrace in place of Kobako::backtrace_of.
+* **guest:** call Kobako::handle_id_of, Kobako::backtrace_of, Kobako::from_mrb_unchecked, kobako_core::abi::cabi_realloc, and Arguments::decode_with_value_budget, and match InstallError::AlreadyDefined, in place of the earlier names.
 
 ### Features
 
@@ -113,7 +113,7 @@
 ### ⚠ BREAKING CHANGES
 
 * **guest:** the kobako guest crates name beni 0.23's types, so a shell or codec built on them moves to beni 0.23 with them.
-* **guest:** preloaded bytecode whose top level raises ScriptError itself now fails as a SandboxError carrying ScriptError, not as
+* **guest:** preloaded bytecode whose top level raises ScriptError itself now fails as a SandboxError carrying ScriptError, not as Kobako::BytecodeError.
 * **transport:** the stdin layout a Guest Binary reads changed within ABI 4. kobako_transport::envelope::Frames is replaced by Preamble, which is #[non_exhaustive] and built from Default; Bindings and Snippets no longer have their own decode and encode. Guest::eval and Guest::run, MrbGuest::eval and MrbGuest::run, and Runtime::invoke take a Preamble in place of Frames. kobako_core re-exports Preamble and Flag in place of Frames.
 * **mruby:** CodecError::Unsupported is renamed to CodecError::Unserved; a codec of one's own that refuses a position returns the new name.
 * **transport:** the ABI version is 4, so a Guest Binary built for ABI 3 is refused at Sandbox construction. kobako_core::export_guest! emits __kobako_downcall in place of __kobako_eval, __kobako_run, __kobako_yield_to_block and __kobako_take_outcome, and the host import is __kobako_upcall. kobako_core::abi::{take_outcome, write_outcome, write_reply, decode_run} are replaced by serve and answer, and the frames module is no longer public. Reply, YieldReply and Outcome gain an Unsupported arm and take their tags from the shared registry, and kobako_core::DispatchError and kobako::YieldError gain an Unsupported arm. A yield to a guest without block support raises Kobako::UnsupportedError at the Service's yield instead of failing the invocation as a trap.

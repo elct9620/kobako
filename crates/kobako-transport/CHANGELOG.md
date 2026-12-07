@@ -34,7 +34,7 @@
 ### ⚠ BREAKING CHANGES
 
 * **transport:** kobako_transport::envelope::Reply is CallReply.
-* **transport:** call Driver::from_file in place of Driver::new;
+* **transport:** call Driver::from_file in place of Driver::new; Origin::from_name answers `Option<Origin>`.
 * **transport:** a Guest Binary built against ABI 5 is refused at construction. Rebuild it against kobako-core, whose export_guest! emits the new names. kobako-transport drops ABI_VERSION as a u32, FRAME_LEN_SIZE, MAX_FRAME_LEN, pack_ptr_len, and unpack_ptr_len, and names the ABI through ABI_VERSION ("0.6.0"), GUEST_INTERFACE, HOST_INTERFACE, DOWNCALL, UPCALL, and PREAMBLE. kobako-core drops alloc; answer returns the return area's address.
 * **transport:** kobako_transport::abi::MAX_DISPATCH_PAYLOAD is renamed to MAX_MESSAGE_LEN; its value is unchanged.
 

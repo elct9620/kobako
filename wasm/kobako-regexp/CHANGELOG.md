@@ -101,7 +101,7 @@
 * **regexp:** MatchData#begin, #end and #offset raise TypeError for a group that is neither a number nor a name, and read a Float as its whole part, where they used to answer for the whole match. Pass 0 to ask for the whole match.
 * **regexp:** Regexp.new and Regexp.compile raise ArgumentError for a flag string carrying a letter other than i, m or x, where they used to ignore it. Drop the unknown letters from the flag string.
 * **regexp:** Regexp.new and Regexp.compile read an option that is neither an Integer nor a String by its truth, giving IGNORECASE or no option, where they used to read the letters of its #to_s. Pass the option as a String ("m") or an Integer (Regexp::MULTILINE) instead.
-* **regexp:** Regexp.escape and Regexp.quote raise TypeError for a value that is neither a String nor a Symbol, where they used to escape
+* **regexp:** Regexp.escape and Regexp.quote raise TypeError for a value that is neither a String nor a Symbol, where they used to escape its #to_s. Pass value.to_s instead.
 * **regexp:** Regexp.new and Regexp.compile given a Regexp answer that pattern's own source and options, where they used to answer its inline-flag rendering with no options; options passed alongside are ignored. Pass regexp.to_s to keep the old reading.
 * **regexp:** Regexp.new and Regexp.compile raise TypeError for a source that is neither a String nor a Regexp, where they used to compile its #to_s. Pass source.to_s instead.
 * **regexp:** String#sub and #gsub raise TypeError for a replacement that is neither a String nor a Hash, where they used to substitute its #to_s. Pass replacement.to_s, or a block, instead.

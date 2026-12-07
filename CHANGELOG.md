@@ -180,11 +180,11 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **spec:** Kobako::Filesystem::Tmpfs.new without size: holds 4 MiB and 1025 entries instead of 64 MiB and 16385. Pass
+* **spec:** Kobako::Filesystem::Tmpfs.new without size: holds 4 MiB and 1025 entries instead of 64 MiB and 16385. Pass `size: 64 << 20` to keep the old room.
 * **wasmtime:** a guest no longer reads EINTR from a call its run's deadline or interrupt ended; the run ends there as a timeout or an interrupt.
 * **runtime:** a listing, a walk, or a copy up in a run past its deadline or interrupted now answers EINTR mid-way instead of finishing.
 * **runtime:** a reader may now take a free directory ahead of a writer already waiting for it, and a trylock fails while any thread waits, so calls on a contended directory land in another order.
-* an invocation issuing its 1,000,001st Handle raises
+* an invocation issuing its 1,000,001st Handle raises Kobako::HandleExhaustedError instead of going on to `2**31 - 1`.
 * **runtime:** connection_limit now also counts name lookups, failed dials, and each further address an HTTP request dials, so a run reaches the default 50 sooner; a socket to a new name spends two. Raise connection_limit for a script that needs more.
 * a Sandbox whose memory_limit is above 4 MiB, or nil, no longer accepts a guest payload of more than 262144 values; such a payload fails as it does under the default cap.
 * **spec:** memory_limit measures the guest's own memory only. A Host App that relied on it to cap host-side buffers caps them through open_connection_limit and open_file_limit instead.
@@ -196,7 +196,7 @@
 * **spec:** a script that closes a TCP connection with bytes the peer has not read keeps that connection counted against `open_file_limit` until the peer reads them, so opening another file right away may raise `Errno::EMFILE`; with no open file left, the closed connection resets and its unsent bytes are lost.
 * **filesystem:** `Kobako::Filesystem::Bind.new` raises `Errno::EMFILE` or `Errno::ENFILE` when the host is out of descriptors, where it raised `ArgumentError`; rescue `SystemCallError` for that case.
 * **spec:** `Kobako::Filesystem::Bind.new` raises `Errno::EMFILE` or `Errno::ENFILE` when the host is out of descriptors, where it raised `ArgumentError`; rescue `SystemCallError` for that case. A path that cannot be opened for any other reason still raises `ArgumentError`.
-* **spec:** An Overlay directory over N Bind Layers now takes N of `open_file_limit`, so a script holding such directories open meets the cap sooner; raise `open_file_limit` by the Layers each held directory spans. `Dir.glob` through a directory past the cap raises
+* **spec:** An Overlay directory over N Bind Layers now takes N of `open_file_limit`, so a script holding such directories open meets the cap sooner; raise `open_file_limit` by the Layers each held directory spans. `Dir.glob` through a directory past the cap raises `Errno::EMFILE` where it answered nothing.
 * **gvl:** gvl: :hold no longer serializes guests across Threads. A guest that outlasts one quantum may overlap another Thread's run and use more than one core. A Host App that relied on :hold to run guests one at a time, such as two guests reading and writing one Tmpfs, serializes those calls itself, for example with a Mutex around Sandbox#eval. RUBY_THREAD_TIMESLICE, set before Ruby starts, lengthens the quantum on Ruby 3.4 and later.
 * **spec:** gvl: :hold no longer serializes guests across Threads. A guest that outlasts one quantum may overlap another Thread's run and use more than one core. A Host App that relied on :hold to run guests one at a time, such as two guests reading and writing one Tmpfs, serializes those calls itself, for example with a Mutex around Sandbox#eval. RUBY_THREAD_TIMESLICE, set before Ruby starts, lengthens the quantum on Ruby 3.4 and later.
 * **spec:** Usage#memory_peak can pass memory_limit by a write's permitted room as well as a network read, at most 68 KiB more per open connection. A Host App that allows memory_peak one read past memory_limit allows that margin too.
@@ -205,7 +205,7 @@
 * **spec:** Usage#memory_peak can pass memory_limit by at most one network read per open connection, where it never did before. A Host App that checks memory_peak <= memory_limit allows that margin. Making a socket no longer answers ENOMEM for want of room for its buffers.
 * **gvl:** a Service of a Sandbox releasing the GVL no longer takes interrupts the Host App's own Thread.handle_interrupt mask defers; it takes them as that mask allows, as under gvl: :hold. The warning a run releasing the GVL gave on the main Thread is gone.
 * **sandbox:** `Kobako::Pool` and `Kobako::PoolTimeoutError` are removed. Share one `Kobako::Sandbox` across Threads instead; a Host App that needs a bound on concurrent runs or a checkout timeout keeps one of its own, such as a `Thread::SizedQueue` or the `connection_pool` gem.
-* **vfs:** a guest now holds one preopen, `/`, at descriptor 3, instead of one per outermost Mount named by its path. A Guest Binary built on wasi-libc is unaffected; one that reads a Mount through descriptor 3 directly walks from `/` now, or the Host App mounts its Filesystem at `/`. `kobako_runtime::mount::outermost_of` is removed; a Wasm Driver opens `Cred::root` instead.
+* **vfs:** a guest now holds one preopen, `/`, at descriptor 3, instead of one per outermost Mount named by its path. A Guest Binary built on wasi-libc is unaffected; one that reads a Mount through descriptor 3 directly walks from `/` now, or the Host App mounts its Filesystem at `/`.
 * **security:** a Sandbox whose nested mount path passes a host link, at its last name or above it, now fails each run with "stands nowhere: ELOOP" instead of standing where the link leads. Mount the directory the link leads to by its own path instead.
 
 ### Features
@@ -305,36 +305,18 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **transport:** kobako_transport::envelope::Reply is CallReply.
-* **guest:** call kobako_core::abi::handle and return_reply in place of serve and answer.
-* **guest:** call Kobako::exc_backtrace in place of
-* **transport:** call Driver::from_file in place of Driver::new;
-* **guest:** call Kobako::handle_id_of, Kobako::backtrace_of,
-* **security:** call kobako_runtime::security::prepare_creds in place of prepare_creds_within.
-* **vfs:** call Rdir::iterate_shared and File::is_readable, is_writable, is_append, is_nonblock, is_dsync, and is_sync in place of the bare names.
-* **vfs:** call Iattr::for_size, Iattr::for_times, Kiocb::new, and get_anon_bdev in place of Iattr::size, Iattr::times, Kiocb::at, and
-* **vfs:** call Inode::file_type and File::file_type in place of kind.
-* **runtime:** match SetupError::GuestBinaryNotFound in place of
-* **errors:** rescue Kobako::GuestBinaryNotFoundError in place of
-* **sdk:** write Backend { path, lifetime: Lifetime::Static(..) } in place of Backend { path, provider: Provider::Static(..) }.
+* **errors:** rescue Kobako::GuestBinaryNotFoundError in place of Kobako::ModuleNotBuiltError.
 * **errors:** read SandboxError#class_name, ServiceError#class_name, and BlockError#class_name in place of #klass.
 * **pool:** Kobako::Pool.new takes size: in place of slots:.
 * **network:** open_connection_limit bounds what one invocation holds open at once, not what all of a Sandbox's invocations hold together.
-* **sdk:** Sandbox::mount_with_policy and Context::mount_with_policy take (at, filesystem, access, policy); pass Access::ReadWrite for the previous read-write mount.
-* **sdk:** an implementation of Receiver or ValueReceiver overrides responds_to_guest in place of respond_to_guest.
-* **network:** an Entry's Policies are built with with_request_policy, with_resolve_policy, and with_connect_policy in place of with_request, with_resolve, and with_connect.
 * **network:** Kobako::Network::Endpoint, HttpRule, Credential, and an entry's endpoints raise TypeError for text neither a Symbol nor a String, and Sandbox#install raises TypeError for a depends_on that is not an Array of them, where each was accepted through to_s or failed later.
 * **sandbox:** Sandbox#run raises TypeError for a Hash key or a reflective object it cannot carry, and ArgumentError for an argument nested past the wire's depth, where it raised Kobako::SandboxError; a rescue of Kobako::SandboxError around #run no longer catches them.
 * **sandbox:** Sandbox#bind and Context#bind given a path that is no Symbol or String raise TypeError instead of ArgumentError, and Sandbox#network and Context#network given such a name raise TypeError instead of registering it under its to_s. Pass the name as a Symbol or String.
-* **kobako:** Error::Argument is a struct variant, Error::Argument { kind, message }, instead of Error::Argument(String). Match Error::Argument { message, .. } where the message was matched, and Error::Argument { kind: ArgumentKind::Taken, .. } to tell one mistake from another; a match on ArgumentKind keeps a wildcard arm.
 * **sandbox:** a bind, mount, network, preload, flag, or install after the first invocation raises FrozenError instead of ArgumentError; an argument of the wrong class to preload, flag, install, a run's keyword keys, Sandbox.new's caps, or Pool.new raises TypeError instead of ArgumentError; a cap Integer past what the host counts, or a deadline past what it times, raises RangeError; Sandbox#eval raises TypeError or ArgumentError instead of Kobako::SandboxError for source it refuses. Rescue the new class, or StandardError to cover both versions.
-* **transport:** a Guest Binary built against ABI 5 is refused at construction. Rebuild it against kobako-core, whose export_guest! emits the new names. kobako-transport drops ABI_VERSION as a u32, FRAME_LEN_SIZE, MAX_FRAME_LEN, pack_ptr_len, and unpack_ptr_len, and names the ABI through ABI_VERSION ("0.6.0"), GUEST_INTERFACE, HOST_INTERFACE, DOWNCALL, UPCALL, and PREAMBLE. kobako-core drops alloc; answer returns the return area's address.
-* **transport:** kobako_transport::abi::MAX_DISPATCH_PAYLOAD is renamed to MAX_MESSAGE_LEN; its value is unchanged.
+* **transport:** a Guest Binary built against ABI 5 is refused at construction. Rebuild it against kobako-core, whose export_guest! emits the new names.
 * **options:** SandboxOptions no longer defines PROFILES or GVL_MODES, and no longer refuses an unknown profile or mode itself; Sandbox.new still refuses both with ArgumentError.
 * **options:** SandboxOptions no longer defines the DEFAULT_* constants, and SandboxOptions.new requires every option; a Sandbox's defaults are unchanged and readable through Sandbox#options.
 * **runtime:** `memory_limit` now bounds the guest's `memory.grow` and what the host holds for the run together, where a Filesystem written in Ruby had its directory listings counted against a limit of their own. A run that grew close to `memory_limit` and listed a large directory may now raise `Errno::ENOMEM` in the guest or `Kobako::MemoryLimitError`, and `Usage#memory_peak` includes the listings. Raise `memory_limit` by what those listings hold to keep the earlier headroom.
-* **sdk:** `RunPayload::bytes`, `RunPayload::build`, and `RunPayload::values` are now `RunPayload::from_bytes`, `RunPayload::from_fn`, and `RunPayload::from_values`, taking the same arguments.
-* **runtime:** `kobako_runtime::FilesystemError`, `kobako_runtime::vfs::FilesystemError`, and `kobako_runtime::filesystem::FilesystemError` are now `kobako_runtime::Errno`, also reachable as `kobako::Errno`. Rename the type in a Filesystem or security module; its variants are unchanged.
 
 ### Features
 
@@ -643,41 +625,18 @@
 * **regexp:** refuse a braced hex escape and the absence operator
 * **regexp:** read \w, \d, \s, \b and POSIX brackets by the (?a), (?d) and (?u) options
 * **ext:** a mount's block is asked :read_write before an open that may create finds what stands, so an open of an existing file asking to create is judged as :read_write and then as the access it opens for, where it was judged once.
-* **runtime:** Kstat's len, accessed, modified, and changed fields are now size, atime, mtime, and ctime, and Profile::guest_metadata is now
-* **runtime:** spell each file type as Linux's FT_* names it
-* **runtime:** name what a path reports Kstat, as Linux's struct kstat
-* **runtime:** build an open's flags once and hand them to do_file_open
 * **runtime:** answer EAGAIN to a `..` a move landed before
 * **runtime:** judge a path through a link where the link leads
-* **runtime:** kobako_runtime::Denial is gone. A Denial::ReadOnly is now
-* **runtime:** name a Filesystem's make-and-open atomic_open
-* **runtime:** Overlay::with_blocking is gone, and kobako_runtime::filesystem::Blocking moved to kobako_runtime::sched::Blocking. Call kobako_runtime::sched::register_blocking once at startup instead.
-* **runtime:** kobako_runtime::filesystem::Access moved to kobako_runtime::mount::Access. kobako::Access and kobako_runtime::Access are unchanged.
-* **runtime:** a mount's block or Policy no longer allows writing beneath a read-only Mount, and access defaults to read. Pass access: :read_write in Ruby, or Access::ReadWrite in Rust, where the block should decide about changes. A change beneath a read-only Mount answers EROFS without asking it.
-* **runtime:** File::metadata and File::set_len are gone from what an open file answers. Implement InodeOperations::getattr and setattr, answering from what the file holds where the entry must still answer once its name is gone.
-* **runtime:** File::read_at is FileOperations::read_iter, and File::write_at and File::append are FileOperations::write_iter, which take a Kiocb for the offset. A write finding Kiocb::append set lands at the end and answers Unsupported if it cannot take that as one step; each moves Kiocb::pos past what it took.
-* **runtime:** File::close is FileOperations::flush and takes &mut self. Move what a close reports there, and what a file lets go of to Drop.
-* **runtime:** the File trait is FileOperations. Rename it where a Filesystem implements it.
-* **runtime:** the Filesystem trait is InodeOperations, whatever earlier notes call it. Each entry answers through its own: a lookup returns a Lookup, whose Inode holds them, and an operation an entry lacks answers None.
-* Inode::stored_name is replaced by Inode::lookup, which the runtime asks before keeping a name's dentry. A rename that changes only a name's case on a host folding case leaves it as it was, as a rename of an entry onto itself does.
-* Inode::rename takes the source, the target directory, and the target, without a Rename; Rename and Rename::check are removed. A Filesystem written in Ruby answers rename(from, to) instead of rename(from, to, directory:).
+* **runtime:** a mount's block or Policy no longer allows writing beneath a read-only Mount, and access defaults to read. Pass access: :read_write where the block should decide about changes. A change beneath a read-only Mount answers EROFS without asking it.
+* A rename that changes only a name's case on a host folding case leaves it as it was, as a rename of an entry onto itself does.
+* A Filesystem written in Ruby answers rename(from, to) instead of rename(from, to, directory:).
 * **runtime:** a read through an Overlay from inside one of its own reads now answers instead of raising EDEADLK; only a change does.
 * **runtime:** an Overlay's upper Tmpfs keeps its changes beneath upper/ and work/, whiteouts are devices rather than .wh. files, and names starting with .wh. are ordinary names.
-* **runtime:** Overlay::new and Overlay.new refuse an Overlay over an Overlay over an Overlay, and more than 500 lower Layers.
-* Overlay::new() and Overlay::layer are replaced by Overlay::new(lower, upper), which refuses an upper that is no Tmpfs. In Ruby, Overlay.new.layer(fs, access:) is replaced by Overlay.new(lower: [...], upper: tmpfs).
-* **runtime:** the nofollow field of OpenOptions is removed, and Inode::open refuses a link standing at the name as FilesystemLoop. A Filesystem of your own drops the field and refuses a link there; a caller that relied on an open following one walks to the target first, as the runtime does.
-* a Filesystem is the instance a Mount places, made with Filesystem::new from its root Inode. Mount::new, the Rust Sandbox's and Context's mount and mount_with_policy, and Overlay::layer take one, and
-* Kobako::Filesystem::Memory is Kobako::Filesystem::Tmpfs with size: and nr_inodes: in place of limit: and inodes:, and Kobako::Filesystem::Directory is Kobako::Filesystem::Bind. In Rust, Memory is Tmpfs with with_size, with_nr_inodes, and DEFAULT_SIZE; Directory is Bind; and the Filesystem trait is Inode.
-* Overlay::layer takes the instance a Filesystem is mounted by instead of the Filesystem itself.
-* the Filesystem trait's open, open_dir, symlink_metadata, stored_name, read_link, create_dir, remove_dir, remove_file, and rename take a &Dentry instead of a name; open_dir_nofollow is now open_dir, and metadata() has no default. The kobako crate re-exports Dentry.
-* the Filesystem trait's metadata(path) is removed; metadata() reports the directory itself and defaults to what symlink_metadata answers for the empty path.
-* the Filesystem trait's open_dir is removed; open_dir_nofollow opens a directory by name and refuses a link.
-* Mount::new, and the Rust Sandbox's and Context's mount and mount_with_policy, take a shared instance made from the Filesystem instead of the Filesystem itself.
-* Mount's check, guest_path, moves_directories, and follows_links are no longer public; an engine calls the vfs operations, which ask the Mount itself.
-* the Filesystem trait's canonicalize_beneath and for_policy are removed and read_link is added; a Filesystem holding no links answers read_link with InvalidInput. The Mount's for_invocation is removed, and a Directory no longer has a mode following no link.
-* the Filesystem trait's hold_directory and the Hold type are removed; a directory a Filesystem opens holds what it needs open itself. Beneath a Policy, a directory opened on a Filesystem that reports no inode number now answers ENOENT.
-* **runtime:** a Filesystem implementation answers open_dir, open_dir_nofollow, entries and stored_name in place of read_dir and stored_path, and its rename takes the target directory before the target path.
-* Kobako::Filesystem::Temporary and the Rust Temporary are removed; mount a Memory, and mount a new one through the Context where each run should start empty. A Filesystem implementation drops its for_invocation method.
+* **runtime:** Overlay.new refuses an Overlay over an Overlay over an Overlay, and more than 500 lower Layers.
+* Overlay.new.layer(fs, access:) is replaced by Overlay.new(lower: [...], upper: tmpfs), which refuses an upper that is no Tmpfs.
+* Kobako::Filesystem::Memory is Kobako::Filesystem::Tmpfs with size: and nr_inodes: in place of limit: and inodes:, and Kobako::Filesystem::Directory is Kobako::Filesystem::Bind.
+* Beneath a Policy, a directory opened on a Filesystem that reports no inode number now answers ENOENT.
+* Kobako::Filesystem::Temporary is removed; mount a Tmpfs, and mount a new one through the Context where each run should start empty.
 
 ### Features
 
@@ -1018,21 +977,11 @@
 ### ⚠ BREAKING CHANGES
 
 * Sandbox#preload(code:) and Sandbox#flag raise ArgumentError for text whose bytes are not UTF-8, where they accepted it and each invocation then raised EncodingError.
-* **guest:** the kobako guest crates name beni 0.23's types, so a shell or codec built on them moves to beni 0.23 with them.
-* **guest:** preloaded bytecode whose top level raises ScriptError itself now fails as a SandboxError carrying ScriptError, not as
-* **transport:** the stdin layout a Guest Binary reads changed within ABI 4. kobako_transport::envelope::Frames is replaced by Preamble, which is #[non_exhaustive] and built from Default; Bindings and Snippets no longer have their own decode and encode. Guest::eval and Guest::run, MrbGuest::eval and MrbGuest::run, and Runtime::invoke take a Preamble in place of Frames. kobako_core re-exports Preamble and Flag in place of Frames.
-* **mruby:** CodecError::Unsupported is renamed to CodecError::Unserved; a codec of one's own that refuses a position returns the new name.
-* **transport:** the ABI version is 4, so a Guest Binary built for ABI 3 is refused at Sandbox construction. kobako_core::export_guest! emits __kobako_downcall in place of __kobako_eval, __kobako_run, __kobako_yield_to_block and __kobako_take_outcome, and the host import is __kobako_upcall. kobako_core::abi::{take_outcome, write_outcome, write_reply, decode_run} are replaced by serve and answer, and the frames module is no longer public. Reply, YieldReply and Outcome gain an Unsupported arm and take their tags from the shared registry, and kobako_core::DispatchError and kobako::YieldError gain an Unsupported arm. A yield to a guest without block support raises Kobako::UnsupportedError at the Service's yield instead of failing the invocation as a trap.
-* **runtime:** Runtime::invoke takes &kobako_transport::envelope::Frames in place of kobako_runtime::Frames, whose byte fields are gone. Guest::eval and Guest::run (and their MrbGuest flows) receive the decoded Frames, eval also its source; kobako_core::frames::read_frame is replaced by read_eval_frames and read_frames.
-* **runtime:** kobako_runtime::snapshot::Completion::Outcome holds a decoded kobako_transport::envelope::Outcome instead of Vec<u8>; an engine decodes the result itself and reports an unframed one as
-* **guest:** kobako_core::Guest::eval and ::run return Outcome, ::run takes a Run instead of the envelope bytes, and ::yield_to_block returns a YieldReply instead of a packed pointer; kobako_mruby::MrbGuest mirrors these signatures. kobako_core::abi::write_outcome takes an Outcome, write_panic is removed, and decode_run and write_reply are new.
-* **runtime:** kobako_runtime::runtime::Entry::Run holds { entrypoint: &str, payload: Vec<u8> } instead of { envelope: &[u8] }; a frontend passes the fields, and an engine encodes the Run envelope itself.
-* **runtime:** kobako_runtime::yielder::Yielder::yield_to_block returns Result<YieldReply, Trap> instead of the encoded bytes; an engine implementing it decodes the reply itself.
-* **guest:** the kobako guest crates name beni 0.22's types, so a shell or codec built on them moves to beni 0.22 with them.
-* **guest:** the kobako-mruby harness names beni 0.21's types — the keyword Hash in `Arguments` and `PayloadCodec::encode_call_arguments` is `beni::RHash` — so a shell or codec built on these crates moves to beni 0.21 with them.
-* a memory budget or deadline reached during a Service answer or a yielded block now raises Kobako::MemoryLimitError or
+* **guest:** preloaded bytecode whose top level raises ScriptError itself now fails as a SandboxError carrying ScriptError, not as Kobako::BytecodeError.
+* **transport:** the stdin layout a Guest Binary reads changed within ABI 4.
+* **transport:** the ABI version is 4, so a Guest Binary built for ABI 3 is refused at Sandbox construction.
+* a memory budget or deadline reached during a Service answer or a yielded block now raises Kobako::MemoryLimitError or Kobako::TimeoutError instead of Kobako::Transport::Error or a plain Kobako::TrapError, and guest code can no longer rescue it.
 * **pool:** a Pool no longer replaces a Sandbox after its holder raises Kobako::TrapError; the next checkout receives the same Sandbox and the setup block does not run again.
-* **sdk:** give Options::default() the caps the Ruby frontend defaults to
 
 ### Features
 

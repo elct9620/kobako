@@ -46,7 +46,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **guest:** call Kobako::handle_id_of, Kobako::backtrace_of,
+* **guest:** call Kobako::handle_id_of, Kobako::backtrace_of, Kobako::from_mrb_unchecked, kobako_core::abi::cabi_realloc, and Arguments::decode_with_value_budget, and match InstallError::AlreadyDefined, in place of the earlier names.
 
 ### Bug Fixes
 
