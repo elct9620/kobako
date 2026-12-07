@@ -1647,9 +1647,11 @@ mod tests {
         let (mut store, instance) = guest(Profile::Permissive, None);
         let sleeps = count_waits();
         INTERRUPTIBLE.with(|interruptible| interruptible.set(true));
+        // Read before the pollable sets its deadline, so the poll's wait
+        // lies wholly inside what is measured.
+        let started = Instant::now();
         let pollable =
             call::<i64, i32>(&mut store, &instance, "subscribe", 300_000_000).expect("a pollable");
-        let started = Instant::now();
         let answered = run_task(Some(started + MAX_WAIT), || {
             let task = Task::current();
             let signaller = std::thread::spawn(move || {
