@@ -375,7 +375,7 @@ fn ivar_set(mrb: &Mrb, self_: Value, name: &core::ffi::CStr, value: Value) -> Re
 }
 
 /// The value `hidden_set` left on `object` under `name`, or `nil`.
-fn hidden_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
+pub(crate) fn hidden_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
     let id = name.into_id(mrb)?.as_raw();
     // SAFETY: `mrb` is live, and `object` and `id` came from it;
     // `mrb_iv_get` raises nothing, answering `nil` for an object without one.
@@ -384,7 +384,12 @@ fn hidden_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value,
 
 /// Leave `value` on `object` under `name`, which lacks the `@` beni's
 /// `ivar_set` asks for. A frozen `object` raises `FrozenError`.
-fn hidden_set(mrb: &Mrb, object: Value, name: &core::ffi::CStr, value: Value) -> Result<(), Error> {
+pub(crate) fn hidden_set(
+    mrb: &Mrb,
+    object: Value,
+    name: &core::ffi::CStr,
+    value: Value,
+) -> Result<(), Error> {
     let id = name.into_id(mrb)?.as_raw();
     sys::protect(mrb, |mrb| {
         // SAFETY: `mrb` is live, and `object`, `id`, and `value` came from
@@ -2008,75 +2013,11 @@ fn request_set_form_data(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
         [params, separator] => (*params, to_text(mrb, *separator)?),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
-    let body = encode_www_form(mrb, params)?.replace('&', &separator);
+    let body = crate::uri::encode_www_form(mrb, params)?.replace('&', &separator);
     request_set_body(mrb, self_, body.into_value(mrb))?;
     let media = "application/x-www-form-urlencoded".into_value(mrb);
     request_set_content_type(mrb, self_, media)?;
     Ok(media)
-}
-
-/// `params` as `URI.encode_www_form` writes them: each pair as `name=value`,
-/// a `nil` value as the name alone, and each of an Array's values as a pair
-/// of its own.
-fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error> {
-    let pairs: RArray = params.funcall(mrb, c"to_a", ())?;
-    let mut parts = Vec::new();
-    for i in 0..pairs.len() {
-        let pair = RArray::try_convert(pairs.entry(mrb, i as isize)?, mrb)?;
-        let name = to_www_form_component(mrb, pair.entry(mrb, 0)?)?;
-        let value: Value = pair.entry(mrb, 1)?;
-        if value.is_nil() {
-            parts.push(name);
-        } else if let Some(values) = to_ary(mrb, value)? {
-            let mut each = Vec::new();
-            for j in 0..values.len() {
-                let value: Value = values.entry(mrb, j as isize)?;
-                each.push(match value.is_nil() {
-                    true => name.clone(),
-                    false => format!("{name}={}", to_www_form_component(mrb, value)?),
-                });
-            }
-            parts.push(each.join("&"));
-        } else {
-            parts.push(format!("{name}={}", to_www_form_component(mrb, value)?));
-        }
-    }
-    Ok(parts.join("&"))
-}
-
-/// `value` as an Array when it is one or answers `to_ary`, as CRuby's
-/// `respond_to?(:to_ary)` finds an Array's own.
-fn to_ary(mrb: &Mrb, value: Value) -> Result<Option<RArray>, Error> {
-    if let Some(array) = RArray::from_value(value) {
-        return Ok(Some(array));
-    }
-    crate::convert::check_funcall(mrb, value, c"to_ary")?
-        .map(|array| RArray::try_convert(array, mrb))
-        .transpose()
-}
-
-/// `value.to_s` as `URI.encode_to_www_form_component` writes it.
-fn to_www_form_component(mrb: &Mrb, value: Value) -> Result<String, Error> {
-    Ok(escape_www_form(&obj_as_bytes(
-        mrb,
-        value.funcall(mrb, c"to_s", ())?,
-    )?))
-}
-
-/// One form component as `URI.encode_to_www_form_component` writes it: `*-._`
-/// and alphanumerics kept, a space as `+`, every other byte as `%XX`.
-fn escape_www_form(bytes: &[u8]) -> String {
-    let mut component = String::with_capacity(bytes.len());
-    for &byte in bytes {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
-                component.push(char::from(byte))
-            }
-            b' ' => component.push('+'),
-            _ => component.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    component
 }
 
 /// `bytes` in standard Base64 with padding, as `pack("m0")` writes it.

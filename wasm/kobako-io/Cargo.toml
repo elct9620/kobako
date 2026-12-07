@@ -25,6 +25,9 @@ categories = ["wasm"]
 # Typed mruby wrapper — the `Gem` trait this crate implements plus
 # every `Mrb` / `Value` seam the bridges use.
 beni = "0.27.0"
+# RFC 3986 parsing and component validation behind `URI`, as CRuby's
+# default parser follows RFC 3986; it depends on nothing.
+iri-string = { version = "0.7.15", default-features = false }
 # Generates the WASI 0.2 interfaces the guest imports from `wit/`, as
 # wasi-libc imports preview1. Its runtime is `wasi::rt`, not the `wit-bindgen`
 # crate's, so the Guest Binary exports only the ABI's own `cabi_realloc`.

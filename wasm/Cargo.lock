@@ -213,6 +213,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "iri-string"
+version = "0.7.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c7e416dac88ecbabfd77afe2078006bd868aef4b90ef85aedbcb52fa1c7ba13"
+
+[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -247,6 +253,7 @@ name = "kobako-io"
 version = "0.23.1"
 dependencies = [
  "beni",
+ "iri-string",
  "wit-bindgen-rust-macro",
 ]
 

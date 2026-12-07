@@ -96,21 +96,20 @@ class TestE2ENetworkHttpSession < Minitest::Test
 
   SUBSET = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
-    uri = begin; URI("http://127.0.0.1/"); rescue NoMethodError; :no_uri; end
     enumerator = begin; Net::HTTP::Get.new("/").each_header; rescue NotImplementedError; :no_enumerator; end
     relative = begin; http.request(Net::HTTP::Get.new("items")); rescue ArgumentError => e; e.message; end
-    [uri, enumerator, relative] + ["/204", "/203", "/451", "/505"].map { |path| http.get(path).message }
+    [enumerator, relative] + ["/204", "/203", "/451", "/505"].map { |path| http.get(path).message }
   RUBY
 
   # @behavior NW-109
-  def test_net_http_is_a_subset_without_uri_or_enumerator
+  def test_net_http_is_a_subset_without_enumerator
     with_serving_server do |port, _seen|
       value = http_sandbox(port).eval(format(SUBSET, port: port)).value
 
-      assert_equal [:no_uri, :no_enumerator, "invalid path", "No Content", "Non-Authoritative Information",
+      assert_equal [:no_enumerator, "invalid path", "No Content", "Non-Authoritative Information",
                     "Unavailable For Legal Reasons", "HTTP Version Not Supported"], value,
-                   "URI must raise NoMethodError, each_header with no block NotImplementedError, a relative path " \
-                   "ArgumentError, and message must answer HTTP/1.1's reason phrase rather than the server's"
+                   "each_header with no block must raise NotImplementedError, a relative path ArgumentError, and " \
+                   "message must answer HTTP/1.1's reason phrase rather than the server's"
     end
   end
 end

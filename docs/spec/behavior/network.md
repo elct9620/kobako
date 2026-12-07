@@ -1384,7 +1384,7 @@ endpoint "api.example.com", port: 443
 | When | the script sets `use_ssl` after `new`, and calls `Net::HTTP.start` with `use_ssl: true`. Then it inspects each object |
 | Then | the first keeps port 80 and the second takes 443, as CRuby's do. Each `inspect` answers CRuby's form, a response unread within its block as `readbody=false` |
 
-## `NW-109` A script's Net::HTTP is a subset without URI or Enumerator
+## `NW-109` A script's Net::HTTP is a subset without Enumerator
 
 | Attribute | Value |
 | --- | --- |
@@ -1393,8 +1393,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | an HTTP endpoint naming a loopback server |
-| When | the script calls `URI`, `each_header` with no block, and a request with a relative path. Then it reads a response's `message` |
-| Then | `URI` raises `NoMethodError` and `each_header` raises `NotImplementedError`, as the guest has no URI or Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code |
+| When | the script calls `each_header` with no block and a request with a relative path. Then it reads a response's `message` |
+| Then | `each_header` raises `NotImplementedError`, as the guest has no Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code |
 
 ## `NW-110` IO.select takes what converts to an IO
 

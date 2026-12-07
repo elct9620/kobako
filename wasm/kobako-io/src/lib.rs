@@ -25,6 +25,7 @@ mod lines;
 mod select;
 mod socket;
 mod stream;
+mod uri;
 mod wasi;
 
 use beni::{Error, Gem, Mrb};
@@ -46,6 +47,7 @@ impl Gem for KobakoIo {
         socket::init(mrb, io)?;
         select::init(mrb, io)?;
         http::init(mrb)?;
+        uri::init(mrb)?;
         kernel_ext::init(mrb)?;
         Ok(())
     }
