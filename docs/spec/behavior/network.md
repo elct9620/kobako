@@ -70,6 +70,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_session.rb`
 - `test/e2e/test_network_http_timeout.rb`
 - `test/e2e/test_network_http_policy.rb`
+- `test/e2e/test_network_http_request.rb`
 - `test/e2e/test_network_https.rb`
 - `test/e2e/test_network_udp.rb`
 - `test/e2e/test_network_mock.rb`
@@ -3254,3 +3255,15 @@ endpoint "api.example.com", port: 443
 | Given | a script under any Sandbox |
 | When | it reads `IO::EINPROGRESSWaitReadable` and `IO::EINPROGRESSWaitWritable` |
 | Then | each is an `Errno::EINPROGRESS`, numbered 115, that is an `IO::WaitReadable` or an `IO::WaitWritable`, as CRuby's `io.c` defines them beside `IO::EAGAINWaitReadable` |
+
+## `NW-260` A script's Net::HTTP request helpers send as CRuby's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-062` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a loopback server |
+| When | the script sends `request_get` with a block, then `request_head`, `request_post`, and `request_put` |
+| Then | the server reads each method, path, and data. Each answers the response, a `HEAD` answer's body `nil`, as CRuby's does |

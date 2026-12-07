@@ -177,6 +177,14 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     http.define_method(mrb, c"inspect", beni::method!(http_inspect, 0))?;
     http.define_method(mrb, c"request", beni::method!(http_request, -1))?;
     for (name, func) in [
+        (c"request_get", beni::method!(http_request_get, -1)),
+        (c"request_head", beni::method!(http_request_head, -1)),
+        (c"request_post", beni::method!(http_request_post, -1)),
+        (c"request_put", beni::method!(http_request_put, -1)),
+    ] {
+        http.define_method(mrb, name, func)?;
+    }
+    for (name, func) in [
         (c"get", beni::method!(http_get, -1)),
         (c"head", beni::method!(http_head, -1)),
         (c"delete", beni::method!(http_delete, -1)),
@@ -715,6 +723,68 @@ fn request(mrb: &Mrb, class: &core::ffi::CStr, path: Value, header: Value) -> Re
     let http: RClass = mrb.module_get(c"Net")?.const_get(mrb, c"HTTP")?;
     let class: RClass = http.const_get(mrb, class)?;
     class.funcall(mrb, c"new", [path, header])
+}
+
+/// `request_get(path, initheader = nil) { |response| }`.
+fn http_request_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    request_through(mrb, self_, c"Get", args, false)
+}
+
+/// `request_head(path, initheader = nil) { |response| }`.
+fn http_request_head(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    request_through(mrb, self_, c"Head", args, false)
+}
+
+/// `request_post(path, data, initheader = nil) { |response| }`.
+fn http_request_post(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    request_through(mrb, self_, c"Post", args, true)
+}
+
+/// `request_put(path, data, initheader = nil) { |response| }`.
+fn http_request_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    request_through(mrb, self_, c"Put", args, true)
+}
+
+/// A `Net::HTTP::<class>` of the path and headers among `args`, sent with
+/// the data before them if it `carries_data`, through `request` with the
+/// block the caller was given, as net-http's `request_get` and its kin.
+fn request_through(
+    mrb: &Mrb,
+    http: Value,
+    class: &core::ffi::CStr,
+    args: &[Value],
+    carries_data: bool,
+) -> Result<Value, Error> {
+    let required = 1 + usize::from(carries_data);
+    if !(required..=required + 1).contains(&args.len()) {
+        return Err(Error::argnum(
+            mrb,
+            args.len(),
+            required as i32,
+            required as i32 + 1,
+        ));
+    }
+    let header = args.get(required).copied().unwrap_or(qnil().as_value());
+    let request = request(mrb, class, args[0], header)?;
+    let data = carries_data.then(|| args[1]);
+    call_request(mrb, http, request, data, current_block(mrb)?)
+}
+
+/// `http.request(request, data) { ... }` through method dispatch, so a
+/// script's own `request` sees every request, as net-http's verbs call it.
+fn call_request(
+    mrb: &Mrb,
+    http: Value,
+    request: Value,
+    data: Option<Value>,
+    block: Option<Proc>,
+) -> Result<Value, Error> {
+    let mut args = vec![request];
+    args.extend(data);
+    match block {
+        Some(block) => http.funcall_with_block(mrb, c"request", args.as_slice(), block),
+        None => http.funcall(mrb, c"request", args.as_slice()),
+    }
 }
 
 /// `request(req, body = nil) { |response| }`: send a `Net::HTTP::Get` or one
