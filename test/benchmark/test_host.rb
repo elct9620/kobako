@@ -38,7 +38,7 @@ class KobakoBenchHostTest < Minitest::Test
     pid = fork { spin_when_told(*signals, 0.2) }
 
     assert_operator spent_spinning(pid, *signals), :>=, 0.1,
-                    "a child that spun 0.2 s must be read as having used most of it"
+                    "a child that spent 0.2 s of CPU spinning must be read as having used most of it"
     spun = HOST.cpu_time(pid)
     sleep(0.2)
     assert_in_delta spun, HOST.cpu_time(pid), 0.01, "a child left waiting must be read as spending nothing more"
@@ -56,12 +56,13 @@ class KobakoBenchHostTest < Minitest::Test
     HOST.cpu_time(pid) - idle
   end
 
-  # A child's life: wait to be told on +start+, spin for +seconds+, say so
-  # on +done+, then wait until it is killed.
+  # A child's life: wait to be told on +start+, spin until it has spent
+  # +seconds+ of its own CPU time, however busy the machine, say so on
+  # +done+, then wait until it is killed.
   def spin_when_told(start, done, seconds)
     start.first.gets
-    began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    nil while Process.clock_gettime(Process::CLOCK_MONOTONIC) - began < seconds
+    began = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
+    nil while Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - began < seconds
     done.last.puts("spun")
     sleep
   end
