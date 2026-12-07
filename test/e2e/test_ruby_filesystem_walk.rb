@@ -65,6 +65,48 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
                  "exclusive? answers true must ask its stat about each directory once"
   end
 
+  # Directories and files held by path, vouching that only the guest changes
+  # them.
+  class MakesDirectoriesExclusively
+    attr_reader :entries
+
+    def initialize
+      @entries = { "" => true }
+    end
+
+    def exclusive? = true
+
+    def stat(path)
+      directory = @entries.fetch(path) { raise Errno::ENOENT, path }
+      FilesystemStat.new(directory: directory, size: 0, ino: @entries.keys.index(path) + 1)
+    end
+
+    def open(path, _flags)
+      @entries[path] = false
+      TakesWrites.new
+    end
+
+    def mkdir(path) = @entries[path] = true
+  end
+
+  # A file of +MakesDirectoriesExclusively+, taking each write whole.
+  class TakesWrites
+    def pwrite(data, _offset) = data.bytesize
+    def size = 0
+  end
+
+  # @behavior RF-046
+  def test_an_exclusive_filesystem_reaches_a_directory_the_script_made
+    filesystem = MakesDirectoriesExclusively.new
+    made = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                          .mount("/data", filesystem, access: :read_write)
+                          .eval('Dir.mkdir("/data/d"); File.write("/data/d/note.txt", "x"); File.directory?("/data/d")')
+
+    assert_equal [true, false], [made.value, filesystem.entries["d/note.txt"]],
+                 "a directory made through Sandbox#mount of a Ruby Filesystem whose exclusive? answers true " \
+                 "must stand for File.directory?, and take the file File.write makes in it"
+  end
+
   # The same deep file, unable to say whether only the guest changes it.
   class FailsExclusive < HoldsDeepFile
     def exclusive? = raise(IOError, "cannot tell")

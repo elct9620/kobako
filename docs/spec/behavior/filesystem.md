@@ -2656,3 +2656,15 @@ both live in the upper and never show, so no name is reserved
 | Given | a Tmpfs file, in a run past its deadline |
 | When | it is grown by 4 MiB |
 | Then | the call answers EINTR. The file keeps its size and counts no more space, as `shmem_fallocate` undoes what it made |
+
+## `FS-246` An exclusive Bind reaches a directory the guest made
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-207` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Bind made exclusive, and a name a walk found nothing at |
+| When | the guest makes a directory at that name |
+| Then | the next walk reaches it, as Linux's `->mkdir` records the directory it made |

@@ -455,13 +455,21 @@ impl InodeOperations for RubyFilesystem {
         })
     }
 
+    /// What this made is found through its own lookup and recorded on `dentry`,
+    /// as FUSE's `create_new_entry` splices the entry its server answered,
+    /// so an exclusive object's next walk reaches it.
     fn mkdir(&self, dentry: &Dentry) -> Result<(), Errno> {
         change(
             self.object,
             "mkdir",
             (path_of(dentry),),
             Errno::ReadOnlyFilesystem,
-        )
+        )?;
+        match self.lookup(dentry)? {
+            Lookup::Found(inode) => dentry.add(Some(inode)),
+            _ => return Err(Errno::NotFound),
+        }
+        Ok(())
     }
 
     fn rmdir(&self, dentry: &Dentry) -> Result<(), Errno> {

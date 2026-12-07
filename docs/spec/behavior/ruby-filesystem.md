@@ -589,3 +589,15 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | Given | a Ruby Filesystem whose `stat` answers the `ftype` `unknown`, as a `File::Stat` names an entry of no kind |
 | When | the script opens the file |
 | Then | the open raises `Errno::EACCES`, and the object is not asked to open it |
+
+## `RF-046` An exclusive Ruby Filesystem reaches a directory the guest made
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RF-040` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Filesystem whose `exclusive?` answers true |
+| When | the script makes a directory and writes a file into it |
+| Then | the directory stands and the write lands, as Linux's `->mkdir` records the directory it made |

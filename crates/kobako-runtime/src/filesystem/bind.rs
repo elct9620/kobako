@@ -739,8 +739,15 @@ impl InodeOperations for Bind {
         })
     }
 
+    /// What this made is recorded on `dentry`, as 9p's `v9fs_vfs_mkdir_dotl`
+    /// calls `d_instantiate`, so an exclusive Bind's next walk reaches it.
     fn mkdir(&self, dentry: &Dentry) -> Result<(), Errno> {
-        self.at(dentry, |dir, name| dir.create_dir(name).map_err(to_error))
+        let made = self.at(dentry, |dir, name| {
+            dir.create_dir(name).map_err(to_error)?;
+            dir.symlink_metadata(name).map_err(to_error)
+        })?;
+        dentry.add(Some(Inode::new(&to_kstat(made), Arc::new(self.clone()))));
+        Ok(())
     }
 
     /// The directory kept for walks goes first, as 9p's `v9fs_remove` clunks
@@ -1192,6 +1199,28 @@ mod tests {
             (Some(Ok(1)), Ok(5)),
             "a walk through d/f after the host moved another d into place must reach the d it found \
              through an exclusive Bind, and the new d through one that is not"
+        );
+    }
+
+    // @behavior FS-246
+    #[test]
+    fn an_exclusive_bind_reaches_a_directory_the_guest_made() {
+        let host = HostDir::new("exclusive-mkdir");
+        let bind = Bind::new(&host.0)
+            .expect("the host directory must open")
+            .with_exclusive(true);
+        let root = kern_path(Arc::new(bind));
+        let missing = root.vfs_lstat("d").map(|stat| stat.file_type);
+        root.vfs_mkdir("d").expect("the directory must be made");
+        assert_eq!(
+            (
+                missing,
+                root.vfs_lstat("d").map(|stat| stat.file_type),
+                root.vfs_mkdir("d/e")
+            ),
+            (Err(Errno::NotFound), Ok(FileType::Dir), Ok(())),
+            "a directory the guest makes where an exclusive Bind found nothing must be reached by \
+             the next walk, and take a directory made in it"
         );
     }
 
