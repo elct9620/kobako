@@ -37,8 +37,9 @@ const BYTES_PER_COLLECTION: usize = 1 << 20;
 // `__classname__`. Ruby references keep each reachable however a script's
 // `request` holds them.
 
-/// On a session `get_response` started: the path its `request_get` sends.
-const PENDING_PATH: &core::ffi::CStr = c"__pending_path__";
+/// On a session a class method started: the method it is sent once started,
+/// and that method's arguments.
+const PENDING_CALL: &core::ffi::CStr = c"__pending_call__";
 /// On a session an unstarted `request` started: the request it sends again.
 const PENDING_REQUEST: &core::ffi::CStr = c"__pending_request__";
 /// On a session an unstarted `request` started: the body it was given.
@@ -193,6 +194,9 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     http.define_singleton_method(mrb, c"start", beni::method!(http_s_start, -1))?;
     http.define_singleton_method(mrb, c"get", beni::method!(http_s_get, -1))?;
     http.define_singleton_method(mrb, c"get_response", beni::method!(http_s_get_response, -1))?;
+    http.define_singleton_method(mrb, c"post", beni::method!(http_s_post, -1))?;
+    http.define_singleton_method(mrb, c"put", beni::method!(http_s_put, -1))?;
+    http.define_singleton_method(mrb, c"post_form", beni::method!(http_s_post_form, 2))?;
     http.define_method(mrb, c"initialize", beni::method!(http_initialize, -1))?;
     http.define_method(mrb, c"address", beni::method!(http_address, 0))?;
     http.define_method(mrb, c"port", beni::method!(http_port, 0))?;
@@ -264,6 +268,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
         beni::method!(response_body_permitted_p, 0),
     )?;
     generic.define_method(mrb, c"path", beni::method!(request_path, 0))?;
+    generic.define_method(mrb, c"uri", beni::method!(uri_of, 0))?;
     generic.define_method(mrb, c"body", beni::method!(request_body, 0))?;
     generic.define_method(mrb, c"body=", beni::method!(request_set_body, 1))?;
     generic.define_method(mrb, c"[]", beni::method!(header_aref, 1))?;
@@ -297,6 +302,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
 
     let response = net.define_class(mrb, c"HTTPResponse", object)?;
     response.define_method(mrb, c"code", beni::method!(response_code, 0))?;
+    response.define_method(mrb, c"uri", beni::method!(uri_of, 0))?;
     response.define_method(mrb, c"message", beni::method!(response_message, 0))?;
     response.define_method(mrb, c"body", beni::method!(response_body, 0))?;
     response.define_method(mrb, c"read_body", beni::method!(response_read_body, -1))?;
@@ -645,13 +651,15 @@ fn set_options(mrb: &Mrb, http: Value, options: RHash) -> Result<(), Error> {
     Ok(())
 }
 
-/// `Net::HTTP.get(host, path, port = nil)`: the body of a GET.
+/// `Net::HTTP.get(host, path, port = nil)` or `Net::HTTP.get(uri, headers =
+/// nil)`: the body of a GET.
 fn http_s_get(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     let response = get_response(mrb, class, args, None)?;
     response.funcall(mrb, c"body", ())
 }
 
-/// `Net::HTTP.get_response(host, path, port = nil) { |response| }`: the
+/// `Net::HTTP.get_response(host, path, port = nil)` or
+/// `Net::HTTP.get_response(uri, headers = nil)`, with `{ |response| }`: the
 /// response to a GET, handed to a block before its body is read.
 fn http_s_get_response(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     get_response(mrb, class, args, current_block(mrb)?)
@@ -659,32 +667,110 @@ fn http_s_get_response(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value
 
 /// A GET sent through `request_get` within `start`, as net-http's
 /// `get_response` sends it, so a script's own `start`, `request_get`, and
-/// `request` each see it.
+/// `request` each see it. A path that is not a Hash names a host and path;
+/// otherwise the first argument is a URI and the second its headers.
 fn get_response(
     mrb: &Mrb,
     class: RClass,
     args: &[Value],
     block: Option<Proc>,
 ) -> Result<Value, Error> {
-    let (host, path, port) = match args {
-        [host, path] => (*host, *path, qnil().as_value()),
-        [host, path, port] => (*host, *path, *port),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
-    };
-    let http: Value = class.funcall(mrb, c"new", [host, port])?;
-    hidden_set(mrb, http, PENDING_PATH, path)?;
-    hidden_set(mrb, http, PENDING_BLOCK, block_or_nil(block))?;
-    http.funcall_with_block(mrb, c"start", (), mrb.proc_new(request_pending_get))
+    if !(1..=3).contains(&args.len()) {
+        return Err(Error::argnum(mrb, args.len(), 1, 3));
+    }
+    let target = args[0];
+    let second = args.get(1).copied().unwrap_or(qnil().as_value());
+    if second.to_bool() && RHash::from_value(second).is_none() {
+        let port = args.get(2).copied().unwrap_or(qnil().as_value());
+        let http: Value = class.funcall(mrb, c"new", [target, port])?;
+        return start_sending(mrb, http, "request_get", &[second], block);
+    }
+    let http = session_for(mrb, class, target)?;
+    start_sending(mrb, http, "request_get", &[target, second], block)
 }
 
-/// The block `get_response` hands `start`: `request_get` of the path and
-/// block it left on the session it is yielded.
-fn request_pending_get(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
+/// `Net::HTTP.post(url, data, header = nil)`: `post` within a session for
+/// `url`, as net-http's.
+fn http_s_post(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
+    send_entity_to(mrb, class, "post", args)
+}
+
+/// `Net::HTTP.put(url, data, header = nil)`: `put` within a session for
+/// `url`, as net-http's.
+fn http_s_put(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
+    send_entity_to(mrb, class, "put", args)
+}
+
+/// The verb `name` of `url`, its data, and its header, within a session for
+/// `url`.
+fn send_entity_to(mrb: &Mrb, class: RClass, name: &str, args: &[Value]) -> Result<Value, Error> {
+    let (url, data, header) = match args {
+        [url, data] => (*url, *data, qnil().as_value()),
+        [url, data, header] => (*url, *data, *header),
+        _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
+    };
+    let http = session_for(mrb, class, url)?;
+    start_sending(mrb, http, name, &[url, data, header], None)
+}
+
+/// `Net::HTTP.post_form(url, params)`: a POST of `params` as a form, with
+/// `url`'s user as basic authentication, as net-http's.
+fn http_s_post_form(mrb: &Mrb, class: RClass, url: Value, params: Value) -> Result<Value, Error> {
+    let post: Value = class.const_get(mrb, c"Post")?;
+    let request: Value = post.funcall(mrb, c"new", [url])?;
+    request.funcall::<_, _, Value>(mrb, c"form_data=", [params])?;
+    let user: Value = url.funcall(mrb, c"user", ())?;
+    if user.to_bool() {
+        let password: Value = url.funcall(mrb, c"password", ())?;
+        request.funcall::<_, _, Value>(mrb, c"basic_auth", [user, password])?;
+    }
+    let http = session_for(mrb, class, url)?;
+    start_sending(mrb, http, "request", &[request], None)
+}
+
+/// A session for `url`'s host and port, over TLS when its scheme is `https`,
+/// as net-http's class methods start one.
+fn session_for(mrb: &Mrb, class: RClass, url: Value) -> Result<Value, Error> {
+    let host: Value = url.funcall(mrb, c"hostname", ())?;
+    let port: Value = url.funcall(mrb, c"port", ())?;
+    let scheme: Value = url.funcall(mrb, c"scheme", ())?;
+    let http: Value = class.funcall(mrb, c"new", [host, port])?;
+    let ssl = !scheme.is_nil() && to_text(mrb, scheme)? == "https";
+    http.funcall::<_, _, Value>(mrb, c"use_ssl=", [ssl.into_value(mrb)])?;
+    Ok(http)
+}
+
+/// `http.start { |http| http.name(*args, &block) }`.
+fn start_sending(
+    mrb: &Mrb,
+    http: Value,
+    name: &str,
+    args: &[Value],
+    block: Option<Proc>,
+) -> Result<Value, Error> {
+    let mut call = vec![Symbol::new(mrb, name)?.as_value()];
+    call.extend_from_slice(args);
+    hidden_set(
+        mrb,
+        http,
+        PENDING_CALL,
+        mrb.ary_new_from_values(&call).as_value(),
+    )?;
+    hidden_set(mrb, http, PENDING_BLOCK, block_or_nil(block))?;
+    http.funcall_with_block(mrb, c"start", (), mrb.proc_new(send_pending))
+}
+
+/// The block `start_sending` hands `start`: the call and block it left on
+/// the session it is yielded.
+fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
-    let path = hidden_get(mrb, http, PENDING_PATH)?;
+    let call = RArray::try_convert(hidden_get(mrb, http, PENDING_CALL)?, mrb)?;
+    let call = (0..call.len())
+        .map(|at| call.entry(mrb, at as isize))
+        .collect::<Result<Vec<Value>, _>>()?;
     match Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?) {
-        Some(block) => http.funcall_with_block(mrb, c"request_get", [path], block),
-        None => http.funcall(mrb, c"request_get", [path]),
+        Some(block) => http.funcall_with_block(mrb, c"__send__", call.as_slice(), block),
+        None => http.funcall(mrb, c"__send__", call.as_slice()),
     }
 }
 
@@ -1043,7 +1129,18 @@ fn transport_request(
         let media = "application/x-www-form-urlencoded".into_value(mrb);
         request_set_content_type(mrb, request, media)?;
     }
+    update_uri(mrb, request, http)?;
     send_from(mrb, http, request, body, block)
+}
+
+/// A copy of `request`'s URI on `response`, as CRuby's `res.uri = req.uri`.
+fn answer_uri(mrb: &Mrb, response: Value, request: Value) -> Result<(), Error> {
+    let uri = ivar_get(mrb, request, c"@uri")?;
+    let copy = match uri.is_nil() {
+        true => uri,
+        false => uri.funcall(mrb, c"dup", ())?,
+    };
+    ivar_set(mrb, response, c"@uri", copy)
 }
 
 /// A request's `@header`, each name to its list of values.
@@ -1096,9 +1193,12 @@ fn send_from(
     } = send(mrb, &parts)?;
     let Some(block) = block else {
         let body = unread.read_body(mrb)?;
-        return to_response(mrb, status, headers, body.as_deref());
+        let response = to_response(mrb, status, headers, body.as_deref())?;
+        answer_uri(mrb, response, request)?;
+        return Ok(response);
     };
     let response = to_response(mrb, status, headers, None)?;
+    answer_uri(mrb, response, request)?;
     hidden_set(mrb, response, SENT, request)?;
     let stream = StreamingBody::new(response.object_id(), unread);
     block.call::<_, Value>(mrb, [response])?;
@@ -1736,31 +1836,27 @@ fn generic_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, 
     initialize_request(mrb, self_, method, permits, path, header)
 }
 
-/// A request of `method` for `path` and `header`, permitting a request and a
-/// response body as `permits` says, as CRuby's
-/// `HTTPGenericRequest#initialize` takes them: a path is required, each
-/// header value is stripped and a `nil` one skipped, and `accept` and
-/// `user-agent` take CRuby's `*/*` and `Ruby` unless written. The guest
-/// decodes no content, so no `accept-encoding` is added.
+/// A request of `method` for `uri_or_path` and `header`, permitting a
+/// request and a response body as `permits` says, as CRuby's
+/// `HTTPGenericRequest#initialize` takes them: a path or an HTTP URI with a
+/// host is required, each header value is stripped and a `nil` one skipped,
+/// and `accept` and `user-agent` take CRuby's `*/*` and `Ruby` unless
+/// written. The guest decodes no content, so no `accept-encoding` is added,
+/// and the host frames `host`, so a URI writes none.
 fn initialize_request(
     mrb: &Mrb,
     self_: Value,
     method: Value,
     (request_has_body, response_has_body): (bool, bool),
-    path: Value,
+    uri_or_path: Value,
     header: Value,
 ) -> Result<Value, Error> {
-    if path.is_nil() {
-        return Err(argument_error(mrb, "no HTTP request path given"));
-    }
-    let path = to_text(mrb, path)?;
-    if path.is_empty() {
-        return Err(argument_error(mrb, "HTTP request path is empty"));
-    }
+    let (uri, path) = request_target(mrb, uri_or_path)?;
     ivar_set(mrb, self_, c"@method", method)?;
     let permits = [request_has_body, response_has_body].map(|permit| permit.into_value(mrb));
     ivar_set(mrb, self_, c"@request_has_body", permits[0])?;
     ivar_set(mrb, self_, c"@response_has_body", permits[1])?;
+    ivar_set(mrb, self_, c"@uri", uri)?;
     ivar_set(mrb, self_, c"@path", path.into_value(mrb))?;
     let hash = mrb.hash_new();
     ivar_set(mrb, self_, c"@header", hash.as_value())?;
@@ -1779,6 +1875,84 @@ fn initialize_request(
         }
     }
     Ok(qnil().as_value())
+}
+
+/// The URI a request keeps and the path it sends: a copy of an HTTP URI and
+/// its `request_uri`, or no URI and the path, as CRuby's checks them.
+fn request_target(mrb: &Mrb, uri_or_path: Value) -> Result<(Value, String), Error> {
+    if !uri_or_path.is_kind_of(mrb, crate::uri::generic_class(mrb)?) {
+        if uri_or_path.is_nil() {
+            return Err(argument_error(mrb, "no HTTP request path given"));
+        }
+        let path = to_text(mrb, uri_or_path)?;
+        if path.is_empty() {
+            return Err(argument_error(mrb, "HTTP request path is empty"));
+        }
+        return Ok((qnil().as_value(), path));
+    }
+    if !uri_or_path.is_kind_of(mrb, uri_class(mrb, c"HTTP")?) {
+        return Err(argument_error(mrb, "not an HTTP URI"));
+    }
+    let hostname: Value = uri_or_path.funcall(mrb, c"hostname", ())?;
+    if hostname.is_nil() || to_text(mrb, hostname)?.is_empty() {
+        return Err(argument_error(mrb, "no host component for URI"));
+    }
+    let path: Value = uri_or_path.funcall(mrb, c"request_uri", ())?;
+    if path.is_nil() {
+        return Err(argument_error(mrb, "no HTTP request path given"));
+    }
+    Ok((uri_or_path.funcall(mrb, c"dup", ())?, to_text(mrb, path)?))
+}
+
+/// `URI::<name>`.
+fn uri_class(mrb: &Mrb, name: &core::ffi::CStr) -> Result<RClass, Error> {
+    crate::uri::uri_module(mrb)?.const_get(mrb, name)
+}
+
+/// The URI `request` keeps, made to name the session `http` sends it over,
+/// as CRuby's `update_uri`: its host, else the session's address, the
+/// session's port, and `https` over TLS.
+fn update_uri(mrb: &Mrb, request: Value, http: Value) -> Result<(), Error> {
+    let uri = ivar_get(mrb, request, c"@uri")?;
+    if uri.is_nil() {
+        return Ok(());
+    }
+    let (scheme, class) = match uses_ssl(mrb, http)? {
+        true => ("https", uri_class(mrb, c"HTTPS")?),
+        false => ("http", uri_class(mrb, c"HTTP")?),
+    };
+    let mut host: Value = uri.funcall(mrb, c"host", ())?;
+    if host.is_nil() {
+        host = ivar_get(mrb, http, c"@address")?;
+    }
+    let port: Value = http.funcall(mrb, c"port", ())?;
+    if uri.is_kind_of(mrb, class) {
+        uri.funcall::<_, _, Value>(mrb, c"host=", [host])?;
+        uri.funcall::<_, _, Value>(mrb, c"port=", [port])?;
+        return Ok(());
+    }
+    let nil = qnil().as_value();
+    let userinfo: Value = uri.funcall(mrb, c"userinfo", ())?;
+    let path: Value = uri.funcall(mrb, c"path", ())?;
+    let query: Value = uri.funcall(mrb, c"query", ())?;
+    let components = [
+        scheme.into_value(mrb),
+        userinfo,
+        host,
+        port,
+        nil,
+        path,
+        nil,
+        query,
+        nil,
+    ];
+    let rebuilt: Value = class.funcall(mrb, c"new", components.as_slice())?;
+    ivar_set(mrb, request, c"@uri", rebuilt)
+}
+
+/// `uri`: the URI a request was built from, or the one a response answers.
+fn uri_of(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
+    ivar_get(mrb, self_, c"@uri")
 }
 
 /// One `initheader` entry, as CRuby's `initialize_http_header` takes it.

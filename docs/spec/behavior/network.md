@@ -72,6 +72,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_timeout.rb`
 - `test/e2e/test_network_http_policy.rb`
 - `test/e2e/test_network_http_request.rb`
+- `test/e2e/test_network_http_uri.rb`
 - `test/e2e/test_network_https.rb`
 - `test/e2e/test_network_udp.rb`
 - `test/e2e/test_network_mock.rb`
@@ -3320,3 +3321,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a loopback server |
 | When | the script sends `trace`, `propfind`, `proppatch`, `mkcol`, `copy`, `move`, `lock`, and `unlock` |
 | Then | the server reads each method, body, and header. `propfind` sends `Depth: 0` unless given headers, as CRuby's does |
+
+## `NW-265` A script's Net::HTTP takes a URI where CRuby's does
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-262` |
+| relates | `UR-008`, `NW-208` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a loopback server |
+| When | the script sends through `Net::HTTP.get`, `get_response`, `post`, `put`, and `post_form` with a URI, then builds and sends requests from URIs |
+| Then | the server reads each path, body, and the URI's user. A response answers its request's URI on the session's port, and a non-HTTP or hostless URI raises `ArgumentError`. A URI writes no `Host`, where CRuby's does |
