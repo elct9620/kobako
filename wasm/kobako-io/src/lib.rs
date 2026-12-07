@@ -27,6 +27,7 @@ mod select;
 mod socket;
 mod stream;
 mod uri;
+mod values;
 mod wasi;
 
 use beni::{Error, Gem, Mrb};

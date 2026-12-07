@@ -1,8 +1,8 @@
 //! `URI` as CRuby's uri library defines it: the RFC 3986 parser `iri-string`
-//! validates, `URI::Generic` and the scheme classes CRuby registers, and the
-//! form and component codecs. What answers a Regexp or an Encoding the guest
-//! lacks is left out, as are the obsolete RFC 2396 parser and `find_proxy`,
-//! since a request reaches no proxy.
+//! validates, `URI::Generic` and the scheme classes a guest client speaks,
+//! and the form and component codecs. What answers a Regexp or an Encoding
+//! the guest lacks is left out, as are the obsolete RFC 2396 parser and
+//! `find_proxy`, since a request reaches no proxy.
 
 mod generic;
 mod schemes;
@@ -19,6 +19,7 @@ use iri_string::types::UriReferenceStr;
 use crate::convert::{bytes_of, check_funcall, check_string_type, obj_as_bytes, string_value_of};
 use crate::errno::{argument_error, to_error};
 use crate::io::split_options;
+use crate::values::ToValues;
 
 /// Where `register_scheme` keeps each scheme's class, on the `URI` module
 /// under a name lacking `@`, as CRuby keeps them in a private constant.
@@ -81,7 +82,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
 
 /// The value `put` left on `object` under `name`, or `nil`.
 pub(super) fn get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
-    crate::http::hidden_get(mrb, object, name)
+    crate::values::hidden_get(mrb, object, name)
 }
 
 /// Leave `value` on `object` under `name`, an instance variable when the name
@@ -92,7 +93,7 @@ pub(super) fn put(
     name: &core::ffi::CStr,
     value: Value,
 ) -> Result<(), Error> {
-    crate::http::hidden_set(mrb, object, name, value)
+    crate::values::hidden_set(mrb, object, name, value)
 }
 
 /// `value`'s text, `None` for `nil`, a String through its `to_str`.
@@ -450,7 +451,7 @@ pub(super) fn is_escape(bytes: &[u8]) -> bool {
 }
 
 /// `bytes` with each `%XX` decoded, and each `+` as a space for a form.
-pub(super) fn unescape(bytes: &[u8], form: bool) -> Vec<u8> {
+fn unescape(bytes: &[u8], form: bool) -> Vec<u8> {
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
@@ -472,7 +473,7 @@ pub(super) fn unescape(bytes: &[u8], form: bool) -> Vec<u8> {
 /// One component as CRuby's `encode_www_form_component` and
 /// `encode_uri_component` write it: `*-._` and alphanumerics kept, a space as
 /// `+` for a form, every other byte as `%XX`.
-pub(crate) fn escape_component(bytes: &[u8], form: bool) -> String {
+fn escape_component(bytes: &[u8], form: bool) -> String {
     let mut component = String::with_capacity(bytes.len());
     for &byte in bytes {
         match byte {
@@ -631,17 +632,4 @@ fn scrubbed(mrb: &Mrb, bytes: &[u8]) -> Value {
 /// The `URI` module.
 pub(super) fn uri_module(mrb: &Mrb) -> Result<RModule, Error> {
     mrb.module_get(c"URI")
-}
-
-/// An Array's elements as they are, which `RArray::to_vec` cannot read.
-pub(super) trait ToValues {
-    fn to_values(self, mrb: &Mrb) -> Result<Vec<Value>, Error>;
-}
-
-impl ToValues for RArray {
-    fn to_values(self, mrb: &Mrb) -> Result<Vec<Value>, Error> {
-        (0..self.len())
-            .map(|at| self.entry(mrb, at as isize))
-            .collect()
-    }
 }

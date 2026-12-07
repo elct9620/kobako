@@ -9,11 +9,10 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use beni::prelude::*;
-use beni::sys::{self, AsRawId, AsRawValue, FromRawValue};
 use beni::value::qnil;
 use beni::{
-    Error, ExceptionClass, ForEach, IntoId, IntoValue, Module, Mrb, Proc, RArray, RClass, RHash,
-    RModule, RObject, Symbol, TryConvert, Value,
+    Error, ExceptionClass, ForEach, IntoValue, Module, Mrb, Proc, RArray, RClass, RHash, RModule,
+    RObject, Symbol, TryConvert, Value,
 };
 
 use crate::convert::{obj_as_bytes, obj_as_string};
@@ -21,6 +20,7 @@ use crate::errno;
 use crate::errno::argument_error;
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
+use crate::values::{hidden_get, hidden_set, ToValues};
 use crate::wasi::wasi::http::outgoing_handler::handle;
 use crate::wasi::wasi::http::types::{
     ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody, OutgoingRequest,
@@ -378,32 +378,6 @@ fn ivar_get(mrb: &Mrb, self_: Value, name: &core::ffi::CStr) -> Result<Value, Er
 
 fn ivar_set(mrb: &Mrb, self_: Value, name: &core::ffi::CStr, value: Value) -> Result<(), Error> {
     to_object(mrb, self_)?.ivar_set(mrb, name, value)
-}
-
-/// The value `hidden_set` left on `object` under `name`, or `nil`.
-pub(crate) fn hidden_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
-    let id = name.into_id(mrb)?.as_raw();
-    // SAFETY: `mrb` is live, and `object` and `id` came from it;
-    // `mrb_iv_get` raises nothing, answering `nil` for an object without one.
-    Ok(unsafe { Value::from_raw(sys::mrb_iv_get(mrb.as_ptr(), object.as_raw(), id)) })
-}
-
-/// Leave `value` on `object` under `name`, which lacks the `@` beni's
-/// `ivar_set` asks for. A frozen `object` raises `FrozenError`.
-pub(crate) fn hidden_set(
-    mrb: &Mrb,
-    object: Value,
-    name: &core::ffi::CStr,
-    value: Value,
-) -> Result<(), Error> {
-    let id = name.into_id(mrb)?.as_raw();
-    sys::protect(mrb, |mrb| {
-        // SAFETY: `mrb` is live, and `object`, `id`, and `value` came from
-        // it; a raise leaves through `protect`, holding nothing to drop.
-        unsafe { sys::mrb_iv_set(mrb.as_ptr(), object.as_raw(), id, value.as_raw()) };
-        qnil().as_value()
-    })?;
-    Ok(())
 }
 
 fn to_text(mrb: &Mrb, value: Value) -> Result<String, Error> {
@@ -764,10 +738,7 @@ fn start_sending(
 /// the session it is yielded.
 fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
-    let call = RArray::try_convert(hidden_get(mrb, http, PENDING_CALL)?, mrb)?;
-    let call = (0..call.len())
-        .map(|at| call.entry(mrb, at as isize))
-        .collect::<Result<Vec<Value>, _>>()?;
+    let call = RArray::try_convert(hidden_get(mrb, http, PENDING_CALL)?, mrb)?.to_values(mrb)?;
     match Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?) {
         Some(block) => http.funcall_with_block(mrb, c"__send__", call.as_slice(), block),
         None => http.funcall(mrb, c"__send__", call.as_slice()),

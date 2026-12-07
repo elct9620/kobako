@@ -12,10 +12,11 @@ use beni::{
 
 use super::{
     default_parser, generic_class, get, inspect_of, is_escape, is_host, is_scheme, is_userinfo,
-    put, send, text_of, uri_error, ToValues,
+    put, send, text_of, uri_error,
 };
 use crate::convert::{bytes_of, string_value_of};
 use crate::errno::{argument_error, to_error};
+use crate::values::ToValues;
 
 /// `URI::Generic::COMPONENT`.
 const COMPONENT: [&str; 9] = [

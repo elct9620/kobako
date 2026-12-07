@@ -10,8 +10,9 @@ use beni::{
 };
 
 use super::generic::{self, frozen_symbols, same, shown};
-use super::{get, put, send, text_of, uri_error, ToValues};
+use super::{get, put, send, text_of, uri_error};
 use crate::errno::argument_error;
+use crate::values::ToValues;
 
 pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<(), Error> {
     let generic = super::generic_class(mrb)?;
