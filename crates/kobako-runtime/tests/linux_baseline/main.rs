@@ -78,6 +78,7 @@ enum Setup {
     Overlay,
     OverlayNoUpper,
     Bind,
+    ExclusiveBind,
     ReadOnlyBind,
 }
 
@@ -88,6 +89,7 @@ impl Setup {
             Self::Overlay => "overlay",
             Self::OverlayNoUpper => "overlay-no-upper",
             Self::Bind => "bind",
+            Self::ExclusiveBind => "exclusive-bind",
             Self::ReadOnlyBind => "read-only-bind",
         }
     }
@@ -101,7 +103,10 @@ impl Setup {
     }
 
     fn changes(self) -> bool {
-        matches!(self, Self::Tmpfs | Self::Overlay | Self::Bind)
+        matches!(
+            self,
+            Self::Tmpfs | Self::Overlay | Self::Bind | Self::ExclusiveBind
+        )
     }
 
     /// What a sequence walks. A Tmpfs holds no links.
@@ -164,7 +169,7 @@ impl Setup {
                 }
                 (kobako, linux)
             }
-            Self::Bind | Self::ReadOnlyBind => {
+            Self::Bind | Self::ExclusiveBind | Self::ReadOnlyBind => {
                 let (kobako_dir, linux_dir) = (self.dir("kobako"), self.dir("linux"));
                 let linux_root = self.dir("linux-mount");
                 if self == Self::ReadOnlyBind {
@@ -172,14 +177,14 @@ impl Setup {
                 }
                 seed_directory(&kobako_dir);
                 seed_directory(&linux_dir);
-                let filesystem =
-                    Filesystem::new(bind(&kobako_dir)).expect("the instance must stand");
+                let bind = bind(&kobako_dir).with_exclusive(self == Self::ExclusiveBind);
+                let filesystem = Filesystem::new(bind).expect("the instance must stand");
                 let access = match self {
                     Self::ReadOnlyBind => Access::Read,
                     _ => Access::ReadWrite,
                 };
                 let kobako = Kobako::new(filesystem, access, false);
-                if self == Self::Bind {
+                if self != Self::ReadOnlyBind {
                     return (kobako, Linux::new(&linux_dir, false));
                 }
                 fs::create_dir_all(&linux_root).expect("the mount point");
@@ -513,6 +518,11 @@ fn an_overlay_without_an_upper_answers_as_overlayfs() {
 #[test]
 fn a_bind_answers_as_the_directory_it_binds() {
     holds(Setup::Bind, 15_000, 30);
+}
+
+#[test]
+fn an_exclusive_bind_answers_as_the_directory_it_binds() {
+    holds(Setup::ExclusiveBind, 15_000, 30);
 }
 
 #[test]

@@ -5,6 +5,7 @@ overlay Rename from=g kobako=EXDEV linux=ok  # a lower Layer's link is not copie
 overlay Rename from=l kobako=EXDEV linux=ok  # a lower Layer's link is not copied up
 overlay Rename from=n kobako=EXDEV linux=ok  # a lower Layer's link is not copied up
 bind Utimes kobako=ENOTSUP linux=ok  # a link keeps its own times
+exclusive-bind Utimes kobako=ENOTSUP linux=ok  # a link keeps its own times
 overlay Utimes kobako=ENOTSUP linux=ok  # a link keeps its own times
 policy Rename from=d kobako=EXDEV linux=ENOTDIR  # a Policy answers for one path, not a tree
 policy Rename from=d kobako=EXDEV linux=ok  # a Policy answers for one path, not a tree
