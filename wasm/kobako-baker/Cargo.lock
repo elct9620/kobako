@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "kobako-baker"
-version = "0.23.0"
+version = "0.23.1"
 dependencies = [
  "anyhow",
  "kobako-transport",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "kobako-transport"
-version = "0.23.0"
+version = "0.23.1"
 
 [[package]]
 name = "leb128fmt"

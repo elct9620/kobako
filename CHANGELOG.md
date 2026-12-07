@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.33.1](https://github.com/elct9620/kobako/compare/v0.33.0...v0.33.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **filesystem:** find a name an exclusive Bind's folding host made by another spelling ([678a46b](https://github.com/elct9620/kobako/commit/678a46b022a214759bdb38f610a2b2ca2656ec19))
+* **filesystem:** reach a directory made through an exclusive mount ([eada1f6](https://github.com/elct9620/kobako/commit/eada1f651b6eb55a303c90b1c5f8b554b0c48ab1))
+* **io:** raise what a Filesystem refuses as File.read or File.write closes ([5e89851](https://github.com/elct9620/kobako/commit/5e89851a5b587a13dadb5007a2a483f511cad8a2))
+* **runtime:** stand a wait for room in a request body on its queue before moving the request ([38ab633](https://github.com/elct9620/kobako/commit/38ab6330b3cbfeec9a67fe6fd69e64ae1e1f5f09))
+
 ## [0.33.0](https://github.com/elct9620/kobako/compare/v0.32.0...v0.33.0) (2026-12-06)
 
 
