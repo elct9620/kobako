@@ -27,6 +27,20 @@ class KobakoBenchWorkloadsTest < Minitest::Test
                  "the string script must answer the same in the sandbox as in CRuby, or its reference is unfair"
   end
 
+  def test_the_records_script_answers_in_the_sandbox_what_cruby_answers
+    assert_equal WORKLOADS.in_cruby(WORKLOADS::RECORDS, {}), Kobako::Sandbox.new.eval(WORKLOADS::RECORDS).value,
+                 "the records script must answer the same Hash in the sandbox as in CRuby, or its reference is unfair"
+  end
+
+  def test_a_user_the_lookup_tool_answers_is_held_by_the_guest_as_a_handle
+    sandbox = Kobako::Sandbox.new.bind("Repo::Users", WORKLOADS::Users.new)
+
+    value = sandbox.eval('user = Repo::Users.find("ada"); [user.class.to_s, user.name]').value
+
+    assert_equal ["Kobako::Handle", "ada"], value,
+                 "a User the tool answers must reach the guest as a Handle it can call through"
+  end
+
   def test_the_store_hands_its_keys_to_a_guest_block
     store = WORKLOADS::KvStore.new
     3.times { |i| store.set("k#{i}", i) }

@@ -30,6 +30,15 @@ module Kobako
         end
       end
 
+      # A record a tool hands back as an object rather than as data, which
+      # the guest holds as a Handle.
+      User = Struct.new(:name)
+
+      # The user lookup tool, answering a User for any name.
+      class Users
+        def find(name) = User.new(name)
+      end
+
       # The fetch tool: every URL answers the same 4 KiB page.
       class WebFetch
         PAGE = ("kobako sandbox benchmark page\n" * 142)[0, 4096].freeze
@@ -104,6 +113,13 @@ module Kobako
         page.split("\\n").map { |line| line.upcase.reverse + line.size.to_s }.join(",").size
       RUBY
 
+      # A script answering a Hash of a thousand small entries.
+      RECORDS = <<~'RUBY'
+        records = {}
+        1000.times { |i| records["k#{i}"] = i }
+        records
+      RUBY
+
       module_function
 
       # A Sandbox at sample rate +rate+ with the tools bound, +store+ the
@@ -134,6 +150,23 @@ module Kobako
       # The same step's script run by CRuby itself.
       def code_mode_in_cruby
         in_cruby(CODE_MODE_STEP, "KV::Store" => KvStore.new, "WebFetch::Client" => WebFetch.new)
+      end
+
+      # A reference running +script+ in CRuby, less an empty script, read by
+      # the method a row with a minus step is read by; +title+ names it. With
+      # +stdout+, both write to a StringIO, as a guest's output is captured.
+      def cruby(script, title, tools = {}, stdout: false)
+        run = stdout ? ->(code) { capturing { in_cruby(code, tools) } } : ->(code) { in_cruby(code, tools) }
+        { title: title, work: -> { run.call(script) }, minus: -> { run.call("nil") } }
+      end
+
+      # Run the block with $stdout a StringIO, restored after.
+      def capturing
+        out = $stdout
+        $stdout = StringIO.new
+        yield
+      ensure
+        $stdout = out
       end
 
       # +script+ run by CRuby itself, +tools+ plain objects under the paths

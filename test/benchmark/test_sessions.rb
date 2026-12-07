@@ -20,7 +20,7 @@ class KobakoBenchSessionsTest < Minitest::Test
 
     assert_equal 5, asked.size, "the reading must wait for every session to ask the model"
     assert_equal %w[done] * 5, Array.new(5) { answers.pop }, "every waiting session must be answered after the reading"
-    assert_equal %w[cpu resident], reading.keys.sort, "a reading must name the memory and the CPU it measured"
+    assert_equal %w[cpu footprint], reading.keys.sort, "a reading must name the memory and the CPU it measured"
   end
 
   def test_sessions_that_never_reach_the_model_fail_the_reading_instead_of_hanging_it
@@ -40,7 +40,14 @@ class KobakoBenchSessionsTest < Minitest::Test
       end
     end
 
-    assert_equal %w[cpu resident], reading.keys.sort, "four sessions must all wait on the model past a limit of two"
+    assert_equal %w[cpu footprint], reading.keys.sort, "four sessions must all wait on the model past a limit of two"
+  end
+
+  def test_idle_sandboxes_are_read_as_the_memory_each_one_adds
+    reading = SESSIONS.idle(10)
+
+    assert_equal %w[footprint], reading.keys, "an idle reading must name the memory it measured"
+    assert_kind_of Float, reading["footprint"], "the memory must be read per Sandbox, not in total"
   end
 
   private

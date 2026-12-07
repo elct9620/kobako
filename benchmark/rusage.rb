@@ -2,7 +2,7 @@
 
 module Kobako
   module Bench
-    # This process's rusage_info_v4 as macOS's proc_pid_rusage answers it,
+    # A process's rusage_info_v4 as macOS's proc_pid_rusage answers it,
     # read one field at a time. Elsewhere, and where the call fails, every
     # field is +nil+.
     module Rusage
@@ -10,19 +10,40 @@ module Kobako
       # out, with the byte offset of each field read.
       FLAVOR = 4
       SIZE = 304
-      RESIDENT_SIZE = 64
+      USER_TIME = 16
+      SYSTEM_TIME = 24
+      PHYS_FOOTPRINT = 72
       INSTRUCTIONS = 248
 
       module_function
 
-      # The unsigned 64-bit field at byte +offset+, or +nil+.
-      def field(offset)
+      # The unsigned 64-bit field at byte +offset+ of process +pid+'s
+      # usage, or +nil+.
+      def field(offset, pid = Process.pid)
         return unless proc_pid_rusage
 
         buffer = Fiddle::Pointer.malloc(SIZE, Fiddle::RUBY_FREE)
-        return unless proc_pid_rusage.call(Process.pid, FLAVOR, buffer).zero?
+        return unless proc_pid_rusage.call(pid, FLAVOR, buffer).zero?
 
         buffer[offset, 8].unpack1("Q")
+      end
+
+      # Seconds of CPU time process +pid+ has used, user and system, or
+      # +nil+. The struct counts them in Mach absolute time units.
+      def cpu_time(pid)
+        ticks = [USER_TIME, SYSTEM_TIME].map { |offset| field(offset, pid) }
+        ticks.sum * timebase / 1e9 unless ticks.include?(nil)
+      end
+
+      # Nanoseconds per Mach absolute time unit.
+      def timebase
+        @timebase ||= begin
+          info = Fiddle::Pointer.malloc(8, Fiddle::RUBY_FREE)
+          Fiddle::Function.new(Fiddle.dlopen(nil)["mach_timebase_info"], [Fiddle::TYPE_VOIDP], Fiddle::TYPE_INT)
+                          .call(info)
+          numer, denom = info[0, 8].unpack("LL")
+          numer.to_f / denom
+        end
       end
 
       def proc_pid_rusage

@@ -23,10 +23,10 @@ module Kobako
       # and the CPU they spend per second of waiting.
       def waiting(model, callers, &ask)
         GC.start
-        before = Host.resident_set_size
+        before = Host.footprint
         threads = Array.new(callers) { Thread.new(&ask) }
         model.await(callers)
-        { "resident" => (Host.resident_set_size - before).to_f / callers, "cpu" => cpu_while_waiting }
+        { "footprint" => (Host.footprint - before).to_f / callers, "cpu" => cpu_while_waiting }
       ensure
         model.release(callers)
         threads&.each(&:join)
@@ -56,10 +56,26 @@ module Kobako
       end
 
       # One Sandbox per core, each with the key-value tool, in +gvl+ mode.
-      def per_core(gvl)
-        Array.new(Etc.nprocessors) do
+      def per_core(gvl) = sandboxes(Etc.nprocessors, gvl)
+
+      # +count+ Sandboxes, each with the key-value tool, in +gvl+ mode.
+      def sandboxes(count, gvl)
+        Array.new(count) do
           Kobako::Sandbox.new(sample_rate: 0, gvl: gvl).bind("KV::Store", Workloads::KvStore.new)
         end
+      end
+
+      # The memory each of +count+ Sandboxes adds to the process's own
+      # footprint once it has run and gone idle, as a host keeping one per
+      # tenant holds them. One runs first, so the engine and the compiled
+      # module the process loads once are not counted per Sandbox.
+      def idle(count)
+        Kobako::Sandbox.new(sample_rate: 0).eval("nil")
+        GC.start
+        before = Host.footprint
+        held = Array.new(count) { Kobako::Sandbox.new(sample_rate: 0).tap { |sandbox| sandbox.eval("nil") } }
+        GC.start
+        { "footprint" => (Host.footprint - before).to_f / held.size }
       end
 
       # Run +script+ once on each of +sandboxes+, all at once, one Thread
