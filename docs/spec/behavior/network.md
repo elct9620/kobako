@@ -67,6 +67,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
 - `test/e2e/test_network_http_headers.rb`
+- `test/e2e/test_network_http_methods.rb`
 - `test/e2e/test_network_http_session.rb`
 - `test/e2e/test_network_http_timeout.rb`
 - `test/e2e/test_network_http_policy.rb`
@@ -3280,3 +3281,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a loopback server, and a script prepending a module to `Net::HTTP` |
 | When | the script sends `request`, each verb, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
 | Then | each reaches the module's `request`. One outside a session reaches it unstarted, then through `start` started, as CRuby's does |
+
+## `NW-262` A script's generic Net::HTTP request names its own method, as CRuby's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-062` |
+| relates | `NW-261` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a loopback server |
+| When | the script builds `Net::HTTPGenericRequest.new` with a method, whether each body is permitted, and a path, then sends it |
+| Then | the server reads that method. `request_body_permitted?` and `response_body_permitted?` answer what it was told, as CRuby's do |

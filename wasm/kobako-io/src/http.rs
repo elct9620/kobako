@@ -134,6 +134,18 @@ thread_local! {
     static STREAMING_BODIES: RefCell<Vec<(i64, UnreadBody)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Each `Net::HTTP::<name>` request class, as net-http's `requests.rb`
+/// defines it: its `METHOD`, `REQUEST_HAS_BODY`, and `RESPONSE_HAS_BODY`.
+const REQUEST_CLASSES: &[(&core::ffi::CStr, &str, bool, bool)] = &[
+    (c"Get", "GET", false, true),
+    (c"Head", "HEAD", false, false),
+    (c"Post", "POST", true, true),
+    (c"Put", "PUT", true, true),
+    (c"Delete", "DELETE", false, true),
+    (c"Options", "OPTIONS", false, true),
+    (c"Patch", "PATCH", true, true),
+];
+
 /// One request the guest sends: where, how, and what.
 struct RequestParts<'a> {
     ssl: bool,
@@ -143,6 +155,8 @@ struct RequestParts<'a> {
     path: &'a str,
     headers: Vec<(String, Vec<u8>)>,
     body: Option<Vec<u8>>,
+    /// Whether the response may carry a body, as the request permits it.
+    response_body: bool,
     timeouts: Timeouts,
 }
 
@@ -220,8 +234,18 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     }
 
     let generic = net.define_class(mrb, c"HTTPGenericRequest", object)?;
-    generic.define_method(mrb, c"initialize", beni::method!(request_initialize, -1))?;
+    generic.define_method(mrb, c"initialize", beni::method!(generic_initialize, -1))?;
     generic.define_method(mrb, c"method", beni::method!(request_method, 0))?;
+    generic.define_method(
+        mrb,
+        c"request_body_permitted?",
+        beni::method!(request_body_permitted_p, 0),
+    )?;
+    generic.define_method(
+        mrb,
+        c"response_body_permitted?",
+        beni::method!(response_body_permitted_p, 0),
+    )?;
     generic.define_method(mrb, c"path", beni::method!(request_path, 0))?;
     generic.define_method(mrb, c"body", beni::method!(request_body, 0))?;
     generic.define_method(mrb, c"body=", beni::method!(request_set_body, 1))?;
@@ -246,18 +270,12 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     )?;
     generic.define_method(mrb, c"form_data=", beni::method!(request_set_form_data, -1))?;
     let request = net.define_class(mrb, c"HTTPRequest", generic)?;
-    for (name, verb, has_body) in [
-        (c"Get", "GET", false),
-        (c"Head", "HEAD", false),
-        (c"Delete", "DELETE", false),
-        (c"Options", "OPTIONS", false),
-        (c"Post", "POST", true),
-        (c"Put", "PUT", true),
-        (c"Patch", "PATCH", true),
-    ] {
+    request.define_method(mrb, c"initialize", beni::method!(request_initialize, -1))?;
+    for &(name, verb, request_has_body, response_has_body) in REQUEST_CLASSES {
         let class = http.define_class(mrb, name, request)?;
         class.const_set(mrb, c"METHOD", mrb.str_new(verb.as_bytes()))?;
-        class.const_set(mrb, c"REQUEST_HAS_BODY", has_body)?;
+        class.const_set(mrb, c"REQUEST_HAS_BODY", request_has_body)?;
+        class.const_set(mrb, c"RESPONSE_HAS_BODY", response_has_body)?;
     }
 
     let response = net.define_class(mrb, c"HTTPResponse", object)?;
@@ -905,11 +923,7 @@ fn transport_request(
             ))
         }
         (Some(body), None) | (None, Some(body)) => Some(obj_as_bytes(mrb, body)?),
-        (None, None) => {
-            let class: RClass = request.funcall(mrb, c"class", ())?;
-            let carries: Value = class.const_get(mrb, c"REQUEST_HAS_BODY")?;
-            carries.to_bool().then(Vec::new)
-        }
+        (None, None) => request_body_permitted_p(mrb, request)?.then(Vec::new),
     };
     if body.is_some() && header_content_type(mrb, request)?.is_nil() {
         let media = "application/x-www-form-urlencoded".into_value(mrb);
@@ -958,6 +972,7 @@ fn send_from(
         path: &path,
         headers: headers_of(mrb, ivar_get(mrb, request, c"@header")?)?,
         body,
+        response_body: response_body_permitted_p(mrb, request)?,
         timeouts: Timeouts::of(mrb, self_)?,
     };
     let Answer {
@@ -1122,7 +1137,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         .map_err(|()| io_error("response taken"))?
         .map_err(|code| to_error(mrb, parts, code))?;
     let status = response.status();
-    let carried = parts.method != "HEAD" && carries_body(status);
+    let carried = parts.response_body && carries_body(status);
     let headers = response.headers().entries();
     let has_header = |name: &str| {
         headers
@@ -1578,17 +1593,49 @@ fn response_code_type(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 const MAX_KEY_LENGTH: usize = 1024;
 const MAX_FIELD_LENGTH: usize = 65536;
 
-/// `Net::HTTP::Get.new(path, initheader = nil)` and its kin, as CRuby's
-/// `HTTPGenericRequest#initialize` takes them: a path is required, each
-/// header value is stripped and a `nil` one skipped, and `accept` and
-/// `user-agent` take CRuby's `*/*` and `Ruby` unless written. The guest
-/// decodes no content, so no `accept-encoding` is added.
+/// `Net::HTTP::Get.new(path, initheader = nil)` and its kin: a generic
+/// request of the class's `METHOD`, `REQUEST_HAS_BODY`, and
+/// `RESPONSE_HAS_BODY`, as net-http's `HTTPRequest#initialize` builds one.
 fn request_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (path, header) = match args {
         [path] => (*path, qnil().as_value()),
         [path, header] => (*path, *header),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
+    let class: RClass = self_.funcall(mrb, c"class", ())?;
+    let request_has_body: Value = class.const_get(mrb, c"REQUEST_HAS_BODY")?;
+    let response_has_body: Value = class.const_get(mrb, c"RESPONSE_HAS_BODY")?;
+    let method = class.const_get(mrb, c"METHOD")?;
+    let permits = (request_has_body.to_bool(), response_has_body.to_bool());
+    initialize_request(mrb, self_, method, permits, path, header)
+}
+
+/// `Net::HTTPGenericRequest.new(m, reqbody, resbody, path, initheader = nil)`,
+/// a request of any method, as net-http's.
+fn generic_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (method, request_has_body, response_has_body, path, header) = match args {
+        [m, reqbody, resbody, path] => (*m, *reqbody, *resbody, *path, qnil().as_value()),
+        [m, reqbody, resbody, path, header] => (*m, *reqbody, *resbody, *path, *header),
+        _ => return Err(Error::argnum(mrb, args.len(), 4, 5)),
+    };
+    let permits = (request_has_body.to_bool(), response_has_body.to_bool());
+    initialize_request(mrb, self_, method, permits, path, header)
+}
+
+/// A request of `method` for `path` and `header`, permitting a request and a
+/// response body as `permits` says, as CRuby's
+/// `HTTPGenericRequest#initialize` takes them: a path is required, each
+/// header value is stripped and a `nil` one skipped, and `accept` and
+/// `user-agent` take CRuby's `*/*` and `Ruby` unless written. The guest
+/// decodes no content, so no `accept-encoding` is added.
+fn initialize_request(
+    mrb: &Mrb,
+    self_: Value,
+    method: Value,
+    (request_has_body, response_has_body): (bool, bool),
+    path: Value,
+    header: Value,
+) -> Result<Value, Error> {
     if path.is_nil() {
         return Err(argument_error(mrb, "no HTTP request path given"));
     }
@@ -1596,10 +1643,10 @@ fn request_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, 
     if path.is_empty() {
         return Err(argument_error(mrb, "HTTP request path is empty"));
     }
-    let class: Value = self_.funcall(mrb, c"class", ())?;
-    let method: Value =
-        class.funcall(mrb, c"const_get", [Symbol::new(mrb, "METHOD")?.as_value()])?;
     ivar_set(mrb, self_, c"@method", method)?;
+    let permits = [request_has_body, response_has_body].map(|permit| permit.into_value(mrb));
+    ivar_set(mrb, self_, c"@request_has_body", permits[0])?;
+    ivar_set(mrb, self_, c"@response_has_body", permits[1])?;
     ivar_set(mrb, self_, c"@path", path.into_value(mrb))?;
     let hash = mrb.hash_new();
     ivar_set(mrb, self_, c"@header", hash.as_value())?;
@@ -1663,6 +1710,14 @@ fn request_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 fn request_method(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     ivar_get(mrb, self_, c"@method")
+}
+
+fn request_body_permitted_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
+    Ok(ivar_get(mrb, self_, c"@request_has_body")?.to_bool())
+}
+
+fn response_body_permitted_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
+    Ok(ivar_get(mrb, self_, c"@response_has_body")?.to_bool())
 }
 
 fn request_path(mrb: &Mrb, self_: Value) -> Result<Value, Error> {

@@ -14,6 +14,7 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
     class Trace < Net::HTTPRequest
       METHOD = "TRACE"
       REQUEST_HAS_BODY = true
+      RESPONSE_HAS_BODY = true
     end
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     http.read_timeout = 1

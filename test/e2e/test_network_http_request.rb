@@ -9,34 +9,7 @@ require "test_helper"
 class TestE2ENetworkHttpRequest < Minitest::Test
   include E2eGuestHelper
   include NetworkLoopback
-
-  # A loopback HTTP server answering every request with 200 and "ok", or no
-  # body to a HEAD; it hands back each request's line, body, and headers.
-  def with_recording_server
-    server = TCPServer.new("127.0.0.1", 0)
-    seen = Queue.new
-    thread = Thread.new { loop { record_request(server.accept, seen) } }
-    yield server.addr[1], seen
-  ensure
-    thread&.kill
-    server&.close
-  end
-
-  def record_request(client, seen)
-    line, *headers = read_head(client)
-    return client.close unless line
-
-    seen << [line, read_content(client, headers), headers]
-    body = line.start_with?("HEAD") ? "" : "ok"
-    client.write("HTTP/1.1 200 OK\r\ncontent-length: #{body.bytesize}\r\n\r\n#{body}")
-    client.close
-  end
-
-  # The body +headers+ announce a length for, or nil.
-  def read_content(client, headers)
-    length = headers.find { |h| h.downcase.start_with?("content-length:") }.to_s.split(":").last.to_i
-    client.read(length) if length.positive?
-  end
+  include RecordingServer
 
   FUNNEL = <<~RUBY
     $seen = []
@@ -89,12 +62,11 @@ class TestE2ENetworkHttpRequest < Minitest::Test
   def test_the_request_helpers_send_through_request
     with_recording_server do |port, seen|
       value = http_sandbox(port).eval(format(HELPERS, port: port)).value
-      requests = Array.new(4) { seen.pop.first(2) }
 
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok", "ok"],
                     [["GET /g HTTP/1.1", nil], ["HEAD /h HTTP/1.1", nil], ["POST /p HTTP/1.1", "pp"],
                      ["PUT /u HTTP/1.1", "uu"]]],
-                   [value, requests],
+                   [value, recorded(seen, 4)],
                    "Net::HTTP#request_get, #request_head, #request_post, and #request_put must send their method, " \
                    "path, and data and answer the response, as CRuby's do"
     end
