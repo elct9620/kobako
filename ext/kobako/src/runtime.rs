@@ -183,7 +183,7 @@ fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
 pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let runtime = crate::define_wrapped::<Runtime>(ruby, kobako, "Runtime")?;
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
-    runtime.define_singleton_method("default_options", function!(Runtime::default_options, 0))?;
+    runtime.const_set("DEFAULT_OPTIONS", Runtime::default_options(ruby)?)?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
     runtime.define_singleton_method("max_guest_threads", function!(max_guest_threads, 0))?;
     runtime.define_singleton_method("max_guest_threads=", function!(set_max_guest_threads, 1))?;
@@ -388,22 +388,23 @@ impl DataTypeFunctions for Runtime {}
 impl Runtime {
     /// Each option `from_path` takes, keyed as `Kobako::SandboxOptions` names
     /// it, at the runtime's default, so every frontend applies one set. A
-    /// run holds the GVL unless the Host App asks to release it.
-    fn default_options() -> Result<RHash, MagnusError> {
-        let ruby = Ruby::get().expect("Ruby thread");
-        let options = caps_of(&ruby, &Limits::default())?;
+    /// run holds the GVL unless the Host App asks to release it. The defaults
+    /// never change in a process, so they are read once, frozen.
+    fn default_options(ruby: &Ruby) -> Result<RHash, MagnusError> {
+        let options = caps_of(ruby, &Limits::default())?;
         options.aset(
             ruby.sym_new("profile"),
-            to_profile_name(&ruby, Profile::default()),
+            to_profile_name(ruby, Profile::default()),
         )?;
         options.aset(ruby.sym_new("gvl"), ruby.sym_new("hold"))?;
         options.aset(ruby.sym_new("network"), ruby.qnil())?;
+        options.freeze();
         Ok(options)
     }
 
     /// The only Ruby-facing constructor, so Engine and Module are never
     /// visible to Ruby. Every option is a required keyword, as
-    /// `default_options` answers each.
+    /// `DEFAULT_OPTIONS` holds each.
     fn from_path(path: String, options: RHash) -> Result<Self, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let limits = to_limits(&ruby, options)?;

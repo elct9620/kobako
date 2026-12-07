@@ -42,7 +42,7 @@ module Kobako
     def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, **)
       @sampling = Sampling.new(sample_rate, subscribers)
       @wasm_path = wasm_path || Kobako::Runtime.default_path
-      @options = SandboxOptions.new(**Kobako::Runtime.default_options, **)
+      @options = SandboxOptions.new(**Kobako::Runtime::DEFAULT_OPTIONS, **)
       @services = Kobako::Catalog::Services.new
       @snippets = Catalog::Snippets.new
       @flags = Catalog::Flags.new

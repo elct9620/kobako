@@ -9,6 +9,6 @@ module RuntimeOptions
                connection_limit].to_h { |cap| [cap, nil] }.freeze
 
   def runtime_options(**overrides)
-    Kobako::Runtime.default_options.merge(NO_CAPS, overrides)
+    Kobako::Runtime::DEFAULT_OPTIONS.merge(NO_CAPS, overrides)
   end
 end
