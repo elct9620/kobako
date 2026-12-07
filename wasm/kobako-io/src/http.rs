@@ -144,6 +144,14 @@ const REQUEST_CLASSES: &[(&core::ffi::CStr, &str, bool, bool)] = &[
     (c"Delete", "DELETE", false, true),
     (c"Options", "OPTIONS", false, true),
     (c"Patch", "PATCH", true, true),
+    (c"Trace", "TRACE", false, true),
+    (c"Propfind", "PROPFIND", true, true),
+    (c"Proppatch", "PROPPATCH", true, true),
+    (c"Mkcol", "MKCOL", true, true),
+    (c"Copy", "COPY", false, true),
+    (c"Move", "MOVE", false, true),
+    (c"Lock", "LOCK", true, true),
+    (c"Unlock", "UNLOCK", true, true),
 ];
 
 /// One request the guest sends: where, how, and what.
@@ -230,6 +238,14 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
         (c"post", beni::method!(http_post, -1)),
         (c"put", beni::method!(http_put, -1)),
         (c"patch", beni::method!(http_patch, -1)),
+        (c"trace", beni::method!(http_trace, -1)),
+        (c"propfind", beni::method!(http_propfind, -1)),
+        (c"proppatch", beni::method!(http_proppatch, -1)),
+        (c"mkcol", beni::method!(http_mkcol, -1)),
+        (c"copy", beni::method!(http_copy, -1)),
+        (c"move", beni::method!(http_move, -1)),
+        (c"lock", beni::method!(http_lock, -1)),
+        (c"unlock", beni::method!(http_unlock, -1)),
     ] {
         http.define_method(mrb, name, func)?;
     }
@@ -679,64 +695,128 @@ fn http_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     request_reading_body(mrb, self_, request, None, dest)
 }
 
-/// `head(path, initheader = nil)`, which takes no `dest` and no block, as
-/// net-http's.
+/// `head(path, initheader = nil)`.
 fn http_head(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (path, header) = match args {
-        [path] => (*path, qnil().as_value()),
-        [path, header] => (*path, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
-    };
-    let request = request(mrb, c"Head", path, header)?;
-    call_request(mrb, self_, request, None, None)
+    send_verb(mrb, self_, c"Head", args, (Takes::Path, None))
 }
 
-/// `delete(path, initheader = {"Depth" => "Infinity"})`, which takes no
-/// block, so its body is read whole, as CRuby's.
+/// `delete(path, initheader = {"Depth" => "Infinity"})`.
 fn http_delete(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (path, header) = match args {
-        [path] => {
-            let header = mrb.hash_new();
-            header.aset(
-                mrb,
-                mrb.str_new(b"Depth").as_value(),
-                mrb.str_new(b"Infinity").as_value(),
-            )?;
-            (*path, header.as_value())
-        }
-        [path, header] => (*path, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
-    };
-    let request = request(mrb, c"Delete", path, header)?;
-    call_request(mrb, self_, request, None, None)
+    send_verb(mrb, self_, c"Delete", args, (Takes::Path, Some("Infinity")))
 }
 
-/// `options(path, initheader = nil)`, which takes no block, so its body is
-/// read whole, as CRuby's.
+/// `options(path, initheader = nil)`.
 fn http_options(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (path, header) = match args {
-        [path] => (*path, qnil().as_value()),
-        [path, header] => (*path, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
+    send_verb(mrb, self_, c"Options", args, (Takes::Path, None))
+}
+
+/// `trace(path, initheader = nil)`.
+fn http_trace(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Trace", args, (Takes::Path, None))
+}
+
+/// `copy(path, initheader = nil)`.
+fn http_copy(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Copy", args, (Takes::Path, None))
+}
+
+/// `move(path, initheader = nil)`.
+fn http_move(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Move", args, (Takes::Path, None))
+}
+
+/// `put(path, data, initheader = nil)`.
+fn http_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Put", args, (Takes::Body, None))
+}
+
+/// `proppatch(path, body, initheader = nil)`.
+fn http_proppatch(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Proppatch", args, (Takes::Body, None))
+}
+
+/// `lock(path, body, initheader = nil)`.
+fn http_lock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Lock", args, (Takes::Body, None))
+}
+
+/// `unlock(path, body, initheader = nil)`.
+fn http_unlock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Unlock", args, (Takes::Body, None))
+}
+
+/// `propfind(path, body = nil, initheader = {"Depth" => "0"})`.
+fn http_propfind(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(
+        mrb,
+        self_,
+        c"Propfind",
+        args,
+        (Takes::OptionalBody, Some("0")),
+    )
+}
+
+/// `mkcol(path, body = nil, initheader = nil)`.
+fn http_mkcol(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    send_verb(mrb, self_, c"Mkcol", args, (Takes::OptionalBody, None))
+}
+
+/// The arguments a verb handing no block takes after its path, as
+/// net-http defines each.
+enum Takes {
+    /// `(path, initheader)`.
+    Path,
+    /// `(path, body, initheader = nil)`.
+    Body,
+    /// `(path, body = nil, initheader)`.
+    OptionalBody,
+}
+
+/// A `Net::HTTP::<class>` of the path, body, and headers among `args`, as
+/// `takes` places them, sent through `request` and read whole. Headers left
+/// out default to a `Depth` of `depth` where the verb names one, as
+/// net-http's `delete` and `propfind` do.
+fn send_verb(
+    mrb: &Mrb,
+    http: Value,
+    class: &core::ffi::CStr,
+    args: &[Value],
+    (takes, depth): (Takes, Option<&str>),
+) -> Result<Value, Error> {
+    let (least, header_at) = match takes {
+        Takes::Path => (1, 1),
+        Takes::Body => (2, 2),
+        Takes::OptionalBody => (1, 2),
     };
-    let request = request(mrb, c"Options", path, header)?;
-    call_request(mrb, self_, request, None, None)
+    if !(least..=header_at + 1).contains(&args.len()) {
+        return Err(Error::argnum(
+            mrb,
+            args.len(),
+            least as i32,
+            header_at as i32 + 1,
+        ));
+    }
+    let header = match (args.get(header_at), depth) {
+        (Some(header), _) => *header,
+        (None, None) => qnil().as_value(),
+        (None, Some(depth)) => {
+            let header = mrb.hash_new();
+            header.aset(mrb, "Depth".into_value(mrb), depth.into_value(mrb))?;
+            header.as_value()
+        }
+    };
+    let body = match takes {
+        Takes::Path => None,
+        Takes::Body | Takes::OptionalBody => {
+            Some(args.get(1).copied().unwrap_or(qnil().as_value()))
+        }
+    };
+    let request = request(mrb, class, args[0], header)?;
+    call_request(mrb, http, request, body, None)
 }
 
 fn http_post(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     send_entity(mrb, self_, c"Post", args)
-}
-
-/// `put(path, data, initheader = nil)`, which takes no block, so its body is
-/// read whole, as CRuby's.
-fn http_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (path, data, header) = match args {
-        [path, data] => (*path, *data, qnil().as_value()),
-        [path, data, header] => (*path, *data, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
-    };
-    let request = request(mrb, c"Put", path, header)?;
-    call_request(mrb, self_, request, Some(data), None)
 }
 
 fn http_patch(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {

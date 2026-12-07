@@ -42,6 +42,66 @@ class TestE2ENetworkHttpMethods < Minitest::Test
     ["ok", nil, "ok"]
   ].freeze
 
+  WEBDAV = <<~RUBY
+    http = Net::HTTP.new("127.0.0.1", %<port>d)
+    classes = %%w[Trace Propfind Proppatch Mkcol Copy Move Lock Unlock].map do |name|
+      kind = Net::HTTP.const_get(name)
+      [kind::METHOD, kind::REQUEST_HAS_BODY, kind::RESPONSE_HAS_BODY]
+    end
+    bodies = [http.trace("/t"), http.propfind("/pf"), http.propfind("/pf2", "<x/>", { "Depth" => "1" }),
+              http.proppatch("/pp", "<p/>"), http.mkcol("/mk"), http.mkcol("/mk2", "m"),
+              http.copy("/cp", { "Destination" => "/d" }), http.move("/mv"), http.lock("/l", "<l/>"),
+              http.unlock("/u", "")].map(&:body)
+    counts = [-> { http.trace }, -> { http.propfind }, -> { http.proppatch("/") }, -> { http.lock("/", "", {}, 1) }]
+             .map do |call|
+               call.call
+             rescue ArgumentError => e
+               e.message
+             end
+    [classes, bodies.uniq, counts]
+  RUBY
+
+  WEBDAV_ANSWERS = [
+    [["TRACE", false, true], ["PROPFIND", true, true], ["PROPPATCH", true, true], ["MKCOL", true, true],
+     ["COPY", false, true], ["MOVE", false, true], ["LOCK", true, true], ["UNLOCK", true, true]],
+    ["ok"],
+    ["wrong number of arguments (given 0, expected 1..2)", "wrong number of arguments (given 0, expected 1..3)",
+     "wrong number of arguments (given 1, expected 2..3)", "wrong number of arguments (given 4, expected 2..3)"]
+  ].freeze
+
+  WEBDAV_SENT = [
+    ["TRACE /t HTTP/1.1", nil, []],
+    ["PROPFIND /pf HTTP/1.1", nil, ["depth: 0", "content-type: application/x-www-form-urlencoded"]],
+    ["PROPFIND /pf2 HTTP/1.1", "<x/>", ["depth: 1", "content-type: application/x-www-form-urlencoded"]],
+    ["PROPPATCH /pp HTTP/1.1", "<p/>", ["content-type: application/x-www-form-urlencoded"]],
+    ["MKCOL /mk HTTP/1.1", nil, ["content-type: application/x-www-form-urlencoded"]],
+    ["MKCOL /mk2 HTTP/1.1", "m", ["content-type: application/x-www-form-urlencoded"]],
+    ["COPY /cp HTTP/1.1", nil, ["destination: /d"]],
+    ["MOVE /mv HTTP/1.1", nil, []],
+    ["LOCK /l HTTP/1.1", "<l/>", ["content-type: application/x-www-form-urlencoded"]],
+    ["UNLOCK /u HTTP/1.1", nil, ["content-type: application/x-www-form-urlencoded"]]
+  ].freeze
+
+  # The request line, body, and the headers a WebDAV verb names, of the next
+  # +count+ requests.
+  def webdav_sent(seen, count)
+    Array.new(count) do
+      line, body, headers = seen.pop
+      [line, body, headers.map(&:downcase).grep(/\A(depth|content-type|destination):/)]
+    end
+  end
+
+  # @behavior NW-264
+  def test_trace_and_the_webdav_verbs_send_as_crubys
+    with_recording_server do |port, seen|
+      value = http_sandbox(port).eval(format(WEBDAV, port: port)).value
+
+      assert_equal [WEBDAV_ANSWERS, WEBDAV_SENT], [value, webdav_sent(seen, 10)],
+                   "Net::HTTP#trace and the WebDAV verbs must send their method, body, and default Depth, and " \
+                   "take the arguments CRuby's do"
+    end
+  end
+
   # @behavior NW-262
   def test_a_generic_request_names_its_own_method
     with_recording_server do |port, seen|

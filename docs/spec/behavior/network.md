@@ -3307,3 +3307,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a loopback server |
 | When | the script calls `send_request` for `PATCH` with data, then for `HEAD` and `PURGE` without |
 | Then | the server reads each method, path, and data. A `HEAD` answer's body is `nil`, as CRuby's `send_request` permits it none |
+
+## `NW-264` A script's Net::HTTP sends TRACE and the WebDAV verbs, as CRuby's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-262` |
+| relates | `NW-120` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a loopback server |
+| When | the script sends `trace`, `propfind`, `proppatch`, `mkcol`, `copy`, `move`, `lock`, and `unlock` |
+| Then | the server reads each method, body, and header. `propfind` sends `Depth: 0` unless given headers, as CRuby's does |
