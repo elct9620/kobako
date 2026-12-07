@@ -31,15 +31,17 @@ Kobako::Bench.row(
   minus: { step: ->(sandbox) { sandbox.eval("nil") } }
 )
 
-# A row whose step reports its own values: a step number that grows with
-# each call, read at its largest, and a constant size read at its median.
-steps = 0
+# A row whose step reports its own values: the number of steps its
+# Sandbox has run, read at its largest, and a constant size read at its
+# median. The count is the Sandbox's own, so a measurement reads the same
+# however many ran before it in the process.
+steps = Hash.new(0).compare_by_identity
 Kobako::Bench.row(
   id: "smoke/reported", title: "Reported values", unit: "per step", iterations: 5,
   quantities: { count: { reading: :max, unit: :seconds }, size: { reading: :median, unit: :bytes } },
   step: lambda { |sandbox|
     sandbox.eval("1 + 1")
-    { count: steps += 1, size: 1024 }
+    { count: steps[sandbox] += 1, size: 1024 }
   },
   references: { plain: { title: "Plain Ruby", work: -> { { count: 1, size: 2048 } } } }
 )
