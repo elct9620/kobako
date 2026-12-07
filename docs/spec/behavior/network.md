@@ -3214,7 +3214,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a request whose connection always has more to read, as a peer sending endless informational responses |
-| When | its guest looks at the request, or waits on it |
+| When | its guest looks at the request, or waits on it or on room in its body |
 | Then | each look reads at most 128 times, as tokio's budget bounds one poll of a task. The request wakes its own wait, so the wait looks again. Its timeouts and its run's stop so come in between looks |
 
 ## `NW-257` A quiet socket leaves its waiter asleep

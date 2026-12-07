@@ -566,10 +566,13 @@ impl FileOperations for RequestBodyFile {
     }
 
     /// A wait on the body sleeps on the exchange too, whose socket's wake
-    /// moves the seam on to take what is written.
+    /// moves the seam on to take what is written. It stands on the queue
+    /// before it moves the exchange, as the response's file does, so a wake
+    /// the move leaves for later reaches it.
     fn poll(&self, _mode: FMode, mut table: Option<&mut PollTable>) -> PollMask {
-        if let Some(exchange) = self.0.move_exchange() {
+        if let Some(exchange) = self.0.exchange.get().and_then(Weak::upgrade) {
             poll_wait(&exchange.wait, table.as_deref_mut());
+            exchange.poll_task();
         }
         poll_wait(&self.0.wait, table);
         let pipe = self.0.pipe();
@@ -3020,6 +3023,93 @@ mod tests {
              times in each look, and wake its own wait until every byte is read, got {} of \
              {SENT} bytes",
             reads.load(Ordering::SeqCst)
+        );
+    }
+
+    /// A seam that dials the request's authority, reads its first `0` bytes a
+    /// byte at a time, then takes what the body holds, and never answers.
+    struct ReadsThenTakesTheBody(usize);
+
+    impl Outbound for ReadsThenTakesTheBody {
+        fn send_request(&self, request: OutgoingRequest, connector: Connector) -> ResponseFuture {
+            let first = self.0;
+            Box::pin(async move {
+                let mut connection = connector.dial().await?;
+                let mut byte = [0; 1];
+                for _ in 0..first {
+                    let mut buf = tokio::io::ReadBuf::new(&mut byte);
+                    poll_fn(|cx| {
+                        tokio::io::AsyncRead::poll_read(Pin::new(&mut connection), cx, &mut buf)
+                    })
+                    .await
+                    .map_err(|_| HttpError::Internal)?;
+                }
+                let _part = poll_fn(|cx| request.body.poll_part(cx)).await;
+                std::future::pending().await
+            })
+        }
+    }
+
+    // A wait for room in a request body is a wait on the request: its first
+    // look spends the budget and leaves a wake, which must reach the wait.
+    // @behavior NW-256
+    #[test]
+    fn a_wait_for_room_in_a_request_body_wakes_to_the_look_its_budget_cut_short() {
+        const SENT: usize = 1024;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (go, gone) = std::sync::mpsc::channel::<()>();
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let peer = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // Sent once the body is full, so no look before the wait reads it.
+            let _ = gone.recv_timeout(Duration::from_secs(10));
+            stream.write_all(&[b'x'; SENT]).unwrap();
+            let _ = finished.recv_timeout(Duration::from_secs(10));
+        });
+        let mut entry = Builder::default();
+        entry.endpoint(
+            Endpoint::new("127.0.0.1", port)
+                .unwrap()
+                .with_addresses(vec![crate::network::Addresses::Local]),
+        );
+        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let seam = Arc::new(ReadsThenTakesTheBody(SENT));
+        let namespace = Namespace::for_network(&network, Arc::new(HostInet), seam);
+        let body = RequestBody::new();
+        let mut request = greeting_request(&format!("127.0.0.1:{port}"));
+        request.body = body.clone();
+        let creds = prepare_creds(&[], None);
+        let exchange = crate::net::send(&namespace, &creds, request)
+            .expect("the endpoint names the authority");
+        crate::sched::testing::wait_until("the request connecting to the peer", || {
+            let _ = exchange.response();
+            exchange.connected_at.get().is_some()
+        });
+        assert_eq!(
+            body.write(&vec![0; MAX_SOCKET_BUFFER]),
+            Ok(MAX_SOCKET_BUFFER),
+            "a request body the seam has not touched must take one whole socket buffer"
+        );
+        let _ = go.send(());
+        let upstreams = namespace.tcp_sockets().held();
+        crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
+            upstreams.iter().any(|upstream| upstream.unread() == SENT)
+        });
+        let file = body.alloc_file(&creds);
+        let give_up = Instant::now() + crate::sched::testing::MAX_WAIT;
+        let room = crate::wait::do_poll(
+            || Some(give_up),
+            |table| file.poll(table).is_ready_for(PollMask::OUT).then_some(()),
+        );
+        let _ = done.send(());
+        peer.join().unwrap();
+        assert_eq!(
+            room,
+            Ok(Some(())),
+            "a guest waiting for room in a full request body, whose seam reads {SENT} queued \
+             bytes a byte at a time before it takes the body, must wake to each look its \
+             budget cut short until the seam takes the body"
         );
     }
 
