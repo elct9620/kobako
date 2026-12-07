@@ -11,7 +11,7 @@ module Kobako
 
     def cpu_time: () -> Float
 
-    def delays: () -> Array[[String, [Integer, Float]]]
+    def delays: () -> Hash[Symbol, Kobako::Usage::delay]
 
     def stdout: () -> String
 

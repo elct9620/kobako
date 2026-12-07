@@ -64,6 +64,15 @@ class TestSandboxUsageDelays < Minitest::Test
     end
   end
 
+  # @behavior S-313
+  def test_a_runs_delays_cannot_be_changed
+    delays = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval("1").usage.delays
+
+    assert_predicate delays, :frozen?, "Usage#delays must answer a frozen Hash"
+    assert delays.values.all? { |delay| delay.frozen? && delay.keys == %i[count total] },
+           "each delay in Usage#delays must be a frozen {count:, total:}"
+  end
+
   private
 
   # A loopback HTTP server that answers its one request after NAP seconds.

@@ -3122,3 +3122,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a sandbox, and run arguments past the 16 MiB message cap |
 | When | `Sandbox#run` is called with them, inside the host app's own rescue or outside any |
 | Then | it raises a `Kobako::TrapError` naming `Sandbox#run`. Its cause is what the host app was handling, as a trap after the guest ran has |
+
+## `S-313` A run's delays cannot be changed
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-267` |
+| relates | `S-275` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | an evaluation completes and its usage's delays are read |
+| Then | the delays, and the count and total each resource keeps, cannot be changed |

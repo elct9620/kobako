@@ -1,8 +1,8 @@
 //! `Kobako::Snapshot`: one invocation's result at the Ruby boundary.
 
 use magnus::{
-    method, prelude::*, typed_data::DataTypeFunctions, Error as MagnusError, Exception, RModule,
-    RString, Ruby, TypedData,
+    method, prelude::*, typed_data::DataTypeFunctions, Error as MagnusError, Exception, RHash,
+    RModule, RString, Ruby, TypedData,
 };
 
 use kobako_runtime::snapshot::{
@@ -116,13 +116,20 @@ impl Snapshot {
         self.0.usage.cpu_time
     }
 
-    /// Each resource the run waited on, by name, as `[count, total]`.
-    fn delays(&self) -> Vec<(&'static str, (u64, f64))> {
-        let delays = self.0.usage.delays;
-        [("io", delays.io), ("lock", delays.lock), ("gvl", self.2)]
-            .into_iter()
-            .map(|(name, delay)| (name, (delay.count, delay.total)))
-            .collect()
+    /// Each resource the run waited on, by name, as the frozen
+    /// `{count:, total:}` `Kobako::Usage#delays` holds, in a frozen Hash.
+    fn delays(ruby: &Ruby, rb_self: &Self) -> Result<RHash, MagnusError> {
+        let delays = rb_self.0.usage.delays;
+        let named = ruby.hash_new();
+        for (name, delay) in [("io", delays.io), ("lock", delays.lock), ("gvl", rb_self.2)] {
+            let fields = ruby.hash_new();
+            fields.aset(ruby.sym_new("count"), delay.count)?;
+            fields.aset(ruby.sym_new("total"), delay.total)?;
+            fields.freeze();
+            named.aset(ruby.sym_new(name), fields)?;
+        }
+        named.freeze();
+        Ok(named)
     }
 
     fn stdout(&self) -> RString {

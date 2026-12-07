@@ -16,7 +16,7 @@ module Kobako
       @snapshot = snapshot
       @handles = handles
       @usage = Usage.new(wall_time: snapshot.wall_time, memory_peak: snapshot.memory_peak,
-                         cpu_time: snapshot.cpu_time, delays: delays_of(snapshot))
+                         cpu_time: snapshot.cpu_time, delays: snapshot.delays)
       @captures = [Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?),
                    Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?)]
       @trace = trace
@@ -48,15 +48,6 @@ module Kobako
     end
 
     private
-
-    # The Snapshot names each delay with its +[count, total]+; Usage reads
-    # each as a frozen Hash.
-    def delays_of(snapshot)
-      snapshot.delays.to_h do |name, (count, total)|
-        delay = { count: count, total: total }.freeze # : Kobako::Usage::delay
-        [name.to_sym, delay]
-      end.freeze
-    end
 
     # The settle sits in the rescue so a panic or a value the wire cannot
     # carry attaches this run's +Execution+, just like a trap does.
