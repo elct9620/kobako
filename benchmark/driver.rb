@@ -39,10 +39,10 @@ module Kobako
 
       # +rows+ names the rows to run by id, every registered row when +nil+;
       # an id no row has is refused before any worker starts. +pace+ may set
-      # +:stall+, the seconds a quiet worker is taken as hung, +:run_duration+,
-      # the seconds a sample runs at least, and +:wait+, the seconds a row
-      # waits at most for the load to fall, and +:attempts+, how often a
-      # loaded sample is taken.
+      # +:stall+, the seconds a worker running rows may be quiet before it is
+      # taken as hung, +:run_duration+, the seconds a sample runs at least,
+      # +:wait+, the seconds a row waits at most for the load to fall, and
+      # +:attempts+, how often a loaded sample is taken.
       def initialize(roots:, rows: nil, starts: STARTS, requires: [], pace: {})
         @roots = roots
         @starts = starts
@@ -115,34 +115,37 @@ module Kobako
         env = { "BUNDLE_GEMFILE" => File.join(root, "Gemfile"), "XDG_CACHE_HOME" => cache, **pacing }.compact
         arguments = ["--root", root, "--mode", mode, "--out", out, *rows.flat_map { |id| ["--row", id] },
                      *@requires.flat_map { |file| ["--require", file] }]
-        run(env, arguments, "#{@roots.key(root)} #{mode}")
+        run(env, arguments, "#{@roots.key(root)} #{mode}", mode == "prime" ? STALL : @stall)
         JSON.parse(File.read(out))
       end
 
-      # Run one worker with +env+ and +arguments+, following it as +label+.
-      def run(env, arguments, label)
+      # Run one worker with +env+ and +arguments+, following it as +label+
+      # and taking it as hung once silent for +stall+ seconds. A priming
+      # worker runs no row and is silent while it compiles, however long a
+      # loaded machine takes, so only STALL bounds it.
+      def run(env, arguments, label, stall)
         IO.pipe do |reader, writer|
           pid = Bundler.with_unbundled_env do
             Process.spawn(env, RbConfig.ruby, "-rbundler/setup", WORKER, *arguments, out: writer)
           end
           writer.close
-          follow(pid, reader, label)
+          follow(pid, reader, label, stall)
         end
       end
 
       # Report each row the worker +pid+ starts, as it names them on
-      # +reader+, until it ends; one that names none for +@stall+ seconds is
+      # +reader+, until it ends; one that names none for +stall+ seconds is
       # hung, and is killed.
-      def follow(pid, reader, label)
+      def follow(pid, reader, label, stall)
         row = "its start"
-        while reader.wait_readable(@stall)
+        while reader.wait_readable(stall)
           line = reader.gets or return finish(pid, label)
           row = line.chomp
           warn "[bench] #{label} #{row}"
         end
         Process.kill(:KILL, pid)
         Process.wait(pid)
-        raise "the #{label} worker was silent for #{@stall}s in #{row}; " \
+        raise "the #{label} worker was silent for #{stall}s in #{row}; " \
               "rake bench:row[#{row}] runs it alone to see where it waits"
       end
 
