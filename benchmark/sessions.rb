@@ -32,6 +32,17 @@ module Kobako
         threads&.each(&:join)
       end
 
+      # Run the block with at least +runs+ guest threads, so that many runs
+      # are carried at once instead of waiting their turn, and restore the
+      # count afterwards.
+      def carrying(runs)
+        before = Kobako.max_guest_threads
+        Kobako.max_guest_threads = runs if runs > before
+        yield
+      ensure
+        Kobako.max_guest_threads = before if before
+      end
+
       def cpu_while_waiting
         before = Host.cpu_time
         sleep(WINDOW)

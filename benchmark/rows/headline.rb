@@ -41,7 +41,9 @@ end
 
 # Sessions side by side. Waiting on a model, each holds memory and little
 # CPU; read after warming, as a long-lived host runs them, and never
-# counted, as the threads' spin moves with the load.
+# counted, as the threads' spin moves with the load. Every session holds a
+# guest thread while it waits, so the process carries as many as wait, as
+# a host expecting that many raises its limit.
 sessions = Kobako::Bench::Sessions
 waiting = { resident: { reading: :median, unit: :bytes }, cpu: { reading: :median, unit: :seconds } }
 [10, 100, 1000].each do |callers|
@@ -54,7 +56,9 @@ waiting = { resident: { reading: :median, unit: :bytes }, cpu: { reading: :media
       [model, sessions.model_sandbox(model)]
     },
     step: lambda { |(model, sandbox)|
-      sessions.waiting(model, callers) { sandbox.eval('LLM::Model.complete("next step")') }
+      sessions.carrying(callers) do
+        sessions.waiting(model, callers) { sandbox.eval('LLM::Model.complete("next step")') }
+      end
     },
     references: {
       threads: { title: "As many plain Ruby Threads waiting on the same model",

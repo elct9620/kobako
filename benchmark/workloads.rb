@@ -39,9 +39,14 @@ module Kobako
 
       # A model the guest asks, which answers only when the host releases
       # it, as an agent's session waits on an LLM. The host learns when
-      # each caller has arrived, so it measures them all waiting.
+      # each caller has arrived, so it measures them all waiting. A caller
+      # that never arrives fails the wait rather than hanging it.
       class Model
-        def initialize
+        # How long the host waits for every caller to arrive.
+        ARRIVAL = 30
+
+        def initialize(arrival: ARRIVAL)
+          @arrival = arrival
           @arrived = Queue.new
           @answers = Queue.new
         end
@@ -51,7 +56,16 @@ module Kobako
           @answers.pop
         end
 
-        def await(callers) = callers.times { @arrived.pop }
+        def await(callers)
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @arrival
+          callers.times do |arrived|
+            left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            next if left.positive? && @arrived.pop(timeout: left)
+
+            raise "#{arrived} of #{callers} callers reached the model in #{@arrival}s; " \
+                  "a run waiting for a guest thread never arrives, so carry them all at once"
+          end
+        end
 
         def release(callers) = callers.times { @answers << "done" }
       end
