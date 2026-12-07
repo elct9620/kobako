@@ -38,6 +38,46 @@ class TestE2ENetworkHttpRequest < Minitest::Test
     client.read(length) if length.positive?
   end
 
+  FUNNEL = <<~RUBY
+    $seen = []
+    module Tap
+      def request(req, body = nil, &block)
+        $seen << [req.method, started?]
+        super
+      end
+
+      def start(...)
+        $seen << :start
+        super
+      end
+
+      def request_get(...)
+        $seen << :request_get
+        super
+      end
+    end
+    Net::HTTP.prepend(Tap)
+    http = Net::HTTP.new("127.0.0.1", %<port>d)
+    http.request(Net::HTTP::Get.new("/r"))
+    http.get("/g"); http.head("/h"); http.post("/p", "x"); http.put("/u", "x"); http.patch("/a", "x")
+    http.delete("/d"); http.options("/o")
+    Net::HTTP.get("127.0.0.1", "/c", %<port>d)
+    Net::HTTP.start("127.0.0.1", %<port>d) { |session| session.get("/s") }
+    $seen
+  RUBY
+
+  # @behavior NW-261
+  def test_a_scripts_own_request_sees_every_request
+    with_recording_server do |port, _seen|
+      value = http_sandbox(port).eval(format(FUNNEL, port: port)).value
+      outside = %w[GET GET HEAD POST PUT PATCH DELETE OPTIONS].flat_map { |verb| [[verb, false], :start, [verb, true]] }
+
+      assert_equal outside + [:start, :request_get, ["GET", true], :start, ["GET", true]], value,
+                   "a module prepended to Net::HTTP must see each verb and Net::HTTP.get reach request, one " \
+                   "outside a session twice through start, as CRuby's net/http calls them"
+    end
+  end
+
   HELPERS = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     got = http.request_get("/g") { |res| res.class.to_s }

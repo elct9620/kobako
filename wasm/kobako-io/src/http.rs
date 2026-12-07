@@ -9,10 +9,11 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use beni::prelude::*;
+use beni::sys::{self, AsRawId, AsRawValue, FromRawValue};
 use beni::value::qnil;
 use beni::{
-    Error, ExceptionClass, ForEach, IntoValue, Module, Mrb, Proc, RArray, RClass, RHash, RModule,
-    RObject, Symbol, TryConvert, Value,
+    Error, ExceptionClass, ForEach, IntoId, IntoValue, Module, Mrb, Proc, RArray, RClass, RHash,
+    RModule, RObject, Symbol, TryConvert, Value,
 };
 
 use crate::convert::{obj_as_bytes, obj_as_string};
@@ -30,6 +31,28 @@ use crate::wasi::{read_within, wait_within, write_within, MAX_READ};
 
 /// How much of a streamed body passes between collections.
 const BYTES_PER_COLLECTION: usize = 1 << 20;
+
+// What a verb leaves on the objects its request passes through, under names
+// lacking `@`, so no script reads or lists them, as mruby keeps a class's
+// `__classname__`. Ruby references keep each reachable however a script's
+// `request` holds them.
+
+/// On a session `get_response` started: the path its `request_get` sends.
+const PENDING_PATH: &core::ffi::CStr = c"__pending_path__";
+/// On a session an unstarted `request` started: the request it sends again.
+const PENDING_REQUEST: &core::ffi::CStr = c"__pending_request__";
+/// On a session an unstarted `request` started: the body it was given.
+const PENDING_BODY: &core::ffi::CStr = c"__pending_body__";
+/// On a session either started: the block the request inside takes.
+const PENDING_BLOCK: &core::ffi::CStr = c"__pending_block__";
+/// On a request `get` or `send_entity` sent: the `dest` its body goes to.
+const BODY_DEST: &core::ffi::CStr = c"__body_dest__";
+/// On a request `get` or `send_entity` sent: the block its body goes to.
+const BODY_BLOCK: &core::ffi::CStr = c"__body_block__";
+/// On a request `get` or `send_entity` sent: the response its block read.
+const ANSWERED: &core::ffi::CStr = c"__answered__";
+/// On a response handed to a block: the request it answers.
+const SENT: &core::ffi::CStr = c"__sent__";
 
 /// A response's head as `wasi:http` answers it, and its body still to read.
 struct Answer {
@@ -316,6 +339,27 @@ fn ivar_set(mrb: &Mrb, self_: Value, name: &core::ffi::CStr, value: Value) -> Re
     to_object(mrb, self_)?.ivar_set(mrb, name, value)
 }
 
+/// The value `hidden_set` left on `object` under `name`, or `nil`.
+fn hidden_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
+    let id = name.into_id(mrb)?.as_raw();
+    // SAFETY: `mrb` is live, and `object` and `id` came from it;
+    // `mrb_iv_get` raises nothing, answering `nil` for an object without one.
+    Ok(unsafe { Value::from_raw(sys::mrb_iv_get(mrb.as_ptr(), object.as_raw(), id)) })
+}
+
+/// Leave `value` on `object` under `name`, which lacks the `@` beni's
+/// `ivar_set` asks for. A frozen `object` raises `FrozenError`.
+fn hidden_set(mrb: &Mrb, object: Value, name: &core::ffi::CStr, value: Value) -> Result<(), Error> {
+    let id = name.into_id(mrb)?.as_raw();
+    sys::protect(mrb, |mrb| {
+        // SAFETY: `mrb` is live, and `object`, `id`, and `value` came from
+        // it; a raise leaves through `protect`, holding nothing to drop.
+        unsafe { sys::mrb_iv_set(mrb.as_ptr(), object.as_raw(), id, value.as_raw()) };
+        qnil().as_value()
+    })?;
+    Ok(())
+}
+
 fn to_text(mrb: &Mrb, value: Value) -> Result<String, Error> {
     obj_as_string(mrb, value)?.to_string(mrb)
 }
@@ -535,7 +579,10 @@ fn http_s_start(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error
     if let Some(options) = options {
         set_options(mrb, http, options)?;
     }
-    run_session(mrb, http, block)
+    match block {
+        Some(block) => http.funcall_with_block(mrb, c"start", (), block),
+        None => http.funcall(mrb, c"start", ()),
+    }
 }
 
 /// Set what each option `Net::HTTP.start` takes names, as its writer would.
@@ -561,21 +608,23 @@ fn set_options(mrb: &Mrb, http: Value, options: RHash) -> Result<(), Error> {
 /// `Net::HTTP.get(host, path, port = nil)`: the body of a GET.
 fn http_s_get(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     let response = get_response(mrb, class, args, None)?;
-    ivar_get(mrb, response, c"@body")
+    response.funcall(mrb, c"body", ())
 }
 
 /// `Net::HTTP.get_response(host, path, port = nil) { |response| }`: the
 /// response to a GET, handed to a block before its body is read.
 fn http_s_get_response(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
-    let block = BlockArgument::current(mrb, BlockArgument::Response)?;
-    get_response(mrb, class, args, block)
+    get_response(mrb, class, args, current_block(mrb)?)
 }
 
+/// A GET sent through `request_get` within `start`, as net-http's
+/// `get_response` sends it, so a script's own `start`, `request_get`, and
+/// `request` each see it.
 fn get_response(
     mrb: &Mrb,
     class: RClass,
     args: &[Value],
-    block: Option<BlockArgument>,
+    block: Option<Proc>,
 ) -> Result<Value, Error> {
     let (host, path, port) = match args {
         [host, path] => (*host, *path, qnil().as_value()),
@@ -583,20 +632,44 @@ fn get_response(
         _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
     };
     let http: Value = class.funcall(mrb, c"new", [host, port])?;
-    let request = request(mrb, c"Get", path, qnil().as_value())?;
-    send_request(mrb, http, request, None, block)
+    hidden_set(mrb, http, PENDING_PATH, path)?;
+    hidden_set(mrb, http, PENDING_BLOCK, block_or_nil(block))?;
+    http.funcall_with_block(mrb, c"start", (), mrb.proc_new(request_pending_get))
 }
 
-fn http_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_bodyless(mrb, self_, c"Get", args)
-}
-
-/// `head(path, initheader = nil)`, which takes no `dest`, as net-http's.
-fn http_head(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    if args.len() > 2 {
-        return Err(Error::argnum(mrb, args.len(), 1, 2));
+/// The block `get_response` hands `start`: `request_get` of the path and
+/// block it left on the session it is yielded.
+fn request_pending_get(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
+    let http = args.first().copied().unwrap_or(qnil().as_value());
+    let path = hidden_get(mrb, http, PENDING_PATH)?;
+    match Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?) {
+        Some(block) => http.funcall_with_block(mrb, c"request_get", [path], block),
+        None => http.funcall(mrb, c"request_get", [path]),
     }
-    send_bodyless(mrb, self_, c"Head", args)
+}
+
+/// `get(path, initheader = nil, dest = nil) { |chunk| }`.
+fn http_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (path, header) = match args {
+        [path] => (*path, qnil().as_value()),
+        [path, header, ..] => (*path, *header),
+        [] => return Err(Error::argnum(mrb, 0, 1, 3)),
+    };
+    let dest = dest_of(mrb, args, (2, 1), false)?;
+    let request = request(mrb, c"Get", path, header)?;
+    request_reading_body(mrb, self_, request, None, dest)
+}
+
+/// `head(path, initheader = nil)`, which takes no `dest` and no block, as
+/// net-http's.
+fn http_head(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (path, header) = match args {
+        [path] => (*path, qnil().as_value()),
+        [path, header] => (*path, *header),
+        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
+    };
+    let request = request(mrb, c"Head", path, header)?;
+    call_request(mrb, self_, request, None, None)
 }
 
 /// `delete(path, initheader = {"Depth" => "Infinity"})`, which takes no
@@ -616,7 +689,7 @@ fn http_delete(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
     let request = request(mrb, c"Delete", path, header)?;
-    send_request(mrb, self_, request, None, None)
+    call_request(mrb, self_, request, None, None)
 }
 
 /// `options(path, initheader = nil)`, which takes no block, so its body is
@@ -628,11 +701,11 @@ fn http_options(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
     let request = request(mrb, c"Options", path, header)?;
-    send_request(mrb, self_, request, None, None)
+    call_request(mrb, self_, request, None, None)
 }
 
 fn http_post(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_with_body(mrb, self_, c"Post", args)
+    send_entity(mrb, self_, c"Post", args)
 }
 
 /// `put(path, data, initheader = nil)`, which takes no block, so its body is
@@ -644,34 +717,16 @@ fn http_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
     };
     let request = request(mrb, c"Put", path, header)?;
-    send_request(mrb, self_, request, Some(data), None)
+    call_request(mrb, self_, request, Some(data), None)
 }
 
 fn http_patch(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_with_body(mrb, self_, c"Patch", args)
+    send_entity(mrb, self_, c"Patch", args)
 }
 
-/// `get(path, initheader = nil, dest = nil) { |chunk| }` and its kin with no
-/// body, sent as a `Net::HTTP::Get` of the same path and headers; a block is
-/// handed the body as it arrives, and a `dest` takes it with `<<`.
-fn send_bodyless(
-    mrb: &Mrb,
-    self_: Value,
-    class: &core::ffi::CStr,
-    args: &[Value],
-) -> Result<Value, Error> {
-    let (path, header) = match args {
-        [path] => (*path, qnil().as_value()),
-        [path, header, ..] => (*path, *header),
-        [] => return Err(Error::argnum(mrb, 0, 1, 3)),
-    };
-    send_to_dest(mrb, self_, class, path, header, None, (args, 2))
-}
-
-/// `post(path, data, initheader = nil, dest = nil) { |chunk| }` and its kin
-/// with a body, sent as a `Net::HTTP::Post` carrying `data`; a block is
-/// handed the response's body as it arrives, and a `dest` takes it with `<<`.
-fn send_with_body(
+/// `post(path, data, initheader = nil, dest = nil) { |chunk| }` and its kin,
+/// a `Net::HTTP::<class>` carrying `data`, as net-http's `send_entity`.
+fn send_entity(
     mrb: &Mrb,
     self_: Value,
     class: &core::ffi::CStr,
@@ -682,38 +737,42 @@ fn send_with_body(
         [path, data, header, ..] => (*path, *data, *header),
         _ => return Err(Error::argnum(mrb, args.len(), 2, 4)),
     };
-    send_to_dest(mrb, self_, class, path, header, Some(data), (args, 3))
+    let dest = dest_of(mrb, args, (3, 2), false)?;
+    let request = request(mrb, class, path, header)?;
+    request_reading_body(mrb, self_, request, Some(data), dest)
 }
 
-/// Send a `Net::HTTP::<class>` of `path`, `header`, and `data`, its body
-/// handed to the block or appended to the `dest` among `args` at its place,
-/// as net-http's `get` and `send_entity` hand `read_body` either.
-fn send_to_dest(
+/// Send `request` through `request` with a block reading the response's
+/// body into `dest` or the block the verb was given, and answer the
+/// response that block saw, as net-http's `get` and `send_entity` do.
+fn request_reading_body(
     mrb: &Mrb,
-    self_: Value,
-    class: &core::ffi::CStr,
-    path: Value,
-    header: Value,
+    http: Value,
+    request: Value,
     data: Option<Value>,
-    (args, at): (&[Value], usize),
+    dest: Option<Value>,
 ) -> Result<Value, Error> {
-    let block = BlockArgument::current(mrb, BlockArgument::Chunks)?;
-    // `get` requires its path, and `send_entity`'s callers their data too.
-    let required = 1 + usize::from(data.is_some());
-    let dest = dest_of(mrb, args, (at, required), false)?;
-    let request = request(mrb, class, path, header)?;
-    // A `dest` beside a block is refused once the response came, as
-    // net-http's `read_body` refuses both after the request was sent.
-    if dest.is_some() && block.is_some() {
-        send_request(mrb, self_, request, data, None)?;
-        return Err(argument_error(
-            mrb,
-            "both arg and block given for HTTP method",
-        ));
-    }
-    let response = send_request(mrb, self_, request, data, block)?;
-    if let Some(dest) = dest {
-        read_body_to(mrb, response, dest)?;
+    hidden_set(mrb, request, BODY_DEST, dest.unwrap_or(qnil().as_value()))?;
+    hidden_set(mrb, request, BODY_BLOCK, block_or_nil(current_block(mrb)?))?;
+    let read_body = mrb.proc_new(read_body_as_asked);
+    call_request(mrb, http, request, data, Some(read_body))?;
+    hidden_get(mrb, request, ANSWERED)
+}
+
+/// The block `get` and `send_entity` hand `request`: `read_body` into what
+/// the response's request was given, the response kept as their answer.
+fn read_body_as_asked(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
+    let response = args.first().copied().unwrap_or(qnil().as_value());
+    let request = hidden_get(mrb, response, SENT)?;
+    let dest = hidden_get(mrb, request, BODY_DEST)?;
+    match Proc::from_value(hidden_get(mrb, request, BODY_BLOCK)?) {
+        Some(block) => {
+            response.funcall_with_block::<_, _, Value>(mrb, c"read_body", [dest], block)?
+        }
+        None => response.funcall::<_, _, Value>(mrb, c"read_body", [dest])?,
+    };
+    if !request.is_nil() {
+        hidden_set(mrb, request, ANSWERED, response)?;
     }
     Ok(response)
 }
@@ -788,15 +847,40 @@ fn call_request(
 }
 
 /// `request(req, body = nil) { |response| }`: send a `Net::HTTP::Get` or one
-/// of its kin; a block is handed the response before its body is read.
+/// of its kin; a block is handed the response before its body is read. One
+/// outside a session calls `request` again within one, as CRuby's does, so a
+/// script's own `request` sees it twice, the second time started.
 fn http_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (request, body) = match args {
         [request] => (*request, None),
         [request, body] => (*request, Some(*body).filter(|body| !body.is_nil())),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
-    let block = BlockArgument::current(mrb, BlockArgument::Response)?;
-    send_request(mrb, self_, request, body, block)
+    let block = current_block(mrb)?;
+    if !http_started_p(mrb, self_)? {
+        let body = args.get(1).copied().unwrap_or(qnil().as_value());
+        hidden_set(mrb, self_, PENDING_REQUEST, request)?;
+        hidden_set(mrb, self_, PENDING_BODY, body)?;
+        hidden_set(mrb, self_, PENDING_BLOCK, block_or_nil(block))?;
+        let request_pending = mrb.proc_new(request_pending);
+        return self_.funcall_with_block(mrb, c"start", (), request_pending);
+    }
+    transport_request(mrb, self_, request, body, block)
+}
+
+/// The block an unstarted `request` hands `start`: `request` again of what
+/// it left on the session it is yielded.
+fn request_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
+    let http = args.first().copied().unwrap_or(qnil().as_value());
+    let request = hidden_get(mrb, http, PENDING_REQUEST)?;
+    let body = hidden_get(mrb, http, PENDING_BODY)?;
+    let block = Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?);
+    call_request(mrb, http, request, Some(body), block)
+}
+
+/// `block` as a value to leave on an object, `nil` for none.
+fn block_or_nil(block: Option<Proc>) -> Value {
+    block.map_or(qnil().as_value(), |block| block.as_value())
 }
 
 /// Send `request`, with `body` in place of the one it holds, as CRuby's
@@ -804,12 +888,12 @@ fn http_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
 /// that carries a body but holds none sends it empty. A body sent with no
 /// `content-type` sends `application/x-www-form-urlencoded`, as CRuby's
 /// `supply_default_content_type` sets it.
-fn send_request(
+fn transport_request(
     mrb: &Mrb,
     http: Value,
     request: Value,
     body: Option<Value>,
-    block: Option<BlockArgument>,
+    block: Option<Proc>,
 ) -> Result<Value, Error> {
     let request_body =
         Some(ivar_get(mrb, request, c"@body")?).filter(|request_body| !request_body.is_nil());
@@ -831,20 +915,7 @@ fn send_request(
         let media = "application/x-www-form-urlencoded".into_value(mrb);
         request_set_content_type(mrb, request, media)?;
     }
-    let method = to_text(mrb, ivar_get(mrb, request, c"@method")?)?;
-    let path = to_text(mrb, ivar_get(mrb, request, c"@path")?)?;
-    let headers = headers_of(mrb, ivar_get(mrb, request, c"@header")?)?;
-    // A request outside a session runs inside one, as CRuby's
-    // `start { request(...) }` does, so `started?` answers true meanwhile.
-    let outside = !http_started_p(mrb, http)?;
-    if outside {
-        ivar_set(mrb, http, c"@started", true.into_value(mrb))?;
-    }
-    let answer = send_from(mrb, http, &method, &path, headers, body, block);
-    if outside {
-        ivar_set(mrb, http, c"@started", false.into_value(mrb))?;
-    }
-    answer
+    send_from(mrb, http, request, body, block)
 }
 
 /// A request's `@header`, each name to its list of values.
@@ -866,37 +937,26 @@ fn headers_of(mrb: &Mrb, header: Value) -> Result<Vec<(String, Vec<u8>)>, Error>
     Ok(headers)
 }
 
-/// What a request's block is handed: the response, as `request` yields it, or
-/// each chunk of its body, as `get` and its kin yield them.
-enum BlockArgument {
-    Response(Proc),
-    Chunks(Proc),
-}
-
-impl BlockArgument {
-    /// The block the method running now was handed, as `kind` takes it.
-    fn current(mrb: &Mrb, kind: fn(Proc) -> BlockArgument) -> Result<Option<BlockArgument>, Error> {
-        Ok(current_block(mrb)?.map(kind))
-    }
-}
-
+/// Send `request` from the session `self_` with `body`, its response handed
+/// to `block` before its body is read, and linked back to `request` so the
+/// block `get` hands `request` finds what to read the body into.
 fn send_from(
     mrb: &Mrb,
     self_: Value,
-    method: &str,
-    path: &str,
-    headers: Vec<(String, Vec<u8>)>,
+    request: Value,
     body: Option<Vec<u8>>,
-    block: Option<BlockArgument>,
+    block: Option<Proc>,
 ) -> Result<Value, Error> {
     let host = to_text(mrb, ivar_get(mrb, self_, c"@address")?)?;
+    let method = to_text(mrb, ivar_get(mrb, request, c"@method")?)?;
+    let path = to_text(mrb, ivar_get(mrb, request, c"@path")?)?;
     let parts = RequestParts {
         ssl: uses_ssl(mrb, self_)?,
         host: &host,
         port: port_of(mrb, self_)?,
-        method,
-        path,
-        headers,
+        method: &method,
+        path: &path,
+        headers: headers_of(mrb, ivar_get(mrb, request, c"@header")?)?,
         body,
         timeouts: Timeouts::of(mrb, self_)?,
     };
@@ -910,11 +970,9 @@ fn send_from(
         return to_response(mrb, status, headers, body.as_deref());
     };
     let response = to_response(mrb, status, headers, None)?;
+    hidden_set(mrb, response, SENT, request)?;
     let stream = StreamingBody::new(response.object_id(), unread);
-    match block {
-        BlockArgument::Response(block) => block.call::<_, Value>(mrb, [response])?,
-        BlockArgument::Chunks(block) => read_body_into(mrb, response, Some(block))?,
-    };
+    block.call::<_, Value>(mrb, [response])?;
     // What the block left unread is read once it returns, so `body` answers
     // after it, as CRuby reads the rest.
     if let Some(mut unread) = stream.end() {
@@ -1408,18 +1466,6 @@ fn dest_of(
             "both arg and block given for HTTP method",
         ));
     }
-    Ok(dest)
-}
-
-/// Append `response`'s body to `dest` with `<<`, which then stands as the
-/// body, as a verb given `dest` has net-http's `read_body(dest)` do once the
-/// response came.
-fn read_body_to(mrb: &Mrb, response: Value, dest: Value) -> Result<Value, Error> {
-    let body = read_body_into(mrb, response, None)?;
-    if !body.is_nil() {
-        dest.funcall::<_, _, Value>(mrb, c"<<", [body])?;
-    }
-    ivar_set(mrb, response, c"@body", dest)?;
     Ok(dest)
 }
 

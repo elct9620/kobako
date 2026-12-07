@@ -3267,3 +3267,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a loopback server |
 | When | the script sends `request_get` with a block, then `request_head`, `request_post`, and `request_put` |
 | Then | the server reads each method, path, and data. Each answers the response, a `HEAD` answer's body `nil`, as CRuby's does |
+
+## `NW-261` A script's own `request` sees every Net::HTTP request, as CRuby's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-062` |
+| relates | `NW-260` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a loopback server, and a script prepending a module to `Net::HTTP` |
+| When | the script sends `request`, each verb, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
+| Then | each reaches the module's `request`. One outside a session reaches it unstarted, then through `start` started, as CRuby's does |
