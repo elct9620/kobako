@@ -3,13 +3,17 @@
 module Kobako
   module Bench
     # One version's row across a session's worker starts: the median of
-    # each quantity, the spread of the quantity the row is judged by, and
-    # every start's raw values. The spread is taken between starts, never
-    # between the steps inside one, as those share a process and are no
-    # independent samples. A row reporting its own quantities reads each as
-    # it declares, its median or its maximum.
+    # each quantity and of each start's step-time percentiles, the spread
+    # of the quantity the row is judged by, and every start's raw values.
+    # The spread is taken between starts, never between the steps inside
+    # one, as those share a process and are no independent samples. A row
+    # reporting its own quantities reads each as it declares, its median or
+    # its maximum.
     module Summary
       QUANTITIES = %w[time instructions allocations].freeze
+      # A start's percentiles of its step times, read like the quantities
+      # but never judged.
+      PERCENTILES = %w[p50 p99].freeze
 
       module_function
 
@@ -18,12 +22,13 @@ module Kobako
       def of(samples, quantities = {})
         return reported(samples, quantities) unless quantities.empty?
 
-        values = QUANTITIES.to_h { |key| [key, samples.map { |sample| sample[key] }] }
+        values = [*QUANTITIES, *PERCENTILES].to_h { |key| [key, samples.map { |sample| sample[key] }] }
         {
           **values.transform_values { |series| median(series) },
           "spread" => spread(values),
           "segments" => segments(samples),
-          "samples" => samples.map { |sample| sample.slice(*QUANTITIES, "paired") }
+          "loaded" => loaded?(samples),
+          "samples" => samples.map { |sample| sample.slice(*QUANTITIES, *PERCENTILES, "paired", "load", "loaded") }
         }
       end
 
@@ -32,7 +37,8 @@ module Kobako
         {
           "quantities" => read(values, quantities),
           "spread" => quantities.keys.map { |name| dispersion(values.map { |value| value[name] }) }.max,
-          "samples" => values.map { |value| { "quantities" => value } }
+          "loaded" => loaded?(samples),
+          "samples" => samples.map { |sample| sample.slice("quantities", "load", "loaded") }
         }
       end
 
@@ -68,9 +74,14 @@ module Kobako
 
       def median(series) = series.none?(&:nil?) ? quantile(series, 0.5) : nil
 
+      # True when a start's sample ran under load after every attempt.
+      def loaded?(samples) = samples.any? { |sample| sample["loaded"] }
+
+      # The interquartile range over the median's size, as a paired
+      # difference may lie below zero.
       def dispersion(series)
         middle = quantile(series, 0.5)
-        middle.zero? ? 0.0 : (quantile(series, 0.75) - quantile(series, 0.25)) / middle
+        middle.zero? ? 0.0 : (quantile(series, 0.75) - quantile(series, 0.25)) / middle.abs
       end
 
       # The +fraction+ quantile of +series+, interpolated between ranks.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "bundler"
+require "digest"
 require "fileutils"
 
 module Kobako
@@ -16,12 +17,18 @@ module Kobako
       # The baseline starts at v0.33, the first release whose runs record
       # spans, so no older release is a previous version.
       BASELINE = Gem::Version.new("0.33.0")
-      STEPS = [%w[bundle install --quiet], %w[bundle exec rake compile wasm:build]].freeze
+      # The default Guest Binary and the full variant, whose Regexp and JSON
+      # the feature rows run.
+      COMPILE = %w[bundle exec rake compile wasm:build wasm:build:full].freeze
+      STEPS = [%w[bundle install --quiet], COMPILE].freeze
+      # What a build is made from: two roots whose files here hold the same
+      # bytes build the same kobako, whatever their commits.
+      SOURCES = %w[lib ext crates wasm Cargo.lock Gemfile.lock kobako.gemspec].freeze
 
       module_function
 
       def current
-        run(ROOT, %w[bundle exec rake compile wasm:build])
+        run(ROOT, COMPILE)
         ROOT
       end
 
@@ -37,6 +44,16 @@ module Kobako
         STEPS.each { |step| run(root, step) }
         File.write(marker, "#{commit}\n")
         root
+      end
+
+      # A digest of the files +root+ builds kobako from, committed or not, so
+      # results measured apart are merged only when they measured one build.
+      def source(root)
+        listed = IO.popen(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z", "--", *SOURCES], &:read)
+        listed.split("\0").sort.each_with_object(Digest::SHA256.new) do |path, digest|
+          file = File.join(root, path)
+          digest << path << "\0" << File.binread(file) if File.file?(file)
+        end.hexdigest
       end
 
       # The newest release tag before the working tree's version, from the

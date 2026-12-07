@@ -1,22 +1,32 @@
 # frozen_string_literal: true
 
 require "bundler"
+require "io/wait"
 require "json"
 require "rbconfig"
 require "tmpdir"
 
+require_relative "build"
 require_relative "fingerprint"
 require_relative "registry"
 require_relative "result"
+require_relative "timing"
 
 module Kobako
   module Bench
     # One session over built versions, +roots+ mapping +"previous"+, when
     # there is one, and +"current"+ to where each was built: starts their
     # workers in turn +starts+ times (previous then current, then the other
-    # way round), and merges what they measured into one result.
+    # way round), and merges what they measured into one result. Each row a
+    # worker starts is reported on standard error, and a worker that starts none
+    # for +stall+ seconds is stopped, failing the session.
     class Driver
       WORKER = File.join(__dir__, "worker.rb")
+      # Longer than any row takes, so a worker this quiet is hung.
+      STALL = 300
+      # How often each version's workers start: benchstat's customary
+      # count, so two releases' medians can be told apart.
+      STARTS = 10
 
       # What one version's workers reported over a session: the build each
       # start loaded, and each row's samples by id.
@@ -28,10 +38,16 @@ module Kobako
       end
 
       # +rows+ names the rows to run by id, every registered row when +nil+;
-      # an id no row has is refused before any worker starts.
-      def initialize(roots:, rows: nil, starts: 7, requires: [])
+      # an id no row has is refused before any worker starts. +pace+ may set
+      # +:stall+, the seconds a quiet worker is taken as hung, +:run_duration+,
+      # the seconds a sample runs at least, and +:wait+, the seconds a row
+      # waits at most for the load to fall, and +:attempts+, how often a
+      # loaded sample is taken.
+      def initialize(roots:, rows: nil, starts: STARTS, requires: [], pace: {})
         @roots = roots
         @starts = starts
+        @stall = pace.fetch(:stall, STALL)
+        @pace = { run_duration: Timing.run_duration, **pace.except(:stall) }
         @requires = requires.map { |file| File.expand_path(file) }
         [*Dir[ROWS], *@requires].each { |file| require file }
         @rows = rows ? rows.map { |id| Bench.fetch_row(id) } : Bench.rows
@@ -41,7 +57,8 @@ module Kobako
         loads = [Fingerprint.load_average]
         collected = Dir.mktmpdir("kobako-bench") { |dir| alternate(dir) }
         loads << Fingerprint.load_average
-        Result.build(rows, collected, loads)
+        sources = @roots.transform_values { |root| Build.source(root) }
+        Result.build(rows, collected, loads, { "starts" => @starts, "run_duration" => @pace[:run_duration] }, sources)
       end
 
       private
@@ -84,17 +101,54 @@ module Kobako
         cache
       end
 
+      # The pace each worker takes, as the environment it reads it from.
+      def pacing
+        { "KOBAKO_BENCH_RUN_DURATION" => @pace[:run_duration], "KOBAKO_BENCH_WAIT" => @pace[:wait],
+          "KOBAKO_BENCH_ATTEMPTS" => @pace[:attempts] }
+          .compact.transform_values(&:to_s)
+      end
+
       # Start one worker on +root+, under the gems +root+'s own lock file
       # resolves, and answer what it wrote.
       def spawn(root, mode, rows: [], cache: nil)
         out = File.join(@dir, "worker.json")
-        env = { "BUNDLE_GEMFILE" => File.join(root, "Gemfile"), "XDG_CACHE_HOME" => cache }.compact
+        env = { "BUNDLE_GEMFILE" => File.join(root, "Gemfile"), "XDG_CACHE_HOME" => cache, **pacing }.compact
         arguments = ["--root", root, "--mode", mode, "--out", out, *rows.flat_map { |id| ["--row", id] },
                      *@requires.flat_map { |file| ["--require", file] }]
-        Bundler.with_unbundled_env do
-          system(env, RbConfig.ruby, "-rbundler/setup", WORKER, *arguments, exception: true)
-        end
+        run(env, arguments, "#{@roots.key(root)} #{mode}")
         JSON.parse(File.read(out))
+      end
+
+      # Run one worker with +env+ and +arguments+, following it as +label+.
+      def run(env, arguments, label)
+        IO.pipe do |reader, writer|
+          pid = Bundler.with_unbundled_env do
+            Process.spawn(env, RbConfig.ruby, "-rbundler/setup", WORKER, *arguments, out: writer)
+          end
+          writer.close
+          follow(pid, reader, label)
+        end
+      end
+
+      # Report each row the worker +pid+ starts, as it names them on
+      # +reader+, until it ends; one that names none for +@stall+ seconds is
+      # hung, and is killed.
+      def follow(pid, reader, label)
+        row = "its start"
+        while reader.wait_readable(@stall)
+          line = reader.gets or return finish(pid, label)
+          row = line.chomp
+          warn "[bench] #{label} #{row}"
+        end
+        Process.kill(:KILL, pid)
+        Process.wait(pid)
+        raise "the #{label} worker was silent for #{@stall}s in #{row}; " \
+              "rake bench:row[#{row}] runs it alone to see where it waits"
+      end
+
+      def finish(pid, label)
+        _, status = Process.wait2(pid)
+        raise "the #{label} worker failed: #{status}" unless status.success?
       end
     end
   end

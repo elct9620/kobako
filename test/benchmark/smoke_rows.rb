@@ -7,7 +7,9 @@ require_relative "../../benchmark/registry"
 Kobako::Bench.row(
   id: "smoke/eval", title: "One eval", unit: "time per step", iterations: 20,
   step: ->(sandbox) { sandbox.eval("1 + 1") },
-  references: { CRuby: { title: "CRuby, the same sum", work: -> { 1 + 1 } } }
+  # The reference sleeps past the clock's microsecond, so its time reads
+  # above zero however few calls the sample takes.
+  references: { CRuby: { title: "CRuby, a pause", work: -> { sleep(0.00001) } } }
 )
 
 Kobako::Bench.row(
@@ -40,4 +42,10 @@ Kobako::Bench.row(
     { count: steps += 1, size: 1024 }
   },
   references: { plain: { title: "Plain Ruby", work: -> { { count: 1, size: 2048 } } } }
+)
+
+# A row whose step never returns, as a hung row would.
+Kobako::Bench.row(
+  id: "smoke/hung", title: "A hung step", unit: "time per step", iterations: 1,
+  step: ->(_sandbox) { sleep }
 )

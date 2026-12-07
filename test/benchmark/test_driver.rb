@@ -13,14 +13,26 @@ class KobakoBenchDriverTest < Minitest::Test
 
   ROOT = File.expand_path("../..", __dir__)
   SMOKE = File.expand_path("smoke_rows.rb", __dir__)
+  # Samples as short as their iterations, and no wait for the load, so a
+  # session takes seconds on any machine and takes each sample once.
+  PACE = { run_duration: 0, wait: 0, attempts: 1 }.freeze
+  # Seconds a worker may be silent before the hung-row test takes it as hung.
+  STALL = 15
 
   def setup
     require_guest_binary(File.join(ROOT, "data", "kobako.wasm"), build: "rake wasm:build")
   end
 
   def session(roots)
-    Kobako::Bench::Driver.new(roots: roots, starts: 1, requires: [SMOKE],
-                              rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only smoke/reported]).call
+    call(roots: roots, rows: %w[smoke/eval smoke/first-sandbox smoke/timed-only smoke/reported])
+  end
+
+  # One session of a single start over the smoke rows, its progress kept
+  # off the test's output.
+  def call(**fields)
+    result = nil
+    capture_io { result = Kobako::Bench::Driver.new(starts: 1, requires: [SMOKE], pace: PACE, **fields).call }
+    result
   end
 
   def row(result, id) = result["rows"].find { |row| row["id"] == id }
@@ -55,8 +67,7 @@ class KobakoBenchDriverTest < Minitest::Test
   end
 
   def test_a_row_with_a_minus_step_reads_what_its_step_adds_per_repeat
-    result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE],
-                                       rows: %w[smoke/paired]).call
+    result = call(roots: { "current" => ROOT }, rows: %w[smoke/paired])
     current = row(result, "smoke/paired")["current"]
     paired = current["samples"].first["paired"]
 
@@ -80,7 +91,7 @@ class KobakoBenchDriverTest < Minitest::Test
   end
 
   def test_a_session_with_no_row_still_names_its_build
-    result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, rows: []).call
+    result = call(roots: { "current" => ROOT }, rows: [])
 
     assert_empty result["rows"], "a session given no row must measure none"
     assert_equal Kobako::VERSION, result["versions"]["current"]["version"],
@@ -93,6 +104,24 @@ class KobakoBenchDriverTest < Minitest::Test
     end
 
     assert_match(%r{no row named smoke/missing}, error.message, "an unknown row id must be named in the refusal")
+  end
+
+  # The stall outlasts the priming worker, which compiles the Guest Binary
+  # into an empty cache and stays silent while it does, seconds longer on
+  # a loaded machine; only the hung row is quiet for that long.
+  def test_a_hung_row_stops_the_session_and_is_named_instead_of_holding_it
+    error = nil
+    _, progress = capture_io { error = assert_raises(RuntimeError) { hung_session } }
+
+    assert_match(%r{silent for #{STALL}s in smoke/hung}, error.message,
+                 "a hung row must be named when the session stops")
+    assert_match(%r{current shared smoke/eval\n.*current shared smoke/hung}m, progress,
+                 "each row must be reported as its worker starts it")
+  end
+
+  def hung_session
+    Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE],
+                              rows: %w[smoke/eval smoke/hung], pace: { **PACE, stall: STALL }).call
   end
 
   def test_two_versions_on_one_build_refuse_to_compare

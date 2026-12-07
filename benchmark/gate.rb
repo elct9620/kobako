@@ -3,9 +3,9 @@
 module Kobako
   module Bench
     # Judges one row by the counts the current version shares with the
-    # previous, measured in the same session. A count rising past
-    # THRESHOLD is a regression; a row whose spread passes half of it is
-    # too unsteady to judge. Time never gates: a time that moved past
+    # previous. A count rising past THRESHOLD is a regression; a row whose
+    # spread passes half of it is too unsteady to judge, and a side measured
+    # loaded is not judged, as load drifts the counts too. Time never gates: a time that moved past
     # THRESHOLD while the counts held is noted instead.
     module Gate
       THRESHOLD = 0.10
@@ -13,11 +13,10 @@ module Kobako
       module_function
 
       # +"new"+, +"ungated"+, +"unstable"+, +"regression"+, or +"pass"+.
-      # +gated+ is false for a whole session that ran under load or on a
-      # platform without counts.
+      # +gated+ is false on a platform without counts.
       def verdict(previous, current, gated:)
         return "new" if previous.nil?
-        return "ungated" unless gated && counted?(previous, current)
+        return "ungated" unless gated && counted?(previous, current) && [previous, current].none? { _1["loaded"] }
         return "unstable" if unsteady?(previous, current)
 
         regressed?(previous, current) ? "regression" : "pass"

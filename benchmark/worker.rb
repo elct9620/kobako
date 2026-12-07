@@ -34,6 +34,8 @@ module Kobako
         require "kobako"
         require_relative "registry"
         require_relative "measure"
+        require_relative "load"
+        pace
         [*Dir[ROWS], *@requires].each { |file| require File.expand_path(file) }
         File.write(@out, JSON.generate({ "build" => build, "rows" => rows }))
       end
@@ -42,14 +44,23 @@ module Kobako
 
       def rows
         case @mode
-        when "shared" then measure(named.reject(&:alone?)) { |row| Measure.shared(row) }
-        when "alone" then measure(named.select(&:alone?)) { |row| Measure.alone(row) }
+        when "shared" then measure(named.reject(&:alone?)) { |row| Load.steady { Measure.shared(row) } }
+        when "alone" then measure(named.select(&:alone?)) { |row| Load.steady(attempts: 1) { Measure.alone(row) } }
         when "prime" then prime
         else raise ArgumentError, "unknown mode #{@mode}"
         end
       end
 
       def named = @rows.map { |id| Bench.fetch_row(id) }
+
+      # The seconds a sample runs at least and a row waits at most for the
+      # load to fall, and how often a loaded sample is taken, when the driver
+      # set them.
+      def pace
+        ENV["KOBAKO_BENCH_RUN_DURATION"]&.then { |value| Timing.run_duration = Float(value) }
+        ENV["KOBAKO_BENCH_WAIT"]&.then { |value| Load.wait = Float(value) }
+        ENV["KOBAKO_BENCH_ATTEMPTS"]&.then { |value| Load.attempts = Integer(value) }
+      end
 
       # Fill the on-disk cache a primed row's workers share, measuring
       # nothing.
@@ -62,6 +73,8 @@ module Kobako
       # error it raised.
       def measure(rows)
         rows.select { |row| row.runs_on?(Kobako::VERSION) }.to_h do |row|
+          $stdout.puts(row.id)
+          $stdout.flush
           [row.id, yield(row)]
         rescue StandardError => e
           [row.id, { "error" => "#{e.class}: #{e.message}" }]

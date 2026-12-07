@@ -3,10 +3,11 @@
 require_relative "row"
 
 module Kobako
-  # The benchmark that runs two versions side by side in one session and
-  # gates the current one on the counts it shares with the previous. The rows
-  # a session runs use only kobako's public API, so the previous version runs
-  # them too.
+  # The benchmark that measures the current version and gates it on the
+  # counts it shares with the previous release, as that release committed
+  # them or, on a changed machine, as the two measure side by side in one
+  # session. The rows a session runs use only kobako's public API, so the
+  # previous version runs them too.
   module Bench
     # Where the registered rows live; a session loads every file here.
     ROWS = File.join(__dir__, "rows", "**", "*.rb")

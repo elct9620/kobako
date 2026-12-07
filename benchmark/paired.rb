@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "counter"
+require_relative "timing"
 
 module Kobako
   module Bench
@@ -18,7 +19,7 @@ module Kobako
       # Each of +steppers+' values per step over +steps+ turns: their time,
       # then, when +counted+, their counts with the GC off.
       def sides(steps, steppers, counted:)
-        times = in_turns(steps, steppers, TIME)
+        times = in_turns(steps, steppers, TIME, Timing.run_duration)
         return times.map { |side| side.merge("instructions" => nil, "allocations" => nil) } unless counted
 
         times.zip(counted(steps, steppers)).map { |time, counts| time.merge(counts) }
@@ -33,18 +34,32 @@ module Kobako
       end
 
       # The mean of what +read+ moves by across one call of each of
-      # +steppers+, called in turns +steps+ times; a value +read+ cannot
+      # +steppers+, called in turns +steps+ times at least and for
+      # +duration+ seconds, an even number of turns; a value +read+ cannot
       # give is +nil+. Every other turn runs them the other way round, as
       # ABBA, so a drift growing steadily falls on each alike.
-      def in_turns(steps, steppers, read)
+      def in_turns(steps, steppers, read, duration = 0)
         totals = steppers.map { nil }
         indexed = steppers.each_with_index.to_a
-        steps.times do |turn|
+        count = turns(steps, duration) do |turn|
           (turn.odd? ? indexed.reverse : indexed).each do |stepper, index|
             totals[index] = add(totals[index], once(stepper, read))
           end
         end
-        totals.map { |total| per(total, steps) }
+        totals.map { |total| per(total, count) }
+      end
+
+      # Yield each turn number, +steps+ turns at least, for +duration+
+      # seconds, and an even count so each side runs first as often; answer
+      # how many turns ran.
+      def turns(steps, duration)
+        start = Timing.now
+        turn = 0
+        while turn < steps || turn.odd? || Timing.now - start < duration
+          yield turn
+          turn += 1
+        end
+        turn
       end
 
       def per(total, steps) = total.transform_values { |value| value && (value.to_f / steps) }

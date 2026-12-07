@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "etc"
-
 require_relative "counter"
 require_relative "fingerprint"
 require_relative "gate"
@@ -10,32 +8,36 @@ require_relative "summary"
 module Kobako
   module Bench
     # A session's result as the JSON keeps it: raw values only, formatting
-    # left to the report. A session whose load rose past LOAD_LIMIT per
-    # core at its start or its end, or one on a platform without counts,
-    # reports without gating.
+    # left to the report. A session on a platform without counts reports
+    # without gating; under load, each row is judged by its own samples.
     module Result
-      # With about half the cores busy, the spin between a run's caller and
-      # its guest grows the instruction count by up to 5% in one direction,
-      # a drift no spread between starts reveals.
-      LOAD_LIMIT = 0.5
-
       module_function
 
-      # +collected+ maps each version's label to what its workers reported.
-      def build(rows, collected, loads)
+      # +collected+ maps each version's label to what its workers reported,
+      # and +method+ records how the session sampled: its starts and the
+      # seconds a sample ran at least. +sources+ maps each label to the
+      # digest of what its build was made from.
+      def build(rows, collected, loads, method = {}, sources = {})
         builds = collected.transform_values { |side| one_build(side.builds) }
         refuse_one_bundle(builds)
-        gated = gated?(loads)
+        gated = gated?
         {
           "fingerprint" => Fingerprint.collect.merge("load" => loads),
-          "versions" => builds.transform_values { |build| build.except("bundle") },
+          "method" => method,
+          "versions" => versions(builds, sources),
           "gated" => gated,
           "rows" => rows.map { |row| merged(row, collected, gated) }
         }
       end
 
-      def gated?(loads)
-        !Counter.instructions.nil? && loads.all? { |load| load && load / Etc.nprocessors <= LOAD_LIMIT }
+      # True where the platform counts instructions, the session's load
+      # aside: a row measured under load is left ungated on its own.
+      def gated? = !Counter.instructions.nil?
+
+      # Each version's build as the result keeps it: no bundle path, and the
+      # digest of its source.
+      def versions(builds, sources)
+        builds.to_h { |label, build| [label, build.except("bundle").merge("source" => sources[label])] }
       end
 
       # Two versions loading one native extension would gate a build

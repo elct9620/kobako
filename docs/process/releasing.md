@@ -120,6 +120,7 @@ Check these in the release PR before merging, since the merge cannot be undone.
 | confirm each track's version matches intent | a silent bump error |
 | confirm `examples/` were not the release vehicle | examples broken against their pins |
 | read the generated ⚠ BREAKING CHANGES section | a note a reader cannot act on |
+| `benchmark/results.json` measures this release | a next release judged against no baseline |
 
 A wrong version usually means the gem jumped to `1.0.0` or one track inherited the other's `Release-As`.
 

@@ -44,7 +44,16 @@ class KobakoBenchGateTest < Minitest::Test
 
   def test_a_session_that_does_not_gate_judges_no_row
     assert_equal "ungated", GATE.verdict(side, side(instructions: 2000.0), gated: false),
-                 "a session run under load or without counts must gate no row"
+                 "a session on a platform without counts must gate no row"
+  end
+
+  def test_a_row_measured_loaded_on_either_side_is_ungated
+    loaded = side(instructions: 2000.0).merge("loaded" => true)
+
+    assert_equal "ungated", GATE.verdict(side, loaded, gated: true),
+                 "a current side measured on a busy machine must not be judged"
+    assert_equal "ungated", GATE.verdict(side.merge("loaded" => true), side, gated: true),
+                 "a previous side measured on a busy machine must not be judged"
   end
 
   def test_a_row_without_counts_is_ungated

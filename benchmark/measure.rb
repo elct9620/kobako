@@ -4,6 +4,7 @@ require_relative "counter"
 require_relative "paired"
 require_relative "segments"
 require_relative "summary"
+require_relative "timing"
 
 module Kobako
   module Bench
@@ -34,7 +35,7 @@ module Kobako
 
       def timed(row, stepper)
         {
-          "time" => time(row.iterations) { stepper.call },
+          **Timing.latency(Timing.sample(row.iterations) { stepper.call }),
           **(row.instructions ? counts(row.iterations) { stepper.call } : UNCOUNTED),
           **observed(row)
         }
@@ -43,7 +44,7 @@ module Kobako
       # A row's segments, and its references' time.
       def observed(row)
         { "segments" => segments(row),
-          "references" => row.references.transform_values { |reference| reference(row, reference.work) } }
+          "references" => row.references.transform_values { |reference| reference(row, reference) } }
       end
 
       # A row measured against its minus step, the two called in turns: each
@@ -60,8 +61,8 @@ module Kobako
         return reported(row, 1) { stepper(row, 0).call.first } if row.reports_quantities?
 
         {
-          "time" => time(1) { stepper(row, 0).call },
-          "references" => row.references.transform_values { |reference| time(1, &reference.work) }
+          "time" => Timing.time(1) { stepper(row, 0).call },
+          "references" => row.references.transform_values { |reference| Timing.time(1, &reference.work) }
         }
       end
 
@@ -92,18 +93,10 @@ module Kobako
       end
 
       def created(side, rate)
-        start = now
+        start = Timing.now
         sandbox = side.sandbox.call(rate)
-        create = now - start
+        create = Timing.now - start
         [side.step.call(sandbox), create]
-      end
-
-      # Seconds per call of +block+ over +steps+ calls; the block takes no
-      # argument, so a reference lambda runs as written.
-      def time(steps, &block)
-        start = now
-        steps.times { block.call }
-        (now - start) / steps
       end
 
       def counts(steps, &block)
@@ -134,12 +127,23 @@ module Kobako
         samples.first.keys.to_h { |key| [key, samples.sum { |sample| sample[key] } / samples.size] }
       end
 
-      def reference(row, work)
-        WARMUP.times { work.call }
-        time(row.iterations, &work)
+      # A reference's time. Work run in another process answers its own,
+      # so the requests that reach it are not timed.
+      def reference(row, reference)
+        return reference.work.time(row.iterations) if reference.work.respond_to?(:time)
+
+        local(row, reference)
       end
 
-      def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      # A reference's time, reduced by its minus work the way the row is.
+      def local(row, reference)
+        steppers = [reference.work, reference.minus].compact
+        WARMUP.times { steppers.each(&:call) }
+        return Timing.mean(Timing.sample(row.iterations, &reference.work)) unless reference.minus
+
+        step, minus = Paired.sides(row.iterations, steppers, counted: false)
+        Paired.difference(step, minus, row.per)["time"]
+      end
     end
   end
 end

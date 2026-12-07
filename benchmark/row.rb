@@ -23,9 +23,13 @@ module Kobako
     # divided by +per+, the times the step repeats the part it measures.
     class Row < Data.define(:id, :title, :unit, :sandbox, :step, :fresh, :references, :quantities,
                             :instructions, :since, :worker, :cache, :iterations, :minus, :per)
-      # A plain-Ruby way of doing the row's work: +title+ says what it is to
-      # a reader of the report, +work+ does it once.
-      Reference = Data.define(:title, :work)
+      # Another way of doing the row's work: +title+ says what it is to a
+      # reader of the report, +work+ does it once, and +minus+, when given,
+      # is the work it is reduced by, as the row's own minus step reduces
+      # the row, so both are read by one method.
+      Reference = Data.define(:title, :work, :minus) do
+        def initialize(title:, work:, minus: nil) = super
+      end
 
       # The step a row's values are reduced by, on a Sandbox +sandbox+
       # builds; either left out is the row's own.
