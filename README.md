@@ -227,14 +227,20 @@ sandbox.bind("Cfg::Settings", ThemeReader.new) # not AppConfig itself
 
 ## Performance
 
-Figures are order-of-magnitude on macOS arm64 with Ruby 3.4.7. The [benchmark]
-page sets each cost against plain Ruby and the previous release.
+The [benchmark] page compares kobako with process isolation and with CRuby.
+This is its summary:
 
-| Phase | Cost |
-|---|---|
-| first `Sandbox.new` per machine (JIT, then disk-cached) | ~500 ms |
-| later `Sandbox.new` | ~3 µs |
-| warm `#eval` with one Service call | ~62 µs |
+<!-- benchmark-summary:begin -->
+- A warm start of a Code Mode step takes 410 µs. 99% of these steps take at most 640 µs.
+- A cold start takes 460 µs in a process that already built a Sandbox. A forked child takes 1.49 ms, and a spawned Ruby process takes 140 ms.
+- The first cold start in a new process takes 10 ms. The first on a machine takes 850 ms, because kobako compiles the Guest Binary and caches it on disk.
+- An idle Sandbox uses 3.6 KiB of memory. An idle forked child uses 4.92 MiB.
+- kobako stops an infinite loop at most 12 ms after its timeout. A `SIGKILL` stops a child process in 1.42 ms.
+- With `gvl: :release`, one compute run per core takes 9.1 ms when all run at the same time. One forked child per core takes 11.6 ms.
+- The mruby VM runs the loop script in 4.5 ms. This is 6.0× the time of CRuby with YJIT off.
+
+These values are from Apple M3 Max with ruby 3.4.7 and kobako 0.33.0.
+<!-- benchmark-summary:end -->
 
 [benchmark]: https://github.com/elct9620/kobako/tree/main/benchmark
 

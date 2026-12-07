@@ -1,186 +1,257 @@
 # kobako Benchmark
 
-This page shows what kobako costs an agent framework choosing a sandbox, measured on one machine.
-`rake bench` writes every number to `results.json`, and `rake bench:readme` writes this page from it.
+This page shows the cost of kobako for an agent framework that chooses a sandbox.
+[RESULTS.md](RESULTS.md) gives all measurements.
 
-| Section | Answers |
+## Summary
+
+- A warm start of a Code Mode step takes 410 µs. 99% of these steps take at most 640 µs.
+- A cold start takes 460 µs in a process that already built a Sandbox. A forked child takes 1.49 ms, and a spawned Ruby process takes 140 ms.
+- The first cold start in a new process takes 10 ms. The first on a machine takes 850 ms, because kobako compiles the Guest Binary and caches it on disk.
+- An idle Sandbox uses 3.6 KiB of memory. An idle forked child uses 4.92 MiB.
+- kobako stops an infinite loop at most 12 ms after its timeout. A `SIGKILL` stops a child process in 1.42 ms.
+- With `gvl: :release`, one compute run per core takes 9.1 ms when all run at the same time. One forked child per core takes 11.6 ms.
+- The mruby VM runs the loop script in 4.5 ms. This is 6.0× the time of CRuby with YJIT off.
+
+## Test Environment
+
+The values apply only to this machine and these versions.
+
+| Component | Version |
 |---|---|
-| Environment | Where the numbers come from |
-| Reading the Tables | What each column means |
-| Headline | What a step, a session, and a runaway script cost |
-| Micro | What each part of a step costs against plain Ruby |
-| Release Changes | What moved since the previous release |
+| Hardware | Apple M3 Max, 16 cores |
+| Operating system | Darwin 27.0.0 |
+| Ruby | 3.4.7 |
+| YJIT | off |
+| kobako | 0.33.0 (`455a45308`) |
+| wasmtime | 51.0.0 |
 
-## Environment
+## Method
 
-The numbers hold only for the machine and versions below.
+The benchmark repeats one measurement cycle 10 times:
 
-| Field | Value |
-|---|---|
-| CPU | Apple M3 Max |
-| Cores | 16 |
-| OS | Darwin 27.0.0 |
-| Ruby | ruby 3.4.7 (2025-10-08 revision 7a5688e2a2) +PRISM [arm64-darwin24] |
-| Load average | 3.87 → 3.95 |
-| kobako | 0.32.0 (`c5b73663b`) |
-| Previous release | none |
-| wasmtime | 50.0.3 |
-| Gated | yes |
+1. Start a worker process for this release.
+2. Run 3 warm-up steps for each measurement. The first cold start in a process has no warm-up.
+3. Before each measurement, wait until the load average is at most 0.5 per core.
+4. Run each measurement for at least 1 s and at least its set number of steps. Record the time of each step.
+5. If the load average was above 0.5 per core at the start or the end, do the measurement again, up to 3 times.
 
-## Reading the Tables
+The values of the previous release come from its committed result, on the same machine.
+If the machine or Ruby changes, `rake bench:ab` runs the two releases in one session, in alternate order.
 
-Each result table reads the same way.
+Each value is the median of the 10 results, as `benchmark_driver --repeat-result median` gives it.
+p50 and p99 are the median and the 99th percentile of the step times in one result.
+The value after ± is the coefficient of variation (CV) of the 10 kobako results.
+The CV sets how many significant figures a kobako value shows.
+The values of the other setups have 3 significant figures.
+A ratio below 1× shows that kobako uses less than the other setup.
 
-| Term | Means |
-|---|---|
-| Value | The median across worker starts |
-| Against | How many times each reference the value is |
-| Previous | The value over the previous release's |
-| new | No previous release ran the row |
-| unstable | Its counts spread too far to gate |
-| upper bound | The largest value, never compared |
+`rake bench` writes all values to `results.json`. `rake bench:readme` writes this page from that file.
 
-## Headline
+## Code Mode Step
 
-### Code Mode Step
+An agent in Code Mode writes one script for each step, and the script calls tools.
+All comparisons on this page run this script, unless a section gives a different one.
+The tools are Services that give fixed data from memory, so no step uses the network.
 
-One step runs an agent's script on a reused Sandbox, calling its tools four times.
+```ruby
+urls = ["https://docs.example.com/a", "https://docs.example.com/b"]
+pages = urls.map { |url| WebFetch::Client.get(url) }
 
-| Row | Value | Against | Previous |
+notes = pages.map do |page|
+  words = page["body"].split(" ")
+  {
+    "url" => page["url"],
+    "status" => page["status"],
+    "words" => words.size,
+    "top" => words.uniq.first(3)
+  }
+end
+
+KV::Store.set("words", notes.inject(0) { |sum, note| sum + note["words"] })
+total = KV::Store.get("words")
+
+{
+  "pages" => notes.size,
+  "words" => total,
+  "ok" => notes.all? { |note| note["status"] == 200 },
+  "notes" => notes
+}
+```
+
+## Isolation Comparison
+
+kobako and two types of process isolation run the same work. Lower is better.
+
+### Latency
+
+A cold start builds a new instance and runs one Code Mode step in it. A warm start runs one more step in the same instance. The stop time is how long an infinite loop continues after the setup starts to stop it.
+
+| Setup | Cold start | Warm start | Stop time, max |
 |---|---|---|---|
-| One Code Mode step | 449 µs | 4.4× CRuby, 0.26× fork | new |
+| Forked child | 1.49 ms | n/a | 1.42 ms |
+| Spawned Ruby process | 140 ms | n/a | 1.42 ms |
+| kobako | 460 µs ± 4.1% | 410 µs ± 1.1% | 12 ms ± 7.4% |
 
-| Row | Measures |
+A process runs only one step, so it has no warm start (n/a). For kobako, the stop time is the time after its 50 ms timeout. For a process, the stop time is from `SIGKILL` until the parent gets its exit status. The kobako cold start is in a process that already built a Sandbox. The Summary gives the first cold start. Each child process starts from a small Ruby process that has no Sandbox.
+
+### Idle Memory
+
+Each instance runs one Code Mode step and then stays alive with no work. The value is the memory that the instance does not share with other instances.
+
+| Setup | Memory per idle instance |
 |---|---|
-| One Code Mode step | time per step |
+| Forked child | 4.92 MiB |
+| Spawned Ruby process | 20.5 MiB |
+| kobako | 3.6 KiB ± 8.0% |
 
-| Reference | Means |
-|---|---|
-| CRuby | CRuby running the same script, no isolation |
-| fork | The same script in a forked child, process isolation |
+The measurement is `phys_footprint` on macOS and `RssAnon` on Linux. It does not include the pages that a forked child shares with its parent, or shared library code. The benchmark keeps 1000 Sandboxes, or 5 child processes, alive at the same time.
 
-### New Session
+### Parallel Runs
 
-A new session waits from building its Sandbox to its first step, by what is already cached.
+Each setup runs one script per CPU core at the same time. The value is the time until all runs finish.
 
-| Row | Value | Against | Previous |
+| Setup | Compute runs | Tool-call runs |
+|---|---|---|
+| Forked child per core | 11.6 ms | 11.0 ms |
+| kobako, `gvl: :release` | 9.1 ms ± 4.7% | 7.66 ms ± 0.86% |
+
+A compute run adds the squares of 20,000 numbers. A tool-call run makes 21 calls to the key-value tool. kobako uses one Thread and one Sandbox for each run. The time of a forked child includes its fork.
+
+### Memory of Waiting Sessions
+
+Each session runs one step and then waits for an answer, as an agent waits for an LLM. Each forked child does the same. The value is the memory that each session does not share while all sessions wait.
+
+| Sessions waiting | kobako | Forked child | kobako ÷ Forked child |
 |---|---|---|---|
-| First session on the machine | 868 ms | 6.2× spawn | new |
-| First session in a process | 3.58 ms | 0.026× spawn | new |
-| Another session in the process | 479 µs | 0.0035× spawn | new |
+| 10 | 200 KiB ± 14% | 4.86 MiB | 0.049× |
+| 100 | 250 KiB ± 5.0% | 5.20 MiB | 0.047× |
+| 1000 | 300 KiB ± 11% | 6.08 MiB | 0.046× |
 
-| Row | Measures |
-|---|---|
-| First session on the machine | time to the first step |
-| First session in a process | time to the first step |
-| Another session in the process | time to the first step |
+### CPU of Waiting Sessions
 
-| Reference | Means |
-|---|---|
-| spawn | Spawning `ruby -e nil` and waiting for it, a subprocess sandbox's boot |
+The same sessions and forked children wait. The value is the CPU time that all of them use together in each second that they wait.
 
-### Sessions Together
-
-Many sessions share one process, waiting on a model or running one per core at once.
-
-| Row | Value | Against | Previous |
+| Sessions waiting | kobako | Forked child | kobako ÷ Forked child |
 |---|---|---|---|
-| 10 sessions waiting on a model | 424 KiB resident, 1.29 ms cpu | 27× threads resident, 1.5× threads cpu | new |
-| 100 sessions waiting on a model | 426 KiB resident, 912 µs cpu | 26× threads resident, 1.4× threads cpu | new |
-| 1000 sessions waiting on a model | 462 KiB resident, 722 µs cpu | 29× threads resident, 0.92× threads cpu | new |
-| One compute run per core at once, gvl: :hold | 77.2 ms | 1.0× single, 6.0× CRuby | new |
-| One compute run per core at once, gvl: :release | 10.2 ms | 0.13× single, 0.80× CRuby | new |
-| One tool-calls run per core at once, gvl: :hold | 6.00 ms | 1.2× single, 8.8× CRuby | new |
-| One tool-calls run per core at once, gvl: :release | 9.30 ms | 1.9× single, 13× CRuby | new |
+| 10 | 2 ms ± 36% | 0 ns | — |
+| 100 | 2 ms ± 21% | 0 ns | — |
+| 1000 | 2 ms ± 34% | 0 ns | — |
 
-| Row | Measures |
-|---|---|
-| 10 sessions waiting on a model | memory per session, CPU per second waited |
-| 100 sessions waiting on a model | memory per session, CPU per second waited |
-| 1000 sessions waiting on a model | memory per session, CPU per second waited |
-| One compute run per core at once, gvl: :hold | time for every core's run |
-| One compute run per core at once, gvl: :release | time for every core's run |
-| One tool-calls run per core at once, gvl: :hold | time for every core's run |
-| One tool-calls run per core at once, gvl: :release | time for every core's run |
+The benchmark reads the CPU time of each forked child from outside, so the child stays asleep.
 
-| Reference | Means |
-|---|---|
-| threads | As many plain Ruby Threads waiting on the same model |
-| single | The same runs one by one on one Thread |
-| CRuby | Plain Ruby Threads running the same script |
+## Cost Breakdown
 
-### Runaway Script
+These tables show where the time of a step goes, and how much the step time changes.
 
-A script that never ends is stopped, while a neighbour on another Thread keeps working.
+### Step Segments
 
-| Row | Value | Against | Previous |
+The trace of a recorded run divides each step into segments. Setup builds the instance, Guest runs the script, Service runs the tools, and Wait is time off the CPU.
+
+| Step | Total | Setup | Guest | Service | Wait |
+|---|---|---|---|---|---|
+| Code Mode step | 410 µs ± 1.1% | 28.6 µs | 379 µs | 92.0 µs | 15.1 µs |
+| Cold start, process already built a Sandbox | 460 µs ± 4.1% | 29.5 µs | 351 µs | 61.0 µs | 15.4 µs |
+| `run` of a preloaded entry point | 110 µs ± 6.1% | 18.5 µs | 64.6 µs | 0 ns | 0 ns |
+| Step that raises an error to the host | 100 µs ± 4.1% | — | — | — | — |
+| Hash of 1000 entries as the result | 980 µs ± 4.0% | 29.2 µs | 680 µs | 0 ns | 0 ns |
+
+Total is the mean time of a step without a recording. The segments are medians of 10 recorded runs. Guest includes the time of the Service calls, so the segments do not add up to Total.
+
+### Latency Distribution
+
+The values are the mean and two percentiles of the step times.
+
+| Step | Mean | p50 | p99 |
 |---|---|---|---|
-| A runaway loop past its timeout | 12.3 ms overshoot | 5.0× kill overshoot | new |
-| A memory bomb up to its cap | 911 µs stop | — | new |
-| A Code Mode step beside a runaway loop, gvl: :hold | 448 µs step | 1.0× alone step | new |
-| A Code Mode step beside a runaway loop, gvl: :release | 432 µs step | 1.0× alone step | new |
+| Code Mode step | 410 µs ± 1.1% | 402 µs ± 0.67% | 640 µs ± 3.3% |
+| Cold start, process already built a Sandbox | 460 µs ± 4.1% | 440 µs ± 3.0% | 810 µs ± 9.3% |
+| `run` of a preloaded entry point | 110 µs ± 6.1% | 110 µs ± 3.6% | 200 µs ± 27% |
+| Step that raises an error to the host | 100 µs ± 4.1% | 99 µs ± 2.6% | 300 µs ± 11% |
+| Hash of 1000 entries as the result | 980 µs ± 4.0% | 970 µs ± 3.7% | 1 ms ± 10% |
 
-| Row | Measures |
-|---|---|
-| A runaway loop past its timeout | time past the deadline |
-| A memory bomb up to its cap | time until it stops |
-| A Code Mode step beside a runaway loop, gvl: :hold | time per step |
-| A Code Mode step beside a runaway loop, gvl: :release | time per step |
+Each worker start gives its own p50 and p99. The table shows the median of the 10 starts.
 
-| Reference | Means |
-|---|---|
-| kill | A spinning child process killed, from the signal to its reaping |
-| alone | The same step with no runaway beside it |
+## Scaling
 
-## Micro
+These tables show how time and memory increase with more runs, larger payloads, and more instances. Other setups have no equivalent values, so the tables compare them with the previous release.
 
-Each micro row varies one part of a Code Mode step.
+### Compute Scaling
 
-| Row | Value | Against | Previous |
+Each compute run adds the squares of 20,000 numbers. The value is the time until all runs finish.
+
+| Runs | Sequential | `gvl: :release` | `gvl: :hold` |
 |---|---|---|---|
-| A Service call | 11.7 µs | 146× method | new |
-| A Service yielding to the guest's block | 4.51 µs | 64× yield | new |
-| A 1 KiB String as the result | 93.5 µs | 111× MessagePack | new |
-| A 32 KiB String as the result | 142 µs | 68× MessagePack | new |
-| A 1 MiB less 1 KiB String as the result | 513 µs | 8.5× MessagePack | new |
-| Granting an invocation a mount and a network | 15.7 µs | 0.038× none | new |
-| Reading a mounted 4 KiB file again | 24.4 µs | 1.2× file | new |
-| A TCP connection through a network entry | 90.6 µs | 0.94× socket | new |
-| Recording a Code Mode step | 946 ns | 0.0022× unrecorded | new |
-| A loop-bound script | 4.83 ms | 6.5× CRuby | new |
-| A string-bound script | 345 µs | 4.9× CRuby | new |
+| 1 | 4.58 ms | 4.7 ms ± 1.5% | 4.7 ms ± 2.7% |
+| 2 | 9.21 ms | 4.8 ms ± 1.2% | 9.4 ms ± 4.7% |
+| 4 | 18.4 ms | 5.0 ms ± 6.2% | 19 ms ± 1.3% |
+| 8 | 37.2 ms | 5 ms ± 11% | 37 ms ± 2.3% |
+| One per core | 73.0 ms | 9.1 ms ± 4.7% | 73.5 ms ± 0.71% |
+| One per core, one shared Sandbox | n/a | 10 ms ± 20% | n/a |
 
-| Row | Measures |
+Sequential runs use one Thread. The other runs use one Thread for each run, and one Sandbox for each run unless the Sandbox is shared.
+
+### Tool-Call Scaling
+
+Each tool-call run makes 21 calls to the key-value tool. The value is the time until all runs finish.
+
+| Runs | Sequential | `gvl: :release` | `gvl: :hold` |
+|---|---|---|---|
+| 1 | 541 µs | 580 µs ± 3.1% | 350 µs ± 3.4% |
+| 2 | 1.09 ms | 750 µs ± 5.5% | 700 µs ± 10% |
+| 4 | 2.14 ms | 1.4 ms ± 5.8% | 1.4 ms ± 3.9% |
+| 8 | 4.35 ms | 3.1 ms ± 3.8% | 3 ms ± 11% |
+| One per core | 8.67 ms | 7.66 ms ± 0.86% | 5.5 ms ± 1.6% |
+| One per core, one shared Sandbox | n/a | 7.7 ms ± 3.0% | n/a |
+
+Sequential runs use one Thread. The other runs use one Thread for each run, and one Sandbox for each run unless the Sandbox is shared.
+
+### Payload Size
+
+The time that one String argument or result adds to a step.
+
+| String size | Argument | Result |
+|---|---|---|
+| 64 B | 300 ns ± 1200% | 2 µs ± 27% |
+| 1 KiB | 800 ns ± 86% | 2 µs ± 93% |
+| 64 KiB | 31 µs ± 7.7% | 33 µs ± 8.0% |
+| 1 MiB less 1 KiB | 320 µs ± 5.1% | 370 µs ± 6.3% |
+
+### Instance Count
+
+The memory that each idle Sandbox does not share.
+
+| Idle Sandboxes | Memory per Sandbox |
 |---|---|
-| A Service call | time per call |
-| A Service yielding to the guest's block | time per yield |
-| A 1 KiB String as the result | time per step |
-| A 32 KiB String as the result | time per step |
-| A 1 MiB less 1 KiB String as the result | time per step |
-| Granting an invocation a mount and a network | time added to a step |
-| Reading a mounted 4 KiB file again | time per read |
-| A TCP connection through a network entry | time per connection |
-| Recording a Code Mode step | time added to a step |
-| A loop-bound script | time per step |
-| A string-bound script | time per step |
+| 10 | 2 KiB ± 37% |
+| 100 | 4 KiB ± 34% |
+| 1000 | 3.6 KiB ± 8.0% |
 
-| Reference | Means |
-|---|---|
-| method | A Ruby method call |
-| yield | A Ruby method yielding to a block |
-| MessagePack | The same String packed and unpacked by MessagePack |
-| none | The same step granted nothing |
-| file | `File.read` of the same file on the host |
-| socket | `Socket.tcp` to the same server, read and closed |
-| unrecorded | The same step with `sample_rate: 0` |
-| CRuby | CRuby running the same script |
+### Noisy Neighbor
 
-## Release Changes
+One Thread runs Code Mode steps. Another Thread runs a loop that stops at its 500 ms timeout. The value is the time of one step.
 
-<!-- whats-changed:begin -->
-The maintainer writes this section after reading the results.
+| GVL mode | No loop | Loop on another Thread |
+|---|---|---|
+| `gvl: :hold` | 423 µs | 440 µs ± 5.6% |
+| `gvl: :release` | 488 µs | 490 µs ± 4.5% |
 
-| Change | Detail |
-|---|---|
-| Rows | none described yet |
-<!-- whats-changed:end -->
+## mruby VM vs. CRuby
+
+The mruby VM of the guest and CRuby run the same script. The last column is kobako divided by CRuby.
+
+### Execution Time
+
+Each script runs in a reused Sandbox and in CRuby. The value is the time of the script less the time of an empty script.
+
+| Script | kobako | CRuby | kobako ÷ CRuby |
+|---|---|---|---|
+| Loop script | 4.5 ms ± 1.1% | 741 µs | 6.0× |
+| String script | 240 µs ± 3.0% | 73.6 µs | 3.3× |
+| `puts` of one line | 2 µs ± 13% | 200 ns | 10× |
+| Raise and rescue of one exception | 3.1 µs ± 3.7% | 819 ns | 3.8× |
+| One Regexp match | 10 µs ± 2.2% | 570 ns | 17× |
+| One `JSON.generate` of a small document | 5.93 µs ± 0.94% | 487 ns | 12× |
+| One `JSON.parse` of the same document | 5.3 µs ± 1.2% | 702 ns | 7.5× |
+
+The loop script adds the squares of 20,000 numbers. The string script changes and joins 200 lines of text. A row for one operation runs the operation K times in a script and divides the value by K. In CRuby, `puts` writes to a StringIO. CRuby runs with YJIT off. CRuby uses C extensions for Regexp and JSON, so those rows compare two implementations.

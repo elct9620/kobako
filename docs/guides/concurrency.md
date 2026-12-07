@@ -115,8 +115,8 @@ sandbox = Kobako::Sandbox.new(gvl: :release)
 
 | Mode | Throughput | Pays |
 |---|---|---|
-| `:hold` (default) | about 15-20k `#eval`/s in aggregate, at any `Thread` count | a long run waits for its turn at the GVL |
-| `:release` | scales compute-bound scripts with `Thread`s | a handoff at every service call |
+| `:hold` (default) | runs at once take as long as one by one, at any `Thread` count | a long run waits for its turn at the GVL |
+| `:release` | scales compute-bound scripts with `Thread`s, about 8× on 16 cores | a handoff at every service call |
 
 The mode is fixed per sandbox. Isolation, handles, captures, and outcomes stay
 the same. Dispatch-heavy scripts match or trail `:hold` under `:release`;
