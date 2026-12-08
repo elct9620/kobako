@@ -112,7 +112,7 @@ Each part owns one concern. Its dependencies on other kobako parts may only poin
 |---|---|---|
 | `kobako-transport` | the Envelope and the ABI's values | none, ever |
 | `kobako-codec` | the payload Codecs, one namespace and feature per Codec | transport |
-| `kobako-runtime` | the contract: `Runtime`, `DispatchHandler`, `Yielder`, `Profile`, `Limits`, `Snapshot`, `Grant`, `Network`, `Policy`, `Backends`, `Errno`, `error` | transport |
+| `kobako-runtime` | the contract: `Runtime`, `DispatchHandler`, `Yielder`, `Profile`, `Limits`, `Snapshot`, `Grant`, `Network`, `Policy`, `Stack`, `Resolver`, `Errno`, `error` | transport |
 | `kobako-runtime` | what a sampled run records into: `Recorder`, `TraceBuffer` | transport |
 | `kobako-runtime` | what every Driver keeps: `endpoint`, `cred`, `vfs`, `security`, `Mount`, Filesystems, `net` | transport |
 | `kobako-runtime` | what those wait and count on: `sched`, `fork`, `wait`, `locking`, `memcg` | transport |
@@ -171,7 +171,7 @@ An assembly composes replaceable parts around the fixed pillar. Each line names 
 ```
 Sandbox        = host model . Wasm Driver . kobako-runtime . Guest Binary
 Wasm Driver    = Engine + preview1, preview2 encodings   (kobako-wasmtime)
-kobako-runtime = host ABI endpoint + VFS + socket layer + L7 proxy + Backends
+kobako-runtime = host ABI endpoint + VFS + socket layer + nameserver + L7 proxy
 Guest Binary   = guest ABI endpoint + guest model + gems (kobako-wasm)
 host model     = Frontend + Codec                        (ext/ + lib/ | kobako)
 guest model    = flows + Codec                           (kobako-mruby | own Guest)

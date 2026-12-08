@@ -15,7 +15,6 @@ experimental, so the runtime promises it nothing here.
 - `crates/kobako-runtime/src/limits.rs`
 - `crates/kobako-runtime/src/policy.rs`
 - `crates/kobako-runtime/src/mount.rs`
-- `crates/kobako-runtime/src/net/backends.rs`
 - `crates/kobako-runtime/src/net/connections.rs`
 - `crates/kobako-runtime/src/net/lookup.rs`
 - `crates/kobako-runtime/src/net/mock.rs`
@@ -103,25 +102,6 @@ against it.
 
 ```rust
 pub enum Profile {}
-```
-
-## `Backends`
-
-What every network entry of an Invocation dials and looks names up through,
-beneath the rules its entries make.
-
-```rust
-pub struct Backends {}
-```
-
-## `Backends::new`
-
-Dial through one network stack and look names up through one resolver.
-
-```rust
-impl Backends {
-    pub fn new(stack: Arc<dyn Stack>, resolver: Arc<dyn Resolver>) -> Self {}
-}
 ```
 
 ## `process_connections`

@@ -108,7 +108,7 @@ endpoint "api.example.com", port: 443
 - `crates/kobako-wasmtime/src/preview2/host.rs`
 - `crates/kobako-wasmtime/src/preview2/http.rs`
 - `crates/kobako-wasmtime/src/preview2/sockets.rs`
-- `crates/kobako-wasmtime/tests/integration/network_backends.rs`
+- `crates/kobako-wasmtime/tests/integration/network_stack.rs`
 
 ## `NW-001` An entry after the first invocation is refused
 
@@ -2652,7 +2652,7 @@ endpoint "api.example.com", port: 443
 | When | the script sends a request that sets no timeout of its own |
 | Then | the run ends at its deadline with `Kobako::TimeoutError` |
 
-## `NW-211` A Host App's own backends dial and resolve beneath the rules
+## `NW-211` A Host App's own stack and resolver dial and resolve beneath the rules
 
 | Attribute | Value |
 | --- | --- |
