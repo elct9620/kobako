@@ -229,7 +229,7 @@ impl Invocation {
         net_request.body = request.link.body.clone();
         net_request.timeouts = request.timeouts;
         let cred = self.wasi().cred();
-        match self.network().send(cred, net_request) {
+        match self.wasi().send(net_request) {
             Ok(exchange) => {
                 let file = Arc::new(Mutex::new(exchange.alloc_response_file(cred)));
                 FutureState::Sent(exchange, file)
@@ -657,7 +657,7 @@ impl HttpHost for Invocation {
     ) -> Result<FutureIncomingResponse, error::HttpError> {
         let mut request = request.0;
         request.timeouts = options.unwrap_or_default().0;
-        if self.wasi().network().is_none() {
+        if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::HTTPRequestDenied.into());
         }
         let Some(room) = self.wasi().table().reserve_producer() else {

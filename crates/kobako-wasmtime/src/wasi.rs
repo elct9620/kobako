@@ -43,9 +43,15 @@ pub(crate) struct Wasi {
     walk_guard: WalkGuard,
     descriptors: Descriptors,
     table: preview2::Table,
-    /// The network the Invocation's Grants make, where every socket and
-    /// lookup is made; none without a network Grant.
-    network: Option<Net>,
+    /// The network namespace the Invocation's Grants make, as a task reaches
+    /// its own through `nsproxy->net_ns`, where every socket, lookup, and
+    /// request is made; none without a network Grant.
+    net_ns: Option<NetNs>,
+    /// The connections the Invocation holds open, charged as a task's pids
+    /// cgroup charges it, apart from its namespace.
+    open_connections: Arc<OpenConnections>,
+    /// The connections the Invocation may still make.
+    connection_budget: Arc<ConnectionBudget>,
     clocks: Clocks,
     stdout: Arc<PipeInodeInfo>,
     stderr: Arc<PipeInodeInfo>,
@@ -68,7 +74,9 @@ impl Wasi {
             config.profile,
             grants,
         )?;
-        wasi.network = to_network(grants, config)?;
+        wasi.net_ns = to_net_ns(grants, config)?;
+        wasi.open_connections = OpenConnections::new(config.limits.open_connection_limit);
+        wasi.connection_budget = ConnectionBudget::new(config.limits.connection_limit);
         Ok(wasi)
     }
 
@@ -217,7 +225,9 @@ impl Wasi {
             walk_guard,
             descriptors,
             table,
-            network: None,
+            net_ns: None,
+            open_connections: OpenConnections::new(None),
+            connection_budget: ConnectionBudget::new(None),
             clocks,
             stdout,
             stderr,
@@ -252,8 +262,55 @@ impl Wasi {
         &mut self.table
     }
 
-    pub(crate) fn network(&self) -> Option<&Net> {
-        self.network.as_ref()
+    /// The network namespace the Invocation's Grants make; none without a
+    /// network Grant.
+    pub(crate) fn net_ns(&self) -> Option<&NetNs> {
+        self.net_ns.as_ref()
+    }
+
+    /// The network namespace a socket, a lookup, or a request is made in,
+    /// which its call checked was there.
+    pub(crate) fn joined_net_ns(&self) -> &NetNs {
+        self.net_ns
+            .as_ref()
+            .expect("a socket, a lookup, or a request is only made with a network")
+    }
+
+    /// Connect `sock` to `addr` as the guest, charging the Invocation's
+    /// connections.
+    pub(crate) fn connect(
+        &self,
+        sock: &dyn ProtoOps,
+        addr: Option<SocketAddr>,
+    ) -> Result<(), Errno> {
+        sys_connect(
+            &self.joined_net_ns().namespace,
+            &self.cred,
+            sock,
+            addr,
+            &self.open_connections,
+            &self.connection_budget,
+        )
+    }
+
+    /// Ask the nameserver for `name`, charging the Invocation's connections.
+    pub(crate) fn resolve(&self, name: &str) -> Result<Arc<NameLookup>, LookupError> {
+        self.joined_net_ns().nameserver.resolve(
+            name,
+            &self.open_connections,
+            &self.connection_budget,
+        )
+    }
+
+    /// Send `request` through the L7 proxy as the guest, charging the
+    /// Invocation's connections.
+    pub(crate) fn send(&self, request: OutgoingRequest) -> Result<Arc<Exchange>, HttpError> {
+        self.joined_net_ns().l7_proxy.send(
+            &self.cred,
+            request,
+            &self.open_connections,
+            &self.connection_budget,
+        )
     }
 
     pub(crate) fn descriptors_mut(&mut self) -> &mut Descriptors {
@@ -294,61 +351,20 @@ impl Wasi {
     }
 }
 
-/// The network an Invocation reaches, as a task reaches its network
-/// namespace through its `nsproxy` and is charged through its cgroup: the
-/// namespace its sockets live in, the nameserver and the L7 proxy that run
-/// there, and the connections it holds open and may still make.
-pub(crate) struct Net {
+/// One Invocation's network namespace, as `nsproxy->net_ns` names a task's:
+/// the namespace its sockets live in, with the nameserver and the L7 proxy
+/// that run there, as Linux keeps each pernet subsystem's state with its
+/// `struct net`.
+pub(crate) struct NetNs {
     pub(crate) namespace: Arc<Namespace>,
     pub(crate) nameserver: Arc<Nameserver>,
     pub(crate) l7_proxy: L7Proxy,
-    pub(crate) open_connections: Arc<OpenConnections>,
-    pub(crate) budget: Arc<ConnectionBudget>,
 }
 
-impl Net {
-    /// Connect `sock` to `addr` as `cred`, charging the Invocation's
-    /// connections.
-    pub(crate) fn connect(
-        &self,
-        cred: &Cred,
-        sock: &dyn ProtoOps,
-        addr: Option<SocketAddr>,
-    ) -> Result<(), Errno> {
-        sys_connect(
-            &self.namespace,
-            cred,
-            sock,
-            addr,
-            &self.open_connections,
-            &self.budget,
-        )
-    }
-
-    /// Ask the nameserver for `name`, charging the Invocation's connections.
-    pub(crate) fn resolve(&self, name: &str) -> Result<Arc<NameLookup>, LookupError> {
-        self.nameserver
-            .resolve(name, &self.open_connections, &self.budget)
-    }
-
-    /// Send `request` through the L7 proxy as `cred`, charging the
-    /// Invocation's connections.
-    pub(crate) fn send(
-        &self,
-        cred: &Arc<Cred>,
-        request: OutgoingRequest,
-    ) -> Result<Arc<Exchange>, HttpError> {
-        self.l7_proxy
-            .send(cred, request, &self.open_connections, &self.budget)
-    }
-}
-
-/// The network an invocation's Grants make, one namespace for every entry
+/// The network namespace an invocation's Grants make, one for every entry
 /// with its nameserver and L7 proxy, dialing through `config`'s stack and
-/// asking its resolver, each connection counted against the run's
-/// `open_connection_limit` while open and its `connection_limit` in all. No
-/// network Grant makes none.
-fn to_network(grants: &[Grant], config: &Config) -> Result<Option<Net>, EntryError> {
+/// asking its resolver. No network Grant makes none.
+fn to_net_ns(grants: &[Grant], config: &Config) -> Result<Option<NetNs>, EntryError> {
     let entries = grants
         .iter()
         .filter_map(|grant| match grant {
@@ -361,12 +377,10 @@ fn to_network(grants: &[Grant], config: &Config) -> Result<Option<Net>, EntryErr
     }
     let (namespace, nameserver, l7_proxy) =
         setup_net(entries, config.stack.clone(), config.resolver.clone())?;
-    Ok(Some(Net {
+    Ok(Some(NetNs {
         namespace,
         nameserver,
         l7_proxy,
-        open_connections: OpenConnections::new(config.limits.open_connection_limit),
-        budget: ConnectionBudget::new(config.limits.connection_limit),
     }))
 }
 

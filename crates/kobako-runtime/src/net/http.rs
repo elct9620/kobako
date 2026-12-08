@@ -1359,7 +1359,7 @@ mod tests {
 
     use super::super::stack::testing::{CountsDials, StallsLookups};
     use super::*;
-    use crate::net::testing::Net;
+    use crate::net::testing::Invocation;
     use crate::net::{HostInet, Stack};
     use crate::network::Protocol;
     use crate::network::{Builder, Endpoint, Network};
@@ -1480,18 +1480,18 @@ mod tests {
     }
 
     /// A network whose one entry holds `endpoints`.
-    fn network(endpoints: Vec<Endpoint>) -> Net {
+    fn network(endpoints: Vec<Endpoint>) -> Invocation {
         let mut entry = Builder::default();
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
         });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        Net::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
+        Invocation::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
     }
 
     /// A network whose one entry holds `endpoints`, over a host that counts
     /// each dial it is asked for, so a request sending nothing dials nothing.
-    fn counting_network(endpoints: Vec<Endpoint>) -> (Net, Arc<CountsDials>) {
+    fn counting_network(endpoints: Vec<Endpoint>) -> (Invocation, Arc<CountsDials>) {
         let mut entry = Builder::default();
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
@@ -1499,7 +1499,10 @@ mod tests {
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
         let outbound = Arc::new(HyperOutbound::new());
-        (Net::for_network(&network, stack.clone(), outbound), stack)
+        (
+            Invocation::for_network(&network, stack.clone(), outbound),
+            stack,
+        )
     }
 
     fn greeting_request(authority: &str) -> OutgoingRequest {
@@ -1543,7 +1546,7 @@ mod tests {
         let network = Network::new("web", Arc::new(entry)).unwrap();
         // A Mock answers a name it holds no route for with no address.
         let mock = Arc::new(crate::net::Mock::default());
-        let net = Net::for_network(
+        let net = Invocation::for_network(
             &network,
             mock.clone(),
             Arc::new(HyperOutbound { tls: None }),
@@ -1565,7 +1568,7 @@ mod tests {
         entry.endpoint(Endpoint::new("127.0.0.1", 443).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Net::for_network(
+        let net = Invocation::for_network(
             &network,
             stack.clone(),
             Arc::new(HyperOutbound { tls: None }),
@@ -1605,7 +1608,7 @@ mod tests {
             let mut entry = Builder::default();
             entry.endpoint(Endpoint::new("127.0.0.1", port).unwrap());
             let network = Network::new("web", Arc::new(entry)).unwrap();
-            let net = Net::new(
+            let net = Invocation::new(
                 &[&network],
                 Arc::new(HostInet),
                 Arc::new(HostInet),
@@ -1682,7 +1685,7 @@ mod tests {
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(RecordsResolveThread::default());
-        let net = Net::new(&[&network], stack.clone(), stack.clone(), None, None)
+        let net = Invocation::new(&[&network], stack.clone(), stack.clone(), None, None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let exchange = net
@@ -1708,7 +1711,7 @@ mod tests {
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(StallsLookups::new(started));
-        let net = Net::new(&[&network], stack.clone(), stack.clone(), Some(1), None)
+        let net = Invocation::new(&[&network], stack.clone(), stack.clone(), Some(1), None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let first = net
@@ -1741,7 +1744,7 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(StallsLookups::new(started));
-        let net = Net::new(&[&network], stack.clone(), stack, Some(1), None)
+        let net = Invocation::new(&[&network], stack.clone(), stack, Some(1), None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let connect = || {
@@ -1790,7 +1793,8 @@ mod tests {
             true
         });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let net = Net::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
+        let net =
+            Invocation::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
         let cred = crate::security::restrict_self(
             &prepare_creds(&[], None),
             [&crate::grant::Grant::Network(network.clone())],
@@ -2081,7 +2085,7 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let recorded = Arc::new(RecordsAuthority::default());
-        let at_default = Net::for_network(&network, Arc::new(HostInet), recorded.clone());
+        let at_default = Invocation::for_network(&network, Arc::new(HostInet), recorded.clone());
         let _ = at_default.send(&cred, greeting_request("LOCALHOST:80"));
         assert_eq!(
             (
@@ -2159,7 +2163,7 @@ mod tests {
                 true
             });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let net = Net::for_network(
+        let net = Invocation::for_network(
             &network,
             Arc::new(HostInet),
             Arc::new(RecordsAuthority::default()),
@@ -2198,7 +2202,7 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let recorded = Arc::new(RecordsAuthority::default());
-        let net = Net::for_network(&network, Arc::new(HostInet), recorded.clone());
+        let net = Invocation::for_network(&network, Arc::new(HostInet), recorded.clone());
         let cred = prepare_creds(&[], None);
         let sent = net.send(&cred, greeting_request("127.1")).is_ok();
         assert_eq!(
@@ -2236,7 +2240,7 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(KeepsStreams::default());
-        let net = Net::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
@@ -2406,7 +2410,7 @@ mod tests {
     /// rules, binds a bearer credential, beside how often its source was
     /// asked, the swaps its seam was handed, and the dials its host saw.
     struct BoundEndpoint {
-        net: Net,
+        net: Invocation,
         asked: Arc<AtomicUsize>,
         seam: Arc<RecordsSwaps>,
         stack: Arc<CountsDials>,
@@ -2422,7 +2426,7 @@ mod tests {
             let network = Network::new("api", Arc::new(entry)).unwrap();
             let seam = Arc::new(RecordsSwaps::default());
             let stack = Arc::new(CountsDials::default());
-            let net = Net::for_network(&network, stack.clone(), seam.clone());
+            let net = Invocation::for_network(&network, stack.clone(), seam.clone());
             Self {
                 net,
                 asked,
@@ -2557,7 +2561,7 @@ mod tests {
             });
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Net::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request
             .headers
@@ -2629,7 +2633,7 @@ mod tests {
         let network = Network::new("api", Arc::new(entry)).unwrap();
         let seam = Arc::new(RecordsSwaps::default());
         let stack = Arc::new(CountsDials::default());
-        let net = Net::for_network(&network, stack, seam.clone());
+        let net = Invocation::for_network(&network, stack, seam.clone());
         let mut request = OutgoingRequest::new("GET", scheme, format!("{host}:443"));
         request.path_with_query = path.to_string();
         request.headers = headers
@@ -2937,7 +2941,7 @@ mod tests {
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let reads = Arc::new(AtomicUsize::new(0));
         let seam = Arc::new(ReadsEachByte(reads.clone()));
-        let net = Net::for_network(&network, Arc::new(HostInet), seam);
+        let net = Invocation::for_network(&network, Arc::new(HostInet), seam);
         let exchange = net
             .send(
                 &prepare_creds(&[], None),
@@ -3030,7 +3034,7 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let seam = Arc::new(ReadsThenTakesTheBody(SENT));
-        let net = Net::for_network(&network, Arc::new(HostInet), seam);
+        let net = Invocation::for_network(&network, Arc::new(HostInet), seam);
         let body = RequestBody::new();
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.body = body.clone();
@@ -3108,7 +3112,7 @@ mod tests {
                     .with_addresses(vec![crate::network::Addresses::Local]),
             );
             let network = Network::new("web", Arc::new(entry)).unwrap();
-            let net = Net::for_network(&network, Arc::new(HostInet), seam);
+            let net = Invocation::for_network(&network, Arc::new(HostInet), seam);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.timeouts = timeouts;
             let exchange = net
@@ -3279,7 +3283,7 @@ mod tests {
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("api", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Net::new(&[&network], stack.clone(), stack, Some(1), None)
+        let net = Invocation::new(&[&network], stack.clone(), stack, Some(1), None)
             .expect("the endpoints compile")
             .with_outbound(Arc::new(StreamsEndlessly));
         let cred = prepare_creds(&[], None);

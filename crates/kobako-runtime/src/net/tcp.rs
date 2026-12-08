@@ -856,7 +856,7 @@ mod tests {
 
     use super::*;
     use crate::net::socket::testing::wait_for;
-    use crate::net::testing::Net;
+    use crate::net::testing::Invocation;
     use crate::net::MAX_SOCKET_BUFFER;
     use crate::net::{sock_alloc_file, HostInet};
     use crate::vfs::File;
@@ -876,7 +876,7 @@ mod tests {
 
     /// A network whose ruleset admits 127.0.0.1 on `ports`, holding at most
     /// `open` connections at once.
-    fn loopback(ports: &[u16], open: Option<usize>) -> Net {
+    fn loopback(ports: &[u16], open: Option<usize>) -> Invocation {
         use crate::network::{Builder, Endpoint, Network};
         let mut entry = Builder::default();
         for port in ports {
@@ -887,7 +887,7 @@ mod tests {
             );
         }
         let network = Network::new("loopback", Arc::new(entry)).unwrap();
-        Net::new(
+        Invocation::new(
             &[&network],
             Arc::new(HostInet),
             Arc::new(HostInet),
@@ -898,8 +898,8 @@ mod tests {
     }
 
     /// `sock`'s `->connect` to `to` in `net`, charging `net`'s connections.
-    fn proto_connect(net: &Net, sock: &TcpSock, to: SocketAddr) -> Result<(), Errno> {
-        ProtoOps::connect(sock, net, to, &net.open_connections, &net.budget)
+    fn proto_connect(net: &Invocation, sock: &TcpSock, to: SocketAddr) -> Result<(), Errno> {
+        ProtoOps::connect(sock, net, to, &net.open_connections, &net.connection_budget)
     }
 
     /// A socket file connecting to a loopback listener, and the peer the
@@ -1399,7 +1399,7 @@ mod tests {
     fn a_connect_refused_for_a_full_count_or_by_the_ruleset_gives_back_its_port() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let at = listener.local_addr().unwrap();
-        let refused_after = |net: &Net, to: SocketAddr| {
+        let refused_after = |net: &Invocation, to: SocketAddr| {
             let sock = TcpSock::new(Arc::new(HostInet));
             let connected = proto_connect(net, &sock, to);
             (connected, sock.bind(net, "0.0.0.0:0".parse().unwrap()))

@@ -138,8 +138,8 @@ mod tests {
 
     use super::super::stack::testing::CountsDials;
     use super::super::testing::{
-        dial, resolve_virtual_addresses, resolving_network, settle, tcp, wait_for_answer, Net,
-        ResolvesNames,
+        dial, resolve_virtual_addresses, resolving_network, settle, tcp, wait_for_answer,
+        Invocation, ResolvesNames,
     };
     use super::super::{HyperOutbound, Resolving};
     use super::*;
@@ -155,7 +155,7 @@ mod tests {
         let mut entry = Builder::default();
         entry.endpoint(tcp("cache.internal", 6379));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::new(
+        let net = Invocation::new(
             &[&network],
             Arc::new(CountsDials::default()),
             resolver.clone(),
@@ -241,7 +241,7 @@ mod tests {
         let mut entry = Builder::default();
         entry.endpoint(tcp("*.example.com", 443));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::new(
+        let net = Invocation::new(
             &[&network],
             Arc::new(ResolvesNames::default()),
             Arc::new(FailsByKind),
@@ -316,7 +316,7 @@ mod tests {
         let refuses = refusing.clone();
         entry.resolve_policy(move |_: &Name<'_>| !refuses.load(Ordering::SeqCst));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let first = resolve_virtual_addresses(&net, "cache.internal");
         *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
         let again = net.resolve("Cache.Internal.").expect("the lookup starts");

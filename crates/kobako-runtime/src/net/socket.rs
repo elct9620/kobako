@@ -905,7 +905,7 @@ mod tests {
         let network =
             crate::network::Network::new("api", Arc::new(crate::network::Builder::default()))
                 .unwrap();
-        let net = crate::net::testing::Net::for_network(
+        let net = crate::net::testing::Invocation::for_network(
             &network,
             Arc::new(super::super::stack::testing::CountsDials::default()),
             Arc::new(super::super::HyperOutbound::new()),

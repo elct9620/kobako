@@ -284,7 +284,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::super::stack::testing::CountsDials;
-    use super::super::testing::{dial, resolving_network, Net, ResolvesNames};
+    use super::super::testing::{dial, resolving_network, Invocation, ResolvesNames};
     use super::*;
     use crate::grant::Grant;
     use crate::network::{Builder, Entry, Name, Network, Placement, Policies};
@@ -342,7 +342,7 @@ mod tests {
             judged: Arc::default(),
         });
         let network = Network::new("watched", entry.clone()).unwrap();
-        let net = Net::for_network(
+        let net = Invocation::for_network(
             &network,
             Arc::new(CountsDials::default()),
             Arc::new(HyperOutbound::new()),
@@ -385,7 +385,8 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Net::new(&[&network], stack.clone(), stack.clone(), None, Some(1)).unwrap();
+        let net =
+            Invocation::new(&[&network], stack.clone(), stack.clone(), None, Some(1)).unwrap();
         let cred = prepare_creds(&[], None);
         let mut request = OutgoingRequest::new("GET", Scheme::Http, "127.0.0.1:4567");
         request.path_with_query = "/".to_string();

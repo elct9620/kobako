@@ -45,7 +45,6 @@ use super::to_nanos;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
 use crate::trap::fatal_signal_trap;
-use crate::wasi::Net;
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -183,14 +182,6 @@ impl Invocation {
         }
     }
 
-    /// The Invocation's network, which every socket, lookup, and request is
-    /// made in once its entry found one.
-    pub(super) fn network(&self) -> &Net {
-        self.wasi()
-            .network()
-            .expect("a socket, a lookup, or a request is only made with a network")
-    }
-
     /// A socket `create` makes in the Invocation's network, with its file,
     /// handed out as the handle `resource` takes, as `__sys_socket` makes one.
     /// With no network it is `access-denied`, as wasmtime-wasi's host with
@@ -203,7 +194,7 @@ impl Invocation {
         create: impl FnOnce(&Namespace, AddressFamily) -> Result<Arc<S>, Errno>,
         resource: impl FnOnce(SocketFile<S>) -> H::Host,
     ) -> Result<H, SocketError> {
-        if self.wasi().network().is_none() {
+        if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::AccessDenied.into());
         }
         let cred = self.wasi().cred().clone();
@@ -211,7 +202,7 @@ impl Invocation {
             IpAddressFamily::Ipv4 => AddressFamily::Inet,
             IpAddressFamily::Ipv6 => AddressFamily::Inet6,
         };
-        let sock = create(&self.network().namespace, address_family)?;
+        let sock = create(&self.wasi().joined_net_ns().namespace, address_family)?;
         let Some(room) = self.wasi().table().reserve_producer() else {
             return Err(ErrorCode::NewSocketLimit.into());
         };
@@ -254,7 +245,12 @@ impl Invocation {
             .filter(|addr| is_valid(*addr))
             .ok_or(ErrorCode::InvalidArgument)?;
         let cred = self.wasi().cred().clone();
-        Ok(sys_bind(&self.network().namespace, &cred, sock, addr)?)
+        Ok(sys_bind(
+            &self.wasi().joined_net_ns().namespace,
+            &cred,
+            sock,
+            addr,
+        )?)
     }
 
     fn tcp_mut(&mut self, handle: TcpSocket) -> wasmtime::Result<&mut sockets::TcpSocket> {
@@ -330,13 +326,13 @@ impl SocketsHost for Invocation {
         _network: Network,
         name: String,
     ) -> Result<ResolveAddressStream, SocketError> {
-        let Some(net) = self.wasi().network() else {
+        if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::PermanentResolverFailure.into());
-        };
+        }
         let Some(room) = self.wasi().table().reserve_producer() else {
             return Err(ErrorCode::NewSocketLimit.into());
         };
-        let lookup = net.resolve(&name).map_err(to_lookup_error_code)?;
+        let lookup = self.wasi().resolve(&name).map_err(to_lookup_error_code)?;
         let file = lookup.alloc_file(self.wasi().cred());
         Ok(self.table_mut().install(
             room,
@@ -357,7 +353,12 @@ impl SocketsHost for Invocation {
     ) -> Result<Option<IpAddress>, SocketError> {
         let stream = self.table_mut().get(this)?;
         let (lookup, handed) = (stream.lookup.clone(), stream.handed);
-        let all = match self.network().nameserver.alloc_virtual_addresses(&lookup) {
+        let all = match self
+            .wasi()
+            .joined_net_ns()
+            .nameserver
+            .alloc_virtual_addresses(&lookup)
+        {
             None => return Err(ErrorCode::WouldBlock.into()),
             Some(answer) => answer.map_err(to_lookup_error_code)?,
         };
@@ -454,13 +455,12 @@ impl SocketsHost for Invocation {
         let addr = to_remote_addr(&remote_address, socket.socket.family)
             .filter(|addr| is_valid_unicast_address(*addr))
             .ok_or(ErrorCode::InvalidArgument)?;
-        let cred = self.wasi().cred();
         // Past the address's own checks the attempt is under way, so its
         // failure waits for `finish-connect`, as wasmtime's connecting future
         // checks permission and dials, and then closes the socket. A full
         // connection count is refused at once, as `would-block` from
         // `finish-connect` would read as a connect still under way.
-        self.tcp_mut(this)?.state = match self.network().connect(cred, sock.as_ref(), Some(addr)) {
+        self.tcp_mut(this)?.state = match self.wasi().connect(sock.as_ref(), Some(addr)) {
             Ok(()) => TcpState::Connecting,
             Err(Errno::WouldBlock) => {
                 self.tcp_mut(this)?.state = TcpState::Closed(ErrorCode::WouldBlock);
@@ -805,9 +805,7 @@ impl SocketsHost for Invocation {
             Some(None) => return Err(ErrorCode::InvalidArgument.into()),
             None => None,
         };
-        let cred = self.wasi().cred();
-        self.network()
-            .connect(cred, socket_file.sock.as_ref(), peer)?;
+        self.wasi().connect(socket_file.sock.as_ref(), peer)?;
         let input = self.table_mut().push_child(
             sockets::IncomingDatagramStream {
                 socket: socket_file.clone(),
@@ -3695,7 +3693,7 @@ mod tests {
         // A refused lookup's file never polls writable, so only the stream's
         // own closed state can make its pollable ready.
         let lookup = guest
-            .network()
+            .wasi()
             .resolve("unnamed.test")
             .expect("the lookup answers");
         let file = Arc::new(Mutex::new(lookup.alloc_file(guest.wasi().cred())));

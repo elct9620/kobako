@@ -1,5 +1,5 @@
-//! The network a test's Invocation reaches, made as a Wasm Driver makes one:
-//! the namespace, the nameserver and the L7 proxy running in it, and the
+//! A test's Invocation, holding its network as a Wasm Driver holds one: the
+//! namespace, the nameserver and the L7 proxy running in it, and the
 //! connections it charges; and the stacks and steps the tests of each share.
 
 use std::io;
@@ -19,18 +19,19 @@ use crate::cred::Cred;
 use crate::network::{Builder, Endpoint, EntryError, Name, Network, Protocol};
 use crate::Errno;
 
-/// What a Wasm Driver holds for an Invocation's network: the parts
-/// `setup_net` makes and the connections they charge. It stands for its
-/// namespace wherever a socket takes one.
-pub(crate) struct Net {
+/// What a Wasm Driver holds of an Invocation for its network: the parts
+/// `setup_net` makes, as a task reaches its network namespace, and the
+/// connections they charge, as its cgroup counts them apart. It stands for
+/// its namespace wherever a socket takes one.
+pub(crate) struct Invocation {
     pub(crate) namespace: Arc<Namespace>,
     pub(crate) nameserver: Arc<Nameserver>,
     pub(crate) l7_proxy: L7Proxy,
     pub(crate) open_connections: Arc<OpenConnections>,
-    pub(crate) budget: Arc<ConnectionBudget>,
+    pub(crate) connection_budget: Arc<ConnectionBudget>,
 }
 
-impl Net {
+impl Invocation {
     /// The network every entry of `networks` makes, dialing through `stack`
     /// and asking `resolver`, holding at most `open_connection_limit` open
     /// and making at most `connection_limit` in all.
@@ -48,7 +49,7 @@ impl Net {
             nameserver,
             l7_proxy,
             open_connections: OpenConnections::new(open_connection_limit),
-            budget: ConnectionBudget::new(connection_limit),
+            connection_budget: ConnectionBudget::new(connection_limit),
         })
     }
 
@@ -88,14 +89,14 @@ impl Net {
             sock,
             addr,
             &self.open_connections,
-            &self.budget,
+            &self.connection_budget,
         )
     }
 
     /// Ask the nameserver for `name`, charging this network's connections.
     pub(crate) fn resolve(&self, name: &str) -> Result<Arc<NameLookup>, LookupError> {
         self.nameserver
-            .resolve(name, &self.open_connections, &self.budget)
+            .resolve(name, &self.open_connections, &self.connection_budget)
     }
 
     /// Send `request` through the L7 proxy as `cred`, charging this
@@ -105,12 +106,16 @@ impl Net {
         cred: &Arc<Cred>,
         request: OutgoingRequest,
     ) -> Result<Arc<Exchange>, HttpError> {
-        self.l7_proxy
-            .send(cred, request, &self.open_connections, &self.budget)
+        self.l7_proxy.send(
+            cred,
+            request,
+            &self.open_connections,
+            &self.connection_budget,
+        )
     }
 }
 
-impl Deref for Net {
+impl Deref for Invocation {
     type Target = Namespace;
 
     fn deref(&self) -> &Namespace {
@@ -157,14 +162,14 @@ pub(crate) fn resolving_network(
     endpoints: Vec<Endpoint>,
     refused: &'static str,
     stack: Arc<ResolvesNames>,
-) -> Net {
+) -> Invocation {
     let mut entry = Builder::default();
     endpoints.into_iter().for_each(|endpoint| {
         entry.endpoint(endpoint);
     });
     entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
     let network = Network::new("names", Arc::new(entry)).unwrap();
-    Net::for_network(&network, stack, Arc::new(HyperOutbound::new()))
+    Invocation::for_network(&network, stack, Arc::new(HyperOutbound::new()))
 }
 
 /// A `tcp` endpoint naming `host` at `port`.
@@ -188,7 +193,7 @@ pub(crate) fn wait_for_answer(lookup: &NameLookup) -> Result<Vec<IpAddr>, Lookup
 }
 
 /// The virtual addresses a lookup of `name` hands out, at port 6379.
-pub(crate) fn resolve_virtual_addresses(net: &Net, name: &str) -> Vec<SocketAddr> {
+pub(crate) fn resolve_virtual_addresses(net: &Invocation, name: &str) -> Vec<SocketAddr> {
     let lookup = net.resolve(name).expect("the lookup starts");
     wait_for_answer(&lookup).expect("the name resolves");
     net.nameserver
@@ -202,7 +207,7 @@ pub(crate) fn resolve_virtual_addresses(net: &Net, name: &str) -> Vec<SocketAddr
 
 /// The one virtual address a lookup of `name`, answering one address, hands
 /// out.
-pub(crate) fn resolve_virtual_address(net: &Net, name: &str) -> SocketAddr {
+pub(crate) fn resolve_virtual_address(net: &Invocation, name: &str) -> SocketAddr {
     let [at] = resolve_virtual_addresses(net, name)[..] else {
         panic!("a lookup answering one address hands out one virtual address");
     };
@@ -210,7 +215,11 @@ pub(crate) fn resolve_virtual_address(net: &Net, name: &str) -> SocketAddr {
 }
 
 /// A new TCP socket `net` connects to `addr` as `cred`.
-pub(crate) fn dial(net: &Net, cred: &Arc<Cred>, addr: SocketAddr) -> Result<Arc<TcpSock>, Errno> {
+pub(crate) fn dial(
+    net: &Invocation,
+    cred: &Arc<Cred>,
+    addr: SocketAddr,
+) -> Result<Arc<TcpSock>, Errno> {
     let sock = TcpSock::create(net, AddressFamily::Inet)?;
     net.connect(cred, sock.as_ref(), Some(addr)).map(|()| sock)
 }

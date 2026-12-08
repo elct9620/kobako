@@ -181,7 +181,7 @@ mod tests {
     use super::super::stack::testing::CountsDials;
     use super::super::testing::{
         dial, resolve_virtual_address, resolve_virtual_addresses, resolving_network, settle, tcp,
-        Net, ResolvesNames,
+        Invocation, ResolvesNames,
     };
     use super::super::{HostInet, UdpSock};
     use super::*;
@@ -229,7 +229,7 @@ mod tests {
 
     /// A network of one entry per `allows`, and the Cred its entries'
     /// connect policies restrict.
-    fn network(allows: &[bool]) -> (Net, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
+    fn network(allows: &[bool]) -> (Invocation, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
         limited_network(allows, None, None, &[])
     }
 
@@ -242,7 +242,7 @@ mod tests {
         open: Option<usize>,
         total: Option<usize>,
         modules: &[Arc<dyn SecurityOperations>],
-    ) -> (Net, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
+    ) -> (Invocation, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let networks = allows
             .iter()
@@ -256,7 +256,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let stack = Arc::new(CountsDials::default());
-        let net = Net::new(
+        let net = Invocation::new(
             &networks.iter().collect::<Vec<_>>(),
             stack.clone(),
             stack.clone(),
@@ -419,8 +419,8 @@ mod tests {
 
     /// The network `network` alone makes over the host's own sockets and
     /// resolver, making at most `connection_limit` connections.
-    fn host_network(network: &Network, connection_limit: Option<usize>) -> Net {
-        Net::new(
+    fn host_network(network: &Network, connection_limit: Option<usize>) -> Invocation {
+        Invocation::new(
             &[network],
             Arc::new(HostInet),
             Arc::new(HostInet),
@@ -432,7 +432,7 @@ mod tests {
 
     /// A new UDP socket `net` connects to `addr` as `cred`.
     fn dial_datagram(
-        net: &Net,
+        net: &Invocation,
         cred: &Arc<Cred>,
         addr: Option<SocketAddr>,
     ) -> Result<Arc<UdpSock>, Errno> {
@@ -579,7 +579,7 @@ mod tests {
         let mut entry = crate::network::Builder::default();
         entry.endpoint(tcp("api.example.com", 443));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::for_network(
+        let net = Invocation::for_network(
             &network,
             stack.clone(),
             Arc::new(crate::net::HyperOutbound::new()),
@@ -717,7 +717,7 @@ mod tests {
             }),
         )
         .unwrap();
-        let net = Net::for_network(
+        let net = Invocation::for_network(
             &network,
             Arc::new(crate::net::HostInet),
             Arc::new(crate::net::HyperOutbound::new()),
