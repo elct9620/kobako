@@ -59,13 +59,14 @@ impl L7Proxy {
             .filter(|(_, credentials)| !credentials.is_empty())
             .map(|(endpoints, credentials)| Ok((Ruleset::new(endpoints)?, credentials)))
             .collect::<Result<Vec<_>, EntryError>>()?;
+        let outbound = Arc::new(HyperOutbound::through(&**net.stack()));
         Ok(Self {
             net,
             resolver,
             resolve,
             request,
             bindings,
-            outbound: Arc::new(HyperOutbound::new()),
+            outbound,
         })
     }
 

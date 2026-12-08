@@ -255,6 +255,8 @@ end
 ## `Kobako::Network::Mock.new`
 
 A network a test writes as a table, handed to Sandbox.new as `network:`.
+`trusted_ca:` is a PEM string whose CA certificates HTTPS trusts in place of the
+OS's store.
 
 | Attribute | Value |
 | --- | --- |
@@ -264,7 +266,7 @@ A network a test writes as a table, handed to Sandbox.new as `network:`.
 module Kobako
   module Network
     class Mock
-      def self.new(interface_addrs: [])
+      def self.new(interface_addrs: [], trusted_ca: nil)
       end
     end
   end

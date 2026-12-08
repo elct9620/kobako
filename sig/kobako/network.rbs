@@ -14,7 +14,7 @@ module Kobako
     def self.validate_name: (String name) -> nil
 
     class Mock
-      def initialize: (?interface_addrs: Array[String]?) -> void
+      def initialize: (?interface_addrs: Array[String]?, ?trusted_ca: String?) -> void
 
       def resolve: (String name, to: String | Array[String]) -> nil
 

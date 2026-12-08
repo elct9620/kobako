@@ -23,8 +23,9 @@ use super::connections::{try_charge, OpenConnections, Place};
 use super::credential::Swap;
 use super::skbuff::SkBuffHead;
 use super::task::Task;
+use super::tls::tls_through;
 use super::transport::Connector;
-use super::{platform_tls, MAX_SOCKET_BUFFER};
+use super::{platform_tls, Stack, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
@@ -1072,6 +1073,14 @@ impl HyperOutbound {
     pub fn new() -> Self {
         Self {
             tls: platform_tls(),
+        }
+    }
+
+    /// The seam for HTTPS dialed through `stack`, trusting the roots of the
+    /// host the connection passes.
+    pub(crate) fn through(stack: &dyn Stack) -> Self {
+        Self {
+            tls: tls_through(stack),
         }
     }
 }

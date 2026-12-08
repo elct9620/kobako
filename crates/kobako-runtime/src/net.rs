@@ -33,7 +33,7 @@ pub use http::{
 };
 pub use l7_proxy::L7Proxy;
 pub use lookup::{LookupError, NameLookup, Resolver, Resolving};
-pub use mock::{Hold, IpProtocol, Mock};
+pub use mock::{Hold, IpProtocol, Mock, TrustedCaError};
 pub use nameserver::Nameserver;
 pub use namespace::Namespace;
 pub use socket::{

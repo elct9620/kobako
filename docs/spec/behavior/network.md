@@ -80,6 +80,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_mock_rebinding.rb`
 - `test/e2e/test_network_mock_failures.rb`
 - `test/e2e/test_network_mock_udp.rb`
+- `test/e2e/test_network_mock_https.rb`
 - `test/e2e/test_network_open_connections.rb`
 - `test/e2e/test_network_udp_cruby.rb`
 - `test/e2e/test_network_udp_flags.rb`
@@ -3336,3 +3337,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a loopback server |
 | When | the script sends through `Net::HTTP.get`, `get_response`, `post`, `put`, and `post_form` with a URI, then builds and sends requests from URIs |
 | Then | the server reads each path, body, and the URI's user. A response answers its request's URI on the session's port, and a non-HTTP or hostless URI raises `ArgumentError`. A URI writes no `Host`, where CRuby's does |
+
+## `NW-266` A Mock's trusted CA is the only root its HTTPS trusts
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-212` |
+| relates | `NW-049` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Mock trusting a CA, and an `http` endpoint naming a name. The Mock routes the name to a server that CA certified |
+| When | the script sends an HTTPS request to that name. It sends again through a Mock trusting no CA. It sends once more through one trusting the server's own certificate, self-signed as a CA |
+| Then | the first reads the server's response, and the others raise `OpenSSL::SSL::SSLError`. A Mock trusting no CA trusts the OS's store. A CA's certificate never ends a chain, as the CA/Browser Forum's Baseline Requirements set. A Mock given text holding no certificate raises `ArgumentError`, as one given a certificate no root can be does |

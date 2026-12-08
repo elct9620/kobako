@@ -1,14 +1,19 @@
 //! The TLS the outbound seam ends on the host. It trusts the OS's own store,
 //! so a revoked or added root follows the host's patches rather than a kobako
-//! release.
+//! release; only a test's Mock names roots of its own.
 
+use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, DistinguishedName, SignatureScheme};
+use rustls::SignatureScheme;
+use rustls::{ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore};
 use rustls_platform_verifier::Verifier;
+
+use super::mock::Mock;
+use super::stack::Stack;
 
 static PLATFORM: OnceLock<Option<(Arc<CryptoProvider>, Arc<Verifier>)>> = OnceLock::new();
 
@@ -98,6 +103,32 @@ pub fn platform_tls() -> Option<Arc<ClientConfig>> {
         .ok()?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(FirstTrustRecorder(verifier.clone())))
+        .with_no_client_auth();
+    Some(Arc::new(config))
+}
+
+/// The client configuration for HTTPS dialed through `stack`, as a
+/// connection trusts the roots of the host it passes: a Mock's trusted CA
+/// alone when it names one, the OS's store otherwise.
+pub(crate) fn tls_through(stack: &dyn Stack) -> Option<Arc<ClientConfig>> {
+    match (stack as &dyn Any)
+        .downcast_ref::<Mock>()
+        .and_then(Mock::trusted_ca)
+    {
+        Some(roots) => trusting(roots.clone()),
+        None => platform_tls(),
+    }
+}
+
+/// A client configuration trusting only `roots` through webpki, which
+/// touches no system service, so no fork is refused for it; a session store
+/// of its own, as `platform_tls`'s.
+fn trusting(roots: Arc<RootCertStore>) -> Option<Arc<ClientConfig>> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .ok()?
+        .with_root_certificates(roots)
         .with_no_client_auth();
     Some(Arc::new(config))
 }

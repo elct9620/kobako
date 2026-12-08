@@ -4,12 +4,15 @@
 //! stays the kernel's. Each socket a stack hands out is non-blocking, so the
 //! reactor waits on it and no call blocks a thread.
 
+use std::any::Any;
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 
 /// The host network a namespace's sockets reach, as gVisor's `inet.Stack`.
 /// The socket layer dials through it only once its rules admit the address.
-pub trait Stack: Send + Sync {
+/// The host's TLS reads which stack it is, as gVisor's socket provider reads
+/// its stack's type, so a Mock's trusted CA follows the Mock.
+pub trait Stack: Any + Send + Sync {
     /// A non-blocking stream to `addr`, whose connect may still be under way,
     /// as a non-blocking `connect` answers `EINPROGRESS`.
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream>;

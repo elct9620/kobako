@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — a script's HTTPS through a Mock trusting a test's own CA: the host
+# ends TLS against the Mock's roots alone, so a loopback server the test
+# certifies answers, and one the roots do not certify fails as CRuby's does.
+class TestE2ENetworkMockHttps < Minitest::Test
+  include E2eGuestHelper
+  include NetworkSandboxes
+  include TlsLoopback
+
+  PUBLIC = "93.184.216.34"
+
+  REQUEST = <<~RUBY
+    begin
+      Net::HTTP.start(%<name>p, 443, use_ssl: true) { |http| http.get("/").body }
+    rescue OpenSSL::SSL::SSLError => e
+      e.class.to_s
+    end
+  RUBY
+
+  # What the script's HTTPS request to SERVER_NAME reads through +mock+,
+  # routed to the loopback +port+.
+  def request_through(mock, port)
+    mock.resolve(SERVER_NAME, to: PUBLIC)
+    mock.route(PUBLIC, 443, to: ["127.0.0.1", port])
+    sandbox = mock_sandbox(mock) { |net| net.endpoint SERVER_NAME, port: 443 }
+    sandbox.eval(format(REQUEST, name: SERVER_NAME)).value
+  end
+
+  # @behavior NW-266
+  def test_a_mock_trusting_the_servers_ca_reads_its_response
+    ca, cert, key = issued_by_a_ca
+    with_tls_server(cert, key) do |port|
+      assert_equal "ok", request_through(Kobako::Network::Mock.new(trusted_ca: ca.to_pem), port),
+                   "an HTTPS request through a Mock given trusted_ca: must read the response of a server " \
+                   "that CA certified"
+    end
+  end
+
+  # @behavior NW-266
+  def test_a_mock_trusting_no_ca_refuses_a_test_servers_certificate
+    _, cert, key = issued_by_a_ca
+    with_tls_server(cert, key) do |port|
+      assert_equal "OpenSSL::SSL::SSLError", request_through(Kobako::Network::Mock.new, port),
+                   "an HTTPS request through a Mock given no trusted_ca: must trust the OS's store alone, so a " \
+                   "test's own CA certifies nothing and Net::HTTP raises OpenSSL::SSL::SSLError"
+    end
+  end
+
+  # @behavior NW-266
+  def test_a_self_signed_ca_certificate_never_ends_a_chain
+    key = tls_key
+    cert = self_signed_as_a_ca(key)
+    with_tls_server(cert, key) do |port|
+      assert_equal "OpenSSL::SSL::SSLError", request_through(Kobako::Network::Mock.new(trusted_ca: cert.to_pem), port),
+                   "an HTTPS request to a server presenting its own self-signed CA certificate must raise " \
+                   "OpenSSL::SSL::SSLError even when the Mock trusts that certificate, as a CA's never ends a chain"
+    end
+  end
+
+  # @behavior NW-266
+  def test_a_trusted_ca_holding_no_root_raises_argument_error
+    garbage = "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n"
+    raised = ["not a certificate", garbage].map do |pem|
+      Kobako::Network::Mock.new(trusted_ca: pem)
+    rescue ArgumentError => e
+      e.class
+    end
+    assert_equal [ArgumentError, ArgumentError], raised,
+                 "Mock.new must raise ArgumentError for trusted_ca: text holding no certificate, and for a " \
+                 "certificate no root can be"
+  end
+end

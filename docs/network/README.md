@@ -71,12 +71,16 @@ A Host App replaces a part only where the rules above it still hold, whatever th
 | Resolver | above it: connect judges each answer again | hands its own |
 | L7 proxy's sender | inside it: they hold only while it dials through the socket layer | keeps kobako's |
 
+### Mock
+
 For a test, kobako's own Mock stands as both the network stack and the Resolver. It answers names from a table and dials only its routes, so a script naming a real host reaches a server the test runs. It answers from data alone, so a request polling it never calls back into the Host App. A Ruby test writes it as data.
 
 ```
 guest names api.example.com
   -> rules -> Mock table: 93.184.216.34 -> rules -> Mock route -> 127.0.0.1:port
 ```
+
+HTTPS through a Mock trusts the roots of the host it passes. A Mock given a trusted CA stands for a test's host, so the L7 proxy trusts that CA alone. Every other stack trusts the OS's store, as gVisor's socket provider reads its stack's type.
 
 ### Socket Path
 

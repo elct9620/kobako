@@ -133,10 +133,11 @@ impl OpenConnections {
 ## `Stack`
 
 The host network a namespace's sockets reach, handed only an address the rules
-admitted.
+admitted. The host's TLS reads which stack it is, so a Mock's trusted CA
+follows the Mock.
 
 ```rust
-pub trait Stack: Send + Sync {}
+pub trait Stack: Any + Send + Sync {}
 ```
 
 ## `Stack::connect`
@@ -217,6 +218,31 @@ that cannot say them.
 ```rust
 impl Mock {
     pub fn with_interface_addrs(self, addresses: Option<Vec<IpAddr>>) -> Self {}
+}
+```
+
+## `Mock::with_trusted_ca`
+
+The CA certificates HTTPS through this Mock trusts in place of the OS's store,
+as a PEM bundle.
+
+```rust
+impl Mock {
+    pub fn with_trusted_ca(self, pem: &[u8]) -> Result<Self, TrustedCaError> {}
+}
+```
+
+## `TrustedCaError`
+
+Why a Mock refused a CA bundle. A PEM section did not parse, no certificate
+stood among them, or one could be no root.
+
+```rust
+#[non_exhaustive]
+pub enum TrustedCaError {
+    Pem,
+    NoCertificate,
+    Rejected,
 }
 ```
 

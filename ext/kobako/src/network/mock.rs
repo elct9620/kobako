@@ -40,19 +40,27 @@ pub(super) fn register(network: RModule) -> Result<(), MagnusError> {
     Ok(())
 }
 
-/// `Mock.new(interface_addrs: [])`: the host's own addresses, or `nil` for
-/// a host that cannot say them.
+/// `Mock.new(interface_addrs: [], trusted_ca: nil)`: the host's own
+/// addresses, or `nil` for a host that cannot say them, and the PEM of the
+/// CAs HTTPS trusts in place of the OS's store.
 fn mock_new(args: &[Value]) -> Result<MockNet, MagnusError> {
     let args = scan_args::<(), (), (), (), RHash, ()>(args)?;
-    let kwargs = get_kwargs::<_, (), (Option<Option<RArray>>,), ()>(
+    let kwargs = get_kwargs::<_, (), (Option<Option<RArray>>, Option<Option<String>>), ()>(
         args.keywords,
         &[],
-        &["interface_addrs"],
+        &["interface_addrs", "trusted_ca"],
     )?;
-    let mock = match kwargs.optional.0 {
+    let (interface_addrs, trusted_ca) = kwargs.optional;
+    let mut mock = match interface_addrs {
         None => Mock::default(),
         Some(addresses) => Mock::default().with_interface_addrs(addresses.map(to_ips).transpose()?),
     };
+    if let Some(pem) = trusted_ca.flatten() {
+        mock = mock.with_trusted_ca(pem.as_bytes()).map_err(|err| {
+            let ruby = Ruby::get().expect("Ruby thread");
+            MagnusError::new(ruby.exception_arg_error(), err.to_string())
+        })?;
+    }
     Ok(MockNet(Arc::new(mock)))
 }
 

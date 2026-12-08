@@ -182,6 +182,11 @@ fetches on macOS and Windows are host egress no endpoint judges. Setting
 `SSL_CERT_FILE` changes what every guest trusts, and an inspection root installed
 on the host sees each credential swapped in.
 
+A test's `Mock` given `trusted_ca` trusts only those CAs. Each must issue the
+server's certificate, or be one self-signed without the CA flag. A CA's own
+certificate never ends a chain, as the CA/Browser Forum's Baseline Requirements
+set, so `openssl req -x509` defaults are refused.
+
 ### Image Requirements
 
 A container image without a CA bundle refuses every TLS connection.

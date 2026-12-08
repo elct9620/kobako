@@ -6,11 +6,16 @@
 //! Mock, as neither frontend depends on the other.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
+
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::CertificateDer;
+use rustls::RootCertStore;
 
 use super::lookup::{LookupError, Resolver, Resolving};
 use super::stack::{is_same_family, HostInet, Stack};
@@ -23,7 +28,33 @@ use crate::Errno;
 pub struct Mock {
     state: Arc<Mutex<State>>,
     interface_addrs: Option<Vec<IpAddr>>,
+    trusted_ca: Option<Arc<RootCertStore>>,
 }
+
+/// Why a Mock refused a CA bundle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TrustedCaError {
+    /// A PEM section did not parse.
+    Pem,
+    /// No certificate stood among the sections, as text holding no PEM at
+    /// all has none.
+    NoCertificate,
+    /// A certificate could be no root, as one whose DER does not parse.
+    Rejected,
+}
+
+impl fmt::Display for TrustedCaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Pem => "a PEM section of the trusted CA did not parse",
+            Self::NoCertificate => "the trusted CA holds no PEM certificate",
+            Self::Rejected => "a trusted CA certificate can be no root",
+        })
+    }
+}
+
+impl std::error::Error for TrustedCaError {}
 
 #[derive(Default)]
 struct State {
@@ -59,6 +90,7 @@ impl Default for Mock {
         Self {
             state: Arc::default(),
             interface_addrs: Some(Vec::new()),
+            trusted_ca: None,
         }
     }
 }
@@ -72,6 +104,30 @@ impl Mock {
             interface_addrs: addresses,
             ..self
         }
+    }
+
+    /// Trust only the CA certificates in `pem`, a bundle of one or more, for
+    /// HTTPS through this Mock, in place of the OS's store. As webpki judges
+    /// them, a CA's own certificate never ends a chain, as the CA/Browser
+    /// Forum's Baseline Requirements set.
+    pub fn with_trusted_ca(self, pem: &[u8]) -> Result<Self, TrustedCaError> {
+        let mut roots = RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(pem) {
+            let cert = cert.map_err(|_| TrustedCaError::Pem)?;
+            roots.add(cert).map_err(|_| TrustedCaError::Rejected)?;
+        }
+        if roots.is_empty() {
+            return Err(TrustedCaError::NoCertificate);
+        }
+        Ok(Self {
+            trusted_ca: Some(Arc::new(roots)),
+            ..self
+        })
+    }
+
+    /// The roots HTTPS through this Mock trusts, `None` for the OS's store.
+    pub(crate) fn trusted_ca(&self) -> Option<&Arc<RootCertStore>> {
+        self.trusted_ca.as_ref()
     }
 
     /// Resolve `name` to `addresses` from now on; `InvalidName` for a host
@@ -220,6 +276,26 @@ mod tests {
     use std::task::Context;
 
     use super::*;
+
+    #[test]
+    fn a_trusted_ca_holding_no_root_is_refused_by_why() {
+        let refused = [
+            &b"not a certificate"[..],
+            b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n",
+            b"-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n",
+        ]
+        .map(|pem| Mock::default().with_trusted_ca(pem).err());
+        assert_eq!(
+            refused,
+            [
+                Some(TrustedCaError::NoCertificate),
+                Some(TrustedCaError::Pem),
+                Some(TrustedCaError::Rejected),
+            ],
+            "a Mock must refuse a trusted CA as text holding no certificate, a PEM section \
+             that does not parse, and a certificate whose DER can be no root"
+        );
+    }
 
     #[test]
     fn a_name_held_twice_waits_until_both_holds_drop() {
