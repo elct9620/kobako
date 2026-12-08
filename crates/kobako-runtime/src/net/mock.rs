@@ -215,11 +215,18 @@ impl Mock {
     }
 }
 
-/// The oldest of `pairs` this process made, closing every one it inherited
-/// from the process that forked it.
-fn take_own(pairs: &mut VecDeque<(Pid, TcpStream)>) -> Option<TcpStream> {
-    pairs.retain(|(owner, _)| owner.is_current());
-    pairs.pop_front().map(|(_, guest)| guest)
+/// The oldest pair this process made for `addr`, first closing every pair
+/// it inherited from the process that forked it, at any address.
+fn take_own(
+    pairs: &mut HashMap<SocketAddr, VecDeque<(Pid, TcpStream)>>,
+    addr: SocketAddr,
+) -> Option<TcpStream> {
+    pairs.retain(|_, queue| {
+        queue.retain(|(owner, _)| owner.is_current());
+        !queue.is_empty()
+    });
+    let (_, guest) = pairs.get_mut(&addr)?.pop_front()?;
+    Some(guest)
 }
 
 /// A connected pair over `listener`, as CPython's `socketpair` makes one
@@ -264,7 +271,7 @@ impl Stack for Mock {
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
         let paired = {
             let mut state = self.state();
-            let guest = state.pairs.get_mut(&addr).and_then(take_own);
+            let guest = take_own(&mut state.pairs, addr);
             if guest.is_some() {
                 state.dials.push(addr);
             }
@@ -376,12 +383,17 @@ mod tests {
         let (mut host, guest) = pair_through(&listener).unwrap();
         host.set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
-        let mut pairs = VecDeque::from([(Pid::parent(), guest)]);
+        let paired = SocketAddr::from(([93, 184, 216, 34], 80));
+        let dialed = SocketAddr::from(([93, 184, 216, 34], 443));
+        let mut pairs = HashMap::from([(paired, VecDeque::from([(Pid::parent(), guest)]))]);
         assert_eq!(
-            (take_own(&mut pairs).is_none(), host.read(&mut [0; 1]).ok()),
+            (
+                take_own(&mut pairs, dialed).is_none(),
+                host.read(&mut [0; 1]).ok()
+            ),
             (true, Some(0)),
-            "a dial in a forked child must take no pair its parent made, and close it, so the \
-             parent's Host App end reads end of file rather than meet the child's guest"
+            "a dial in a forked child must take no pair its parent made, and close the child's \
+             copy of each, at the address it dials or any other"
         );
     }
 
