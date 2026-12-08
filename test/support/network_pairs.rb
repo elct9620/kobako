@@ -5,10 +5,9 @@ require "socket"
 # The peers the network journeys under test/e2e/ answer a guest's TCP dials
 # through: a Mock pairs each dial to 127.0.0.1 at PORT, and the test holds the
 # other end, so no host port is listened on or let go of. Each serves as the
-# loopback server of the same name in NetworkLoopback or RecordingServer does.
+# loopback server of the same name in NetworkLoopback does.
 module NetworkPairs
   include NetworkLoopback
-  include RecordingServer
   include TlsLoopback
 
   # The address and port each pair answers; the guest dials and reads back
@@ -38,7 +37,7 @@ module NetworkPairs
   # handing back the request line and headers it saw.
   def with_http_peer
     seen = Queue.new
-    with_peers(->(peer) { serve_http_once_on(peer, seen) }) { |port, mock| yield port, seen, mock }
+    with_peers(->(peer) { serve_http_once(peer, seen) }) { |port, mock| yield port, seen, mock }
   end
 
   # +count+ peers each answering one request with 200 and "ok", or no body
@@ -50,11 +49,12 @@ module NetworkPairs
 
   # +count+ peers each answering one request with +response+, written whole.
   def with_answering_peers(response, count: 1, &block)
-    with_peers(lambda { |peer|
-      read_head(peer)
-      peer.write(response)
-      peer.close
-    }, count: count, &block)
+    with_peers(->(peer) { answer_once(peer, response) }, count: count, &block)
+  end
+
+  # The request line and body of each of the next +count+ requests.
+  def recorded(seen, count)
+    Array.new(count) { seen.pop.first(2) }
   end
 
   # A peer that takes the connect and never reads nor answers.
@@ -97,6 +97,22 @@ module NetworkPairs
 
   private
 
+  def record_request(peer, seen)
+    line, *headers = read_head(peer)
+    return peer.close unless line
+
+    seen << [line, read_content(peer, headers), headers]
+    body = line.start_with?("HEAD") ? "" : "ok"
+    peer.write("HTTP/1.1 200 OK\r\ncontent-length: #{body.bytesize}\r\n\r\n#{body}")
+    peer.close
+  end
+
+  # The body +headers+ announce a length for, or nil.
+  def read_content(peer, headers)
+    length = headers.find { |h| h.downcase.start_with?("content-length:") }.to_s.split(":").last.to_i
+    peer.read(length) if length.positive?
+  end
+
   def serving(peer, serve)
     Thread.new do
       Thread.current.report_on_exception = false
@@ -126,14 +142,5 @@ module NetworkPairs
     tls.close
   rescue OpenSSL::SSL::SSLError
     nil
-  end
-
-  def serve_http_once_on(peer, seen)
-    head = read_head(peer)
-    length = head.find { |h| h.downcase.start_with?("content-length:") }.to_s.split(":").last.to_i
-    body = length.positive? ? peer.read(length) : ""
-    seen << [head, body]
-    peer.write("HTTP/1.1 201 Created\r\ncontent-length: #{body.bytesize + 2}\r\nx-kind: test\r\n\r\nok#{body}")
-    peer.close
   end
 end

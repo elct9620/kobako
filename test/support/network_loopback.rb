@@ -50,15 +50,14 @@ module NetworkLoopback
   def with_http_server
     server = TCPServer.new("127.0.0.1", 0)
     seen = Queue.new
-    thread = Thread.new { serve_http_once(server, seen) }
+    thread = Thread.new { serve_http_once(server.accept, seen) }
     yield server.addr[1], seen
   ensure
     thread&.join(5)
     server&.close
   end
 
-  def serve_http_once(server, seen)
-    client = server.accept
+  def serve_http_once(client, seen)
     head = read_head(client)
     length = head.find { |h| h.downcase.start_with?("content-length:") }.to_s.split(":").last.to_i
     body = length.positive? ? client.read(length) : ""
@@ -70,7 +69,7 @@ module NetworkLoopback
   # A loopback server answering one request with +response+, written whole.
   def with_answering_server(response)
     server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { answer_once(server, response) }
+    thread = Thread.new { answer_once(server.accept, response) }
     yield server.addr[1]
   ensure
     thread&.join(10)
@@ -85,25 +84,7 @@ module NetworkLoopback
     server&.close
   end
 
-  # A loopback server that resets its connection once it reads a line.
-  def with_resetting_server
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { reset_once(server) }
-    yield server.addr[1]
-  ensure
-    thread&.join(10)
-    server&.close
-  end
-
-  def reset_once(server)
-    client = server.accept
-    client.gets
-    client.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, [1, 0].pack("ii"))
-    client.close
-  end
-
-  def answer_once(server, response)
-    client = server.accept
+  def answer_once(client, response)
     read_head(client)
     client.write(response)
     client.close
