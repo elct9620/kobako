@@ -19,9 +19,18 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(unix)]
 use std::task::{Context, Poll, Waker};
 
-use super::lookup::Resolving;
+use super::lookup::{Resolver, Resolving};
 #[cfg(unix)]
 use super::reactor::Ready;
+use super::HostInet;
+
+impl Resolver for HostInet {
+    /// The host's resolver, asked for `name` with its trailing dot, so no
+    /// search domain lengthens it.
+    fn resolve(&self, name: &str) -> Resolving {
+        resolve(&format!("{name}."))
+    }
+}
 
 /// The host's addresses for `name`, a fully qualified name with its root.
 /// Windows sorts its own answer; on a Unix host they are sorted here, as

@@ -7,8 +7,6 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 
-use super::lookup::{Resolver, Resolving};
-
 /// The host network a namespace's sockets reach, as gVisor's `inet.Stack`.
 /// The socket layer dials through it only once its rules admit the address.
 pub trait Stack: Send + Sync {
@@ -73,14 +71,6 @@ impl Stack for HostInet {
     }
 }
 
-impl Resolver for HostInet {
-    /// The host's resolver, asked for `name` with its trailing dot, so no
-    /// search domain lengthens it.
-    fn resolve(&self, name: &str) -> Resolving {
-        super::resolv::resolve(&format!("{name}."))
-    }
-}
-
 /// Stacks the net tests share.
 #[cfg(test)]
 pub(crate) mod testing {
@@ -92,8 +82,8 @@ pub(crate) mod testing {
     use std::sync::{mpsc, Arc, Mutex};
     use std::task::{Context, Poll};
 
-    use super::{Resolver, Stack};
-    use crate::net::lookup::LookupError;
+    use super::Stack;
+    use crate::net::lookup::{LookupError, Resolver};
 
     /// A stack refusing every dial, TCP or UDP, counting how often it is
     /// asked, beside a resolver that resolves nothing.

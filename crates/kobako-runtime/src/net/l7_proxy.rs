@@ -12,51 +12,57 @@ use super::http::{
     is_token, join_authority, split_authority, to_field_name, to_field_value, to_origin_form,
     Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest, Scheme,
 };
+use super::lookup::Resolver;
+use super::nameserver::{resolve_allows, ResolvePolicy};
 use super::socket::{check_family, AddressFamily};
 use super::transport::Connector;
-use super::Nameserver;
+use super::Namespace;
 use crate::cred::Cred;
 use crate::network::{
-    Connection, Credential, Endpoint, EntryError, Host, Network, Protocol, Request, Ruleset,
+    Connection, Credential, Endpoint, EntryError, Host, Protocol, Request, Ruleset,
 };
 use crate::policy::Policy;
 use crate::trace::{Key, Span, Value, EXCEPTION};
 
-/// What judges a request at layer 7 and sends it: the nameserver whose
-/// policies judge a named authority, in the namespace whose rules judge
-/// reach, the entries' request policies, the credentials bound to each
-/// entry's own endpoints, and the seam that sends.
+/// One entry's request policy.
+pub(crate) type RequestPolicy = Arc<dyn for<'a> Policy<Request<'a>>>;
+
+/// What judges a request at layer 7 and sends it: the namespace whose rules
+/// judge reach and whose socket layer it dials through, the Resolver it asks
+/// upstream, the entries' `resolve` policies on a named authority and their
+/// request policies, the credentials bound to each entry's own endpoints,
+/// and the seam that sends.
 pub struct L7Proxy {
-    nameserver: Arc<Nameserver>,
-    request: Vec<Arc<dyn for<'a> Policy<Request<'a>>>>,
+    net: Arc<Namespace>,
+    resolver: Arc<dyn Resolver>,
+    resolve: Vec<ResolvePolicy>,
+    request: Vec<RequestPolicy>,
     /// Each entry's own endpoints and the credentials bound to them.
     bindings: Vec<(Ruleset, Vec<Credential>)>,
     outbound: Arc<dyn Outbound>,
 }
 
 impl L7Proxy {
-    /// The proxy `entries` make beside `nameserver`, in the namespace that
-    /// nameserver runs in, sending through kobako's own seam; refused for an
-    /// endpoint a binding's ruleset cannot compile. Each entry comes with the
-    /// endpoints it answered when its namespace was made, so its credentials
-    /// bind to the very endpoints that judge reach.
-    pub fn new<'a>(
-        entries: impl IntoIterator<Item = (&'a Network, &'a [Endpoint])>,
-        nameserver: Arc<Nameserver>,
+    /// The proxy running in `net`, asking `resolver` upstream, judging by
+    /// `resolve` and `request`, binding each entry's credentials to its own
+    /// endpoints, and sending through kobako's own seam; refused for an
+    /// endpoint a binding's ruleset cannot compile.
+    pub(crate) fn new(
+        net: Arc<Namespace>,
+        resolver: Arc<dyn Resolver>,
+        resolve: Vec<ResolvePolicy>,
+        request: Vec<RequestPolicy>,
+        bindings: impl IntoIterator<Item = (Vec<Endpoint>, Vec<Credential>)>,
     ) -> Result<Self, EntryError> {
-        let entries = entries.into_iter().collect::<Vec<_>>();
-        let bindings = entries
-            .iter()
-            .map(|(network, endpoints)| (endpoints, network.credentials()))
+        let bindings = bindings
+            .into_iter()
             .filter(|(_, credentials)| !credentials.is_empty())
-            .map(|(endpoints, credentials)| Ok((Ruleset::new(endpoints.to_vec())?, credentials)))
+            .map(|(endpoints, credentials)| Ok((Ruleset::new(endpoints)?, credentials)))
             .collect::<Result<Vec<_>, EntryError>>()?;
-        let request = entries
-            .iter()
-            .filter_map(|(network, _)| network.policies().request)
-            .collect();
         Ok(Self {
-            nameserver,
+            net,
+            resolver,
+            resolve,
             request,
             bindings,
             outbound: Arc::new(HyperOutbound::new()),
@@ -179,7 +185,7 @@ impl L7Proxy {
         // nothing, as a socket's `connect4` answers it.
         let reachable = match destination {
             Host::Address(ip) => check_family(AddressFamily::of(ip)).is_ok(),
-            Host::Name(ref name) => self.nameserver.allows(name),
+            Host::Name(ref name) => resolve_allows(&self.resolve, name),
         };
         let path = request
             .path_with_query
@@ -198,8 +204,7 @@ impl L7Proxy {
         let policy_request = Request::new((&host, port), method, scheme, path, &names);
         let admitted = reachable
             && self
-                .nameserver
-                .net()
+                .net
                 .ruleset()
                 .admits_request(&destination, port, method, path)
             && self.admits(&policy_request);
@@ -221,16 +226,7 @@ impl L7Proxy {
         Exchange::start(
             self.outbound.clone(),
             request,
-            |place| {
-                Connector::new(
-                    self.nameserver.net(),
-                    self.nameserver.resolver(),
-                    budget,
-                    destination,
-                    port,
-                    place,
-                )
-            },
+            |place| Connector::new(&self.net, &self.resolver, budget, destination, port, place),
             open_connections,
         )
     }
@@ -278,5 +274,169 @@ impl L7Proxy {
             }
         }
         Some(swaps)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use super::super::stack::testing::CountsDials;
+    use super::super::testing::{dial, resolving_network, Net, ResolvesNames};
+    use super::*;
+    use crate::grant::Grant;
+    use crate::network::{Builder, Entry, Name, Network, Placement, Policies};
+    use crate::security::{prepare_creds, restrict_self};
+    use crate::Errno;
+
+    /// An http entry for `::1` and `127.0.0.1` with a credential, counting how
+    /// often its endpoints are read and its resolve policy is asked; its
+    /// connect policy refuses `refused.example`.
+    struct CountsReads {
+        reads: AtomicUsize,
+        resolved: Arc<AtomicUsize>,
+        /// Each host the connect policy was asked about.
+        judged: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Entry for CountsReads {
+        fn endpoints(&self) -> Vec<Endpoint> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            vec![
+                Endpoint::new("::1", 4567).unwrap(),
+                Endpoint::new("127.0.0.1", 4567).unwrap(),
+            ]
+        }
+
+        fn policies(&self) -> Policies {
+            let resolved = self.resolved.clone();
+            let judged = self.judged.clone();
+            Policies::default()
+                .with_connect_policy(Arc::new(move |connection: &Connection<'_>| {
+                    judged.lock().unwrap().push(connection.host.to_string());
+                    connection.host != "refused.example"
+                }))
+                .with_resolve_policy(Arc::new(move |_: &Name<'_>| {
+                    resolved.fetch_add(1, Ordering::SeqCst);
+                    true
+                }))
+        }
+
+        fn credentials(&self) -> Vec<Credential> {
+            vec![Credential::new(
+                Placement::Bearer,
+                "kobako-token",
+                Arc::new(|_: &Request<'_>| Ok(None)),
+            )]
+        }
+    }
+
+    // @behavior NW-077
+    #[test]
+    fn a_request_is_judged_once_in_order_and_never_over_ipv6() {
+        let entry = Arc::new(CountsReads {
+            reads: AtomicUsize::new(0),
+            resolved: Arc::default(),
+            judged: Arc::default(),
+        });
+        let network = Network::new("watched", entry.clone()).unwrap();
+        let net = Net::for_network(
+            &network,
+            Arc::new(CountsDials::default()),
+            Arc::new(HyperOutbound::new()),
+        );
+        let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Network(network)])
+            .expect("every Mount stands");
+        let get = |authority: &str| OutgoingRequest::new("GET", Scheme::Http, authority);
+        let hooked = net.send(&cred, get("refused.example:4567")).err();
+        let ipv6 = net.send(&cred, get("[::1]:4567")).err();
+        assert_eq!(
+            (
+                entry.reads.load(Ordering::SeqCst),
+                hooked,
+                entry.resolved.load(Ordering::SeqCst),
+                ipv6,
+                entry.judged.lock().unwrap().clone()
+            ),
+            (
+                1,
+                Some(HttpError::Denied),
+                0,
+                Some(HttpError::Denied),
+                vec!["refused.example".to_string(), "::1".to_string()]
+            ),
+            "a network must read an entry's endpoints once, a guest's request must ask no \
+             resolve policy once a connect hook refused, and must let the connect hook judge an \
+             IPv6 authority an endpoint names before refusing it, as a socket's connect does"
+        );
+    }
+
+    // @behavior NW-059
+    #[test]
+    fn an_invocations_request_spends_its_connection_limit_too() {
+        let mut entry = Builder::default();
+        entry.endpoint(Endpoint::new("127.0.0.1", 4567).unwrap());
+        entry.endpoint(
+            Endpoint::new("127.0.0.1", 4568)
+                .unwrap()
+                .with_protocol(Protocol::Tcp),
+        );
+        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let stack = Arc::new(CountsDials::default());
+        let net = Net::new(&[&network], stack.clone(), stack.clone(), None, Some(1)).unwrap();
+        let cred = prepare_creds(&[], None);
+        let mut request = OutgoingRequest::new("GET", Scheme::Http, "127.0.0.1:4567");
+        request.path_with_query = "/".to_string();
+        let exchange = net.send(&cred, request).expect("the endpoint admits it");
+        crate::sched::testing::wait_until(
+            "the request answering, so its dial never settled",
+            || exchange.response().is_some(),
+        );
+        let dialed = stack.dials();
+        let socket = dial(&net, &cred, "127.0.0.1:4568".parse().unwrap());
+        assert_eq!(
+            (dialed, socket.err(), stack.dials()),
+            (1, Some(Errno::WouldBlock), 1),
+            "a socket's connect after an HTTP request spent the Invocation's connection limit of \
+             1 must answer EAGAIN and dial nothing"
+        );
+    }
+
+    // @behavior NW-154
+    #[test]
+    fn a_request_is_refused_when_the_hosts_own_addresses_cannot_be_read() {
+        let stack = Arc::new(ResolvesNames {
+            answers: Mutex::new(vec!["8.8.8.8".parse().unwrap()]),
+            local_unreadable: true,
+            ..ResolvesNames::default()
+        });
+        let endpoint = Endpoint::new("api.example.com", 80).unwrap();
+        let net = resolving_network(vec![endpoint], "", stack.clone());
+        let cred = prepare_creds(&[], None);
+        let exchange = net
+            .send(
+                &cred,
+                OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
+            )
+            .expect("the endpoint names the authority");
+        let started = Instant::now();
+        let answer = loop {
+            if let Some(answer) = exchange.response() {
+                break answer.err();
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the request never settles"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(
+            (answer, stack.dials.lock().unwrap().len()),
+            (Some(HttpError::Denied), 0),
+            "an HTTP request must answer Denied, dialing nothing, when the network stack \
+             cannot read the host's own addresses"
+        );
     }
 }

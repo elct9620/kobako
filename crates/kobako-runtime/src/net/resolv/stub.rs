@@ -59,7 +59,7 @@ fn read_config(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Whether `name` is a host name glibc's DNS backend asks about, as
+/// Whether `name` is a host name glibc's NSS `dns` service asks about, as
 /// `res_hnok` judges: one `ns_name_pton` can encode, each label of 1 to 63
 /// letters, digits, `-`, and `_`, the whole at most `NS_MAXCDNAME` bytes on
 /// the wire, the name not starting with `-`. `check_name` answers any other

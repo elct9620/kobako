@@ -357,8 +357,7 @@ fn a_mock_handed_through_options_answers_the_guests_names() {
         (execution.stdout(), mock.dialed_addresses()),
         (&b"connected"[..], vec![SocketAddr::new(public, 80)]),
         "a Sandbox built with a Mock as Options::stack and Options::resolver must answer the \
-         guest's name from \
-         the Mock and dial its route, got stdout {:?}",
+         guest's name from the Mock and dial its route, got stdout {:?}",
         String::from_utf8_lossy(execution.stdout())
     );
 }

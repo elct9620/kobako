@@ -45,3 +45,37 @@ pub use tls::first_trusted_host;
 pub(crate) use tls::load_platform_verifier;
 pub(crate) use tls::platform_tls;
 pub use udp::{UdpSock, MAX_DATAGRAM};
+
+use std::sync::Arc;
+
+use crate::network::{EntryError, Network};
+
+/// The namespace every entry of `networks` makes, with the nameserver and the
+/// L7 proxy that run in it, as Linux's `setup_net` brings up each pernet
+/// subsystem of a new namespace; refused for an endpoint a ruleset cannot
+/// compile. Its sockets dial through `stack`, and both proxies ask `resolver`
+/// upstream. Each entry is read once, so its credentials bind to the very
+/// endpoints that judge reach, and its `resolve` and request policies come
+/// from one answer.
+pub fn setup_net<'a>(
+    networks: impl IntoIterator<Item = &'a Network>,
+    stack: Arc<dyn Stack>,
+    resolver: Arc<dyn Resolver>,
+) -> Result<(Arc<Namespace>, Arc<Nameserver>, L7Proxy), EntryError> {
+    let mut endpoints = Vec::new();
+    let mut resolve = Vec::new();
+    let mut request = Vec::new();
+    let mut bindings = Vec::new();
+    for network in networks {
+        let own = network.endpoints();
+        let policies = network.policies();
+        endpoints.extend(own.iter().cloned());
+        resolve.extend(policies.resolve);
+        request.extend(policies.request);
+        bindings.push((own, network.credentials()));
+    }
+    let net = Arc::new(Namespace::new(endpoints, stack)?);
+    let nameserver = Nameserver::new(net.clone(), resolver.clone(), resolve.clone());
+    let l7_proxy = L7Proxy::new(net.clone(), resolver, resolve, request, bindings)?;
+    Ok((net, Arc::new(nameserver), l7_proxy))
+}

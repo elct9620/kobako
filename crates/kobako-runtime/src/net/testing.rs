@@ -1,19 +1,27 @@
 //! The network a test's Invocation reaches, made as a Wasm Driver makes one:
 //! the namespace, the nameserver and the L7 proxy running in it, and the
-//! connections it charges.
+//! connections it charges; and the stacks and steps the tests of each share.
 
-use std::net::SocketAddr;
+use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
-use super::http::{Exchange, HttpError, Outbound, OutgoingRequest};
-use super::lookup::{LookupError, NameLookup, Resolver};
-use super::socket::sys_connect;
-use super::{ConnectionBudget, L7Proxy, Nameserver, Namespace, OpenConnections, ProtoOps, Stack};
+use super::http::{Exchange, HttpError, HyperOutbound, Outbound, OutgoingRequest};
+use super::lookup::{LookupError, NameLookup, Resolver, Resolving};
+use super::socket::{sys_connect, AddressFamily};
+use super::{
+    setup_net, ConnectionBudget, L7Proxy, Nameserver, Namespace, OpenConnections, ProtoOps, Stack,
+    TcpSock,
+};
 use crate::cred::Cred;
-use crate::network::{EntryError, Network};
+use crate::network::{Builder, Endpoint, EntryError, Name, Network, Protocol};
 use crate::Errno;
 
+/// What a Wasm Driver holds for an Invocation's network: the parts
+/// `setup_net` makes and the connections they charge. It stands for its
+/// namespace wherever a socket takes one.
 pub(crate) struct Net {
     pub(crate) namespace: Arc<Namespace>,
     pub(crate) nameserver: Arc<Nameserver>,
@@ -33,24 +41,12 @@ impl Net {
         open_connection_limit: Option<usize>,
         connection_limit: Option<usize>,
     ) -> Result<Self, EntryError> {
-        let endpoints = networks
-            .iter()
-            .map(|network| network.endpoints())
-            .collect::<Vec<_>>();
-        let namespace = Arc::new(Namespace::new(endpoints.iter().flatten().cloned(), stack)?);
-        let nameserver = Arc::new(Nameserver::new(
-            networks.iter().copied(),
-            namespace.clone(),
-            resolver,
-        ));
-        let entries = networks
-            .iter()
-            .copied()
-            .zip(endpoints.iter().map(Vec::as_slice));
+        let (namespace, nameserver, l7_proxy) =
+            setup_net(networks.iter().copied(), stack, resolver)?;
         Ok(Self {
-            l7_proxy: L7Proxy::new(entries, nameserver.clone())?,
             namespace,
             nameserver,
+            l7_proxy,
             open_connections: OpenConnections::new(open_connection_limit),
             budget: ConnectionBudget::new(connection_limit),
         })
@@ -78,6 +74,8 @@ impl Net {
         }
     }
 
+    /// Connect `sock` to `addr` as `cred`, charging this network's
+    /// connections.
     pub(crate) fn connect(
         &self,
         cred: &Cred,
@@ -94,11 +92,14 @@ impl Net {
         )
     }
 
+    /// Ask the nameserver for `name`, charging this network's connections.
     pub(crate) fn resolve(&self, name: &str) -> Result<Arc<NameLookup>, LookupError> {
         self.nameserver
             .resolve(name, &self.open_connections, &self.budget)
     }
 
+    /// Send `request` through the L7 proxy as `cred`, charging this
+    /// network's connections.
     pub(crate) fn send(
         &self,
         cred: &Arc<Cred>,
@@ -115,4 +116,109 @@ impl Deref for Net {
     fn deref(&self) -> &Namespace {
         &self.namespace
     }
+}
+
+/// A stack resolving every name to what `answers` holds, counting each
+/// lookup, recording each address dialed, and holding `local` as the host's
+/// own addresses, unless `local_unreadable` says it cannot read them.
+#[derive(Default)]
+pub(crate) struct ResolvesNames {
+    pub(crate) answers: Mutex<Vec<IpAddr>>,
+    pub(crate) lookups: AtomicUsize,
+    pub(crate) dials: Mutex<Vec<SocketAddr>>,
+    pub(crate) local: Vec<IpAddr>,
+    pub(crate) local_unreadable: bool,
+}
+
+impl Stack for ResolvesNames {
+    fn connect(&self, addr: SocketAddr) -> io::Result<std::net::TcpStream> {
+        self.dials.lock().unwrap().push(addr);
+        Err(io::ErrorKind::ConnectionRefused.into())
+    }
+
+    fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
+        match self.local_unreadable {
+            true => Err(io::ErrorKind::PermissionDenied.into()),
+            false => Ok(self.local.clone()),
+        }
+    }
+}
+
+impl Resolver for ResolvesNames {
+    fn resolve(&self, _name: &str) -> Resolving {
+        self.lookups.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::ready(Ok(self.answers.lock().unwrap().clone())))
+    }
+}
+
+/// A network of `endpoints` over `stack`, its one entry refusing to resolve
+/// `refused`.
+pub(crate) fn resolving_network(
+    endpoints: Vec<Endpoint>,
+    refused: &'static str,
+    stack: Arc<ResolvesNames>,
+) -> Net {
+    let mut entry = Builder::default();
+    endpoints.into_iter().for_each(|endpoint| {
+        entry.endpoint(endpoint);
+    });
+    entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
+    let network = Network::new("names", Arc::new(entry)).unwrap();
+    Net::for_network(&network, stack, Arc::new(HyperOutbound::new()))
+}
+
+/// A `tcp` endpoint naming `host` at `port`.
+pub(crate) fn tcp(host: &str, port: u16) -> Endpoint {
+    Endpoint::new(host, port)
+        .unwrap()
+        .with_protocol(Protocol::Tcp)
+}
+
+/// The answer `lookup` settles on.
+pub(crate) fn wait_for_answer(lookup: &NameLookup) -> Result<Vec<IpAddr>, LookupError> {
+    let mut answer = None;
+    crate::sched::testing::wait_until(
+        "a lookup answering, so its resolver never answered or never woke it",
+        || {
+            answer = lookup.answer();
+            answer.is_some()
+        },
+    );
+    answer.expect("the lookup answered")
+}
+
+/// The virtual addresses a lookup of `name` hands out, at port 6379.
+pub(crate) fn resolve_virtual_addresses(net: &Net, name: &str) -> Vec<SocketAddr> {
+    let lookup = net.resolve(name).expect("the lookup starts");
+    wait_for_answer(&lookup).expect("the name resolves");
+    net.nameserver
+        .alloc_virtual_addresses(&lookup)
+        .expect("the lookup settled")
+        .expect("the range has room")
+        .into_iter()
+        .map(|ip| SocketAddr::new(ip, 6379))
+        .collect()
+}
+
+/// The one virtual address a lookup of `name`, answering one address, hands
+/// out.
+pub(crate) fn resolve_virtual_address(net: &Net, name: &str) -> SocketAddr {
+    let [at] = resolve_virtual_addresses(net, name)[..] else {
+        panic!("a lookup answering one address hands out one virtual address");
+    };
+    at
+}
+
+/// A new TCP socket `net` connects to `addr` as `cred`.
+pub(crate) fn dial(net: &Net, cred: &Arc<Cred>, addr: SocketAddr) -> Result<Arc<TcpSock>, Errno> {
+    let sock = TcpSock::create(net, AddressFamily::Inet)?;
+    net.connect(cred, sock.as_ref(), Some(addr)).map(|()| sock)
+}
+
+/// Wait until `sock`'s connect settles.
+pub(crate) fn settle(sock: &TcpSock) {
+    crate::sched::testing::wait_until(
+        "a connect settling, so the reactor never woke its socket",
+        || !matches!(sock.take_connect_outcome(), Err(Errno::WouldBlock)),
+    );
 }

@@ -14,33 +14,38 @@ use super::connections::{ConnectionBudget, OpenConnections};
 use super::lookup::{LookupError, NameLookup, Resolver, NS_MAXCDNAME};
 use super::socket::{LOCAL_ADDRESS, VIRTUAL_BASE};
 use super::Namespace;
-use crate::network::{Host, Name, Network};
+use crate::network::{Host, Name};
 use crate::policy::Policy;
 
 /// How many virtual addresses lookups may take: those below the guest's own,
 /// `LOCAL_ADDRESS`, which leaves out it and the broadcast one above it.
-pub(crate) const MAX_NAMED_ADDRESSES: u32 = LOCAL_ADDRESS.to_bits() - VIRTUAL_BASE;
+const MAX_NAMED_ADDRESSES: u32 = LOCAL_ADDRESS.to_bits() - VIRTUAL_BASE;
+
+/// One entry's `resolve` policy.
+pub(crate) type ResolvePolicy = Arc<dyn for<'a> Policy<Name<'a>>>;
+
+/// Whether every one of `policies` lets `name`, normalized, be looked up.
+pub(crate) fn resolve_allows(policies: &[ResolvePolicy], name: &str) -> bool {
+    let request = Name::new(name);
+    policies.iter().all(|policy| policy.allows(&request))
+}
 
 /// The namespace whose table it writes, the Resolver it asks upstream, and
 /// the entries' `resolve` policies, which judge each name.
 pub struct Nameserver {
     net: Arc<Namespace>,
     resolver: Arc<dyn Resolver>,
-    policies: Vec<Arc<dyn for<'a> Policy<Name<'a>>>>,
+    policies: Vec<ResolvePolicy>,
 }
 
 impl Nameserver {
-    /// The nameserver every entry of `networks` makes in `net`, asking
-    /// `resolver` upstream.
-    pub fn new<'a>(
-        networks: impl IntoIterator<Item = &'a Network>,
+    /// The nameserver running in `net`, judging each name by `policies` and
+    /// asking `resolver` upstream.
+    pub(crate) fn new(
         net: Arc<Namespace>,
         resolver: Arc<dyn Resolver>,
+        policies: Vec<ResolvePolicy>,
     ) -> Self {
-        let policies = networks
-            .into_iter()
-            .filter_map(|network| network.policies().resolve)
-            .collect();
         Self {
             net,
             resolver,
@@ -76,7 +81,7 @@ impl Nameserver {
                 Err(LookupError::NoName),
             ));
         }
-        if !self.allows(&name) || !self.net.ruleset().admits_name(&name) {
+        if !resolve_allows(&self.policies, &name) || !self.net.ruleset().admits_name(&name) {
             return Ok(NameLookup::with_answer(name, Err(LookupError::NoName)));
         }
         let addresses = self.net.real_addresses_of(&name);
@@ -84,12 +89,6 @@ impl Nameserver {
             false => Ok(NameLookup::with_answer(name, Ok(addresses))),
             true => NameLookup::start(self.resolver.clone(), name, open_connections, budget),
         }
-    }
-
-    /// Whether every `resolve` policy lets `name`, normalized, be looked up.
-    pub(crate) fn allows(&self, name: &str) -> bool {
-        let request = Name::new(name);
-        self.policies.iter().all(|policy| policy.allows(&request))
     }
 
     /// Allocate the virtual addresses `lookup`'s answer is handed out at, one
@@ -130,14 +129,236 @@ impl Nameserver {
         let first = u32::try_from(first).expect("below the end of the range");
         Some(Ok((first..end).map(to_virtual).collect()))
     }
+}
 
-    /// The namespace this nameserver runs in.
-    pub(crate) fn net(&self) -> &Arc<Namespace> {
-        &self.net
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    use super::super::stack::testing::CountsDials;
+    use super::super::testing::{
+        dial, resolve_virtual_addresses, resolving_network, settle, tcp, wait_for_answer, Net,
+        ResolvesNames,
+    };
+    use super::super::{HyperOutbound, Resolving};
+    use super::*;
+    use crate::network::{Addresses, Builder, Network};
+    use crate::security::prepare_creds;
+
+    #[test]
+    fn a_lookup_asks_the_resolver_the_network_was_handed_apart_from_its_stack() {
+        let resolver = Arc::new(ResolvesNames {
+            answers: Mutex::new(vec!["10.0.0.1".parse().unwrap()]),
+            ..ResolvesNames::default()
+        });
+        let mut entry = Builder::default();
+        entry.endpoint(tcp("cache.internal", 6379));
+        let network = Network::new("names", Arc::new(entry)).unwrap();
+        let net = Net::new(
+            &[&network],
+            Arc::new(CountsDials::default()),
+            resolver.clone(),
+            None,
+            None,
+        )
+        .expect("the endpoints compile");
+        let answer = wait_for_answer(&net.resolve("cache.internal").unwrap());
+        assert_eq!(
+            (answer, resolver.lookups.load(Ordering::SeqCst)),
+            (Ok(vec!["10.0.0.1".parse().unwrap()]), 1),
+            "a guest's lookup must ask the Resolver its network was made with, apart from the \
+             network stack that dials, and answer what that Resolver answered"
+        );
     }
 
-    /// The Resolver it asks upstream.
-    pub(crate) fn resolver(&self) -> &Arc<dyn Resolver> {
-        &self.resolver
+    // @behavior NW-024
+    #[test]
+    fn a_name_no_endpoint_names_or_a_policy_refuses_answers_nxdomain_unasked() {
+        let stack = Arc::new(ResolvesNames::default());
+        let net = resolving_network(
+            vec![tcp("cache.internal", 6379), tcp("*.example.com", 443)],
+            "blocked.example.com",
+            stack.clone(),
+        );
+        let answers = ["other.internal", "blocked.example.com", "example.com"]
+            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
+        assert!(
+            answers
+                .iter()
+                .all(|answer| *answer == Err(LookupError::NoName))
+                && stack.lookups.load(Ordering::SeqCst) == 0,
+            "a guest's lookup of a name no endpoint names, one a resolve policy refuses, or a \
+             wildcard's own apex must answer name-unresolvable without asking the resolver, got \
+             {answers:?}"
+        );
+    }
+
+    // @behavior NW-250
+    #[test]
+    fn a_name_no_dns_query_carries_answers_nxdomain_unasked() {
+        let stack = Arc::new(ResolvesNames {
+            answers: Mutex::new(vec!["127.0.0.1".parse().unwrap()]),
+            ..ResolvesNames::default()
+        });
+        let net = resolving_network(vec![tcp("*.example.com", 443)], "", stack.clone());
+        let name_of = |len: usize| {
+            let prefix = vec!["a".repeat(60); 5].join(".");
+            format!("{}.example.com", &prefix[..len - ".example.com".len()])
+        };
+        let answers = [254, 253].map(|len| wait_for_answer(&net.resolve(&name_of(len)).unwrap()));
+        assert_eq!(
+            (answers, stack.lookups.load(Ordering::SeqCst)),
+            (
+                [
+                    Err(LookupError::NoName),
+                    Ok(vec!["127.0.0.1".parse().unwrap()])
+                ],
+                1
+            ),
+            "a lookup of a 254-byte name, past the 255 bytes a DNS query carries, must answer \
+             name-unresolvable without asking the resolver, while a 253-byte one is asked"
+        );
+    }
+
+    /// A resolver failing each name by the kind its first label spells.
+    struct FailsByKind;
+
+    impl Resolver for FailsByKind {
+        fn resolve(&self, name: &str) -> Resolving {
+            let failure = match name.split('.').next() {
+                Some("again") => LookupError::Again,
+                Some("fail") => LookupError::Fail,
+                _ => LookupError::NoName,
+            };
+            Box::pin(std::future::ready(Err(failure)))
+        }
+    }
+
+    // @behavior NW-228
+    #[test]
+    fn a_lookup_answers_the_kind_of_failure_its_resolver_names() {
+        let mut entry = Builder::default();
+        entry.endpoint(tcp("*.example.com", 443));
+        let network = Network::new("names", Arc::new(entry)).unwrap();
+        let net = Net::new(
+            &[&network],
+            Arc::new(ResolvesNames::default()),
+            Arc::new(FailsByKind),
+            None,
+            None,
+        )
+        .expect("the endpoints compile");
+        let answers = ["gone.example.com", "again.example.com", "fail.example.com"]
+            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
+        assert_eq!(
+            answers,
+            [
+                Err(LookupError::NoName),
+                Err(LookupError::Again),
+                Err(LookupError::Fail)
+            ],
+            "a guest's lookup must answer name-unresolvable, temporary-resolver-failure, or \
+             permanent-resolver-failure as the resolver finds no address, cannot answer now, or \
+             cannot answer at all"
+        );
+    }
+
+    // @behavior NW-149
+    #[test]
+    fn a_names_virtual_addresses_run_out_at_the_ranges_end() {
+        let every = (0..MAX_NAMED_ADDRESSES)
+            .map(|offset| IpAddr::V4(Ipv4Addr::from(0x0A00_0000 + offset)))
+            .collect::<Vec<_>>();
+        let stack = Arc::new(ResolvesNames {
+            answers: Mutex::new(every),
+            ..ResolvesNames::default()
+        });
+        let net = resolving_network(
+            vec![tcp("cache.internal", 6379), tcp("db.internal", 5432)],
+            "",
+            stack.clone(),
+        );
+        let handed = |name: &str| {
+            let lookup = net.resolve(name).expect("the lookup starts");
+            wait_for_answer(&lookup).expect("the name resolves");
+            net.nameserver
+                .alloc_virtual_addresses(&lookup)
+                .expect("the lookup answered")
+                .map(|addresses| addresses.len())
+        };
+        let filled = handed("cache.internal");
+        *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
+        let past = handed("db.internal");
+        let kept = handed("cache.internal");
+        let every = MAX_NAMED_ADDRESSES as usize;
+        assert_eq!(
+            (filled, past, kept),
+            (Ok(every), Err(LookupError::Again), Ok(every)),
+            "a lookup must answer temporary-failure once the names took every virtual address \
+             below the local one, and a name already handed its addresses must keep them"
+        );
+    }
+
+    // @behavior NW-175
+    #[test]
+    fn a_name_keeps_its_virtual_addresses_and_first_answer_for_the_invocation() {
+        let stack = Arc::new(ResolvesNames {
+            answers: Mutex::new(vec![
+                "127.0.0.1".parse().unwrap(),
+                "127.0.0.2".parse().unwrap(),
+            ]),
+            ..ResolvesNames::default()
+        });
+        let refusing = Arc::new(AtomicBool::new(false));
+        let mut entry = Builder::default();
+        entry.endpoint(tcp("cache.internal", 6379).with_addresses(vec![Addresses::Local]));
+        let refuses = refusing.clone();
+        entry.resolve_policy(move |_: &Name<'_>| !refuses.load(Ordering::SeqCst));
+        let network = Network::new("names", Arc::new(entry)).unwrap();
+        let net = Net::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let first = resolve_virtual_addresses(&net, "cache.internal");
+        *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
+        let again = net.resolve("Cache.Internal.").expect("the lookup starts");
+        let answer = wait_for_answer(&again);
+        let second = resolve_virtual_addresses(&net, "cache.internal");
+        let cred = prepare_creds(&[], None);
+        let sock = dial(&net, &cred, second[1]).expect("the endpoint leads there");
+        settle(&sock);
+        refusing.store(true, Ordering::SeqCst);
+        let refused = wait_for_answer(&net.resolve("cache.internal").expect("it answers"));
+        assert_eq!(
+            (
+                first,
+                second,
+                answer,
+                refused,
+                stack.lookups.load(Ordering::SeqCst),
+                net.translations().entries.len(),
+                stack.dials.lock().unwrap().clone()
+            ),
+            (
+                vec![
+                    "198.18.0.0:6379".parse().unwrap(),
+                    "198.18.0.1:6379".parse().unwrap()
+                ],
+                vec![
+                    "198.18.0.0:6379".parse().unwrap(),
+                    "198.18.0.1:6379".parse().unwrap()
+                ],
+                Ok(vec![
+                    "127.0.0.1".parse().unwrap(),
+                    "127.0.0.2".parse().unwrap()
+                ]),
+                Err(LookupError::NoName),
+                1,
+                2,
+                vec!["127.0.0.2:6379".parse().unwrap()]
+            ),
+            "a name looked up again in one Invocation, in any spelling of it, must answer the \
+             same virtual addresses, each standing for the same first real address, query the \
+             resolver once, and take no second entries, so a resolver cannot rebind it, while a \
+             resolve policy that refuses it later still answers NXDOMAIN"
+        );
     }
 }

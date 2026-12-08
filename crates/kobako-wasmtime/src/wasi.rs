@@ -19,8 +19,8 @@ use kobako_runtime::cred::Cred;
 use kobako_runtime::filesystem::{create_pipe_files, PipeInodeInfo};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::net::{
-    sys_connect, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError, NameLookup,
-    Nameserver, Namespace, OpenConnections, OutgoingRequest, ProtoOps,
+    setup_net, sys_connect, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError,
+    NameLookup, Nameserver, Namespace, OpenConnections, OutgoingRequest, ProtoOps,
 };
 use kobako_runtime::network::EntryError;
 use kobako_runtime::profile::Profile;
@@ -359,29 +359,12 @@ fn to_network(grants: &[Grant], config: &Config) -> Result<Option<Net>, EntryErr
     if entries.is_empty() {
         return Ok(None);
     }
-    // Each entry's endpoints are read once, so its credentials bind to the
-    // very endpoints that judge reach.
-    let endpoints = entries
-        .iter()
-        .map(|network| network.endpoints())
-        .collect::<Vec<_>>();
-    let namespace = Arc::new(Namespace::new(
-        endpoints.iter().flatten().cloned(),
-        config.stack.clone(),
-    )?);
-    let nameserver = Arc::new(Nameserver::new(
-        entries.iter().copied(),
-        namespace.clone(),
-        config.resolver.clone(),
-    ));
-    let bound = entries
-        .iter()
-        .copied()
-        .zip(endpoints.iter().map(Vec::as_slice));
+    let (namespace, nameserver, l7_proxy) =
+        setup_net(entries, config.stack.clone(), config.resolver.clone())?;
     Ok(Some(Net {
-        l7_proxy: L7Proxy::new(bound, nameserver.clone())?,
         namespace,
         nameserver,
+        l7_proxy,
         open_connections: OpenConnections::new(config.limits.open_connection_limit),
         budget: ConnectionBudget::new(config.limits.connection_limit),
     }))

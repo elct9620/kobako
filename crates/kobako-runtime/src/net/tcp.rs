@@ -235,7 +235,7 @@ impl TcpSock {
         }
     }
 
-    /// Connect to `dest`, the destination an egress proxy already judged by
+    /// Connect to `dest`, the destination the L7 proxy already judged by
     /// its name, through what the socket layer judges after the hooks: the
     /// socket's state, a port from `ports`, and `ruleset`'s filter. The hooks
     /// already judged the name the guest asked for, so they see no real
@@ -898,7 +898,7 @@ mod tests {
     }
 
     /// `sock`'s `->connect` to `to` in `net`, charging `net`'s connections.
-    fn connect_in(net: &Net, sock: &TcpSock, to: SocketAddr) -> Result<(), Errno> {
+    fn proto_connect(net: &Net, sock: &TcpSock, to: SocketAddr) -> Result<(), Errno> {
         ProtoOps::connect(sock, net, to, &net.open_connections, &net.budget)
     }
 
@@ -1367,7 +1367,7 @@ mod tests {
             let recorder: Arc<dyn Recorder> = buffer.clone();
             crate::sched::run_task(None, None, Some(recorder), || {
                 let sock = TcpSock::new(Arc::new(HostInet));
-                connect_in(&net, &sock, to).expect("the ruleset admits the address");
+                proto_connect(&net, &sock, to).expect("the ruleset admits the address");
                 let file = sock_alloc_file(sock.clone(), &Arc::default());
                 let started = std::time::Instant::now();
                 while sock.state().phase == Phase::Connecting
@@ -1401,7 +1401,7 @@ mod tests {
         let at = listener.local_addr().unwrap();
         let refused_after = |net: &Net, to: SocketAddr| {
             let sock = TcpSock::new(Arc::new(HostInet));
-            let connected = connect_in(net, &sock, to);
+            let connected = proto_connect(net, &sock, to);
             (connected, sock.bind(net, "0.0.0.0:0".parse().unwrap()))
         };
         let full = loopback(&[at.port()], Some(0));
@@ -1469,7 +1469,7 @@ mod tests {
         // The ruleset admits the peer only, under a cap already spent.
         let net = loopback(&[addr.port()], Some(0));
         let refused = SocketAddr::from(([127, 0, 0, 1], 1));
-        let again = |sock: &TcpSock, to| connect_in(&net, sock, to);
+        let again = |sock: &TcpSock, to| proto_connect(&net, sock, to);
         assert_eq!(
             [
                 again(&sock, addr),
@@ -1497,10 +1497,10 @@ mod tests {
         let open_at = listener.local_addr().unwrap();
         let net = loopback(&[refused_at.port(), open_at.port()], Some(1));
         let sock = TcpSock::new(Arc::new(HostInet));
-        connect_in(&net, &sock, refused_at).expect("a socket under a cap of one connects");
+        proto_connect(&net, &sock, refused_at).expect("a socket under a cap of one connects");
         let file = sock_alloc_file(sock.clone(), &Arc::default());
         wait_for(|table| file.poll(table), PollMask::ERR);
-        let connect = || connect_in(&net, &sock, open_at);
+        let connect = || proto_connect(&net, &sock, open_at);
         let message = "a TCP socket's connect after its connect was refused must answer \
                        ECONNREFUSED and dial nothing, then connect afresh under a cap of one, on \
                        the place it holds, with none of the failure left, as Linux disconnects a \

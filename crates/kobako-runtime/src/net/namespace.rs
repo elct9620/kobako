@@ -2,10 +2,9 @@
 //! net` holds the rules every socket of a namespace passes, the ports its
 //! sockets hold, and the stack that dials it. It also holds the virtual
 //! addresses the nameserver hands out, one for each real address a name
-//! resolved to, which the socket layer's `connect4` reads, as a DNS proxy
-//! writes what a name answered into a map the datapath reads. The proxies
-//! run in it and the connections are counted apart from it, so it knows of
-//! neither.
+//! resolved to, which the socket layer's `connect4` reads. The nameserver
+//! and the L7 proxy run in it and the connections are counted apart from it,
+//! so it knows of none of them.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -177,17 +176,19 @@ mod tests {
     use std::time::Duration;
 
     use super::super::http::{HttpError, OutgoingRequest, Scheme};
-    use super::super::lookup::{LookupError, NameLookup, Resolver};
-    use super::super::nameserver::MAX_NAMED_ADDRESSES;
+    use super::super::lookup::Resolver;
     use super::super::socket::{sys_bind, AddressFamily};
     use super::super::stack::testing::CountsDials;
-    use super::super::testing::Net;
+    use super::super::testing::{
+        dial, resolve_virtual_address, resolve_virtual_addresses, resolving_network, settle, tcp,
+        Net, ResolvesNames,
+    };
     use super::super::{HostInet, UdpSock};
     use super::*;
     use crate::cred::Cred;
     use crate::grant::Grant;
     use crate::network::{Addresses, Endpoint, Entry, Policies};
-    use crate::network::{Connection, Name, Network};
+    use crate::network::{Connection, Network};
     use crate::security::{prepare_creds, restrict_self, SecurityOperations};
     use crate::Errno;
 
@@ -269,88 +270,6 @@ mod tests {
         (net, cred, stack, seen)
     }
 
-    /// An http entry for `::1` and `127.0.0.1` with a credential, counting how
-    /// often its endpoints are read and its resolve policy is asked; its
-    /// connect policy refuses `refused.example`.
-    struct CountsReads {
-        reads: AtomicUsize,
-        resolved: Arc<AtomicUsize>,
-        /// Each host the connect policy was asked about.
-        judged: Arc<Mutex<Vec<String>>>,
-    }
-
-    impl Entry for CountsReads {
-        fn endpoints(&self) -> Vec<Endpoint> {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            vec![
-                Endpoint::new("::1", 4567).unwrap(),
-                Endpoint::new("127.0.0.1", 4567).unwrap(),
-            ]
-        }
-
-        fn policies(&self) -> Policies {
-            let resolved = self.resolved.clone();
-            let judged = self.judged.clone();
-            Policies::default()
-                .with_connect_policy(Arc::new(move |connection: &Connection<'_>| {
-                    judged.lock().unwrap().push(connection.host.to_string());
-                    connection.host != "refused.example"
-                }))
-                .with_resolve_policy(Arc::new(move |_: &Name<'_>| {
-                    resolved.fetch_add(1, Ordering::SeqCst);
-                    true
-                }))
-        }
-
-        fn credentials(&self) -> Vec<crate::network::Credential> {
-            vec![crate::network::Credential::new(
-                crate::network::Placement::Bearer,
-                "kobako-token",
-                Arc::new(|_: &crate::network::Request<'_>| Ok(None)),
-            )]
-        }
-    }
-
-    // @behavior NW-077
-    #[test]
-    fn a_request_is_judged_once_in_order_and_never_over_ipv6() {
-        let entry = Arc::new(CountsReads {
-            reads: AtomicUsize::new(0),
-            resolved: Arc::default(),
-            judged: Arc::default(),
-        });
-        let network = Network::new("watched", entry.clone()).unwrap();
-        let net = Net::for_network(
-            &network,
-            Arc::new(CountsDials::default()),
-            Arc::new(crate::net::HyperOutbound::new()),
-        );
-        let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Network(network)])
-            .expect("every Mount stands");
-        let get = |authority: &str| OutgoingRequest::new("GET", Scheme::Http, authority);
-        let hooked = net.send(&cred, get("refused.example:4567")).err();
-        let ipv6 = net.send(&cred, get("[::1]:4567")).err();
-        assert_eq!(
-            (
-                entry.reads.load(Ordering::SeqCst),
-                hooked,
-                entry.resolved.load(Ordering::SeqCst),
-                ipv6,
-                entry.judged.lock().unwrap().clone()
-            ),
-            (
-                1,
-                Some(HttpError::Denied),
-                0,
-                Some(HttpError::Denied),
-                vec!["refused.example".to_string(), "::1".to_string()]
-            ),
-            "a network must read an entry's endpoints once, a guest's request must ask no \
-             resolve policy once a connect hook refused, and must let the connect hook judge an \
-             IPv6 authority an endpoint names before refusing it, as a socket's connect does"
-        );
-    }
-
     // @behavior NW-022
     #[test]
     fn a_connect_past_the_sandboxs_cap_answers_eagain() {
@@ -383,37 +302,6 @@ mod tests {
             matches!(third, Err(Errno::WouldBlock)),
             "a socket's connect past the Invocation's connection limit must answer EAGAIN even \
              once the earlier connections closed"
-        );
-    }
-
-    // @behavior NW-059
-    #[test]
-    fn an_invocations_request_spends_its_connection_limit_too() {
-        let mut entry = crate::network::Builder::default();
-        entry.endpoint(Endpoint::new("127.0.0.1", 4567).unwrap());
-        entry.endpoint(
-            Endpoint::new("127.0.0.1", 4568)
-                .unwrap()
-                .with_protocol(Protocol::Tcp),
-        );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
-        let stack = Arc::new(CountsDials::default());
-        let net = Net::new(&[&network], stack.clone(), stack.clone(), None, Some(1)).unwrap();
-        let cred = prepare_creds(&[], None);
-        let mut request = OutgoingRequest::new("GET", Scheme::Http, "127.0.0.1:4567");
-        request.path_with_query = "/".to_string();
-        let exchange = net.send(&cred, request).expect("the endpoint admits it");
-        crate::sched::testing::wait_until(
-            "the request answering, so its dial never settled",
-            || exchange.response().is_some(),
-        );
-        let dialed = stack.dials();
-        let socket = dial(&net, &cred, "127.0.0.1:4568".parse().unwrap());
-        assert_eq!(
-            (dialed, socket.err(), stack.dials()),
-            (1, Some(Errno::WouldBlock), 1),
-            "a socket's connect after an HTTP request spent the Invocation's connection limit of \
-             1 must answer EAGAIN and dial nothing"
         );
     }
 
@@ -542,12 +430,6 @@ mod tests {
         .expect("the endpoints compile")
     }
 
-    /// A new TCP socket `net` connects to `addr` as `cred`.
-    fn dial(net: &Net, cred: &Arc<Cred>, addr: SocketAddr) -> Result<Arc<TcpSock>, Errno> {
-        let sock = TcpSock::create(net, AddressFamily::Inet)?;
-        net.connect(cred, sock.as_ref(), Some(addr)).map(|()| sock)
-    }
-
     /// A new UDP socket `net` connects to `addr` as `cred`.
     fn dial_datagram(
         net: &Net,
@@ -556,13 +438,6 @@ mod tests {
     ) -> Result<Arc<UdpSock>, Errno> {
         let sock = UdpSock::create(net, AddressFamily::Inet)?;
         net.connect(cred, sock.as_ref(), addr).map(|()| sock)
-    }
-
-    fn settle(sock: &TcpSock) {
-        crate::sched::testing::wait_until(
-            "a connect settling, so the reactor never woke its socket",
-            || !matches!(sock.take_connect_outcome(), Err(Errno::WouldBlock)),
-        );
     }
 
     // @behavior NW-018
@@ -657,215 +532,6 @@ mod tests {
         );
     }
 
-    /// A stack resolving every name to what `answers` holds, counting each
-    /// lookup, recording each address dialed, and holding `local` as the
-    /// host's own addresses, unless `local_unreadable` says it cannot read
-    /// them.
-    #[derive(Default)]
-    struct ResolvesNames {
-        answers: Mutex<Vec<IpAddr>>,
-        lookups: AtomicUsize,
-        dials: Mutex<Vec<SocketAddr>>,
-        local: Vec<IpAddr>,
-        local_unreadable: bool,
-    }
-
-    impl Stack for ResolvesNames {
-        fn connect(&self, addr: SocketAddr) -> io::Result<std::net::TcpStream> {
-            self.dials.lock().unwrap().push(addr);
-            Err(io::ErrorKind::ConnectionRefused.into())
-        }
-
-        fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
-            match self.local_unreadable {
-                true => Err(io::ErrorKind::PermissionDenied.into()),
-                false => Ok(self.local.clone()),
-            }
-        }
-    }
-
-    impl Resolver for ResolvesNames {
-        fn resolve(&self, _name: &str) -> crate::net::Resolving {
-            self.lookups.fetch_add(1, Ordering::SeqCst);
-            Box::pin(std::future::ready(Ok(self.answers.lock().unwrap().clone())))
-        }
-    }
-
-    /// A network of `endpoints` over `stack`, its one entry refusing to
-    /// resolve `refused`.
-    fn resolving_network(
-        endpoints: Vec<Endpoint>,
-        refused: &'static str,
-        stack: Arc<ResolvesNames>,
-    ) -> Net {
-        let mut entry = crate::network::Builder::default();
-        endpoints.into_iter().for_each(|endpoint| {
-            entry.endpoint(endpoint);
-        });
-        entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
-        let network = Network::new("names", Arc::new(entry)).unwrap();
-        Net::for_network(&network, stack, Arc::new(crate::net::HyperOutbound::new()))
-    }
-
-    fn tcp(host: &str, port: u16) -> Endpoint {
-        Endpoint::new(host, port)
-            .unwrap()
-            .with_protocol(Protocol::Tcp)
-    }
-
-    /// The answer `lookup` settles on.
-    fn wait_for_answer(lookup: &NameLookup) -> Result<Vec<IpAddr>, LookupError> {
-        let mut answer = None;
-        crate::sched::testing::wait_until(
-            "a lookup answering, so its resolver never answered or never woke it",
-            || {
-                answer = lookup.answer();
-                answer.is_some()
-            },
-        );
-        answer.expect("the lookup answered")
-    }
-
-    #[test]
-    fn a_lookup_asks_the_resolver_the_network_was_handed_apart_from_its_stack() {
-        let resolver = Arc::new(ResolvesNames {
-            answers: Mutex::new(vec!["10.0.0.1".parse().unwrap()]),
-            ..ResolvesNames::default()
-        });
-        let mut entry = crate::network::Builder::default();
-        entry.endpoint(tcp("cache.internal", 6379));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::new(
-            &[&network],
-            Arc::new(CountsDials::default()),
-            resolver.clone(),
-            None,
-            None,
-        )
-        .expect("the endpoints compile");
-        let answer = wait_for_answer(&net.resolve("cache.internal").unwrap());
-        assert_eq!(
-            (answer, resolver.lookups.load(Ordering::SeqCst)),
-            (Ok(vec!["10.0.0.1".parse().unwrap()]), 1),
-            "a guest's lookup must ask the Resolver its network was made with, apart from the \
-             network stack that dials, and answer what that Resolver answered"
-        );
-    }
-
-    /// The virtual addresses a lookup of `name` hands out, at port 6379.
-    fn resolve_virtual_addresses(net: &Net, name: &str) -> Vec<SocketAddr> {
-        let lookup = net.resolve(name).expect("the lookup starts");
-        wait_for_answer(&lookup).expect("the name resolves");
-        net.nameserver
-            .alloc_virtual_addresses(&lookup)
-            .expect("the lookup settled")
-            .expect("the range has room")
-            .into_iter()
-            .map(|ip| SocketAddr::new(ip, 6379))
-            .collect()
-    }
-
-    /// The one virtual address a lookup of `name`, answering one address,
-    /// hands out.
-    fn resolve_virtual_address(net: &Net, name: &str) -> SocketAddr {
-        let [at] = resolve_virtual_addresses(net, name)[..] else {
-            panic!("a lookup answering one address hands out one virtual address");
-        };
-        at
-    }
-
-    // @behavior NW-024
-    #[test]
-    fn a_name_no_endpoint_names_or_a_policy_refuses_answers_nxdomain_unasked() {
-        let stack = Arc::new(ResolvesNames::default());
-        let net = resolving_network(
-            vec![tcp("cache.internal", 6379), tcp("*.example.com", 443)],
-            "blocked.example.com",
-            stack.clone(),
-        );
-        let answers = ["other.internal", "blocked.example.com", "example.com"]
-            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
-        assert!(
-            answers
-                .iter()
-                .all(|answer| *answer == Err(LookupError::NoName))
-                && stack.lookups.load(Ordering::SeqCst) == 0,
-            "a guest's lookup of a name no endpoint names, one a resolve policy refuses, or a \
-             wildcard's own apex must answer name-unresolvable without asking the resolver, got \
-             {answers:?}"
-        );
-    }
-
-    // @behavior NW-250
-    #[test]
-    fn a_name_no_dns_query_carries_answers_nxdomain_unasked() {
-        let stack = Arc::new(ResolvesNames {
-            answers: Mutex::new(vec!["127.0.0.1".parse().unwrap()]),
-            ..ResolvesNames::default()
-        });
-        let net = resolving_network(vec![tcp("*.example.com", 443)], "", stack.clone());
-        let name_of = |len: usize| {
-            let prefix = vec!["a".repeat(60); 5].join(".");
-            format!("{}.example.com", &prefix[..len - ".example.com".len()])
-        };
-        let answers = [254, 253].map(|len| wait_for_answer(&net.resolve(&name_of(len)).unwrap()));
-        assert_eq!(
-            (answers, stack.lookups.load(Ordering::SeqCst)),
-            (
-                [
-                    Err(LookupError::NoName),
-                    Ok(vec!["127.0.0.1".parse().unwrap()])
-                ],
-                1
-            ),
-            "a lookup of a 254-byte name, past the 255 bytes a DNS query carries, must answer \
-             name-unresolvable without asking the resolver, while a 253-byte one is asked"
-        );
-    }
-
-    /// A resolver failing each name by the kind its first label spells.
-    struct FailsByKind;
-
-    impl Resolver for FailsByKind {
-        fn resolve(&self, name: &str) -> crate::net::Resolving {
-            let failure = match name.split('.').next() {
-                Some("again") => LookupError::Again,
-                Some("fail") => LookupError::Fail,
-                _ => LookupError::NoName,
-            };
-            Box::pin(std::future::ready(Err(failure)))
-        }
-    }
-
-    // @behavior NW-228
-    #[test]
-    fn a_lookup_answers_the_kind_of_failure_its_resolver_names() {
-        let mut entry = crate::network::Builder::default();
-        entry.endpoint(tcp("*.example.com", 443));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::new(
-            &[&network],
-            Arc::new(ResolvesNames::default()),
-            Arc::new(FailsByKind),
-            None,
-            None,
-        )
-        .expect("the endpoints compile");
-        let answers = ["gone.example.com", "again.example.com", "fail.example.com"]
-            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
-        assert_eq!(
-            answers,
-            [
-                Err(LookupError::NoName),
-                Err(LookupError::Again),
-                Err(LookupError::Fail)
-            ],
-            "a guest's lookup must answer name-unresolvable, temporary-resolver-failure, or \
-             permanent-resolver-failure as the resolver finds no address, cannot answer now, or \
-             cannot answer at all"
-        );
-    }
-
     // @behavior NW-154
     #[test]
     fn a_connect_is_refused_when_the_hosts_own_addresses_cannot_be_read() {
@@ -927,144 +593,6 @@ mod tests {
             (Some(Errno::PermissionDenied), 0),
             "a socket's connect through a network stack that leaves the host's own addresses \
              unsaid must refuse with EACCES, dialing nothing, as one that cannot read them does"
-        );
-    }
-
-    // @behavior NW-154
-    #[test]
-    fn a_request_is_refused_when_the_hosts_own_addresses_cannot_be_read() {
-        let stack = Arc::new(ResolvesNames {
-            answers: Mutex::new(vec!["8.8.8.8".parse().unwrap()]),
-            local_unreadable: true,
-            ..ResolvesNames::default()
-        });
-        let endpoint = Endpoint::new("api.example.com", 80).unwrap();
-        let net = resolving_network(vec![endpoint], "", stack.clone());
-        let cred = prepare_creds(&[], None);
-        let exchange = net
-            .send(
-                &cred,
-                OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
-            )
-            .expect("the endpoint names the authority");
-        let started = std::time::Instant::now();
-        let answer = loop {
-            if let Some(answer) = exchange.response() {
-                break answer.err();
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "the request never settles"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        assert_eq!(
-            (answer, stack.dials.lock().unwrap().len()),
-            (Some(HttpError::Denied), 0),
-            "an HTTP request must answer Denied, dialing nothing, when the network stack \
-             cannot read the host's own addresses"
-        );
-    }
-
-    // @behavior NW-149
-    #[test]
-    fn a_names_virtual_addresses_run_out_at_the_ranges_end() {
-        let every = (0..MAX_NAMED_ADDRESSES)
-            .map(|offset| IpAddr::V4(Ipv4Addr::from(0x0A00_0000 + offset)))
-            .collect::<Vec<_>>();
-        let stack = Arc::new(ResolvesNames {
-            answers: Mutex::new(every),
-            ..ResolvesNames::default()
-        });
-        let net = resolving_network(
-            vec![tcp("cache.internal", 6379), tcp("db.internal", 5432)],
-            "",
-            stack.clone(),
-        );
-        let handed = |name: &str| {
-            let lookup = net.resolve(name).expect("the lookup starts");
-            wait_for_answer(&lookup).expect("the name resolves");
-            net.nameserver
-                .alloc_virtual_addresses(&lookup)
-                .expect("the lookup answered")
-                .map(|addresses| addresses.len())
-        };
-        let filled = handed("cache.internal");
-        *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
-        let past = handed("db.internal");
-        let kept = handed("cache.internal");
-        let every = MAX_NAMED_ADDRESSES as usize;
-        assert_eq!(
-            (filled, past, kept),
-            (Ok(every), Err(LookupError::Again), Ok(every)),
-            "a lookup must answer temporary-failure once the names took every virtual address \
-             below the local one, and a name already handed its addresses must keep them"
-        );
-    }
-
-    // @behavior NW-175
-    #[test]
-    fn a_name_keeps_its_virtual_addresses_and_first_answer_for_the_invocation() {
-        let stack = Arc::new(ResolvesNames {
-            answers: Mutex::new(vec![
-                "127.0.0.1".parse().unwrap(),
-                "127.0.0.2".parse().unwrap(),
-            ]),
-            ..ResolvesNames::default()
-        });
-        let refusing = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let mut entry = crate::network::Builder::default();
-        entry.endpoint(tcp("cache.internal", 6379).with_addresses(vec![Addresses::Local]));
-        let refuses = refusing.clone();
-        entry.resolve_policy(move |_: &Name<'_>| !refuses.load(Ordering::SeqCst));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Net::for_network(
-            &network,
-            stack.clone(),
-            Arc::new(crate::net::HyperOutbound::new()),
-        );
-        let first = resolve_virtual_addresses(&net, "cache.internal");
-        *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
-        let again = net.resolve("Cache.Internal.").expect("the lookup starts");
-        let answer = wait_for_answer(&again);
-        let second = resolve_virtual_addresses(&net, "cache.internal");
-        let cred = prepare_creds(&[], None);
-        let sock = dial(&net, &cred, second[1]).expect("the endpoint leads there");
-        settle(&sock);
-        refusing.store(true, Ordering::SeqCst);
-        let refused = wait_for_answer(&net.resolve("cache.internal").expect("it answers"));
-        assert_eq!(
-            (
-                first,
-                second,
-                answer,
-                refused,
-                stack.lookups.load(Ordering::SeqCst),
-                net.translations().entries.len(),
-                stack.dials.lock().unwrap().clone()
-            ),
-            (
-                vec![
-                    "198.18.0.0:6379".parse().unwrap(),
-                    "198.18.0.1:6379".parse().unwrap()
-                ],
-                vec![
-                    "198.18.0.0:6379".parse().unwrap(),
-                    "198.18.0.1:6379".parse().unwrap()
-                ],
-                Ok(vec![
-                    "127.0.0.1".parse().unwrap(),
-                    "127.0.0.2".parse().unwrap()
-                ]),
-                Err(LookupError::NoName),
-                1,
-                2,
-                vec!["127.0.0.2:6379".parse().unwrap()]
-            ),
-            "a name looked up again in one Invocation, in any spelling of it, must answer the \
-             same virtual addresses, each standing for the same first real address, query the \
-             resolver once, and take no second entries, so a resolver cannot rebind it, while a \
-             resolve policy that refuses it later still answers NXDOMAIN"
         );
     }
 
