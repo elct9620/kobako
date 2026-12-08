@@ -80,7 +80,23 @@ guest names api.example.com
   -> rules -> Mock table: 93.184.216.34 -> rules -> Mock route -> 127.0.0.1:port
 ```
 
+### Mock Trust Roots
+
 HTTPS through a Mock trusts the roots of the host it passes. A Mock given a trusted CA stands for a test's host, so the L7 proxy trusts that CA alone. Every other stack trusts the OS's store, as gVisor's socket provider reads its stack's type.
+
+| Stack | HTTPS trusts |
+|---|---|
+| a Mock given a trusted CA | that CA alone |
+| a Mock given none, `HostInet`, a Host App's own | the OS's store |
+
+### Mock Pairs
+
+A pair answers a dial without a server, as `socketpair` joins two sockets. Each end is a real loopback TCP socket, as CPython's `socketpair` makes one where the platform has none. So the reactor waits on the guest's end as on any host socket, and the Host App reads its own end as plain IO. Pairs come before routes. A pair is its own process's, as `fork::Pid` tells a forked child apart: a child's dial closes the pairs it inherited.
+
+```
+guest dials 93.184.216.34:80
+  -> rules -> Mock pair (guest's end) <=== loopback ===> Host App's end
+```
 
 ### Socket Path
 

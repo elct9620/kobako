@@ -521,10 +521,10 @@ nameserver, L7 proxy -> Resolver -> host resolver
 
 ### Mock
 
-A network stack and a resolver kobako ships for a Host App's tests. It resolves names from a table, connects only along the routes it was given, and records what it was asked. The rules check it as they check the host's.
+A network stack and a resolver kobako ships for a Host App's tests. It resolves names from a table, connects only along its pairs and routes, and records what it was asked. A pair hands the test one end of a connection the guest's dial takes. The rules check it as they check the host's.
 
 ```
-name -> table -> real address -> rules -> route -> a test server
+name -> table -> real address -> rules -> pair or route -> the test
 ```
 
 ### Outbound Seam

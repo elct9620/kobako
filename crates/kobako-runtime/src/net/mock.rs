@@ -5,11 +5,11 @@
 //! lives in the runtime so the Rust SDK and the Ruby gem hand the guest one
 //! Mock, as neither frontend depends on the other.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::poll_fn;
 use std::io;
-use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 
@@ -20,6 +20,7 @@ use rustls::RootCertStore;
 use super::lookup::{LookupError, Resolver, Resolving};
 use super::stack::{is_same_family, HostInet, Stack};
 use crate::errno::CarriedErrno;
+use crate::fork::Pid;
 use crate::network::Host;
 use crate::Errno;
 
@@ -66,6 +67,9 @@ struct State {
     waiting: Vec<Waker>,
     lookups: Vec<String>,
     dials: Vec<SocketAddr>,
+    /// The guest's ends of the pairs no dial took yet, oldest first, each
+    /// beside the process that made it.
+    pairs: HashMap<SocketAddr, VecDeque<(Pid, TcpStream)>>,
 }
 
 /// What a dial to one address does.
@@ -143,6 +147,25 @@ impl Mock {
         self.state().routes.insert((protocol, from), Dial::To(to));
     }
 
+    /// The Host App's end of a connected pair; the next TCP dial to `addr`
+    /// takes the other end, ahead of any route or refusal, so the Host App
+    /// answers the guest as a server would without listening. Each dial
+    /// takes one pair, the oldest first. A pair no dial took closes with the
+    /// Mock, and the Host App's end reads end of file. A pair is the guest's
+    /// of the process that made it: a forked child's dial closes the ones it
+    /// inherited rather than join its guest to its parent's Host App.
+    pub fn pair(&self, addr: SocketAddr) -> io::Result<TcpStream> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let (host, guest) = pair_through(&listener)?;
+        guest.set_nonblocking(true)?;
+        self.state()
+            .pairs
+            .entry(addr)
+            .or_default()
+            .push_back((Pid::current(), guest));
+        Ok(host)
+    }
+
     /// Fail a dial to `addr` over `protocol` with `err`, which the socket
     /// layer answers as a host socket failing with it, alike on every host. A
     /// datagram socket fails as it connects.
@@ -192,6 +215,29 @@ impl Mock {
     }
 }
 
+/// The oldest of `pairs` this process made, closing every one it inherited
+/// from the process that forked it.
+fn take_own(pairs: &mut VecDeque<(Pid, TcpStream)>) -> Option<TcpStream> {
+    pairs.retain(|(owner, _)| owner.is_current());
+    pairs.pop_front().map(|(_, guest)| guest)
+}
+
+/// A connected pair over `listener`, as CPython's `socketpair` makes one
+/// where the platform has none, the accepted end first. Each end must name
+/// the other, as CPython checks since CVE-2024-3219, so a stranger reaching
+/// the listener first is refused rather than joined.
+fn pair_through(listener: &TcpListener) -> io::Result<(TcpStream, TcpStream)> {
+    let dialed = TcpStream::connect(listener.local_addr()?)?;
+    let (accepted, peer) = listener.accept()?;
+    if peer != dialed.local_addr()? || accepted.local_addr()? != dialed.peer_addr()? {
+        return Err(io::Error::new(
+            io::ErrorKind::ConnectionAborted,
+            "a connection other than the pair's own reached its listener",
+        ));
+    }
+    Ok((accepted, dialed))
+}
+
 /// A name held unanswered; dropping it lets each waiting lookup answer.
 pub struct Hold<'a> {
     mock: &'a Mock,
@@ -212,10 +258,22 @@ impl Drop for Hold<'_> {
 }
 
 impl Stack for Mock {
-    /// The route's target, through the host's own sockets; an address with
-    /// no route is refused, so nothing unrouted reaches the host network.
+    /// The guest's end of the oldest pair at `addr`, else the route's
+    /// target through the host's own sockets; an address with neither is
+    /// refused, so nothing unrouted reaches the host network.
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
-        HostInet.connect(self.dial(IpProtocol::Tcp, addr)?)
+        let paired = {
+            let mut state = self.state();
+            let guest = state.pairs.get_mut(&addr).and_then(take_own);
+            if guest.is_some() {
+                state.dials.push(addr);
+            }
+            guest
+        };
+        match paired {
+            Some(guest) => Ok(guest),
+            None => HostInet.connect(self.dial(IpProtocol::Tcp, addr)?),
+        }
     }
 
     /// The route's target over UDP, refused as it connects when there is
@@ -276,6 +334,56 @@ mod tests {
     use std::task::Context;
 
     use super::*;
+
+    // @behavior NW-269
+    #[test]
+    fn a_pair_no_dial_took_reads_end_of_file_once_its_mock_drops() {
+        use std::io::Read;
+
+        let mock = Mock::default();
+        let mut host = mock
+            .pair(SocketAddr::from(([93, 184, 216, 34], 80)))
+            .unwrap();
+        host.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        drop(mock);
+        assert_eq!(
+            host.read(&mut [0; 1]).ok(),
+            Some(0),
+            "the Host App's end of a pair no dial took must read end of file once the Mock drops"
+        );
+    }
+
+    // @behavior NW-270
+    #[test]
+    fn a_pair_whose_listener_a_stranger_reached_first_is_refused() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let _stranger = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert_eq!(
+            pair_through(&listener).err().map(|err| err.kind()),
+            Some(io::ErrorKind::ConnectionAborted),
+            "a pair must be refused when another connection reached its listener before its own, \
+             rather than join the guest to a stranger"
+        );
+    }
+
+    // @behavior NW-271
+    #[test]
+    fn a_pair_another_process_made_answers_no_dial_and_closes() {
+        use std::io::Read;
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let (mut host, guest) = pair_through(&listener).unwrap();
+        host.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut pairs = VecDeque::from([(Pid::parent(), guest)]);
+        assert_eq!(
+            (take_own(&mut pairs).is_none(), host.read(&mut [0; 1]).ok()),
+            (true, Some(0)),
+            "a dial in a forked child must take no pair its parent made, and close it, so the \
+             parent's Host App end reads end of file rather than meet the child's guest"
+        );
+    }
 
     #[test]
     fn a_trusted_ca_holding_no_root_is_refused_by_why() {

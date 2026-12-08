@@ -330,6 +330,26 @@ module Kobako
 end
 ```
 
+## `Kobako::Network::Mock#pair`
+
+The Host App's end of a connected pair, as a TCPSocket. The next TCP dial to
+the address takes the other end.
+
+| Attribute | Value |
+| --- | --- |
+| unverifiable | the native extension defines it through magnus, beyond the Ruby reading |
+
+```ruby
+module Kobako
+  module Network
+    class Mock
+      def pair(address, port)
+      end
+    end
+  end
+end
+```
+
 ## `Kobako::Network::Mock#hold`
 
 Keep a name unanswered for as long as the block runs.

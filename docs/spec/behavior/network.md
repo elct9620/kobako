@@ -81,6 +81,8 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_mock_failures.rb`
 - `test/e2e/test_network_mock_udp.rb`
 - `test/e2e/test_network_mock_https.rb`
+- `test/e2e/test_network_mock_pair.rb`
+- `test/e2e/test_network_mock_pair_forked.rb`
 - `test/e2e/test_network_open_connections.rb`
 - `test/e2e/test_network_udp_cruby.rb`
 - `test/e2e/test_network_udp_flags.rb`
@@ -104,6 +106,7 @@ endpoint "api.example.com", port: 443
 - `crates/kobako-runtime/src/net/l7_proxy.rs`
 - `crates/kobako-runtime/src/net/connections.rs`
 - `crates/kobako-runtime/src/net/lookup.rs`
+- `crates/kobako-runtime/src/net/mock.rs`
 - `crates/kobako-runtime/src/net/resolv.rs`
 - `crates/kobako-runtime/src/net/resolv/stub/tests.rs`
 - `crates/kobako-runtime/src/net/udp.rs`
@@ -3350,3 +3353,66 @@ endpoint "api.example.com", port: 443
 | Given | a Mock trusting a CA, and an `http` endpoint naming a name. The Mock routes the name to a server that CA certified |
 | When | the script sends an HTTPS request to that name. It sends again through a Mock trusting no CA. It sends once more through one trusting the server's own certificate, self-signed as a CA |
 | Then | the first reads the server's response, and the others raise `OpenSSL::SSL::SSLError`. A Mock trusting no CA trusts the OS's store. A CA's certificate never ends a chain, as the CA/Browser Forum's Baseline Requirements set. A Mock given text holding no certificate raises `ArgumentError`, as one given a certificate no root can be does |
+
+## `NW-267` A Mock's pair answers a guest's dial with the Host App's end
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-212` |
+| relates | `NW-213` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Mock paired twice at one address, routing and refusing others, and a `tcp` endpoint naming each |
+| When | the guest connects to the paired address three times, writing on each, then to the routed and the refused ones |
+| Then | the first two take the pairs in order, and the Host App's ends read each write and answer it. The third raises `Errno::ECONNREFUSED`, as pairs come before routes and refusals. The routed one reaches its server, the refused one raises its errno, and the Mock reads back each dial |
+
+## `NW-268` A request over a Mock's pair reaches the Host App's end
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-267` |
+| relates | `NW-266` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Mock trusting a test's CA, paired at the address a name resolves to, and an `http` endpoint naming it |
+| When | the script sends an HTTP request, then an HTTPS one, while the Host App serves each through its end |
+| Then | the Host App reads each request, and the script reads each response. Over HTTPS the Host App ends TLS on its end, with a certificate that CA issued |
+
+## `NW-269` A pair the guest never took ends with its Mock
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Mock holding a pair no dial took |
+| When | the Mock is dropped |
+| Then | the Host App's end reads end of file, as a closed peer's socket does |
+
+## `NW-270` A pair's loopback connection is its own
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-267` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a loopback listener another connection reached before the pair's own |
+| When | the Mock pairs through that listener |
+| Then | the pair is refused rather than joined to a stranger, as CPython's `socketpair` checks both ends since CVE-2024-3219 |
+
+## `NW-271` A forked child holds no pair its parent made
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-267` |
+| relates | `FS-222` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Mock's pair, and a child forked after the pair was made |
+| When | the child's guest, then the parent's, connects to the paired address and writes |
+| Then | the child's connect raises `Errno::ECONNREFUSED`, and the Host App's end reads the parent's write alone. A pair is the guest's of the process that made it |

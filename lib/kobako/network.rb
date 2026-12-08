@@ -45,6 +45,14 @@ module Kobako
   # [<tt>hold(name) { ... }</tt>]
   #   Keeps each lookup of +name+ waiting until the block returns or raises,
   #   +name+ read as +resolve+ reads it.
+  # [<tt>pair(address, port)</tt>]
+  #   The test's end of a connected pair, as a TCPSocket the test reads and
+  #   writes as the server would, without listening. The next TCP dial to
+  #   the address takes the other end, ahead of any route or refusal; each
+  #   dial takes one pair, the oldest first. The test's end reads end of file
+  #   once the guest closes, and a pair no dial took closes with the Mock. A
+  #   pair is the guest's of the process that made it: a forked child's dial
+  #   closes the ones it inherited and takes none.
   # [+lookups+, +dialed_addresses+]
   #   Each name asked, and each <tt>[address, port]</tt> dialed, in order.
   module Network

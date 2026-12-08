@@ -24,6 +24,8 @@ module Kobako
 
       def hold: [T] (String name) { () -> T } -> T
 
+      def pair: (String address, Integer port) -> TCPSocket
+
       def lookups: () -> Array[String]
 
       def dialed_addresses: () -> Array[[String, Integer]]

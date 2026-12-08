@@ -232,6 +232,17 @@ impl Mock {
 }
 ```
 
+## `Mock::pair`
+
+The Host App's end of a connected pair, whose other end the next TCP dial to
+an address takes.
+
+```rust
+impl Mock {
+    pub fn pair(&self, addr: SocketAddr) -> io::Result<TcpStream> {}
+}
+```
+
 ## `TrustedCaError`
 
 Why a Mock refused a CA bundle. A PEM section did not parse, no certificate

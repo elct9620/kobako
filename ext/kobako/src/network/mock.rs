@@ -2,12 +2,14 @@
 //! Host App's test writes in Ruby, answered in Rust. Nothing in it calls
 //! back into Ruby, so its lookups and dials answer on any thread.
 
-use std::net::{IpAddr, SocketAddr};
+use std::io;
+use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::sync::Arc;
 
 use magnus::scan_args::{get_kwargs, scan_args};
 use magnus::{
-    function, method, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule, Ruby, Value,
+    function, method, prelude::*, Error as MagnusError, ExceptionClass, RArray, RClass, RHash,
+    RModule, Ruby, Value,
 };
 
 use kobako_runtime::net::{IpProtocol, Mock};
@@ -35,6 +37,7 @@ pub(super) fn register(network: RModule) -> Result<(), MagnusError> {
     mock.define_method("route", method!(route, -1))?;
     mock.define_method("refuse", method!(refuse, -1))?;
     mock.define_method("hold", method!(hold, 1))?;
+    mock.define_method("pair", method!(pair, 2))?;
     mock.define_method("lookups", method!(lookups, 0))?;
     mock.define_method("dialed_addresses", method!(dialed_addresses, 0))?;
     Ok(())
@@ -150,6 +153,62 @@ fn hold(ruby: &Ruby, rb_self: &MockNet, name: String) -> Result<Value, MagnusErr
     }
     let _hold = rb_self.0.hold(&name).map_err(|_| to_name_error(&name))?;
     ruby.yield_values(())
+}
+
+/// `pair(address, port)`: the Host App's end of a pair as a TCPSocket, whose
+/// other end the next TCP dial to the address takes.
+fn pair(ruby: &Ruby, rb_self: &MockNet, address: String, port: u16) -> Result<Value, MagnusError> {
+    let host = rb_self
+        .0
+        .pair(SocketAddr::new(to_ip(&address)?, port))
+        .map_err(|err| to_system_call_error(ruby, &err))?;
+    ruby.require("socket")?;
+    let tcp_socket: RClass = ruby.class_object().const_get("TCPSocket")?;
+    tcp_socket.funcall("for_fd", (ruby_fd_of(host)?,))
+}
+
+/// The descriptor Ruby's IO takes for `stream`, which it owns from now on.
+#[cfg(unix)]
+fn ruby_fd_of(stream: TcpStream) -> Result<i32, MagnusError> {
+    use std::os::fd::IntoRawFd;
+    Ok(stream.into_raw_fd())
+}
+
+/// The descriptor Ruby's IO takes for `stream`, which it owns from now on:
+/// Windows Ruby numbers a socket's handle as a C runtime descriptor.
+#[cfg(windows)]
+fn ruby_fd_of(stream: TcpStream) -> Result<i32, MagnusError> {
+    use std::os::windows::io::{FromRawSocket, IntoRawSocket};
+    let socket = stream.into_raw_socket();
+    // SAFETY: `socket` is an open socket this function owns, handed to
+    // Ruby whole, or taken back to close when Ruby refuses it.
+    let fd = unsafe { rb_sys::rb_w32_wrap_io_handle(socket as _, 0) };
+    if fd < 0 {
+        drop(unsafe { TcpStream::from_raw_socket(socket) });
+        let ruby = Ruby::get().expect("Ruby thread");
+        return Err(MagnusError::new(
+            ruby.exception_io_error(),
+            "Ruby took no descriptor for the pair's socket",
+        ));
+    }
+    Ok(fd)
+}
+
+/// The host's failure as Ruby's `SystemCallError` for its errno, or
+/// `Errno::ECONNABORTED` for a pair a stranger reached, as Ruby names a
+/// connection the host abandoned.
+fn to_system_call_error(ruby: &Ruby, err: &io::Error) -> MagnusError {
+    let exception = match err.raw_os_error() {
+        Some(code) => ruby
+            .exception_system_call_error()
+            .new_instance((err.to_string(), code)),
+        None => ruby
+            .class_object()
+            .const_get::<_, RModule>("Errno")
+            .and_then(|errno| errno.const_get::<_, ExceptionClass>("ECONNABORTED"))
+            .and_then(|class| class.new_instance((err.to_string(),))),
+    };
+    exception.map_or_else(|raised| raised, MagnusError::from)
 }
 
 /// The `ArgumentError` for `name`, which no guest's lookup asks.

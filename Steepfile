@@ -12,4 +12,5 @@ target :lib do
   library "delegate"
   library "ipaddr"
   library "uri"
+  library "socket"
 end
