@@ -19,11 +19,16 @@ use kobako_runtime::cred::Cred;
 use kobako_runtime::filesystem::{create_pipe_files, PipeInodeInfo};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::limits::Limits;
-use kobako_runtime::net::{Backends, Namespace, OpenConnections};
+use kobako_runtime::net::{
+    sys_connect, Backends, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError, NameLookup,
+    Nameserver, Namespace, OpenConnections, OutgoingRequest, ProtoOps,
+};
 use kobako_runtime::network::EntryError;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::security::{prepare_creds, restrict_self, WalkGuard};
 use kobako_runtime::vfs::{File, OpenFiles};
+use kobako_runtime::Errno;
+use std::net::SocketAddr;
 
 /// One instance's WASI context: who its calls are made for, each encoding's
 /// table, the clocks its waits pass on, and the capture pipes stdout and
@@ -41,7 +46,7 @@ pub(crate) struct Wasi {
     table: preview2::Table,
     /// The network the Invocation's Grants make, where every socket and
     /// lookup is made; none without a network Grant.
-    network: Option<Namespace>,
+    network: Option<Net>,
     clocks: Clocks,
     stdout: Arc<PipeInodeInfo>,
     stderr: Arc<PipeInodeInfo>,
@@ -248,7 +253,7 @@ impl Wasi {
         &mut self.table
     }
 
-    pub(crate) fn network(&self) -> Option<&Namespace> {
+    pub(crate) fn network(&self) -> Option<&Net> {
         self.network.as_ref()
     }
 
@@ -290,15 +295,65 @@ impl Wasi {
     }
 }
 
-/// The network an invocation's Grants make, one namespace for every entry,
-/// dialed and looked up through `backends`, each connection counted against
+/// The network an Invocation reaches, as a task reaches its network
+/// namespace through its `nsproxy` and is charged through its cgroup: the
+/// namespace its sockets live in, the nameserver and the L7 proxy that run
+/// there, and the connections it holds open and may still make.
+pub(crate) struct Net {
+    pub(crate) namespace: Arc<Namespace>,
+    pub(crate) nameserver: Arc<Nameserver>,
+    pub(crate) l7_proxy: L7Proxy,
+    pub(crate) open_connections: Arc<OpenConnections>,
+    pub(crate) budget: Arc<ConnectionBudget>,
+}
+
+impl Net {
+    /// Connect `sock` to `addr` as `cred`, charging the Invocation's
+    /// connections.
+    pub(crate) fn connect(
+        &self,
+        cred: &Cred,
+        sock: &dyn ProtoOps,
+        addr: Option<SocketAddr>,
+    ) -> Result<(), Errno> {
+        sys_connect(
+            &self.namespace,
+            cred,
+            sock,
+            addr,
+            &self.open_connections,
+            &self.budget,
+        )
+    }
+
+    /// Ask the nameserver for `name`, charging the Invocation's connections.
+    pub(crate) fn resolve(&self, name: &str) -> Result<Arc<NameLookup>, LookupError> {
+        self.nameserver
+            .resolve(name, &self.open_connections, &self.budget)
+    }
+
+    /// Send `request` through the L7 proxy as `cred`, charging the
+    /// Invocation's connections.
+    pub(crate) fn send(
+        &self,
+        cred: &Arc<Cred>,
+        request: OutgoingRequest,
+    ) -> Result<Arc<Exchange>, HttpError> {
+        self.l7_proxy
+            .send(cred, request, &self.open_connections, &self.budget)
+    }
+}
+
+/// The network an invocation's Grants make, one namespace for every entry
+/// with its nameserver and L7 proxy, dialed and looked up through
+/// `backends`, each connection counted against
 /// the run's `open_connection_limit` while open and its `connection_limit`
 /// in all. No network Grant makes none.
 fn to_network(
     grants: &[Grant],
     backends: &Backends,
     limits: &Limits,
-) -> Result<Option<Namespace>, EntryError> {
+) -> Result<Option<Net>, EntryError> {
     let entries = grants
         .iter()
         .filter_map(|grant| match grant {
@@ -309,13 +364,32 @@ fn to_network(
     if entries.is_empty() {
         return Ok(None);
     }
-    Namespace::new(
-        entries,
-        backends,
-        OpenConnections::new(limits.open_connection_limit),
-        limits.connection_limit,
-    )
-    .map(Some)
+    // Each entry's endpoints are read once, so its credentials bind to the
+    // very endpoints that judge reach.
+    let endpoints = entries
+        .iter()
+        .map(|network| network.endpoints())
+        .collect::<Vec<_>>();
+    let namespace = Arc::new(Namespace::new(
+        endpoints.iter().flatten().cloned(),
+        backends.stack().clone(),
+    )?);
+    let nameserver = Arc::new(Nameserver::new(
+        entries.iter().copied(),
+        namespace.clone(),
+        backends.resolver().clone(),
+    ));
+    let bound = entries
+        .iter()
+        .copied()
+        .zip(endpoints.iter().map(Vec::as_slice));
+    Ok(Some(Net {
+        l7_proxy: L7Proxy::new(bound, nameserver.clone())?,
+        namespace,
+        nameserver,
+        open_connections: OpenConnections::new(limits.open_connection_limit),
+        budget: ConnectionBudget::new(limits.connection_limit),
+    }))
 }
 
 #[cfg(test)]

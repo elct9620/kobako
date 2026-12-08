@@ -276,18 +276,18 @@ impl ProtoOps for UdpSock {
     /// holding no port, answering `EAGAIN` once none is free. UDP opens no
     /// handshake, so that address is its peer; the port stays held whatever
     /// the connect answers, as an autobind does.
-    fn connect(&self, net: &Namespace, addr: SocketAddr) -> Result<(), Errno> {
+    fn connect(
+        &self,
+        net: &Namespace,
+        addr: SocketAddr,
+        open_connections: &Arc<OpenConnections>,
+        budget: &ConnectionBudget,
+    ) -> Result<(), Errno> {
         let dest = connect4(net, addr)?;
         self.autobind(net.ports_of(Protocol::Udp))
             .map_err(|_| Errno::WouldBlock)?;
         let real = filter(net, &dest, Protocol::Udp)?;
-        self.dial(
-            net.stack(),
-            real,
-            addr,
-            net.open_connections(),
-            net.connection_budget(),
-        )
+        self.dial(net.stack(), real, addr, open_connections, budget)
     }
 
     /// A socket connected to a peer holds its own end already, as

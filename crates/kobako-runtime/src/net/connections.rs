@@ -109,14 +109,14 @@ pub(super) fn try_charge_within(
 /// The connections one Invocation may still make, as a Worker spends its
 /// subrequests: one is spent as a lookup or a dial is about to leave the host,
 /// and none comes back, whether that attempt fails or the connection closes.
-pub(crate) struct ConnectionBudget {
+pub struct ConnectionBudget {
     /// What is left; `None` lifts the budget.
     left: Option<AtomicUsize>,
 }
 
 impl ConnectionBudget {
     /// A budget of `limit` connections; `None` lifts it.
-    pub(crate) fn new(limit: Option<usize>) -> Arc<Self> {
+    pub fn new(limit: Option<usize>) -> Arc<Self> {
         Arc::new(Self {
             left: limit.map(AtomicUsize::new),
         })

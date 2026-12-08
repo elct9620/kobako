@@ -1,5 +1,5 @@
 //! What the Wasm Driver answers each `wasi:http` import a client makes. A
-//! request the guest builds is handed to the Invocation's namespace, which
+//! request the guest builds is handed to the Invocation's L7 proxy, which
 //! judges it on the guest thread and sends it through the outbound seam; until
 //! a Grant gives the guest the network, `handle` answers `HTTP-request-denied`,
 //! as a host that sends nothing does.
@@ -201,7 +201,7 @@ impl Invocation {
         self.table_mut().get_mut(future).map(|future| &mut future.0)
     }
 
-    /// Hand `request` to the namespace, which judges it here on the guest
+    /// Hand `request` to the L7 proxy, which judges it here on the guest
     /// thread before it is sent. Its body streams as the guest writes it; one
     /// the guest never asked for is empty.
     fn send(&mut self, request: Request) -> FutureState {
@@ -229,7 +229,7 @@ impl Invocation {
         net_request.body = request.link.body.clone();
         net_request.timeouts = request.timeouts;
         let cred = self.wasi().cred();
-        match net::send(self.network(), cred, net_request) {
+        match self.network().send(cred, net_request) {
             Ok(exchange) => {
                 let file = Arc::new(Mutex::new(exchange.alloc_response_file(cred)));
                 FutureState::Sent(exchange, file)

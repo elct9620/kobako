@@ -643,7 +643,13 @@ impl ProtoOps for TcpSock {
     /// nothing and `tcp_v4_connect` hashes a port before the SYN meets the
     /// filter. A refused destination puts the port back, as that failure
     /// does.
-    fn connect(&self, net: &Namespace, addr: SocketAddr) -> Result<(), Errno> {
+    fn connect(
+        &self,
+        net: &Namespace,
+        addr: SocketAddr,
+        open_connections: &Arc<OpenConnections>,
+        budget: &ConnectionBudget,
+    ) -> Result<(), Errno> {
         self.check_state()?;
         let dest = connect4(net, addr)?;
         self.connect_from_port(net.ports_of(Protocol::Tcp), || {
@@ -655,7 +661,7 @@ impl ProtoOps for TcpSock {
                 if let Some(span) = &span {
                     span.record(&[(Key::Borrowed("real_address"), Value::text(real.to_string()))]);
                 }
-                self.dial(real, addr, net.open_connections(), net.connection_budget())
+                self.dial(real, addr, open_connections, budget)
             });
             if let Some(span) = span {
                 self.trace_connect(span, connection.as_ref().err());
@@ -850,6 +856,7 @@ mod tests {
 
     use super::*;
     use crate::net::socket::testing::wait_for;
+    use crate::net::testing::Net;
     use crate::net::MAX_SOCKET_BUFFER;
     use crate::net::{sock_alloc_file, HostInet};
     use crate::vfs::File;
@@ -867,10 +874,9 @@ mod tests {
         sock
     }
 
-    /// A namespace whose ruleset admits 127.0.0.1 on `ports`, its sockets
-    /// counting against `open`.
-    fn loopback(ports: &[u16], open: Arc<OpenConnections>) -> Namespace {
-        use crate::net::Backends;
+    /// A network whose ruleset admits 127.0.0.1 on `ports`, holding at most
+    /// `open` connections at once.
+    fn loopback(ports: &[u16], open: Option<usize>) -> Net {
         use crate::network::{Builder, Endpoint, Network};
         let mut entry = Builder::default();
         for port in ports {
@@ -881,7 +887,19 @@ mod tests {
             );
         }
         let network = Network::new("loopback", Arc::new(entry)).unwrap();
-        Namespace::new([&network], &Backends::default(), open, None).expect("the endpoints compile")
+        Net::new(
+            &[&network],
+            Arc::new(HostInet),
+            Arc::new(HostInet),
+            open,
+            None,
+        )
+        .expect("the endpoints compile")
+    }
+
+    /// `sock`'s `->connect` to `to` in `net`, charging `net`'s connections.
+    fn connect_in(net: &Net, sock: &TcpSock, to: SocketAddr) -> Result<(), Errno> {
+        ProtoOps::connect(sock, net, to, &net.open_connections, &net.budget)
     }
 
     /// A socket file connecting to a loopback listener, and the peer the
@@ -1237,7 +1255,7 @@ mod tests {
     #[test]
     fn a_socket_binds_once_and_not_after_its_connect() {
         let any: SocketAddr = "0.0.0.0:0".parse().unwrap();
-        let net = loopback(&[], OpenConnections::new(None));
+        let net = loopback(&[], None);
         let fresh = TcpSock::new(Arc::new(HostInet));
         let (first, second) = (fresh.bind(&net, any), fresh.bind(&net, any));
         let ipv6 = TcpSock::new(Arc::new(HostInet)).bind(&net, "[::]:0".parse().unwrap());
@@ -1281,7 +1299,7 @@ mod tests {
         // A privileged port no test can bind, so every connect to it is
         // refused and no other socket is handed it meanwhile.
         let closed = SocketAddr::from(([127, 0, 0, 1], 1));
-        let net = loopback(&[], OpenConnections::new(None));
+        let net = loopback(&[], None);
         let failed_after = |own: &str| {
             let sock = TcpSock::new(Arc::new(HostInet));
             sock.bind(&net, own.parse().unwrap())
@@ -1309,7 +1327,7 @@ mod tests {
     // @behavior RT-390
     #[test]
     fn a_port_one_socket_holds_is_no_other_sockets() {
-        let net = loopback(&[], OpenConnections::new(None));
+        let net = loopback(&[], None);
         let socket = || TcpSock::new(Arc::new(HostInet));
         let (named, free, again) = (socket(), socket(), socket());
         let answers = (
@@ -1343,13 +1361,13 @@ mod tests {
         let closed = TcpListener::bind("127.0.0.1:0")
             .and_then(|gone| gone.local_addr())
             .expect("a loopback port nothing listens on");
-        let net = loopback(&[open.port(), closed.port()], OpenConnections::new(None));
+        let net = loopback(&[open.port(), closed.port()], None);
         let exit_of = |to: SocketAddr| {
             let buffer = Arc::new(TraceBuffer::new());
             let recorder: Arc<dyn Recorder> = buffer.clone();
             crate::sched::run_task(None, None, Some(recorder), || {
                 let sock = TcpSock::new(Arc::new(HostInet));
-                ProtoOps::connect(&*sock, &net, to).expect("the ruleset admits the address");
+                connect_in(&net, &sock, to).expect("the ruleset admits the address");
                 let file = sock_alloc_file(sock.clone(), &Arc::default());
                 let started = std::time::Instant::now();
                 while sock.state().phase == Phase::Connecting
@@ -1381,13 +1399,13 @@ mod tests {
     fn a_connect_refused_for_a_full_count_or_by_the_ruleset_gives_back_its_port() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let at = listener.local_addr().unwrap();
-        let refused_after = |net: &Namespace, to: SocketAddr| {
+        let refused_after = |net: &Net, to: SocketAddr| {
             let sock = TcpSock::new(Arc::new(HostInet));
-            let connected = ProtoOps::connect(&*sock, net, to);
+            let connected = connect_in(net, &sock, to);
             (connected, sock.bind(net, "0.0.0.0:0".parse().unwrap()))
         };
-        let full = loopback(&[at.port()], OpenConnections::new(Some(0)));
-        let filtered = loopback(&[at.port()], OpenConnections::new(None));
+        let full = loopback(&[at.port()], Some(0));
+        let filtered = loopback(&[at.port()], None);
         assert_eq!(
             (
                 refused_after(&full, at),
@@ -1449,9 +1467,9 @@ mod tests {
         let addr = sock.getname(true).expect("a connected socket has a peer");
         let (was_reset, _reset_file) = reset_socket();
         // The ruleset admits the peer only, under a cap already spent.
-        let net = loopback(&[addr.port()], OpenConnections::new(Some(0)));
+        let net = loopback(&[addr.port()], Some(0));
         let refused = SocketAddr::from(([127, 0, 0, 1], 1));
-        let again = |sock: &TcpSock, to| ProtoOps::connect(sock, &net, to);
+        let again = |sock: &TcpSock, to| connect_in(&net, sock, to);
         assert_eq!(
             [
                 again(&sock, addr),
@@ -1477,15 +1495,12 @@ mod tests {
         // afresh must reuse it rather than ask the full cap for another.
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open_at = listener.local_addr().unwrap();
-        let net = loopback(
-            &[refused_at.port(), open_at.port()],
-            OpenConnections::new(Some(1)),
-        );
+        let net = loopback(&[refused_at.port(), open_at.port()], Some(1));
         let sock = TcpSock::new(Arc::new(HostInet));
-        ProtoOps::connect(&*sock, &net, refused_at).expect("a socket under a cap of one connects");
+        connect_in(&net, &sock, refused_at).expect("a socket under a cap of one connects");
         let file = sock_alloc_file(sock.clone(), &Arc::default());
         wait_for(|table| file.poll(table), PollMask::ERR);
-        let connect = || ProtoOps::connect(&*sock, &net, open_at);
+        let connect = || connect_in(&net, &sock, open_at);
         let message = "a TCP socket's connect after its connect was refused must answer \
                        ECONNREFUSED and dial nothing, then connect afresh under a cap of one, on \
                        the place it holds, with none of the failure left, as Linux disconnects a \

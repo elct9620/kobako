@@ -1,42 +1,24 @@
 //! The network namespace one Invocation's entries make, as Linux's `struct
 //! net` holds the rules every socket of a namespace passes, the ports its
 //! sockets hold, and the stack that dials it. It also holds the virtual
-//! addresses a lookup hands out, one for each real address the name resolved
-//! to, which the socket layer's `connect4` reads, so no name is ever resolved
-//! twice.
+//! addresses the nameserver hands out, one for each real address a name
+//! resolved to, which the socket layer's `connect4` reads, as a DNS proxy
+//! writes what a name answered into a map the datapath reads. The proxies
+//! run in it and the connections are counted apart from it, so it knows of
+//! neither.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::connections::ConnectionBudget;
-use super::egress::EgressProxy;
-use super::http::{HyperOutbound, Outbound};
-use super::lookup::{LookupError, NameLookup, Resolver};
-use super::socket::{BindHash, LOCAL_ADDRESS, VIRTUAL_BASE, VIRTUAL_SIZE};
-use super::{Backends, OpenConnections, Stack, TcpSock};
-use crate::network::{EntryError, Name, Network, Protocol, Ruleset};
-use crate::policy::Policy;
+use super::socket::{BindHash, VIRTUAL_BASE, VIRTUAL_SIZE};
+use super::{Stack, TcpSock};
+use crate::network::{Endpoint, EntryError, Protocol, Ruleset};
 
-/// How many virtual addresses lookups may take: those below the guest's own,
-/// `LOCAL_ADDRESS`, which leaves out it and the broadcast one above it.
-const MAX_NAMED_ADDRESSES: u32 = LOCAL_ADDRESS.to_bits() - VIRTUAL_BASE;
-
-/// What the guest may reach, which policies judge each lookup, the backends
-/// that dial and resolve, the connections this Invocation holds open and
-/// those left to it, the ports its sockets hold, and the virtual
-/// addresses handed out.
+/// What the guest may reach, the stack that dials it, the ports its sockets
+/// hold, and the virtual addresses handed out.
 pub struct Namespace {
     ruleset: Arc<Ruleset>,
-    resolve: Vec<Arc<dyn for<'a> Policy<Name<'a>>>>,
-    /// The HTTP layer's request policies and bound credentials.
-    egress: EgressProxy,
     stack: Arc<dyn Stack>,
-    resolver: Arc<dyn Resolver>,
-    outbound: Arc<dyn Outbound>,
-    open_connections: Arc<OpenConnections>,
-    /// How many more connections this Invocation may make, worked out from
-    /// its connection limit.
-    connection_budget: Arc<ConnectionBudget>,
     translations: Mutex<Translations>,
     /// The virtual ports TCP sockets hold, and those UDP sockets hold, as
     /// TCP keeps its `bhash` and UDP its `udp_table`.
@@ -50,14 +32,17 @@ pub struct Namespace {
 /// Each real address a name looked up resolved to, with the name, at its
 /// virtual address's offset from the bottom of the range.
 #[derive(Default)]
-struct Translations {
-    entries: Vec<(String, IpAddr)>,
+pub(crate) struct Translations {
+    pub(crate) entries: Vec<(String, IpAddr)>,
 }
 
 impl Translations {
     /// The offsets of `name`'s entries and the real addresses they hold, in
     /// the order its lookup answered them.
-    fn entries_by_name<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (u32, IpAddr)> + 'a {
+    pub(crate) fn entries_by_name<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> impl Iterator<Item = (u32, IpAddr)> + 'a {
         (0u32..)
             .zip(&self.entries)
             .filter(move |(_, (known, _))| known == name)
@@ -105,49 +90,16 @@ impl Drop for Namespace {
 }
 
 impl Namespace {
-    /// The namespace every entry of `networks` makes together, dialing and
-    /// looking names up through `backends` and sending HTTP through kobako's
-    /// own L7 proxy, refused for an endpoint the ruleset cannot compile. Each
-    /// socket, request, and lookup counts against `open_connections` while
-    /// open, and the Invocation makes at most `connection_limit` connections
-    /// in all.
-    pub fn new<'a>(
-        networks: impl IntoIterator<Item = &'a Network>,
-        backends: &Backends,
-        open_connections: Arc<OpenConnections>,
-        connection_limit: Option<usize>,
+    /// The namespace the entries' `endpoints` make together, dialing through
+    /// `stack`, refused for an endpoint the ruleset cannot compile.
+    pub fn new(
+        endpoints: impl IntoIterator<Item = Endpoint>,
+        stack: Arc<dyn Stack>,
     ) -> Result<Self, EntryError> {
-        let networks = networks.into_iter().collect::<Vec<_>>();
-        // Each entry's endpoints are read once, so its credentials bind to the
-        // very endpoints that judge reach.
-        let endpoints = networks
-            .iter()
-            .map(|network| network.endpoints())
-            .collect::<Vec<_>>();
-        let ruleset = Ruleset::new(endpoints.iter().flatten().cloned())?;
-        let bindings = networks
-            .iter()
-            .zip(&endpoints)
-            .map(|(network, endpoints)| (endpoints, network.credentials()))
-            .filter(|(_, credentials)| !credentials.is_empty())
-            .map(|(endpoints, credentials)| Ok((Ruleset::new(endpoints.clone())?, credentials)))
-            .collect::<Result<Vec<_>, EntryError>>()?;
-        let policies = networks
-            .iter()
-            .map(|network| network.policies())
-            .collect::<Vec<_>>();
+        let ruleset = Ruleset::new(endpoints)?;
         Ok(Self {
             ruleset: Arc::new(ruleset),
-            resolve: policies.iter().filter_map(|p| p.resolve.clone()).collect(),
-            egress: EgressProxy {
-                request: policies.iter().filter_map(|p| p.request.clone()).collect(),
-                bindings,
-            },
-            stack: backends.stack().clone(),
-            resolver: backends.resolver().clone(),
-            outbound: Arc::new(HyperOutbound::new()),
-            open_connections,
-            connection_budget: ConnectionBudget::new(connection_limit),
+            stack,
             translations: Mutex::default(),
             tcp_ports: BindHash::new(),
             udp_ports: BindHash::new(),
@@ -155,42 +107,21 @@ impl Namespace {
         })
     }
 
-    /// The entries' request policies and bound credentials, which the L7
-    /// proxy judges each request by.
-    pub(crate) fn egress(&self) -> &EgressProxy {
-        &self.egress
-    }
-
-    /// The seam every HTTP request this namespace admits is sent through.
-    pub(crate) fn outbound(&self) -> &Arc<dyn Outbound> {
-        &self.outbound
-    }
-
-    /// The entries' `resolve` policies, which judge each lookup.
-    pub(crate) fn resolve_policies(&self) -> &[Arc<dyn for<'a> Policy<Name<'a>>>] {
-        &self.resolve
-    }
-
-    /// The Resolver this namespace's lookups ask.
-    pub(crate) fn resolver(&self) -> &Arc<dyn Resolver> {
-        &self.resolver
-    }
-
     /// The real addresses `name` was translated to, in the order its lookup
     /// answered; none for a name never looked up here.
     pub(crate) fn real_addresses_of(&self, name: &str) -> Vec<IpAddr> {
-        self.translations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.translations()
             .entries_by_name(name)
             .map(|(_, real)| real)
             .collect()
     }
 
-    /// The connections this Invocation may still make, each spent as a lookup
-    /// or a dial is about to leave the host.
-    pub(crate) fn connection_budget(&self) -> &Arc<ConnectionBudget> {
-        &self.connection_budget
+    /// The table of virtual addresses, which the nameserver writes and
+    /// `connect4` reads.
+    pub(crate) fn translations(&self) -> MutexGuard<'_, Translations> {
+        self.translations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The virtual ports `protocol`'s sockets hold here.
@@ -201,55 +132,11 @@ impl Namespace {
         }
     }
 
-    /// Allocate the virtual addresses `lookup`'s answer is handed out at, one
-    /// for each real address in the order it answered, from the bottom of the
-    /// range and never reused; a name already handed them keeps them, as a
-    /// fake-IP pool answers a known host; a lookup of an address keeps it as
-    /// itself. `None` while the lookup is under way, its failure once it
-    /// failed, and `Again` once the range cannot hold them all. The table
-    /// keeps the entries until the Invocation ends.
-    pub fn alloc_virtual_addresses(
-        &self,
-        lookup: &NameLookup,
-    ) -> Option<Result<Vec<IpAddr>, LookupError>> {
-        let real = match lookup.answer()? {
-            Ok(real) if lookup.is_of_address() => return Some(Ok(real)),
-            Ok(real) => real,
-            Err(err) => return Some(Err(err)),
-        };
-        let to_virtual = |offset: u32| IpAddr::V4(Ipv4Addr::from(VIRTUAL_BASE + offset));
-        let mut translations = self
-            .translations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let addresses = translations
-            .entries_by_name(lookup.name())
-            .map(|(offset, _)| to_virtual(offset))
-            .collect::<Vec<_>>();
-        if !addresses.is_empty() {
-            return Some(Ok(addresses));
-        }
-        let first = translations.entries.len();
-        let Some(end) = u32::try_from(first + real.len())
-            .ok()
-            .filter(|end| *end <= MAX_NAMED_ADDRESSES)
-        else {
-            return Some(Err(LookupError::Again));
-        };
-        translations
-            .entries
-            .extend(real.into_iter().map(|ip| (lookup.name().to_string(), ip)));
-        let first = u32::try_from(first).expect("below the end of the range");
-        Some(Ok((first..end).map(to_virtual).collect()))
-    }
-
     /// The name a virtual address stands for and the real address it stands
     /// for.
     fn translate(&self, ip: Ipv4Addr) -> Option<(String, IpAddr)> {
         let offset = u32::from(ip).checked_sub(VIRTUAL_BASE)?;
-        self.translations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.translations()
             .entries
             .get(usize::try_from(offset).ok()?)
             .cloned()
@@ -258,11 +145,6 @@ impl Namespace {
     /// The network stack this namespace's sockets reach the host through.
     pub(crate) fn stack(&self) -> &Arc<dyn Stack> {
         &self.stack
-    }
-
-    /// The open connections this namespace's sockets count against.
-    pub(crate) fn open_connections(&self) -> &Arc<OpenConnections> {
-        &self.open_connections
     }
 
     /// The rules every connection made here passes.
@@ -288,34 +170,6 @@ impl Namespace {
 }
 
 #[cfg(test)]
-impl Namespace {
-    /// The namespace `network` alone makes, dialing through `stack`, which
-    /// also looks names up, and sending through `outbound`, with no
-    /// connection limit; its endpoints must compile.
-    pub(crate) fn for_network<F: Stack + Resolver + 'static>(
-        network: &Network,
-        stack: Arc<F>,
-        outbound: Arc<dyn Outbound>,
-    ) -> Self {
-        Self::new(
-            [network],
-            &Backends::new(stack.clone(), stack),
-            OpenConnections::new(None),
-            None,
-        )
-        .expect("the endpoints compile")
-        .with_outbound(outbound)
-    }
-
-    /// This namespace sending HTTP through `outbound` in place of kobako's
-    /// own sender, so a test sees what the L7 proxy hands it.
-    pub(crate) fn with_outbound(mut self, outbound: Arc<dyn Outbound>) -> Self {
-        self.outbound = outbound;
-        self
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use std::io;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -323,15 +177,17 @@ mod tests {
     use std::time::Duration;
 
     use super::super::http::{HttpError, OutgoingRequest, Scheme};
-    use super::super::lookup::resolve;
-    use super::super::socket::{sys_bind, sys_connect, AddressFamily};
+    use super::super::lookup::{LookupError, NameLookup, Resolver};
+    use super::super::nameserver::MAX_NAMED_ADDRESSES;
+    use super::super::socket::{sys_bind, AddressFamily};
     use super::super::stack::testing::CountsDials;
-    use super::super::UdpSock;
+    use super::super::testing::Net;
+    use super::super::{HostInet, UdpSock};
     use super::*;
     use crate::cred::Cred;
     use crate::grant::Grant;
-    use crate::network::Connection;
     use crate::network::{Addresses, Endpoint, Entry, Policies};
+    use crate::network::{Connection, Name, Network};
     use crate::security::{prepare_creds, restrict_self, SecurityOperations};
     use crate::Errno;
 
@@ -370,22 +226,22 @@ mod tests {
         }
     }
 
-    /// A namespace of one entry per `allows`, and the Cred its entries'
+    /// A network of one entry per `allows`, and the Cred its entries'
     /// connect policies restrict.
-    fn namespace(allows: &[bool]) -> (Namespace, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
-        limited_namespace(allows, None, None, &[])
+    fn network(allows: &[bool]) -> (Net, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
+        limited_network(allows, None, None, &[])
     }
 
-    /// A namespace of one entry per `allows`, whose Invocation holds at most
+    /// A network of one entry per `allows`, whose Invocation holds at most
     /// `open` connections at once and makes at most
     /// `total`, and the Cred the Driver makes for it: `modules`, then the
     /// entries' connect policies.
-    fn limited_namespace(
+    fn limited_network(
         allows: &[bool],
         open: Option<usize>,
         total: Option<usize>,
         modules: &[Arc<dyn SecurityOperations>],
-    ) -> (Namespace, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
+    ) -> (Net, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let networks = allows
             .iter()
@@ -399,17 +255,18 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let stack = Arc::new(CountsDials::default());
-        let namespace = Namespace::new(
-            &networks,
-            &Backends::new(stack.clone(), stack.clone()),
-            OpenConnections::new(open),
+        let net = Net::new(
+            &networks.iter().collect::<Vec<_>>(),
+            stack.clone(),
+            stack.clone(),
+            open,
             total,
         )
         .expect("the endpoints compile");
         let grants = networks.into_iter().map(Grant::Network).collect::<Vec<_>>();
         let cred =
             restrict_self(&prepare_creds(modules, None), &grants).expect("every Mount stands");
-        (namespace, cred, stack, seen)
+        (net, cred, stack, seen)
     }
 
     /// An http entry for `::1` and `127.0.0.1` with a credential, counting how
@@ -463,7 +320,7 @@ mod tests {
             judged: Arc::default(),
         });
         let network = Network::new("watched", entry.clone()).unwrap();
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             Arc::new(CountsDials::default()),
             Arc::new(crate::net::HyperOutbound::new()),
@@ -471,8 +328,8 @@ mod tests {
         let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Network(network)])
             .expect("every Mount stands");
         let get = |authority: &str| OutgoingRequest::new("GET", Scheme::Http, authority);
-        let hooked = crate::net::send(&namespace, &cred, get("refused.example:4567")).err();
-        let ipv6 = crate::net::send(&namespace, &cred, get("[::1]:4567")).err();
+        let hooked = net.send(&cred, get("refused.example:4567")).err();
+        let ipv6 = net.send(&cred, get("[::1]:4567")).err();
         assert_eq!(
             (
                 entry.reads.load(Ordering::SeqCst),
@@ -497,8 +354,8 @@ mod tests {
     // @behavior NW-022
     #[test]
     fn a_connect_past_the_sandboxs_cap_answers_eagain() {
-        let (namespace, cred, stack, _) = limited_namespace(&[true], Some(0), None, &[]);
-        let answer = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap());
+        let (net, cred, stack, _) = limited_network(&[true], Some(0), None, &[]);
+        let answer = dial(&net, &cred, "127.0.0.1:4567".parse().unwrap());
         assert!(
             matches!(answer, Err(Errno::WouldBlock)) && stack.dials() == 0,
             "a socket's connect past the Sandbox's cap must answer EAGAIN, dialing nothing"
@@ -516,18 +373,12 @@ mod tests {
                 .with_protocol(Protocol::Tcp),
         );
         let network = Network::new("db", Arc::new(entry)).unwrap();
-        let namespace = Namespace::new(
-            [&network],
-            &Backends::default(),
-            OpenConnections::new(None),
-            Some(2),
-        )
-        .unwrap();
+        let net = host_network(&network, Some(2));
         let cred = prepare_creds(&[], None);
         let addr = listener.local_addr().unwrap();
-        let made = [dial(&namespace, &cred, addr), dial(&namespace, &cred, addr)];
+        let made = [dial(&net, &cred, addr), dial(&net, &cred, addr)];
         drop(made);
-        let third = dial(&namespace, &cred, addr);
+        let third = dial(&net, &cred, addr);
         assert!(
             matches!(third, Err(Errno::WouldBlock)),
             "a socket's connect past the Invocation's connection limit must answer EAGAIN even \
@@ -547,24 +398,17 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let namespace = Namespace::new(
-            [&network],
-            &Backends::new(stack.clone(), stack.clone()),
-            OpenConnections::new(None),
-            Some(1),
-        )
-        .unwrap();
+        let net = Net::new(&[&network], stack.clone(), stack.clone(), None, Some(1)).unwrap();
         let cred = prepare_creds(&[], None);
         let mut request = OutgoingRequest::new("GET", Scheme::Http, "127.0.0.1:4567");
         request.path_with_query = "/".to_string();
-        let exchange =
-            crate::net::send(&namespace, &cred, request).expect("the endpoint admits it");
+        let exchange = net.send(&cred, request).expect("the endpoint admits it");
         crate::sched::testing::wait_until(
             "the request answering, so its dial never settled",
             || exchange.response().is_some(),
         );
         let dialed = stack.dials();
-        let socket = dial(&namespace, &cred, "127.0.0.1:4568".parse().unwrap());
+        let socket = dial(&net, &cred, "127.0.0.1:4568".parse().unwrap());
         assert_eq!(
             (dialed, socket.err(), stack.dials()),
             (1, Some(Errno::WouldBlock), 1),
@@ -596,32 +440,26 @@ mod tests {
             )
             .endpoint(Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port()).unwrap());
         let network = Network::new("db", Arc::new(entry)).unwrap();
-        let namespace = Namespace::new(
-            [&network],
-            &Backends::default(),
-            OpenConnections::new(None),
-            None,
-        )
-        .unwrap();
+        let net = host_network(&network, None);
         let cred = prepare_creds(&[], None);
-        let sock = dial(&namespace, &cred, listener.local_addr().unwrap()).unwrap();
+        let sock = dial(&net, &cred, listener.local_addr().unwrap()).unwrap();
         let (_peer, _) = listener.accept().unwrap();
         settle(&sock);
         let woken = Arc::new(RecordsWake::default());
         sock.sk_sleep().add(&std::task::Waker::from(woken.clone()));
         let mut file = crate::net::sock_alloc_file(sock, &cred);
-        let request = crate::net::send(
-            &namespace,
-            &cred,
-            OutgoingRequest::new(
-                "GET",
-                Scheme::Http,
-                listener.local_addr().unwrap().to_string(),
-            ),
-        )
-        .expect("an endpoint names the authority");
+        let request = net
+            .send(
+                &cred,
+                OutgoingRequest::new(
+                    "GET",
+                    Scheme::Http,
+                    listener.local_addr().unwrap().to_string(),
+                ),
+            )
+            .expect("an endpoint names the authority");
         let (_upstream, _) = listener.accept().unwrap();
-        drop(namespace);
+        drop(net);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let answer = loop {
             match request.response() {
@@ -660,20 +498,14 @@ mod tests {
                 .with_protocol(Protocol::Tcp),
         );
         let network = Network::new("db", Arc::new(entry)).unwrap();
-        let namespace = Namespace::new(
-            [&network],
-            &Backends::default(),
-            OpenConnections::new(None),
-            None,
-        )
-        .unwrap();
+        let net = host_network(&network, None);
         let cred = prepare_creds(&[], None);
         let mut peers = Vec::new();
         // The host may still take what was queued before the release, under
         // load; each try releases a socket filled again until one holds bytes.
         let held = (0..5)
             .map(|_| {
-                let sock = dial(&namespace, &cred, listener.local_addr().unwrap()).unwrap();
+                let sock = dial(&net, &cred, listener.local_addr().unwrap()).unwrap();
                 peers.push(listener.accept().unwrap().0);
                 settle(&sock);
                 let mut file = crate::net::sock_alloc_file(sock.clone(), &cred);
@@ -684,7 +516,7 @@ mod tests {
             })
             .find(|held| held.upgrade().is_some());
         let orphaned = held.is_some();
-        drop(namespace);
+        drop(net);
         let held = held.unwrap_or_default();
         // The reactor may hold the socket a moment longer for an event
         // already under way.
@@ -697,24 +529,33 @@ mod tests {
         );
     }
 
-    /// A new TCP socket `namespace` connects to `addr` as `cred`.
-    fn dial(
-        namespace: &Namespace,
-        cred: &Arc<Cred>,
-        addr: SocketAddr,
-    ) -> Result<Arc<TcpSock>, Errno> {
-        let sock = TcpSock::create(namespace, AddressFamily::Inet)?;
-        sys_connect(namespace, cred, sock.as_ref(), Some(addr)).map(|()| sock)
+    /// The network `network` alone makes over the host's own sockets and
+    /// resolver, making at most `connection_limit` connections.
+    fn host_network(network: &Network, connection_limit: Option<usize>) -> Net {
+        Net::new(
+            &[network],
+            Arc::new(HostInet),
+            Arc::new(HostInet),
+            None,
+            connection_limit,
+        )
+        .expect("the endpoints compile")
     }
 
-    /// A new UDP socket `namespace` connects to `addr` as `cred`.
+    /// A new TCP socket `net` connects to `addr` as `cred`.
+    fn dial(net: &Net, cred: &Arc<Cred>, addr: SocketAddr) -> Result<Arc<TcpSock>, Errno> {
+        let sock = TcpSock::create(net, AddressFamily::Inet)?;
+        net.connect(cred, sock.as_ref(), Some(addr)).map(|()| sock)
+    }
+
+    /// A new UDP socket `net` connects to `addr` as `cred`.
     fn dial_datagram(
-        namespace: &Namespace,
+        net: &Net,
         cred: &Arc<Cred>,
         addr: Option<SocketAddr>,
     ) -> Result<Arc<UdpSock>, Errno> {
-        let sock = UdpSock::create(namespace, AddressFamily::Inet)?;
-        sys_connect(namespace, cred, sock.as_ref(), addr).map(|()| sock)
+        let sock = UdpSock::create(net, AddressFamily::Inet)?;
+        net.connect(cred, sock.as_ref(), addr).map(|()| sock)
     }
 
     fn settle(sock: &TcpSock) {
@@ -727,9 +568,9 @@ mod tests {
     // @behavior NW-018
     #[test]
     fn a_connect_policy_refuses_what_the_endpoints_allow() {
-        let (namespace, cred, stack, seen) = namespace(&[true, false]);
-        let answer = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap());
-        let datagram = dial_datagram(&namespace, &cred, Some("127.0.0.1:4568".parse().unwrap()));
+        let (net, cred, stack, seen) = network(&[true, false]);
+        let answer = dial(&net, &cred, "127.0.0.1:4567".parse().unwrap());
+        let datagram = dial_datagram(&net, &cred, Some("127.0.0.1:4568".parse().unwrap()));
         assert!(
             matches!(answer, Err(Errno::PermissionDenied))
                 && matches!(datagram, Err(Errno::PermissionDenied))
@@ -752,9 +593,9 @@ mod tests {
     // @behavior NW-018
     #[test]
     fn a_connect_every_policy_allows_dials_the_address() {
-        let (namespace, cred, stack, _) = namespace(&[true, true]);
-        let sock = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap())
-            .expect("every policy allows");
+        let (net, cred, stack, _) = network(&[true, true]);
+        let sock =
+            dial(&net, &cred, "127.0.0.1:4567".parse().unwrap()).expect("every policy allows");
         settle(&sock);
         assert_eq!(
             stack.dials(),
@@ -766,11 +607,11 @@ mod tests {
     // @behavior NW-151
     #[test]
     fn the_hooks_judge_what_the_guest_named_before_its_stack_and_translation() {
-        let (namespace, cred, stack, seen) = namespace(&[true]);
-        let ipv6 = dial(&namespace, &cred, "[::1]:4567".parse().unwrap()).err();
-        let unmapped = dial(&namespace, &cred, "198.18.5.5:4567".parse().unwrap()).err();
+        let (net, cred, stack, seen) = network(&[true]);
+        let ipv6 = dial(&net, &cred, "[::1]:4567".parse().unwrap()).err();
+        let unmapped = dial(&net, &cred, "198.18.5.5:4567".parse().unwrap()).err();
         let sock = UdpSock::new();
-        let bound = sys_bind(&namespace, &cred, sock.as_ref(), "[::]:0".parse().unwrap()).err();
+        let bound = sys_bind(&net, &cred, sock.as_ref(), "[::]:0".parse().unwrap()).err();
         let judged = seen
             .lock()
             .unwrap()
@@ -804,9 +645,9 @@ mod tests {
     // @behavior NW-019
     #[test]
     fn a_security_module_refuses_before_any_entry_policy() {
-        let (namespace, cred, stack, seen) =
-            limited_namespace(&[true], None, None, &[Arc::new(RefusesConnects)]);
-        let answer = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap());
+        let (net, cred, stack, seen) =
+            limited_network(&[true], None, None, &[Arc::new(RefusesConnects)]);
+        let answer = dial(&net, &cred, "127.0.0.1:4567".parse().unwrap());
         assert!(
             matches!(answer, Err(Errno::PermissionDenied))
                 && seen.lock().unwrap().is_empty()
@@ -850,20 +691,20 @@ mod tests {
         }
     }
 
-    /// A namespace of `endpoints` over `stack`, its one entry refusing to
+    /// A network of `endpoints` over `stack`, its one entry refusing to
     /// resolve `refused`.
-    fn resolving_namespace(
+    fn resolving_network(
         endpoints: Vec<Endpoint>,
         refused: &'static str,
         stack: Arc<ResolvesNames>,
-    ) -> Namespace {
+    ) -> Net {
         let mut entry = crate::network::Builder::default();
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
         });
         entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        Namespace::for_network(&network, stack, Arc::new(crate::net::HyperOutbound::new()))
+        Net::for_network(&network, stack, Arc::new(crate::net::HyperOutbound::new()))
     }
 
     fn tcp(host: &str, port: u16) -> Endpoint {
@@ -886,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_asks_the_resolver_the_namespace_was_handed_apart_from_its_stack() {
+    fn a_lookup_asks_the_resolver_the_network_was_handed_apart_from_its_stack() {
         let resolver = Arc::new(ResolvesNames {
             answers: Mutex::new(vec!["10.0.0.1".parse().unwrap()]),
             ..ResolvesNames::default()
@@ -894,14 +735,15 @@ mod tests {
         let mut entry = crate::network::Builder::default();
         entry.endpoint(tcp("cache.internal", 6379));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let namespace = Namespace::new(
-            [&network],
-            &Backends::new(Arc::new(CountsDials::default()), resolver.clone()),
-            OpenConnections::new(None),
+        let net = Net::new(
+            &[&network],
+            Arc::new(CountsDials::default()),
+            resolver.clone(),
+            None,
             None,
         )
         .expect("the endpoints compile");
-        let answer = wait_for_answer(&resolve(&namespace, "cache.internal").unwrap());
+        let answer = wait_for_answer(&net.resolve("cache.internal").unwrap());
         assert_eq!(
             (answer, resolver.lookups.load(Ordering::SeqCst)),
             (Ok(vec!["10.0.0.1".parse().unwrap()]), 1),
@@ -911,10 +753,10 @@ mod tests {
     }
 
     /// The virtual addresses a lookup of `name` hands out, at port 6379.
-    fn resolve_virtual_addresses(namespace: &Namespace, name: &str) -> Vec<SocketAddr> {
-        let lookup = resolve(namespace, name).expect("the lookup starts");
+    fn resolve_virtual_addresses(net: &Net, name: &str) -> Vec<SocketAddr> {
+        let lookup = net.resolve(name).expect("the lookup starts");
         wait_for_answer(&lookup).expect("the name resolves");
-        namespace
+        net.nameserver
             .alloc_virtual_addresses(&lookup)
             .expect("the lookup settled")
             .expect("the range has room")
@@ -925,8 +767,8 @@ mod tests {
 
     /// The one virtual address a lookup of `name`, answering one address,
     /// hands out.
-    fn resolve_virtual_address(namespace: &Namespace, name: &str) -> SocketAddr {
-        let [at] = resolve_virtual_addresses(namespace, name)[..] else {
+    fn resolve_virtual_address(net: &Net, name: &str) -> SocketAddr {
+        let [at] = resolve_virtual_addresses(net, name)[..] else {
             panic!("a lookup answering one address hands out one virtual address");
         };
         at
@@ -936,13 +778,13 @@ mod tests {
     #[test]
     fn a_name_no_endpoint_names_or_a_policy_refuses_answers_nxdomain_unasked() {
         let stack = Arc::new(ResolvesNames::default());
-        let namespace = resolving_namespace(
+        let net = resolving_network(
             vec![tcp("cache.internal", 6379), tcp("*.example.com", 443)],
             "blocked.example.com",
             stack.clone(),
         );
         let answers = ["other.internal", "blocked.example.com", "example.com"]
-            .map(|name| wait_for_answer(&resolve(&namespace, name).unwrap()));
+            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
         assert!(
             answers
                 .iter()
@@ -961,13 +803,12 @@ mod tests {
             answers: Mutex::new(vec!["127.0.0.1".parse().unwrap()]),
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(vec![tcp("*.example.com", 443)], "", stack.clone());
+        let net = resolving_network(vec![tcp("*.example.com", 443)], "", stack.clone());
         let name_of = |len: usize| {
             let prefix = vec!["a".repeat(60); 5].join(".");
             format!("{}.example.com", &prefix[..len - ".example.com".len()])
         };
-        let answers =
-            [254, 253].map(|len| wait_for_answer(&resolve(&namespace, &name_of(len)).unwrap()));
+        let answers = [254, 253].map(|len| wait_for_answer(&net.resolve(&name_of(len)).unwrap()));
         assert_eq!(
             (answers, stack.lookups.load(Ordering::SeqCst)),
             (
@@ -1002,11 +843,16 @@ mod tests {
         let mut entry = crate::network::Builder::default();
         entry.endpoint(tcp("*.example.com", 443));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let backends = Backends::new(Arc::new(ResolvesNames::default()), Arc::new(FailsByKind));
-        let namespace = Namespace::new([&network], &backends, OpenConnections::new(None), None)
-            .expect("the endpoints compile");
+        let net = Net::new(
+            &[&network],
+            Arc::new(ResolvesNames::default()),
+            Arc::new(FailsByKind),
+            None,
+            None,
+        )
+        .expect("the endpoints compile");
         let answers = ["gone.example.com", "again.example.com", "fail.example.com"]
-            .map(|name| wait_for_answer(&resolve(&namespace, name).unwrap()));
+            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
         assert_eq!(
             answers,
             [
@@ -1028,11 +874,11 @@ mod tests {
             local_unreadable: true,
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(vec![tcp("api.example.com", 443)], "", stack.clone());
+        let net = resolving_network(vec![tcp("api.example.com", 443)], "", stack.clone());
         let cred = prepare_creds(&[], None);
-        let mut at = resolve_virtual_address(&namespace, "api.example.com");
+        let mut at = resolve_virtual_address(&net, "api.example.com");
         at.set_port(443);
-        let answer = dial(&namespace, &cred, at).err();
+        let answer = dial(&net, &cred, at).err();
         assert_eq!(
             (answer, stack.dials.lock().unwrap().len()),
             (Some(Errno::PermissionDenied), 0),
@@ -1067,15 +913,15 @@ mod tests {
         let mut entry = crate::network::Builder::default();
         entry.endpoint(tcp("api.example.com", 443));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             stack.clone(),
             Arc::new(crate::net::HyperOutbound::new()),
         );
         let cred = prepare_creds(&[], None);
-        let mut at = resolve_virtual_address(&namespace, "api.example.com");
+        let mut at = resolve_virtual_address(&net, "api.example.com");
         at.set_port(443);
-        let answer = dial(&namespace, &cred, at).err();
+        let answer = dial(&net, &cred, at).err();
         assert_eq!(
             (answer, stack.0.load(Ordering::SeqCst)),
             (Some(Errno::PermissionDenied), 0),
@@ -1093,14 +939,14 @@ mod tests {
             ..ResolvesNames::default()
         });
         let endpoint = Endpoint::new("api.example.com", 80).unwrap();
-        let namespace = resolving_namespace(vec![endpoint], "", stack.clone());
+        let net = resolving_network(vec![endpoint], "", stack.clone());
         let cred = prepare_creds(&[], None);
-        let exchange = crate::net::send(
-            &namespace,
-            &cred,
-            OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
-        )
-        .expect("the endpoint names the authority");
+        let exchange = net
+            .send(
+                &cred,
+                OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
+            )
+            .expect("the endpoint names the authority");
         let started = std::time::Instant::now();
         let answer = loop {
             if let Some(answer) = exchange.response() {
@@ -1130,15 +976,15 @@ mod tests {
             answers: Mutex::new(every),
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(
+        let net = resolving_network(
             vec![tcp("cache.internal", 6379), tcp("db.internal", 5432)],
             "",
             stack.clone(),
         );
         let handed = |name: &str| {
-            let lookup = resolve(&namespace, name).expect("the lookup starts");
+            let lookup = net.resolve(name).expect("the lookup starts");
             wait_for_answer(&lookup).expect("the name resolves");
-            namespace
+            net.nameserver
                 .alloc_virtual_addresses(&lookup)
                 .expect("the lookup answered")
                 .map(|addresses| addresses.len())
@@ -1172,21 +1018,21 @@ mod tests {
         let refuses = refusing.clone();
         entry.resolve_policy(move |_: &Name<'_>| !refuses.load(Ordering::SeqCst));
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             stack.clone(),
             Arc::new(crate::net::HyperOutbound::new()),
         );
-        let first = resolve_virtual_addresses(&namespace, "cache.internal");
+        let first = resolve_virtual_addresses(&net, "cache.internal");
         *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
-        let again = resolve(&namespace, "Cache.Internal.").expect("the lookup starts");
+        let again = net.resolve("Cache.Internal.").expect("the lookup starts");
         let answer = wait_for_answer(&again);
-        let second = resolve_virtual_addresses(&namespace, "cache.internal");
+        let second = resolve_virtual_addresses(&net, "cache.internal");
         let cred = prepare_creds(&[], None);
-        let sock = dial(&namespace, &cred, second[1]).expect("the endpoint leads there");
+        let sock = dial(&net, &cred, second[1]).expect("the endpoint leads there");
         settle(&sock);
         refusing.store(true, Ordering::SeqCst);
-        let refused = wait_for_answer(&resolve(&namespace, "cache.internal").expect("it answers"));
+        let refused = wait_for_answer(&net.resolve("cache.internal").expect("it answers"));
         assert_eq!(
             (
                 first,
@@ -1194,7 +1040,7 @@ mod tests {
                 answer,
                 refused,
                 stack.lookups.load(Ordering::SeqCst),
-                namespace.translations.lock().unwrap().entries.len(),
+                net.translations().entries.len(),
                 stack.dials.lock().unwrap().clone()
             ),
             (
@@ -1234,15 +1080,14 @@ mod tests {
             ..ResolvesNames::default()
         });
         let local = tcp("cache.internal", 6379).with_addresses(vec![Addresses::Local]);
-        let namespace =
-            resolving_namespace(vec![local, tcp("api.internal", 6379)], "", stack.clone());
+        let net = resolving_network(vec![local, tcp("api.internal", 6379)], "", stack.clone());
         let cred = prepare_creds(&[], None);
-        let at = resolve_virtual_addresses(&namespace, "Cache.Internal.");
-        let sock = dial(&namespace, &cred, at[0]).expect("the endpoint leads there");
+        let at = resolve_virtual_addresses(&net, "Cache.Internal.");
+        let sock = dial(&net, &cred, at[0]).expect("the endpoint leads there");
         settle(&sock);
-        let private = dial(&namespace, &cred, at[1]).err();
-        let public_only = resolve_virtual_addresses(&namespace, "api.internal");
-        let local_refused = dial(&namespace, &cred, public_only[0]).err();
+        let private = dial(&net, &cred, at[1]).err();
+        let public_only = resolve_virtual_addresses(&net, "api.internal");
+        let local_refused = dial(&net, &cred, public_only[0]).err();
         assert_eq!(
             (
                 at,
@@ -1270,11 +1115,11 @@ mod tests {
     // @behavior NW-026
     #[test]
     fn a_virtual_address_no_lookup_handed_out_is_refused() {
-        let namespace = resolving_namespace(vec![tcp("cache.internal", 6379)], "", Arc::default());
+        let net = resolving_network(vec![tcp("cache.internal", 6379)], "", Arc::default());
         let cred = prepare_creds(&[], None);
         assert!(
             matches!(
-                dial(&namespace, &cred, "198.18.0.9:6379".parse().unwrap()),
+                dial(&net, &cred, "198.18.0.9:6379".parse().unwrap()),
                 Err(Errno::PermissionDenied)
             ),
             "a connect to a virtual address no lookup handed out must be refused as EACCES"
@@ -1289,11 +1134,11 @@ mod tests {
             ..ResolvesNames::default()
         });
         let private = tcp("cache.internal", 6379).with_addresses(vec![Addresses::Private]);
-        let namespace = resolving_namespace(vec![private], "", stack.clone());
-        let at = resolve_virtual_address(&namespace, "cache.internal");
+        let net = resolving_network(vec![private], "", stack.clone());
+        let at = resolve_virtual_address(&net, "cache.internal");
         *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
         let cred = prepare_creds(&[], None);
-        let sock = dial(&namespace, &cred, at).expect("the endpoint leads there");
+        let sock = dial(&net, &cred, at).expect("the endpoint leads there");
         settle(&sock);
         assert_eq!(
             (
@@ -1315,11 +1160,11 @@ mod tests {
             local: vec![own],
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(vec![tcp("api.example.com", 6379)], "", stack.clone());
-        let at = resolve_virtual_address(&namespace, "api.example.com");
+        let net = resolving_network(vec![tcp("api.example.com", 6379)], "", stack.clone());
+        let at = resolve_virtual_address(&net, "api.example.com");
         let cred = prepare_creds(&[], None);
         assert!(
-            matches!(dial(&namespace, &cred, at), Err(Errno::PermissionDenied))
+            matches!(dial(&net, &cred, at), Err(Errno::PermissionDenied))
                 && stack.dials.lock().unwrap().is_empty(),
             "a name resolving to the host's own public address must be refused by an endpoint \
              leading only to public addresses, since the host's addresses are local"
@@ -1344,15 +1189,15 @@ mod tests {
             }),
         )
         .unwrap();
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             Arc::new(crate::net::HostInet),
             Arc::new(crate::net::HyperOutbound::new()),
         );
         let cred = prepare_creds(&[], None);
-        let admitted = dial_datagram(&namespace, &cred, Some(peer.local_addr().unwrap()));
+        let admitted = dial_datagram(&net, &cred, Some(peer.local_addr().unwrap()));
         let refused = dial_datagram(
-            &namespace,
+            &net,
             &cred,
             Some(format!("127.0.0.2:{port}").parse().unwrap()),
         );

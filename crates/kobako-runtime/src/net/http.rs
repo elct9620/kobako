@@ -1,5 +1,5 @@
 //! An HTTP request the guest sends, as a userspace proxy forwards one: the
-//! namespace judges what the guest named on the guest thread, then a task on
+//! L7 proxy judges what the guest named on the guest thread, then a task on
 //! the reactor hands the request to the outbound seam, whose only dialer is
 //! kobako's connector. The request's body streams through a buffer the guest
 //! writes into, and the response's body fills a buffer the guest reads
@@ -1359,7 +1359,8 @@ mod tests {
 
     use super::super::stack::testing::{CountsDials, StallsLookups};
     use super::*;
-    use crate::net::{HostInet, Namespace, OpenConnections, Stack};
+    use crate::net::testing::Net;
+    use crate::net::{HostInet, Stack};
     use crate::network::Protocol;
     use crate::network::{Builder, Endpoint, Network};
     use crate::security::prepare_creds;
@@ -1478,19 +1479,19 @@ mod tests {
         (port, server)
     }
 
-    /// A namespace whose one entry holds `endpoints`.
-    fn namespace(endpoints: Vec<Endpoint>) -> Namespace {
+    /// A network whose one entry holds `endpoints`.
+    fn network(endpoints: Vec<Endpoint>) -> Net {
         let mut entry = Builder::default();
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
         });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        Namespace::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
+        Net::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
     }
 
-    /// A namespace whose one entry holds `endpoints`, over a host that counts
+    /// A network whose one entry holds `endpoints`, over a host that counts
     /// each dial it is asked for, so a request sending nothing dials nothing.
-    fn counting_namespace(endpoints: Vec<Endpoint>) -> (Namespace, Arc<CountsDials>) {
+    fn counting_network(endpoints: Vec<Endpoint>) -> (Net, Arc<CountsDials>) {
         let mut entry = Builder::default();
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
@@ -1498,10 +1499,7 @@ mod tests {
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
         let outbound = Arc::new(HyperOutbound::new());
-        (
-            Namespace::for_network(&network, stack.clone(), outbound),
-            stack,
-        )
+        (Net::for_network(&network, stack.clone(), outbound), stack)
     }
 
     fn greeting_request(authority: &str) -> OutgoingRequest {
@@ -1545,17 +1543,14 @@ mod tests {
         let network = Network::new("web", Arc::new(entry)).unwrap();
         // A Mock answers a name it holds no route for with no address.
         let mock = Arc::new(crate::net::Mock::default());
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             mock.clone(),
             Arc::new(HyperOutbound { tls: None }),
         );
-        let exchange = crate::net::send(
-            &namespace,
-            &prepare_creds(&[], None),
-            greeting_request("missing.test"),
-        )
-        .expect("the endpoint admits it");
+        let exchange = net
+            .send(&prepare_creds(&[], None), greeting_request("missing.test"))
+            .expect("the endpoint admits it");
         assert_eq!(
             (read_response(&exchange).err(), mock.dialed_addresses()),
             (Some(HttpError::DnsError), Vec::new()),
@@ -1570,7 +1565,7 @@ mod tests {
         entry.endpoint(Endpoint::new("127.0.0.1", 443).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             stack.clone(),
             Arc::new(HyperOutbound { tls: None }),
@@ -1578,8 +1573,7 @@ mod tests {
         let cred = prepare_creds(&[], None);
         let mut request = OutgoingRequest::new("GET", Scheme::Https, "127.0.0.1:443");
         request.path_with_query = "/".to_string();
-        let exchange =
-            crate::net::send(&namespace, &cred, request).expect("the endpoint admits it");
+        let exchange = net.send(&cred, request).expect("the endpoint admits it");
         let answer = settled(&exchange);
         assert_eq!(
             (answer.err(), stack.dials()),
@@ -1611,14 +1605,14 @@ mod tests {
             let mut entry = Builder::default();
             entry.endpoint(Endpoint::new("127.0.0.1", port).unwrap());
             let network = Network::new("web", Arc::new(entry)).unwrap();
-            let namespace = Namespace::new(
-                [&network],
-                &crate::net::Backends::new(Arc::new(HostInet), Arc::new(HostInet)),
-                OpenConnections::new(Some(1)),
+            let net = Net::new(
+                &[&network],
+                Arc::new(HostInet),
+                Arc::new(HostInet),
+                Some(1),
                 None,
             )
-            .expect("the endpoints compile")
-            .with_outbound(Arc::new(HyperOutbound::new()));
+            .expect("the endpoints compile");
             let cred = prepare_creds(&[], None);
             let authority = format!("127.0.0.1:{port}");
             let mut request = OutgoingRequest::new("POST", Scheme::Http, &authority);
@@ -1627,13 +1621,12 @@ mod tests {
             // MSS, up to `tcp_wmem`'s default most of 4 MiB, so a body past
             // that always leaves bytes in the upstream's queue.
             request.body = RequestBody::from_bytes(&vec![b'b'; 8 * 1024 * 1024]);
-            let exchange =
-                crate::net::send(&namespace, &cred, request).expect("the endpoint admits it");
+            let exchange = net.send(&cred, request).expect("the endpoint admits it");
             // The peer accepts and never reads, so the request's bytes stay queued.
             let (peer, _) = listener.accept().expect("the listener accepts");
             // A send buffer set by hand stops growing, so once the peer's
             // window is full the host takes no more of the body.
-            let upstreams = namespace.tcp_sockets().held();
+            let upstreams = net.tcp_sockets().held();
             for upstream in &upstreams {
                 upstream.lock_host_send_buffer(4096);
             }
@@ -1646,12 +1639,11 @@ mod tests {
                 },
             );
             exchange.release();
-            let while_sending =
-                crate::net::send(&namespace, &cred, greeting_request(&authority)).err();
+            let while_sending = net.send(&cred, greeting_request(&authority)).err();
             let still_sending = upstreams.iter().any(|upstream| !upstream.is_drained());
             drop(peer);
             let once_closed = crate::sched::testing::holds_within_max_wait(|| {
-                crate::net::send(&namespace, &cred, greeting_request(&authority)).is_ok()
+                net.send(&cred, greeting_request(&authority)).is_ok()
             });
             still_sending.then_some((while_sending, once_closed))
         };
@@ -1690,15 +1682,11 @@ mod tests {
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(RecordsResolveThread::default());
-        let namespace = Namespace::new(
-            [&network],
-            &crate::net::Backends::new(stack.clone(), stack.clone()),
-            OpenConnections::new(None),
-            None,
-        )
-        .expect("the endpoints compile");
+        let net = Net::new(&[&network], stack.clone(), stack.clone(), None, None)
+            .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
-        let exchange = crate::net::send(&namespace, &cred, greeting_request("api.example.com"))
+        let exchange = net
+            .send(&cred, greeting_request("api.example.com"))
             .expect("the endpoint admits it");
         // The send polls its request once before it answers, so a lookup that
         // starts on its thread is recorded by now.
@@ -1720,21 +1708,17 @@ mod tests {
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(StallsLookups::new(started));
-        let namespace = Namespace::new(
-            [&network],
-            &crate::net::Backends::new(stack.clone(), stack.clone()),
-            OpenConnections::new(Some(1)),
-            None,
-        )
-        .expect("the endpoints compile");
+        let net = Net::new(&[&network], stack.clone(), stack.clone(), Some(1), None)
+            .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
-        let first = crate::net::send(&namespace, &cred, greeting_request("api.example.com"))
+        let first = net
+            .send(&cred, greeting_request("api.example.com"))
             .expect("the first request has a place");
         resolving
             .recv_timeout(Duration::from_secs(5))
             .expect("the request's lookup starts");
         first.release();
-        let next = crate::net::send(&namespace, &cred, greeting_request("api.example.com"));
+        let next = net.send(&cred, greeting_request("api.example.com"));
         assert_eq!(
             (next.is_ok(), stack.cancelled()),
             (true, 1),
@@ -1757,20 +1741,15 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(StallsLookups::new(started));
-        let namespace = Namespace::new(
-            [&network],
-            &crate::net::Backends::new(stack.clone(), stack),
-            OpenConnections::new(Some(1)),
-            None,
-        )
-        .expect("the endpoints compile");
+        let net = Net::new(&[&network], stack.clone(), stack, Some(1), None)
+            .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let connect = || {
-            let sock = crate::net::TcpSock::create(&namespace, crate::net::AddressFamily::Inet)?;
+            let sock = crate::net::TcpSock::create(&net, crate::net::AddressFamily::Inet)?;
             let addr = "127.0.0.1:4567".parse().ok();
-            crate::net::sys_connect(&namespace, &cred, sock.as_ref(), addr)
+            net.connect(&cred, sock.as_ref(), addr)
         };
-        let lookup = crate::net::resolve(&namespace, "api.example.com").expect("a lookup starts");
+        let lookup = net.resolve("api.example.com").expect("a lookup starts");
         resolving
             .recv_timeout(Duration::from_secs(5))
             .expect("the guest's lookup reaches the resolver");
@@ -1778,7 +1757,7 @@ mod tests {
         drop(lookup);
         let mut request = None;
         crate::sched::testing::wait_until("the lookup's place coming back", || {
-            request = crate::net::send(&namespace, &cred, greeting_request("api.example.com")).ok();
+            request = net.send(&cred, greeting_request("api.example.com")).ok();
             request.is_some()
         });
         resolving
@@ -1811,19 +1790,15 @@ mod tests {
             true
         });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let namespace =
-            Namespace::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
+        let net = Net::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
         let cred = crate::security::restrict_self(
             &prepare_creds(&[], None),
             [&crate::grant::Grant::Network(network.clone())],
         )
         .expect("every Mount stands");
-        let exchange = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("localhost:{port}")),
-        )
-        .expect("an endpoint names the authority");
+        let exchange = net
+            .send(&cred, greeting_request(&format!("localhost:{port}")))
+            .expect("an endpoint names the authority");
         let status = read_response(&exchange).map(|(head, _)| head.status);
         assert_eq!(
             (status, seen.lock().unwrap().clone()),
@@ -1838,16 +1813,13 @@ mod tests {
     #[test]
     fn a_request_to_an_http_endpoint_reads_back_the_response() {
         let (port, server) = serve_once();
-        let namespace = namespace(vec![Endpoint::new("localhost", port)
+        let net = network(vec![Endpoint::new("localhost", port)
             .unwrap()
             .with_addresses(vec![crate::network::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
-        let exchange = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("LocalHost:{port}")),
-        )
-        .expect("the endpoint names the authority");
+        let exchange = net
+            .send(&cred, greeting_request(&format!("LocalHost:{port}")))
+            .expect("the endpoint names the authority");
         let (head, body) = read_response(&exchange).expect("the server answers");
         let seen = server.join().unwrap();
         assert!(
@@ -1868,7 +1840,7 @@ mod tests {
         use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer};
 
         let (port, server) = serve_once();
-        let namespace = namespace(vec![Endpoint::new("localhost", port)
+        let net = network(vec![Endpoint::new("localhost", port)
             .unwrap()
             .with_addresses(vec![crate::network::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
@@ -1876,12 +1848,9 @@ mod tests {
         let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
         let recorder: Arc<dyn Recorder> = buffer.clone();
         let (exchange, _) = crate::sched::run_task(None, None, Some(recorder), || {
-            let exchange = crate::net::send(
-                &namespace,
-                &cred,
-                greeting_request(&format!("localhost:{port}")),
-            )
-            .expect("the endpoint names the authority");
+            let exchange = net
+                .send(&cred, greeting_request(&format!("localhost:{port}")))
+                .expect("the endpoint names the authority");
             read_response(&exchange).expect("the server answers");
             exchange
         });
@@ -1963,12 +1932,13 @@ mod tests {
         ];
         let answers = bodies.map(|body| {
             let (port, server) = serve_ignoring_bodies();
-            let namespace = namespace(vec![Endpoint::new("127.0.0.1", port)
+            let net = network(vec![Endpoint::new("127.0.0.1", port)
                 .unwrap()
                 .with_addresses(vec![crate::network::Addresses::Local])]);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.body = RequestBody::from_bytes(&body);
-            let exchange = crate::net::send(&namespace, &prepare_creds(&[], None), request)
+            let exchange = net
+                .send(&prepare_creds(&[], None), request)
                 .expect("the endpoint names the authority");
             let read = read_response(&exchange).map(|(head, body)| (head.status, body));
             exchange.release();
@@ -2094,16 +2064,13 @@ mod tests {
     #[test]
     fn a_request_names_its_server_as_the_endpoint_judged_it() {
         let (port, server) = serve_once();
-        let namespace = namespace(vec![Endpoint::new("localhost", port)
+        let net = network(vec![Endpoint::new("localhost", port)
             .unwrap()
             .with_addresses(vec![crate::network::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
-        let exchange = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("LocalHost.:{port}")),
-        )
-        .expect("the endpoint names the authority");
+        let exchange = net
+            .send(&cred, greeting_request(&format!("LocalHost.:{port}")))
+            .expect("the endpoint names the authority");
         read_response(&exchange).expect("the server answers");
         let seen = server.join().unwrap();
         let mut entry = Builder::default();
@@ -2114,8 +2081,8 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let recorded = Arc::new(RecordsAuthority::default());
-        let at_default = Namespace::for_network(&network, Arc::new(HostInet), recorded.clone());
-        let _ = crate::net::send(&at_default, &cred, greeting_request("LOCALHOST:80"));
+        let at_default = Net::for_network(&network, Arc::new(HostInet), recorded.clone());
+        let _ = at_default.send(&cred, greeting_request("LOCALHOST:80"));
         assert_eq!(
             (
                 seen.iter()
@@ -2149,16 +2116,13 @@ mod tests {
             let _ =
                 (&stream).write_all(format!("HTTP/1.1 200 OK\r\nx-long: {long}\r\n").as_bytes());
         });
-        let namespace = namespace(vec![Endpoint::new("127.0.0.1", port)
+        let net = network(vec![Endpoint::new("127.0.0.1", port)
             .unwrap()
             .with_addresses(vec![crate::network::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
-        let answer = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("127.0.0.1:{port}")),
-        )
-        .expect("the endpoint names the authority");
+        let answer = net
+            .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
+            .expect("the endpoint names the authority");
         assert_eq!(
             read_response(&answer).err(),
             Some(HttpError::ProtocolError),
@@ -2195,7 +2159,7 @@ mod tests {
                 true
             });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let namespace = Namespace::for_network(
+        let net = Net::for_network(
             &network,
             Arc::new(HostInet),
             Arc::new(RecordsAuthority::default()),
@@ -2204,7 +2168,7 @@ mod tests {
         let send = |method: &str, authority: &str| {
             let mut request = greeting_request(authority);
             request.method = method.to_string();
-            crate::net::send(&namespace, &cred, request).is_ok()
+            net.send(&cred, request).is_ok()
         };
         let sent = [
             send("GET", "127.0.0.1"),
@@ -2234,9 +2198,9 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let recorded = Arc::new(RecordsAuthority::default());
-        let namespace = Namespace::for_network(&network, Arc::new(HostInet), recorded.clone());
+        let net = Net::for_network(&network, Arc::new(HostInet), recorded.clone());
         let cred = prepare_creds(&[], None);
-        let sent = crate::net::send(&namespace, &cred, greeting_request("127.1")).is_ok();
+        let sent = net.send(&cred, greeting_request("127.1")).is_ok();
         assert_eq!(
             (sent, recorded.0.lock().unwrap().clone()),
             (true, vec!["127.0.0.1".to_string()]),
@@ -2272,15 +2236,11 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(KeepsStreams::default());
-        let namespace =
-            Namespace::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Net::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let cred = prepare_creds(&[], None);
-        let exchange = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("127.0.0.1:{port}")),
-        )
-        .expect("the endpoint names the authority");
+        let exchange = net
+            .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
+            .expect("the endpoint names the authority");
         read_response(&exchange).expect("the server answers");
         server.join().unwrap();
         let nodelay = stack
@@ -2313,14 +2273,11 @@ mod tests {
             let body = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
             stream.write_all(&body).unwrap();
         });
-        let namespace = namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
+        let net = network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
-        let exchange = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("127.0.0.1:{port}")),
-        )
-        .expect("an endpoint names the authority");
+        let exchange = net
+            .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
+            .expect("an endpoint names the authority");
         let mut held = 0;
         let mut body = Vec::new();
         let mut buf = [0; 4096];
@@ -2350,14 +2307,14 @@ mod tests {
         let raw = Endpoint::new("127.0.0.1", port)
             .unwrap()
             .with_protocol(Protocol::Tcp);
-        let (namespace, stack) = counting_namespace(vec![raw]);
+        let (net, stack) = counting_network(vec![raw]);
         let cred = prepare_creds(&[], None);
         let answers = [
             format!("127.0.0.1:{port}"),
             format!("elsewhere.example:{port}"),
             format!("198.18.0.0:{port}"),
         ]
-        .map(|authority| crate::net::send(&namespace, &cred, greeting_request(&authority)).err());
+        .map(|authority| net.send(&cred, greeting_request(&authority)).err());
         assert!(
             answers
                 .iter()
@@ -2372,13 +2329,12 @@ mod tests {
     #[test]
     fn a_request_carrying_a_header_the_seam_frames_is_refused_unsent() {
         let port = 8080;
-        let (namespace, stack) =
-            counting_namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
+        let (net, stack) = counting_network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let answers = ["Host", "content-length", "bad name"].map(|name| {
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.headers.push((name.to_string(), b"x".to_vec()));
-            crate::net::send(&namespace, &cred, request).err()
+            net.send(&cred, request).err()
         });
         assert!(
             answers
@@ -2394,13 +2350,12 @@ mod tests {
     #[test]
     fn a_request_whose_target_is_not_in_origin_form_is_refused_unsent() {
         let port = 8080;
-        let (namespace, stack) =
-            counting_namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
+        let (net, stack) = counting_network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let answers = ["http://other.example/x", "*", "", "/a#b"].map(|target| {
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.path_with_query = target.to_string();
-            crate::net::send(&namespace, &cred, request).err()
+            net.send(&cred, request).err()
         });
         assert!(
             answers
@@ -2416,13 +2371,12 @@ mod tests {
     #[test]
     fn a_request_whose_method_is_not_a_token_is_refused_unsent() {
         let port = 8080;
-        let (namespace, stack) =
-            counting_namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
+        let (net, stack) = counting_network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let answers = ["", "GET X"].map(|method| {
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.method = method.to_string();
-            crate::net::send(&namespace, &cred, request).err()
+            net.send(&cred, request).err()
         });
         assert!(
             answers
@@ -2448,11 +2402,11 @@ mod tests {
         )
     }
 
-    /// A namespace whose one endpoint, `api.example.com` at 443 with no
+    /// A network whose one endpoint, `api.example.com` at 443 with no
     /// rules, binds a bearer credential, beside how often its source was
     /// asked, the swaps its seam was handed, and the dials its host saw.
     struct BoundEndpoint {
-        namespace: Namespace,
+        net: Net,
         asked: Arc<AtomicUsize>,
         seam: Arc<RecordsSwaps>,
         stack: Arc<CountsDials>,
@@ -2468,9 +2422,9 @@ mod tests {
             let network = Network::new("api", Arc::new(entry)).unwrap();
             let seam = Arc::new(RecordsSwaps::default());
             let stack = Arc::new(CountsDials::default());
-            let namespace = Namespace::for_network(&network, stack.clone(), seam.clone());
+            let net = Net::for_network(&network, stack.clone(), seam.clone());
             Self {
-                namespace,
+                net,
                 asked,
                 seam,
                 stack,
@@ -2482,7 +2436,7 @@ mod tests {
             let mut request = OutgoingRequest::new(method, Scheme::Https, "api.example.com:443");
             request.headers = vec![("authorization".to_string(), b"Bearer kobako-token".to_vec())];
             request.body = RequestBody::from_bytes(body);
-            match crate::net::send(&self.namespace, &prepare_creds(&[], None), request) {
+            match self.net.send(&prepare_creds(&[], None), request) {
                 Ok(exchange) => {
                     let _ = read_response(&exchange);
                     None
@@ -2563,12 +2517,13 @@ mod tests {
             let _ = stream.read_to_end(&mut Vec::new());
             header[0]
         });
-        let namespace = namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
+        let net = network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.scheme = Scheme::Https;
-        let exchange =
-            crate::net::send(&namespace, &cred, request).expect("an endpoint names the authority");
+        let exchange = net
+            .send(&cred, request)
+            .expect("an endpoint names the authority");
         let answer = read_response(&exchange).map(|(head, _)| head.status);
         assert_eq!(
             (server.join().unwrap(), answer),
@@ -2602,14 +2557,13 @@ mod tests {
             });
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let namespace =
-            Namespace::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Net::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request
             .headers
             .push(("X-Probe".to_string(), b"secret".to_vec()));
         let cred = prepare_creds(&[], None);
-        let answer = crate::net::send(&namespace, &cred, request).err();
+        let answer = net.send(&cred, request).err();
         assert_eq!(
             (answer, seen.lock().unwrap().clone(), stack.dials() == 0),
             (
@@ -2675,14 +2629,14 @@ mod tests {
         let network = Network::new("api", Arc::new(entry)).unwrap();
         let seam = Arc::new(RecordsSwaps::default());
         let stack = Arc::new(CountsDials::default());
-        let namespace = Namespace::for_network(&network, stack, seam.clone());
+        let net = Net::for_network(&network, stack, seam.clone());
         let mut request = OutgoingRequest::new("GET", scheme, format!("{host}:443"));
         request.path_with_query = path.to_string();
         request.headers = headers
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_vec()))
             .collect();
-        let sent = crate::net::send(&namespace, &prepare_creds(&[], None), request);
+        let sent = net.send(&prepare_creds(&[], None), request);
         if let Ok(exchange) = &sent {
             let _ = read_response(exchange);
         }
@@ -2865,13 +2819,13 @@ mod tests {
             let body = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
             let _ = stream.write_all(&body);
         });
-        let namespace = namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
-        let exchange = crate::net::send(
-            &namespace,
-            &prepare_creds(&[], Some(16 * 1024)),
-            greeting_request(&format!("127.0.0.1:{port}")),
-        )
-        .expect("an endpoint names the authority");
+        let net = network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
+        let exchange = net
+            .send(
+                &prepare_creds(&[], Some(16 * 1024)),
+                greeting_request(&format!("127.0.0.1:{port}")),
+            )
+            .expect("an endpoint names the authority");
         // Each look moves the exchange on, as its guest's poll does, until a
         // frame waits for room in the body's full buffer.
         crate::sched::testing::wait_until("a frame waiting for room in the body's buffer", || {
@@ -2983,13 +2937,13 @@ mod tests {
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let reads = Arc::new(AtomicUsize::new(0));
         let seam = Arc::new(ReadsEachByte(reads.clone()));
-        let namespace = Namespace::for_network(&network, Arc::new(HostInet), seam);
-        let exchange = crate::net::send(
-            &namespace,
-            &prepare_creds(&[], None),
-            greeting_request(&format!("127.0.0.1:{port}")),
-        )
-        .expect("the endpoint names the authority");
+        let net = Net::for_network(&network, Arc::new(HostInet), seam);
+        let exchange = net
+            .send(
+                &prepare_creds(&[], None),
+                greeting_request(&format!("127.0.0.1:{port}")),
+            )
+            .expect("the endpoint names the authority");
         // Each look moves the request on, as its guest's poll does.
         crate::sched::testing::wait_until("the request connecting to the peer", || {
             let _ = exchange.response();
@@ -2998,7 +2952,7 @@ mod tests {
         let _ = go.send(());
         // Once the reactor queued every byte the peer sent, the connection
         // stays readable for each look that follows.
-        let upstreams = namespace.tcp_sockets().held();
+        let upstreams = net.tcp_sockets().held();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
             upstreams.iter().any(|upstream| upstream.unread() == SENT)
         });
@@ -3076,12 +3030,13 @@ mod tests {
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
         let seam = Arc::new(ReadsThenTakesTheBody(SENT));
-        let namespace = Namespace::for_network(&network, Arc::new(HostInet), seam);
+        let net = Net::for_network(&network, Arc::new(HostInet), seam);
         let body = RequestBody::new();
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.body = body.clone();
         let creds = prepare_creds(&[], None);
-        let exchange = crate::net::send(&namespace, &creds, request)
+        let exchange = net
+            .send(&creds, request)
             .expect("the endpoint names the authority");
         crate::sched::testing::wait_until("the request connecting to the peer", || {
             let _ = exchange.response();
@@ -3093,7 +3048,7 @@ mod tests {
             "a request body the seam has not touched must take one whole socket buffer"
         );
         let _ = go.send(());
-        let upstreams = namespace.tcp_sockets().held();
+        let upstreams = net.tcp_sockets().held();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
             upstreams.iter().any(|upstream| upstream.unread() == SENT)
         });
@@ -3142,9 +3097,9 @@ mod tests {
     fn a_request_past_its_connect_or_first_byte_timeout_answers_that_timeout() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        // Each request's namespace lives as long as the test: the Invocation's
+        // Each request's network lives as long as the test: the Invocation's
         // end aborts what it still holds.
-        let namespaces = std::cell::RefCell::new(Vec::new());
+        let nets = std::cell::RefCell::new(Vec::new());
         let timed = |seam: Arc<dyn Outbound>, timeouts: Timeouts| {
             let mut entry = Builder::default();
             entry.endpoint(
@@ -3153,12 +3108,13 @@ mod tests {
                     .with_addresses(vec![crate::network::Addresses::Local]),
             );
             let network = Network::new("web", Arc::new(entry)).unwrap();
-            let namespace = Namespace::for_network(&network, Arc::new(HostInet), seam);
+            let net = Net::for_network(&network, Arc::new(HostInet), seam);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.timeouts = timeouts;
-            let exchange = crate::net::send(&namespace, &prepare_creds(&[], None), request)
+            let exchange = net
+                .send(&prepare_creds(&[], None), request)
                 .expect("the endpoint names the authority");
-            namespaces.borrow_mut().push(namespace);
+            nets.borrow_mut().push(net);
             exchange
         };
         let at_once = Some(Duration::ZERO);
@@ -3245,26 +3201,24 @@ mod tests {
                 let _ = reader.read_line(&mut line);
             }
         });
-        let namespace = namespace(vec![Endpoint::new("127.0.0.1", port)
+        let net = network(vec![Endpoint::new("127.0.0.1", port)
             .unwrap()
             .with_addresses(vec![crate::network::Addresses::Local])]);
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.timeouts.between_bytes = Some(Duration::ZERO);
         let cred = prepare_creds(&[], None);
-        let exchange =
-            crate::net::send(&namespace, &cred, request).expect("the endpoint names the authority");
+        let exchange = net
+            .send(&cred, request)
+            .expect("the endpoint names the authority");
         let head = settled(&exchange).map(|head| head.status);
         let mut buf = [0; 8];
         let read = exchange.read(&mut buf);
         let readable = exchange.alloc_body_file(&cred).poll(None) == PollMask::IN;
         exchange.release();
         let sent = Instant::now();
-        let unset = crate::net::send(
-            &namespace,
-            &cred,
-            greeting_request(&format!("127.0.0.1:{port}")),
-        )
-        .expect("the endpoint names the authority");
+        let unset = net
+            .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
+            .expect("the endpoint names the authority");
         let unset_head = settled(&unset).map(|head| head.status);
         let unset_bound = unset
             .deadline()
@@ -3325,18 +3279,12 @@ mod tests {
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("api", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let namespace = Namespace::new(
-            [&network],
-            &crate::net::Backends::new(stack.clone(), stack),
-            OpenConnections::new(Some(1)),
-            None,
-        )
-        .expect("the endpoints compile")
-        .with_outbound(Arc::new(StreamsEndlessly));
+        let net = Net::new(&[&network], stack.clone(), stack, Some(1), None)
+            .expect("the endpoints compile")
+            .with_outbound(Arc::new(StreamsEndlessly));
         let cred = prepare_creds(&[], None);
         let send = || {
-            crate::net::send(
-                &namespace,
+            net.send(
                 &cred,
                 OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
             )

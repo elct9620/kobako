@@ -1,9 +1,9 @@
-//! A name lookup the guest asked for, judged as a DNS proxy judges a query,
-//! then resolved on the thread that waits for it, woken through the
+//! A name lookup in flight, as the guest's `getaddrinfo` waits on it: the
+//! query is resolved on the thread that waits for it, woken through the
 //! lookup's wait queue so the deadline ends the wait. Linux leaves resolution
 //! to userspace, where a process's own query ends with it, so the Resolver is
-//! a backend beside the network stack, and dropping a lookup cancels its
-//! query.
+//! a service apart from the network stack, as glibc's NSS names one, and
+//! dropping a lookup cancels its query.
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -14,10 +14,8 @@ use std::task::{Context, Poll};
 
 use super::connections::{try_charge, ConnectionBudget, OpenConnections, Place};
 use super::task::Task;
-use super::Namespace;
 use crate::cred::Cred;
 use crate::filesystem::anon_inode_getfile;
-use crate::network::{Host, Name};
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::vfs::{FMode, File, FileOperations, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
@@ -30,9 +28,9 @@ pub(crate) const NS_MAXCDNAME: usize = 255;
 /// waits, as reqwest's `Resolving` is.
 pub type Resolving = Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, LookupError>> + Send>>;
 
-/// What answers a name, as userspace's `getaddrinfo` does in Linux, apart
-/// from the network stack that dials what it answered. The guest's lookups
-/// and the L7 proxy both ask it.
+/// What answers a name upstream, as a glibc NSS service answers
+/// `getaddrinfo`, apart from the network stack that dials what it answered.
+/// The nameserver and the L7 proxy both ask it.
 pub trait Resolver: Send + Sync {
     /// The addresses `name`, a fully qualified name, resolves to. It is
     /// called on the thread that asks, never the reactor, so starting a query
@@ -186,7 +184,7 @@ impl NameLookup {
     }
 
     /// A lookup of a name spelling `ip`, answered as `ip` itself.
-    fn from_address(ip: IpAddr) -> Arc<Self> {
+    pub(crate) fn from_address(ip: IpAddr) -> Arc<Self> {
         Arc::new(Self {
             name: ip.to_string(),
             of_address: true,
@@ -287,52 +285,6 @@ impl FileOperations for LookupFile {
     fn is_stream(&self) -> bool {
         true
     }
-}
-
-/// A lookup of `name` in `net`. The name is read as a URL host: one spelling
-/// an address answers that address, with no query, as WIT returns an address
-/// string; an IPv4-mapped one answers its IPv4 address, as WIT never returns a
-/// mapped one. Each entry's `resolve` policy and the endpoints judge any
-/// other, as a DNS proxy judges a query before it forwards one; a refused or
-/// unmatched name answers as NXDOMAIN before any query, as a real one would.
-/// A name no DNS query can carry answers NXDOMAIN too, the lookup keeping
-/// none of it, as glibc's `res_hnok` refuses it whatever the Resolver.
-/// A name the Invocation already translated answers its first real addresses
-/// again, with no query, so a resolver cannot rebind it. Only a query spends
-/// the connection budget.
-pub fn resolve(net: &Namespace, name: &str) -> Result<Arc<NameLookup>, LookupError> {
-    let name = match Host::parse(name).ok_or(LookupError::InvalidName)? {
-        Host::Address(ip) => return Ok(NameLookup::from_address(ip.to_canonical())),
-        Host::Name(name) => name,
-    };
-    if name.len() + 2 > NS_MAXCDNAME {
-        return Ok(NameLookup::with_answer(
-            String::new(),
-            Err(LookupError::NoName),
-        ));
-    }
-    if !allows_lookup(net, &name) || !net.ruleset().admits_name(&name) {
-        return Ok(NameLookup::with_answer(name, Err(LookupError::NoName)));
-    }
-    let addresses = net.real_addresses_of(&name);
-    match addresses.is_empty() {
-        false => Ok(NameLookup::with_answer(name, Ok(addresses))),
-        true => NameLookup::start(
-            net.resolver().clone(),
-            name,
-            net.open_connections(),
-            net.connection_budget(),
-        ),
-    }
-}
-
-/// Whether every `resolve` policy in `net` lets `name`, normalized, be
-/// looked up.
-pub(crate) fn allows_lookup(net: &Namespace, name: &str) -> bool {
-    let request = Name::new(name);
-    net.resolve_policies()
-        .iter()
-        .all(|policy| policy.allows(&request))
 }
 
 #[cfg(test)]

@@ -5,10 +5,11 @@
 mod backends;
 mod connections;
 mod credential;
-mod egress;
 mod http;
+mod l7_proxy;
 mod lookup;
 mod mock;
+mod nameserver;
 mod namespace;
 mod reactor;
 mod resolv;
@@ -17,13 +18,14 @@ mod socket;
 mod stack;
 mod task;
 mod tcp;
+#[cfg(test)]
+pub(crate) mod testing;
 mod tls;
 mod transport;
 mod udp;
 
 pub use backends::Backends;
-pub use connections::{process_connections, OpenConnections};
-pub use egress::send;
+pub use connections::{process_connections, ConnectionBudget, OpenConnections};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
 pub use http::{
@@ -31,8 +33,10 @@ pub use http::{
     FieldError, Fields, HttpError, OutgoingRequest, RequestBody, ResponseHead, Scheme, Timeouts,
     MAX_FIELD_SIZE,
 };
-pub use lookup::{resolve, LookupError, NameLookup, Resolver, Resolving};
+pub use l7_proxy::L7Proxy;
+pub use lookup::{LookupError, NameLookup, Resolver, Resolving};
 pub use mock::{Hold, IpProtocol, Mock};
+pub use nameserver::Nameserver;
 pub use namespace::Namespace;
 pub use socket::{
     sock_alloc_file, sys_bind, sys_connect, AddressFamily, ProtoOps, SockOpt, MAX_SOCKET_BUFFER,

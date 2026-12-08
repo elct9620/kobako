@@ -19,7 +19,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::connections::{ConnectionBudget, Place};
 use super::http::HttpError;
-use super::lookup::NameLookup;
+use super::lookup::{NameLookup, Resolver};
 use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
@@ -56,28 +56,26 @@ pub struct Connector {
 }
 
 impl Connector {
-    /// The connector for `host` at `port` in `net`, holding the request's
-    /// `place`, which a lookup of a named host holds too. It spends one of the
-    /// connection budget before its lookup or first dial leaves, as a Worker
-    /// counts a `fetch` once; a spent budget answers `ConnectionLimitReached`.
+    /// The connector for `host` at `port` in `net`, asking `resolver` for a
+    /// named host and holding the request's `place`, which that lookup holds
+    /// too. It spends one of `budget` before its lookup or first dial leaves,
+    /// as a Worker counts a `fetch` once; a spent budget answers
+    /// `ConnectionLimitReached`.
     pub(crate) fn new(
         net: &Namespace,
+        resolver: &Arc<dyn Resolver>,
+        budget: &Arc<ConnectionBudget>,
         host: Host,
         port: u16,
         place: Arc<Place>,
     ) -> Result<Self, HttpError> {
-        let budget = net.connection_budget().clone();
         budget
             .spend()
             .map_err(|_| HttpError::ConnectionLimitReached)?;
         let target = match host {
             Host::Address(ip) => Target::Address(ip),
             Host::Name(name) => Target::Named {
-                lookup: NameLookup::start_holding(
-                    net.resolver().clone(),
-                    name.clone(),
-                    place.clone(),
-                ),
+                lookup: NameLookup::start_holding(resolver.clone(), name.clone(), place.clone()),
                 name,
             },
         };
@@ -89,7 +87,7 @@ impl Connector {
             ports: net.ports_of(Protocol::Http).clone(),
             tcp_sockets: net.tcp_sockets().clone(),
             place,
-            budget,
+            budget: budget.clone(),
             connected_at: Arc::default(),
             wait: None,
             poll_budget: Arc::default(),

@@ -17,7 +17,7 @@ use crate::vfs::{
 use crate::wait::PollTable;
 use crate::Errno;
 
-use super::connections::{try_charge, OpenConnections, Place};
+use super::connections::{try_charge, ConnectionBudget, OpenConnections, Place};
 use super::namespace::TcpSockets;
 use super::{Namespace, Stack, TcpSock, UdpSock};
 use crate::network::{Connection, Protocol, Ruleset};
@@ -44,8 +44,15 @@ pub trait ProtoOps: Send + Sync {
     /// passed it, as `->connect` runs after `__sys_connect` asks
     /// `security_socket_connect`: the socket's own state is checked first,
     /// then `net` translates `addr` as cgroup `connect4` does and its ruleset
-    /// judges the real destination.
-    fn connect(&self, net: &Namespace, addr: SocketAddr) -> Result<(), Errno>;
+    /// judges the real destination. The connection holds one of
+    /// `open_connections`' places and spends one of `budget`.
+    fn connect(
+        &self,
+        net: &Namespace,
+        addr: SocketAddr,
+        open_connections: &Arc<OpenConnections>,
+        budget: &ConnectionBudget,
+    ) -> Result<(), Errno>;
     /// Read what the socket holds and who sent it, as `->recvmsg` fills
     /// `msg_name`: a datagram's peer as the guest named it, none for a
     /// stream; `WouldBlock` while it holds nothing yet.
@@ -699,16 +706,19 @@ pub fn sys_bind(
 /// as `__sys_connect` does: the socket hooks judge what the guest named
 /// first, then the socket's `->connect` takes it. `None` stands for
 /// `AF_UNSPEC`, which Linux takes as a disconnect; a socket naming no peer
-/// would send each datagram anywhere, so it is refused.
+/// would send each datagram anywhere, so it is refused. The connection counts
+/// against `open_connections` and `budget`.
 pub fn sys_connect(
     net: &Namespace,
     cred: &Cred,
     sock: &dyn ProtoOps,
     addr: Option<SocketAddr>,
+    open_connections: &Arc<OpenConnections>,
+    budget: &ConnectionBudget,
 ) -> Result<(), Errno> {
     let addr = addr.ok_or(Errno::PermissionDenied)?;
     security_socket_connect(net, cred, addr, sock.protocol())?;
-    sock.connect(net, addr)
+    sock.connect(net, addr, open_connections, budget)
 }
 
 /// Judge a `protocol` connection to `addr` through the socket hooks `cred`
@@ -895,7 +905,7 @@ mod tests {
         let network =
             crate::network::Network::new("api", Arc::new(crate::network::Builder::default()))
                 .unwrap();
-        let net = Namespace::for_network(
+        let net = crate::net::testing::Net::for_network(
             &network,
             Arc::new(super::super::stack::testing::CountsDials::default()),
             Arc::new(super::super::HyperOutbound::new()),

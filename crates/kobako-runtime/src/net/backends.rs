@@ -25,11 +25,11 @@ impl Backends {
         Self { stack, resolver }
     }
 
-    pub(crate) fn stack(&self) -> &Arc<dyn Stack> {
+    pub fn stack(&self) -> &Arc<dyn Stack> {
         &self.stack
     }
 
-    pub(crate) fn resolver(&self) -> &Arc<dyn Resolver> {
+    pub fn resolver(&self) -> &Arc<dyn Resolver> {
         &self.resolver
     }
 }
