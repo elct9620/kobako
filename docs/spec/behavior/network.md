@@ -2454,7 +2454,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | the network granted |
+| Given | a guest holding an egress Grant |
 | When | the guest binds two TCP sockets and one UDP socket to `0.0.0.0` port 0, and asks each for `local-address` |
 | Then | each answers `0.0.0.0` and a virtual port from the bottom of `ip_local_port_range`, as `inet_csk_get_port` takes one. Each protocol holds its own ports, so the second TCP socket takes the next |
 

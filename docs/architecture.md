@@ -112,7 +112,7 @@ Each part owns one concern. Its dependencies on other kobako parts may only poin
 |---|---|---|
 | `kobako-transport` | the Envelope and the ABI's values | none, ever |
 | `kobako-codec` | the payload Codecs, one namespace and feature per Codec | transport |
-| `kobako-runtime` | the contract: `Runtime`, `DispatchHandler`, `Yielder`, `Profile`, `Limits`, `Snapshot`, `Grant`, `Network`, `Policy`, `Stack`, `Resolver`, `Errno`, `error` | transport |
+| `kobako-runtime` | the contract: `Runtime`, `DispatchHandler`, `Yielder`, `Profile`, `Limits`, `Snapshot`, `Grant`, `Egress`, `Policy`, `Stack`, `Resolver`, `Errno`, `error` | transport |
 | `kobako-runtime` | what a sampled run records into: `Recorder`, `TraceBuffer` | transport |
 | `kobako-runtime` | what every Driver keeps: `endpoint`, `cred`, `vfs`, `security`, `Mount`, Filesystems, `net` | transport |
 | `kobako-runtime` | what those wait and count on: `sched`, `fork`, `wait`, `locking`, `memcg` | transport |
