@@ -1553,7 +1553,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Protocol Family handing out the host streams it dials |
+| Given | a network stack handing out the host streams it dials |
 | When | an HTTP request reaches a server through it |
 | Then | the request's stream turns `TCP_NODELAY` on, as an HTTP client writes each request whole |
 
@@ -1951,7 +1951,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Protocol Family that cannot read the host's own addresses or leaves them unsaid, and an endpoint naming a name |
+| Given | a network stack that cannot read the host's own addresses or leaves them unsaid, and an endpoint naming a name |
 | When | the guest connects to the name's virtual address, or sends an HTTP request to the name |
 | Then | the connect answers `EACCES` and the request `Denied`, each dialing nothing. Neither judges the name's addresses as if the host had none |
 
@@ -2661,9 +2661,9 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Rust Host App handing the engine its own Protocol Family and Resolver, and two `tcp` endpoints by name |
+| Given | a Rust Host App handing the engine its own network stack and resolver, and two `tcp` endpoints by name |
 | When | the guest opens a TCPSocket to a name resolving to a public address, then to a metadata one |
-| Then | the Resolver answers both names, and the family dials only the public address, as the rules refuse the other |
+| Then | the resolver answers both names, and the stack dials only the public address, as the rules refuse the other |
 
 ## `NW-212` A Mock answers names from its table and dials only its routes
 

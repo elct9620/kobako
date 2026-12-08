@@ -17,9 +17,9 @@ experimental, so the runtime promises it nothing here.
 - `crates/kobako-runtime/src/mount.rs`
 - `crates/kobako-runtime/src/net/backends.rs`
 - `crates/kobako-runtime/src/net/connections.rs`
-- `crates/kobako-runtime/src/net/family.rs`
 - `crates/kobako-runtime/src/net/lookup.rs`
 - `crates/kobako-runtime/src/net/mock.rs`
+- `crates/kobako-runtime/src/net/stack.rs`
 - `crates/kobako-runtime/src/profile.rs`
 - `crates/kobako-runtime/src/cred.rs`
 - `crates/kobako-runtime/src/security/hooks.rs`
@@ -116,11 +116,11 @@ pub struct Backends {}
 
 ## `Backends::new`
 
-Dial through one Protocol Family and look names up through one Resolver.
+Dial through one network stack and look names up through one resolver.
 
 ```rust
 impl Backends {
-    pub fn new(family: Arc<dyn ProtocolFamily>, resolver: Arc<dyn Resolver>) -> Self {}
+    pub fn new(stack: Arc<dyn Stack>, resolver: Arc<dyn Resolver>) -> Self {}
 }
 ```
 
@@ -150,55 +150,56 @@ impl OpenConnections {
 }
 ```
 
-## `ProtocolFamily`
+## `Stack`
 
-What dials the host network, handed only an address the rules admitted.
+The host network a namespace's sockets reach, handed only an address the rules
+admitted.
 
 ```rust
-pub trait ProtocolFamily: Send + Sync {}
+pub trait Stack: Send + Sync {}
 ```
 
-## `ProtocolFamily::connect`
+## `Stack::connect`
 
 A non-blocking stream to an address, whose connect may still be under way.
 
 ```rust
-pub trait ProtocolFamily {
+pub trait Stack {
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream>;
 }
 ```
 
-## `ProtocolFamily::local_addresses`
+## `Stack::interface_addrs`
 
-The host's own addresses, read at each connect; a family that cannot say has
+The host's own addresses, read at each connect; a stack that cannot say has
 every connect refused.
 
 ```rust
-pub trait ProtocolFamily {
-    fn local_addresses(&self) -> io::Result<Vec<IpAddr>>;
+pub trait Stack {
+    fn interface_addrs(&self) -> io::Result<Vec<IpAddr>>;
 }
 ```
 
-## `ProtocolFamily::connect_datagram`
+## `Stack::datagram_connect`
 
-A non-blocking datagram socket connected to one peer; a family with no
+A non-blocking datagram socket connected to one peer; a stack with no
 datagrams answers `Unsupported`.
 
 ```rust
-pub trait ProtocolFamily {
-    fn connect_datagram(&self, _addr: SocketAddr) -> io::Result<UdpSocket>;
+pub trait Stack {
+    fn datagram_connect(&self, _addr: SocketAddr) -> io::Result<UdpSocket>;
 }
 ```
 
-## `ProtocolFamily::route_datagram`
+## `Stack::route_connect`
 
-Where a datagram socket the family handed out sends once pointed at another
+Where a datagram socket the stack handed out sends once pointed at another
 peer, keeping its port. `None` asks for a fresh socket, as one in another
 family than where it sends.
 
 ```rust
-pub trait ProtocolFamily {
-    fn route_datagram(&self, local: SocketAddr, addr: SocketAddr) -> io::Result<Option<SocketAddr>>;
+pub trait Stack {
+    fn route_connect(&self, local: SocketAddr, addr: SocketAddr) -> io::Result<Option<SocketAddr>>;
 }
 ```
 
@@ -222,7 +223,7 @@ pub trait Resolver {
 
 ## `Mock`
 
-A Protocol Family and a Resolver a Host App's tests write as a table.
+A network stack and a resolver a Host App's tests write as a table.
 
 ```rust
 pub struct Mock {}

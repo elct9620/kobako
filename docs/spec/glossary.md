@@ -503,12 +503,12 @@ guest: Authorization: Bearer <placeholder> -> wire: Bearer <secret>
 guest: TRACE with the same header          -> wire: Bearer <placeholder>
 ```
 
-### Protocol Family
+### Network Stack
 
-The backend that creates host sockets, as Linux's `net_proto_family` creates a family's sockets. Each connects to the exact address the ruleset accepted.
+The host network beneath the socket layer, as gVisor's `inet.Stack`. It is the one part of the namespace a Host App may replace; the socket layer above stays Linux's. Each socket it creates connects to the exact address the ruleset accepted.
 
 ```
-socket layer -> Protocol Family -> host sockets
+socket layer -> network stack -> host sockets
 ```
 
 ### Resolver
@@ -521,7 +521,7 @@ lookup, L7 proxy -> Resolver -> host resolver
 
 ### Mock
 
-A Protocol Family and a Resolver kobako ships for a Host App's tests. It resolves names from a table, connects only along the routes it was given, and records what it was asked. The rules check it as they check the host's.
+A network stack and a resolver kobako ships for a Host App's tests. It resolves names from a table, connects only along the routes it was given, and records what it was asked. The rules check it as they check the host's.
 
 ```
 name -> table -> real address -> rules -> route -> a test server
@@ -537,7 +537,7 @@ L7 proxy -> outbound seam -> socket layer -> the server
 
 ### Namespace
 
-One invocation's network namespace, as Linux's `struct net`. It holds the ruleset, the virtual addresses, the ports, the Protocol Family, the Resolver, and the connection limits. The socket layer and the L7 proxy read them; it checks nothing itself.
+One invocation's network namespace, as Linux's `struct net`. It holds the ruleset, the virtual addresses, the ports, the network stack, the resolver, and the connection limits. The socket layer and the L7 proxy read them; it checks nothing itself.
 
 ```
 socket layer, L7 proxy -> read -> Namespace: ruleset, virtual addresses, limits
@@ -564,7 +564,7 @@ lookup "api.example.com" -> virtual address -> connect -> the real addresses
 The connector the runtime hands the outbound seam. An HTTP request opens its connection through a socket of the Invocation's own. The seam is supplied one and never implements its own.
 
 ```
-outbound seam -> connector -> socket layer -> Protocol Family
+outbound seam -> connector -> socket layer -> network stack
 ```
 
 ### Host-side Producer

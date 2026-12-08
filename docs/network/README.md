@@ -38,7 +38,7 @@ A socket and a request enter apart, as WASI splits them, and meet at the socket 
                   v
 +- host ----------------------------------------------+
 |          +--------------------------------------+   |
-|          | Protocol Family                      |   |
+|          | Network Stack                        |   |
 |          +--------------------------------------+   |
 +-----------------------------------------------------+
 ```
@@ -47,7 +47,7 @@ The Wasm Driver keeps its entry checks and the steps only WASI has, such as `sta
 
 ### Linux Roles
 
-Linux's shape holds down to the per-family socket. Below it, the Protocol Family is a backend, as a Filesystem is below the VFS. gVisor's `hostinet` likewise hands the rest to a host socket.
+Linux's shape holds down to the per-family socket. Below it, the network stack is replaceable, as a filesystem is below the VFS. gVisor splits it the same way: each namespace holds an `inet.Stack`, and its `hostinet` hands the rest to a host socket.
 
 | Part | L4 | L7 |
 |---|---|---|
@@ -65,7 +65,7 @@ A Host App replaces a part only where the rules above it still hold, whatever th
 | Part | Its rules sit | Host App |
 |---|---|---|
 | security modules, entries | are the rules, and only refuse | hands its own |
-| Protocol Family | above it: it dials only an admitted address | hands its own |
+| network stack | above it: it dials only an admitted address | hands its own |
 | Resolver | above it: connect judges each answer again | hands its own |
 | L7 proxy's sender | inside it: they hold only while it dials through the socket layer | keeps kobako's |
 
@@ -134,7 +134,7 @@ Every outbound connection takes Linux's order: decide on what the guest named, t
 4. Translate a virtual address to its one real address, as cgroup `connect4` does.
 5. Take a virtual port and count the connection, as the protocol's connect does.
 6. Filter the real address against the ruleset, giving the port back at a refusal.
-7. Connect that exact address through the Protocol Family.
+7. Connect that exact address through the network stack.
 
 The hooks decide and never translate, as cgroup `connect4` runs after `security_socket_connect`. Step 7 never resolves again, which closes DNS rebinding.
 
@@ -200,7 +200,7 @@ The range is `198.18.0.0/15`, inside the reserved set, so no real destination li
 
 ### Virtual Ports
 
-A socket's own port is virtual too. The protocol takes it as it binds or connects. TCP's `inet_csk_get_port` and `inet_hash_connect` do so, and UDP's `udp_lib_get_port` and `inet_autobind`. Ports run from 32768, as `ip_local_port_range` starts. The host's ephemeral port stays with the Protocol Family, since it would carry the host's connection state into the guest, as CVE-2022-1012 showed.
+A socket's own port is virtual too. The protocol takes it as it binds or connects. TCP's `inet_csk_get_port` and `inet_hash_connect` do so, and UDP's `udp_lib_get_port` and `inet_autobind`. Ports run from 32768, as `ip_local_port_range` starts. The host's ephemeral port stays with the network stack, since it would carry the host's connection state into the guest, as CVE-2022-1012 showed.
 
 | Socket | Its own end |
 |---|---|

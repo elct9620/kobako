@@ -4001,7 +4001,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a Protocol Family handing out the host streams it dials |
+| Given | a network stack handing out the host streams it dials |
 | When | a guest's TCP socket connects through it |
 | Then | the socket's stream keeps `TCP_NODELAY` off, as Linux's `tcp_init_sock` leaves it. WASI gives the guest no option to set it |
 
@@ -4014,7 +4014,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a TCP socket a Wasm Driver asked for keepalive probes before it connected |
-| When | it connects through the Protocol Family, then the Wasm Driver turns the probes off |
+| When | it connects through the network stack, then the Wasm Driver turns the probes off |
 | Then | the host stream it dials sends probes, then stops at once. The socket answers its own setting, as Linux's `sock_getsockopt` reads the socket's flag |
 
 ## `RT-367` A socket bounds its keepalive probes as Linux does and dials with them

@@ -208,7 +208,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a host resource the guest reaches through WASI | a `Grant`, such as a `Mount` |
 | a path call the guest makes beneath a Mount | a `vfs` operation |
 | a lookup, a connection, or a request the guest makes | a socket layer or L7 proxy call, past the entries' policies |
-| how a connection or a request leaves the host | a `ProtocolFamily` |
+| how a connection or a request leaves the host | a `Stack` |
 | how a name the guest or a request names is answered | a `Resolver` |
 | how a Frontend's thread sleeps and is woken, and which task it carries | a `Parker`, registered once |
 | a Frontend's thread whose wait any signal ends, for its entry to make again | `Parker::is_interruptible` |
@@ -346,7 +346,10 @@ Each row names the one reference a layer's spec and code are judged against.
 | Layer | Reference | Detail |
 |---|---|---|
 | `vfs` | Linux's VFS, in behavior and logic | [`filesystem/README.md`](filesystem/README.md) |
-| `net` | Linux's sockets down to `proto_ops`; a backend below; HTTP, an egress proxy | [`network/README.md`](network/README.md) |
+| `net` socket layer | Linux's sockets down to `proto_ops` | [`network/README.md`](network/README.md) |
+| `net` network stack | gVisor's `inet.Stack` | [`network/README.md`](network/README.md) |
+| `net` name resolution | glibc's resolver | [`network/README.md`](network/README.md) |
+| `net` L7 proxy | Envoy, for HTTP and upstream TLS | [`network/README.md`](network/README.md) |
 | `filesystem` | the spec | [`spec/`](spec/) |
 | WASI host layer | WIT; where it leaves room, wasmtime-wasi | WASI Host Layer, below |
 | guest Ruby | CRuby 3.4 on Linux in behavior; mruby in wording | [`spec/behavior/network.md`](spec/behavior/network.md), [`spec/behavior/regexp.md`](spec/behavior/regexp.md) |
