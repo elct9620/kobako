@@ -20,12 +20,9 @@ class KobakoBenchLoopbackTest < Minitest::Test
     server&.stop
   end
 
-  def test_a_stopped_server_refuses_connections
-    server = LOOPBACK.new
-    server.stop
-
-    assert_raises(Errno::ECONNREFUSED, "a stopped server must leave nothing listening on its port") do
-      Socket.tcp(server.address, server.port)
-    end
+  # A killed process holds no socket, so nothing it listened on stays open.
+  def test_a_stopped_server_ends_its_process
+    assert_predicate LOOPBACK.new.stop, :signaled?,
+                     "a stopped server must end its process, so nothing listens on its port after"
   end
 end

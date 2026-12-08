@@ -96,11 +96,12 @@ module Kobako
       end
 
       # KILL, as Windows terminates a process on no other signal; the
-      # server keeps nothing that needs closing.
+      # server keeps nothing that needs closing. Answers how its process ended.
       def stop
         Process.kill(:KILL, @pid)
-        Process.wait(@pid)
+        _, status = Process.wait2(@pid)
         @reader.close
+        status
       end
     end
   end

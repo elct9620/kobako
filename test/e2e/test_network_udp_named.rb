@@ -52,15 +52,30 @@ class TestE2ENetworkUdpNamed < Minitest::Test
   end
 
   # Peers on IPv4 loopback and, where the host has one, IPv6 loopback at the
-  # same port, since localhost may lead to either first.
+  # same port, since localhost may lead to either first. Another test may hold
+  # the IPv6 port the IPv4 one leaves free, so a port taken that way gives way
+  # to the next.
   def loopback_peers
-    v4 = UDPSocket.new.tap { |peer| peer.bind("127.0.0.1", 0) }
-    v6 = begin
-      UDPSocket.new(Socket::AF_INET6).tap { |peer| peer.bind("::1", v4.addr[1]) }
-    rescue SystemCallError
-      nil
+    64.times do
+      v4 = UDPSocket.new.tap { |peer| peer.bind("127.0.0.1", 0) }
+      return [v4, ipv6_peer(v4.addr[1])].compact
+    rescue Errno::EADDRINUSE
+      v4.close
     end
-    [v4, v6].compact
+    flunk "no port among 64 was free over both IPv4 and IPv6 loopback"
+  end
+
+  # A peer on IPv6 loopback at +port+, or nil where the host has none.
+  def ipv6_peer(port)
+    peer = UDPSocket.new(Socket::AF_INET6)
+    peer.bind("::1", port)
+    peer
+  rescue Errno::EADDRNOTAVAIL, Errno::EAFNOSUPPORT
+    peer&.close
+    nil
+  rescue Errno::EADDRINUSE
+    peer.close
+    raise
   end
 
   # Up to +count+ datagrams any of +peers+ receives, each within a few seconds.

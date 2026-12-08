@@ -79,10 +79,10 @@ class TestObservabilityNetworkSettles < Minitest::Test
   end
 
   # The refusal comes from the host's own loopback, so the connect settles
-  # through the reactor as a real one does, on a port a listener just let go.
+  # through the reactor as a real one does, on port 1, which no test can bind.
   # @behavior OB-063
   def test_a_tcp_connect_the_peer_refuses_closes_with_its_errno
-    closed = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
+    closed = 1
     value, _, exit = connect(loopback_sandbox(closed), closed)
 
     assert_equal ["Errno::ECONNREFUSED", %w[Errno::ECONNREFUSED ConnectionRefused]],
