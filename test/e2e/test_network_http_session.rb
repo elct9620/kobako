@@ -58,19 +58,25 @@ class TestE2ENetworkHttpSession < Minitest::Test
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     inside = nil
     response = http.request(Net::HTTP::Get.new("/")) { |res| inside = res.inspect }
-    [plain.port, secure, http.inspect, Net::HTTP::Get.new("/").inspect, inside, response.inspect]
+    kept = Net::HTTP.new("127.0.0.1", %<port>d)
+    request = Net::HTTP::Get.new("/")
+    before = [kept, request].map(&:instance_variables)
+    kept.request(request) { |res| res.read_body("") }
+    unchanged = [kept, request].map(&:instance_variables) == before
+    [plain.port, secure, http.inspect, Net::HTTP::Get.new("/").inspect, inside, response.inspect, unchanged]
   RUBY
 
   # @behavior NW-108
   def test_net_http_objects_read_as_crubys
-    with_serving_peers(1) do |port, _seen, mock|
+    with_serving_peers(2) do |port, _seen, mock|
       value = http_sandbox(port, network: mock).eval(format(OBJECTS, port: port)).value
 
       assert_equal [80, [443, "#<Net::HTTP 127.0.0.1:443 open=true>"], "#<Net::HTTP 127.0.0.1:#{port} open=false>",
                     "#<Net::HTTP::Get GET>", "#<Net::HTTPOK 200 OK readbody=false>",
-                    "#<Net::HTTPOK 200 OK readbody=true>"], value,
+                    "#<Net::HTTPOK 200 OK readbody=true>", true], value,
                    "use_ssl= after Net::HTTP.new must keep port 80, Net::HTTP.start with use_ssl: true must take " \
-                   "443, and each inspect must answer CRuby's form"
+                   "443, each inspect must answer CRuby's form, and an unstarted session's request must list no " \
+                   "new instance variable on the session or the request"
     end
   end
 

@@ -405,6 +405,7 @@ fn http_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
         to_text(mrb, address)?.into_value(mrb),
     )?;
     ivar_set(mrb, self_, c"@port", port)?;
+    ivar_set(mrb, self_, c"@started", false.into_value(mrb))?;
     ivar_set(mrb, self_, c"@use_ssl", false.into_value(mrb))?;
     for name in [c"@open_timeout", c"@read_timeout", c"@write_timeout"] {
         ivar_set(mrb, self_, name, DEFAULT_TIMEOUT.into_value(mrb))?;
