@@ -128,7 +128,7 @@ A guest string carries no encoding. So a non-ASCII character shows as its bytes 
 | --- | --- |
 | Given | a Sandbox over the default Guest Binary, and a script's `URI::Generic` subclass |
 | When | the script registers it, parses its scheme, lists the schemes, and calls `URI.for` with a default |
-| Then | its scheme parses to its class, an unknown one to the default, and a name no constant takes raises `NameError` |
+| Then | its scheme parses to its class, an unknown one to the default. A scheme holding `.`, `+`, or `-` registers and parses too, as CRuby escapes those into a constant name. One outside ASCII raises `ArgumentError` on registering. Registering, or `URI.for`, of a name no constant takes even so raises `NameError` |
 
 ## `UR-011` A script encodes and decodes a form, as CRuby's
 

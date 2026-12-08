@@ -103,17 +103,23 @@ class TestE2EUriComponents < Minitest::Test
       DEFAULT_PORT = 70
     end
     URI.register_scheme("GOPHER", Gopher)
-    [URI("gopher://h/x").class.to_s, URI("gopher://h/x").port, URI.scheme_list.keys.sort,
+    URI.register_scheme("x.y+z-w", Gopher)
+    [URI("gopher://h/x").class.to_s, URI("gopher://h/x").port, URI("x.y+z-w://h/x").class.to_s,
+     URI.scheme_list.keys.sort,
      URI.for("zzz", nil, "h", nil, nil, "/", nil, nil, nil).class.to_s,
      URI.for("zzz", nil, "h", nil, nil, "/", nil, nil, nil, default: URI::HTTP).class.to_s,
-     begin; URI.register_scheme("a-b", Gopher); rescue NameError => e; e.class.to_s; end]
+     begin; URI.register_scheme("1a", Gopher); rescue NameError => e; e.class.to_s; end,
+     begin; URI.for("1a"); rescue NameError => e; e.class.to_s; end,
+     begin; URI.register_scheme("gö", Gopher); rescue ArgumentError => e; e.class.to_s; end]
   RUBY
 
   # @behavior UR-010
   def test_a_script_registers_a_scheme_of_its_own
-    assert_equal ["Gopher", 70, %w[FILE GOPHER HTTP HTTPS WS WSS], "URI::Generic", "URI::HTTP", "NameError"],
+    assert_equal ["Gopher", 70, "Gopher", %w[FILE GOPHER HTTP HTTPS WS WSS X.Y+Z-W], "URI::Generic", "URI::HTTP",
+                  "NameError", "NameError", "ArgumentError"],
                  Kobako::Sandbox.new.eval(SCHEMES).value,
-                 "a scheme a script registers must parse to its class, an unknown one to URI.for's default, and a " \
-                 "name no constant takes must raise NameError, as CRuby's uri does"
+                 "a scheme a script registers, even one holding . + or -, must parse to its class and an unknown " \
+                 "one to URI.for's default; a scheme outside ASCII must raise ArgumentError, and a name no " \
+                 "constant takes NameError on registering or URI.for, as CRuby's uri 1.1 does"
   end
 end

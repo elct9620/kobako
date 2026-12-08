@@ -305,7 +305,8 @@ fn kernel_uri(mrb: &Mrb, _self: Value, uri: Value) -> Result<Value, Error> {
 }
 
 /// `URI.for(scheme, *arguments, default: Generic)`: a new URI of the class
-/// registered for `scheme`, else `default`.
+/// registered for `scheme`, else `default`. A scheme no constant takes raises
+/// `NameError`, as CRuby's `const_defined?` lookup does.
 fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let (args, options) = split_options(args);
     let Some((&scheme, arguments)) = args.split_first() else {
@@ -326,9 +327,9 @@ fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
             }
         }
     }
-    let name = scheme_constant(mrb, scheme)?;
     let mut class = qnil().as_value();
-    if is_constant_name(&name) {
+    if let Some(name) = scheme_name(mrb, scheme)? {
+        check_constant_name(mrb, &name)?;
         class = scheme_registry(mrb).aref(mrb, name.as_str())?;
     }
     if class.is_nil() {
@@ -339,32 +340,55 @@ fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     send(mrb, class, c"new", new_args.as_slice())
 }
 
-/// `scheme.to_s.upcase`, the name a scheme registers under.
-fn scheme_constant(mrb: &Mrb, scheme: Value) -> Result<String, Error> {
-    let name = String::from_utf8_lossy(&obj_as_bytes(mrb, scheme)?).into_owned();
-    Ok(name.to_ascii_uppercase())
+/// `scheme.to_s.upcase`, the name a scheme registers under, or `None` for
+/// none or one outside ASCII, which CRuby's `URI::Schemes.escape` refuses.
+fn scheme_name(mrb: &Mrb, scheme: Value) -> Result<Option<String>, Error> {
+    if scheme.is_nil() {
+        return Ok(None);
+    }
+    let bytes = obj_as_bytes(mrb, scheme)?;
+    Ok(bytes
+        .is_ascii()
+        .then(|| String::from_utf8_lossy(&bytes).to_ascii_uppercase()))
 }
 
-/// Whether `name` reads as a constant, as `/\A[A-Z]\w*\z/` does.
-fn is_constant_name(name: &str) -> bool {
+/// `NameError` unless `name` takes a constant once CRuby escapes `.`, `+`,
+/// and `-` into letters: an uppercase letter, then word characters.
+fn check_constant_name(mrb: &Mrb, name: &str) -> Result<(), Error> {
     let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_uppercase())
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    let admitted = chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '+' | '-'));
+    if admitted {
+        return Ok(());
+    }
+    let escaped: String = name
+        .chars()
+        .map(|c| match c {
+            '.' => '\u{1C0}',
+            '+' => '\u{1C1}',
+            '-' => '\u{1C2}',
+            c => c,
+        })
+        .collect();
+    let message = format!("wrong constant name {escaped}");
+    Err(to_error(mrb, mrb.exception_name_error(), &message))
 }
 
-/// `URI.register_scheme(scheme, klass)`: `klass` for `scheme`, upcased; a
-/// name no constant may take raises `NameError`, as CRuby's `const_set` does.
+/// `URI.register_scheme(scheme, klass)`: `klass` for `scheme`, upcased. A
+/// scheme outside ASCII raises `ArgumentError`, and one no constant takes
+/// `NameError`, as CRuby's `URI::Schemes.register` does.
 fn uri_register_scheme(
     mrb: &Mrb,
     _self: Value,
     scheme: Value,
     class: Value,
 ) -> Result<Value, Error> {
-    let name = scheme_constant(mrb, scheme)?;
-    if !is_constant_name(&name) {
-        let message = format!("wrong constant name {name}");
-        return Err(to_error(mrb, mrb.exception_name_error(), &message));
-    }
+    let Some(name) = scheme_name(mrb, scheme)? else {
+        let shown = String::from_utf8_lossy(&obj_as_bytes(mrb, scheme)?).into_owned();
+        let message = format!("invalid character as scheme - {shown}");
+        return Err(argument_error(mrb, &message));
+    };
+    check_constant_name(mrb, &name)?;
     scheme_registry(mrb).aset(mrb, name.as_str(), class)?;
     Ok(class)
 }
