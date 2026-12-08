@@ -104,7 +104,7 @@ Kobako::Bench.row(
   step: code_mode.call('20.times { File.read("/data/page.txt") }'), minus: empty, per: 20
 )
 
-# Connecting to a stand-in server on the loopback address through a
+# Connecting to a stand-in server on the loopback address through an
 # egress entry, at most 50 connections in a run.
 loopback = Kobako::Bench::Loopback
 connect = lambda { |server|
