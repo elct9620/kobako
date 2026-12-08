@@ -39,7 +39,7 @@ class TestE2ENetworkSocketDirect < Minitest::Test
   # @behavior NW-133
   def test_a_script_reads_past_a_sockets_buffer_as_crubys
     with_answering_server("abcdef\nxyz") do |tcp|
-      with_hello_peer do |udp|
+      with_hello_udp_peer do |udp|
         value = tcp_and_udp_sandbox(tcp, udp).eval(format(DIRECT, tcp: tcp, udp: udp)).value
 
         assert_equal DIRECT_ANSWERS, value,

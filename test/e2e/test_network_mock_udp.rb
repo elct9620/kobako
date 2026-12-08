@@ -53,8 +53,8 @@ class TestE2ENetworkMockUdp < Minitest::Test
 
   # @behavior NW-227
   def test_a_mock_routes_a_udp_socket_by_protocol_and_its_peer_answers
-    with_upcase_peer do |upcase|
-      with_hello_peer do |hello|
+    with_upcase_udp_peer do |upcase|
+      with_hello_udp_peer do |hello|
         assert_equal [%w[PING hello Errno::ECONNREFUSED Errno::EADDRNOTAVAIL], NAMES.values.map { |ip| [ip, 53] }],
                      exchange_through(udp_mock(upcase, hello)),
                      "a guest UDPSocket under a Mock must read the reply of the peer a UDP route leads to, reach " \

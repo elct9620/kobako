@@ -66,7 +66,7 @@ class TestE2ENetworkNames < Minitest::Test
 
   # @behavior NW-195
   def test_a_udp_socket_tries_each_address_a_name_leads_to_in_turn
-    with_hello_peer do |port|
+    with_hello_udp_peer do |port|
       sandbox = localhost_ipv4_only_sandbox(port, protocol: :udp)
       value = sandbox.eval(format(DATAGRAM_TO_EACH_ADDRESS, port: port)).value
 

@@ -6,7 +6,7 @@ require "socket"
 # whose one UDP endpoint reaches it.
 module UdpLoopback
   # Yield the port of a loopback peer that answers a datagram upcased.
-  def with_upcase_peer
+  def with_upcase_udp_peer
     peer = UDPSocket.new
     peer.bind("127.0.0.1", 0)
     thread = Thread.new do
@@ -20,7 +20,7 @@ module UdpLoopback
   end
 
   # Yield the port of a loopback peer answering each datagram with "hello".
-  def with_hello_peer
+  def with_hello_udp_peer
     peer = UDPSocket.new
     peer.bind("127.0.0.1", 0)
     thread = Thread.new { loop { peer.send("hello", 0, *peer.recvfrom(16).last.values_at(3, 1)) } }

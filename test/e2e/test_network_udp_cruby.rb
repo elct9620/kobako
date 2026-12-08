@@ -23,9 +23,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
 
   # @behavior NW-117
   def test_a_socket_binds_the_local_end_the_host_allows
-    # UdpLoopback's with_upcase_peer answers a datagram, so the TCP peer
-    # answering its upcase is spelled out here.
-    with_peers(->(peer) { peer.write(peer.read.upcase) && peer.close }) do |tcp, mock|
+    with_upcase_peer do |tcp, mock|
       sandbox = loopback_sandbox(tcp, network: mock)
 
       assert_equal ["PING", 0, :invalid, :refused], sandbox.eval(format(BOUND_SOCKETS, tcp: tcp)).value,
@@ -44,7 +42,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
 
   # @behavior NW-095
   def test_a_udp_socket_reads_one_whole_datagram_through_what_it_holds
-    with_upcase_peer do |port|
+    with_upcase_udp_peer do |port|
       value = udp_sandbox(port).eval(format(READ, port: port)).value
 
       assert_equal %w[PI NG], value,

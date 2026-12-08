@@ -65,7 +65,7 @@ class TestE2ENetworkUdp < Minitest::Test
 
   # @behavior NW-158
   def test_a_udp_socket_shut_for_reading_polls_readable_yet_still_receives
-    with_upcase_peer do |port|
+    with_upcase_udp_peer do |port|
       value = udp_sandbox(port).eval(format(READ_SHUTDOWN, port: port)).value
 
       assert_equal [true, true, :wait_readable, "PING"], value,
@@ -97,7 +97,7 @@ class TestE2ENetworkUdp < Minitest::Test
 
   # @behavior NW-056
   def test_a_udp_socket_carries_a_datagram_both_ways_with_the_peer_it_connects_to
-    with_upcase_peer do |port|
+    with_upcase_udp_peer do |port|
       value = udp_sandbox(port).eval(format(PING, port: port)).value
 
       assert_equal ["PING", ["AF_INET", port, "127.0.0.1", "127.0.0.1"]], value,

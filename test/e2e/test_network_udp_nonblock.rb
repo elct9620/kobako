@@ -32,7 +32,7 @@ class TestE2ENetworkUdpNonblock < Minitest::Test
 
   # @behavior NW-131
   def test_a_udp_socket_receives_without_waiting_as_crubys
-    with_hello_peer do |port|
+    with_hello_udp_peer do |port|
       value = udp_sandbox(port).eval(format(DATAGRAMS, port: port)).value
 
       assert_equal [EARLY_READS, ["hel", ["AF_INET", port, "127.0.0.1", "127.0.0.1"]], "hello"], value,
