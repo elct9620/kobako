@@ -35,7 +35,6 @@ use std::time::Duration;
 
 use kobako_runtime::dispatch::{DispatchHandler, Exception};
 use kobako_runtime::limits::{Cap, Limits};
-use kobako_runtime::net::Backends;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{exit_of, Completion, Snapshot as RuntimeSnapshot};
@@ -435,17 +434,17 @@ impl Runtime {
             }
         };
 
-        // `nil` is the host's own network; anything else must be a Mock.
-        let mock: Value = options.fetch(ruby.sym_new("network"))?;
-        let backends = match mock.is_nil() {
-            true => Backends::default(),
-            false => <&network::MockNet>::try_convert(mock)?.backends(),
-        };
-
         let mut config = Config::default();
         config.limits = limits;
         config.profile = profile;
-        config.network = backends;
+        // `nil` keeps the host's own network; anything else must be a Mock,
+        // standing as both the network stack and the resolver.
+        let mock: Value = options.fetch(ruby.sym_new("network"))?;
+        if !mock.is_nil() {
+            let mock = <&network::MockNet>::try_convert(mock)?.mock().clone();
+            config.stack = mock.clone();
+            config.resolver = mock;
+        }
         let driver = Driver::from_file(Path::new(&path), config)
             .map_err(|e| errors::from_setup(&ruby, e))?;
         Ok(Self {

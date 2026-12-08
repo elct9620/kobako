@@ -10,7 +10,7 @@ use magnus::{
     function, method, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule, Ruby, Value,
 };
 
-use kobako_runtime::net::{Backends, IpProtocol, Mock};
+use kobako_runtime::net::{IpProtocol, Mock};
 use kobako_runtime::network::Protocol;
 
 use super::{symbol_name_of, value_by_name, PROTOCOL_NAMES};
@@ -20,10 +20,10 @@ use crate::errors::errno_of;
 pub(crate) struct MockNet(Arc<Mock>);
 
 impl MockNet {
-    /// The backends a Sandbox built with this Mock dials and resolves
-    /// through.
-    pub(crate) fn backends(&self) -> Backends {
-        Backends::new(self.0.clone(), self.0.clone())
+    /// The Mock a Sandbox built with it dials and resolves through, standing
+    /// as both its network stack and its resolver.
+    pub(crate) fn mock(&self) -> &Arc<Mock> {
+        &self.0
     }
 }
 
