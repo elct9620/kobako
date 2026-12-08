@@ -164,12 +164,12 @@ fn pair(ruby: &Ruby, rb_self: &MockNet, address: String, port: u16) -> Result<Va
         .map_err(|err| to_system_call_error(ruby, &err))?;
     ruby.require("socket")?;
     let tcp_socket: RClass = ruby.class_object().const_get("TCPSocket")?;
-    tcp_socket.funcall("for_fd", (ruby_fd_of(host)?,))
+    tcp_socket.funcall("for_fd", (ruby_fd(host)?,))
 }
 
 /// The descriptor Ruby's IO takes for `stream`, which it owns from now on.
 #[cfg(unix)]
-fn ruby_fd_of(stream: TcpStream) -> Result<i32, MagnusError> {
+fn ruby_fd(stream: TcpStream) -> Result<i32, MagnusError> {
     use std::os::fd::IntoRawFd;
     Ok(stream.into_raw_fd())
 }
@@ -177,7 +177,7 @@ fn ruby_fd_of(stream: TcpStream) -> Result<i32, MagnusError> {
 /// The descriptor Ruby's IO takes for `stream`, which it owns from now on:
 /// Windows Ruby numbers a socket's handle as a C runtime descriptor.
 #[cfg(windows)]
-fn ruby_fd_of(stream: TcpStream) -> Result<i32, MagnusError> {
+fn ruby_fd(stream: TcpStream) -> Result<i32, MagnusError> {
     use std::os::windows::io::{FromRawSocket, IntoRawSocket};
     let socket = stream.into_raw_socket();
     // SAFETY: `socket` is an open socket this function owns, handed to

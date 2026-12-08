@@ -115,7 +115,7 @@ pub(crate) fn tls_through(stack: &dyn Stack) -> Option<Arc<ClientConfig>> {
         .downcast_ref::<Mock>()
         .and_then(Mock::trusted_ca)
     {
-        Some(roots) => trusting(roots.clone()),
+        Some(roots) => rooted_tls(roots.clone()),
         None => platform_tls(),
     }
 }
@@ -123,7 +123,7 @@ pub(crate) fn tls_through(stack: &dyn Stack) -> Option<Arc<ClientConfig>> {
 /// A client configuration trusting only `roots` through webpki, which
 /// touches no system service, so no fork is refused for it; a session store
 /// of its own, as `platform_tls`'s.
-fn trusting(roots: Arc<RootCertStore>) -> Option<Arc<ClientConfig>> {
+fn rooted_tls(roots: Arc<RootCertStore>) -> Option<Arc<ClientConfig>> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
