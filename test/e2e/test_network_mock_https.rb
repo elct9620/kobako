@@ -9,6 +9,7 @@ class TestE2ENetworkMockHttps < Minitest::Test
   include E2eGuestHelper
   include NetworkSandboxes
   include TlsLoopback
+  include ChildProcess
 
   PUBLIC = "93.184.216.34"
 
@@ -39,14 +40,28 @@ class TestE2ENetworkMockHttps < Minitest::Test
     end
   end
 
-  # @behavior NW-266
-  def test_a_mock_trusting_no_ca_refuses_a_test_servers_certificate
+  # The OS's store verifies in a child of its own: on macOS the system's
+  # verifying leaves its process unable to fork, as the suite's later tests do.
+  OS_STORE = <<~RUBY.freeze
+    require "kobako"
+    require #{TestPaths.source("test/support/tls_loopback.rb").inspect}
+    include TlsLoopback
     _, cert, key = issued_by_a_ca
     with_tls_server(cert, key) do |port|
-      assert_equal "OpenSSL::SSL::SSLError", request_through(Kobako::Network::Mock.new, port),
-                   "an HTTPS request through a Mock given no trusted_ca: must trust the OS's store alone, so a " \
-                   "test's own CA certifies nothing and Net::HTTP raises OpenSSL::SSL::SSLError"
+      mock = Kobako::Network::Mock.new
+      mock.resolve(SERVER_NAME, to: #{PUBLIC.inspect})
+      mock.route(#{PUBLIC.inspect}, 443, to: ["127.0.0.1", port])
+      sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), network: mock)
+                               .network(:web) { |net| net.endpoint SERVER_NAME, port: 443 }
+      print sandbox.eval(format(#{REQUEST.inspect}, name: SERVER_NAME)).value
     end
+  RUBY
+
+  # @behavior NW-266
+  def test_a_mock_trusting_no_ca_refuses_a_test_servers_certificate
+    assert_equal "OpenSSL::SSL::SSLError", run_ruby(OS_STORE),
+                 "an HTTPS request through a Mock given no trusted_ca: must trust the OS's store alone, so a " \
+                 "test's own CA certifies nothing and Net::HTTP raises OpenSSL::SSL::SSLError"
   end
 
   # @behavior NW-266
