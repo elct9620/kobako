@@ -3,6 +3,20 @@
 # The spans a Kobako::OpenTelemetry::Subscriber exports, kept in memory for
 # a test to read. A test including it requires "opentelemetry/sdk" itself.
 module ExportedSpans
+  # A sampler that keeps every span and what each one started with.
+  class KeepsStarts
+    attr_reader :started
+
+    def initialize = @started = {}
+
+    def should_sample?(name:, attributes:, **rest)
+      @started[name] = attributes
+      OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name: name, attributes: attributes, **rest)
+    end
+
+    def description = "KeepsStarts"
+  end
+
   # The test's own in-memory exporter.
   def exporter
     @exporter ||= OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new

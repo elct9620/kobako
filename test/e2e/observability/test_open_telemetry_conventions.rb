@@ -11,28 +11,15 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   include NetworkPairs
   include ExportedSpans
 
-  # A sampler that keeps every span and what each one started with.
-  class KeepsStarts
-    attr_reader :started
-
-    def initialize = @started = {}
-
-    def should_sample?(name:, attributes:, **rest)
-      @started[name] = attributes
-      OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name: name, attributes: attributes, **rest)
-    end
-
-    def description = "KeepsStarts"
-  end
-
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
+  HTTPS_GET = "Net::HTTP.start(%<name>p, 443, use_ssl: true) { |http| http.get(%<path>p).code }"
   CONNECT = <<~RUBY
     Addrinfo.getaddrinfo("localhost", nil, nil, :STREAM)
     TCPSocket.new(%<address>p, %<port>d).close
   RUBY
 
   def setup
-    @sampler = KeepsStarts.new
+    @sampler = ExportedSpans::KeepsStarts.new
     @provider = exporting_provider(sampler: @sampler)
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider)
   end
@@ -41,6 +28,15 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   # `created`.
   def get(path)
     with_http_peer { |port, _seen, mock| http_sandbox(port, network: mock).eval(format(GET, port: port, path: path)) }
+  end
+
+  # The Execution of a guest's HTTPS GET of +path+ from a peer ending TLS
+  # as SERVER_NAME.
+  def get_over_tls(path)
+    with_tls_peer do |port, _seen, mock|
+      sandbox = mock_sandbox(mock) { |net| net.endpoint SERVER_NAME, port: port }
+      sandbox.eval(format(HTTPS_GET, name: SERVER_NAME, path: path))
+    end
   end
 
   # The virtual address a guest's lookup of `localhost` hands out for the one
@@ -108,6 +104,16 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
                  span&.attributes&.fetch("url.full", nil),
                  "a guest's Net::HTTP#get of a URL whose query carries sig=secret, once plain and once with " \
                  "its key in percent escapes, must record url.full with both REDACTED and the rest as named"
+  end
+
+  # @behavior OB-072 OB-075
+  def test_an_https_request_names_its_scheme_and_port_in_its_span
+    span = export_span(get_over_tls("/greeting?sig=secret&lang=en"), "GET")
+
+    assert_equal [SERVER_NAME, 443, "https://#{SERVER_NAME}/greeting?sig=REDACTED&lang=en", 200],
+                 span&.attributes&.values_at("server.address", "server.port", "url.full", "http.response.status_code"),
+                 "a guest's Net::HTTP over TLS to #{SERVER_NAME} must become a span naming that server at 443 and " \
+                 "url.full under https with its signature REDACTED, and the status it read back"
   end
 
   # @behavior OB-076

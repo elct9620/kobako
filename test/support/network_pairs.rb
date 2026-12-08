@@ -9,11 +9,15 @@ require "socket"
 module NetworkPairs
   include NetworkLoopback
   include RecordingServer
+  include TlsLoopback
 
   # The address and port each pair answers; the guest dials and reads back
   # these, and no host socket holds the port.
   ADDRESS = "127.0.0.1"
   PORT = 8080
+
+  # The public address SERVER_NAME resolves to for a TLS peer.
+  TLS_ADDRESS = "93.184.216.34"
 
   # A peer answering what it reads with its upcase.
   def with_upcase_peer(**, &block)
@@ -67,12 +71,23 @@ module NetworkPairs
     }, &block)
   end
 
+  # A peer ending TLS as SERVER_NAME, which a Mock trusting the test's own
+  # CA resolves to TLS_ADDRESS, answering one request at 443 with 200 and no
+  # body, handing back its request line and headers.
+  def with_tls_peer
+    ca, cert, key = issued_by_a_ca
+    mock = Kobako::Network::Mock.new(trusted_ca: ca.to_pem)
+    mock.resolve(SERVER_NAME, to: TLS_ADDRESS)
+    seen = Queue.new
+    serve = ->(peer) { serve_tls(peer, tls_context(cert, key), seen) }
+    with_peers(serve, at: [TLS_ADDRESS, 443], mock: mock) { |port, _| yield port, seen, mock }
+  end
+
   # A Mock pairing +count+ dials to the address and port +at+ names, ADDRESS
   # at PORT unless told, each peer served by +serve+ on a Thread of its own,
   # yielded with that port. The peers the guest dialed are awaited once the
   # block returns; the rest are closed unread.
-  def with_peers(serve, count: 1, at: [ADDRESS, PORT])
-    mock = Kobako::Network::Mock.new
+  def with_peers(serve, count: 1, at: [ADDRESS, PORT], mock: Kobako::Network::Mock.new)
     peers = Array.new(count) { mock.pair(*at) }
     threads = serve ? peers.map { |peer| serving(peer, serve) } : []
     yield at.last, mock
@@ -101,6 +116,16 @@ module NetworkPairs
     end
     peers.each(&:close)
     threads.each(&:join)
+  end
+
+  def serve_tls(peer, context, seen)
+    tls = OpenSSL::SSL::SSLSocket.new(peer, context)
+    tls.accept
+    seen << read_head(tls)
+    tls.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+    tls.close
+  rescue OpenSSL::SSL::SSLError
+    nil
   end
 
   def serve_http_once_on(peer, seen)

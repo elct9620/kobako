@@ -59,6 +59,21 @@ class TestObservabilityHttpRequests < Minitest::Test
     end
   end
 
+  HTTPS_GET = 'Net::HTTP.start(%<name>p, 443, use_ssl: true) { |http| http.get("/greeting").code }'
+
+  # @behavior OB-039
+  def test_an_https_request_is_recorded_with_its_url_under_https
+    entry, exit = with_tls_peer do |port, _seen, mock|
+      sandbox = mock_sandbox(mock, sample_rate: 1.0) { |net| net.endpoint SERVER_NAME, port: port }
+      span(sandbox.eval(format(HTTPS_GET, name: SERVER_NAME)).events, "net:http_request")
+    end
+
+    assert_equal [{ method: "GET", url: "https://#{SERVER_NAME}:443/greeting" }, { status: 200 }],
+                 [entry&.payload, exit&.payload],
+                 "a guest's Net::HTTP over TLS on a sampled Sandbox must record a net:http_request span from " \
+                 "the https URL it named to the status it read back"
+  end
+
   # @behavior OB-040
   def test_a_refused_http_request_closes_at_once_with_its_failure
     _, exit = span(http_sandbox(1).eval(format(REFUSED_GET, port: 2)).events, "net:http_request")

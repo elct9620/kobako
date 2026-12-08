@@ -8,9 +8,6 @@ require "test_helper"
 class TestE2ENetworkHttpsCredentials < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
-  include TlsLoopback
-
-  PUBLIC = "93.184.216.34"
 
   # The script's HTTPS GET of +path+ to SERVER_NAME with +headers+, as the
   # status code, or the class of what it raised.
@@ -25,13 +22,18 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
   # The headers the peer read from the script's HTTPS request of +path+ with
   # +headers+, through an entry the block adds a credential to.
   def headers_sent(path, headers, &credential)
-    ca, cert, key = issued_by_a_ca
-    mock = mock_resolving({ SERVER_NAME => PUBLIC }, trusted_ca: ca.to_pem)
-    seen = Queue.new
-    peer = serving_pair(mock) { |pair| serve_tls(pair, cert, key, seen) }
+    seen = nil
     script = format(REQUEST, name: SERVER_NAME, path: path, headers: headers)
-    code = credential_sandbox(mock, &credential).eval(script).value
-    [code, served(peer, seen)]
+    code = with_tls_peer do |_, peer_saw, mock|
+      seen = peer_saw
+      credential_sandbox(mock, &credential).eval(script).value
+    end
+    [code, header_values(seen.pop(timeout: 0) || [])]
+  end
+
+  # Each header line of +head+ by its lowercase name.
+  def header_values(head)
+    head.drop(1).to_h { |line| line.split(": ", 2).then { |name, value| [name.downcase, value] } }
   end
 
   # A Sandbox through +mock+ reaching SERVER_NAME at 443 on paths under
@@ -41,33 +43,6 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
       net.endpoint(SERVER_NAME, port: 443) { |rules| rules.allow(:any, "/api/*") }
       credential.call(net)
     end
-  end
-
-  # A Thread serving with the block the pair +mock+ makes for PUBLIC at 443,
-  # made before the script dials it.
-  def serving_pair(mock)
-    pair = mock.pair(PUBLIC, 443)
-    Thread.new { yield pair }
-  end
-
-  # What +peer+ handed +seen+ once it finished serving.
-  def served(peer, seen)
-    peer.join(5) or flunk "the peer never finished serving within 5 seconds"
-    seen.pop(timeout: 0)
-  end
-
-  # End TLS on +peer+ as +cert+, read one request's head into +seen+, and
-  # answer it with no body.
-  def serve_tls(peer, cert, key, seen)
-    tls = OpenSSL::SSL::SSLSocket.new(peer, tls_context(cert, key))
-    tls.accept
-    seen << read_head(tls).drop(1).to_h { |line| line.split(": ", 2).then { |name, value| [name.downcase, value] } }
-    tls.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
-    tls.close
-  rescue OpenSSL::SSL::SSLError, IOError, SystemCallError
-    nil
-  ensure
-    peer.close
   end
 
   def bearer(net) = net.credential(:bearer, placeholder: "kobako-token") { "s3cret" }
@@ -113,14 +88,13 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
 
   # @behavior NW-048
   def test_an_https_request_sends_a_tls_record_before_any_http
-    mock = mock_resolving({ SERVER_NAME => PUBLIC })
     first = Queue.new
-    peer = serving_pair(mock) { |pair| answer_in_clear(pair, first) }
-    raised = mock_sandbox(mock) do |net|
-      net.endpoint SERVER_NAME, port: 443
-    end.eval(format(CLEAR, name: SERVER_NAME)).value
+    mock = mock_resolving({ SERVER_NAME => TLS_ADDRESS })
+    raised = with_peers(->(peer) { answer_in_clear(peer, first) }, at: [TLS_ADDRESS, 443], mock: mock) do
+      mock_sandbox(mock) { |net| net.endpoint SERVER_NAME, port: 443 }.eval(format(CLEAR, name: SERVER_NAME)).value
+    end
 
-    assert_equal ["\x16".b, "OpenSSL::SSL::SSLError"], [served(peer, first), raised],
+    assert_equal ["\x16".b, "OpenSSL::SSL::SSLError"], [first.pop(timeout: 0), raised],
                  "an HTTPS request to a server speaking only clear text must send a TLS handshake record first, " \
                  "and Net::HTTP must raise OpenSSL::SSL::SSLError rather than send the request in clear"
   end
@@ -131,9 +105,6 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
     first << peer.readpartial(4096)[0]
     peer.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
     peer.read
-  rescue IOError, SystemCallError
-    nil
-  ensure
     peer.close
   end
 end
