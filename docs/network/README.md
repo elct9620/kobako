@@ -53,10 +53,12 @@ Linux's shape holds down to the per-family socket. Below it, the network stack i
 |---|---|---|
 | guest | an application trying each address | an application over a host HTTP client |
 | kobako-wasmtime | the syscall entry and fdtable | the same |
-| kobako-runtime | sockfs, `proto_ops`, LSM, cgroup `connect4`, the filter | a userspace egress proxy |
+| kobako-runtime | sockfs, `proto_ops`, LSM, cgroup `connect4`, the filter | an L7 proxy, as Envoy |
 | host | the network beneath, as gVisor's `hostinet` | the same, through the socket layer |
 
-The L7 proxy has no kernel counterpart. It is the userspace proxy an egress-controlled host runs. Its upstream passes the socket layer again, as Cilium marks Envoy's upstream with the workload's identity.
+The L7 proxy has no kernel counterpart. It is the userspace proxy an egress-controlled host runs, as Envoy is. Its upstream passes the socket layer again, as Cilium marks Envoy's upstream with the workload's identity.
+
+A lookup has no kernel counterpart either. It asks the nameserver, as glibc's `getaddrinfo` asks the one `resolv.conf` names, and that nameserver asks the Resolver upstream, as glibc's NSS asks a service.
 
 ### Replaceable Parts
 
@@ -210,10 +212,10 @@ A socket's own port is virtual too. The protocol takes it as it binds or connect
 
 ### Names and Literals
 
-`wasi:sockets` looks a name up and connects in two calls, so a virtual address carries the name from one to the other.
+`wasi:sockets` looks a name up and connects in two calls, so a virtual address carries the name from one to the other. The nameserver answers the lookup and the socket layer the connect.
 
 ```
-TCPSocket                 kobako-runtime            Resolver, Family
+TCPSocket                 kobako-runtime            Resolver, Stack
     |  resolve name           |                           |
     |------------------------>|  resolve name             |
     |                         |-------------------------->|

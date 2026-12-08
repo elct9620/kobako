@@ -99,6 +99,8 @@ endpoint "api.example.com", port: 443
 - `crates/kobako-runtime/src/net/tcp.rs`
 - `crates/kobako-runtime/src/net/http.rs`
 - `crates/kobako-runtime/src/net/namespace.rs`
+- `crates/kobako-runtime/src/net/nameserver.rs`
+- `crates/kobako-runtime/src/net/l7_proxy.rs`
 - `crates/kobako-runtime/src/net/connections.rs`
 - `crates/kobako-runtime/src/net/lookup.rs`
 - `crates/kobako-runtime/src/net/resolv.rs`

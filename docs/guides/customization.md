@@ -97,7 +97,7 @@ A re-export keeps the grade of what it re-exports. The `kobako` root re-exports
 `kobako::trace` re-exports what an `Event` is made of: `Event`, `SpanId`, `Key`, `Phase`, and `Value`.
 `kobako::filesystem` re-exports `kobako_runtime::filesystem`, which names every type
 a filesystem's operations take, so each name there keeps the grade above.
-`kobako::network` re-exports `kobako_runtime::network`.
+`kobako::network` re-exports `kobako_runtime::network`, and `kobako::net` re-exports `kobako_runtime::net`.
 
 ### Fixed Pillar
 
