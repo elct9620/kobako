@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — the arguments a script's TCPSocket reads as CRuby's on Linux does,
-# through the real Guest Binary against a loopback server: the port, the
+# through the real Guest Binary against peers the test holds: the port, the
 # keywords bounding a connect, and peeraddr's reverse lookup flag.
 class TestE2ENetworkTcpArguments < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   PORTS = <<~RUBY
     [
@@ -41,8 +41,8 @@ class TestE2ENetworkTcpArguments < Minitest::Test
 
   # @behavior NW-099
   def test_a_port_is_read_as_linux_reads_a_service
-    with_listening_server do |port|
-      value = loopback_sandbox(port).eval(format(PORTS, port: port)).value
+    with_peers(nil, count: 2) do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(PORTS, port: port)).value
 
       assert_equal [port, port, SERVICE, [0, 0, 80, 80], 80, BOUNDS], value,
                    "TCPSocket.new must reach the port a String of digits names and the low 16 bits of an " \
@@ -64,22 +64,20 @@ class TestE2ENetworkTcpArguments < Minitest::Test
     TCPSocket.new("slow.test", %<port>d, resolv_timeout: 0.000001, fast_fallback: false).peeraddr[1]
   RUBY
 
-  # A Mock leading slow.test to the loopback server at +port+, and a
-  # Sandbox reaching it through the Mock, its runs bounded so a lookup left
+  # A Sandbox reaching slow.test at +port+ through +mock+, which leads
+  # slow.test to the peer paired there, its runs bounded so a lookup left
   # waiting fails rather than hangs.
-  def slow_test_sandbox(port)
-    mock = mock_resolving({ "slow.test" => "127.0.0.1" })
-    mock.route("127.0.0.1", port, to: ["127.0.0.1", port])
-    sandbox = mock_sandbox(mock, timeout: 5) do |net|
+  def slow_test_sandbox(mock, port)
+    mock.resolve("slow.test", to: "127.0.0.1")
+    mock_sandbox(mock, timeout: 5) do |net|
       net.endpoint "slow.test", port: port, protocol: :tcp, addresses: [:local]
     end
-    [mock, sandbox]
   end
 
   # @behavior NW-100
   def test_a_tcp_socket_bounds_its_name_lookup_by_resolv_timeout
-    with_listening_server do |port|
-      mock, sandbox = slow_test_sandbox(port)
+    with_idle_peer do |port, mock|
+      sandbox = slow_test_sandbox(mock, port)
       timed_out = mock.hold("slow.test") { sandbox.eval(format(HELD_LOOKUP, port: port)).value }
       connected = sandbox.eval(format(UNTIMED_LOOKUP, port: port)).value
 
@@ -106,8 +104,8 @@ class TestE2ENetworkTcpArguments < Minitest::Test
 
   # @behavior NW-101
   def test_peeraddr_takes_crubys_reverse_lookup_flags
-    with_listening_server do |port|
-      value = loopback_sandbox(port).eval(format(FLAGS, port: port)).value
+    with_idle_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(FLAGS, port: port)).value
 
       assert_equal [%w[127.0.0.1 127.0.0.1 127.0.0.1],
                     ["ArgumentError", "invalid reverse_lookup flag: :bogus"],

@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — the TCPSocket surface a script shares with CRuby, through the real
-# Guest Binary against a loopback server: the IO it is, and the call shapes
-# CRuby's takes.
+# Guest Binary against a peer the test holds: the IO it is, and the call
+# shapes CRuby's takes.
 class TestE2ENetworkTcpCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   SELECT = <<~RUBY
     socket = TCPSocket.new("127.0.0.1", %<port>d)
@@ -46,8 +46,8 @@ class TestE2ENetworkTcpCruby < Minitest::Test
 
   # @behavior NW-065
   def test_a_tcp_socket_is_an_io_that_select_waits_on
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(SELECT, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(SELECT, port: port)).value
 
       assert_equal [true, true, true, true, true, "PING"], value,
                    "TCPSocket must descend from IPSocket, BasicSocket, and IO with an Integer fileno, and IO.select " \
@@ -71,8 +71,8 @@ class TestE2ENetworkTcpCruby < Minitest::Test
 
   # @behavior NW-170
   def test_a_scripts_socket_numbers_apart_from_its_files
-    with_upcase_server do |tcp|
-      sandbox = loopback_sandbox(tcp).mount("/data", Kobako::Filesystem::Tmpfs.new, access: :read_write)
+    with_upcase_peer do |tcp, mock|
+      sandbox = loopback_sandbox(tcp, network: mock).mount("/data", Kobako::Filesystem::Tmpfs.new, access: :read_write)
       value = sandbox.eval(format(NUMBERS, tcp: tcp)).value
 
       assert_equal [true, %i[refused refused]], value,
@@ -90,9 +90,8 @@ class TestE2ENetworkTcpCruby < Minitest::Test
 
   # @behavior NW-066
   def test_an_ipv6_family_or_literal_raises_eafnosupport
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(IPV6, port: port)).value
-      TCPSocket.new("127.0.0.1", port).close
+    with_idle_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(IPV6, port: port)).value
 
       assert_equal %i[refused refused], value,
                    "TCPSocket to ::1 and UDPSocket.new(Socket::AF_INET6) must each raise Errno::EAFNOSUPPORT"
@@ -115,8 +114,8 @@ class TestE2ENetworkTcpCruby < Minitest::Test
 
   # @behavior NW-067
   def test_a_tcp_socket_takes_crubys_call_shapes
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(SHAPES, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(SHAPES, port: port)).value
 
       assert_equal [5, "A|", "B|", "C", :refused, :refused, :refused, :refused], value,
                    "TCPSocket.new with connect_timeout:, write of several strings, gets with a separator, and " \

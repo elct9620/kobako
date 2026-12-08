@@ -3,12 +3,12 @@
 require "test_helper"
 
 # E2E — the order a script's socket checks a call in, as CRuby's does, through
-# the real Guest Binary against a loopback server: a buffer converted before
-# any byte is taken, a side closed whatever its shutdown answers, an empty
-# write, and a closed socket.
+# the real Guest Binary against a peer the test holds: a buffer converted
+# before any byte is taken, a side closed whatever its shutdown answers, an
+# empty write, and a closed socket.
 class TestE2ENetworkSocketOrderCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   ORDER = <<~RUBY
     outcome = lambda do |&call|
@@ -43,8 +43,8 @@ class TestE2ENetworkSocketOrderCruby < Minitest::Test
 
   # @behavior NW-189
   def test_a_socket_checks_a_call_in_crubys_order
-    with_answering_server("abcdef") do |port|
-      value = loopback_sandbox(port).eval(format(ORDER, port: port)).value
+    with_answering_peers("abcdef") do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(ORDER, port: port)).value
 
       assert_equal CRUBY, value,
                    "a socket must convert a read's buffer before taking a byte, close a side whatever its " \
@@ -75,8 +75,8 @@ class TestE2ENetworkSocketOrderCruby < Minitest::Test
 
   # @behavior NW-190
   def test_a_host_reads_as_crubys_host_str
-    with_listening_server do |port|
-      value = loopback_sandbox(port, 1).eval(format(HOSTS, port: port)).value
+    with_peers(nil, count: 2) do |port, mock|
+      value = loopback_sandbox(port, 1, network: mock).eval(format(HOSTS, port: port)).value
 
       assert_equal ["127.0.0.1", "127.0.0.1", "TypeError", true,
                     ["connect(2) for 2130706433 port 1", "connect(2) for nil port 1",

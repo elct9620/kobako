@@ -7,7 +7,7 @@ require "test_helper"
 # buffer holding bytes refuses, the end, and the receive flags WASI carries.
 class TestE2ENetworkSocketDirect < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
   include UdpLoopback
 
   DIRECT = <<~RUBY
@@ -65,8 +65,8 @@ class TestE2ENetworkSocketDirect < Minitest::Test
 
   # @behavior NW-135
   def test_a_receive_flag_wasi_cannot_carry_raises
-    with_answering_server("abcd") do |port|
-      value = loopback_sandbox(port).eval(format(FLAGS, port: port)).value
+    with_answering_peers("abcd") do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(FLAGS, port: port)).value
 
       refused = ["Errno::ENOTSUP", "Operation not supported - recvfrom(2)"]
       assert_equal [%w[ab cd], [refused, refused]], value,

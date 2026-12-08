@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a script's socket at IO's edge calls, through the real Guest Binary
-# against a loopback server: zero lengths and limits, paragraphs, advice, and
-# a write after the write side closed.
+# against a peer the test holds: zero lengths and limits, paragraphs, advice,
+# and a write after the write side closed.
 class TestE2ENetworkSocketIoEdges < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   EDGES = <<~RUBY
     outcome = lambda do |&call|
@@ -31,8 +31,8 @@ class TestE2ENetworkSocketIoEdges < Minitest::Test
 
   # @behavior NW-118
   def test_a_tcp_socket_answers_ios_edge_calls_as_crubys
-    with_answering_server("a\n\n\nb\nhello") do |port|
-      assert_equal EDGES_IN_CRUBY, loopback_sandbox(port).eval(format(EDGES, port: port)).value,
+    with_answering_peers("a\n\n\nb\nhello") do |port, mock|
+      assert_equal EDGES_IN_CRUBY, loopback_sandbox(port, network: mock).eval(format(EDGES, port: port)).value,
                    "TCPSocket#readpartial(0) and #gets(0) must answer \"\", #gets(\"\") read paragraphs, " \
                    "#readlines(0) and #each_line(sep, 0) raise ArgumentError, #advise of a bad advice raise " \
                    "NotImplementedError or TypeError, and #write after #close_write raise IOError, as CRuby's IO does"

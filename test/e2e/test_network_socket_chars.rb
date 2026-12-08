@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a script's socket read by byte and by character, through the real
-# Guest Binary against a loopback server: a character is one byte, as a
+# Guest Binary against a peer the test holds: a character is one byte, as a
 # binary-mode socket reads, what ungetc and ungetbyte push back, and the end.
 class TestE2ENetworkSocketChars < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   CHARS = <<~RUBY
     outcome = lambda do |&call|
@@ -46,8 +46,8 @@ class TestE2ENetworkSocketChars < Minitest::Test
 
   # @behavior NW-134
   def test_a_script_reads_a_socket_by_byte_and_by_character_as_crubys
-    with_answering_server("héllo\n\xFFwor\nz".b) do |port|
-      value = loopback_sandbox(port).eval(format(CHARS, port: port)).value
+    with_answering_peers("héllo\n\xFFwor\nz".b) do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(CHARS, port: port)).value
 
       assert_equal ANSWERS, value,
                    "TCPSocket#getc, #readchar, #getbyte, and #readbyte must each take one byte, as a binary-mode " \

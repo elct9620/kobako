@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a script's TCPSocket#send, through the real Guest Binary against a
-# loopback server: the flags and destination it takes, the values it refuses,
-# and its refusals once the writing side or the socket is closed.
+# peer the test holds: the flags and destination it takes, the values it
+# refuses, and its refusals once the writing side or the socket is closed.
 class TestE2ENetworkTcpSend < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   SENDS = <<~RUBY
     outcome = lambda do |&call|
@@ -33,8 +33,8 @@ class TestE2ENetworkTcpSend < Minitest::Test
 
   # @behavior NW-180
   def test_a_tcp_socket_sends_as_crubys_basic_socket
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(SENDS, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(SENDS, port: port)).value
 
       assert_equal OUTCOMES, value,
                    "TCPSocket#send must answer the bytes sent with flags 0, MSG_DONTWAIT's 64, 64.7, and a " \

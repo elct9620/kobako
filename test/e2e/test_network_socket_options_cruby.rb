@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — the socket options a script shares with CRuby beyond keepalive, and
-# the ones WASI has no call for, through the real Guest Binary against a
-# loopback server.
+# the ones WASI has no call for, through the real Guest Binary against a peer
+# the test holds.
 class TestE2ENetworkSocketOptionsCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   HOP_LIMITS = <<~RUBY
     answer = lambda do |&call|
@@ -39,8 +39,8 @@ class TestE2ENetworkSocketOptionsCruby < Minitest::Test
 
   # @behavior NW-126
   def test_a_script_sets_hop_limits_and_udp_options_as_cruby_does
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(HOP_LIMITS, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(HOP_LIMITS, port: port)).value
 
       assert_equal [[64, "Errno::EINVAL", "Errno::EINVAL", 1, 64],
                     [64, 9, 2304, 4608, "Errno::ENOTSUP", "Errno::ENOPROTOOPT"]], value,
@@ -84,8 +84,8 @@ class TestE2ENetworkSocketOptionsCruby < Minitest::Test
 
   # @behavior NW-127
   def test_an_option_wasi_has_no_call_for_raises_where_cruby_sets_it
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(UNANSWERED_OPTIONS, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(UNANSWERED_OPTIONS, port: port)).value
 
       assert_equal UNANSWERED_ANSWERS, value,
                    "TCP_NODELAY and a UDPSocket's SO_KEEPALIVE must raise Errno::ENOPROTOOPT, a name the guest " \

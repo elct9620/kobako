@@ -6,7 +6,7 @@ require "test_helper"
 # through a Kobako::Network::Mock beneath the same rules as the host's own.
 class TestE2ENetworkMockNames < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkSandboxes
 
   PUBLIC = "93.184.216.34"
 
@@ -39,15 +39,23 @@ class TestE2ENetworkMockNames < Minitest::Test
 
   # @behavior NW-025
   def test_a_name_whose_real_address_is_ipv6_connects_through_a_virtual_ipv4_one
-    with_upcase_server do |port|
-      mock = mock_resolving({ "v6.test" => PUBLIC_V6 })
-      mock.route(PUBLIC_V6, 80, to: ["127.0.0.1", port])
-      sandbox = mock_sandbox(mock) { |net| add_tcp_hosts(net, "v6.test") }
+    mock = mock_resolving({ "v6.test" => PUBLIC_V6 })
+    answering = upcase_through(mock.pair(PUBLIC_V6, 80))
+    sandbox = mock_sandbox(mock) { |net| add_tcp_hosts(net, "v6.test") }
 
-      assert_equal [[%w[PING 198.18.0.0]], [[PUBLIC_V6, 80]]],
-                   [connect_each(sandbox, "v6.test"), mock.dialed_addresses],
-                   "a connect to a name whose only real address is IPv6 must reach it through a virtual IPv4 " \
-                   "address, as the guest has no IPv6, and dial that IPv6 address"
+    assert_equal [[%w[PING 198.18.0.0]], [[PUBLIC_V6, 80]]],
+                 [connect_each(sandbox, "v6.test"), mock.dialed_addresses],
+                 "a connect to a name whose only real address is IPv6 must reach it through a virtual IPv4 " \
+                 "address, as the guest has no IPv6, and dial that IPv6 address"
+    answering.join(5) or flunk "the peer paired at #{PUBLIC_V6} never finished answering within 5 seconds"
+  end
+
+  # Answer what +peer+ reads until the guest's end closes its writing with
+  # its upcase, on a Thread of its own.
+  def upcase_through(peer)
+    Thread.new do
+      peer.write(peer.read.upcase)
+      peer.close
     end
   end
 

@@ -7,7 +7,7 @@ require "test_helper"
 # and on Socket::Constants, IO#wait's modes, and IPSocket.getaddress.
 class TestE2ENetworkSocketConstantsCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   NAMES = %w[MSG_DONTWAIT AF_UNSPEC PF_UNSPEC PF_INET PF_INET6 INADDR_ANY INADDR_LOOPBACK INADDR_BROADCAST
              INADDR_NONE AI_NUMERICSERV EAI_AGAIN EAI_BADFLAGS EAI_FAIL EAI_FAMILY EAI_MEMORY EAI_NONAME
@@ -60,8 +60,8 @@ class TestE2ENetworkSocketConstantsCruby < Minitest::Test
 
   # @behavior NW-224
   def test_a_script_waits_and_looks_an_address_up_as_crubys
-    with_listening_server do |port|
-      assert_equal WAIT_ANSWERS, loopback_sandbox(port).eval(format(WAITS, port: port)).value,
+    with_idle_peer do |port, mock|
+      assert_equal WAIT_ANSWERS, loopback_sandbox(port, network: mock).eval(format(WAITS, port: port)).value,
                    "IO#wait must answer nil at its timeout and the IO once ready for any mode named in any " \
                    "place, the ready events for (events, timeout), raise ArgumentError for an unknown mode, " \
                    "events no positive Integer, or a second timeout, and TypeError for a nil timeout, and " \

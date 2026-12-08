@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — the UDPSocket surface a script shares with CRuby, through the real
-# Guest Binary against a loopback peer: the reads that share what a socket
-# holds, and the calls CRuby's refuses.
+# Guest Binary against peers the test holds: the reads that share what a
+# socket holds, and the calls CRuby's refuses.
 class TestE2ENetworkUdpCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
   include UdpLoopback
 
   BOUND_SOCKETS = <<~RUBY
@@ -23,8 +23,12 @@ class TestE2ENetworkUdpCruby < Minitest::Test
 
   # @behavior NW-117
   def test_a_socket_binds_the_local_end_the_host_allows
-    with_upcase_server do |tcp|
-      assert_equal ["PING", 0, :invalid, :refused], loopback_sandbox(tcp).eval(format(BOUND_SOCKETS, tcp: tcp)).value,
+    # UdpLoopback's with_upcase_peer answers a datagram, so the TCP peer
+    # answering its upcase is spelled out here.
+    with_peers(->(peer) { peer.write(peer.read.upcase) && peer.close }) do |tcp, mock|
+      sandbox = loopback_sandbox(tcp, network: mock)
+
+      assert_equal ["PING", 0, :invalid, :refused], sandbox.eval(format(BOUND_SOCKETS, tcp: tcp)).value,
                    "TCPSocket.new with local end \"0.0.0.0\" port 0 must connect and UDPSocket#bind to " \
                    "\"<any>\" port \"0\" pass, as CRuby reads each with AI_PASSIVE, a second bind raise " \
                    "Errno::EINVAL, and a bind to 127.0.0.1 raise Errno::EACCES"

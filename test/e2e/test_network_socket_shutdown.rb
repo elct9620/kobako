@@ -7,7 +7,7 @@ require "test_helper"
 # after each side shuts, close_read beside close_write, and a closed socket.
 class TestE2ENetworkSocketShutdown < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
   include UdpLoopback
 
   OUTCOME = <<~RUBY
@@ -61,8 +61,8 @@ class TestE2ENetworkSocketShutdown < Minitest::Test
 
   # @behavior NW-136
   def test_a_script_shuts_a_tcp_sockets_sides_as_crubys
-    with_lingering_server do |tcp|
-      value = loopback_sandbox(tcp).eval(format(TCP_SIDES, tcp: tcp)).value
+    with_lingering_peers(6) do |tcp, mock|
+      value = loopback_sandbox(tcp, network: mock).eval(format(TCP_SIDES, tcp: tcp)).value
 
       assert_equal TCP_ANSWERS, value,
                    "TCPSocket#shutdown must answer 0 for each name and number CRuby takes and raise as CRuby's for " \
@@ -107,14 +107,13 @@ class TestE2ENetworkSocketShutdown < Minitest::Test
     end
   end
 
-  # Yield the port of a loopback server answering each connection with
-  # "a\nb", then reading it to its end.
-  def with_lingering_server
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { loop { Thread.new(server.accept) { |c| c.write("a\nb") && c.read && c.close } } }
-    yield server.addr[1]
-  ensure
-    thread&.kill
-    server&.close
+  # +count+ peers each answering its connection with "a\nb", then reading it
+  # to its end.
+  def with_lingering_peers(count, &block)
+    with_peers(lambda { |peer|
+      peer.write("a\nb")
+      peer.read
+      peer.close
+    }, count: count, &block)
   end
 end

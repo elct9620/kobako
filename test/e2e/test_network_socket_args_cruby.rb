@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — how a script's socket reads each argument, as CRuby's converts it,
-# through the real Guest Binary against a loopback server; mruby words the
-# conversions it raises itself.
+# through the real Guest Binary against a peer the test holds; mruby words
+# the conversions it raises itself.
 class TestE2ENetworkSocketArgsCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   ARGS = <<~RUBY
     outcome = lambda do |&call|
@@ -45,8 +45,8 @@ class TestE2ENetworkSocketArgsCruby < Minitest::Test
 
   # @behavior NW-191
   def test_a_socket_reads_its_arguments_as_crubys
-    with_listening_server do |port|
-      value = loopback_sandbox(port).eval(format(ARGS, port: port)).value
+    with_idle_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(ARGS, port: port)).value
 
       assert_equal CRUBY, value,
                    "a socket must read shutdown's side as NUM2INT, a read's length as io_getpartial and recv's as " \
@@ -65,8 +65,8 @@ class TestE2ENetworkSocketArgsCruby < Minitest::Test
 
   # @behavior NW-191
   def test_a_lone_argument_answering_to_str_is_gets_separator
-    with_answering_server("a,b\\nc") do |port|
-      assert_equal "a,", loopback_sandbox(port).eval(format(SEPARATOR, port: port)).value,
+    with_answering_peers("a,b\\nc") do |port, mock|
+      assert_equal "a,", loopback_sandbox(port, network: mock).eval(format(SEPARATOR, port: port)).value,
                    "TCPSocket#gets with one object answering to_str must split at what to_str answers, as " \
                    "CRuby's rb_io_getline_args reads it"
     end

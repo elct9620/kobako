@@ -3,10 +3,10 @@
 require "test_helper"
 
 # E2E — the socket options a script sets and reads, through the real Guest
-# Binary against a loopback server, each answering as CRuby's on Linux.
+# Binary against a peer the test holds, each answering as CRuby's on Linux.
 class TestE2ENetworkSocketOptions < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   KEEPALIVE = <<~RUBY
     failed = lambda do |&call|
@@ -86,8 +86,8 @@ class TestE2ENetworkSocketOptions < Minitest::Test
 
   # @behavior NW-124
   def test_a_script_tunes_keepalive_probes_and_buffers_as_linux_takes_them
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(PROBES_AND_BUFFERS, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(PROBES_AND_BUFFERS, port: port)).value
 
       assert_equal [[7200, 75, 9, 65_536, 65_536], %i[einval einval einval einval einval],
                     # mruby's String#inspect spells hex lowercase, where CRuby's is uppercase.
@@ -101,8 +101,8 @@ class TestE2ENetworkSocketOptions < Minitest::Test
 
   # @behavior NW-123
   def test_a_script_sets_and_reads_keepalive_as_cruby_does
-    with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(KEEPALIVE, port: port)).value
+    with_upcase_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(KEEPALIVE, port: port)).value
 
       assert_equal KEEPALIVE_ANSWERS, value,
                    "TCPSocket#setsockopt and #getsockopt of SO_KEEPALIVE must answer as CRuby's on Linux: 0 from " \

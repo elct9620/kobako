@@ -3,12 +3,12 @@
 require "test_helper"
 
 # E2E — the edges where a script's socket answers as CRuby's on Linux, through
-# the real Guest Binary against loopback peers: an empty datagram read as the
-# end of one read, a bind naming no host, option levels and short values, and
-# port 0 that WASI calls invalid.
+# the real Guest Binary against peers the test holds: an empty datagram read
+# as the end of one read, a bind naming no host, option levels and short
+# values, and port 0 that WASI calls invalid.
 class TestE2ENetworkSocketCornersCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
   include UdpLoopback
 
   # Answer each "go" with an empty datagram and each "more" with "next".
@@ -85,10 +85,10 @@ class TestE2ENetworkSocketCornersCruby < Minitest::Test
 
   # @behavior NW-126
   def test_an_option_level_and_a_short_value_answer_as_linuxs
-    with_listening_server do |port|
+    with_idle_peer do |port, mock|
       assert_equal ["Errno::ENOPROTOOPT", "Errno::ENOPROTOOPT", "Errno::ENOPROTOOPT", "Errno::ENOTSUP", 7, 97,
                     "Errno::EINVAL", "Errno::EINVAL", "Errno::ENOPROTOOPT", "Errno::ENOPROTOOPT"],
-                   loopback_sandbox(port).eval(format(OPTION_EDGES, port: port)).value,
+                   loopback_sandbox(port, network: mock).eval(format(OPTION_EDGES, port: port)).value,
                    "setsockopt at a level a socket does not take must raise ENOPROTOOPT and getsockopt ENOTSUP, " \
                    "and an IP option shorter than an int must read its first byte, as Linux's do_ip_setsockopt; an " \
                    "empty value, or a short SOL_SOCKET one, raises EINVAL, " \
@@ -106,8 +106,8 @@ class TestE2ENetworkSocketCornersCruby < Minitest::Test
 
   # @behavior NW-099
   def test_port_zero_raises_einval_as_wasi_calls_it_invalid
-    with_listening_server do |port|
-      assert_equal %w[Errno::EINVAL Errno::EINVAL], loopback_sandbox(port).eval(PORT_ZERO).value,
+    with_idle_peer do |port, mock|
+      assert_equal %w[Errno::EINVAL Errno::EINVAL], loopback_sandbox(port, network: mock).eval(PORT_ZERO).value,
                    "TCPSocket.new and UDPSocket#connect to port 0 must raise Errno::EINVAL, where CRuby's dials " \
                    "it, since WASI answers invalid-argument for port 0"
     end

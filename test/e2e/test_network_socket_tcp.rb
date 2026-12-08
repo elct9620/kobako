@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a script connecting with Socket.tcp, through the real Guest Binary
-# against a loopback server: the socket it answers, the block form, a
+# against peers the test holds: the socket it answers, the block form, a
 # refusal, and a lookup's deadline.
 class TestE2ENetworkSocketTcp < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   CONNECTS = <<~RUBY
     plain = Socket.tcp("127.0.0.1", %<open>d)
@@ -39,12 +39,11 @@ class TestE2ENetworkSocketTcp < Minitest::Test
   LOOKUP_TIMEOUT_ERROR = ["Errno::ETIMEDOUT", "Connection timed out - user specified timeout"].freeze
 
   # What CONNECTS answers in a Sandbox reaching loopback at +open+ and
-  # +closed+, and `stall.test` at +open+, through a Mock that routes +open+
-  # alone, so a dial to +closed+ is refused whatever listens there on the
-  # host, and holds each lookup of `stall.test` until the run ends.
-  def connects(open, closed)
-    mock = mock_resolving({ "stall.test" => "127.0.0.1" })
-    mock.route("127.0.0.1", open, to: ["127.0.0.1", open])
+  # +closed+, and `stall.test` at +open+, through +mock+, which pairs +open+
+  # alone, so a dial to +closed+ is refused, and holds each lookup of
+  # `stall.test` until the run ends.
+  def connects(mock, open, closed)
+    mock.resolve("stall.test", to: "127.0.0.1")
     sandbox = loopback_sandbox(open, closed, network: mock, timeout: 10).network(:stall) do |net|
       net.endpoint "stall.test", port: open, protocol: :tcp, addresses: [:local]
     end
@@ -53,11 +52,11 @@ class TestE2ENetworkSocketTcp < Minitest::Test
 
   # @behavior NW-143
   def test_a_script_connects_with_socket_tcp_as_crubys
-    with_listening_server do |open|
+    with_peers(nil, count: 2) do |open, mock|
       closed = other_port(open)
       assert_equal [["TCPSocket", false, open], false, true,
                     ["Errno::ECONNREFUSED", "Connection refused - connect(2) for 127.0.0.1:#{closed}"],
-                    "Socket::ResolutionError", [LOOKUP_TIMEOUT_ERROR, LOOKUP_TIMEOUT_ERROR]], connects(open, closed),
+                    "Socket::ResolutionError", [LOOKUP_TIMEOUT_ERROR] * 2], connects(mock, open, closed),
                    "Socket.tcp must answer a connected TCPSocket, close the block's socket after it and answer the " \
                    "block's value, name a refused end as host:port, and read resolv_timeout: as a deadline: a " \
                    "lookup still waiting at it raises Errno::ETIMEDOUT, and a negative one is already past, so " \

@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a script's TCP socket read and written without waiting, through the
-# real Guest Binary against a loopback server: what answers before bytes
-# come, what a buffer holds back, the end, and a full socket.
+# real Guest Binary against loopback peers: what answers before bytes come,
+# what a buffer holds back, the end, and a full socket.
 class TestE2ENetworkSocketNonblock < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
   include UdpLoopback
 
   READS = <<~RUBY.freeze
@@ -44,8 +44,8 @@ class TestE2ENetworkSocketNonblock < Minitest::Test
 
   # @behavior NW-129 IO-047
   def test_a_tcp_socket_reads_without_waiting_as_crubys
-    with_answering_server("ab\ncd") do |port|
-      value = loopback_sandbox(port).eval(format(READS, port: port)).value
+    with_answering_peers("ab\ncd") do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(READS, port: port)).value
 
       assert_equal READ_ANSWERS, value,
                    "TCPSocket#read_nonblock and #recv_nonblock before bytes come must raise IO::EAGAINWaitReadable " \

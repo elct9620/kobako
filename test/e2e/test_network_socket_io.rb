@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a script's socket as the IO CRuby's is, through the real Guest Binary
-# against a loopback server: the reads that share what a socket holds, the
-# calls a socket has no answer for, and a reset stream.
+# against a peer the test holds: the reads that share what a socket holds,
+# the calls a socket has no answer for, and a reset stream.
 class TestE2ENetworkSocketIo < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   READS = <<~RUBY
     socket = TCPSocket.new("127.0.0.1", %<port>d)
@@ -21,8 +21,8 @@ class TestE2ENetworkSocketIo < Minitest::Test
 
   # @behavior NW-095
   def test_a_tcp_socket_reads_through_what_it_holds_as_crubys_io_does
-    with_answering_server("l1\nl2\nl3\nl4\nl5\n") do |port|
-      value = loopback_sandbox(port).eval(format(READS, port: port)).value
+    with_answering_peers("l1\nl2\nl3\nl4\nl5\n") do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(READS, port: port)).value
 
       assert_equal [false, "l1", "l2\n", "l2\n", "l3\n", %W[l4\n l5\n], [], true], value,
                    "TCPSocket#eof?, #gets(chomp: true), #read(n, buf), #gets, #each_line, and #readlines must " \
@@ -60,8 +60,8 @@ class TestE2ENetworkSocketIo < Minitest::Test
   # @behavior NW-096
   # @behavior NW-169
   def test_a_socket_has_no_position_sync_or_copy
-    with_answering_server("") do |port|
-      value = loopback_sandbox(port).eval(format(NO_POSITION, port: port)).value
+    with_answering_peers("") do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(NO_POSITION, port: port)).value
 
       answers = (["Errno::ESPIPE"] * 3) + (["Errno::EINVAL"] * 2) + [nil, true, false, false] + (["NoMethodError"] * 2)
       closed = (["IOError"] * 6) + ["NotImplementedError"]
@@ -86,8 +86,8 @@ class TestE2ENetworkSocketIo < Minitest::Test
   # @behavior NW-097
   # @behavior NW-230
   def test_a_reset_stream_read_raises_econnreset
-    with_resetting_server do |port|
-      value = loopback_sandbox(port).eval(format(RESET_READ, port: port)).value
+    with_resetting_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(RESET_READ, port: port)).value
 
       assert_equal "Errno::ECONNRESET", value,
                    "TCPSocket#read from a server that resets the connection must raise Errno::ECONNRESET"
@@ -110,8 +110,8 @@ class TestE2ENetworkSocketIo < Minitest::Test
 
   # @behavior NW-110
   def test_io_select_takes_what_converts_to_an_io
-    with_listening_server do |port|
-      value = loopback_sandbox(port).eval(format(CONVERTED_IO, port: port)).value
+    with_idle_peer do |port, mock|
+      value = loopback_sandbox(port, network: mock).eval(format(CONVERTED_IO, port: port)).value
 
       assert_equal [true, "TypeError", "TypeError", "Errno::ENOTSUP"], value,
                    "IO.select must answer an object whose to_io is a TCPSocket ready as it was given, raise " \

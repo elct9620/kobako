@@ -2,11 +2,12 @@
 
 require "test_helper"
 
-# E2E — a script's TCPSocket through the real Guest Binary against a loopback
-# server: what an endpoint admits, and what a connect policy refuses.
+# E2E — a script's TCPSocket through the real Guest Binary: what an endpoint
+# admits, as far as a loopback server on the host, and what a connect policy
+# refuses, against peers the test holds.
 class TestE2ENetworkTcp < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   PING = <<~RUBY
     socket = TCPSocket.new("127.0.0.1", %<port>d)
@@ -26,12 +27,9 @@ class TestE2ENetworkTcp < Minitest::Test
     end
   RUBY
 
-  # Run CONNECT in +sandbox+ to +port+, then connect once from the host so the
-  # server's accept returns whatever the guest did.
+  # What CONNECT answers in +sandbox+ to +port+.
   def connect_from(sandbox, port)
-    value = sandbox.eval(format(CONNECT, port: port)).value
-    TCPSocket.new("127.0.0.1", port).close
-    value
+    sandbox.eval(format(CONNECT, port: port)).value
   end
 
   # @behavior NW-016
@@ -46,8 +44,8 @@ class TestE2ENetworkTcp < Minitest::Test
 
   # @behavior NW-017
   def test_a_tcp_socket_to_an_address_no_endpoint_names_raises_eacces
-    with_upcase_server do |port|
-      assert_equal :refused, connect_from(loopback_sandbox(other_port(port)), port),
+    with_idle_peer do |port, mock|
+      assert_equal :refused, connect_from(loopback_sandbox(other_port(port), network: mock), port),
                    "TCPSocket to a port no endpoint names must raise Errno::EACCES"
     end
   end
@@ -68,8 +66,9 @@ class TestE2ENetworkTcp < Minitest::Test
 
   # @behavior NW-021
   def test_a_connect_policy_block_refuses_a_tcp_socket_the_endpoints_allow
-    with_upcase_server do |port|
-      sandbox = loopback_sandbox(port).network(:guard) { |net| net.policy(:connect) { |c| c.port != port } }
+    with_idle_peer do |port, mock|
+      sandbox = loopback_sandbox(port, network: mock)
+                .network(:guard) { |net| net.policy(:connect) { |c| c.port != port } }
 
       assert_equal :refused, connect_from(sandbox, port),
                    "TCPSocket a net.policy(:connect) block refuses must raise Errno::EACCES"
@@ -77,7 +76,7 @@ class TestE2ENetworkTcp < Minitest::Test
   end
 
   # Connects once more after rescuing every failure, so a run that went on
-  # reaches the listener with no Service call that would itself end the run.
+  # dials its peer with no Service call that would itself end the run.
   RESCUING_CONNECT = <<~RUBY
     begin; TCPSocket.new("127.0.0.1", 9); rescue Exception; end
     TCPSocket.new("127.0.0.1", %<port>d)
@@ -85,23 +84,20 @@ class TestE2ENetworkTcp < Minitest::Test
 
   # @behavior NW-083
   def test_an_interrupt_a_connect_policy_raises_ends_the_run
-    listener = TCPServer.new("127.0.0.1", 0)
-    port = listener.addr[1]
-
-    assert_raises(Interrupt,
-                  "an Interrupt from a connect? policy through Sandbox#eval must raise in the Host App") do
-      interrupting_sandbox(port).eval(format(RESCUING_CONNECT, port: port))
+    with_idle_peer do |port, mock|
+      assert_raises(Interrupt,
+                    "an Interrupt from a connect? policy through Sandbox#eval must raise in the Host App") do
+        interrupting_sandbox(port, mock).eval(format(RESCUING_CONNECT, port: port))
+      end
+      assert_empty mock.dialed_addresses,
+                   "an Interrupt from a connect? policy through Sandbox#eval must end the run before its next connect"
     end
-    assert_nil listener.wait_readable(0.5),
-               "an Interrupt from a connect? policy through Sandbox#eval must end the run before its next connect"
-  ensure
-    listener&.close
   end
 
-  # A Sandbox reaching port 9 and +port+ on loopback, whose connect? policy
-  # raises Interrupt for port 9 alone.
-  def interrupting_sandbox(port)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:local) do |net|
+  # A Sandbox reaching port 9 and +port+ on loopback through +mock+, whose
+  # connect? policy raises Interrupt for port 9 alone.
+  def interrupting_sandbox(port, mock)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).network(:local) do |net|
       [9, port].each { |each| net.endpoint "127.0.0.1", port: each, protocol: :tcp, addresses: [:local] }
       net.policy(:connect) { |connection| connection.port == 9 ? raise(Interrupt) : true }
     end
@@ -110,8 +106,8 @@ class TestE2ENetworkTcp < Minitest::Test
   # @behavior NW-021
   def test_an_entry_connect_policy_is_handed_the_connection_the_guest_named
     recorder = RecordsConnections.new
-    with_upcase_server do |port|
-      loopback_sandbox(port).network(:audit, recorder).eval(format(PING, port: port))
+    with_upcase_peer do |port, mock|
+      loopback_sandbox(port, network: mock).network(:audit, recorder).eval(format(PING, port: port))
 
       assert_equal [Kobako::Network::Connection.new(host: "127.0.0.1", port: port, protocol: :tcp)],
                    recorder.seen,
