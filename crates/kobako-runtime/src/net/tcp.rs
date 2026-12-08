@@ -1358,9 +1358,8 @@ mod tests {
         use crate::trace::{Recorder, TraceBuffer, EXCEPTION};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open = listener.local_addr().unwrap();
-        let closed = TcpListener::bind("127.0.0.1:0")
-            .and_then(|gone| gone.local_addr())
-            .expect("a loopback port nothing listens on");
+        // A privileged port no test can bind, so the connect is refused.
+        let closed = SocketAddr::from(([127, 0, 0, 1], 1));
         let net = loopback(&[open.port(), closed.port()], None);
         let exit_of = |to: SocketAddr| {
             let buffer = Arc::new(TraceBuffer::new());
