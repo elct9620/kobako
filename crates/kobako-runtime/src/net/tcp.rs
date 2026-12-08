@@ -13,7 +13,6 @@ use std::time::Duration;
 use socket2::{SockRef, TcpKeepalive};
 
 use super::connections::{ConnectionBudget, OpenConnections, Place};
-use super::family::ProtocolFamily;
 use super::namespace::Namespace;
 use super::reactor::{Reactor, Ready, Registration};
 use super::skbuff::SkBuffHead;
@@ -21,6 +20,7 @@ use super::socket::{
     connect4, ensure_within, filter, filter_with, set_hop_limit, take_connect_outcome, BindHash,
     Buffers, Destination, InetSock, ProtoOps, SkState, SockOpt,
 };
+use super::stack::Stack;
 use crate::network::{Protocol, Ruleset};
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::vfs::PollMask;
@@ -148,14 +148,14 @@ pub struct TcpSock {
     state: Mutex<State>,
     /// What a guest's poll waits on.
     wait: Arc<WaitQueueHead>,
-    family: Arc<dyn ProtocolFamily>,
+    stack: Arc<dyn Stack>,
     this: Weak<Self>,
 }
 
 impl TcpSock {
-    /// A socket connected to nothing, which connects through `family`, as
+    /// A socket connected to nothing, which connects through `stack`, as
     /// `inet_create` makes one; its queues hold what their buffers allow.
-    pub(crate) fn new(family: Arc<dyn ProtocolFamily>) -> Arc<Self> {
+    pub(crate) fn new(stack: Arc<dyn Stack>) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             state: Mutex::new(State {
                 phase: Phase::Unconnected,
@@ -176,7 +176,7 @@ impl TcpSock {
                 connect_span: None,
             }),
             wait: Arc::default(),
-            family,
+            stack,
             this: this.clone(),
         })
     }
@@ -254,7 +254,7 @@ impl TcpSock {
         self.check_state()?;
         self.state().inet.place = Some(place.clone());
         self.connect_from_port(ports, || {
-            let real = filter_with(ruleset, &*self.family, dest, Protocol::Http)?;
+            let real = filter_with(ruleset, &*self.stack, dest, Protocol::Http)?;
             spend()?;
             self.start_connect(&mut self.state(), real, real);
             Ok(())
@@ -302,7 +302,7 @@ impl TcpSock {
     /// stopped meanwhile is replaced, not waited on.
     fn dial_host(&self, state: &mut State, addr: SocketAddr) {
         let outcome = Reactor::current().and_then(|reactor| {
-            let stream = self.family.connect(addr)?;
+            let stream = self.stack.connect(addr)?;
             // The guest's own setsockopt already took each option, so one the
             // host socket refuses as it dials is no part of the connect's
             // outcome, which is what the guest reads.
@@ -1031,7 +1031,7 @@ mod tests {
         assert_eq!(
             nodelay,
             Some(false),
-            "a guest's TCP socket connected through the Protocol Family must leave the stream's \
+            "a guest's TCP socket connected through the network stack must leave the stream's \
              TCP_NODELAY off, as Linux's tcp_init_sock does, since WASI gives the guest no \
              option to set it"
         );
@@ -1088,7 +1088,7 @@ mod tests {
             (before, dialed, after),
             ((1, None), Some(true), (0, Some(false))),
             "SO_KEEPALIVE set before a connect must be held by the socket and reach the host \
-             stream the Protocol Family dials; set once connected, it must reach that stream at \
+             stream the network stack dials; set once connected, it must reach that stream at \
              once"
         );
     }
@@ -1244,10 +1244,10 @@ mod tests {
         let (connected, _file, _peer) = connected_socket();
         let udp_peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let udp = crate::net::UdpSock::new();
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         let at = udp_peer.local_addr().unwrap();
         udp.dial(
-            &family,
+            &stack,
             at,
             at,
             &OpenConnections::new(None),

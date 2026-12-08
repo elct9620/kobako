@@ -11,9 +11,9 @@ use std::net::{Shutdown, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::connections::{ConnectionBudget, OpenConnections};
-use super::family::ProtocolFamily;
 use super::namespace::Namespace;
 use super::reactor::{Reactor, Ready, Registration};
+use super::stack::Stack;
 use crate::network::Protocol;
 use socket2::SockRef;
 
@@ -94,16 +94,16 @@ impl UdpSock {
         })
     }
 
-    /// Point the host socket at `addr` through `family`, the guest having
+    /// Point the host socket at `addr` through `stack`, the guest having
     /// named `peer`, the host socket watched by the reactor; it counts against
     /// `open_connections` and the process until released, and each dial
-    /// spends one of `budget` before it reaches the family; a full count or a
+    /// spends one of `budget` before it reaches the stack; a full count or a
     /// spent budget answers `EAGAIN`. Connecting again moves the peer and
     /// keeps the place, and within one family the host socket and its port,
     /// as `__ip4_datagram_connect` repoints a socket.
     pub(crate) fn dial(
         &self,
-        family: &Arc<dyn ProtocolFamily>,
+        stack: &Arc<dyn Stack>,
         addr: SocketAddr,
         peer: SocketAddr,
         open_connections: &Arc<OpenConnections>,
@@ -113,15 +113,15 @@ impl UdpSock {
         budget.spend()?;
         {
             let mut state = self.state();
-            // The host socket repoints within its family, where the family
+            // The host socket repoints within its family, where the stack
             // routes `addr` to, or a fresh one is made.
             let target = match state.host.as_ref() {
                 Some((socket, _)) => {
                     let local = socket
                         .local_addr()
                         .map_err(|err| Errno::from_io_error(&err))?;
-                    family
-                        .route_datagram(local, addr)
+                    stack
+                        .route_connect(local, addr)
                         .map_err(|err| Errno::from_io_error(&err))?
                 }
                 None => None,
@@ -141,8 +141,8 @@ impl UdpSock {
             }
         }
         let reactor = Reactor::current().map_err(|err| Errno::from_io_error(&err))?;
-        let host = family
-            .connect_datagram(addr)
+        let host = stack
+            .datagram_connect(addr)
             .map_err(|err| Errno::from_io_error(&err))?;
         // The guest's own setsockopt already took the hop limit, so a host
         // socket refusing it as it dials is no part of the connect's
@@ -282,7 +282,7 @@ impl ProtoOps for UdpSock {
             .map_err(|_| Errno::WouldBlock)?;
         let real = filter(net, &dest, Protocol::Udp)?;
         self.dial(
-            net.family(),
+            net.stack(),
             real,
             addr,
             net.open_connections(),
@@ -458,9 +458,9 @@ mod tests {
     /// A socket connected to `addr` through the host.
     fn connected_socket(addr: SocketAddr) -> Arc<UdpSock> {
         let sock = UdpSock::new();
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         sock.dial(
-            &family,
+            &stack,
             addr,
             addr,
             &OpenConnections::new(None),
@@ -519,9 +519,9 @@ mod tests {
             .expect("a hop limit Linux takes");
         sock.setsockopt(SockOpt::RcvBuf, 1000).unwrap();
         sock.setsockopt(SockOpt::SndBuf, 1000).unwrap();
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         sock.dial(
-            &family,
+            &stack,
             addr,
             addr,
             &OpenConnections::new(None),
@@ -567,9 +567,9 @@ mod tests {
         let addr = peer.local_addr().unwrap();
         let sock = UdpSock::new();
         sock.setsockopt(SockOpt::RcvBuf, 1000).unwrap();
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         sock.dial(
-            &family,
+            &stack,
             addr,
             addr,
             &OpenConnections::new(None),
@@ -600,9 +600,9 @@ mod tests {
         let addr = peer.local_addr().unwrap();
         let sock = UdpSock::new();
         sock.setsockopt(SockOpt::RcvBuf, 1000).unwrap();
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         sock.dial(
-            &family,
+            &stack,
             addr,
             addr,
             &OpenConnections::new(None),
@@ -856,9 +856,9 @@ mod tests {
         let local = stop_reactor_for(&sock);
         first.send_to(b"one", local).unwrap();
         wait_until_queued(&sock);
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         sock.dial(
-            &family,
+            &stack,
             at_second,
             at_second,
             &OpenConnections::new(None),
@@ -895,9 +895,9 @@ mod tests {
         let local = stop_reactor_for(&sock);
         first.send_to(b"one", local).unwrap();
         wait_until_queued(&sock);
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         sock.dial(
-            &family,
+            &stack,
             at_second,
             at_second,
             &OpenConnections::new(None),
@@ -929,12 +929,12 @@ mod tests {
         let mock = Arc::new(crate::net::Mock::default());
         mock.route(IpProtocol::Udp, to_first, first.local_addr().unwrap());
         mock.route(IpProtocol::Udp, to_second, second.local_addr().unwrap());
-        let family: Arc<dyn ProtocolFamily> = mock.clone();
+        let stack: Arc<dyn Stack> = mock.clone();
         let sock = UdpSock::new();
         let (cap, budget) = (OpenConnections::new(None), ConnectionBudget::new(None));
-        sock.dial(&family, to_first, to_first, &cap, &budget)
+        sock.dial(&stack, to_first, to_first, &cap, &budget)
             .expect("a routed socket connects");
-        let again = sock.dial(&family, to_second, to_second, &cap, &budget);
+        let again = sock.dial(&stack, to_second, to_second, &cap, &budget);
         wait_for(|table| sock.poll(table), PollMask::OUT);
         let sent = sock.sendmsg(b"ping");
         second
@@ -964,16 +964,16 @@ mod tests {
         mock.route(IpProtocol::Udp, to_x, peer.local_addr().unwrap());
         mock.route(IpProtocol::Udp, to_y, peer.local_addr().unwrap());
         mock.refuse(IpProtocol::Udp, to_z, Errno::AddressNotAvailable);
-        let family: Arc<dyn ProtocolFamily> = mock.clone();
+        let stack: Arc<dyn Stack> = mock.clone();
         let (cap, budget) = (OpenConnections::new(None), ConnectionBudget::new(None));
         let socket = || UdpSock::new();
         let (first, second, third) = (socket(), socket(), socket());
         let answers = [
-            first.dial(&family, to_x, to_x, &cap, &budget),
-            first.dial(&family, to_y, to_y, &cap, &budget),
-            second.dial(&family, to_y, to_y, &cap, &budget),
-            first.dial(&family, to_z, to_z, &cap, &budget),
-            third.dial(&family, to_z, to_z, &cap, &budget),
+            first.dial(&stack, to_x, to_x, &cap, &budget),
+            first.dial(&stack, to_y, to_y, &cap, &budget),
+            second.dial(&stack, to_y, to_y, &cap, &budget),
+            first.dial(&stack, to_z, to_z, &cap, &budget),
+            third.dial(&stack, to_z, to_z, &cap, &budget),
         ];
         for sock in [first, second, third] {
             sock.release();
@@ -1001,7 +1001,7 @@ mod tests {
     fn a_socket_connected_again_keeps_its_place() {
         let first = UdpSocket::bind("127.0.0.1:0").unwrap();
         let second = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let family: Arc<dyn ProtocolFamily> = Arc::new(HostInet);
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
         let cap = OpenConnections::new(Some(1));
         let sock = UdpSock::new();
         let at = |peer: &UdpSocket| peer.local_addr().unwrap();
@@ -1014,9 +1014,9 @@ mod tests {
                 .ok()
         };
         let budget = ConnectionBudget::new(None);
-        let once = sock.dial(&family, at(&first), at(&first), &cap, &budget);
+        let once = sock.dial(&stack, at(&first), at(&first), &cap, &budget);
         let first_heard = heard_by(&first);
-        let again = sock.dial(&family, at(&second), at(&second), &cap, &budget);
+        let again = sock.dial(&stack, at(&second), at(&second), &cap, &budget);
         let second_heard = heard_by(&second);
         sock.release();
         assert_eq!(

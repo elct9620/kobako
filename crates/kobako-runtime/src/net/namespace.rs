@@ -1,6 +1,6 @@
 //! The network namespace one Invocation's entries make, as Linux's `struct
 //! net` holds the rules every socket of a namespace passes, the ports its
-//! sockets hold, and the family that dials it. It also holds the virtual
+//! sockets hold, and the stack that dials it. It also holds the virtual
 //! addresses a lookup hands out, one for each real address the name resolved
 //! to, which the socket layer's `connect4` reads, so no name is ever resolved
 //! twice.
@@ -13,7 +13,7 @@ use super::egress::EgressProxy;
 use super::http::{HyperOutbound, Outbound};
 use super::lookup::{LookupError, NameLookup, Resolver};
 use super::socket::{BindHash, LOCAL_ADDRESS, VIRTUAL_BASE, VIRTUAL_SIZE};
-use super::{Backends, OpenConnections, ProtocolFamily, TcpSock};
+use super::{Backends, OpenConnections, Stack, TcpSock};
 use crate::network::{EntryError, Name, Network, Protocol, Ruleset};
 use crate::policy::Policy;
 
@@ -30,7 +30,7 @@ pub struct Namespace {
     resolve: Vec<Arc<dyn for<'a> Policy<Name<'a>>>>,
     /// The HTTP layer's request policies and bound credentials.
     egress: EgressProxy,
-    family: Arc<dyn ProtocolFamily>,
+    stack: Arc<dyn Stack>,
     resolver: Arc<dyn Resolver>,
     outbound: Arc<dyn Outbound>,
     open_connections: Arc<OpenConnections>,
@@ -143,7 +143,7 @@ impl Namespace {
                 request: policies.iter().filter_map(|p| p.request.clone()).collect(),
                 bindings,
             },
-            family: backends.family().clone(),
+            stack: backends.stack().clone(),
             resolver: backends.resolver().clone(),
             outbound: Arc::new(HyperOutbound::new()),
             open_connections,
@@ -255,9 +255,9 @@ impl Namespace {
             .cloned()
     }
 
-    /// The Protocol Family this namespace's sockets reach the host through.
-    pub(crate) fn family(&self) -> &Arc<dyn ProtocolFamily> {
-        &self.family
+    /// The network stack this namespace's sockets reach the host through.
+    pub(crate) fn stack(&self) -> &Arc<dyn Stack> {
+        &self.stack
     }
 
     /// The open connections this namespace's sockets count against.
@@ -289,17 +289,17 @@ impl Namespace {
 
 #[cfg(test)]
 impl Namespace {
-    /// The namespace `network` alone makes, dialing through `family`, which
+    /// The namespace `network` alone makes, dialing through `stack`, which
     /// also looks names up, and sending through `outbound`, with no
     /// connection limit; its endpoints must compile.
-    pub(crate) fn for_network<F: ProtocolFamily + Resolver + 'static>(
+    pub(crate) fn for_network<F: Stack + Resolver + 'static>(
         network: &Network,
-        family: Arc<F>,
+        stack: Arc<F>,
         outbound: Arc<dyn Outbound>,
     ) -> Self {
         Self::new(
             [network],
-            &Backends::new(family.clone(), family),
+            &Backends::new(stack.clone(), stack),
             OpenConnections::new(None),
             None,
         )
@@ -322,10 +322,10 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use super::super::family::testing::CountsDials;
     use super::super::http::{HttpError, OutgoingRequest, Scheme};
     use super::super::lookup::resolve;
     use super::super::socket::{sys_bind, sys_connect, AddressFamily};
+    use super::super::stack::testing::CountsDials;
     use super::super::UdpSock;
     use super::*;
     use crate::cred::Cred;
@@ -398,10 +398,10 @@ mod tests {
                 Network::new(format!("entry{index}"), Arc::new(entry)).unwrap()
             })
             .collect::<Vec<_>>();
-        let family = Arc::new(CountsDials::default());
+        let stack = Arc::new(CountsDials::default());
         let namespace = Namespace::new(
             &networks,
-            &Backends::new(family.clone(), family.clone()),
+            &Backends::new(stack.clone(), stack.clone()),
             OpenConnections::new(open),
             total,
         )
@@ -409,7 +409,7 @@ mod tests {
         let grants = networks.into_iter().map(Grant::Network).collect::<Vec<_>>();
         let cred =
             restrict_self(&prepare_creds(modules, None), &grants).expect("every Mount stands");
-        (namespace, cred, family, seen)
+        (namespace, cred, stack, seen)
     }
 
     /// An http entry for `::1` and `127.0.0.1` with a credential, counting how
@@ -497,10 +497,10 @@ mod tests {
     // @behavior NW-022
     #[test]
     fn a_connect_past_the_sandboxs_cap_answers_eagain() {
-        let (namespace, cred, family, _) = limited_namespace(&[true], Some(0), None, &[]);
+        let (namespace, cred, stack, _) = limited_namespace(&[true], Some(0), None, &[]);
         let answer = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap());
         assert!(
-            matches!(answer, Err(Errno::WouldBlock)) && family.dials() == 0,
+            matches!(answer, Err(Errno::WouldBlock)) && stack.dials() == 0,
             "a socket's connect past the Sandbox's cap must answer EAGAIN, dialing nothing"
         );
     }
@@ -546,10 +546,10 @@ mod tests {
                 .with_protocol(Protocol::Tcp),
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(CountsDials::default());
+        let stack = Arc::new(CountsDials::default());
         let namespace = Namespace::new(
             [&network],
-            &Backends::new(family.clone(), family.clone()),
+            &Backends::new(stack.clone(), stack.clone()),
             OpenConnections::new(None),
             Some(1),
         )
@@ -563,10 +563,10 @@ mod tests {
             "the request answering, so its dial never settled",
             || exchange.response().is_some(),
         );
-        let dialed = family.dials();
+        let dialed = stack.dials();
         let socket = dial(&namespace, &cred, "127.0.0.1:4568".parse().unwrap());
         assert_eq!(
-            (dialed, socket.err(), family.dials()),
+            (dialed, socket.err(), stack.dials()),
             (1, Some(Errno::WouldBlock), 1),
             "a socket's connect after an HTTP request spent the Invocation's connection limit of \
              1 must answer EAGAIN and dial nothing"
@@ -727,13 +727,13 @@ mod tests {
     // @behavior NW-018
     #[test]
     fn a_connect_policy_refuses_what_the_endpoints_allow() {
-        let (namespace, cred, family, seen) = namespace(&[true, false]);
+        let (namespace, cred, stack, seen) = namespace(&[true, false]);
         let answer = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap());
         let datagram = dial_datagram(&namespace, &cred, Some("127.0.0.1:4568".parse().unwrap()));
         assert!(
             matches!(answer, Err(Errno::PermissionDenied))
                 && matches!(datagram, Err(Errno::PermissionDenied))
-                && family.dials() == 0,
+                && stack.dials() == 0,
             "a TCP or UDP socket's connect to an address an endpoint admits must refuse with \
              EACCES, dialing nothing, once any entry's connect policy refuses"
         );
@@ -752,12 +752,12 @@ mod tests {
     // @behavior NW-018
     #[test]
     fn a_connect_every_policy_allows_dials_the_address() {
-        let (namespace, cred, family, _) = namespace(&[true, true]);
+        let (namespace, cred, stack, _) = namespace(&[true, true]);
         let sock = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap())
             .expect("every policy allows");
         settle(&sock);
         assert_eq!(
-            family.dials(),
+            stack.dials(),
             1,
             "a socket's connect every connect policy allows must dial the address once"
         );
@@ -765,8 +765,8 @@ mod tests {
 
     // @behavior NW-151
     #[test]
-    fn the_hooks_judge_what_the_guest_named_before_its_family_and_translation() {
-        let (namespace, cred, family, seen) = namespace(&[true]);
+    fn the_hooks_judge_what_the_guest_named_before_its_stack_and_translation() {
+        let (namespace, cred, stack, seen) = namespace(&[true]);
         let ipv6 = dial(&namespace, &cred, "[::1]:4567".parse().unwrap()).err();
         let unmapped = dial(&namespace, &cred, "198.18.5.5:4567".parse().unwrap()).err();
         let sock = UdpSock::new();
@@ -778,7 +778,7 @@ mod tests {
             .map(|(host, _, _)| host.clone())
             .collect::<Vec<_>>();
         assert_eq!(
-            (ipv6, unmapped, bound, judged, family.dials()),
+            (ipv6, unmapped, bound, judged, stack.dials()),
             (
                 Some(Errno::AddressFamilyNotSupported),
                 Some(Errno::PermissionDenied),
@@ -804,19 +804,19 @@ mod tests {
     // @behavior NW-019
     #[test]
     fn a_security_module_refuses_before_any_entry_policy() {
-        let (namespace, cred, family, seen) =
+        let (namespace, cred, stack, seen) =
             limited_namespace(&[true], None, None, &[Arc::new(RefusesConnects)]);
         let answer = dial(&namespace, &cred, "127.0.0.1:4567".parse().unwrap());
         assert!(
             matches!(answer, Err(Errno::PermissionDenied))
                 && seen.lock().unwrap().is_empty()
-                && family.dials() == 0,
+                && stack.dials() == 0,
             "a Wasm Driver's security module refusing socket_connect must refuse before any \
              entry's connect policy is asked, dialing nothing"
         );
     }
 
-    /// A family resolving every name to what `answers` holds, counting each
+    /// A stack resolving every name to what `answers` holds, counting each
     /// lookup, recording each address dialed, and holding `local` as the
     /// host's own addresses, unless `local_unreadable` says it cannot read
     /// them.
@@ -829,13 +829,13 @@ mod tests {
         local_unreadable: bool,
     }
 
-    impl ProtocolFamily for ResolvesNames {
+    impl Stack for ResolvesNames {
         fn connect(&self, addr: SocketAddr) -> io::Result<std::net::TcpStream> {
             self.dials.lock().unwrap().push(addr);
             Err(io::ErrorKind::ConnectionRefused.into())
         }
 
-        fn local_addresses(&self) -> io::Result<Vec<IpAddr>> {
+        fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
             match self.local_unreadable {
                 true => Err(io::ErrorKind::PermissionDenied.into()),
                 false => Ok(self.local.clone()),
@@ -850,12 +850,12 @@ mod tests {
         }
     }
 
-    /// A namespace of `endpoints` over `family`, its one entry refusing to
+    /// A namespace of `endpoints` over `stack`, its one entry refusing to
     /// resolve `refused`.
     fn resolving_namespace(
         endpoints: Vec<Endpoint>,
         refused: &'static str,
-        family: Arc<ResolvesNames>,
+        stack: Arc<ResolvesNames>,
     ) -> Namespace {
         let mut entry = crate::network::Builder::default();
         endpoints.into_iter().for_each(|endpoint| {
@@ -863,7 +863,7 @@ mod tests {
         });
         entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
         let network = Network::new("names", Arc::new(entry)).unwrap();
-        Namespace::for_network(&network, family, Arc::new(crate::net::HyperOutbound::new()))
+        Namespace::for_network(&network, stack, Arc::new(crate::net::HyperOutbound::new()))
     }
 
     fn tcp(host: &str, port: u16) -> Endpoint {
@@ -886,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_asks_the_resolver_the_namespace_was_handed_apart_from_its_family() {
+    fn a_lookup_asks_the_resolver_the_namespace_was_handed_apart_from_its_stack() {
         let resolver = Arc::new(ResolvesNames {
             answers: Mutex::new(vec!["10.0.0.1".parse().unwrap()]),
             ..ResolvesNames::default()
@@ -906,7 +906,7 @@ mod tests {
             (answer, resolver.lookups.load(Ordering::SeqCst)),
             (Ok(vec!["10.0.0.1".parse().unwrap()]), 1),
             "a guest's lookup must ask the Resolver its network was made with, apart from the \
-             Protocol Family that dials, and answer what that Resolver answered"
+             network stack that dials, and answer what that Resolver answered"
         );
     }
 
@@ -935,11 +935,11 @@ mod tests {
     // @behavior NW-024
     #[test]
     fn a_name_no_endpoint_names_or_a_policy_refuses_answers_nxdomain_unasked() {
-        let family = Arc::new(ResolvesNames::default());
+        let stack = Arc::new(ResolvesNames::default());
         let namespace = resolving_namespace(
             vec![tcp("cache.internal", 6379), tcp("*.example.com", 443)],
             "blocked.example.com",
-            family.clone(),
+            stack.clone(),
         );
         let answers = ["other.internal", "blocked.example.com", "example.com"]
             .map(|name| wait_for_answer(&resolve(&namespace, name).unwrap()));
@@ -947,7 +947,7 @@ mod tests {
             answers
                 .iter()
                 .all(|answer| *answer == Err(LookupError::NoName))
-                && family.lookups.load(Ordering::SeqCst) == 0,
+                && stack.lookups.load(Ordering::SeqCst) == 0,
             "a guest's lookup of a name no endpoint names, one a resolve policy refuses, or a \
              wildcard's own apex must answer name-unresolvable without asking the resolver, got \
              {answers:?}"
@@ -957,11 +957,11 @@ mod tests {
     // @behavior NW-250
     #[test]
     fn a_name_no_dns_query_carries_answers_nxdomain_unasked() {
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec!["127.0.0.1".parse().unwrap()]),
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(vec![tcp("*.example.com", 443)], "", family.clone());
+        let namespace = resolving_namespace(vec![tcp("*.example.com", 443)], "", stack.clone());
         let name_of = |len: usize| {
             let prefix = vec!["a".repeat(60); 5].join(".");
             format!("{}.example.com", &prefix[..len - ".example.com".len()])
@@ -969,7 +969,7 @@ mod tests {
         let answers =
             [254, 253].map(|len| wait_for_answer(&resolve(&namespace, &name_of(len)).unwrap()));
         assert_eq!(
-            (answers, family.lookups.load(Ordering::SeqCst)),
+            (answers, stack.lookups.load(Ordering::SeqCst)),
             (
                 [
                     Err(LookupError::NoName),
@@ -1023,38 +1023,38 @@ mod tests {
     // @behavior NW-154
     #[test]
     fn a_connect_is_refused_when_the_hosts_own_addresses_cannot_be_read() {
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec!["8.8.8.8".parse().unwrap()]),
             local_unreadable: true,
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(vec![tcp("api.example.com", 443)], "", family.clone());
+        let namespace = resolving_namespace(vec![tcp("api.example.com", 443)], "", stack.clone());
         let cred = prepare_creds(&[], None);
         let mut at = resolve_virtual_address(&namespace, "api.example.com");
         at.set_port(443);
         let answer = dial(&namespace, &cred, at).err();
         assert_eq!(
-            (answer, family.dials.lock().unwrap().len()),
+            (answer, stack.dials.lock().unwrap().len()),
             (Some(Errno::PermissionDenied), 0),
-            "a socket's connect must refuse with EACCES, dialing nothing, when the Protocol \
-             Family cannot read the host's own addresses, rather than judge the name's \
+            "a socket's connect must refuse with EACCES, dialing nothing, when the network \
+             stack cannot read the host's own addresses, rather than judge the name's \
              addresses as if the host had none"
         );
     }
 
-    /// A family resolving every name to `8.8.8.8` that does not say the host's
+    /// A stack resolving every name to `8.8.8.8` that does not say the host's
     /// own addresses, counting how often it dials.
     #[derive(Default)]
-    struct SaysNoLocalAddresses(AtomicUsize);
+    struct SaysNoInterfaceAddrs(AtomicUsize);
 
-    impl ProtocolFamily for SaysNoLocalAddresses {
+    impl Stack for SaysNoInterfaceAddrs {
         fn connect(&self, _addr: SocketAddr) -> io::Result<std::net::TcpStream> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Err(io::ErrorKind::ConnectionRefused.into())
         }
     }
 
-    impl Resolver for SaysNoLocalAddresses {
+    impl Resolver for SaysNoInterfaceAddrs {
         fn resolve(&self, _name: &str) -> crate::net::Resolving {
             Box::pin(std::future::ready(Ok(vec!["8.8.8.8".parse().unwrap()])))
         }
@@ -1062,14 +1062,14 @@ mod tests {
 
     // @behavior NW-154
     #[test]
-    fn a_connect_is_refused_through_a_family_that_does_not_say_the_hosts_own_addresses() {
-        let family = Arc::new(SaysNoLocalAddresses::default());
+    fn a_connect_is_refused_through_a_stack_that_does_not_say_the_hosts_own_addresses() {
+        let stack = Arc::new(SaysNoInterfaceAddrs::default());
         let mut entry = crate::network::Builder::default();
         entry.endpoint(tcp("api.example.com", 443));
         let network = Network::new("names", Arc::new(entry)).unwrap();
         let namespace = Namespace::for_network(
             &network,
-            family.clone(),
+            stack.clone(),
             Arc::new(crate::net::HyperOutbound::new()),
         );
         let cred = prepare_creds(&[], None);
@@ -1077,9 +1077,9 @@ mod tests {
         at.set_port(443);
         let answer = dial(&namespace, &cred, at).err();
         assert_eq!(
-            (answer, family.0.load(Ordering::SeqCst)),
+            (answer, stack.0.load(Ordering::SeqCst)),
             (Some(Errno::PermissionDenied), 0),
-            "a socket's connect through a Protocol Family that leaves the host's own addresses \
+            "a socket's connect through a network stack that leaves the host's own addresses \
              unsaid must refuse with EACCES, dialing nothing, as one that cannot read them does"
         );
     }
@@ -1087,13 +1087,13 @@ mod tests {
     // @behavior NW-154
     #[test]
     fn a_request_is_refused_when_the_hosts_own_addresses_cannot_be_read() {
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec!["8.8.8.8".parse().unwrap()]),
             local_unreadable: true,
             ..ResolvesNames::default()
         });
         let endpoint = Endpoint::new("api.example.com", 80).unwrap();
-        let namespace = resolving_namespace(vec![endpoint], "", family.clone());
+        let namespace = resolving_namespace(vec![endpoint], "", stack.clone());
         let cred = prepare_creds(&[], None);
         let exchange = crate::net::send(
             &namespace,
@@ -1113,9 +1113,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(
-            (answer, family.dials.lock().unwrap().len()),
+            (answer, stack.dials.lock().unwrap().len()),
             (Some(HttpError::Denied), 0),
-            "an HTTP request must answer Denied, dialing nothing, when the Protocol Family \
+            "an HTTP request must answer Denied, dialing nothing, when the network stack \
              cannot read the host's own addresses"
         );
     }
@@ -1126,14 +1126,14 @@ mod tests {
         let every = (0..MAX_NAMED_ADDRESSES)
             .map(|offset| IpAddr::V4(Ipv4Addr::from(0x0A00_0000 + offset)))
             .collect::<Vec<_>>();
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(every),
             ..ResolvesNames::default()
         });
         let namespace = resolving_namespace(
             vec![tcp("cache.internal", 6379), tcp("db.internal", 5432)],
             "",
-            family.clone(),
+            stack.clone(),
         );
         let handed = |name: &str| {
             let lookup = resolve(&namespace, name).expect("the lookup starts");
@@ -1144,7 +1144,7 @@ mod tests {
                 .map(|addresses| addresses.len())
         };
         let filled = handed("cache.internal");
-        *family.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
+        *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
         let past = handed("db.internal");
         let kept = handed("cache.internal");
         let every = MAX_NAMED_ADDRESSES as usize;
@@ -1159,7 +1159,7 @@ mod tests {
     // @behavior NW-175
     #[test]
     fn a_name_keeps_its_virtual_addresses_and_first_answer_for_the_invocation() {
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec![
                 "127.0.0.1".parse().unwrap(),
                 "127.0.0.2".parse().unwrap(),
@@ -1174,11 +1174,11 @@ mod tests {
         let network = Network::new("names", Arc::new(entry)).unwrap();
         let namespace = Namespace::for_network(
             &network,
-            family.clone(),
+            stack.clone(),
             Arc::new(crate::net::HyperOutbound::new()),
         );
         let first = resolve_virtual_addresses(&namespace, "cache.internal");
-        *family.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
+        *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
         let again = resolve(&namespace, "Cache.Internal.").expect("the lookup starts");
         let answer = wait_for_answer(&again);
         let second = resolve_virtual_addresses(&namespace, "cache.internal");
@@ -1193,9 +1193,9 @@ mod tests {
                 second,
                 answer,
                 refused,
-                family.lookups.load(Ordering::SeqCst),
+                stack.lookups.load(Ordering::SeqCst),
                 namespace.translations.lock().unwrap().entries.len(),
-                family.dials.lock().unwrap().clone()
+                stack.dials.lock().unwrap().clone()
             ),
             (
                 vec![
@@ -1225,7 +1225,7 @@ mod tests {
     // @behavior NW-025
     #[test]
     fn a_name_connects_through_its_virtual_address_to_where_its_endpoint_leads() {
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec![
                 "127.0.0.1".parse().unwrap(),
                 "10.0.0.1".parse().unwrap(),
@@ -1235,7 +1235,7 @@ mod tests {
         });
         let local = tcp("cache.internal", 6379).with_addresses(vec![Addresses::Local]);
         let namespace =
-            resolving_namespace(vec![local, tcp("api.internal", 6379)], "", family.clone());
+            resolving_namespace(vec![local, tcp("api.internal", 6379)], "", stack.clone());
         let cred = prepare_creds(&[], None);
         let at = resolve_virtual_addresses(&namespace, "Cache.Internal.");
         let sock = dial(&namespace, &cred, at[0]).expect("the endpoint leads there");
@@ -1246,7 +1246,7 @@ mod tests {
         assert_eq!(
             (
                 at,
-                family.dials.lock().unwrap().clone(),
+                stack.dials.lock().unwrap().clone(),
                 private,
                 local_refused
             ),
@@ -1284,21 +1284,21 @@ mod tests {
     // @behavior NW-027
     #[test]
     fn a_connect_dials_what_the_lookup_answered_never_resolving_again() {
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec!["10.0.0.1".parse().unwrap()]),
             ..ResolvesNames::default()
         });
         let private = tcp("cache.internal", 6379).with_addresses(vec![Addresses::Private]);
-        let namespace = resolving_namespace(vec![private], "", family.clone());
+        let namespace = resolving_namespace(vec![private], "", stack.clone());
         let at = resolve_virtual_address(&namespace, "cache.internal");
-        *family.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
+        *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
         let cred = prepare_creds(&[], None);
         let sock = dial(&namespace, &cred, at).expect("the endpoint leads there");
         settle(&sock);
         assert_eq!(
             (
-                family.lookups.load(Ordering::SeqCst),
-                family.dials.lock().unwrap().clone()
+                stack.lookups.load(Ordering::SeqCst),
+                stack.dials.lock().unwrap().clone()
             ),
             (1, vec!["10.0.0.1:6379".parse().unwrap()]),
             "a connect to a virtual address must dial the address its lookup answered, never \
@@ -1310,17 +1310,17 @@ mod tests {
     #[test]
     fn the_hosts_own_address_is_local_whatever_registry_classes_it() {
         let own: IpAddr = "93.184.216.34".parse().unwrap();
-        let family = Arc::new(ResolvesNames {
+        let stack = Arc::new(ResolvesNames {
             answers: Mutex::new(vec![own]),
             local: vec![own],
             ..ResolvesNames::default()
         });
-        let namespace = resolving_namespace(vec![tcp("api.example.com", 6379)], "", family.clone());
+        let namespace = resolving_namespace(vec![tcp("api.example.com", 6379)], "", stack.clone());
         let at = resolve_virtual_address(&namespace, "api.example.com");
         let cred = prepare_creds(&[], None);
         assert!(
             matches!(dial(&namespace, &cred, at), Err(Errno::PermissionDenied))
-                && family.dials.lock().unwrap().is_empty(),
+                && stack.dials.lock().unwrap().is_empty(),
             "a name resolving to the host's own public address must be refused by an endpoint \
              leading only to public addresses, since the host's addresses are local"
         );

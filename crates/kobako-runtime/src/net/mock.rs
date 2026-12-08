@@ -1,4 +1,4 @@
-//! A Protocol Family and a Resolver for a Host App's tests: names answer
+//! A network stack and a resolver for a Host App's tests: names answer
 //! from a table, a dial reaches only a route it was given, and each question
 //! is recorded so a test reads back what the guest asked. It stands where
 //! `HostInet` stands, beneath every rule, so the rules judge it alike. It
@@ -12,8 +12,8 @@ use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 
-use super::family::{is_same_family, HostInet, ProtocolFamily};
 use super::lookup::{LookupError, Resolver, Resolving};
+use super::stack::{is_same_family, HostInet, Stack};
 use crate::errno::CarriedErrno;
 use crate::network::Host;
 use crate::Errno;
@@ -155,7 +155,7 @@ impl Drop for Hold<'_> {
     }
 }
 
-impl ProtocolFamily for Mock {
+impl Stack for Mock {
     /// The route's target, through the host's own sockets; an address with
     /// no route is refused, so nothing unrouted reaches the host network.
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
@@ -165,25 +165,21 @@ impl ProtocolFamily for Mock {
     /// The route's target over UDP, refused as it connects when there is
     /// none, so every host answers alike where one would wait for a peer's
     /// ICMP reply.
-    fn connect_datagram(&self, addr: SocketAddr) -> io::Result<UdpSocket> {
-        HostInet.connect_datagram(self.dial(IpProtocol::Udp, addr)?)
+    fn datagram_connect(&self, addr: SocketAddr) -> io::Result<UdpSocket> {
+        HostInet.datagram_connect(self.dial(IpProtocol::Udp, addr)?)
     }
 
     /// The route's target when it lies in the socket's family, recorded as a
     /// dial; one in another family is left for the fresh socket to dial, and
     /// recorded there.
-    fn route_datagram(
-        &self,
-        local: SocketAddr,
-        addr: SocketAddr,
-    ) -> io::Result<Option<SocketAddr>> {
+    fn route_connect(&self, local: SocketAddr, addr: SocketAddr) -> io::Result<Option<SocketAddr>> {
         match self.target_of(IpProtocol::Udp, addr) {
             Ok(target) if !is_same_family(local, target) => Ok(None),
             _ => self.dial(IpProtocol::Udp, addr).map(Some),
         }
     }
 
-    fn local_addresses(&self) -> io::Result<Vec<IpAddr>> {
+    fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
         self.local_addresses
             .clone()
             .ok_or_else(|| io::ErrorKind::Unsupported.into())

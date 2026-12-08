@@ -2,7 +2,7 @@
 //! then resolved on the thread that waits for it, woken through the
 //! lookup's wait queue so the deadline ends the wait. Linux leaves resolution
 //! to userspace, where a process's own query ends with it, so the Resolver is
-//! a backend beside the Protocol Family, and dropping a lookup cancels its
+//! a backend beside the network stack, and dropping a lookup cancels its
 //! query.
 
 use std::collections::HashSet;
@@ -31,7 +31,7 @@ pub(crate) const NS_MAXCDNAME: usize = 255;
 pub type Resolving = Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, LookupError>> + Send>>;
 
 /// What answers a name, as userspace's `getaddrinfo` does in Linux, apart
-/// from the Protocol Family that dials what it answered. The guest's lookups
+/// from the network stack that dials what it answered. The guest's lookups
 /// and the L7 proxy both ask it.
 pub trait Resolver: Send + Sync {
     /// The addresses `name`, a fully qualified name, resolves to. It is
@@ -341,9 +341,9 @@ mod tests {
     use std::time::Duration;
 
     use super::super::connections::open_within;
-    use super::super::family::testing::StallsLookups;
     use super::super::reactor::testing::Tells;
     use super::super::reactor::{Reactor, Ready};
+    use super::super::stack::testing::StallsLookups;
     use super::*;
 
     // @behavior NW-085

@@ -19,7 +19,7 @@ use crate::Errno;
 
 use super::connections::{open, OpenConnections, Place};
 use super::namespace::TcpSockets;
-use super::{Namespace, ProtocolFamily, TcpSock, UdpSock};
+use super::{Namespace, Stack, TcpSock, UdpSock};
 use crate::network::{Connection, Protocol, Ruleset};
 
 /// How much a socket holds each way before it stops reading and refuses
@@ -657,18 +657,17 @@ pub(crate) fn check_family(family: AddressFamily) -> Result<(), Errno> {
 
 impl TcpSock {
     /// A TCP socket of `family`, connected to nothing, in `net`, as
-    /// `__sock_create` makes one; it connects through `net`'s Protocol
-    /// Family.
+    /// `__sock_create` makes one; it connects through `net`'s network stack.
     pub fn create(net: &Namespace, family: AddressFamily) -> Result<Arc<Self>, Errno> {
         check_family(family)?;
-        Ok(Self::create_kern(net.family(), net.tcp_sockets()))
+        Ok(Self::create_kern(net.stack(), net.tcp_sockets()))
     }
 
     /// A TCP socket the runtime makes for itself, as `sock_create_kern` does:
-    /// it connects through `family`, and `sockets` holds it until the
+    /// it connects through `stack`, and `sockets` holds it until the
     /// Invocation ends.
-    pub(crate) fn create_kern(family: &Arc<dyn ProtocolFamily>, sockets: &TcpSockets) -> Arc<Self> {
-        let sock = Self::new(family.clone());
+    pub(crate) fn create_kern(stack: &Arc<dyn Stack>, sockets: &TcpSockets) -> Arc<Self> {
+        let sock = Self::new(stack.clone());
         sockets.hold(&sock);
         sock
     }
@@ -769,15 +768,15 @@ pub(crate) fn filter(
     dest: &Destination,
     protocol: Protocol,
 ) -> Result<SocketAddr, Errno> {
-    filter_with(net.ruleset(), &**net.family(), dest, protocol)
+    filter_with(net.ruleset(), &**net.stack(), dest, protocol)
 }
 
 /// The real address a `protocol` connection to `dest` dials once `ruleset`
-/// lets it, judged against the host's own addresses as `family` reads them;
+/// lets it, judged against the host's own addresses as `stack` reads them;
 /// `EACCES` when it does not.
 pub(crate) fn filter_with(
     ruleset: &Ruleset,
-    family: &dyn ProtocolFamily,
+    stack: &dyn Stack,
     dest: &Destination,
     protocol: Protocol,
 ) -> Result<SocketAddr, Errno> {
@@ -787,7 +786,7 @@ pub(crate) fn filter_with(
             Ok(*addr)
         }
         Destination::Named { name, real, port } => {
-            admitted_addresses_of(family, ruleset, name, &[*real], *port, protocol)
+            admitted_addresses_of(stack, ruleset, name, &[*real], *port, protocol)
                 .pop()
                 .ok_or(Errno::PermissionDenied)
         }
@@ -795,19 +794,19 @@ pub(crate) fn filter_with(
 }
 
 /// The addresses `real`, resolved from `name`, the ruleset admits to `port`
-/// over `protocol`, judged against the host's own addresses as `family` reads
+/// over `protocol`, judged against the host's own addresses as `stack` reads
 /// them. A host whose addresses cannot be read admits none, so an unreadable
 /// interface list refuses a connect rather than judging as if the host had
 /// none. Every path that dials a name passes through here.
 fn admitted_addresses_of(
-    family: &dyn ProtocolFamily,
+    stack: &dyn Stack,
     ruleset: &Ruleset,
     name: &str,
     real: &[IpAddr],
     port: u16,
     protocol: Protocol,
 ) -> Vec<SocketAddr> {
-    match family.local_addresses() {
+    match stack.interface_addrs() {
         Ok(local) => ruleset.admitted_addresses_of(name, real, port, protocol, &local),
         Err(_) => Vec::new(),
     }
@@ -898,7 +897,7 @@ mod tests {
                 .unwrap();
         let net = Namespace::for_network(
             &network,
-            Arc::new(super::super::family::testing::CountsDials::default()),
+            Arc::new(super::super::stack::testing::CountsDials::default()),
             Arc::new(super::super::HyperOutbound::new()),
         );
         let answers = (

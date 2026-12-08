@@ -1356,9 +1356,9 @@ mod tests {
 
     use std::net::SocketAddr;
 
-    use super::super::family::testing::{CountsDials, StallsLookups};
+    use super::super::stack::testing::{CountsDials, StallsLookups};
     use super::*;
-    use crate::net::{HostInet, Namespace, OpenConnections, ProtocolFamily};
+    use crate::net::{HostInet, Namespace, OpenConnections, Stack};
     use crate::network::Protocol;
     use crate::network::{Builder, Endpoint, Network};
     use crate::security::prepare_creds;
@@ -1495,11 +1495,11 @@ mod tests {
             entry.endpoint(endpoint);
         });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(CountsDials::default());
+        let stack = Arc::new(CountsDials::default());
         let outbound = Arc::new(HyperOutbound::new());
         (
-            Namespace::for_network(&network, family.clone(), outbound),
-            family,
+            Namespace::for_network(&network, stack.clone(), outbound),
+            stack,
         )
     }
 
@@ -1568,10 +1568,10 @@ mod tests {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("127.0.0.1", 443).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(CountsDials::default());
+        let stack = Arc::new(CountsDials::default());
         let namespace = Namespace::for_network(
             &network,
-            family.clone(),
+            stack.clone(),
             Arc::new(HyperOutbound { tls: None }),
         );
         let cred = prepare_creds(&[], None);
@@ -1581,7 +1581,7 @@ mod tests {
             crate::net::send(&namespace, &cred, request).expect("the endpoint admits it");
         let answer = settled(&exchange);
         assert_eq!(
-            (answer.err(), family.dials()),
+            (answer.err(), stack.dials()),
             (Some(HttpError::TlsProtocol), 0),
             "an https request through a seam with no trust roots must answer TlsProtocol before \
              dialing the host"
@@ -1668,7 +1668,7 @@ mod tests {
     #[derive(Default)]
     struct RecordsResolveThread(Mutex<Vec<thread::ThreadId>>);
 
-    impl ProtocolFamily for RecordsResolveThread {
+    impl Stack for RecordsResolveThread {
         fn connect(&self, _addr: SocketAddr) -> io::Result<std::net::TcpStream> {
             Err(io::ErrorKind::ConnectionRefused.into())
         }
@@ -1688,10 +1688,10 @@ mod tests {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(RecordsResolveThread::default());
+        let stack = Arc::new(RecordsResolveThread::default());
         let namespace = Namespace::new(
             [&network],
-            &crate::net::Backends::new(family.clone(), family.clone()),
+            &crate::net::Backends::new(stack.clone(), stack.clone()),
             OpenConnections::new(None),
             None,
         )
@@ -1701,7 +1701,7 @@ mod tests {
             .expect("the endpoint admits it");
         // The send polls its request once before it answers, so a lookup that
         // starts on its thread is recorded by now.
-        let started_on = family.0.lock().unwrap().clone();
+        let started_on = stack.0.lock().unwrap().clone();
         exchange.release();
         assert_eq!(
             started_on,
@@ -1718,10 +1718,10 @@ mod tests {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(StallsLookups::new(started));
+        let stack = Arc::new(StallsLookups::new(started));
         let namespace = Namespace::new(
             [&network],
-            &crate::net::Backends::new(family.clone(), family.clone()),
+            &crate::net::Backends::new(stack.clone(), stack.clone()),
             OpenConnections::new(Some(1)),
             None,
         )
@@ -1735,7 +1735,7 @@ mod tests {
         first.release();
         let next = crate::net::send(&namespace, &cred, greeting_request("api.example.com"));
         assert_eq!(
-            (next.is_ok(), family.cancelled()),
+            (next.is_ok(), stack.cancelled()),
             (true, 1),
             "with an open_connection_limit of 1, a request sent after one released while its \
              authority still resolves must take the place at once, the released request's query \
@@ -1755,10 +1755,10 @@ mod tests {
                 .with_protocol(Protocol::Tcp),
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(StallsLookups::new(started));
+        let stack = Arc::new(StallsLookups::new(started));
         let namespace = Namespace::new(
             [&network],
-            &crate::net::Backends::new(family.clone(), family),
+            &crate::net::Backends::new(stack.clone(), stack),
             OpenConnections::new(Some(1)),
             None,
         )
@@ -2250,7 +2250,7 @@ mod tests {
         /// The host's network, keeping a handle on each stream it dials.
         #[derive(Default)]
         struct KeepsStreams(Mutex<Vec<std::net::TcpStream>>);
-        impl ProtocolFamily for KeepsStreams {
+        impl Stack for KeepsStreams {
             fn connect(&self, addr: SocketAddr) -> io::Result<std::net::TcpStream> {
                 let stream = HostInet.connect(addr)?;
                 self.0.lock().unwrap().push(stream.try_clone()?);
@@ -2270,9 +2270,9 @@ mod tests {
                 .with_addresses(vec![crate::network::Addresses::Local]),
         );
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(KeepsStreams::default());
+        let stack = Arc::new(KeepsStreams::default());
         let namespace =
-            Namespace::for_network(&network, family.clone(), Arc::new(HyperOutbound::new()));
+            Namespace::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let cred = prepare_creds(&[], None);
         let exchange = crate::net::send(
             &namespace,
@@ -2282,7 +2282,7 @@ mod tests {
         .expect("the endpoint names the authority");
         read_response(&exchange).expect("the server answers");
         server.join().unwrap();
-        let nodelay = family
+        let nodelay = stack
             .0
             .lock()
             .unwrap()
@@ -2292,7 +2292,7 @@ mod tests {
         assert_eq!(
             nodelay,
             [true],
-            "an HTTP request sent through the Protocol Family must turn TCP_NODELAY on for the \
+            "an HTTP request sent through the network stack must turn TCP_NODELAY on for the \
              stream it dialed, as an HTTP client writes each request whole"
         );
     }
@@ -2349,7 +2349,7 @@ mod tests {
         let raw = Endpoint::new("127.0.0.1", port)
             .unwrap()
             .with_protocol(Protocol::Tcp);
-        let (namespace, family) = counting_namespace(vec![raw]);
+        let (namespace, stack) = counting_namespace(vec![raw]);
         let cred = prepare_creds(&[], None);
         let answers = [
             format!("127.0.0.1:{port}"),
@@ -2361,7 +2361,7 @@ mod tests {
             answers
                 .iter()
                 .all(|answer| *answer == Some(HttpError::Denied))
-                && family.dials() == 0,
+                && stack.dials() == 0,
             "a guest's request to an authority only a tcp endpoint names, one no endpoint names, \
              or a virtual address must answer Denied, sending nothing, got {answers:?}"
         );
@@ -2371,7 +2371,7 @@ mod tests {
     #[test]
     fn a_request_carrying_a_header_the_seam_frames_is_refused_unsent() {
         let port = 8080;
-        let (namespace, family) =
+        let (namespace, stack) =
             counting_namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let answers = ["Host", "content-length", "bad name"].map(|name| {
@@ -2383,7 +2383,7 @@ mod tests {
             answers
                 .iter()
                 .all(|answer| *answer == Some(HttpError::Denied))
-                && family.dials() == 0,
+                && stack.dials() == 0,
             "a guest's request carrying host, content-length, or a name that is no \
              token must answer Denied, sending nothing, got {answers:?}"
         );
@@ -2393,7 +2393,7 @@ mod tests {
     #[test]
     fn a_request_whose_target_is_not_in_origin_form_is_refused_unsent() {
         let port = 8080;
-        let (namespace, family) =
+        let (namespace, stack) =
             counting_namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let answers = ["http://other.example/x", "*", "", "/a#b"].map(|target| {
@@ -2405,7 +2405,7 @@ mod tests {
             answers
                 .iter()
                 .all(|answer| *answer == Some(HttpError::Denied))
-                && family.dials() == 0,
+                && stack.dials() == 0,
             "a guest's request whose target is absolute-form, asterisk-form, empty, or \
              carries a fragment must answer Denied, sending nothing, got {answers:?}"
         );
@@ -2415,7 +2415,7 @@ mod tests {
     #[test]
     fn a_request_whose_method_is_not_a_token_is_refused_unsent() {
         let port = 8080;
-        let (namespace, family) =
+        let (namespace, stack) =
             counting_namespace(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
         let cred = prepare_creds(&[], None);
         let answers = ["", "GET X"].map(|method| {
@@ -2427,7 +2427,7 @@ mod tests {
             answers
                 .iter()
                 .all(|answer| *answer == Some(HttpError::Denied))
-                && family.dials() == 0,
+                && stack.dials() == 0,
             "a guest's request whose method is empty or holds a space must answer Denied, \
              sending nothing, got {answers:?}"
         );
@@ -2454,7 +2454,7 @@ mod tests {
         namespace: Namespace,
         asked: Arc<AtomicUsize>,
         seam: Arc<RecordsSwaps>,
-        family: Arc<CountsDials>,
+        stack: Arc<CountsDials>,
     }
 
     impl BoundEndpoint {
@@ -2466,13 +2466,13 @@ mod tests {
                 .credential(bearer_credential(&asked));
             let network = Network::new("api", Arc::new(entry)).unwrap();
             let seam = Arc::new(RecordsSwaps::default());
-            let family = Arc::new(CountsDials::default());
-            let namespace = Namespace::for_network(&network, family.clone(), seam.clone());
+            let stack = Arc::new(CountsDials::default());
+            let namespace = Namespace::for_network(&network, stack.clone(), seam.clone());
             Self {
                 namespace,
                 asked,
                 seam,
-                family,
+                stack,
             }
         }
 
@@ -2496,7 +2496,7 @@ mod tests {
             (
                 self.asked.load(Ordering::SeqCst),
                 self.seam.0.lock().unwrap().iter().map(Vec::len).collect(),
-                self.family.dials(),
+                self.stack.dials(),
             )
         }
     }
@@ -2600,9 +2600,9 @@ mod tests {
                 false
             });
         let network = Network::new("web", Arc::new(entry)).unwrap();
-        let family = Arc::new(CountsDials::default());
+        let stack = Arc::new(CountsDials::default());
         let namespace =
-            Namespace::for_network(&network, family.clone(), Arc::new(HyperOutbound::new()));
+            Namespace::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request
             .headers
@@ -2610,7 +2610,7 @@ mod tests {
         let cred = prepare_creds(&[], None);
         let answer = crate::net::send(&namespace, &cred, request).err();
         assert_eq!(
-            (answer, seen.lock().unwrap().clone(), family.dials() == 0),
+            (answer, seen.lock().unwrap().clone(), stack.dials() == 0),
             (
                 Some(HttpError::Denied),
                 vec![(
@@ -2673,8 +2673,8 @@ mod tests {
             .credential(bearer_credential(&Arc::default()));
         let network = Network::new("api", Arc::new(entry)).unwrap();
         let seam = Arc::new(RecordsSwaps::default());
-        let family = Arc::new(CountsDials::default());
-        let namespace = Namespace::for_network(&network, family, seam.clone());
+        let stack = Arc::new(CountsDials::default());
+        let namespace = Namespace::for_network(&network, stack, seam.clone());
         let mut request = OutgoingRequest::new("GET", scheme, format!("{host}:443"));
         request.path_with_query = path.to_string();
         request.headers = headers
@@ -3323,10 +3323,10 @@ mod tests {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let network = Network::new("api", Arc::new(entry)).unwrap();
-        let family = Arc::new(CountsDials::default());
+        let stack = Arc::new(CountsDials::default());
         let namespace = Namespace::new(
             [&network],
-            &crate::net::Backends::new(family.clone(), family),
+            &crate::net::Backends::new(stack.clone(), stack),
             OpenConnections::new(Some(1)),
             None,
         )

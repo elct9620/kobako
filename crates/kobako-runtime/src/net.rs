@@ -1,12 +1,11 @@
-//! The guest's sockets, as Linux's `net/` makes them: a socket is a file, a
-//! Protocol Family backend dials the host, and the guest waits on the
-//! socket's wait queue. What may be reached is the Network Grant's to say.
+//! The guest's sockets, as Linux's `net/` makes them: a socket is a file, the
+//! network stack beneath dials the host, and the guest waits on the socket's
+//! wait queue. What may be reached is the Network Grant's to say.
 
 mod backends;
 mod connections;
 mod credential;
 mod egress;
-mod family;
 mod http;
 mod lookup;
 mod mock;
@@ -15,6 +14,7 @@ mod reactor;
 mod resolv;
 mod skbuff;
 mod socket;
+mod stack;
 mod task;
 mod tcp;
 mod tls;
@@ -24,7 +24,6 @@ mod udp;
 pub use backends::Backends;
 pub use connections::{process_connections, OpenConnections};
 pub use egress::send;
-pub use family::{HostInet, ProtocolFamily};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
 pub use http::{
@@ -38,6 +37,7 @@ pub use namespace::Namespace;
 pub use socket::{
     sock_alloc_file, sys_bind, sys_connect, AddressFamily, ProtoOps, SockOpt, MAX_SOCKET_BUFFER,
 };
+pub use stack::{HostInet, Stack};
 pub use tcp::{TcpSock, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL};
 pub use tls::first_trusted_host;
 pub(crate) use tls::load_platform_verifier;

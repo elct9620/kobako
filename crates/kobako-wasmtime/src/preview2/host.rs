@@ -2,7 +2,7 @@
 //! the guest makes no socket, as wasmtime-wasi's host with sockets disallowed
 //! answers;
 //! with one, each connect passes the Invocation's ruleset and dials through
-//! its Protocol Family. The clock subscriptions, the streams, and `poll` wait
+//! its network stack. The clock subscriptions, the streams, and `poll` wait
 //! on the runtime's wait primitive.
 
 use std::collections::BTreeMap;
@@ -2675,15 +2675,15 @@ mod tests {
         dialed: std::sync::Mutex<Vec<std::net::TcpStream>>,
     }
 
-    impl kobako_runtime::net::ProtocolFamily for FillsHostSendBuffer {
+    impl kobako_runtime::net::Stack for FillsHostSendBuffer {
         fn connect(&self, addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpStream> {
             let stream = kobako_runtime::net::HostInet.connect(addr)?;
             self.dialed.lock().unwrap().push(stream.try_clone()?);
             Ok(stream)
         }
 
-        fn local_addresses(&self) -> std::io::Result<Vec<std::net::IpAddr>> {
-            kobako_runtime::net::HostInet.local_addresses()
+        fn interface_addrs(&self) -> std::io::Result<Vec<std::net::IpAddr>> {
+            kobako_runtime::net::HostInet.interface_addrs()
         }
     }
 

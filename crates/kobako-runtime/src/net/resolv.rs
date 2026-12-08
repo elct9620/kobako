@@ -35,7 +35,7 @@ pub(super) fn resolve(name: &str) -> Resolving {
         let resolution = darwin::resolve(name);
         #[cfg(not(target_os = "macos"))]
         let resolution = stub::resolve(name);
-        let local = local_addresses().unwrap_or_default();
+        let local = interface_addrs().unwrap_or_default();
         Box::pin(async move {
             let mut addresses = resolution.await?;
             sort_destinations(&mut addresses, &local);
@@ -46,7 +46,7 @@ pub(super) fn resolve(name: &str) -> Resolving {
 
 /// The host's own addresses, as glibc's `__check_pf` reads them for
 /// `getaddrinfo` to sort by.
-pub(super) fn local_addresses() -> io::Result<Vec<IpAddr>> {
+pub(super) fn interface_addrs() -> io::Result<Vec<IpAddr>> {
     if_addrs::get_if_addrs().map(|interfaces| interfaces.into_iter().map(|i| i.ip()).collect())
 }
 

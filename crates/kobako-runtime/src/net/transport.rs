@@ -23,7 +23,7 @@ use super::lookup::NameLookup;
 use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
-use super::{Namespace, ProtoOps, ProtocolFamily, SockOpt, TcpSock};
+use super::{Namespace, ProtoOps, SockOpt, Stack, TcpSock};
 use crate::errno::CarriedErrno;
 use crate::network::{Host, Protocol, Ruleset};
 use crate::wait::WaitQueueHead;
@@ -35,7 +35,7 @@ use crate::Errno;
 pub struct Connector {
     port: u16,
     ruleset: Arc<Ruleset>,
-    family: Arc<dyn ProtocolFamily>,
+    stack: Arc<dyn Stack>,
     /// Where the dial goes.
     target: Target,
     ports: Arc<BindHash>,
@@ -84,7 +84,7 @@ impl Connector {
         Ok(Self {
             port,
             ruleset: net.ruleset().clone(),
-            family: net.family().clone(),
+            stack: net.stack().clone(),
             target,
             ports: net.ports_of(Protocol::Http).clone(),
             tcp_sockets: net.tcp_sockets().clone(),
@@ -130,7 +130,7 @@ impl Connector {
         // The request spent one already, which its first dial takes.
         let prepaid = Cell::new(true);
         for dest in &dests {
-            let sock = TcpSock::create_kern(&self.family, &self.tcp_sockets);
+            let sock = TcpSock::create_kern(&self.stack, &self.tcp_sockets);
             // Set before the dial, so the host socket takes it as it is
             // made, as an HTTP client writes each request whole; a guest's
             // own socket keeps Linux's default.

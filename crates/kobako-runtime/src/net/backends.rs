@@ -3,30 +3,30 @@
 
 use std::sync::Arc;
 
-use super::family::{HostInet, ProtocolFamily};
 use super::lookup::Resolver;
+use super::stack::{HostInet, Stack};
 
-/// The Protocol Family that dials and the Resolver that answers names, one
+/// The network stack that dials and the resolver that answers names, one
 /// pair for every entry of an Invocation's network. Both stand beneath the
 /// socket layer's rules, so each is handed only what those rules admitted:
-/// a family dials a real address the filter let through, and every address
+/// a stack dials a real address the filter let through, and every address
 /// a resolver answers is judged again at connect. The L7 proxy's sender is
 /// not among them, since the rules hold only while it dials through the
 /// connector kobako hands it.
 #[derive(Clone)]
 pub struct Backends {
-    family: Arc<dyn ProtocolFamily>,
+    stack: Arc<dyn Stack>,
     resolver: Arc<dyn Resolver>,
 }
 
 impl Backends {
-    /// Dial through `family` and look names up through `resolver`.
-    pub fn new(family: Arc<dyn ProtocolFamily>, resolver: Arc<dyn Resolver>) -> Self {
-        Self { family, resolver }
+    /// Dial through `stack` and look names up through `resolver`.
+    pub fn new(stack: Arc<dyn Stack>, resolver: Arc<dyn Resolver>) -> Self {
+        Self { stack, resolver }
     }
 
-    pub(crate) fn family(&self) -> &Arc<dyn ProtocolFamily> {
-        &self.family
+    pub(crate) fn stack(&self) -> &Arc<dyn Stack> {
+        &self.stack
     }
 
     pub(crate) fn resolver(&self) -> &Arc<dyn Resolver> {

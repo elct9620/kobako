@@ -1,48 +1,45 @@
-//! The backend that reaches the host network, as Linux's `net_proto_family`
-//! makes a socket of one family. Every entry of an Invocation dials into one
-//! namespace through one family, which `Backends` names, as gVisor's
-//! `hostinet` is one choice of backend for a sandbox. Each socket it hands
-//! out is non-blocking, so the reactor waits on it and no call blocks a
-//! thread.
+//! The network stack beneath a namespace's socket layer, the one part of it a
+//! Host App may replace, as gVisor's `inet.Stack` is: runsc picks the host's
+//! own, `hostinet`, or another for each sandbox, while the socket layer above
+//! stays the kernel's. Each socket a stack hands out is non-blocking, so the
+//! reactor waits on it and no call blocks a thread.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 
 use super::lookup::{Resolver, Resolving};
 
-/// What dials the host network.
-pub trait ProtocolFamily: Send + Sync {
+/// The host network a namespace's sockets reach, as gVisor's `inet.Stack`.
+/// The socket layer dials through it only once its rules admit the address.
+pub trait Stack: Send + Sync {
     /// A non-blocking stream to `addr`, whose connect may still be under way,
     /// as a non-blocking `connect` answers `EINPROGRESS`.
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream>;
 
-    /// The host's own addresses, as Linux's `local` routing table holds them,
-    /// read at each connect. A family with none answers an empty list; one
-    /// that cannot read them, or does not say, answers a failure, and the
+    /// The host's own addresses, as gVisor's `Stack.InterfaceAddrs` lists
+    /// them, read at each connect. A stack with none answers an empty list;
+    /// one that cannot read them, or does not say, answers a failure, and the
     /// connect is refused rather than judged as if the host had none.
-    fn local_addresses(&self) -> io::Result<Vec<IpAddr>> {
+    fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
     /// A non-blocking datagram socket bound to an ephemeral port and connected
-    /// to `addr`, so it sends to and hears from that one peer. A family with
-    /// no datagrams answers `Unsupported`.
-    fn connect_datagram(&self, _addr: SocketAddr) -> io::Result<UdpSocket> {
+    /// to `addr`, as `ip4_datagram_connect` connects one, so it sends to and
+    /// hears from that one peer. A stack with no datagrams answers
+    /// `Unsupported`.
+    fn datagram_connect(&self, _addr: SocketAddr) -> io::Result<UdpSocket> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    /// Where a datagram socket this family handed out, bound at `local`,
+    /// Where a datagram socket this stack handed out, bound at `local`,
     /// sends once the guest points it at `addr`, keeping its port, as
-    /// `__ip4_datagram_connect` routes a socket connected again; `None` when
-    /// the socket cannot, as one in another family than where it sends, and a
-    /// fresh one is made through `connect_datagram`. The host's own family
+    /// `ip_route_connect` routes a socket connected again; `None` when the
+    /// socket cannot, as one in another family than where it sends, and a
+    /// fresh one is made through `datagram_connect`. The host's own stack
     /// sends to `addr` itself; one that sends elsewhere from
-    /// `connect_datagram` answers alike here.
-    fn route_datagram(
-        &self,
-        local: SocketAddr,
-        addr: SocketAddr,
-    ) -> io::Result<Option<SocketAddr>> {
+    /// `datagram_connect` answers alike here.
+    fn route_connect(&self, local: SocketAddr, addr: SocketAddr) -> io::Result<Option<SocketAddr>> {
         Ok(is_same_family(local, addr).then_some(addr))
     }
 }
@@ -58,21 +55,21 @@ pub(crate) fn is_same_family(local: SocketAddr, peer: SocketAddr) -> bool {
 #[derive(Default)]
 pub struct HostInet;
 
-impl ProtocolFamily for HostInet {
+impl Stack for HostInet {
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
         Ok(mio::net::TcpStream::connect(addr)?.into())
     }
 
     /// The host's own UDP, bound to an ephemeral port of `addr`'s family.
-    fn connect_datagram(&self, addr: SocketAddr) -> io::Result<UdpSocket> {
+    fn datagram_connect(&self, addr: SocketAddr) -> io::Result<UdpSocket> {
         let socket = UdpSocket::bind(super::resolv::any_address_of(addr))?;
         socket.connect(addr)?;
         socket.set_nonblocking(true)?;
         Ok(socket)
     }
 
-    fn local_addresses(&self) -> io::Result<Vec<IpAddr>> {
-        super::resolv::local_addresses()
+    fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
+        super::resolv::interface_addrs()
     }
 }
 
@@ -84,7 +81,7 @@ impl Resolver for HostInet {
     }
 }
 
-/// Protocol Families the net tests share.
+/// Stacks the net tests share.
 #[cfg(test)]
 pub(crate) mod testing {
     use std::future::Future;
@@ -95,10 +92,10 @@ pub(crate) mod testing {
     use std::sync::{mpsc, Arc, Mutex};
     use std::task::{Context, Poll};
 
-    use super::{ProtocolFamily, Resolver};
+    use super::{Resolver, Stack};
     use crate::net::lookup::LookupError;
 
-    /// A family refusing every dial, TCP or UDP, counting how often it is
+    /// A stack refusing every dial, TCP or UDP, counting how often it is
     /// asked, beside a resolver that resolves nothing.
     #[derive(Default)]
     pub(crate) struct CountsDials(AtomicUsize);
@@ -110,13 +107,13 @@ pub(crate) mod testing {
         }
     }
 
-    impl ProtocolFamily for CountsDials {
+    impl Stack for CountsDials {
         fn connect(&self, _addr: SocketAddr) -> io::Result<TcpStream> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Err(io::ErrorKind::ConnectionRefused.into())
         }
 
-        fn connect_datagram(&self, _addr: SocketAddr) -> io::Result<UdpSocket> {
+        fn datagram_connect(&self, _addr: SocketAddr) -> io::Result<UdpSocket> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Err(io::ErrorKind::ConnectionRefused.into())
         }
@@ -149,7 +146,7 @@ pub(crate) mod testing {
         }
     }
 
-    impl ProtocolFamily for StallsLookups {
+    impl Stack for StallsLookups {
         fn connect(&self, _addr: SocketAddr) -> io::Result<TcpStream> {
             Err(io::ErrorKind::ConnectionRefused.into())
         }

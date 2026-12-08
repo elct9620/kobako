@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
 use kobako_runtime::grant::Grant;
-use kobako_runtime::net::{Backends, IpProtocol, Mock, ProtocolFamily, Resolver, Resolving};
+use kobako_runtime::net::{Backends, IpProtocol, Mock, Resolver, Resolving, Stack};
 use kobako_runtime::network::{Builder, Endpoint, Network, Protocol};
 use kobako_runtime::snapshot::Completion;
 use kobako_runtime::{Entry, Errno, Runtime};
@@ -22,7 +22,7 @@ const PUBLIC: [u8; 4] = [93, 184, 216, 34];
 /// Another public address, which no route leads anywhere.
 const OTHER_PUBLIC: [u8; 4] = [93, 184, 216, 35];
 
-/// A family refusing every dial and a resolver answering two names, each
+/// A stack refusing every dial and a resolver answering two names, each
 /// recording what it was asked.
 #[derive(Default)]
 struct RecordsCalls {
@@ -30,13 +30,13 @@ struct RecordsCalls {
     resolved: Mutex<Vec<String>>,
 }
 
-impl ProtocolFamily for RecordsCalls {
+impl Stack for RecordsCalls {
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
         self.dialed.lock().unwrap().push(addr);
         Err(io::ErrorKind::ConnectionRefused.into())
     }
 
-    fn local_addresses(&self) -> io::Result<Vec<IpAddr>> {
+    fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
         Ok(Vec::new())
     }
 }
