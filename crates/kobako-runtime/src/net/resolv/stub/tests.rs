@@ -67,6 +67,22 @@ fn serve_udp(answer: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + 'static) -> Sock
     addr
 }
 
+/// A loopback TCP listener and a UDP socket on one port, as a nameserver
+/// answers both. Another test may take the UDP port a listener's port leaves
+/// free, so a port taken that way gives way to the next.
+fn tcp_and_udp_on_one_port() -> (TcpListener, UdpSocket) {
+    for _ in 0..64 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let port = listener.local_addr().unwrap().port();
+        match UdpSocket::bind(("127.0.0.1", port)) {
+            Ok(server) => return (listener, server),
+            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(err) => panic!("the same port over UDP: {err}"),
+        }
+    }
+    panic!("no loopback port free over both TCP and UDP in 64 tries");
+}
+
 fn conf_of(nameservers: Vec<SocketAddr>) -> Conf {
     Conf {
         nameservers,
@@ -322,9 +338,7 @@ fn a_server_the_host_cannot_reach_gives_way_to_the_next() {
 
 #[test]
 fn a_truncated_reply_is_asked_again_over_tcp() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
-    let port = listener.local_addr().unwrap().port();
-    let server = UdpSocket::bind(("127.0.0.1", port)).expect("the same port over UDP");
+    let (listener, server) = tcp_and_udp_on_one_port();
     let addr = server.local_addr().unwrap();
     thread::spawn(move || {
         let mut buffer = [0u8; 512];
