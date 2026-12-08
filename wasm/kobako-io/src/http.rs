@@ -20,7 +20,7 @@ use crate::errno;
 use crate::errno::argument_error;
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
-use crate::values::{hidden_get, hidden_set, ivar_get, ivar_set};
+use crate::values::{ivar_get, ivar_set};
 use crate::wasi::wasi::http::outgoing_handler::handle;
 use crate::wasi::wasi::http::types::{
     ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody, OutgoingRequest,
@@ -32,10 +32,10 @@ use crate::wasi::{read_within, wait_within, write_within, MAX_READ};
 /// How much of a streamed body passes between collections.
 const BYTES_PER_COLLECTION: usize = 1 << 20;
 
-// What a verb leaves on the objects its request passes through, under names
-// lacking `@`, so no script reads or lists them, as mruby keeps a class's
-// `__classname__`. Ruby references keep each reachable however a script's
-// `request` holds them.
+// What a verb leaves on the objects its request passes through, where CRuby
+// keeps it in a block's closure. Each object is a data carrier, so these
+// names lack `@` and no script reads or lists them; Ruby references keep
+// each reachable however a script's `request` holds them.
 
 /// On a session a class method started: the method it is sent once started,
 /// and that method's arguments.
@@ -191,6 +191,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
         .define_error(mrb, c"SSLError", openssl_error)?;
 
     let http = net.define_class(mrb, c"HTTP", object)?;
+    http.set_instance_data_tt(mrb)?;
     http.define_singleton_method(mrb, c"start", beni::method!(http_s_start, -1))?;
     http.define_singleton_method(mrb, c"get", beni::method!(http_s_get, -1))?;
     http.define_singleton_method(mrb, c"get_response", beni::method!(http_s_get_response, -1))?;
@@ -255,6 +256,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     }
 
     let generic = net.define_class(mrb, c"HTTPGenericRequest", object)?;
+    generic.set_instance_data_tt(mrb)?;
     generic.define_method(mrb, c"initialize", beni::method!(generic_initialize, -1))?;
     generic.define_method(mrb, c"method", beni::method!(request_method, 0))?;
     generic.define_method(
@@ -301,6 +303,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     }
 
     let response = net.define_class(mrb, c"HTTPResponse", object)?;
+    response.set_instance_data_tt(mrb)?;
     response.define_method(mrb, c"code", beni::method!(response_code, 0))?;
     response.define_method(mrb, c"uri", beni::method!(uri_of, 0))?;
     response.define_method(mrb, c"message", beni::method!(response_message, 0))?;
@@ -713,13 +716,13 @@ fn start_sending(
 ) -> Result<Value, Error> {
     let mut call = vec![Symbol::new(mrb, name)?.as_value()];
     call.extend_from_slice(args);
-    hidden_set(
+    ivar_set(
         mrb,
         http,
         PENDING_CALL,
         mrb.ary_new_from_values(&call).as_value(),
     )?;
-    hidden_set(mrb, http, PENDING_BLOCK, block_or_nil(block))?;
+    ivar_set(mrb, http, PENDING_BLOCK, block_or_nil(block))?;
     http.funcall_with_block(mrb, c"start", (), mrb.proc_new(send_pending))
 }
 
@@ -727,10 +730,10 @@ fn start_sending(
 /// the session it is yielded.
 fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
-    let call = RArray::try_convert(hidden_get(mrb, http, PENDING_CALL)?, mrb)?
+    let call = RArray::try_convert(ivar_get(mrb, http, PENDING_CALL)?, mrb)?
         .entries(mrb)
         .collect::<Vec<_>>();
-    match Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?) {
+    match Proc::from_value(ivar_get(mrb, http, PENDING_BLOCK)?) {
         Some(block) => http.funcall_with_block(mrb, c"__send__", call.as_slice(), block),
         None => http.funcall(mrb, c"__send__", call.as_slice()),
     }
@@ -904,27 +907,27 @@ fn request_reading_body(
     data: Option<Value>,
     dest: Option<Value>,
 ) -> Result<Value, Error> {
-    hidden_set(mrb, request, BODY_DEST, dest.unwrap_or(qnil().as_value()))?;
-    hidden_set(mrb, request, BODY_BLOCK, block_or_nil(current_block(mrb)?))?;
+    ivar_set(mrb, request, BODY_DEST, dest.unwrap_or(qnil().as_value()))?;
+    ivar_set(mrb, request, BODY_BLOCK, block_or_nil(current_block(mrb)?))?;
     let read_body = mrb.proc_new(read_body_as_asked);
     call_request(mrb, http, request, data, Some(read_body))?;
-    hidden_get(mrb, request, ANSWERED)
+    ivar_get(mrb, request, ANSWERED)
 }
 
 /// The block `get` and `send_entity` hand `request`: `read_body` into what
 /// the response's request was given, the response kept as their answer.
 fn read_body_as_asked(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let response = args.first().copied().unwrap_or(qnil().as_value());
-    let request = hidden_get(mrb, response, SENT)?;
-    let dest = hidden_get(mrb, request, BODY_DEST)?;
-    match Proc::from_value(hidden_get(mrb, request, BODY_BLOCK)?) {
+    let request = ivar_get(mrb, response, SENT)?;
+    let dest = ivar_get(mrb, request, BODY_DEST)?;
+    match Proc::from_value(ivar_get(mrb, request, BODY_BLOCK)?) {
         Some(block) => {
             response.funcall_with_block::<_, _, Value>(mrb, c"read_body", [dest], block)?
         }
         None => response.funcall::<_, _, Value>(mrb, c"read_body", [dest])?,
     };
     if !request.is_nil() {
-        hidden_set(mrb, request, ANSWERED, response)?;
+        ivar_set(mrb, request, ANSWERED, response)?;
     }
     Ok(response)
 }
@@ -1039,9 +1042,9 @@ fn http_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
     let block = current_block(mrb)?;
     if !http_started_p(mrb, self_)? {
         let body = args.get(1).copied().unwrap_or(qnil().as_value());
-        hidden_set(mrb, self_, PENDING_REQUEST, request)?;
-        hidden_set(mrb, self_, PENDING_BODY, body)?;
-        hidden_set(mrb, self_, PENDING_BLOCK, block_or_nil(block))?;
+        ivar_set(mrb, self_, PENDING_REQUEST, request)?;
+        ivar_set(mrb, self_, PENDING_BODY, body)?;
+        ivar_set(mrb, self_, PENDING_BLOCK, block_or_nil(block))?;
         let request_pending = mrb.proc_new(request_pending);
         return self_.funcall_with_block(mrb, c"start", (), request_pending);
     }
@@ -1052,9 +1055,9 @@ fn http_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
 /// it left on the session it is yielded.
 fn request_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
-    let request = hidden_get(mrb, http, PENDING_REQUEST)?;
-    let body = hidden_get(mrb, http, PENDING_BODY)?;
-    let block = Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?);
+    let request = ivar_get(mrb, http, PENDING_REQUEST)?;
+    let body = ivar_get(mrb, http, PENDING_BODY)?;
+    let block = Proc::from_value(ivar_get(mrb, http, PENDING_BLOCK)?);
     call_request(mrb, http, request, Some(body), block)
 }
 
@@ -1161,7 +1164,7 @@ fn send_from(
     };
     let response = to_response(mrb, status, headers, None)?;
     answer_uri(mrb, response, request)?;
-    hidden_set(mrb, response, SENT, request)?;
+    ivar_set(mrb, response, SENT, request)?;
     let stream = StreamingBody::new(response.object_id(), unread);
     block.call::<_, Value>(mrb, [response])?;
     // What the block left unread is read once it returns, so `body` answers
