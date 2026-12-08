@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.23.1...kobako-io-v0.24.0) (2026-12-08)
+
+
+### Features
+
+* **io:** answer Net::HTTP's request_get, request_head, request_post, and request_put ([aa7c9f7](https://github.com/elct9620/kobako/commit/aa7c9f7fb02685c10f7966b3747e2900b9b23c96))
+* **io:** answer Net::HTTP#send_request, as CRuby's net/http does ([9462f76](https://github.com/elct9620/kobako/commit/9462f76418eda885f2032873f0ad6a735730cd50))
+* **io:** build a Net::HTTP request of any method, as CRuby's HTTPGenericRequest does ([59a0640](https://github.com/elct9620/kobako/commit/59a0640c9b100a640e4cd89dd6e631558ff753e1))
+* **io:** give the guest CRuby's URI, kept to the schemes a guest client speaks ([b18450c](https://github.com/elct9620/kobako/commit/b18450c1d7c1bf36280366b9f74a17f7be2f4252))
+* **io:** send TRACE and the WebDAV verbs through Net::HTTP, as CRuby's net/http does ([3637621](https://github.com/elct9620/kobako/commit/3637621c2cb22014ebcee774c6b900eafd82fb48))
+* **io:** take a URI where CRuby's Net::HTTP takes one ([83f4ce1](https://github.com/elct9620/kobako/commit/83f4ce1a6ea12a35300ffd872700f0b35bff481b))
+
+
+### Bug Fixes
+
+* **io:** register a scheme as CRuby's uri escapes it ([d07d0c8](https://github.com/elct9620/kobako/commit/d07d0c8d92cf28626b91a8f045dbf834218dff14))
+* **io:** send every Net::HTTP verb through request, as CRuby's net/http does ([aeeb25e](https://github.com/elct9620/kobako/commit/aeeb25ef07891762d485564a1894a2dbde976560))
+* **io:** start a Net::HTTP session as not started, as CRuby's ([1ada882](https://github.com/elct9620/kobako/commit/1ada88246b4314a0e314bd9febc1f916c24c158e))
+
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-io-v0.23.0...kobako-io-v0.23.1) (2026-12-07)
 
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.23.1...kobako-wasmtime-v0.24.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** kobako_runtime::net::Backends is gone. Where a Host App set `config.network = Backends::new(stack, resolver)` on kobako_wasmtime::Config, or `options.network = …` on kobako::Options, it sets `config.stack = stack` and `config.resolver = resolver`. Backends' default is `Arc::new(HostInet)` in each field, which the defaults already hold.
+* **runtime:** Namespace::new(networks, &backends, open_connections, connection_limit) is Namespace::new(endpoints, stack). net::resolve(net, name) is Nameserver::resolve(name, open_connections, budget), and Namespace::alloc_virtual_addresses moved to Nameserver. net::send(net, cred, request) is L7Proxy::send(cred, request, open_connections, budget). ProtoOps::connect and sys_connect take the open connections and the budget after the address.
+* **runtime:** kobako_runtime::net::ProtocolFamily is now kobako_runtime::net::Stack. Its methods local_addresses, connect_datagram, and route_datagram are now interface_addrs, datagram_connect, and route_connect; connect is unchanged.
+
+### Code Refactoring
+
+* **runtime:** name the replaceable network beneath the socket layer Stack ([d6de568](https://github.com/elct9620/kobako/commit/d6de568fae7311a9148fe31d0d142256ba2878ce))
+* **runtime:** run a nameserver and an L7 proxy in the namespace, charging connections apart ([6f68749](https://github.com/elct9620/kobako/commit/6f687493302ec459067af015b876163460793443))
+* **runtime:** take the network stack and the resolver as two fields, dropping Backends ([684ba4c](https://github.com/elct9620/kobako/commit/684ba4cf9ac4f94f3659827d5b19d55f450cfe9c))
+
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.23.0...kobako-wasmtime-v0.23.1) (2026-12-07)
 
 

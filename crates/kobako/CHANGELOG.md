@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.23.1...kobako-sdk-v0.24.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** kobako_runtime::net::Backends is gone. Where a Host App set `config.network = Backends::new(stack, resolver)` on kobako_wasmtime::Config, or `options.network = …` on kobako::Options, it sets `config.stack = stack` and `config.resolver = resolver`. Backends' default is `Arc::new(HostInet)` in each field, which the defaults already hold.
+
+### Code Refactoring
+
+* **runtime:** take the network stack and the resolver as two fields, dropping Backends ([684ba4c](https://github.com/elct9620/kobako/commit/684ba4cf9ac4f94f3659827d5b19d55f450cfe9c))
+
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.23.0...kobako-sdk-v0.23.1) (2026-12-07)
 
 

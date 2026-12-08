@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.34.0](https://github.com/elct9620/kobako/compare/v0.33.1...v0.34.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **network:** Mock::with_local_addresses is now Mock::with_interface_addrs, and Kobako::Network::Mock.new takes interface_addrs: in place of local_addresses:. Both take the same addresses, or none for a host that cannot say them.
+
+### Features
+
+* **io:** answer Net::HTTP's request_get, request_head, request_post, and request_put ([aa7c9f7](https://github.com/elct9620/kobako/commit/aa7c9f7fb02685c10f7966b3747e2900b9b23c96))
+* **io:** answer Net::HTTP#send_request, as CRuby's net/http does ([9462f76](https://github.com/elct9620/kobako/commit/9462f76418eda885f2032873f0ad6a735730cd50))
+* **io:** build a Net::HTTP request of any method, as CRuby's HTTPGenericRequest does ([59a0640](https://github.com/elct9620/kobako/commit/59a0640c9b100a640e4cd89dd6e631558ff753e1))
+* **io:** give the guest CRuby's URI, kept to the schemes a guest client speaks ([b18450c](https://github.com/elct9620/kobako/commit/b18450c1d7c1bf36280366b9f74a17f7be2f4252))
+* **io:** send TRACE and the WebDAV verbs through Net::HTTP, as CRuby's net/http does ([3637621](https://github.com/elct9620/kobako/commit/3637621c2cb22014ebcee774c6b900eafd82fb48))
+* **io:** take a URI where CRuby's Net::HTTP takes one ([83f4ce1](https://github.com/elct9620/kobako/commit/83f4ce1a6ea12a35300ffd872700f0b35bff481b))
+* **network:** let a Mock answer a dial with a pair the test holds ([7268c48](https://github.com/elct9620/kobako/commit/7268c484b1e3a6c83ac594263b826609e10b7b9e))
+* **network:** let a Mock trust a test's own CA for HTTPS ([42d8e60](https://github.com/elct9620/kobako/commit/42d8e6000f22c22dbd8e7b6e04c177b8c510df10))
+
+
+### Bug Fixes
+
+* **fork:** let a killed run end as killed once macOS verified a certificate ([aacc67b](https://github.com/elct9620/kobako/commit/aacc67b833f2657ae1332580ad3a887bb192b237))
+* **io:** register a scheme as CRuby's uri escapes it ([d07d0c8](https://github.com/elct9620/kobako/commit/d07d0c8d92cf28626b91a8f045dbf834218dff14))
+* **io:** send every Net::HTTP verb through request, as CRuby's net/http does ([aeeb25e](https://github.com/elct9620/kobako/commit/aeeb25ef07891762d485564a1894a2dbde976560))
+* **io:** start a Net::HTTP session as not started, as CRuby's ([1ada882](https://github.com/elct9620/kobako/commit/1ada88246b4314a0e314bd9febc1f916c24c158e))
+* **network:** let a denial refuse what any entry's endpoint allows ([168a460](https://github.com/elct9620/kobako/commit/168a4608e46c4fe5057ef60092a9e8709ffeac60))
+
+
+### Performance Improvements
+
+* **ext:** name a fixed Symbol without building a String for it ([18295a4](https://github.com/elct9620/kobako/commit/18295a422057eb2cd4851e4c8da77224f4909ff4))
+
+
+### Code Refactoring
+
+* **network:** name a Mock's own addresses as the stack it stands for names them ([9a8be26](https://github.com/elct9620/kobako/commit/9a8be26dc06618138f07fab713eb16bb98eb52f0))
+
 ## [0.33.1](https://github.com/elct9620/kobako/compare/v0.33.0...v0.33.1) (2026-12-07)
 
 

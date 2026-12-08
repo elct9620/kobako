@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.23.1...kobako-core-v0.24.0) (2026-12-08)
+
+
+### Miscellaneous Chores
+
+* **kobako-core:** Synchronize kobako crates versions
+
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-core-v0.23.0...kobako-core-v0.23.1) (2026-12-07)
 
 

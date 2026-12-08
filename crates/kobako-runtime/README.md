@@ -36,7 +36,7 @@ Add the crate to an engine or a frontend that speaks the contract.
 
 ```toml
 [dependencies]
-kobako-runtime = "0.23.1" # x-release-please-version
+kobako-runtime = "0.24.0" # x-release-please-version
 ```
 
 ## License
