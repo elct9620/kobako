@@ -15,12 +15,16 @@ docker info >/dev/null 2>&1 || {
 log="${TMPDIR:-/tmp}"
 log="${log%/}/kobako-linux-tests.log"
 
-# Named volumes keep the target and the registry between pushes, so a
-# later run compiles only what changed.
+# Named volumes keep the target, the registry, and the toolchain between
+# pushes, so a later run compiles only what changed and downloads none of
+# the components and targets rust-toolchain.toml adds to the slim image.
+# A push waits on this with its connection open, which the remote closes
+# once it idles too long.
 toolchain=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' "$root/rust-toolchain.toml")
 echo "[linux-tests] running the Linux-only tests in rust:${toolchain}-slim" >&2
 if ! docker run --rm -v "$root":/src:ro -v kobako-linux-target:/target \
-  -v kobako-linux-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target \
+  -v kobako-linux-cargo:/usr/local/cargo/registry \
+  -v kobako-linux-rustup:/usr/local/rustup -e CARGO_TARGET_DIR=/target \
   -w /src/crates "rust:${toolchain}-slim" \
   cargo test -p kobako-wasmtime --lib differential >"$log" 2>&1; then
   grep -E 'FAILED|panicked|left:|right:|error' "$log" | head -n 40 >&2
