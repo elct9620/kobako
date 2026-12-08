@@ -350,6 +350,7 @@ Each row names the one reference a layer's spec and code are judged against.
 | `net` network stack | gVisor's `inet.Stack` | [`network/README.md`](network/README.md) |
 | `net` name resolution | glibc's resolver | [`network/README.md`](network/README.md) |
 | `net` L7 proxy | Envoy, for HTTP and upstream TLS | [`network/README.md`](network/README.md) |
+| `net` ruleset | Cilium's network policy, for how rules join | [`network/README.md`](network/README.md) |
 | `filesystem` | the spec | [`spec/`](spec/) |
 | WASI host layer | WIT; where it leaves room, wasmtime-wasi | WASI Host Layer, below |
 | guest Ruby | CRuby 3.4 on Linux in behavior; mruby in wording | [`spec/behavior/network.md`](spec/behavior/network.md), [`spec/behavior/regexp.md`](spec/behavior/regexp.md) |

@@ -60,6 +60,18 @@ The L7 proxy has no kernel counterpart. It is the userspace proxy an egress-cont
 
 A lookup has no kernel counterpart either. It asks the nameserver, as glibc's `getaddrinfo` asks the one `resolv.conf` names, and that nameserver asks the Resolver upstream, as glibc's NSS asks a service.
 
+### Rule References
+
+The filter, the nameserver, and the L7 proxy share one ruleset, so each judgment answers to the one reference its role names.
+
+| Role | Decides | Reference |
+|---|---|---|
+| place and order | where a judgment runs, its turn, its errno | Linux |
+| rule model | how endpoints join, how names bind addresses, which denial wins | Cilium's network policy |
+| HTTP | how an authority, a method, and a path match | Envoy |
+
+Cilium hooks its judgments into Linux and hands L7 to Envoy, the split kobako keeps. Allows join across entries, and a denial wins over every allow, as Cilium's deny does. Cilium's deny reaches no L7 rule, so an HTTP denial follows Envoy's RBAC, where DENY runs before ALLOW.
+
 ### Replaceable Parts
 
 A Host App replaces a part only where the rules above it still hold, whatever the part does. The engine's `Config` takes a network stack and a resolver for each Sandbox, as gVisor takes one network stack. The Rust SDK's `Options` and the gem's `Sandbox.new(network:)` hand them on.
