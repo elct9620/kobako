@@ -47,22 +47,10 @@ impl OpenConnections {
         *self.limit.lock().unwrap_or_else(PoisonError::into_inner) = limit;
     }
 
-    /// Whether one more fits, counting it if so.
-    fn try_open(&self) -> bool {
-        let limit = *self.limit.lock().unwrap_or_else(PoisonError::into_inner);
-        self.count.with(|count| {
-            let count = count.get_or_insert(0);
-            if limit.is_some_and(|limit| *count >= limit) {
-                return false;
-            }
-            *count += 1;
-            true
-        })
-    }
-
-    /// One given back, counted in `pid`; one a parent counted is not this
-    /// process's to give back.
-    fn close(&self, pid: Pid) {
+    /// One given back at this level alone, counted in `pid`, as
+    /// `pids_cancel` takes one off a single cgroup; one a parent counted is
+    /// not this process's to give back.
+    fn cancel(&self, pid: Pid) {
         if pid.is_current() {
             self.count.with(|count| {
                 if let Some(count) = count {
@@ -73,8 +61,8 @@ impl OpenConnections {
     }
 }
 
-/// One connection's place against its Sandbox and the process, given back as
-/// it drops, as a task's exit uncharges its cgroup.
+/// One connection's place against its Sandbox and the process, given back at
+/// both as it drops, as `pids_uncharge` gives a task back up its hierarchy.
 pub(crate) struct Place {
     owners: [Arc<OpenConnections>; 2],
     pid: Pid,
@@ -82,34 +70,40 @@ pub(crate) struct Place {
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.owners.iter().for_each(|owner| owner.close(self.pid));
+        self.owners.iter().for_each(|owner| owner.cancel(self.pid));
     }
 }
 
 /// A place counted against `sandbox` and the process, or `None` when either
 /// is full.
-pub(crate) fn open(sandbox: &Arc<OpenConnections>) -> Option<Place> {
-    open_within(sandbox, &PROCESS)
+pub(crate) fn try_charge(sandbox: &Arc<OpenConnections>) -> Option<Place> {
+    try_charge_within(sandbox, &PROCESS)
 }
 
 /// A place counted against `sandbox` and then `process`, or `None`, counting
-/// nothing, when either is full.
-pub(super) fn open_within(
+/// nothing, when either is full, as `pids_try_charge` charges each level up
+/// the hierarchy and cancels those it charged at the first one past its
+/// limit.
+pub(super) fn try_charge_within(
     sandbox: &Arc<OpenConnections>,
     process: &Arc<OpenConnections>,
 ) -> Option<Place> {
     let pid = Pid::current();
-    if !sandbox.try_open() {
-        return None;
+    let owners = [sandbox.clone(), process.clone()];
+    for (charged, owner) in owners.iter().enumerate() {
+        let limit = *owner.limit.lock().unwrap_or_else(PoisonError::into_inner);
+        let fits = owner.count.with(|count| {
+            let count = count.get_or_insert(0);
+            let fits = limit.is_none_or(|limit| *count < limit);
+            *count += usize::from(fits);
+            fits
+        });
+        if !fits {
+            owners[..charged].iter().for_each(|owner| owner.cancel(pid));
+            return None;
+        }
     }
-    if !process.try_open() {
-        sandbox.close(pid);
-        return None;
-    }
-    Some(Place {
-        owners: [sandbox.clone(), process.clone()],
-        pid,
-    })
+    Some(Place { owners, pid })
 }
 
 /// The connections one Invocation may still make, as a Worker spends its
@@ -147,11 +141,11 @@ mod tests {
     #[test]
     fn a_full_sandbox_opens_no_more_until_one_is_given_back() {
         let sandbox = OpenConnections::new(Some(2));
-        let held = [open(&sandbox), open(&sandbox)];
-        let full = open(&sandbox).is_none();
+        let held = [try_charge(&sandbox), try_charge(&sandbox)];
+        let full = try_charge(&sandbox).is_none();
         drop(held);
         assert!(
-            full && open(&sandbox).is_some(),
+            full && try_charge(&sandbox).is_some(),
             "a Sandbox at its open connection limit must open no more until one is given back"
         );
     }
@@ -161,12 +155,15 @@ mod tests {
     fn a_full_process_opens_no_more_for_any_sandbox() {
         let process = OpenConnections::new(Some(2));
         let (first, second) = (OpenConnections::new(None), OpenConnections::new(None));
-        let held = [open_within(&first, &process), open_within(&first, &process)];
-        let refused = open_within(&second, &process).is_none();
+        let held = [
+            try_charge_within(&first, &process),
+            try_charge_within(&first, &process),
+        ];
+        let refused = try_charge_within(&second, &process).is_none();
         let counted_while_refused = second.count.with(|count| count.unwrap_or(0));
         drop(held);
         assert!(
-            refused && counted_while_refused == 0 && open_within(&second, &process).is_some(),
+            refused && counted_while_refused == 0 && try_charge_within(&second, &process).is_some(),
             "a process at its limit must open no more for another Sandbox until one is given \
              back, counting nothing against the Sandbox it refused"
         );
@@ -179,7 +176,7 @@ mod tests {
         sandbox.count.with(|count| *count = Some(2));
         sandbox.count.inherit();
         assert!(
-            open(&sandbox).is_some(),
+            try_charge(&sandbox).is_some(),
             "a connection count inherited across a fork must start from none in the child"
         );
     }
@@ -190,13 +187,13 @@ mod tests {
         let process = OpenConnections::new(Some(3));
         let sandbox = OpenConnections::new(None);
         let held = [
-            open_within(&sandbox, &process),
-            open_within(&sandbox, &process),
+            try_charge_within(&sandbox, &process),
+            try_charge_within(&sandbox, &process),
         ];
         process.set_limit(Some(1));
-        let refused = open_within(&sandbox, &process).is_none();
+        let refused = try_charge_within(&sandbox, &process).is_none();
         process.set_limit(None);
-        let lifted = open_within(&sandbox, &process).is_some();
+        let lifted = try_charge_within(&sandbox, &process).is_some();
         assert!(
             held.iter().all(Option::is_some) && refused && lifted,
             "OpenConnections::set_limit below what is open must keep each one open and refuse \

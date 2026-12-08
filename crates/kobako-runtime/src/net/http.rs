@@ -19,7 +19,7 @@ use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::BodyExt;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::connections::{open, OpenConnections, Place};
+use super::connections::{try_charge, OpenConnections, Place};
 use super::credential::Swap;
 use super::skbuff::SkBuffHead;
 use super::task::Task;
@@ -729,7 +729,8 @@ impl Exchange {
         connector_for: impl FnOnce(Arc<Place>) -> Result<Connector, HttpError>,
         open_connections: &Arc<OpenConnections>,
     ) -> Result<Arc<Self>, HttpError> {
-        let place = Arc::new(open(open_connections).ok_or(HttpError::ConnectionLimitReached)?);
+        let place =
+            Arc::new(try_charge(open_connections).ok_or(HttpError::ConnectionLimitReached)?);
         let mut connector = connector_for(place.clone())?;
         let place = Some(place);
         let exchange = Arc::new(Self {

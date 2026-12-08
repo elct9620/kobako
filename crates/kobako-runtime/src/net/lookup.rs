@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
-use super::connections::{open, ConnectionBudget, OpenConnections, Place};
+use super::connections::{try_charge, ConnectionBudget, OpenConnections, Place};
 use super::task::Task;
 use super::Namespace;
 use crate::cred::Cred;
@@ -94,7 +94,7 @@ impl NameLookup {
             "net:name_lookup",
             &[(Key::Borrowed("name"), Value::text(name.as_str()))],
         );
-        let place = open(open_connections)
+        let place = try_charge(open_connections)
             .ok_or(LookupError::Again)
             .and_then(|place| {
                 budget
@@ -340,7 +340,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::super::connections::open_within;
+    use super::super::connections::{try_charge, try_charge_within};
     use super::super::reactor::testing::Tells;
     use super::super::reactor::{Reactor, Ready};
     use super::super::stack::testing::StallsLookups;
@@ -353,13 +353,13 @@ mod tests {
         let resolver = Arc::new(StallsLookups::new(started));
         let invocation = OpenConnections::new(Some(1));
         let process = OpenConnections::new(Some(1));
-        let place = open_within(&invocation, &process).expect("both counts have room");
+        let place = try_charge_within(&invocation, &process).expect("both counts have room");
         let lookup =
             NameLookup::start_holding(resolver.clone(), "slow.test".into(), Arc::new(place));
         drop(lookup);
         assert_eq!(
             (
-                open_within(&invocation, &process).is_some(),
+                try_charge_within(&invocation, &process).is_some(),
                 resolver.cancelled()
             ),
             (true, 1),
@@ -430,7 +430,7 @@ mod tests {
     fn a_slow_lookup_delays_no_other_socket() {
         let (polling, polled) = mpsc::channel();
         let invocation = OpenConnections::new(None);
-        let place = open(&invocation).expect("the count has room");
+        let place = try_charge(&invocation).expect("the count has room");
         let (release, released) = mpsc::channel();
         let resolver = Arc::new(TakesLong {
             polling: Mutex::new(polling),
