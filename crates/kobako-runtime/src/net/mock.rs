@@ -22,7 +22,7 @@ use crate::Errno;
 /// place of the host's.
 pub struct Mock {
     state: Arc<Mutex<State>>,
-    local_addresses: Option<Vec<IpAddr>>,
+    interface_addrs: Option<Vec<IpAddr>>,
 }
 
 #[derive(Default)]
@@ -58,7 +58,7 @@ impl Default for Mock {
     fn default() -> Self {
         Self {
             state: Arc::default(),
-            local_addresses: Some(Vec::new()),
+            interface_addrs: Some(Vec::new()),
         }
     }
 }
@@ -67,9 +67,9 @@ impl Mock {
     /// A table whose host holds `addresses` as its own, which the rules
     /// count as local; `None` for a host that cannot say them, so the rules
     /// refuse every connect to a name.
-    pub fn with_local_addresses(self, addresses: Option<Vec<IpAddr>>) -> Self {
+    pub fn with_interface_addrs(self, addresses: Option<Vec<IpAddr>>) -> Self {
         Self {
-            local_addresses: addresses,
+            interface_addrs: addresses,
             ..self
         }
     }
@@ -180,7 +180,7 @@ impl Stack for Mock {
     }
 
     fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
-        self.local_addresses
+        self.interface_addrs
             .clone()
             .ok_or_else(|| io::ErrorKind::Unsupported.into())
     }

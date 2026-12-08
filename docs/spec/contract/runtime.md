@@ -229,14 +229,14 @@ A network stack and a resolver a Host App's tests write as a table.
 pub struct Mock {}
 ```
 
-## `Mock::with_local_addresses`
+## `Mock::with_interface_addrs`
 
 The host's own addresses, which the rules count as local, or none for a host
 that cannot say them.
 
 ```rust
 impl Mock {
-    pub fn with_local_addresses(self, addresses: Option<Vec<IpAddr>>) -> Self {}
+    pub fn with_interface_addrs(self, addresses: Option<Vec<IpAddr>>) -> Self {}
 }
 ```
 

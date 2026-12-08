@@ -110,7 +110,7 @@ class TestE2ENetworkMockFailures < Minitest::Test
 
   # @behavior NW-154
   def test_a_connect_or_a_request_is_refused_when_the_hosts_own_addresses_cannot_be_read
-    mock = mock_resolving({ "app.test" => PUBLIC, "web.test" => PUBLIC }, local_addresses: nil)
+    mock = mock_resolving({ "app.test" => PUBLIC, "web.test" => PUBLIC }, interface_addrs: nil)
     sandbox = mock_sandbox(mock) do |net|
       add_tcp_hosts(net, "app.test")
       net.endpoint "web.test", port: 80

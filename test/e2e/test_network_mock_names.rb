@@ -62,7 +62,7 @@ class TestE2ENetworkMockNames < Minitest::Test
 
   # @behavior NW-028
   def test_the_hosts_own_address_is_local
-    mock = mock_resolving({ "own.test" => PUBLIC }, local_addresses: [PUBLIC])
+    mock = mock_resolving({ "own.test" => PUBLIC }, interface_addrs: [PUBLIC])
     sandbox = mock_sandbox(mock) { |net| add_tcp_hosts(net, "own.test") }
 
     assert_equal [["Errno::EACCES"], []], [connect_each(sandbox, "own.test"), mock.dialed_addresses],

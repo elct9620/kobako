@@ -264,7 +264,7 @@ A network a test writes as a table, handed to Sandbox.new as `network:`.
 module Kobako
   module Network
     class Mock
-      def self.new(local_addresses: [])
+      def self.new(interface_addrs: [])
       end
     end
   end

@@ -20,7 +20,7 @@ module Kobako
   #   mock.route("93.184.216.34", 443, to: ["127.0.0.1", server.addr[1]])
   #   sandbox = Kobako::Sandbox.new(network: mock)
   #
-  # [<tt>Mock.new(local_addresses: [])</tt>]
+  # [<tt>Mock.new(interface_addrs: [])</tt>]
   #   The host's own addresses, which the rules count as local; +nil+ for a
   #   host that cannot say them, so every connect to a name is refused.
   # [<tt>resolve(name, to: address)</tt>, <tt>resolve(name, to: [address, ...])</tt>]

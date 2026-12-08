@@ -40,18 +40,18 @@ pub(super) fn register(network: RModule) -> Result<(), MagnusError> {
     Ok(())
 }
 
-/// `Mock.new(local_addresses: [])`: the host's own addresses, or `nil` for
+/// `Mock.new(interface_addrs: [])`: the host's own addresses, or `nil` for
 /// a host that cannot say them.
 fn mock_new(args: &[Value]) -> Result<MockNet, MagnusError> {
     let args = scan_args::<(), (), (), (), RHash, ()>(args)?;
     let kwargs = get_kwargs::<_, (), (Option<Option<RArray>>,), ()>(
         args.keywords,
         &[],
-        &["local_addresses"],
+        &["interface_addrs"],
     )?;
     let mock = match kwargs.optional.0 {
         None => Mock::default(),
-        Some(addresses) => Mock::default().with_local_addresses(addresses.map(to_ips).transpose()?),
+        Some(addresses) => Mock::default().with_interface_addrs(addresses.map(to_ips).transpose()?),
     };
     Ok(MockNet(Arc::new(mock)))
 }
