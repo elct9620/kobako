@@ -18,7 +18,7 @@ use super::socket::{check_family, AddressFamily};
 use super::transport::Connector;
 use super::Namespace;
 use crate::cred::Cred;
-use crate::network::{
+use crate::egress::{
     Connection, Credential, Endpoint, EntryError, Host, Protocol, Request, Ruleset,
 };
 use crate::policy::Policy;
@@ -287,8 +287,8 @@ mod tests {
     use super::super::stack::testing::CountsDials;
     use super::super::testing::{dial, resolving_network, Invocation, ResolvesNames};
     use super::*;
+    use crate::egress::{Builder, Egress, Entry, Name, Placement, Policies};
     use crate::grant::Grant;
-    use crate::network::{Builder, Entry, Name, Network, Placement, Policies};
     use crate::security::{prepare_creds, restrict_self};
     use crate::Errno;
 
@@ -342,13 +342,13 @@ mod tests {
             resolved: Arc::default(),
             judged: Arc::default(),
         });
-        let network = Network::new("watched", entry.clone()).unwrap();
-        let net = Invocation::for_network(
-            &network,
+        let egress = Egress::new("watched", entry.clone()).unwrap();
+        let net = Invocation::for_egress(
+            &egress,
             Arc::new(CountsDials::default()),
             Arc::new(HyperOutbound::new()),
         );
-        let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Network(network)])
+        let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Egress(egress)])
             .expect("every Mount stands");
         let get = |authority: &str| OutgoingRequest::new("GET", Scheme::Http, authority);
         let hooked = net.send(&cred, get("refused.example:4567")).err();
@@ -384,10 +384,9 @@ mod tests {
                 .unwrap()
                 .with_protocol(Protocol::Tcp),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net =
-            Invocation::new(&[&network], stack.clone(), stack.clone(), None, Some(1)).unwrap();
+        let net = Invocation::new(&[&egress], stack.clone(), stack.clone(), None, Some(1)).unwrap();
         let cred = prepare_creds(&[], None);
         let mut request = OutgoingRequest::new("GET", Scheme::Http, "127.0.0.1:4567");
         request.path_with_query = "/".to_string();

@@ -7,9 +7,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
+use kobako_runtime::egress::{Builder, Egress, Endpoint, Protocol};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::net::{IpProtocol, Mock, Resolver, Resolving, Stack};
-use kobako_runtime::network::{Builder, Endpoint, Network, Protocol};
 use kobako_runtime::snapshot::Completion;
 use kobako_runtime::{Entry, Errno, Runtime};
 use kobako_transport::envelope::{Outcome, Preamble};
@@ -60,7 +60,7 @@ fn entry() -> Grant {
                 .with_protocol(Protocol::Tcp),
         );
     }
-    Grant::Network(Network::new("web", Arc::new(entry)).unwrap())
+    Grant::Egress(Egress::new("web", Arc::new(entry)).unwrap())
 }
 
 /// Run `script` on a driver whose network is `mock`, under one `tcp` entry
@@ -79,7 +79,7 @@ fn print_through(mock: &Arc<Mock>, hosts: &[&str], script: &str) -> String {
                 .with_protocol(Protocol::Tcp),
         );
     }
-    let grant = Grant::Network(Network::new("web", Arc::new(entry)).unwrap());
+    let grant = Grant::Egress(Egress::new("web", Arc::new(entry)).unwrap());
     let snapshot = driver
         .invoke(
             Entry::Eval {

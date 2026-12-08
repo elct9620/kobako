@@ -2,14 +2,14 @@
 
 require "test_helper"
 
-# E2E — Sandbox#network and Context#network through the real Guest Binary:
-# the registration rules a network entry shares with a mount.
-class TestE2ENetwork < Minitest::Test
+# E2E — Sandbox#egress and Context#egress through the real Guest Binary:
+# the registration rules an egress entry shares with a mount.
+class TestE2EEgress < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
 
   def api_sandbox
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:api) { |net| net.endpoint "api.example.com", port: 443 }
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).egress(:api) { |net| net.endpoint "api.example.com", port: 443 }
   end
 
   # @behavior NW-001
@@ -17,18 +17,18 @@ class TestE2ENetwork < Minitest::Test
     sandbox = api_sandbox
     sandbox.eval("nil")
 
-    assert_raises(FrozenError, "Sandbox#network after the first invocation must be refused") do
-      sandbox.network(:other) { |net| net.endpoint "other.example.com", port: 443 }
+    assert_raises(FrozenError, "Sandbox#egress after the first invocation must be refused") do
+      sandbox.egress(:other) { |net| net.endpoint "other.example.com", port: 443 }
     end
   end
 
   # @behavior NW-005
   def test_a_context_cannot_replace_a_name_never_declared
-    error = assert_raises(ArgumentError, "ctx.network of a name the Sandbox never gave must be refused") do
-      api_sandbox.eval("nil") { |ctx| ctx.network(:other) { |net| net.endpoint "x.example.com", port: 443 } }
+    error = assert_raises(ArgumentError, "ctx.egress of a name the Sandbox never gave must be refused") do
+      api_sandbox.eval("nil") { |ctx| ctx.egress(:other) { |net| net.endpoint "x.example.com", port: 443 } }
     end
-    assert_includes error.message, "undeclared network entry",
-                    "ctx.network of a name the Sandbox never gave must say the name is undeclared"
+    assert_includes error.message, "undeclared egress entry",
+                    "ctx.egress of a name the Sandbox never gave must say the name is undeclared"
   end
 
   # @behavior NW-011
@@ -42,13 +42,13 @@ class TestE2ENetwork < Minitest::Test
     RUBY
 
     assert_equal [["Errno::EACCES", nil], ["Socket::ResolutionError", -4]], value,
-                 "TCPSocket.new in a Sandbox with no network entry must raise Errno::EACCES for an address " \
+                 "TCPSocket.new in a Sandbox with no egress entry must raise Errno::EACCES for an address " \
                  "and Socket::ResolutionError EAI_FAIL for a name"
   end
 
   # @behavior NW-029
   def test_a_wildcard_endpoint_leading_to_private_addresses_raises_argument_error
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:api) do |net|
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).egress(:api) do |net|
       net.endpoint "*.example.com", port: 443, addresses: [:private]
     end
 
@@ -59,9 +59,9 @@ class TestE2ENetwork < Minitest::Test
   end
 
   def test_an_entry_playing_no_endpoints_lets_the_invocation_run
-    value = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:audit, Object.new).eval("1 + 1").value
+    value = Kobako::Sandbox.new(wasm_path: REAL_WASM).egress(:audit, Object.new).eval("1 + 1").value
 
-    assert_equal 2, value, "Sandbox#network with an object answering no endpoints must let the invocation run"
+    assert_equal 2, value, "Sandbox#egress with an object answering no endpoints must let the invocation run"
   end
 
   REACHED_PORTS = <<~RUBY
@@ -87,12 +87,12 @@ class TestE2ENetwork < Minitest::Test
   def test_a_context_replaces_an_entry_for_its_invocation_only
     with_idle_peers_at(PORT, PORT + 1) do |mock, own, replaced|
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock)
-      sandbox.network(:api) { |net| add_loopback_tcp(net, own) }
+      sandbox.egress(:api) { |net| add_loopback_tcp(net, own) }
       script = format(REACHED_PORTS, first: own, second: replaced)
-      during = sandbox.eval(script) { |ctx| ctx.network(:api) { |net| add_loopback_tcp(net, replaced) } }.value
+      during = sandbox.eval(script) { |ctx| ctx.egress(:api) { |net| add_loopback_tcp(net, replaced) } }.value
 
       assert_equal [%i[refused reached], %i[reached refused]], [during, sandbox.eval(script).value],
-                   "ctx.network(:api) must give that invocation the replacing entry's endpoints, and the next " \
+                   "ctx.egress(:api) must give that invocation the replacing entry's endpoints, and the next " \
                    "invocation the Sandbox's own"
     end
   end
@@ -111,10 +111,10 @@ class TestE2ENetwork < Minitest::Test
   def test_a_duck_typed_endpoint_with_a_port_out_of_range_raises_argument_error
     [70_000, 0, -1].each do |port|
       entry = AnswersEndpoints.new([HostAndPort.new("x.example", port)])
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, entry)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).egress(:duck, entry)
 
       assert_raises(ArgumentError,
-                    "Sandbox#network with an endpoint object whose port is #{port} must refuse the run as an " \
+                    "Sandbox#egress with an endpoint object whose port is #{port} must refuse the run as an " \
                     "argument error") { sandbox.eval("1") }
     end
   end
@@ -126,7 +126,7 @@ class TestE2ENetwork < Minitest::Test
       public_port = other_port(port)
       entry = AnswersEndpoints.new([HostAndPort.new("localhost", public_port),
                                     AddressedEndpoint.new("localhost", port, [IPAddr.new("127.0.0.0/8")])])
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).network(:duck, entry)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).egress(:duck, entry)
 
       assert_equal [:refused, "201"], sandbox.eval(format(LOCALHOST_GETS, public: public_port, port: port)).value,
                    "an endpoint object answering only host and port must lead only to public addresses, and one " \

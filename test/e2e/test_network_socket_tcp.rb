@@ -44,7 +44,7 @@ class TestE2ENetworkSocketTcp < Minitest::Test
   # `stall.test` until the run ends.
   def connects(mock, open, closed)
     mock.resolve("stall.test", to: "127.0.0.1")
-    sandbox = loopback_sandbox(open, closed, network: mock, timeout: 10).network(:stall) do |net|
+    sandbox = loopback_sandbox(open, closed, network: mock, timeout: 10).egress(:stall) do |net|
       net.endpoint "stall.test", port: open, protocol: :tcp, addresses: [:local]
     end
     mock.hold("stall.test") { sandbox.eval(format(CONNECTS, open: open, closed: closed)).value }

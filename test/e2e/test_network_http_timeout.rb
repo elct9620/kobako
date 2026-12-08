@@ -47,7 +47,7 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
   def stalled_open
     mock = Kobako::Network::Mock.new
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 10, network: mock)
-                             .network(:web) { |net| net.endpoint "stall.test", port: 80 }
+                             .egress(:web) { |net| net.endpoint "stall.test", port: 80 }
     mock.hold("stall.test") { sandbox.eval(STALLED_OPEN).value }
   end
 

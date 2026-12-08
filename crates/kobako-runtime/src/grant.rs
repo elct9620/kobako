@@ -2,8 +2,8 @@
 //! binding it by name. The Sandbox holds it and each Invocation receives it
 //! afresh; the guest reaches it through its system interface.
 
+use crate::egress::Egress;
 use crate::mount::Mount;
-use crate::network::Network;
 
 /// One resource handed over for an Invocation. Each kind carries what it
 /// is and decides its own access.
@@ -11,7 +11,7 @@ use crate::network::Network;
 #[non_exhaustive]
 pub enum Grant {
     Mount(Mount),
-    Network(Network),
+    Egress(Egress),
 }
 
 /// The kinds of Grant a runtime may support.
@@ -19,5 +19,5 @@ pub enum Grant {
 #[non_exhaustive]
 pub enum GrantKind {
     Mount,
-    Network,
+    Egress,
 }

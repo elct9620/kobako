@@ -19,9 +19,9 @@ use rustls::RootCertStore;
 
 use super::lookup::{LookupError, Resolver, Resolving};
 use super::stack::{is_same_family, HostInet, Stack};
+use crate::egress::Host;
 use crate::errno::CarriedErrno;
 use crate::fork::Pid;
-use crate::network::Host;
 use crate::Errno;
 
 /// A table of names, routes, and refusals, answering the guest's network in

@@ -1368,10 +1368,10 @@ mod tests {
 
     use super::super::stack::testing::{CountsDials, StallsLookups};
     use super::*;
+    use crate::egress::Protocol;
+    use crate::egress::{Builder, Egress, Endpoint};
     use crate::net::testing::Invocation;
     use crate::net::{HostInet, Stack};
-    use crate::network::Protocol;
-    use crate::network::{Builder, Endpoint, Network};
     use crate::security::prepare_creds;
 
     // @behavior NW-225
@@ -1494,8 +1494,8 @@ mod tests {
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
         });
-        let network = Network::new("web", Arc::new(entry)).unwrap();
-        Invocation::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
+        Invocation::for_egress(&egress, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
     }
 
     /// A network whose one entry holds `endpoints`, over a host that counts
@@ -1505,11 +1505,11 @@ mod tests {
         endpoints.into_iter().for_each(|endpoint| {
             entry.endpoint(endpoint);
         });
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
         let outbound = Arc::new(HyperOutbound::new());
         (
-            Invocation::for_network(&network, stack.clone(), outbound),
+            Invocation::for_egress(&egress, stack.clone(), outbound),
             stack,
         )
     }
@@ -1552,14 +1552,11 @@ mod tests {
     fn a_request_to_a_name_with_no_address_answers_dns_error_undialed() {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("missing.test", 80).unwrap());
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         // A Mock answers a name it holds no route for with no address.
         let mock = Arc::new(crate::net::Mock::default());
-        let net = Invocation::for_network(
-            &network,
-            mock.clone(),
-            Arc::new(HyperOutbound { tls: None }),
-        );
+        let net =
+            Invocation::for_egress(&egress, mock.clone(), Arc::new(HyperOutbound { tls: None }));
         let exchange = net
             .send(&prepare_creds(&[], None), greeting_request("missing.test"))
             .expect("the endpoint admits it");
@@ -1575,10 +1572,10 @@ mod tests {
     fn an_https_request_without_trust_roots_dials_nothing() {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("127.0.0.1", 443).unwrap());
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Invocation::for_network(
-            &network,
+        let net = Invocation::for_egress(
+            &egress,
             stack.clone(),
             Arc::new(HyperOutbound { tls: None }),
         );
@@ -1616,9 +1613,9 @@ mod tests {
             let port = listener.local_addr().unwrap().port();
             let mut entry = Builder::default();
             entry.endpoint(Endpoint::new("127.0.0.1", port).unwrap());
-            let network = Network::new("web", Arc::new(entry)).unwrap();
+            let egress = Egress::new("web", Arc::new(entry)).unwrap();
             let net = Invocation::new(
-                &[&network],
+                &[&egress],
                 Arc::new(HostInet),
                 Arc::new(HostInet),
                 Some(1),
@@ -1692,9 +1689,9 @@ mod tests {
     fn a_requests_lookup_starts_on_the_thread_that_sends_it() {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(RecordsResolveThread::default());
-        let net = Invocation::new(&[&network], stack.clone(), stack.clone(), None, None)
+        let net = Invocation::new(&[&egress], stack.clone(), stack.clone(), None, None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let exchange = net
@@ -1718,9 +1715,9 @@ mod tests {
         let (started, resolving) = std::sync::mpsc::channel();
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(StallsLookups::new(started));
-        let net = Invocation::new(&[&network], stack.clone(), stack.clone(), Some(1), None)
+        let net = Invocation::new(&[&egress], stack.clone(), stack.clone(), Some(1), None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let first = net
@@ -1751,9 +1748,9 @@ mod tests {
                 .unwrap()
                 .with_protocol(Protocol::Tcp),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(StallsLookups::new(started));
-        let net = Invocation::new(&[&network], stack.clone(), stack, Some(1), None)
+        let net = Invocation::new(&[&egress], stack.clone(), stack, Some(1), None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let connect = || {
@@ -1794,19 +1791,19 @@ mod tests {
         entry.endpoint(
             Endpoint::new("localhost", port)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local]),
+                .with_addresses(vec![crate::egress::Addresses::Local]),
         );
         let recorded = seen.clone();
-        entry.connect_policy(move |connection: &crate::network::Connection<'_>| {
+        entry.connect_policy(move |connection: &crate::egress::Connection<'_>| {
             recorded.lock().unwrap().push(connection.host.to_string());
             true
         });
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let net =
-            Invocation::for_network(&network, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
+            Invocation::for_egress(&egress, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
         let cred = crate::security::restrict_self(
             &prepare_creds(&[], None),
-            [&crate::grant::Grant::Network(network.clone())],
+            [&crate::grant::Grant::Egress(egress.clone())],
         )
         .expect("every Mount stands");
         let exchange = net
@@ -1828,7 +1825,7 @@ mod tests {
         let (port, server) = serve_once();
         let net = network(vec![Endpoint::new("localhost", port)
             .unwrap()
-            .with_addresses(vec![crate::network::Addresses::Local])]);
+            .with_addresses(vec![crate::egress::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("LocalHost:{port}")))
@@ -1855,7 +1852,7 @@ mod tests {
         let (port, server) = serve_once();
         let net = network(vec![Endpoint::new("localhost", port)
             .unwrap()
-            .with_addresses(vec![crate::network::Addresses::Local])]);
+            .with_addresses(vec![crate::egress::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
         let buffer = Arc::new(TraceBuffer::new());
         let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
@@ -1947,7 +1944,7 @@ mod tests {
             let (port, server) = serve_ignoring_bodies();
             let net = network(vec![Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local])]);
+                .with_addresses(vec![crate::egress::Addresses::Local])]);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.body = RequestBody::from_bytes(&body);
             let exchange = net
@@ -2079,7 +2076,7 @@ mod tests {
         let (port, server) = serve_once();
         let net = network(vec![Endpoint::new("localhost", port)
             .unwrap()
-            .with_addresses(vec![crate::network::Addresses::Local])]);
+            .with_addresses(vec![crate::egress::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("LocalHost.:{port}")))
@@ -2090,11 +2087,11 @@ mod tests {
         entry.endpoint(
             Endpoint::new("localhost", 80)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local]),
+                .with_addresses(vec![crate::egress::Addresses::Local]),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let recorded = Arc::new(RecordsAuthority::default());
-        let at_default = Invocation::for_network(&network, Arc::new(HostInet), recorded.clone());
+        let at_default = Invocation::for_egress(&egress, Arc::new(HostInet), recorded.clone());
         let _ = at_default.send(&cred, greeting_request("LOCALHOST:80"));
         assert_eq!(
             (
@@ -2131,7 +2128,7 @@ mod tests {
         });
         let net = network(vec![Endpoint::new("127.0.0.1", port)
             .unwrap()
-            .with_addresses(vec![crate::network::Addresses::Local])]);
+            .with_addresses(vec![crate::egress::Addresses::Local])]);
         let cred = prepare_creds(&[], None);
         let answer = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
@@ -2147,7 +2144,7 @@ mod tests {
     // @behavior NW-203
     #[test]
     fn a_requests_method_is_judged_as_it_is_sent() {
-        use crate::network::{Action, HttpRule};
+        use crate::egress::{Action, HttpRule};
         let seen = Arc::new(Mutex::new(Vec::new()));
         let recorded = seen.clone();
         let mut entry = Builder::default();
@@ -2155,7 +2152,7 @@ mod tests {
             .endpoint(
                 Endpoint::new("127.0.0.1", 80)
                     .unwrap()
-                    .with_addresses(vec![crate::network::Addresses::Local])
+                    .with_addresses(vec![crate::egress::Addresses::Local])
                     .with_rules(vec![
                         HttpRule::new(Action::Allow, Some("GET"), "/greeting"),
                         HttpRule::new(Action::Deny, Some("DELETE"), "/greeting"),
@@ -2165,15 +2162,15 @@ mod tests {
             .endpoint(
                 Endpoint::new("127.0.0.1", 81)
                     .unwrap()
-                    .with_addresses(vec![crate::network::Addresses::Local]),
+                    .with_addresses(vec![crate::egress::Addresses::Local]),
             )
-            .request_policy(move |sent: &crate::network::Request<'_>| {
+            .request_policy(move |sent: &crate::egress::Request<'_>| {
                 recorded.lock().unwrap().push(sent.method.to_string());
                 true
             });
-        let network = Network::new("web", Arc::new(entry)).unwrap();
-        let net = Invocation::for_network(
-            &network,
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
+        let net = Invocation::for_egress(
+            &egress,
             Arc::new(HostInet),
             Arc::new(RecordsAuthority::default()),
         );
@@ -2207,11 +2204,11 @@ mod tests {
         entry.endpoint(
             Endpoint::new("127.0.0.1", 80)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local]),
+                .with_addresses(vec![crate::egress::Addresses::Local]),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let recorded = Arc::new(RecordsAuthority::default());
-        let net = Invocation::for_network(&network, Arc::new(HostInet), recorded.clone());
+        let net = Invocation::for_egress(&egress, Arc::new(HostInet), recorded.clone());
         let cred = prepare_creds(&[], None);
         let sent = net.send(&cred, greeting_request("127.1")).is_ok();
         assert_eq!(
@@ -2245,11 +2242,11 @@ mod tests {
         entry.endpoint(
             Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local]),
+                .with_addresses(vec![crate::egress::Addresses::Local]),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(KeepsStreams::default());
-        let net = Invocation::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_egress(&egress, stack.clone(), Arc::new(HyperOutbound::new()));
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
@@ -2403,14 +2400,14 @@ mod tests {
 
     /// A bearer credential swapping `kobako-token` for `s3cret`, its source
     /// counting into `asked` each time it is asked.
-    fn bearer_credential(asked: &Arc<AtomicUsize>) -> crate::network::Credential {
+    fn bearer_credential(asked: &Arc<AtomicUsize>) -> crate::egress::Credential {
         let asked = asked.clone();
-        crate::network::Credential::new(
-            crate::network::Placement::Bearer,
+        crate::egress::Credential::new(
+            crate::egress::Placement::Bearer,
             "kobako-token",
-            Arc::new(move |_: &crate::network::Request<'_>| {
+            Arc::new(move |_: &crate::egress::Request<'_>| {
                 asked.fetch_add(1, Ordering::SeqCst);
-                Ok(Some(crate::network::Secret::new("s3cret")))
+                Ok(Some(crate::egress::Secret::new("s3cret")))
             }),
         )
     }
@@ -2432,10 +2429,10 @@ mod tests {
             entry
                 .endpoint(Endpoint::new("api.example.com", 443).unwrap())
                 .credential(bearer_credential(&asked));
-            let network = Network::new("api", Arc::new(entry)).unwrap();
+            let egress = Egress::new("api", Arc::new(entry)).unwrap();
             let seam = Arc::new(RecordsSwaps::default());
             let stack = Arc::new(CountsDials::default());
-            let net = Invocation::for_network(&network, stack.clone(), seam.clone());
+            let net = Invocation::for_egress(&egress, stack.clone(), seam.clone());
             Self {
                 net,
                 asked,
@@ -2555,7 +2552,7 @@ mod tests {
         let mut entry = Builder::default();
         entry
             .endpoint(Endpoint::new("127.0.0.1", port).unwrap())
-            .request_policy(move |sent: &crate::network::Request<'_>| {
+            .request_policy(move |sent: &crate::egress::Request<'_>| {
                 recorded.lock().unwrap().push((
                     sent.authority.0.to_string(),
                     sent.method.to_string(),
@@ -2568,9 +2565,9 @@ mod tests {
                 ));
                 false
             });
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Invocation::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_egress(&egress, stack.clone(), Arc::new(HyperOutbound::new()));
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request
             .headers
@@ -2631,18 +2628,18 @@ mod tests {
             .endpoint(
                 Endpoint::new("exact.example.com", 443)
                     .unwrap()
-                    .with_rules(vec![crate::network::HttpRule::new(
-                        crate::network::Action::Allow,
+                    .with_rules(vec![crate::egress::HttpRule::new(
+                        crate::egress::Action::Allow,
                         Some("GET"),
                         "/api/**",
                     )]),
             )
             .endpoint(Endpoint::new("*.example.com", 443).unwrap())
             .credential(bearer_credential(&Arc::default()));
-        let network = Network::new("api", Arc::new(entry)).unwrap();
+        let egress = Egress::new("api", Arc::new(entry)).unwrap();
         let seam = Arc::new(RecordsSwaps::default());
         let stack = Arc::new(CountsDials::default());
-        let net = Invocation::for_network(&network, stack, seam.clone());
+        let net = Invocation::for_egress(&egress, stack, seam.clone());
         let mut request = OutgoingRequest::new("GET", scheme, format!("{host}:443"));
         request.path_with_query = path.to_string();
         request.headers = headers
@@ -2758,7 +2755,7 @@ mod tests {
         let swap = Swap {
             header: "authorization".to_string(),
             placeholder: b"kobako-token".to_vec(),
-            secret: crate::network::Secret::new("s3cret"),
+            secret: crate::egress::Secret::new("s3cret"),
         };
         let masked = format!("{:?}", swap.secret);
         let mut request = OutgoingRequest::new("GET", Scheme::Https, "api.example.com:443");
@@ -2945,12 +2942,12 @@ mod tests {
         entry.endpoint(
             Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local]),
+                .with_addresses(vec![crate::egress::Addresses::Local]),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let reads = Arc::new(AtomicUsize::new(0));
         let seam = Arc::new(ReadsEachByte(reads.clone()));
-        let net = Invocation::for_network(&network, Arc::new(HostInet), seam);
+        let net = Invocation::for_egress(&egress, Arc::new(HostInet), seam);
         let exchange = net
             .send(
                 &prepare_creds(&[], None),
@@ -3039,11 +3036,11 @@ mod tests {
         entry.endpoint(
             Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_addresses(vec![crate::network::Addresses::Local]),
+                .with_addresses(vec![crate::egress::Addresses::Local]),
         );
-        let network = Network::new("web", Arc::new(entry)).unwrap();
+        let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let seam = Arc::new(ReadsThenTakesTheBody(SENT));
-        let net = Invocation::for_network(&network, Arc::new(HostInet), seam);
+        let net = Invocation::for_egress(&egress, Arc::new(HostInet), seam);
         let body = RequestBody::new();
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.body = body.clone();
@@ -3118,10 +3115,10 @@ mod tests {
             entry.endpoint(
                 Endpoint::new("127.0.0.1", port)
                     .unwrap()
-                    .with_addresses(vec![crate::network::Addresses::Local]),
+                    .with_addresses(vec![crate::egress::Addresses::Local]),
             );
-            let network = Network::new("web", Arc::new(entry)).unwrap();
-            let net = Invocation::for_network(&network, Arc::new(HostInet), seam);
+            let egress = Egress::new("web", Arc::new(entry)).unwrap();
+            let net = Invocation::for_egress(&egress, Arc::new(HostInet), seam);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.timeouts = timeouts;
             let exchange = net
@@ -3216,7 +3213,7 @@ mod tests {
         });
         let net = network(vec![Endpoint::new("127.0.0.1", port)
             .unwrap()
-            .with_addresses(vec![crate::network::Addresses::Local])]);
+            .with_addresses(vec![crate::egress::Addresses::Local])]);
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.timeouts.between_bytes = Some(Duration::ZERO);
         let cred = prepare_creds(&[], None);
@@ -3290,9 +3287,9 @@ mod tests {
     fn an_exchange_let_go_while_its_body_fills_leaves_later_requests_answered() {
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
-        let network = Network::new("api", Arc::new(entry)).unwrap();
+        let egress = Egress::new("api", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Invocation::new(&[&network], stack.clone(), stack, Some(1), None)
+        let net = Invocation::new(&[&egress], stack.clone(), stack, Some(1), None)
             .expect("the endpoints compile")
             .with_outbound(Arc::new(StreamsEndlessly));
         let cred = prepare_creds(&[], None);

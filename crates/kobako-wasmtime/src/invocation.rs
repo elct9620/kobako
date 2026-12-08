@@ -171,35 +171,35 @@ impl Invocation {
 
 #[cfg(test)]
 impl Invocation {
-    /// An invocation under `config` whose one network entry holds
+    /// An invocation under `config` whose one egress entry holds
     /// `endpoints`.
-    pub(crate) fn with_network(
+    pub(crate) fn with_egress(
         config: &crate::config::Config,
-        endpoints: impl IntoIterator<Item = kobako_runtime::network::Endpoint>,
+        endpoints: impl IntoIterator<Item = kobako_runtime::egress::Endpoint>,
     ) -> Self {
+        use kobako_runtime::egress::{Builder, Egress};
         use kobako_runtime::grant::Grant;
-        use kobako_runtime::network::{Builder, Network};
 
         let mut entry = Builder::default();
         for endpoint in endpoints {
             entry.endpoint(endpoint);
         }
-        let grant = Grant::Network(Network::new("local", Arc::new(entry)).unwrap());
+        let grant = Grant::Egress(Egress::new("local", Arc::new(entry)).unwrap());
         let wasi = Wasi::for_invocation(config, &[grant]).expect("WASI context must build");
         Self::new(wasi)
     }
 
-    /// A hermetic invocation whose one network entry holds `endpoints`, or
+    /// A hermetic invocation whose one egress entry holds `endpoints`, or
     /// with no network for `None`, under the hermetic config `adjust` moves.
     pub(crate) fn hermetic(
-        endpoints: Option<Vec<kobako_runtime::network::Endpoint>>,
+        endpoints: Option<Vec<kobako_runtime::egress::Endpoint>>,
         adjust: impl FnOnce(&mut crate::config::Config),
     ) -> Self {
         let mut config =
             crate::config::Config::for_profile(kobako_runtime::profile::Profile::Hermetic);
         adjust(&mut config);
         match endpoints {
-            Some(endpoints) => Self::with_network(&config, endpoints),
+            Some(endpoints) => Self::with_egress(&config, endpoints),
             None => {
                 let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
                 Self::new(wasi)

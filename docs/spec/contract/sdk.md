@@ -233,23 +233,23 @@ impl Sandbox {
 }
 ```
 
-## `Sandbox::network`
+## `Sandbox::egress`
 
-Give the guest a named network entry, its endpoints read for each invocation.
+Give the guest a named egress entry, its endpoints read for each invocation.
 
 ```rust
 impl Sandbox {
-    pub fn network(&mut self, name: &str, entry: Arc<dyn network::Entry>) -> Result<(), Error> {}
+    pub fn egress(&mut self, name: &str, entry: Arc<dyn egress::Entry>) -> Result<(), Error> {}
 }
 ```
 
-## `Sandbox::network_with`
+## `Sandbox::egress_with`
 
 Give the guest a named entry a builder writes alone.
 
 ```rust
 impl Sandbox {
-    pub fn network_with(&mut self, name: &str, build: impl FnOnce(&mut network::Builder)) -> Result<(), Error> {}
+    pub fn egress_with(&mut self, name: &str, build: impl FnOnce(&mut egress::Builder)) -> Result<(), Error> {}
 }
 ```
 
@@ -361,25 +361,25 @@ impl Context<'_> {
 }
 ```
 
-## `Context::network`
+## `Context::egress`
 
-Replace a named network entry for this invocation alone. It may reach more than
+Replace a named egress entry for this invocation alone. It may reach more than
 the Sandbox's own.
 
 ```rust
 impl Context<'_> {
-    pub fn network(&mut self, name: &str, entry: Arc<dyn Entry>) -> Result<(), Error> {}
+    pub fn egress(&mut self, name: &str, entry: Arc<dyn Entry>) -> Result<(), Error> {}
 }
 ```
 
-## `Context::network_with`
+## `Context::egress_with`
 
-Replace a named network entry for this invocation alone with one a builder
+Replace a named egress entry for this invocation alone with one a builder
 writes alone.
 
 ```rust
 impl Context<'_> {
-    pub fn network_with(&mut self, name: &str, build: impl FnOnce(&mut Builder)) -> Result<(), Error> {}
+    pub fn egress_with(&mut self, name: &str, build: impl FnOnce(&mut Builder)) -> Result<(), Error> {}
 }
 ```
 

@@ -100,7 +100,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
 
   # @behavior NW-069
   def test_a_socket_past_the_open_file_limit_raises_emfile
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, open_file_limit: 8).network(:local) do |net|
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, open_file_limit: 8).egress(:local) do |net|
       net.endpoint "127.0.0.1", port: 9, protocol: :udp, addresses: [:local]
     end
 

@@ -8,11 +8,11 @@ mod common;
 
 mod byte_surface;
 mod concurrency;
+mod egress;
 mod fillable;
 mod flags;
 mod install;
 mod mount;
-mod network;
 mod observability;
 mod overrides;
 mod run_arguments;

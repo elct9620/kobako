@@ -50,12 +50,12 @@ class TestObservabilityCallbacks < Minitest::Test
   # @behavior OB-066
   def test_a_network_policy_is_recorded_with_the_hook_it_answered_and_its_answer
     sandbox = loopback_sandbox(PORT, network: Kobako::Network::Mock.new)
-    sandbox = sandbox.network(:refusing) { |net| net.policy(:connect) { false } }
-    value, entry, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{PORT})), "network:policy")
+    sandbox = sandbox.egress(:refusing) { |net| net.policy(:connect) { false } }
+    value, entry, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{PORT})), "egress:policy")
 
     assert_equal ["Errno::EACCES", { hook: "connect", method: "call" }, { allowed: false }],
                  [value, entry&.payload, exit&.payload],
-                 "a guest's TCPSocket.new refused by a policy(:connect) block must record a network:policy span " \
+                 "a guest's TCPSocket.new refused by a policy(:connect) block must record a egress:policy span " \
                  "naming the connect hook, closed with allowed: false"
   end
 
@@ -67,10 +67,10 @@ class TestObservabilityCallbacks < Minitest::Test
       net.credential(:bearer, placeholder: "kobako-token") { "s3cret" }
     end
     execution = sandbox.eval(format(RESCUING_SCRIPT, script: BOUND_HTTPS))
-    _, exit = span(execution.events, "network:credential")
+    _, exit = span(execution.events, "egress:credential")
 
     assert_equal [{ sent: true }, false], [exit&.payload, execution.events.inspect.include?("s3cret")],
-                 "a bound HTTPS request whose credential answers a value must record a network:credential span " \
+                 "a bound HTTPS request whose credential answers a value must record a egress:credential span " \
                  "closed with sent: true, and no event may carry the value"
   end
 end

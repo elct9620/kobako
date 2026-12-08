@@ -131,7 +131,7 @@ module Kobako
                        .bind("KV::Store", store)
                        .bind("WebFetch::Client", WebFetch.new)
                        .mount("/workspace", Kobako::Filesystem::Tmpfs.new)
-                       .network(:api) { |net| net.endpoint("api.example.com", port: 443) }
+                       .egress(:api) { |net| net.endpoint("api.example.com", port: 443) }
       end
 
       # Run the step on +sandbox+, granting this invocation its own
@@ -143,7 +143,7 @@ module Kobako
       def code_mode_eval(sandbox, script)
         sandbox.eval(script) do |ctx|
           ctx.mount("/workspace", Kobako::Filesystem::Tmpfs.new, access: :read_write)
-          ctx.network(:api) { |net| net.endpoint("api.example.com", port: 443) }
+          ctx.egress(:api) { |net| net.endpoint("api.example.com", port: 443) }
         end
       end
 

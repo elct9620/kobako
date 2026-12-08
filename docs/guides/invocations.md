@@ -22,7 +22,7 @@ entries, snippets, and flags then stay fixed, and a later registration raises
 
 Each invocation then takes these steps:
 
-1. Resolve this run's bindings: `ctx.bind`, `ctx.mount`, `ctx.network`, and extension providers.
+1. Resolve this run's bindings: `ctx.bind`, `ctx.mount`, `ctx.egress`, and extension providers.
 2. Start from the canonical boot state, baked into the guest binary at build time.
 3. Replay the preloaded snippets in insertion order.
 4. Run `eval(source)` or `run(:Target, *args, **kwargs)`.
@@ -115,7 +115,7 @@ A `SandboxError` or `ServiceError` from the guest carries where it happened.
 
 ### Host Exceptions
 
-A service, a mount's block, a Ruby filesystem, or a network entry's policy or
+A service, a mount's block, a Ruby filesystem, or an egress entry's policy or
 credential is your code running inside the run. What it raises splits by class.
 
 | Raised by your code | Result |

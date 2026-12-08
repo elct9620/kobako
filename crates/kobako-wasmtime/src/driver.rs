@@ -222,10 +222,10 @@ impl ContractRuntime for Driver {
     }
 
     /// An outermost Mount becomes a preopen of kobako's own descriptor table,
-    /// which answers every preview1 call beneath it; the network entries become one
+    /// which answers every preview1 call beneath it; the egress entries become one
     /// network the preview2 sockets reach.
     fn supports(&self, kind: GrantKind) -> bool {
-        matches!(kind, GrantKind::Mount | GrantKind::Network)
+        matches!(kind, GrantKind::Mount | GrantKind::Egress)
     }
 
     /// Bounded by the same caps as an invocation, on an instance of its

@@ -65,7 +65,7 @@ Each row is one seam a third party can fill, with the endpoint it sits on.
 | Wasm engine | `impl Runtime` + `DispatchHandler` + `Yielder` | a frontend of your own | experimental |
 | Filesystem | `impl FileSystemType` + `InodeOperations` + `FileOperations` + `DentryOperations`, behind a mount | Rust SDK | replaceable · methods append-only |
 | Host sleep, for a lock or for I/O | `impl Parker`, handed once to `sched::register_parker` | a frontend of your own | experimental |
-| Network policy | `impl Policy<Name>`, `Policy<Connection>`, or `Policy<Request>`, handed to a `network::Builder` | Rust SDK | replaceable |
+| Egress policy | `impl Policy<Name>`, `Policy<Connection>`, or `Policy<Request>`, handed to an `egress::Builder` | Rust SDK | replaceable |
 | Credential | `impl CredentialSource`, handed to `Credential::new` | Rust SDK | replaceable |
 | Network stack | `impl Stack`, handed to `Options::stack` or `kobako_wasmtime::Config::stack` | Rust SDK | replaceable · methods append-only |
 | Resolver | `impl Resolver`, handed to `Options::resolver` or `kobako_wasmtime::Config::resolver` | Rust SDK | replaceable · methods append-only |
@@ -83,9 +83,9 @@ The types those seams carry, by grade:
 |---|---|
 | **stable** | `export_guest!` · `kobako_core::proxy::{dispatch, enter_span, exit_span}` · `kobako_core::abi::*` · `kobako_mruby::{Kobako, dispatch, MsgpackCodec}` · `kobako_codec::msgpack::{Encode, Decode, to_vec, from_slice, cautious, Encoder, Decoder, Visitor, SeqAccess, MapAccess, MAX_NESTING_DEPTH}` · `kobako::{Sandbox, Execution, Context, Handles, RunPayload, Yielder, HandleExhaustedError}` · `kobako::extension::ProviderFn` · `kobako::handles::DetachedHandles` · `kobako::msgpack::IntoReceiver` · `kobako_wasmtime::Driver` |
 | **stable** | `kobako_runtime::{Tmpfs, Bind, Overlay}` · `kobako_runtime::filesystem::{Filesystem, Rdir}` · `kobako_runtime::vfs::{Dentry, DirContext, FMode, Identity, Inode, Mask, PollMask, SuperBlock, VfsMount, dir_emit_dots, generic_file_llseek, generic_read_dir, generic_write_sync, fileid_to_ino, get_anon_bdev, NAME_MAX}` · `kobako_runtime::cred::Cred` · `kobako_runtime::security::FileSecurity` · `kobako_runtime::wait::{WaitQueueHead, PollTable, poll_wait}` |
-| **stable** | `kobako_runtime::network::{Secret, EntryError, CredentialUnavailable, Builder}` · `kobako_runtime::net::{Stack, Resolver, Resolving, HostInet, OpenConnections, process_connections}` |
-| **stable · exhaustive** | `kobako_mruby::Arguments` · `kobako_runtime::{Profile, Access}` · `kobako_runtime::vfs::{Lookup, SetTime, Whence}` · `kobako_runtime::security::SecurityPath` · `kobako::{Backend, Lifetime, msgpack::{RunArg, Value, Arguments}}` · `kobako_runtime::network::Action` |
-| **append-only** | `kobako_core::DispatchError` · `kobako_mruby::{CodecError, InstallError}` · `kobako_runtime::limits::Limits` · `kobako_runtime::{SetupError, Policy, MountRequest, FileType, Errno, SeedError, Usage, Delays, Delay, Kstat, DirEntry}` · `kobako::Errno` · `kobako_runtime::filesystem::{RenameFlag, Finish}` · `kobako_runtime::vfs::{OpenHow, DirEmit, Iattr, Kiocb}` · `kobako_codec::msgpack::Error` · `kobako::{Error, ArgumentKind, Failure, YieldError, Receiver, Extension, Options}` · `kobako::msgpack::ValueReceiver` · `kobako_wasmtime::Config` · `kobako_runtime::network::{Entry, CredentialSource, Placement, Credential, Policies, Request, Name, Connection, Endpoint, HttpRule, Protocol, Addresses}` · `kobako_runtime::net::{Mock, Hold, IpProtocol, LookupError, TrustedCaError}` · `kobako_runtime::trace::{Event, SpanId, Key, Phase, Value}` |
+| **stable** | `kobako_runtime::egress::{Secret, EntryError, CredentialUnavailable, Builder}` · `kobako_runtime::net::{Stack, Resolver, Resolving, HostInet, OpenConnections, process_connections}` |
+| **stable · exhaustive** | `kobako_mruby::Arguments` · `kobako_runtime::{Profile, Access}` · `kobako_runtime::vfs::{Lookup, SetTime, Whence}` · `kobako_runtime::security::SecurityPath` · `kobako::{Backend, Lifetime, msgpack::{RunArg, Value, Arguments}}` · `kobako_runtime::egress::Action` |
+| **append-only** | `kobako_core::DispatchError` · `kobako_mruby::{CodecError, InstallError}` · `kobako_runtime::limits::Limits` · `kobako_runtime::{SetupError, Policy, MountRequest, FileType, Errno, SeedError, Usage, Delays, Delay, Kstat, DirEntry}` · `kobako::Errno` · `kobako_runtime::filesystem::{RenameFlag, Finish}` · `kobako_runtime::vfs::{OpenHow, DirEmit, Iattr, Kiocb}` · `kobako_codec::msgpack::Error` · `kobako::{Error, ArgumentKind, Failure, YieldError, Receiver, Extension, Options}` · `kobako::msgpack::ValueReceiver` · `kobako_wasmtime::Config` · `kobako_runtime::egress::{Entry, CredentialSource, Placement, Credential, Policies, Request, Name, Connection, Endpoint, HttpRule, Protocol, Addresses}` · `kobako_runtime::net::{Mock, Hold, IpProtocol, LookupError, TrustedCaError}` · `kobako_runtime::trace::{Event, SpanId, Key, Phase, Value}` |
 | **append-only, read by an older peer as `Undefined`** | `kobako_transport::envelope::FaultKind` |
 | **append-only, read by an older peer as `Unknown`** | `kobako_transport::envelope::{Downcall, Upcall}` |
 | **append-only, a record an older peer skips or refuses as its sender marked** | `kobako_transport::envelope::Preamble`, re-exported from `kobako_core` |
@@ -97,7 +97,7 @@ A re-export keeps the grade of what it re-exports. The `kobako` root re-exports
 `kobako::trace` re-exports what an `Event` is made of: `Event`, `SpanId`, `Key`, `Phase`, and `Value`.
 `kobako::filesystem` re-exports `kobako_runtime::filesystem`, which names every type
 a filesystem's operations take, so each name there keeps the grade above.
-`kobako::network` re-exports `kobako_runtime::network`, and `kobako::net` re-exports `kobako_runtime::net`.
+`kobako::egress` re-exports `kobako_runtime::egress`, and `kobako::net` re-exports `kobako_runtime::net`.
 
 ### Fixed Pillar
 

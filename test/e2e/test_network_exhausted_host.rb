@@ -10,7 +10,7 @@ class TestE2ENetworkExhaustedHost < Minitest::Test
 
   CONNECT = <<~RUBY
     CONNECT = 'begin; UDPSocket.new.connect("127.0.0.1", 9); :connected; rescue SystemCallError => e; e.class.to_s; end'
-    sandbox = Kobako::Sandbox.new(wasm_path: WASM).network(:local) do |net|
+    sandbox = Kobako::Sandbox.new(wasm_path: WASM).egress(:local) do |net|
       net.endpoint "127.0.0.1", port: 9, protocol: :udp, addresses: [:local]
     end
     outcome(sandbox, "0")

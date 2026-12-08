@@ -112,14 +112,14 @@ module Kobako
       self
     end
 
-    # Give the guest the network entry +entry+ under +name+, any object
+    # Give the guest the egress entry +entry+ under +name+, any object
     # answering any of +endpoints+, +credentials+, +resolve?+, +connect?+, and
-    # +request?+. A given block yields a Kobako::Network::Builder adding to
+    # +request?+. A given block yields a Kobako::Egress::Builder adding to
     # +entry+, so the block's +self+ stays the caller's. Each entry's endpoints
     # and credentials are read afresh for every invocation. Its +resolve?+ is
     # handed each name the guest looks up, its +connect?+ each
-    # Kobako::Network::Connection, and its +request?+ each
-    # Kobako::Network::Request; any entry refusing refuses. Returns +self+.
+    # Kobako::Egress::Connection, and its +request?+ each
+    # Kobako::Egress::Request; any entry refusing refuses. Returns +self+.
     #
     # Raises TypeError for a name that is no Symbol or String, ArgumentError
     # for an empty or duplicate name, an endpoint with an
@@ -127,9 +127,9 @@ module Kobako
     # FrozenError for a call after the first invocation. An
     # endpoint the ruleset refuses, such as a wildcard leading to +:private+,
     # raises ArgumentError from the invocation that compiles it.
-    def network(name, entry = nil, &builder)
-      refuse_once_invoked("network")
-      @grants.register(Catalog::Network.new(name: name, entry: entry, &builder))
+    def egress(name, entry = nil, &builder)
+      refuse_once_invoked("egress")
+      @grants.register(Catalog::Egress.new(name: name, entry: entry, &builder))
       self
     end
 

@@ -21,7 +21,7 @@ use super::socket::{
     Buffers, Destination, InetSock, ProtoOps, SkState, SockOpt,
 };
 use super::stack::Stack;
-use crate::network::{Protocol, Ruleset};
+use crate::egress::{Protocol, Ruleset};
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::vfs::PollMask;
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
@@ -877,7 +877,7 @@ mod tests {
     /// A network whose ruleset admits 127.0.0.1 on `ports`, holding at most
     /// `open` connections at once.
     fn loopback(ports: &[u16], open: Option<usize>) -> Invocation {
-        use crate::network::{Builder, Endpoint, Network};
+        use crate::egress::{Builder, Egress, Endpoint};
         let mut entry = Builder::default();
         for port in ports {
             entry.endpoint(
@@ -886,9 +886,9 @@ mod tests {
                     .with_protocol(Protocol::Tcp),
             );
         }
-        let network = Network::new("loopback", Arc::new(entry)).unwrap();
+        let egress = Egress::new("loopback", Arc::new(entry)).unwrap();
         Invocation::new(
-            &[&network],
+            &[&egress],
             Arc::new(HostInet),
             Arc::new(HostInet),
             open,

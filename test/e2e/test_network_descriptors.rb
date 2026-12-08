@@ -12,7 +12,7 @@ class TestE2ENetworkDescriptors < Minitest::Test
   include NetworkLoopback
 
   TCP = <<~RUBY
-    sandboxed = Kobako::Sandbox.new(wasm_path: WASM).network(:local) do |net|
+    sandboxed = Kobako::Sandbox.new(wasm_path: WASM).egress(:local) do |net|
       net.endpoint "127.0.0.1", port: %<port>d, protocol: :tcp, addresses: [:local]
     end
     ping = 'socket = TCPSocket.new("127.0.0.1", %<port>d); socket.write("ping"); socket.close_write; socket.read'
@@ -22,7 +22,7 @@ class TestE2ENetworkDescriptors < Minitest::Test
   RUBY
 
   HTTP = <<~RUBY
-    sandboxed = Kobako::Sandbox.new(wasm_path: WASM).network(:web) do |net|
+    sandboxed = Kobako::Sandbox.new(wasm_path: WASM).egress(:web) do |net|
       net.endpoint "127.0.0.1", port: %<port>d
     end
     get = 'Net::HTTP.get("127.0.0.1", "/", %<port>d)'

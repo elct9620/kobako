@@ -86,7 +86,7 @@ class TestE2ENetworkMockFailures < Minitest::Test
     entry = Object.new
     entry.define_singleton_method(:endpoints) do
       seen[:reads] << :read
-      %w[refused.test ::1].map { |host| Kobako::Network::Endpoint.new(host: host, port: 80) }
+      %w[refused.test ::1].map { |host| Kobako::Egress::Endpoint.new(host: host, port: 80) }
     end
     entry.define_singleton_method(:resolve?) { |name| seen[:resolved] << name }
     entry.define_singleton_method(:connect?) { |connection| (seen[:judged] << connection.host).last != "refused.test" }
@@ -98,7 +98,7 @@ class TestE2ENetworkMockFailures < Minitest::Test
     mock = mock_resolving({ "refused.test" => PUBLIC })
     seen = { reads: [], resolved: [], judged: [] }
     sandbox = Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, network: mock)
-                             .network(:watched, watched_entry(seen))
+                             .egress(:watched, watched_entry(seen))
     value = sandbox.eval(format(HTTP_EACH, hosts: %w[refused.test [::1]])).value
 
     expected_seen = { reads: [:read], resolved: [], judged: ["refused.test", "::1"] }

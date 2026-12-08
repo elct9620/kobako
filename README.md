@@ -100,14 +100,15 @@ sandbox.eval('File.read("/config/app.yml")').value
 
 ### Network
 
-`network` gives the guest's `TCPSocket`, `UDPSocket`, and `Net::HTTP` only the
-endpoints you name. A credential's secret never enters the guest: the host swaps
-it in for its placeholder on the way out.
+`egress` gives the guest's `TCPSocket`, `UDPSocket`, and `Net::HTTP` only the
+endpoints you name; the guest connects out and never accepts. A credential's
+secret never enters the guest: the host swaps it in for its placeholder on the
+way out.
 
 ```ruby
-sandbox.network(:api) do |net|
-  net.endpoint("api.example.com", port: 443) { |rules| rules.allow("GET", "/v1/**") }
-  net.credential(:bearer, placeholder: "API_TOKEN") { ENV.fetch("API_TOKEN") }
+sandbox.egress(:api) do |egress|
+  egress.endpoint("api.example.com", port: 443) { |rules| rules.allow("GET", "/v1/**") }
+  egress.credential(:bearer, placeholder: "API_TOKEN") { ENV.fetch("API_TOKEN") }
 end
 sandbox.eval(<<~RUBY).value
   http = Net::HTTP.new("api.example.com", 443)
@@ -130,7 +131,7 @@ mock = Kobako::Network::Mock.new
 mock.resolve("api.example.com", to: "93.184.216.34")
 mock.route("93.184.216.34", 80, to: ["127.0.0.1", server.addr[1]])
 sandbox = Kobako::Sandbox.new(network: mock)
-sandbox.network(:api) { |net| net.endpoint("api.example.com", port: 80, protocol: :tcp) }
+sandbox.egress(:api) { |egress| egress.endpoint("api.example.com", port: 80, protocol: :tcp) }
 mock.hold("slow.example") { sandbox.eval(script) }   # lookups of the name wait for the block
 mock.lookups; mock.dialed_addresses                  # what the guest asked, in order
 ```

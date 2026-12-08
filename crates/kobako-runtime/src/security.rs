@@ -1,5 +1,5 @@
 //! The security modules an Invocation registers: kobako's own rules, the Host
-//! App's Policy for each Mount that has one, and each network entry's connect
+//! App's Policy for each Mount that has one, and each egress entry's connect
 //! policy. Linux has neither, so they
 //! answer through the hooks it leaves for such modules, and the VFS never
 //! learns what they decide.
@@ -143,7 +143,7 @@ pub fn prepare_creds(
     Cred::with_memory(security, MemoryBudget::new(memory_limit))
 }
 
-/// `cred` with each Mount's Policy and each network entry's connect policy
+/// `cred` with each Mount's Policy and each egress entry's connect policy
 /// added, the modules it held and the memory held on its behalf shared, so
 /// what either Cred charges counts against one limit, as
 /// `landlock_restrict_self` adds a domain ruling both paths and ports. Its
@@ -157,7 +157,7 @@ pub fn restrict_self<'a>(
     let grants: Vec<&Grant> = grants.into_iter().collect();
     let mounts = grants.iter().filter_map(|grant| match grant {
         Grant::Mount(mount) => Some((mount.at(), mount.mnt())),
-        Grant::Network(_) => None,
+        Grant::Egress(_) => None,
     });
     let mnt_ns = MntNamespace::new(&cred.with_modules(Vec::new()), mounts)?;
     Ok(cred
@@ -174,8 +174,8 @@ fn policies_of<'a>(
             Grant::Mount(mount) => {
                 Some(Arc::new(MountPolicy::of(mount)?) as Arc<dyn SecurityOperations>)
             }
-            Grant::Network(network) => {
-                let policy = network.policies().connect?;
+            Grant::Egress(egress) => {
+                let policy = egress.policies().connect?;
                 Some(Arc::new(EntryPolicy(policy)) as Arc<dyn SecurityOperations>)
             }
         })

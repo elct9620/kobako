@@ -30,7 +30,7 @@ class TestObservabilityHeldCallbackEndings < Minitest::Test
     end
     def credential_sandbox(keeper, &value)
       mock = Kobako::Network::Mock.new.tap { |m| m.resolve("api.test", to: "93.184.216.34") }
-      sandbox(keeper, network: mock).network(:web) do |net|
+      sandbox(keeper, network: mock).egress(:web) do |net|
         net.endpoint "api.test", port: 443
         net.credential(:bearer, placeholder: "kobako-token", &value)
       end
@@ -52,15 +52,15 @@ class TestObservabilityHeldCallbackEndings < Minitest::Test
     network = KeepsExecution.new
     resolving = Kobako::Network::Mock.new.tap { |m| m.resolve("api.test", to: "93.184.216.34") }
     catch(:out) do
-      sandbox(network, network: resolving).network(:web) do |net|
+      sandbox(network, network: resolving).egress(:web) do |net|
         net.endpoint "api.test", port: 443
         net.policy(:connect) { throw :out }
       end.eval(REQUEST)
     end
     print last_exit(filesystem, "filesystem:call")[:exception]&.first, " ",
           last_exit(policy, "mount:policy") == { forced: true }, " ",
-          last_exit(credential, "network:credential") == { forced: true }, " ",
-          last_exit(network, "network:policy") == { forced: true }
+          last_exit(credential, "egress:credential") == { forced: true }, " ",
+          last_exit(network, "egress:policy") == { forced: true }
   RUBY
 
   %i[hold release].each do |gvl|

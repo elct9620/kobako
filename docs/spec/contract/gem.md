@@ -13,6 +13,7 @@ plainly the code works.
 ## Includes
 
 - `lib/kobako/context.rb`
+- `lib/kobako/egress.rb`
 - `lib/kobako/errors.rb`
 - `lib/kobako/event.rb`
 - `lib/kobako/execution.rb`
@@ -81,21 +82,21 @@ module Kobako
 end
 ```
 
-## `Kobako::Sandbox#network`
+## `Kobako::Sandbox#egress`
 
-Give the guest a named network entry, a given block adding endpoints, policies,
+Give the guest a named egress entry, a given block adding endpoints, policies,
 and credentials to it.
 
 ```ruby
 module Kobako
   class Sandbox
-    def network(name, entry = nil, &builder)
+    def egress(name, entry = nil, &builder)
     end
   end
 end
 ```
 
-## `Kobako::Network::Endpoint#initialize`
+## `Kobako::Egress::Endpoint#initialize`
 
 What the guest may reach: a host, a port, a protocol, and where the host's name
 may lead. An HTTP endpoint also holds the rules it judges requests by. Unless
@@ -103,7 +104,7 @@ written otherwise it speaks HTTP to public addresses and allows every request.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Endpoint
       def initialize(host:, port:, protocol: :http, addresses: [:public], rules: [])
       end
@@ -112,13 +113,13 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Rules#allow`
+## `Kobako::Egress::Rules#allow`
 
 Allow a method, or `:any`, on the paths a pattern matches.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Rules
       def allow(method, path)
       end
@@ -127,14 +128,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Rules#deny`
+## `Kobako::Egress::Rules#deny`
 
 Deny a method, or `:any`, on the paths a pattern matches. A denial wins over
 any allowance of any entry reaching the same host and port.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Rules
       def deny(method, path)
       end
@@ -143,14 +144,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::HttpRule`
+## `Kobako::Egress::HttpRule`
 
 One rule an HTTP endpoint judges a request by. It holds whether it allows, its
 method or `nil` for any, and its path pattern.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class HttpRule
       attr_reader :method, :path
     end
@@ -158,14 +159,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::HttpRule#allow?`
+## `Kobako::Egress::HttpRule#allow?`
 
 Whether the rule allows what it matches, or denies it. An object a Host App
 hands as a rule answers it too.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class HttpRule
       def allow?; end
     end
@@ -173,14 +174,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::HttpRule#initialize`
+## `Kobako::Egress::HttpRule#initialize`
 
 A rule that allows or denies a method, or `:any`, on the paths a pattern
 matches, for an endpoint's `rules:`. The method is held uppercase.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class HttpRule
       def initialize(allow:, method:, path:)
       end
@@ -189,14 +190,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Request`
+## `Kobako::Egress::Request`
 
 One HTTP request the guest sends: the host, port, method, scheme, path with no
 query, and header names. It never holds a header's value.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Request
       attr_reader :host, :port, :method, :scheme, :path, :header_names
     end
@@ -204,14 +205,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Builder#endpoint`
+## `Kobako::Egress::Builder#endpoint`
 
 Let the guest reach a host on a port, as an endpoint takes them. A given block
 adds the rules an HTTP endpoint allows and denies.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Builder
       def endpoint(host, port:, protocol: :http, addresses: [:public])
       end
@@ -220,7 +221,7 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Builder#policy`
+## `Kobako::Egress::Builder#policy`
 
 Judge each decision a hook names with the block. A falsy answer or a raised
 StandardError refuses. `:resolve` hands the block the name a lookup asks for,
@@ -228,7 +229,7 @@ StandardError refuses. `:resolve` hands the block the name a lookup asks for,
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Builder
       def policy(hook, &block)
       end
@@ -237,14 +238,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Connection`
+## `Kobako::Egress::Connection`
 
 One connection the guest asks for: the host it named, its port, and its
 protocol. The host is never a real address a name resolved to.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Connection
       attr_reader :host, :port, :protocol
     end
@@ -855,14 +856,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Context#network`
+## `Kobako::Context#egress`
 
-Give a named network entry a different entry for this one invocation.
+Give a named egress entry a different entry for this one invocation.
 
 ```ruby
 module Kobako
   class Context
-    def network(name, entry = nil, &builder)
+    def egress(name, entry = nil, &builder)
     end
   end
 end
@@ -1155,14 +1156,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Credential`
+## `Kobako::Egress::Credential`
 
 A value the Host App hands no guest, swapped for its placeholder in one header.
 Its placement is `:bearer`, `:basic`, or a header's name.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Credential
       attr_reader :placement, :placeholder
     end
@@ -1170,14 +1171,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Credential#initialize`
+## `Kobako::Egress::Credential#initialize`
 
 A credential of a placement and a placeholder, its block answering the value
 for a Request.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Credential
       def initialize(placement, placeholder:, &source)
       end
@@ -1186,13 +1187,13 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Credential#value`
+## `Kobako::Egress::Credential#value`
 
 The value for a Request, or `nil` to send nothing.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Credential
       def value(request)
       end
@@ -1201,14 +1202,14 @@ module Kobako
 end
 ```
 
-## `Kobako::Network::Builder#credential`
+## `Kobako::Egress::Builder#credential`
 
 Swap a credential's value for its placeholder in requests bound to this entry's
 endpoints.
 
 ```ruby
 module Kobako
-  module Network
+  module Egress
     class Builder
       def credential(placement, placeholder:, &source)
       end

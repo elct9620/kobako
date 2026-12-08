@@ -20,7 +20,7 @@ use crate::Errno;
 use super::connections::{try_charge, ConnectionBudget, OpenConnections, Place};
 use super::namespace::TcpSockets;
 use super::{Namespace, Stack, TcpSock, UdpSock};
-use crate::network::{Connection, Protocol, Ruleset};
+use crate::egress::{Connection, Protocol, Ruleset};
 
 /// How much a socket holds each way before it stops reading and refuses
 /// more, as `sk_rcvbuf` and `sk_sndbuf` bound a Linux socket and net core's
@@ -902,11 +902,10 @@ mod tests {
     // @behavior NW-066
     #[test]
     fn a_socket_of_an_ipv6_family_answers_eafnosupport() {
-        let network =
-            crate::network::Network::new("api", Arc::new(crate::network::Builder::default()))
-                .unwrap();
-        let net = crate::net::testing::Invocation::for_network(
-            &network,
+        let egress =
+            crate::egress::Egress::new("api", Arc::new(crate::egress::Builder::default())).unwrap();
+        let net = crate::net::testing::Invocation::for_egress(
+            &egress,
             Arc::new(super::super::stack::testing::CountsDials::default()),
             Arc::new(super::super::HyperOutbound::new()),
         );

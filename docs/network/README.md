@@ -328,7 +328,7 @@ Only the guest waiting on a request polls or cancels its future, so no other thr
 
 ## Without a Grant
 
-Every Guest Binary imports the network interfaces, so every Wasm Driver links them. Without a network Grant, each answers at once and does no work first.
+Every Guest Binary imports the network interfaces, so every Wasm Driver links them. Without an egress Grant, each answers at once and does no work first.
 
 | Call | Answer |
 |---|---|

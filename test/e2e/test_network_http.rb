@@ -65,6 +65,6 @@ class TestE2ENetworkHttp < Minitest::Test
     value = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(format(REFUSED_GET, port: 80)).value
 
     assert_equal "Errno::EACCES", value&.first,
-                 "Net::HTTP in a Sandbox with no network entry must raise Errno::EACCES as CRuby wraps it"
+                 "Net::HTTP in a Sandbox with no egress entry must raise Errno::EACCES as CRuby wraps it"
   end
 end

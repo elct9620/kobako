@@ -4,7 +4,7 @@ require "test_helper"
 
 # E2E — an entry of the Host App's own class whose endpoint text is not a
 # Symbol or a String, read when an invocation composes the network.
-class TestE2ENetworkEntryText < Minitest::Test
+class TestE2EEgressEntryText < Minitest::Test
   include E2eGuestHelper
 
   # An entry answering only endpoints, each any object with the fields read.
@@ -31,10 +31,10 @@ class TestE2ENetworkEntryText < Minitest::Test
       "host" => HostAndPort.new(123, 443),
       "rule path" => RuledEndpoint.new("x.example", 443, [DuckRule.new("GET", 42)])
     }.each do |field, endpoint|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, AnswersEndpoints.new([endpoint]))
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).egress(:duck, AnswersEndpoints.new([endpoint]))
 
       assert_raises(TypeError,
-                    "Sandbox#network with an endpoint object whose #{field} is an Integer must raise TypeError at " \
+                    "Sandbox#egress with an endpoint object whose #{field} is an Integer must raise TypeError at " \
                     "the invocation") { sandbox.eval("1") }
     end
   end

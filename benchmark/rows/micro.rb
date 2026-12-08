@@ -72,7 +72,7 @@ Kobako::Bench.row(
 # it, near the spread between worker starts, so a thousand pairs a start
 # show their size and a session gates them only when they hold steady.
 Kobako::Bench.row(
-  id: "micro/grants", title: "Granting an invocation a mount and a network", unit: "time added to a step",
+  id: "micro/grants", title: "Granting an invocation a mount and an egress entry", unit: "time added to a step",
   iterations: 1000,
   sandbox: workloads.method(:code_mode_sandbox), step: workloads.method(:code_mode_step),
   minus: { step: ->(sandbox) { sandbox.eval(workloads::CODE_MODE_STEP) } }
@@ -105,16 +105,16 @@ Kobako::Bench.row(
 )
 
 # Connecting to a stand-in server on the loopback address through a
-# network entry, at most 50 connections in a run.
+# egress entry, at most 50 connections in a run.
 loopback = Kobako::Bench::Loopback
 connect = lambda { |server|
   "40.times { socket = TCPSocket.new(#{server.address.inspect}, #{server.port}); socket.read; socket.close }"
 }
 Kobako::Bench.row(
-  id: "micro/connect-k40", title: "A TCP connection through a network entry", unit: "time per connection",
+  id: "micro/connect-k40", title: "A TCP connection through an egress entry", unit: "time per connection",
   sandbox: lambda { |rate|
     server = loopback.shared
-    workloads.code_mode_sandbox(rate).network(:loopback) do |net|
+    workloads.code_mode_sandbox(rate).egress(:loopback) do |net|
       net.endpoint(server.address, port: server.port, protocol: :tcp, addresses: [:local])
     end
   },

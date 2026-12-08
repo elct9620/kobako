@@ -68,6 +68,9 @@ pub mod trace {
     pub use kobako_runtime::trace::{Event, Key, Phase, SpanId, Value};
 }
 
+/// The egress entries and endpoints a Sandbox gives the guest, so giving one
+/// needs no crate but this.
+pub use kobako_runtime::egress;
 /// The Filesystems a Sandbox mounts, and what a Host App's own one is
 /// written against, so mounting or writing one needs no crate but this.
 pub use kobako_runtime::filesystem;
@@ -75,9 +78,6 @@ pub use kobako_runtime::filesystem;
 /// through, and the Mock a test hands in their place, so replacing either
 /// needs no crate but this.
 pub use kobako_runtime::net;
-/// The entries and endpoints a Sandbox gives the guest, so giving one needs no
-/// crate but this.
-pub use kobako_runtime::network;
 pub use kobako_runtime::profile::Profile;
 pub use kobako_runtime::Errno;
 pub use payload::RunPayload;

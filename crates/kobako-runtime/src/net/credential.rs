@@ -2,7 +2,7 @@
 //! guest wrote replaced by the secret, in the one header its binding names, as
 //! OpenShell's egress proxy swaps one.
 
-use crate::network::Secret;
+use crate::egress::Secret;
 
 /// The scheme an `authorization` header names a basic pair by.
 const BASIC: &[u8] = b"Basic ";

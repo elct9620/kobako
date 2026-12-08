@@ -1916,7 +1916,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox that has run an invocation |
-| When | a Service, a mount, a network entry, a snippet, a flag, or an Extension is registered |
+| When | a Service, a mount, an egress entry, a snippet, a flag, or an Extension is registered |
 | Then | it raises `FrozenError`, as Ruby refuses a change to a frozen object. The Rust SDK answers `Sealed` |
 
 ## `S-213` An argument of a class a call does not take raises TypeError

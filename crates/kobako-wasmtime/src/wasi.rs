@@ -16,13 +16,13 @@ use kobako_runtime::snapshot::Capture;
 use std::sync::Arc;
 
 use kobako_runtime::cred::Cred;
+use kobako_runtime::egress::EntryError;
 use kobako_runtime::filesystem::{create_pipe_files, PipeInodeInfo};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::net::{
     setup_net, sys_connect, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError,
     NameLookup, Nameserver, Namespace, OpenConnections, OutgoingRequest, ProtoOps,
 };
-use kobako_runtime::network::EntryError;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::security::{prepare_creds, restrict_self, WalkGuard};
 use kobako_runtime::vfs::{File, OpenFiles};
@@ -45,7 +45,7 @@ pub(crate) struct Wasi {
     table: preview2::Table,
     /// The network namespace the Invocation's Grants make, as a task reaches
     /// its own through `nsproxy->net_ns`, where every socket, lookup, and
-    /// request is made; none without a network Grant.
+    /// request is made; none without an egress Grant.
     net_ns: Option<NetNs>,
     /// The connections the Invocation holds open, charged as a task's pids
     /// cgroup charges it, apart from its namespace.
@@ -60,7 +60,7 @@ pub(crate) struct Wasi {
 impl Wasi {
     /// An invocation's context, granting the profile the Sandbox requested
     /// and presenting each of the invocation's outermost Mounts as a preopen,
-    /// from descriptor 3 in order. A network entry whose endpoints the ruleset
+    /// from descriptor 3 in order. An egress entry whose endpoints the ruleset
     /// refuses answers `InvokeError::Entry`, the Host App's argument, and a
     /// nested Mount Linux's `mount` would refuse answers `InvokeError::Setup`,
     /// as a container fails to start. Descriptor 0 reads nothing.
@@ -262,8 +262,8 @@ impl Wasi {
         &mut self.table
     }
 
-    /// The network namespace the Invocation's Grants make; none without a
-    /// network Grant.
+    /// The network namespace the Invocation's Grants make; none without an
+    /// egress Grant.
     pub(crate) fn net_ns(&self) -> Option<&NetNs> {
         self.net_ns.as_ref()
     }
@@ -363,12 +363,12 @@ pub(crate) struct NetNs {
 
 /// The network namespace an invocation's Grants make, one for every entry
 /// with its nameserver and L7 proxy, dialing through `config`'s stack and
-/// asking its resolver. No network Grant makes none.
+/// asking its resolver. No egress Grant makes none.
 fn to_net_ns(grants: &[Grant], config: &Config) -> Result<Option<NetNs>, EntryError> {
     let entries = grants
         .iter()
         .filter_map(|grant| match grant {
-            Grant::Network(network) => Some(network),
+            Grant::Egress(egress) => Some(egress),
             _ => None,
         })
         .collect::<Vec<_>>();

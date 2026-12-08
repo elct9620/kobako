@@ -14,7 +14,7 @@ use super::connections::{ConnectionBudget, OpenConnections};
 use super::lookup::{LookupError, NameLookup, Resolver, NS_MAXCDNAME};
 use super::socket::{LOCAL_ADDRESS, VIRTUAL_BASE};
 use super::Namespace;
-use crate::network::{Host, Name};
+use crate::egress::{Host, Name};
 use crate::policy::Policy;
 
 /// How many virtual addresses lookups may take: those below the guest's own,
@@ -143,7 +143,7 @@ mod tests {
     };
     use super::super::{HyperOutbound, Resolving};
     use super::*;
-    use crate::network::{Addresses, Builder, Network};
+    use crate::egress::{Addresses, Builder, Egress};
     use crate::security::prepare_creds;
 
     #[test]
@@ -154,9 +154,9 @@ mod tests {
         });
         let mut entry = Builder::default();
         entry.endpoint(tcp("cache.internal", 6379));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
+        let egress = Egress::new("names", Arc::new(entry)).unwrap();
         let net = Invocation::new(
-            &[&network],
+            &[&egress],
             Arc::new(CountsDials::default()),
             resolver.clone(),
             None,
@@ -240,9 +240,9 @@ mod tests {
     fn a_lookup_answers_the_kind_of_failure_its_resolver_names() {
         let mut entry = Builder::default();
         entry.endpoint(tcp("*.example.com", 443));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
+        let egress = Egress::new("names", Arc::new(entry)).unwrap();
         let net = Invocation::new(
-            &[&network],
+            &[&egress],
             Arc::new(ResolvesNames::default()),
             Arc::new(FailsByKind),
             None,
@@ -315,8 +315,8 @@ mod tests {
         entry.endpoint(tcp("cache.internal", 6379).with_addresses(vec![Addresses::Local]));
         let refuses = refusing.clone();
         entry.resolve_policy(move |_: &Name<'_>| !refuses.load(Ordering::SeqCst));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Invocation::for_network(&network, stack.clone(), Arc::new(HyperOutbound::new()));
+        let egress = Egress::new("names", Arc::new(entry)).unwrap();
+        let net = Invocation::for_egress(&egress, stack.clone(), Arc::new(HyperOutbound::new()));
         let first = resolve_virtual_addresses(&net, "cache.internal");
         *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
         let again = net.resolve("Cache.Internal.").expect("the lookup starts");

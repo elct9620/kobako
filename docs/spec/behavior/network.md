@@ -1,10 +1,10 @@
 # Network
 
-How a Host App hands the guest the network. Each named entry is one Grant, seals with the Sandbox, and is replaceable for one invocation.
+How a Host App hands the guest the network. Each named egress entry is one Grant, seals with the Sandbox, and is replaceable for one invocation.
 
 ```
-sandbox.network(name, entry) ─ sealed at the first invocation
-ctx.network(name, ...)       ─ replaces it for that invocation only
+sandbox.egress(name, entry) ─ sealed at the first invocation
+ctx.egress(name, ...)       ─ replaces it for that invocation only
 each invocation ─ Grants ─> runtime ─ wasi:sockets, wasi:http ─> guest
 ```
 
@@ -21,9 +21,9 @@ endpoint "api.example.com", port: 443
 ## Includes
 
 - `test/e2e/test_context_replacements_at_once.rb`
-- `test/e2e/test_network.rb`
-- `test/e2e/test_network_builder.rb`
-- `test/e2e/test_network_entry_text.rb`
+- `test/e2e/test_egress.rb`
+- `test/e2e/test_egress_builder.rb`
+- `test/e2e/test_egress_entry_text.rb`
 - `test/e2e/test_network_tcp.rb`
 - `test/e2e/test_network_call_counts.rb`
 - `test/e2e/test_network_dial_counts.rb`
@@ -94,11 +94,11 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_udp_nonblock.rb`
 - `test/e2e/test_network_udp_wait.rb`
 - `test/parity/test_network.rb`
-- `test/unit/catalog/test_network.rb`
-- `crates/kobako/tests/integration/network.rs`
-- `crates/kobako-runtime/src/network.rs`
-- `crates/kobako-runtime/src/network/builder.rs`
-- `crates/kobako-runtime/src/network/ruleset.rs`
+- `test/unit/catalog/test_egress.rb`
+- `crates/kobako/tests/integration/egress.rs`
+- `crates/kobako-runtime/src/egress.rs`
+- `crates/kobako-runtime/src/egress/builder.rs`
+- `crates/kobako-runtime/src/egress/ruleset.rs`
 - `crates/kobako-runtime/src/errno.rs`
 - `crates/kobako-runtime/src/net/socket.rs`
 - `crates/kobako-runtime/src/net/tcp.rs`
@@ -127,7 +127,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox that has run an invocation |
-| When | a network entry is given to it |
+| When | an egress entry is given to it |
 | Then | the entry is refused |
 
 ## `NW-002` A name given twice is refused
@@ -138,7 +138,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a network entry named `github` |
+| Given | a Sandbox with an egress entry named `github` |
 | When | another entry named `github` is given to it |
 | Then | the second entry is refused |
 
@@ -151,7 +151,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox with a Filesystem mounted at `/data` |
-| When | a network entry named `/data` is given to it |
+| When | an egress entry named `/data` is given to it |
 | Then | both stand, each judged only against its own kind |
 
 ## `NW-004` A runtime presenting no network refuses the entry
@@ -163,7 +163,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over a runtime that supports no network |
-| When | a network entry is given to it |
+| When | an egress entry is given to it |
 | Then | the entry is refused as a setup failure |
 
 ## `NW-005` A Context cannot replace a name the Sandbox never declared
@@ -174,7 +174,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with no network entry named `other` |
+| Given | a Sandbox with no egress entry named `other` |
 | When | an invocation's Context replaces the entry named `other` |
 | Then | the override is refused before the guest runs |
 
@@ -186,7 +186,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a network entry named `api` |
+| Given | a Sandbox with an egress entry named `api` |
 | When | an invocation's Context replaces the entry named `api` |
 | Then | that invocation receives the replacement, and the next receives the Sandbox's own |
 
@@ -214,7 +214,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest with no network entry |
+| Given | a guest with no egress entry |
 | When | it creates a TCP socket through `wasi:sockets` |
 | Then | the call answers `access-denied` at once, as wasmtime-wasi's host with sockets disallowed does |
 
@@ -234,7 +234,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with no network entry |
+| Given | a Sandbox with no egress entry |
 | When | the script opens a `TCPSocket` to an address, and one to a name |
 | Then | the address raises `Errno::EACCES`, as CRuby's does where `socket()` is denied. The name raises `Socket::ResolutionError` for `EAI_FAIL`, as a lookup that fails for good does |
 
@@ -352,7 +352,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an entry's `connect?`, or a `policy(:connect)` block, beside an endpoint admitting an address |
 | When | the script opens a `TCPSocket` there |
-| Then | the policy is handed a `Kobako::Network::Connection`. A falsy answer raises `Errno::EACCES` in the script |
+| Then | the policy is handed a `Kobako::Egress::Connection`. A falsy answer raises `Errno::EACCES` in the script |
 
 ## `NW-022` A full open connection limit answers EAGAIN
 
@@ -458,7 +458,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest with no network entry |
+| Given | a guest with no egress entry |
 | When | it looks up a name through `wasi:sockets` |
 | Then | the call answers `permanent-resolver-failure` at once, as a host with no resolver does |
 
@@ -554,7 +554,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest with no network entry |
+| Given | a guest with no egress entry |
 | When | it hands a request to `outgoing-handler` |
 | Then | the call answers `HTTP-request-denied` at once, doing nothing first |
 
@@ -602,7 +602,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose endpoints name no such authority, or one with no network entry |
+| Given | a Sandbox whose endpoints name no such authority, or one with no egress entry |
 | When | the script sends a request through `Net::HTTP` |
 | Then | it raises `Errno::EACCES` wrapped as CRuby wraps a failed open |
 
@@ -653,7 +653,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a `policy(:request)` block beside an `http` endpoint |
 | When | the script sends a POST with a query and a header through `Net::HTTP` |
-| Then | the block is handed a `Kobako::Network::Request` with the method, scheme, path, and header names. A falsy answer raises `Errno::EACCES` |
+| Then | the block is handed a `Kobako::Egress::Request` with the method, scheme, path, and header names. A falsy answer raises `Errno::EACCES` |
 
 ## `NW-048` An HTTPS request opens TLS before any HTTP
 
@@ -879,7 +879,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry, and a guest that speaks only IPv4 |
+| Given | an egress entry, and a guest that speaks only IPv4 |
 | When | the script opens a `TCPSocket` to `::1`, or a `UDPSocket` of `Socket::AF_INET6` |
 | Then | each raises `Errno::EAFNOSUPPORT`, as Linux refuses a family it does not carry |
 
@@ -915,7 +915,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry, and a guest holding as many files as its open file limit allows |
+| Given | an egress entry, and a guest holding as many files as its open file limit allows |
 | When | it creates a TCP or a UDP socket. With one file left, it creates a TCP socket and connects it |
 | Then | the full limit answers `new-socket-limit`, which the guest raises as `Errno::EMFILE`, as Linux's `socket()` answers. With one file left, the socket connects and hands out its streams, as Linux's `connect` takes no fd. Nothing traps |
 
@@ -1048,7 +1048,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest holding a network Grant |
+| Given | a guest holding an egress Grant |
 | When | the script names `OpenSSL::SSL::SSLSocket` to wrap a `TCPSocket` |
 | Then | it raises `NameError`, where CRuby wraps the socket, since the guest has no TLS stack. TLS reaches the script only through an `https` request, which the host ends |
 
@@ -1085,7 +1085,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose network entry's `connect?` policy raises `Interrupt` |
+| Given | a Sandbox whose egress entry's `connect?` policy raises `Interrupt` |
 | When | the script opens a `TCPSocket` its endpoint names and rescues every failure |
 | Then | the run raises `Interrupt` in the Host App, as a Service's or a mount's `Interrupt` does |
 
@@ -1158,7 +1158,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest holding a network Grant |
+| Given | a guest holding an egress Grant |
 | When | it connects or streams to the unspecified address, port 0, a broadcast, or a multicast address. It binds a TCP and a UDP socket to a multicast address |
 | Then | TCP answers `invalid-argument` for each before the socket hooks are asked, as wasmtime's checks answer them. UDP answers it for the unspecified address and port 0 alone, as wasmtime asks UDP. The hooks refuse its multicast bind and its broadcast or multicast peer with `access-denied` |
 
@@ -1267,7 +1267,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry, and a guest that speaks only IPv4 |
+| Given | an egress entry, and a guest that speaks only IPv4 |
 | When | the script opens a `UDPSocket` of a family other than `Socket::AF_INET`, by number or by name. It opens one of a name no family has. Then it calls `new`, `send`, and `recv` with a wrong argument count |
 | Then | the family raises `Errno::EAFNOSUPPORT`, and the unknown name `SocketError`, as `rsock_family_arg` reads each. Each count raises `ArgumentError` naming the range CRuby's takes. `Socket.new` raises `NoMethodError`, where CRuby opens a socket, since a script opens only a `TCPSocket` or a `UDPSocket` |
 
@@ -1425,7 +1425,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a network entry named `api` |
+| Given | a Sandbox with an egress entry named `api` |
 | When | an invocation's Context replaces it with another entry and a builder adding an endpoint |
 | Then | that invocation receives the other entry's endpoints, then the builder's |
 
@@ -1761,7 +1761,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry naming `localhost` |
+| Given | an egress entry naming `localhost` |
 | When | the script calls `Socket.sockaddr_in` with IPv4 and IPv6 literals, the passive names, a number, and `localhost`. It unpacks each, and a String no family names |
 | Then | each packs as Linux's `sockaddr_in` or `sockaddr_in6`, and a name packs its virtual address. `nil` packs `127.0.0.1`, where CRuby's packs `::1`, since the guest has no IPv6. The unknown String raises `ArgumentError`, as CRuby's does |
 
@@ -1785,7 +1785,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry naming `localhost` |
+| Given | an egress entry naming `localhost` |
 | When | the script builds an `Addrinfo` with `tcp`, `udp`, `ip`, and `new`. It builds from literals, a packed address, an array, and `localhost`, and reads each one's parts and `inspect` |
 | Then | each answers as CRuby's, and `localhost` stands for its virtual address. A reverse lookup answers the address. `getnameinfo` takes `nil` as no flags, and raises `EAI_BADFLAGS` for a flag glibc's lacks. An array reads as CRuby's numeric lookup of it. A packed address of no IP family raises `ArgumentError`, where CRuby's answers one of unknown family. An `Addrinfo` defines no `connect`, `bind`, or `listen`, since the guest makes no raw socket |
 
@@ -1798,7 +1798,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry naming `localhost` |
+| Given | an egress entry naming `localhost` |
 | When | the script calls `Addrinfo.getaddrinfo` and `Socket.getaddrinfo` for a literal and for `localhost`, with and without a family, kind, and `AI_CANONNAME`. It looks up a name no entry names |
 | Then | each answers one entry per kind CRuby's does, for the virtual address a name leads to. The canonical name comes on the first entry. An empty host, `<any>`, and `<broadcast>` read as the literals CRuby makes of them. The unnamed one raises `Socket::ResolutionError`, as CRuby's does. `timeout:` is taken and never read, as CRuby's `call_getaddrinfo` on Linux reads none. A `reverse_lookup` flag CRuby's refuses raises before the lookup. Naming neither host nor service raises `EAI_NONAME`, and `AI_CANONNAME` with no host `EAI_BADFLAGS`. A kind or protocol glibc's table lacks raises `EAI_SOCKTYPE` before the service or the name is looked up. So do `SOCK_SEQPACKET`, SCTP, UDP-Lite, and DCCP, where glibc answers them, since WASI has no such socket. `"*"` names no host or service, as glibc reads it |
 
@@ -1861,7 +1861,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a network entry, and a guest holding as many files as its open file limit allows |
+| Given | an egress entry, and a guest holding as many files as its open file limit allows |
 | When | it resolves a name |
 | Then | the lookup answers `new-socket-limit`, as Linux's `anon_inode_getfd` answers EMFILE. Nothing traps |
 
@@ -2530,7 +2530,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest holding a network Grant and IPv4 TCP and UDP sockets |
+| Given | a guest holding an egress Grant and IPv4 TCP and UDP sockets |
 | When | it binds, connects, or streams either socket to an IPv6 address |
 | Then | each answers `invalid-argument` before the socket hooks are asked, as WIT names an address of the wrong family |
 
@@ -2555,7 +2555,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest holding a network Grant and two new TCP sockets, one with a send buffer size set |
+| Given | a guest holding an egress Grant and two new TCP sockets, one with a send buffer size set |
 | When | it reads each socket's buffer sizes before and after each connects to a peer |
 | Then | the send buffer reads Linux's `tcp_wmem` default until the connect, then the socket's own buffer. One set reads what was set throughout, as Linux keeps a set buffer from growing |
 
@@ -2606,7 +2606,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest holding a network Grant, and a server that never answers |
+| Given | a guest holding an egress Grant, and a server that never answers |
 | When | it sets each `request-options` timeout and reads it back, then sends a request with a first-byte timeout |
 | Then | each reads what was set, and none before. The future's pollable wakes once the timeout passes, with no timer of the host's own, and the future answers `connection-read-timeout` |
 
@@ -2737,7 +2737,7 @@ endpoint "api.example.com", port: 443
 | When | an endpoint's host, a rule's method or path, or a credential's placeholder is neither a Symbol nor a String |
 | Then | it raises `TypeError` where the value is built, and an entry answering one raises it at the invocation |
 
-## `NW-217` A builder alone gives a network entry
+## `NW-217` A builder alone gives an egress entry
 
 | Attribute | Value |
 | --- | --- |
@@ -2746,7 +2746,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | a network entry is given only a builder, with no entry beside it, and the builder adds an endpoint |
+| When | an egress entry is given only a builder, with no entry beside it, and the builder adds an endpoint |
 | Then | the invocation receives that entry with the builder's endpoints alone |
 
 ## `NW-218` Each invocation counts its own open connections
@@ -2961,7 +2961,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | several Threads sharing one Sandbox with a network entry named `api`, each Context replacing it with its own entry |
+| Given | several Threads sharing one Sandbox with an egress entry named `api`, each Context replacing it with its own entry |
 | When | their invocations look a name up at once |
 | Then | each lookup is judged by its own invocation's entry alone, and the Sandbox's own entry is left as it was |
 

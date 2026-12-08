@@ -52,7 +52,7 @@ class TestE2ENetworkMockHttps < Minitest::Test
       mock.resolve(SERVER_NAME, to: #{PUBLIC.inspect})
       mock.route(#{PUBLIC.inspect}, 443, to: ["127.0.0.1", port])
       sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), network: mock)
-                               .network(:web) { |net| net.endpoint SERVER_NAME, port: 443 }
+                               .egress(:web) { |net| net.endpoint SERVER_NAME, port: 443 }
       print sandbox.eval(format(#{REQUEST.inspect}, name: SERVER_NAME)).value
     end
   RUBY

@@ -32,7 +32,7 @@ module Kobako
                            "Step that raises an error to the host" => "features/failed-step",
                            "Step whose result is a Hash of 1000 entries" => "micro/result-hash-1000" }),
                     list("The time that each option adds to a step.", "Option", "Time added",
-                         { "Mount and network grants" => "micro/grants",
+                         { "Mount and egress grants" => "micro/grants",
                            "Trace recording of the step" => "micro/recording" }),
                     list("The time that each preloaded snippet adds to a run.", "Preloaded snippets",
                          "Time per snippet", { "8" => "features/preload-k8", "64" => "features/preload-k64" })

@@ -58,7 +58,7 @@ module Kobako
       Array[Kobako::Catalog::Snippets::tuple],
       Array[Kobako::Catalog::Flags::tuple],
       Array[Kobako::Catalog::Mount::tuple],
-      Array[Kobako::Catalog::Network::tuple]
+      Array[Kobako::Catalog::Egress::tuple]
     ]
 
     def eval: (

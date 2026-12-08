@@ -50,7 +50,7 @@ class TestE2EHostAppErrors < Minitest::Test
      -> { sandbox.flag(1, "1") },
      -> { sandbox.flag(:name, 1) },
      -> { sandbox.bind(1, Object.new) },
-     -> { sandbox.network(1) { |net| net.endpoint "api.example.com", port: 443 } },
+     -> { sandbox.egress(1) { |net| net.endpoint "api.example.com", port: 443 } },
      -> { sandbox.run(:Entry, **{ "key" => 1 }) }]
   end
 end

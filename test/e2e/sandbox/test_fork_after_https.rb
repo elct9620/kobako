@@ -37,7 +37,7 @@ class TestE2EForkAfterHttps < Minitest::Test
         next
       end
     end
-    web = Kobako::Sandbox.new(wasm_path: WASM).network(:web) { |net| net.endpoint "127.0.0.1", port: port }
+    web = Kobako::Sandbox.new(wasm_path: WASM).egress(:web) { |net| net.endpoint "127.0.0.1", port: port }
     request = format(<<~GUEST, port: port)
       begin
         Net::HTTP.start("127.0.0.1", %<port>d, use_ssl: true) { |http| http.get("/") }

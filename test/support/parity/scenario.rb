@@ -11,11 +11,11 @@ module Parity
   # stub lacks), never from a stub declaration, so both dispatchers
   # must derive them from the same conditions.
   SCENARIO_DEFAULTS = {
-    options: {}, services: [], preloads: [], flags: [], extensions: [], mounts: [], networks: []
+    options: {}, services: [], preloads: [], flags: [], extensions: [], mounts: [], egresses: []
   }.freeze
 
   Scenario = Data.define(
-    :name, :options, :services, :preloads, :flags, :extensions, :mounts, :networks, :invocations
+    :name, :options, :services, :preloads, :flags, :extensions, :mounts, :egresses, :invocations
   ) do
     def initialize(name:, invocations:, **rest)
       super(name:, invocations:, **SCENARIO_DEFAULTS.merge(rest))

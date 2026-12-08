@@ -20,7 +20,7 @@ Sharing a sandbox makes its setup a template every invocation starts from.
 | What you set up | Who reaches it | What it owes |
 |---|---|---|
 | `bind`, `mount`, `network` on the sandbox | every `Thread` sharing the sandbox | thread safety; only what every request may reach |
-| `ctx.bind`, `ctx.mount`, `ctx.network`, or an extension `provider:` | that invocation alone | nothing |
+| `ctx.bind`, `ctx.mount`, `ctx.egress`, or an extension `provider:` | that invocation alone | nothing |
 
 Keep the template minimal and give each request the rest through its
 `Context`. A `Context` may grant more than the sandbox does, but only at a path

@@ -44,7 +44,7 @@ ECHO = serve { |peer| while (line = peer.gets) do peer.write(line) end }
 CHATTY = serve { |peer| loop { peer.write("x" * 4096) } }
 
 def sandbox(timeout: NEIGHBOUR_TIMEOUT)
-  Kobako::Sandbox.new(wasm_path: WASM, timeout: timeout, **CAPS).network(:local) do |net|
+  Kobako::Sandbox.new(wasm_path: WASM, timeout: timeout, **CAPS).egress(:local) do |net|
     [ECHO, CHATTY].each { |port| net.endpoint "127.0.0.1", port: port, protocol: :tcp, addresses: [:local] }
   end
 end

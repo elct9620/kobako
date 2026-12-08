@@ -38,7 +38,7 @@ sandbox:invocation
    ├─ net:name_lookup
    ├─ net:connect
    ├─ guest:instrument
-   └─ filesystem:call, mount:policy, network:policy, network:credential
+   └─ filesystem:call, mount:policy, egress:policy, egress:credential
 ```
 
 ### Span Names
@@ -56,7 +56,7 @@ Each span covers one piece of work, and the table names who writes it.
 | `net:name_lookup` | one query a guest's lookup sends, until it answers or the guest drops it | `kobako-runtime` |
 | `net:connect` | a guest's TCP connect, until its handshake settles or the guest gives it up | `kobako-runtime` |
 | `guest:instrument` | a block the guest marked with `Kobako.instrument` | `kobako-runtime`, at the guest's request |
-| `filesystem:call`, `mount:policy`, `network:policy`, `network:credential` | a callback other than a Service, until it answers | the Ruby frontend |
+| `filesystem:call`, `mount:policy`, `egress:policy`, `egress:credential` | a callback other than a Service, until it answers | the Ruby frontend |
 
 A span's prefix names who did the work. `net:` is `kobako-runtime`'s own network stack moving bytes. `network:` and `mount:` are the Host App's objects being asked, as `filesystem:` is.
 

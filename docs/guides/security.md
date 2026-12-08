@@ -21,9 +21,9 @@ Mounts have their own guide in [mounts](mounts.md).
 - (d) One sandbox per trust context.
 
 The guest reaches outward only through a service you bound, a filesystem you
-mounted, or a network entry you gave it. Guest code can name any `MyService::KV`
+mounted, or an egress entry you gave it. Guest code can name any `MyService::KV`
 path, but a forged name resolves only to something you bound. **What you bind,
-mount, and give as network, and each object's exposure, is the real authorization
+mount, and give as egress, and each object's exposure, is the real authorization
 gate.**
 
 ## Built-in Guarantees
@@ -61,8 +61,8 @@ one and defaults to `:hermetic`. The profiles differ in what the guest reads of 
 
 Either profile's inode number tells entries apart. A permissive hash hides host numbers; a hermetic guest counts up to 32,768 entries as it meets them.
 
-`hermetic` keeps the guest deterministic except for values a service injects or a
-network entry brings.
+`hermetic` keeps the guest deterministic except for values a service injects or an
+egress entry brings.
 Requesting `:permissive` trades that reproducibility for real time and entropy;
 every other guarantee holds on both profiles. Live time and entropy reach only a
 third-party guest. The bundled guest binaries read no clock, using one only to
@@ -149,7 +149,7 @@ echoed by definition, so kobako swaps nothing into one and refuses one with a bo
 
 ### Timing Reference
 
-A network entry hands the guest a clock. A script sends a request the endpoint
+An egress entry hands the guest a clock. A script sends a request the endpoint
 answers after a known delay, calls a service, then asks with a zero timeout
 whether the answer arrived. That tells it whether the service ran longer than
 the delay.
@@ -164,7 +164,7 @@ Cloudflare Workers and the Lucky 13 authors found. The counts are your levers
 instead. `connection_limit` bounds the samples one run takes, so lower it for a
 script that needs few requests. You decide how many runs a script gets. Keep a
 service's run time independent of any secret it does not return, or give a
-script that holds a network entry few runs.
+script that holds an egress entry few runs.
 
 ### Trust Roots
 
@@ -177,7 +177,7 @@ patches, not a kobako release.
 | Windows | the system certificate store | online, end certificate |
 | Linux | the distribution's CA bundle, or `SSL_CERT_FILE` | none |
 
-The store is read once per process, when the first network entry is made. Revocation
+The store is read once per process, when the first egress entry is made. Revocation
 fetches on macOS and Windows are host egress no endpoint judges. Setting
 `SSL_CERT_FILE` changes what every guest trusts, and an inspection root installed
 on the host sees each credential swapped in.

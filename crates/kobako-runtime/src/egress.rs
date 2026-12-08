@@ -1,6 +1,7 @@
-//! The network Grant: one named entry a Host App hands the guest, as Linux's
-//! network namespace holds every socket its tasks open. Each entry is one
-//! Grant, so a Context replaces it by its name, as one Mount by its path.
+//! The egress Grant: one named entry of the outbound rules a Host App hands
+//! the guest, which reaches out and never accepts a connection. Each entry
+//! is one Grant, so a Context replaces it by its name, as one Mount by its
+//! path.
 
 mod builder;
 mod ruleset;
@@ -18,14 +19,14 @@ pub use crate::net::{process_connections, OpenConnections};
 
 use crate::policy::Policy;
 
-/// One named entry of the network, handed over for an Invocation.
+/// One named entry of the outbound rules, handed over for an Invocation.
 #[derive(Clone)]
-pub struct Network {
+pub struct Egress {
     name: String,
     entry: Arc<dyn Entry>,
 }
 
-impl Network {
+impl Egress {
     /// The entry `entry` under `name`, refused for an empty name, which no
     /// Context could replace it by. The host's trust store is read here the
     /// first time, on the thread building the Sandbox.

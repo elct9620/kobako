@@ -4,7 +4,7 @@ require "test_helper"
 require "support/rendezvous"
 
 # E2E — threads sharing one sandbox, each invocation's context replacing a
-# mount or a network entry: what one context gives stays with its own
+# mount or an egress entry: what one context gives stays with its own
 # invocation while the others run at once. Each round's invocations meet
 # inside their context blocks after replacing, so every replacement is made
 # before any of them runs.
@@ -17,7 +17,7 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
   MOUNT_SCRIPT = 'File.write("/data/mine.txt", "x"); [File.read("/data/who.txt"), Dir.children("/data").sort]'
   LOOKUP_SCRIPT = 'begin; Addrinfo.getaddrinfo("t%<tenant>d.example", 443); rescue StandardError; end; nil'
 
-  # A network entry that refuses every lookup, recording which tenant's
+  # An egress entry that refuses every lookup, recording which tenant's
   # entry judged which name.
   RecordsJudgments = Struct.new(:tenant, :judged) do
     def resolve?(name)
@@ -41,15 +41,15 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
   # @behavior NW-234
   def test_invocations_at_once_each_reach_only_the_entry_their_own_context_gave
     judged = Queue.new
-    sandbox = releasing_sandbox.network(:api, RecordsJudgments.new(:shared, judged))
+    sandbox = releasing_sandbox.egress(:api, RecordsJudgments.new(:shared, judged))
     at_once { |tenant, round| look_up_through_own_entry(sandbox, tenant, round, judged) }
 
     assert_equal expected_lookups, drain(judged),
-                 "lookups at once on one shared Sandbox, each with its own ctx.network, must each be judged by " \
+                 "lookups at once on one shared Sandbox, each with its own ctx.egress, must each be judged by " \
                  "their own invocation's entry alone"
     sandbox.eval(format(LOOKUP_SCRIPT, tenant: 0))
     assert_equal [[:shared, "t0.example"]], drain(judged),
-                 "ctx.network replacements at once must leave the Sandbox's own entry judging the next lookup"
+                 "ctx.egress replacements at once must leave the Sandbox's own entry judging the next lookup"
   end
 
   private
@@ -75,7 +75,7 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
 
   def look_up_through_own_entry(sandbox, tenant, round, judged)
     own = RecordsJudgments.new(tenant, judged)
-    sandbox.eval(format(LOOKUP_SCRIPT, tenant: tenant)) { |ctx| ctx.network(:api, own) && round.meet }
+    sandbox.eval(format(LOOKUP_SCRIPT, tenant: tenant)) { |ctx| ctx.egress(:api, own) && round.meet }
   end
 
   def expected_views

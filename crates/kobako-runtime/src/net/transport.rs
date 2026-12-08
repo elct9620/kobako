@@ -24,8 +24,8 @@ use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
 use super::{Namespace, ProtoOps, SockOpt, Stack, TcpSock};
+use crate::egress::{Host, Protocol, Ruleset};
 use crate::errno::CarriedErrno;
-use crate::network::{Host, Protocol, Ruleset};
 use crate::wait::WaitQueueHead;
 use crate::Errno;
 

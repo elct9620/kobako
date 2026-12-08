@@ -25,7 +25,7 @@ class TestE2ENetworkHttpDenial < Minitest::Test
         rules.deny :any, "/admin"
       end
     end
-    sandbox.network(:open) { |net| net.endpoint "127.0.0.1", port: port }
+    sandbox.egress(:open) { |net| net.endpoint "127.0.0.1", port: port }
   end
 
   # @behavior NW-272

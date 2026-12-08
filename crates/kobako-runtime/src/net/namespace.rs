@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::socket::{BindHash, VIRTUAL_BASE, VIRTUAL_SIZE};
 use super::{Stack, TcpSock};
-use crate::network::{Endpoint, EntryError, Protocol, Ruleset};
+use crate::egress::{Endpoint, EntryError, Protocol, Ruleset};
 
 /// What the guest may reach, the stack that dials it, the ports its sockets
 /// hold, and the virtual addresses handed out.
@@ -186,9 +186,9 @@ mod tests {
     use super::super::{HostInet, UdpSock};
     use super::*;
     use crate::cred::Cred;
+    use crate::egress::{Addresses, Endpoint, Entry, Policies};
+    use crate::egress::{Connection, Egress};
     use crate::grant::Grant;
-    use crate::network::{Addresses, Endpoint, Entry, Policies};
-    use crate::network::{Connection, Network};
     use crate::security::{prepare_creds, restrict_self, SecurityOperations};
     use crate::Errno;
 
@@ -244,7 +244,7 @@ mod tests {
         modules: &[Arc<dyn SecurityOperations>],
     ) -> (Invocation, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let networks = allows
+        let egresses = allows
             .iter()
             .enumerate()
             .map(|(index, allows)| {
@@ -252,19 +252,19 @@ mod tests {
                     allows: *allows,
                     seen: seen.clone(),
                 };
-                Network::new(format!("entry{index}"), Arc::new(entry)).unwrap()
+                Egress::new(format!("entry{index}"), Arc::new(entry)).unwrap()
             })
             .collect::<Vec<_>>();
         let stack = Arc::new(CountsDials::default());
         let net = Invocation::new(
-            &networks.iter().collect::<Vec<_>>(),
+            &egresses.iter().collect::<Vec<_>>(),
             stack.clone(),
             stack.clone(),
             open,
             total,
         )
         .expect("the endpoints compile");
-        let grants = networks.into_iter().map(Grant::Network).collect::<Vec<_>>();
+        let grants = egresses.into_iter().map(Grant::Egress).collect::<Vec<_>>();
         let cred =
             restrict_self(&prepare_creds(modules, None), &grants).expect("every Mount stands");
         (net, cred, stack, seen)
@@ -285,14 +285,14 @@ mod tests {
     #[test]
     fn an_invocation_past_its_connection_limit_answers_eagain() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut entry = crate::network::Builder::default();
+        let mut entry = crate::egress::Builder::default();
         entry.endpoint(
             Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port())
                 .unwrap()
                 .with_protocol(Protocol::Tcp),
         );
-        let network = Network::new("db", Arc::new(entry)).unwrap();
-        let net = host_network(&network, Some(2));
+        let egress = Egress::new("db", Arc::new(entry)).unwrap();
+        let net = host_network(&egress, Some(2));
         let cred = prepare_creds(&[], None);
         let addr = listener.local_addr().unwrap();
         let made = [dial(&net, &cred, addr), dial(&net, &cred, addr)];
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn the_invocations_end_aborts_a_socket_something_waits_on() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut entry = crate::network::Builder::default();
+        let mut entry = crate::egress::Builder::default();
         entry
             .endpoint(
                 Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port())
@@ -327,8 +327,8 @@ mod tests {
                     .with_protocol(Protocol::Tcp),
             )
             .endpoint(Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port()).unwrap());
-        let network = Network::new("db", Arc::new(entry)).unwrap();
-        let net = host_network(&network, None);
+        let egress = Egress::new("db", Arc::new(entry)).unwrap();
+        let net = host_network(&egress, None);
         let cred = prepare_creds(&[], None);
         let sock = dial(&net, &cred, listener.local_addr().unwrap()).unwrap();
         let (_peer, _) = listener.accept().unwrap();
@@ -379,14 +379,14 @@ mod tests {
     #[test]
     fn the_invocations_end_lets_go_of_a_socket_still_sending() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut entry = crate::network::Builder::default();
+        let mut entry = crate::egress::Builder::default();
         entry.endpoint(
             Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port())
                 .unwrap()
                 .with_protocol(Protocol::Tcp),
         );
-        let network = Network::new("db", Arc::new(entry)).unwrap();
-        let net = host_network(&network, None);
+        let egress = Egress::new("db", Arc::new(entry)).unwrap();
+        let net = host_network(&egress, None);
         let cred = prepare_creds(&[], None);
         let mut peers = Vec::new();
         // The host may still take what was queued before the release, under
@@ -417,11 +417,11 @@ mod tests {
         );
     }
 
-    /// The network `network` alone makes over the host's own sockets and
+    /// The network `egress` alone makes over the host's own sockets and
     /// resolver, making at most `connection_limit` connections.
-    fn host_network(network: &Network, connection_limit: Option<usize>) -> Invocation {
+    fn host_network(egress: &Egress, connection_limit: Option<usize>) -> Invocation {
         Invocation::new(
-            &[network],
+            &[egress],
             Arc::new(HostInet),
             Arc::new(HostInet),
             None,
@@ -576,11 +576,11 @@ mod tests {
     #[test]
     fn a_connect_is_refused_through_a_stack_that_does_not_say_the_hosts_own_addresses() {
         let stack = Arc::new(SaysNoInterfaceAddrs::default());
-        let mut entry = crate::network::Builder::default();
+        let mut entry = crate::egress::Builder::default();
         entry.endpoint(tcp("api.example.com", 443));
-        let network = Network::new("names", Arc::new(entry)).unwrap();
-        let net = Invocation::for_network(
-            &network,
+        let egress = Egress::new("names", Arc::new(entry)).unwrap();
+        let net = Invocation::for_egress(
+            &egress,
             stack.clone(),
             Arc::new(crate::net::HyperOutbound::new()),
         );
@@ -708,17 +708,17 @@ mod tests {
             .unwrap()
             .with_protocol(Protocol::Udp);
         let tcp_only = tcp("127.0.0.2", port);
-        let network = Network::new(
+        let egress = Egress::new(
             "dgram",
             Arc::new({
-                let mut entry = crate::network::Builder::default();
+                let mut entry = crate::egress::Builder::default();
                 entry.endpoint(udp).endpoint(tcp_only);
                 entry
             }),
         )
         .unwrap();
-        let net = Invocation::for_network(
-            &network,
+        let net = Invocation::for_egress(
+            &egress,
             Arc::new(crate::net::HostInet),
             Arc::new(crate::net::HyperOutbound::new()),
         );

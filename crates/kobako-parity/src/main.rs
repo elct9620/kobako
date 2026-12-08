@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value as Json};
 use kobako::filesystem::Tmpfs;
 use kobako::msgpack::{Arguments, RunArg, Value, ValueReceiver};
 use kobako::{
-    network, Access, Backend, Error, Execution, Extension, Fault, FaultKind, Filesystem, Handles,
+    egress, Access, Backend, Error, Execution, Extension, Fault, FaultKind, Filesystem, Handles,
     Lifetime, Options, Profile, Receiver, RunPayload, Sandbox, Yielder,
 };
 
@@ -72,8 +72,8 @@ fn run_scenario(frame: &[u8]) -> Result<Json, String> {
     for mount in scenario["mounts"].as_array().unwrap_or(&Vec::new()) {
         apply_mount(&mut sandbox, mount)?;
     }
-    for network in scenario["networks"].as_array().unwrap_or(&Vec::new()) {
-        apply_network(&mut sandbox, network)?;
+    for egress in scenario["egresses"].as_array().unwrap_or(&Vec::new()) {
+        apply_egress(&mut sandbox, egress)?;
     }
 
     let invocations = scenario["invocations"]
@@ -102,23 +102,23 @@ fn apply_flag(sandbox: &mut Sandbox, flag: &Json) -> Result<(), String> {
     .map_err(|err| format!("flag failed: {err}"))
 }
 
-/// A scenario's network entry holds endpoints only, the one role both
+/// A scenario's egress entry holds endpoints only, the one role both
 /// frontends build from plain data.
-fn apply_network(sandbox: &mut Sandbox, network: &Json) -> Result<(), String> {
-    let name = network["name"].as_str().ok_or("network must carry name")?;
-    let mut entry = network::Builder::default();
-    for endpoint in network["endpoints"]
+fn apply_egress(sandbox: &mut Sandbox, egress: &Json) -> Result<(), String> {
+    let name = egress["name"].as_str().ok_or("egress must carry name")?;
+    let mut entry = egress::Builder::default();
+    for endpoint in egress["endpoints"]
         .as_array()
-        .ok_or("network must carry endpoints")?
+        .ok_or("egress must carry endpoints")?
     {
         entry.endpoint(to_endpoint(endpoint)?);
     }
     sandbox
-        .network(name, Arc::new(entry))
-        .map_err(|err| format!("network failed: {err}"))
+        .egress(name, Arc::new(entry))
+        .map_err(|err| format!("egress failed: {err}"))
 }
 
-fn to_endpoint(endpoint: &Json) -> Result<network::Endpoint, String> {
+fn to_endpoint(endpoint: &Json) -> Result<egress::Endpoint, String> {
     let host = endpoint["host"]
         .as_str()
         .ok_or("endpoint must carry host")?;
@@ -127,9 +127,9 @@ fn to_endpoint(endpoint: &Json) -> Result<network::Endpoint, String> {
         .and_then(|port| u16::try_from(port).ok())
         .ok_or("endpoint must carry a port")?;
     let protocol = match endpoint["protocol"].as_str() {
-        Some("tcp") => network::Protocol::Tcp,
-        Some("udp") => network::Protocol::Udp,
-        Some("http") => network::Protocol::Http,
+        Some("tcp") => egress::Protocol::Tcp,
+        Some("udp") => egress::Protocol::Udp,
+        Some("http") => egress::Protocol::Http,
         other => {
             return Err(format!(
                 "endpoint protocol must be tcp, udp, or http, got {other:?}"
@@ -141,15 +141,15 @@ fn to_endpoint(endpoint: &Json) -> Result<network::Endpoint, String> {
         .ok_or("endpoint must carry addresses")?
         .iter()
         .map(|set| match set.as_str() {
-            Some("public") => Ok(network::Addresses::Public),
-            Some("private") => Ok(network::Addresses::Private),
-            Some("local") => Ok(network::Addresses::Local),
+            Some("public") => Ok(egress::Addresses::Public),
+            Some("private") => Ok(egress::Addresses::Private),
+            Some("local") => Ok(egress::Addresses::Local),
             other => Err(format!(
                 "endpoint address set must be public, private, or local, got {other:?}"
             )),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    network::Endpoint::new(host, port)
+    egress::Endpoint::new(host, port)
         .map(|endpoint| endpoint.with_protocol(protocol).with_addresses(addresses))
         .map_err(|err| format!("endpoint failed: {err}"))
 }

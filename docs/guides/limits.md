@@ -146,7 +146,7 @@ the process's limit. Lowering it closes nothing already open, and the next
 connection is refused.
 
 ```rust
-kobako::network::process_connections().set_limit(Some(2048));
+kobako::net::process_connections().set_limit(Some(2048));
 ```
 
 ## Usage Report

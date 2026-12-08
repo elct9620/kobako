@@ -28,7 +28,7 @@ module Kobako
       NETWORK = [
         list("The time of one call of each network operation, to a server on the same machine.", "Operation",
              "Time per call",
-             { "TCP connection through a network entry" => "micro/connect-k40",
+             { "TCP connection through an egress entry" => "micro/connect-k40",
                "UDP echo of one datagram" => "micro/udp-echo-k20",
                "HTTP GET of a small body, new connection" => "micro/http-get-k20",
                "Name lookup, `Network::Mock`" => "micro/lookup-k40" }),

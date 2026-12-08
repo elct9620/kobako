@@ -1,10 +1,10 @@
-//! Integration coverage for giving the guest the network: each named entry
+//! Integration coverage for giving the guest its egress: each named entry
 //! is one Grant, registered and replaced by its name as a Mount is by its path.
 
 use std::sync::{Arc, Mutex};
 
+use kobako::egress::{Builder, Endpoint, Entry};
 use kobako::filesystem::{Filesystem, Tmpfs};
-use kobako::network::{Builder, Endpoint, Entry};
 use kobako::{Access, ArgumentKind, Error, Profile, RunPayload, Sandbox};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::error::InvokeError;
@@ -13,17 +13,17 @@ use kobako_runtime::runtime::{self, Runtime};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
 use kobako_transport::envelope::{Outcome, Preamble};
 
-/// Each invocation's network entries, as each name and its endpoints' hosts.
+/// Each invocation's egress entries, as each name and its endpoints' hosts.
 type ReceivedEntries = Arc<Mutex<Vec<Vec<(String, Vec<String>)>>>>;
 
-/// A runtime that presents Mounts and the network, recording each network
+/// A runtime that presents Mounts and the network, recording each egress
 /// entry an invocation receives.
 #[derive(Default)]
-struct RecordsNetwork {
+struct RecordsEgress {
     received: ReceivedEntries,
 }
 
-impl Runtime for RecordsNetwork {
+impl Runtime for RecordsEgress {
     fn invoke(
         &self,
         _entry: runtime::Entry<'_>,
@@ -35,9 +35,9 @@ impl Runtime for RecordsNetwork {
         let entries = grants
             .iter()
             .filter_map(|grant| match grant {
-                Grant::Network(network) => Some((
-                    network.name().to_string(),
-                    network.endpoints().into_iter().map(|e| e.host).collect(),
+                Grant::Egress(egress) => Some((
+                    egress.name().to_string(),
+                    egress.endpoints().into_iter().map(|e| e.host).collect(),
                 )),
                 _ => None,
             })
@@ -56,7 +56,7 @@ impl Runtime for RecordsNetwork {
     }
 
     fn supports(&self, kind: GrantKind) -> bool {
-        matches!(kind, GrantKind::Mount | GrantKind::Network)
+        matches!(kind, GrantKind::Mount | GrantKind::Egress)
     }
 }
 
@@ -72,7 +72,7 @@ impl Runtime for LacksNetwork {
         _grants: &[Grant],
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
-        unreachable!("a network entry is refused before any invocation")
+        unreachable!("an egress entry is refused before any invocation")
     }
 
     fn profile(&self) -> Profile {
@@ -90,7 +90,7 @@ impl Entry for Reaches {
 }
 
 fn sandbox() -> (Sandbox, ReceivedEntries) {
-    let runtime = RecordsNetwork::default();
+    let runtime = RecordsEgress::default();
     let received = runtime.received.clone();
     let sandbox = Sandbox::with_runtime(runtime, Profile::Hermetic)
         .expect("a hermetic engine meets the floor");
@@ -110,10 +110,10 @@ fn an_entry_after_the_first_invocation_is_refused() {
     invoke(&sandbox);
     assert!(
         matches!(
-            sandbox.network("api", Arc::new(Reaches("api.example.com"))),
+            sandbox.egress("api", Arc::new(Reaches("api.example.com"))),
             Err(Error::Sealed(_))
         ),
-        "Sandbox::network after the first invocation must be refused as sealed"
+        "Sandbox::egress after the first invocation must be refused as sealed"
     );
 }
 
@@ -122,17 +122,17 @@ fn an_entry_after_the_first_invocation_is_refused() {
 fn a_name_given_twice_is_refused() {
     let (mut sandbox, _) = sandbox();
     sandbox
-        .network("github", Arc::new(Reaches("api.github.com")))
+        .egress("github", Arc::new(Reaches("api.github.com")))
         .unwrap();
     assert!(
         matches!(
-            sandbox.network("github", Arc::new(Reaches("other.example.com"))),
+            sandbox.egress("github", Arc::new(Reaches("other.example.com"))),
             Err(Error::Argument {
                 kind: ArgumentKind::Taken,
                 ..
             })
         ),
-        "Sandbox::network with a name already given must be refused"
+        "Sandbox::egress with a name already given must be refused"
     );
 }
 
@@ -143,13 +143,13 @@ fn a_name_and_a_mount_path_never_meet() {
     let filesystem = Filesystem::new(Tmpfs::default()).expect("an empty Tmpfs stands");
     sandbox.mount("/data", filesystem, Access::Read).unwrap();
     sandbox
-        .network("/data", Arc::new(Reaches("api.example.com")))
+        .egress("/data", Arc::new(Reaches("api.example.com")))
         .unwrap();
     invoke(&sandbox);
     assert_eq!(
         received.lock().unwrap()[0],
         vec![("/data".to_string(), vec!["api.example.com".to_string()])],
-        "Sandbox::network named as a mounted path must stand beside the Mount"
+        "Sandbox::egress named as a mounted path must stand beside the Mount"
     );
 }
 
@@ -159,10 +159,10 @@ fn a_runtime_presenting_no_network_refuses_the_entry() {
     let mut sandbox = Sandbox::with_runtime(LacksNetwork, Profile::Hermetic).unwrap();
     assert!(
         matches!(
-            sandbox.network("api", Arc::new(Reaches("api.example.com"))),
+            sandbox.egress("api", Arc::new(Reaches("api.example.com"))),
             Err(Error::Setup(_))
         ),
-        "Sandbox::network over a runtime that supports no network must be refused as a setup \
+        "Sandbox::egress over a runtime that supports no network must be refused as a setup \
          failure"
     );
 }
@@ -172,7 +172,7 @@ fn a_runtime_presenting_no_network_refuses_the_entry() {
 fn a_context_cannot_replace_a_name_never_declared() {
     let (sandbox, received) = sandbox();
     let result = sandbox.run_with("App", RunPayload::from_bytes(Vec::new()), |ctx| {
-        ctx.network("other", Arc::new(Reaches("api.example.com")))
+        ctx.egress("other", Arc::new(Reaches("api.example.com")))
     });
     assert!(
         matches!(
@@ -182,7 +182,7 @@ fn a_context_cannot_replace_a_name_never_declared() {
                 ..
             })
         ) && received.lock().unwrap().is_empty(),
-        "Context::network of a name the Sandbox never gave must be refused before the guest \
+        "Context::egress of a name the Sandbox never gave must be refused before the guest \
          runs"
     );
 }
@@ -192,11 +192,11 @@ fn a_context_cannot_replace_a_name_never_declared() {
 fn a_context_replaces_an_entry_for_its_invocation_only() {
     let (mut sandbox, received) = sandbox();
     sandbox
-        .network("api", Arc::new(Reaches("api.example.com")))
+        .egress("api", Arc::new(Reaches("api.example.com")))
         .unwrap();
     sandbox
         .run_with("App", RunPayload::from_bytes(Vec::new()), |ctx| {
-            ctx.network("api", Arc::new(Reaches("staging.example.com")))
+            ctx.egress("api", Arc::new(Reaches("staging.example.com")))
         })
         .unwrap();
     invoke(&sandbox);
@@ -208,7 +208,7 @@ fn a_context_replaces_an_entry_for_its_invocation_only() {
             vec!["staging.example.com".to_string()],
             vec!["api.example.com".to_string()]
         ),
-        "Context::network must hand its invocation the replacement and the next one the \
+        "Context::egress must hand its invocation the replacement and the next one the \
          Sandbox's own entry"
     );
 }
@@ -218,13 +218,13 @@ fn a_context_replaces_an_entry_for_its_invocation_only() {
 fn a_context_replaces_an_entry_with_what_a_builder_adds() {
     let (mut sandbox, received) = sandbox();
     sandbox
-        .network("api", Arc::new(Reaches("api.example.com")))
+        .egress("api", Arc::new(Reaches("api.example.com")))
         .unwrap();
     sandbox
         .run_with("App", RunPayload::from_bytes(Vec::new()), |ctx| {
             let mut net = Builder::new(Arc::new(Reaches("staging.example.com")));
             net.endpoint(Endpoint::new("extra.example.com", 443).expect("a host and a port stand"));
-            ctx.network("api", Arc::new(net))
+            ctx.egress("api", Arc::new(net))
         })
         .unwrap();
     assert_eq!(
@@ -233,17 +233,17 @@ fn a_context_replaces_an_entry_with_what_a_builder_adds() {
             "staging.example.com".to_string(),
             "extra.example.com".to_string()
         ],
-        "Context::network_with must hand its invocation the other entry's endpoints, then the \
+        "Context::egress_with must hand its invocation the other entry's endpoints, then the \
          builder's"
     );
 }
 
 // @behavior NW-217
 #[test]
-fn a_builder_alone_gives_a_network_entry() {
+fn a_builder_alone_gives_an_egress_entry() {
     let (mut sandbox, received) = sandbox();
     sandbox
-        .network_with("api", |net| {
+        .egress_with("api", |net| {
             net.endpoint(Endpoint::new("api.example.com", 443).expect("a host and a port stand"));
         })
         .unwrap();
@@ -251,7 +251,7 @@ fn a_builder_alone_gives_a_network_entry() {
     assert_eq!(
         received.lock().unwrap()[0],
         vec![("api".to_string(), vec!["api.example.com".to_string()])],
-        "Sandbox::network_with given only a builder must give the invocation an entry holding the \
+        "Sandbox::egress_with given only a builder must give the invocation an entry holding the \
          builder's endpoints alone"
     );
 }
@@ -262,13 +262,13 @@ fn an_entry_with_an_empty_name_is_refused() {
     let (mut sandbox, _) = sandbox();
     assert!(
         matches!(
-            sandbox.network("", Arc::new(Reaches("api.example.com"))),
+            sandbox.egress("", Arc::new(Reaches("api.example.com"))),
             Err(Error::Argument {
                 kind: ArgumentKind::Entry,
                 ..
             })
         ),
-        "Sandbox::network with an empty name must be refused"
+        "Sandbox::egress with an empty name must be refused"
     );
 }
 
@@ -282,7 +282,7 @@ impl Entry for ReachesPrivateWildcard {
     fn endpoints(&self) -> Vec<Endpoint> {
         vec![Endpoint::new("*.example.com", 443)
             .expect("a host and a port stand")
-            .with_addresses(vec![kobako::network::Addresses::Private])]
+            .with_addresses(vec![kobako::egress::Addresses::Private])]
     }
 }
 
@@ -294,7 +294,7 @@ fn a_wildcard_endpoint_leading_to_private_addresses_is_an_argument_error() {
         return;
     };
     sandbox
-        .network("api", Arc::new(ReachesPrivateWildcard))
+        .egress("api", Arc::new(ReachesPrivateWildcard))
         .expect("the entry registers; its endpoints compile per invocation");
 
     let err = sandbox
@@ -318,8 +318,8 @@ fn a_wildcard_endpoint_leading_to_private_addresses_is_an_argument_error() {
 #[cfg(feature = "wasmtime")]
 #[test]
 fn a_mock_handed_through_options_answers_the_guests_names() {
+    use kobako::egress::{Builder, Protocol};
     use kobako::net::{IpProtocol, Mock};
-    use kobako::network::{Builder, Protocol};
     use kobako::Options;
     use std::net::{IpAddr, SocketAddr, TcpListener};
 
@@ -346,7 +346,7 @@ fn a_mock_handed_through_options_answers_the_guests_names() {
             .with_protocol(Protocol::Tcp),
     );
     sandbox
-        .network("web", Arc::new(entry))
+        .egress("web", Arc::new(entry))
         .expect("the entry registers");
 
     let execution = sandbox

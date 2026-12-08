@@ -73,23 +73,23 @@ class TestObservabilityCallbackFailures < Minitest::Test
       net.credential(:bearer, placeholder: "kobako-token") { raise "vault down" }
     end
 
-    value, _, exit = eval_rescuing(sandbox, BOUND_HTTPS, "network:credential")
+    value, _, exit = eval_rescuing(sandbox, BOUND_HTTPS, "egress:credential")
 
     assert_equal ["Errno::EACCES", { exception: ["RuntimeError", "vault down"] }], [value, exit&.payload],
                  "a guest's bound HTTPS request whose credential raises RuntimeError 'vault down' must be refused, " \
-                 "and close network:credential with the RuntimeError's class and message"
+                 "and close egress:credential with the RuntimeError's class and message"
   end
 
   # @behavior OB-100
   def test_a_network_policy_that_raises_closes_its_span_with_what_it_raised
     sandbox = loopback_sandbox(PORT, network: Kobako::Network::Mock.new)
-              .network(:raising) { |net| net.policy(:connect) { raise "no policy" } }
+              .egress(:raising) { |net| net.policy(:connect) { raise "no policy" } }
 
-    value, _, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{PORT})), "network:policy")
+    value, _, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{PORT})), "egress:policy")
 
     assert_equal ["Errno::EACCES", { allowed: false, exception: ["RuntimeError", "no policy"] }],
                  [value, exit&.payload],
                  "a guest's TCPSocket.new under a policy(:connect) block raising RuntimeError 'no policy' must " \
-                 "be refused, and close network:policy with allowed: false and the RuntimeError's class and message"
+                 "be refused, and close egress:policy with allowed: false and the RuntimeError's class and message"
   end
 end

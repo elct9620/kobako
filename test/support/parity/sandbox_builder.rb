@@ -2,14 +2,14 @@
 
 module Parity
   # Assembles a +Kobako::Sandbox+ from a Scenario's declarative setup —
-  # caps, Services, preloads, flags, Extensions, mounts, networks.
+  # caps, Services, preloads, flags, Extensions, mounts, egress entries.
   # Invocation-side observation stays in +RubyExecutor+; the Rust runner
   # interprets the same closed tag sets on its side.
   class SandboxBuilder
     # Each scenario part, in the order it registers, and what registers one item.
     PARTS = {
       services: :bind_service, preloads: :apply_preload, flags: :apply_flag,
-      extensions: :install_extension, mounts: :apply_mount, networks: :apply_network
+      extensions: :install_extension, mounts: :apply_mount, egresses: :apply_egress
     }.freeze
 
     def initialize(wasm_path)
@@ -86,14 +86,14 @@ module Parity
       sandbox.mount(mount.fetch(:at), filesystem, access: mount.fetch(:access).to_sym)
     end
 
-    # A scenario's network entry holds endpoints only, the one role both
+    # A scenario's egress entry holds endpoints only, the one role both
     # frontends build from plain data.
-    def apply_network(sandbox, network)
-      sandbox.network(network.fetch(:name).to_sym) do |net|
-        network.fetch(:endpoints).each do |endpoint|
-          net.endpoint endpoint.fetch(:host), port: endpoint.fetch(:port),
-                                              protocol: endpoint.fetch(:protocol).to_sym,
-                                              addresses: endpoint.fetch(:addresses).map(&:to_sym)
+    def apply_egress(sandbox, egress)
+      sandbox.egress(egress.fetch(:name).to_sym) do |entry|
+        egress.fetch(:endpoints).each do |endpoint|
+          entry.endpoint endpoint.fetch(:host), port: endpoint.fetch(:port),
+                                                protocol: endpoint.fetch(:protocol).to_sym,
+                                                addresses: endpoint.fetch(:addresses).map(&:to_sym)
         end
       end
     end

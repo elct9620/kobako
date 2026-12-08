@@ -115,7 +115,7 @@ pub enum ArgumentKind {
     Name,
     /// A Service path under the namespace the Guest Binary keeps.
     Reserved,
-    /// A snippet, Service path, flag, mount point, or network name already taken.
+    /// A snippet, Service path, flag, mount point, or egress name already taken.
     Taken,
     /// An Extension depending on one that was not installed.
     Dependency,
@@ -123,7 +123,7 @@ pub enum ArgumentKind {
     Cap,
     /// A sample rate outside 0 to 1.
     SampleRate,
-    /// An override of a path, mount, or network the Sandbox never gave.
+    /// An override of a path, mount, or egress entry the Sandbox never gave.
     Undeclared,
     /// Run arguments with no wire form.
     Unencodable,
@@ -131,7 +131,7 @@ pub enum ArgumentKind {
     Handle,
     /// A mount point that is not a path the guest can name.
     Path,
-    /// A network entry, endpoint, or rule the network refuses.
+    /// An egress entry, endpoint, or rule the ruleset refuses.
     Entry,
 }
 
@@ -244,8 +244,8 @@ impl From<kobako_runtime::mount::MountPathError> for Error {
     }
 }
 
-impl From<kobako_runtime::network::EntryError> for Error {
-    fn from(err: kobako_runtime::network::EntryError) -> Self {
+impl From<kobako_runtime::egress::EntryError> for Error {
+    fn from(err: kobako_runtime::egress::EntryError) -> Self {
         Error::argument(ArgumentKind::Entry, err.to_string())
     }
 }

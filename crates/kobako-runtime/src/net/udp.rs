@@ -14,7 +14,7 @@ use super::connections::{ConnectionBudget, OpenConnections};
 use super::namespace::Namespace;
 use super::reactor::{Reactor, Ready, Registration};
 use super::stack::Stack;
-use crate::network::Protocol;
+use crate::egress::Protocol;
 use socket2::SockRef;
 
 use super::socket::{

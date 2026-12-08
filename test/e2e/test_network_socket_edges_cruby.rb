@@ -48,7 +48,7 @@ class TestE2ENetworkSocketEdgesCruby < Minitest::Test
     with_answering_server("ab\n\n\n\ncd") do |tcp|
       with_answering_server("hello") do |late|
         with_two_datagram_peer do |udp|
-          value = tcp_and_udp_sandbox(tcp, udp).network(:late) { |net| add_loopback_tcp(net, late) }
+          value = tcp_and_udp_sandbox(tcp, udp).egress(:late) { |net| add_loopback_tcp(net, late) }
                                                .eval(format(EDGES, tcp: tcp, late: late, udp: udp)).value
 
           assert_equal ANSWERS, value, EDGES_PROMISE

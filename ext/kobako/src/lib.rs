@@ -9,6 +9,7 @@ use magnus::{
 
 mod caller;
 mod current;
+mod egress;
 mod errors;
 mod filesystem;
 mod fork;
@@ -41,6 +42,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     fork::register(kobako)?;
     runtime::register(ruby, kobako)?;
     filesystem::register(ruby, kobako)?;
+    egress::register(kobako)?;
     network::register(kobako)?;
     wire::register(kobako)?;
     Ok(())

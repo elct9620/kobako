@@ -1,6 +1,6 @@
 //! The guest's sockets, as Linux's `net/` makes them: a socket is a file, the
 //! network stack beneath dials the host, and the guest waits on the socket's
-//! wait queue. What may be reached is the Network Grant's to say.
+//! wait queue. What may be reached is the egress Grant's to say.
 
 mod connections;
 mod credential;
@@ -48,9 +48,9 @@ pub use udp::{UdpSock, MAX_DATAGRAM};
 
 use std::sync::Arc;
 
-use crate::network::{EntryError, Network};
+use crate::egress::{Egress, EntryError};
 
-/// The namespace every entry of `networks` makes, with the nameserver and the
+/// The namespace every entry of `egresses` makes, with the nameserver and the
 /// L7 proxy that run in it, as Linux's `setup_net` brings up each pernet
 /// subsystem of a new namespace; refused for an endpoint a ruleset cannot
 /// compile. Its sockets dial through `stack`, and both proxies ask `resolver`
@@ -58,7 +58,7 @@ use crate::network::{EntryError, Network};
 /// endpoints that judge reach, and its `resolve` and request policies come
 /// from one answer.
 pub fn setup_net<'a>(
-    networks: impl IntoIterator<Item = &'a Network>,
+    egresses: impl IntoIterator<Item = &'a Egress>,
     stack: Arc<dyn Stack>,
     resolver: Arc<dyn Resolver>,
 ) -> Result<(Arc<Namespace>, Arc<Nameserver>, L7Proxy), EntryError> {
@@ -66,13 +66,13 @@ pub fn setup_net<'a>(
     let mut resolve = Vec::new();
     let mut request = Vec::new();
     let mut bindings = Vec::new();
-    for network in networks {
-        let own = network.endpoints();
-        let policies = network.policies();
+    for egress in egresses {
+        let own = egress.endpoints();
+        let policies = egress.policies();
         endpoints.extend(own.iter().cloned());
         resolve.extend(policies.resolve);
         request.extend(policies.request);
-        bindings.push((own, network.credentials()));
+        bindings.push((own, egress.credentials()));
     }
     let net = Arc::new(Namespace::new(endpoints, stack)?);
     let nameserver = Nameserver::new(net.clone(), resolver.clone(), resolve.clone());

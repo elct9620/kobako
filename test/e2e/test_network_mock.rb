@@ -44,11 +44,11 @@ class TestE2ENetworkMock < Minitest::Test
   end
 
   # @behavior NW-217
-  def test_a_block_alone_gives_a_network_entry
+  def test_a_block_alone_gives_an_egress_entry
     with_upcase_peer(at: [PUBLIC, 80]) do |_, mock|
       mock.resolve("app.test", to: PUBLIC)
       assert_equal ["PING"], connect_each(mock, "app.test"),
-                   "Sandbox#network given only a block must give the guest the endpoint the block adds"
+                   "Sandbox#egress given only a block must give the guest the endpoint the block adds"
     end
   end
 

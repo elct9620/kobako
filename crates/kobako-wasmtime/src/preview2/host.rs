@@ -1,4 +1,4 @@
-//! What the Wasm Driver answers each preview2 import. Without a network Grant
+//! What the Wasm Driver answers each preview2 import. Without an egress Grant
 //! the guest makes no socket, as wasmtime-wasi's host with sockets disallowed
 //! answers;
 //! with one, each connect passes the Invocation's ruleset and dials through
@@ -318,8 +318,8 @@ impl SocketsHost for Invocation {
         Ok(Some(sockets::to_error_code(err)))
     }
 
-    /// A lookup of `name`, answered through the stream it hands out. Without a
-    /// network Grant no resolver answers, as WASI's `permanent-resolver-failure`
+    /// A lookup of `name`, answered through the stream it hands out. Without an
+    /// egress Grant no resolver answers, as WASI's `permanent-resolver-failure`
     /// says of a host without one.
     fn ip_name_lookup_resolve_addresses(
         &mut self,
@@ -384,7 +384,7 @@ impl SocketsHost for Invocation {
         self.table_mut().delete(handle).map(drop)
     }
 
-    /// Without a network Grant no socket is made, answered `access-denied` as
+    /// Without an egress Grant no socket is made, answered `access-denied` as
     /// wasmtime-wasi's host with sockets disallowed answers; a family the
     /// runtime makes no socket of answers `not-supported`.
     fn tcp_create_socket_create_tcp_socket(
@@ -1225,7 +1225,7 @@ mod tests {
     use crate::run_task;
     use crate::waits::{count_waits, wait_until, INTERRUPTIBLE, MAX_WAIT};
     use crate::wasi::Wasi;
-    use kobako_runtime::network;
+    use kobako_runtime::egress;
     use kobako_runtime::profile::Profile;
     use kobako_runtime::sched::{FatalSignal, Task};
 
@@ -1346,7 +1346,7 @@ mod tests {
         assert_eq!(
             (answer[0], answer[4]),
             (1, 1),
-            "create-tcp-socket with no network entry must answer err(access-denied)"
+            "create-tcp-socket with no egress entry must answer err(access-denied)"
         );
     }
 
@@ -1484,9 +1484,9 @@ mod tests {
     ) -> [Result<(), String>; 2] {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
-        let endpoint = network::Endpoint::new("127.0.0.1", port)
+        let endpoint = egress::Endpoint::new("127.0.0.1", port)
             .unwrap()
-            .with_protocol(network::Protocol::Udp);
+            .with_protocol(egress::Protocol::Udp);
         let (mut store, instance) =
             instantiate(Invocation::hermetic(Some(vec![endpoint]), |config| {
                 config.limits.memory_limit = memory_limit
@@ -1675,21 +1675,21 @@ mod tests {
     /// A hermetic invocation whose network reaches `port` on loopback over TCP.
     fn loopback_guest(port: u16) -> Invocation {
         network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Tcp),
+                .with_protocol(egress::Protocol::Tcp),
         )
     }
 
     /// A hermetic invocation whose network holds `endpoint`, or none.
-    fn network_guest(endpoint: network::Endpoint) -> Invocation {
+    fn network_guest(endpoint: egress::Endpoint) -> Invocation {
         limited_network_guest([endpoint], None)
     }
 
     /// A hermetic invocation whose network holds `endpoints`, holding at most
     /// `open_file_limit` files.
     fn limited_network_guest(
-        endpoints: impl IntoIterator<Item = network::Endpoint>,
+        endpoints: impl IntoIterator<Item = egress::Endpoint>,
         open_file_limit: Option<usize>,
     ) -> Invocation {
         Invocation::hermetic(Some(endpoints.into_iter().collect()), |config| {
@@ -1710,14 +1710,14 @@ mod tests {
                     .into_answer(),
                 Ok(Err(ErrorCode::PermanentResolverFailure))
             ),
-            "resolve-addresses with no network entry must answer permanent-resolver-failure"
+            "resolve-addresses with no egress entry must answer permanent-resolver-failure"
         );
     }
 
     // @behavior NW-197
     #[test]
     fn a_name_no_url_host_spells_is_refused_as_an_invalid_argument() {
-        let mut guest = network_guest(network::Endpoint::new("*.example.com", 443).unwrap());
+        let mut guest = network_guest(egress::Endpoint::new("*.example.com", 443).unwrap());
         let network = guest.instance_network_instance_network().unwrap();
         let answers = [
             "xn--a",
@@ -1770,7 +1770,7 @@ mod tests {
         let resolver = Arc::new(CountsCancelledLookups::default());
         let cancelled = resolver.0.clone();
         let mut guest = Invocation::hermetic(
-            Some(vec![network::Endpoint::new("slow.test", 443).unwrap()]),
+            Some(vec![egress::Endpoint::new("slow.test", 443).unwrap()]),
             |config| config.resolver = resolver,
         );
         let network = guest.instance_network_instance_network().unwrap();
@@ -1794,7 +1794,7 @@ mod tests {
     // @behavior NW-201
     #[test]
     fn a_lookup_of_an_address_answers_the_address_itself() {
-        let mut guest = network_guest(network::Endpoint::new("example.com", 443).unwrap());
+        let mut guest = network_guest(egress::Endpoint::new("example.com", 443).unwrap());
         let network = guest.instance_network_instance_network().unwrap();
         let mut answer_of = |name: &str| -> Vec<IpAddress> {
             let stream = guest
@@ -1840,10 +1840,10 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("localhost", port)
+            egress::Endpoint::new("localhost", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Tcp)
-                .with_addresses(vec![network::Addresses::Local]),
+                .with_protocol(egress::Protocol::Tcp)
+                .with_addresses(vec![egress::Addresses::Local]),
         );
         let started = Instant::now();
         let (handed, connected) = run_task(Some(started + MAX_WAIT), || {
@@ -1917,12 +1917,12 @@ mod tests {
         );
         let mut guest = limited_network_guest(
             [
-                network::Endpoint::new("127.0.0.1", tcp_port)
+                egress::Endpoint::new("127.0.0.1", tcp_port)
                     .unwrap()
-                    .with_protocol(network::Protocol::Tcp),
-                network::Endpoint::new("127.0.0.1", udp_port)
+                    .with_protocol(egress::Protocol::Tcp),
+                egress::Endpoint::new("127.0.0.1", udp_port)
                     .unwrap()
-                    .with_protocol(network::Protocol::Udp),
+                    .with_protocol(egress::Protocol::Udp),
             ],
             None,
         );
@@ -2007,7 +2007,7 @@ mod tests {
     // @behavior NW-194
     #[test]
     fn a_bind_to_port_zero_takes_a_free_virtual_port() {
-        let mut guest = network_guest(network::Endpoint::new("127.0.0.1", 9).unwrap());
+        let mut guest = network_guest(egress::Endpoint::new("127.0.0.1", 9).unwrap());
         let answers = (|| {
             let network = guest.instance_network_instance_network()?;
             // A TCP socket's local-address once bound to 0.0.0.0 port 0.
@@ -2063,9 +2063,9 @@ mod tests {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Udp),
+                .with_protocol(egress::Protocol::Udp),
         );
         let answers = (|| {
             let network = guest.instance_network_instance_network()?;
@@ -2143,13 +2143,13 @@ mod tests {
         let http_port = server.local_addr().unwrap().port();
         let mut guest = limited_network_guest(
             [
-                network::Endpoint::new("127.0.0.1", udp_port)
+                egress::Endpoint::new("127.0.0.1", udp_port)
                     .unwrap()
-                    .with_protocol(network::Protocol::Udp),
-                network::Endpoint::new("127.0.0.1", http_port).unwrap(),
-                network::Endpoint::new("localhost", 80)
+                    .with_protocol(egress::Protocol::Udp),
+                egress::Endpoint::new("127.0.0.1", http_port).unwrap(),
+                egress::Endpoint::new("localhost", 80)
                     .unwrap()
-                    .with_addresses(vec![network::Addresses::Local]),
+                    .with_addresses(vec![egress::Addresses::Local]),
             ],
             None,
         );
@@ -2245,9 +2245,9 @@ mod tests {
         let open = listener.local_addr().unwrap().port();
         let closed = 1;
         let tcp = |port| {
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Tcp)
+                .with_protocol(egress::Protocol::Tcp)
         };
         let mut guest = limited_network_guest([tcp(open), tcp(closed)], None);
         let (during, failure, after) = run_task(Some(Instant::now() + MAX_WAIT), || {
@@ -2308,7 +2308,7 @@ mod tests {
     fn a_tcp_socket_whose_connect_failed_connects_no_more() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let mut guest = network_guest(network::Endpoint::new("127.0.0.1", port).unwrap());
+        let mut guest = network_guest(egress::Endpoint::new("127.0.0.1", port).unwrap());
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network_instance_network()?;
             let socket = guest
@@ -2348,9 +2348,9 @@ mod tests {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Udp),
+                .with_protocol(egress::Protocol::Udp),
         );
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network_instance_network()?;
@@ -2388,9 +2388,9 @@ mod tests {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Udp),
+                .with_protocol(egress::Protocol::Udp),
         );
         let batches = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network_instance_network()?;
@@ -2467,9 +2467,9 @@ mod tests {
         let ports = [&first, &second].map(|peer| peer.local_addr().unwrap().port());
         let mut guest = limited_network_guest(
             ports.map(|port| {
-                network::Endpoint::new("127.0.0.1", port)
+                egress::Endpoint::new("127.0.0.1", port)
                     .unwrap()
-                    .with_protocol(network::Protocol::Udp)
+                    .with_protocol(egress::Protocol::Udp)
             }),
             None,
         );
@@ -2558,9 +2558,9 @@ mod tests {
         peer.set_read_timeout(Some(MAX_WAIT)).unwrap();
         let port = peer.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Udp),
+                .with_protocol(egress::Protocol::Udp),
         );
         let at = |port| ipv4((127, 0, 0, 1), port);
         let any = |port| ipv4((0, 0, 0, 0), port);
@@ -2737,13 +2737,13 @@ mod tests {
     }
 
     /// A loopback listener, and the endpoint that reaches it.
-    fn loopback_listener() -> (std::net::TcpListener, network::Endpoint) {
+    fn loopback_listener() -> (std::net::TcpListener, egress::Endpoint) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let endpoint = network::Endpoint::new("127.0.0.1", port)
+        let endpoint = egress::Endpoint::new("127.0.0.1", port)
             .unwrap()
-            .with_protocol(network::Protocol::Tcp)
-            .with_addresses(vec![network::Addresses::Local]);
+            .with_protocol(egress::Protocol::Tcp)
+            .with_addresses(vec![egress::Addresses::Local]);
         (listener, endpoint)
     }
 
@@ -3689,7 +3689,7 @@ mod tests {
     // @behavior NW-171
     #[test]
     fn a_closed_output_streams_pollable_is_ready_at_once() {
-        let mut guest = network_guest(network::Endpoint::new("127.0.0.1", 80).unwrap());
+        let mut guest = network_guest(egress::Endpoint::new("127.0.0.1", 80).unwrap());
         // A refused lookup's file never polls writable, so only the stream's
         // own closed state can make its pollable ready.
         let lookup = guest
@@ -3760,9 +3760,9 @@ mod tests {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Udp),
+                .with_protocol(egress::Protocol::Udp),
         );
         let started = Instant::now();
         let sent = run_task(Some(started + MAX_WAIT), || {
@@ -3837,9 +3837,9 @@ mod tests {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
         let mut guest = network_guest(
-            network::Endpoint::new("127.0.0.1", port)
+            egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
-                .with_protocol(network::Protocol::Udp),
+                .with_protocol(egress::Protocol::Udp),
         );
         let ping = || {
             vec![OutgoingDatagram {
@@ -4042,9 +4042,9 @@ mod tests {
     // @behavior NW-069
     #[test]
     fn a_socket_past_the_open_file_limit_answers_new_socket_limit() {
-        let endpoint = network::Endpoint::new("127.0.0.1", 9)
+        let endpoint = egress::Endpoint::new("127.0.0.1", 9)
             .unwrap()
-            .with_protocol(network::Protocol::Tcp);
+            .with_protocol(egress::Protocol::Tcp);
         let mut guest = limited_network_guest([endpoint], Some(3));
         assert_eq!(
             (
@@ -4071,7 +4071,7 @@ mod tests {
     // @behavior NW-146
     #[test]
     fn a_lookup_past_the_open_file_limit_answers_an_error() {
-        let endpoint = network::Endpoint::new("example.com", 80).unwrap();
+        let endpoint = egress::Endpoint::new("example.com", 80).unwrap();
         let mut guest = limited_network_guest([endpoint], Some(3));
         let network = guest.instance_network_instance_network().unwrap();
         let lookup = guest
@@ -4092,7 +4092,7 @@ mod tests {
     fn a_header_list_and_an_unsent_request_each_take_an_open_file() {
         use super::super::bindings::wasi_http_types_0_2_12::Scheme;
         use super::super::bindings::HttpHost;
-        let endpoint = network::Endpoint::new("example.com", 80).unwrap();
+        let endpoint = egress::Endpoint::new("example.com", 80).unwrap();
         let mut guest = limited_network_guest([endpoint], Some(4));
         let headers = guest
             .types_fields_new()
@@ -4141,10 +4141,10 @@ mod tests {
     fn a_socket_with_one_file_left_connects_and_hands_out_its_streams() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let endpoint = network::Endpoint::new("127.0.0.1", port)
+        let endpoint = egress::Endpoint::new("127.0.0.1", port)
             .unwrap()
-            .with_protocol(network::Protocol::Tcp)
-            .with_addresses(vec![network::Addresses::Local]);
+            .with_protocol(egress::Protocol::Tcp)
+            .with_addresses(vec![egress::Addresses::Local]);
         let mut guest = limited_network_guest([endpoint], Some(4));
         let started = Instant::now();
         let connected = run_task(Some(started + MAX_WAIT), || {

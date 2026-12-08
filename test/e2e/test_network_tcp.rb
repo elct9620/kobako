@@ -68,7 +68,7 @@ class TestE2ENetworkTcp < Minitest::Test
   def test_a_connect_policy_block_refuses_a_tcp_socket_the_endpoints_allow
     with_idle_peer do |port, mock|
       sandbox = loopback_sandbox(port, network: mock)
-                .network(:guard) { |net| net.policy(:connect) { |c| c.port != port } }
+                .egress(:guard) { |net| net.policy(:connect) { |c| c.port != port } }
 
       assert_equal :refused, connect_from(sandbox, port),
                    "TCPSocket a net.policy(:connect) block refuses must raise Errno::EACCES"
@@ -97,7 +97,7 @@ class TestE2ENetworkTcp < Minitest::Test
   # A Sandbox reaching port 9 and +port+ on loopback through +mock+, whose
   # connect? policy raises Interrupt for port 9 alone.
   def interrupting_sandbox(port, mock)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).network(:local) do |net|
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).egress(:local) do |net|
       [9, port].each { |each| net.endpoint "127.0.0.1", port: each, protocol: :tcp, addresses: [:local] }
       net.policy(:connect) { |connection| connection.port == 9 ? raise(Interrupt) : true }
     end
@@ -107,9 +107,9 @@ class TestE2ENetworkTcp < Minitest::Test
   def test_an_entry_connect_policy_is_handed_the_connection_the_guest_named
     recorder = RecordsConnections.new
     with_upcase_peer do |port, mock|
-      loopback_sandbox(port, network: mock).network(:audit, recorder).eval(format(PING, port: port))
+      loopback_sandbox(port, network: mock).egress(:audit, recorder).eval(format(PING, port: port))
 
-      assert_equal [Kobako::Network::Connection.new(host: "127.0.0.1", port: port, protocol: :tcp)],
+      assert_equal [Kobako::Egress::Connection.new(host: "127.0.0.1", port: port, protocol: :tcp)],
                    recorder.seen,
                    "an entry's connect? must be handed a Connection naming the host, port, and :tcp the guest named"
     end

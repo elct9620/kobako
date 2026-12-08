@@ -26,7 +26,7 @@ class TestE2ENetworkMockPairForked < Minitest::Test
         e.class.to_s
       end
     GUEST
-    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), network: mock).network(:web) do |net|
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), network: mock).egress(:web) do |net|
       net.endpoint "paired.test", port: 80, protocol: :tcp
     end
     pid = fork do

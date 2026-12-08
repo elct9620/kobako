@@ -57,18 +57,18 @@ module Kobako
       self
     end
 
-    # Use +entry+ for the network entry named +name+ during this invocation
-    # only, built and added to as Sandbox#network takes them; it may reach more
+    # Use +entry+ for the egress entry named +name+ during this invocation
+    # only, built and added to as Sandbox#egress takes them; it may reach more
     # than the Sandbox's own. Returns +self+.
     #
     # Raises TypeError for a +name+ neither a Symbol nor a String, and
     # ArgumentError when +name+ was never given on the Sandbox, or when called
     # after the block has returned.
-    def network(name, entry = nil, &builder)
-      raise ArgumentError, "Kobako::Context is spent; ctx.network is only valid inside the #eval / #run block" if @spent
+    def egress(name, entry = nil, &builder)
+      raise ArgumentError, "Kobako::Context is spent; ctx.egress is only valid inside the #eval / #run block" if @spent
 
-      @replacements.replace(Catalog::Network.new(name: name, entry: entry, &builder),
-                            "cannot override undeclared network entry #{name.to_s.inspect}")
+      @replacements.replace(Catalog::Egress.new(name: name, entry: entry, &builder),
+                            "cannot override undeclared egress entry #{name.to_s.inspect}")
       self
     end
 
@@ -102,11 +102,11 @@ module Kobako
     private
 
     # What the Runtime builds the invocation from: the Preamble's parts,
-    # then this invocation's Mounts and network entries.
+    # then this invocation's Mounts and egress entries.
     def setup
       paths, snippets, flags = @preamble
-      mounts, networks = @replacements.entries
-      [paths, snippets, flags, mounts, networks]
+      mounts, egresses = @replacements.entries
+      [paths, snippets, flags, mounts, egresses]
     end
 
     # The Context is spent once the block returns, so a captured +ctx+ used

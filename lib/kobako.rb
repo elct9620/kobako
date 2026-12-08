@@ -24,9 +24,10 @@
 # [A type sits at the lowest tier that needs it]
 #   Kobako::Handle sits at the root, for Codec.
 # [A native piece sits at the tier of the constant it registers on]
-#   Kobako::Filesystem and Kobako::Network sit at the root, for the
-#   Catalog, and so do the name rules on Kobako itself, for the Catalog and
-#   Transport; Kobako::Runtime sits with the Sandbox that drives it.
+#   Kobako::Filesystem and Kobako::Egress sit at the root, for the Catalog,
+#   Kobako::Network for the Sandbox's options, and so do the name rules on
+#   Kobako itself, for the Catalog and Transport; Kobako::Runtime sits with
+#   the Sandbox that drives it.
 # [Outcome may require <tt>transport/error.rb</tt>]
 #   The gem contract fixes the class name.
 # [<tt>Codec.track_handles</tt> wraps only the decode call]
@@ -49,6 +50,7 @@ rescue LoadError
 end
 
 require_relative "kobako/filesystem"
+require_relative "kobako/egress"
 require_relative "kobako/network"
 require_relative "kobako/errors"
 require_relative "kobako/names"

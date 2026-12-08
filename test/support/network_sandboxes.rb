@@ -5,7 +5,7 @@
 module NetworkSandboxes
   # A Sandbox whose one entry reaches each of +ports+ on loopback over TCP.
   def loopback_sandbox(*ports, **options)
-    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, **options).network(:local) do |net|
+    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, **options).egress(:local) do |net|
       ports.each { |port| add_loopback_tcp(net, port) }
     end
   end
@@ -13,7 +13,7 @@ module NetworkSandboxes
   # A Sandbox built with +options+ whose one entry reaches +port+ on loopback
   # over HTTP.
   def http_sandbox(port, **options)
-    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, **options).network(:web) do |net|
+    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, **options).egress(:web) do |net|
       net.endpoint "127.0.0.1", port: port
     end
   end
@@ -21,7 +21,7 @@ module NetworkSandboxes
   # A Sandbox whose one entry reaches `localhost` at +port+ over +protocol+,
   # its resolve policy +policy+ when given.
   def localhost_sandbox(port, protocol: :tcp, &policy)
-    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).network(:local) do |net|
+    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).egress(:local) do |net|
       net.endpoint "localhost", port: port, protocol: protocol, addresses: [:local]
       net.policy(:resolve, &policy) if policy
     end
@@ -30,7 +30,7 @@ module NetworkSandboxes
   # A Sandbox built with network: +mock+ and +options+, its one entry what
   # the block builds.
   def mock_sandbox(mock, **, &block)
-    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, network: mock, **).network(:web, &block)
+    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, network: mock, **).egress(:web, &block)
   end
 
   # A Kobako::Network::Mock built with +options+, answering each name of
@@ -68,7 +68,7 @@ module NetworkSandboxes
       flunk "the host's resolver must answer another address for localhost before 127.0.0.1, " \
             "got #{localhost_answers.inspect}"
     end
-    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).network(:local) do |net|
+    Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).egress(:local) do |net|
       net.endpoint "localhost", port: port, protocol: protocol, addresses: ["127.0.0.1/32"]
     end
   end

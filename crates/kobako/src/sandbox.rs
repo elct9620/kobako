@@ -29,10 +29,10 @@ use crate::extension::{unresolved, Extension, Extensions};
 use crate::handles::HandleTable;
 use crate::payload::RunPayload;
 use crate::receiver::Receiver;
+use kobako_runtime::egress::{self, Egress};
 use kobako_runtime::filesystem::Filesystem;
 use kobako_runtime::grant::GrantKind;
 use kobako_runtime::mount::{Access, Mount, MountRequest};
-use kobako_runtime::network::{self, Network};
 use kobako_runtime::policy::Policy;
 
 mod context;
@@ -216,34 +216,34 @@ impl Sandbox {
         catalog.grants.mount(mount)
     }
 
-    /// Give the guest the network entry `entry` under `name`; what it lets the
+    /// Give the guest the egress entry `entry` under `name`; what it lets the
     /// guest reach is its endpoints, read afresh for each invocation. An empty
     /// or duplicate name is refused, and so is a runtime that presents no
     /// network to the guest. Refused once sealed. An endpoint the ruleset
     /// refuses, such as a wildcard leading to private addresses, fails the
     /// invocation that compiles it with `Error::Argument`.
-    pub fn network(&mut self, name: &str, entry: Arc<dyn network::Entry>) -> Result<(), Error> {
-        let network = Network::new(name, entry)?;
+    pub fn egress(&mut self, name: &str, entry: Arc<dyn egress::Entry>) -> Result<(), Error> {
+        let egress = Egress::new(name, entry)?;
         let catalog = open_catalog(&mut self.registry)?;
-        if !self.runtime.supports(GrantKind::Network) {
+        if !self.runtime.supports(GrantKind::Egress) {
             return Err(Error::Setup(SetupError::Intact(
                 "this Sandbox's runtime presents no network to the guest".to_string(),
             )));
         }
-        catalog.grants.network(network)
+        catalog.grants.egress(egress)
     }
 
-    /// Give the guest under `name` the entry `build` writes, as `network`
+    /// Give the guest under `name` the entry `build` writes, as `egress`
     /// gives one. An entry of one's own takes a builder's additions through
-    /// `network(name, Arc::new(Builder::new(entry)))`.
-    pub fn network_with(
+    /// `egress(name, Arc::new(Builder::new(entry)))`.
+    pub fn egress_with(
         &mut self,
         name: &str,
-        build: impl FnOnce(&mut network::Builder),
+        build: impl FnOnce(&mut egress::Builder),
     ) -> Result<(), Error> {
-        let mut builder = network::Builder::default();
+        let mut builder = egress::Builder::default();
         build(&mut builder);
-        self.network(name, Arc::new(builder))
+        self.egress(name, Arc::new(builder))
     }
 
     /// Install an Extension — a guest idiom (`source`) paired with an

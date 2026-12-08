@@ -4,7 +4,7 @@ require_relative "../loopback"
 require_relative "../registry"
 require_relative "../workloads"
 
-# The network rows: each sends one kind of traffic through a network entry
+# The network rows: each sends one kind of traffic through an egress entry
 # to a stand-in server on the loopback address, and reads what the traffic
 # adds to a Code Mode step against the same run without it. A run makes at
 # most 50 connections, so a row repeats its part K times within them, and
@@ -17,13 +17,13 @@ code_mode = ->(script) { ->(sandbox) { workloads.code_mode_eval(sandbox, script)
 empty = { step: code_mode.call("nil") }
 dial = ->(server) { "#{server.address.inspect}, #{server.port}" }
 
-# A Code Mode Sandbox whose network entry reaches the shared server of
+# A Code Mode Sandbox whose egress entry reaches the shared server of
 # +kind+ over +protocol+, the block, when given, adding the endpoint's
 # rules; +options+ are the Sandbox's others, such as +memory_limit+.
 reaching = lambda do |kind, protocol, **options, &rules|
   lambda do |rate|
     server = loopback.shared(kind)
-    workloads.code_mode_sandbox(rate, **options).network(:loopback) do |net|
+    workloads.code_mode_sandbox(rate, **options).egress(:loopback) do |net|
       net.endpoint(server.address, port: server.port, protocol: protocol, addresses: [:local], &rules)
     end
   end
@@ -98,7 +98,7 @@ Kobako::Bench.row(
   id: "micro/lookup-k40", title: "A name lookup", unit: "time per lookup",
   sandbox: lambda { |rate|
     mock = Kobako::Network::Mock.new.tap { |table| table.resolve("bench.test", to: "93.184.216.34") }
-    workloads.code_mode_sandbox(rate, network: mock).network(:named) do |net|
+    workloads.code_mode_sandbox(rate, network: mock).egress(:named) do |net|
       net.endpoint("bench.test", port: 80, protocol: :tcp)
     end
   },

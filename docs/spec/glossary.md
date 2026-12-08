@@ -104,7 +104,7 @@ Host App code a run calls while its guest waits. It runs on the run's caller, ho
 | a Service a Call reaches | a Subscriber, run once the run ends |
 | a mount's Policy block | a Yield, which runs the other way |
 | a Ruby Filesystem's operation | |
-| a network Policy or credential block | |
+| an egress Policy or credential block | |
 
 ### Proxy
 
@@ -331,7 +331,7 @@ Each kind of Grant carries what it hands over and decides its own access. The ru
 
 ```
 Grant ─┬─ Mount   -> a Filesystem at a guest path
-       ├─ Network -> a named network entry, its endpoints and policies
+       ├─ Egress  -> a named egress entry, its endpoints and policies
        └─ ...     -> another kind, its own access
 ```
 
@@ -375,7 +375,7 @@ Mount -> at a guest path, read or read-write, or a Policy -> a Filesystem
 
 The Host App's decision on what a guest asks of a Grant. Each kind of request has its own hook, as an LSM hooks each kind of object. It is asked after the Grant itself allows the call, and can only restrict further.
 
-A Mount's Policy checks each path opened or changed beneath it, as the Filesystem spells it. In Ruby it is the block a mount is given. A network entry's Policies check each name looked up, each connection, and each HTTP request. In Ruby each is the entry's `resolve?`, `connect?`, or `request?`, or a `policy` block.
+A Mount's Policy checks each path opened or changed beneath it, as the Filesystem spells it. In Ruby it is the block a mount is given. An egress entry's Policies check each name looked up, each connection, and each HTTP request. In Ruby each is the entry's `resolve?`, `connect?`, or `request?`, or a `policy` block.
 
 ```
 a path beneath a Mount  --+
@@ -449,24 +449,26 @@ Path = Mount + Dentry ─▶ Inode ─▶ lookup ─▶ the next Path
 
 ### Includes
 
-- `crates/kobako-runtime/src/network.rs`
-- `crates/kobako-runtime/src/network/**/*.rs`
+- `crates/kobako-runtime/src/egress.rs`
+- `crates/kobako-runtime/src/egress/**/*.rs`
 - `crates/kobako-runtime/src/net.rs`
 - `crates/kobako-runtime/src/net/**/*.rs`
 - `crates/kobako-runtime/src/security.rs`
 - `crates/kobako-wasmtime/src/preview2/**/*.rs`
+- `ext/kobako/src/egress.rs`
 - `ext/kobako/src/network.rs`
 - `ext/kobako/src/network/*.rs`
+- `lib/kobako/egress.rb`
 - `lib/kobako/network.rb`
-- `lib/kobako/catalog/network.rb`
+- `lib/kobako/catalog/egress.rb`
 - `docs/network/**/*.md`
 
 ### Entry
 
-One named unit of the network a Host App hands a Sandbox, each one Grant. The Sandbox holds each name once, and a Context may replace one by its name for an invocation. An entry plays any of three roles: its endpoints, its credentials, and its policies.
+One named set of egress rules a Host App hands a Sandbox, each one Grant. The rules cover only what the guest reaches out to, since the guest never accepts a connection. The Sandbox holds each name once, and a Context may replace one by its name for an invocation. An entry plays any of three roles: its endpoints, its credentials, and its policies.
 
 ```
-sandbox.network(name, entry) -> one Grant -> endpoints, credentials, policies
+sandbox.egress(name, entry) -> one Grant -> endpoints, credentials, policies
 ```
 
 ### Endpoint

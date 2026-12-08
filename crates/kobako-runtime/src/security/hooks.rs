@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use crate::cred::Cred;
-use crate::network::Connection;
+use crate::egress::Connection;
 use crate::vfs::{Dentry, FMode, FileType, Mask, OpenHow, VfsMount};
 use crate::Errno;
 

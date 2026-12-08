@@ -1,12 +1,12 @@
 # Network interface
 
-What a Host App writes against to give the Guest the network. Each named entry
+What a Host App writes against to give the Guest its egress. Each named entry
 is one Grant, and its endpoints are data the runtime judges on any thread.
 
 ## Includes
 
-- `crates/kobako-runtime/src/network.rs`
-- `crates/kobako-runtime/src/network/builder.rs`
+- `crates/kobako-runtime/src/egress.rs`
+- `crates/kobako-runtime/src/egress/builder.rs`
 
 ## `Entry::endpoints`
 

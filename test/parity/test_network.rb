@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-# Differential parity — a network entry's endpoints: both frontends hand the
+# Differential parity — an egress entry's endpoints: both frontends hand the
 # guest the same ruleset, so what it refuses and how the guest sees each
 # refusal agree. No case reaches a peer, so none waits on the host.
 class TestParityNetwork < Parity::Case
@@ -37,7 +37,7 @@ class TestParityNetwork < Parity::Case
   # Both frontends run +source+ in a Sandbox holding the loopback entry.
   def assert_network_parity(name, source)
     assert_parity Parity::Scenario.new(
-      name: name, networks: LOOPBACK, invocations: [{ verb: "eval", source: source }]
+      name: name, egresses: LOOPBACK, invocations: [{ verb: "eval", source: source }]
     )
   end
 

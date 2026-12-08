@@ -3,7 +3,7 @@
 //! The surface where a wasm engine implementation and a host frontend
 //! meet: the `Runtime` trait, the isolation `Profile` a runtime
 //! declares, the Grants it presents to the guest and the Filesystem a
-//! Mount places, the socket layer a network Grant opens with the nameserver
+//! Mount places, the socket layer an egress Grant opens with the nameserver
 //! and the L7 proxy above it, the neutral per-invocation value types, and the
 //! dispatch / yield re-entry traits a frontend supplies. The messages these carry
 //! are `kobako-transport`'s, which this crate takes as given.
@@ -14,6 +14,7 @@
 
 pub mod cred;
 pub mod dispatch;
+pub mod egress;
 pub mod endpoint;
 mod errno;
 pub mod error;
@@ -26,7 +27,6 @@ mod locking;
 pub mod memcg;
 pub mod mount;
 pub mod net;
-pub mod network;
 pub mod policy;
 pub mod profile;
 pub mod runtime;

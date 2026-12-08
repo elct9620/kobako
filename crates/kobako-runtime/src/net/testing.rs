@@ -16,7 +16,7 @@ use super::{
     TcpSock,
 };
 use crate::cred::Cred;
-use crate::network::{Builder, Endpoint, EntryError, Name, Network, Protocol};
+use crate::egress::{Builder, Egress, Endpoint, EntryError, Name, Protocol};
 use crate::Errno;
 
 /// What a Wasm Driver holds of an Invocation for its network: the parts
@@ -32,18 +32,18 @@ pub(crate) struct Invocation {
 }
 
 impl Invocation {
-    /// The network every entry of `networks` makes, dialing through `stack`
+    /// The network every entry of `egresses` makes, dialing through `stack`
     /// and asking `resolver`, holding at most `open_connection_limit` open
     /// and making at most `connection_limit` in all.
     pub(crate) fn new(
-        networks: &[&Network],
+        egresses: &[&Egress],
         stack: Arc<dyn Stack>,
         resolver: Arc<dyn Resolver>,
         open_connection_limit: Option<usize>,
         connection_limit: Option<usize>,
     ) -> Result<Self, EntryError> {
         let (namespace, nameserver, l7_proxy) =
-            setup_net(networks.iter().copied(), stack, resolver)?;
+            setup_net(egresses.iter().copied(), stack, resolver)?;
         Ok(Self {
             namespace,
             nameserver,
@@ -53,15 +53,15 @@ impl Invocation {
         })
     }
 
-    /// The network `network` alone makes, dialing through `stack`, which
+    /// The network `egress` alone makes, dialing through `stack`, which
     /// also looks names up, and sending through `outbound`, with no
     /// connection limit; its endpoints must compile.
-    pub(crate) fn for_network<F: Stack + Resolver + 'static>(
-        network: &Network,
+    pub(crate) fn for_egress<F: Stack + Resolver + 'static>(
+        egress: &Egress,
         stack: Arc<F>,
         outbound: Arc<dyn Outbound>,
     ) -> Self {
-        Self::new(&[network], stack.clone(), stack, None, None)
+        Self::new(&[egress], stack.clone(), stack, None, None)
             .expect("the endpoints compile")
             .with_outbound(outbound)
     }
@@ -168,8 +168,8 @@ pub(crate) fn resolving_network(
         entry.endpoint(endpoint);
     });
     entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
-    let network = Network::new("names", Arc::new(entry)).unwrap();
-    Invocation::for_network(&network, stack, Arc::new(HyperOutbound::new()))
+    let egress = Egress::new("names", Arc::new(entry)).unwrap();
+    Invocation::for_egress(&egress, stack, Arc::new(HyperOutbound::new()))
 }
 
 /// A `tcp` endpoint naming `host` at `port`.

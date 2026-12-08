@@ -12,11 +12,12 @@ use magnus::{
     RModule, Ruby, Value,
 };
 
+use kobako_runtime::egress::Protocol;
 use kobako_runtime::net::{IpProtocol, Mock};
-use kobako_runtime::network::Protocol;
 
-use super::{symbol_name_of, value_by_name, PROTOCOL_NAMES};
+use crate::egress::PROTOCOL_NAMES;
 use crate::errors::errno_of;
+use crate::{symbol_name_of, value_by_name};
 
 #[magnus::wrap(class = "Kobako::Network::Mock", free_immediately, size)]
 pub(crate) struct MockNet(Arc<Mock>);

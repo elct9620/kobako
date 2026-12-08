@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
+use kobako_runtime::egress::{Builder, Egress, Entry};
 use kobako_runtime::filesystem::Filesystem;
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount, MountRequest};
-use kobako_runtime::network::{Builder, Entry, Network};
 use kobako_runtime::policy::Policy;
 
 use crate::catalog::Catalog;
@@ -73,25 +73,25 @@ impl Context<'_> {
         self.replace_mount(Mount::new(at, filesystem, access)?.with_policy(policy))
     }
 
-    /// Use `entry` for the network entry named `name` during this invocation
+    /// Use `entry` for the egress entry named `name` during this invocation
     /// only; it may reach more than the Sandbox's own. Replacing a name the
     /// Sandbox never gave returns `Error::Argument`, so an override never adds
     /// an entry.
-    pub fn network(&mut self, name: &str, entry: Arc<dyn Entry>) -> Result<(), Error> {
-        let refusal = format!("cannot override undeclared network entry {name:?}");
-        self.replace(Grant::Network(Network::new(name, entry)?), refusal)
+    pub fn egress(&mut self, name: &str, entry: Arc<dyn Entry>) -> Result<(), Error> {
+        let refusal = format!("cannot override undeclared egress entry {name:?}");
+        self.replace(Grant::Egress(Egress::new(name, entry)?), refusal)
     }
 
-    /// `network`, with the entry `build` writes, as `Sandbox::network_with`
+    /// `egress`, with the entry `build` writes, as `Sandbox::egress_with`
     /// gives one.
-    pub fn network_with(
+    pub fn egress_with(
         &mut self,
         name: &str,
         build: impl FnOnce(&mut Builder),
     ) -> Result<(), Error> {
         let mut builder = Builder::default();
         build(&mut builder);
-        self.network(name, Arc::new(builder))
+        self.egress(name, Arc::new(builder))
     }
 
     fn replace_mount(&mut self, mount: Mount) -> Result<(), Error> {

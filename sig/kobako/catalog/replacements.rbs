@@ -8,7 +8,7 @@ module Kobako
 
       def replace: (Grants::grant grant, String refusal) -> nil
 
-      def entries: () -> [Array[Mount::tuple], Array[Network::tuple]]
+      def entries: () -> [Array[Mount::tuple], Array[Egress::tuple]]
     end
   end
 end

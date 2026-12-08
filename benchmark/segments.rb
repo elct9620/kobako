@@ -8,7 +8,7 @@ module Kobako
     # whose record dropped events keeps only its wait, read as the time it
     # was off the CPU.
     module Segments
-      CALLBACKS = %w[filesystem:call mount:policy network:policy network:credential].freeze
+      CALLBACKS = %w[filesystem:call mount:policy egress:policy egress:credential].freeze
 
       module_function
 

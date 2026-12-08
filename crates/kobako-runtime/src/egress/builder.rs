@@ -128,7 +128,7 @@ impl Entry for Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::network::Protocol;
+    use crate::egress::Protocol;
 
     struct RefusesPort22;
 

@@ -45,8 +45,8 @@ use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
 
 use crate::{
-    caller, errors, filesystem, gvl, handoff, name_of, network, run, symbol_name_of, to_bytes,
-    value_by_name,
+    caller, egress, errors, filesystem, gvl, handoff, name_of, network, run, symbol_name_of,
+    to_bytes, value_by_name,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -462,9 +462,9 @@ impl Runtime {
     // `errors::from_invoke` gives its cause, since it yields no `Snapshot`.
     //
     // `setup` is the invocation's `[paths, snippets, flags, mounts,
-    // networks]`: the Preamble's three parts, then the Mounts as
-    // `filesystem::to_grants` reads them and the network entries as
-    // `network::to_grants` reads them.
+    // egresses]`: the Preamble's three parts, then the Mounts as
+    // `filesystem::to_grants` reads them and the egress entries as
+    // `egress::to_grants` reads them.
     // -----------------------------------------------------------------
 
     fn eval(
@@ -532,9 +532,9 @@ impl Runtime {
         let (answer, escape, gvl) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
                 let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
-                let (networks, network_pins) = network::to_grants(&ruby, setup.entry(4)?)?;
-                grants.extend(networks);
-                pins.extend(network_pins);
+                let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(4)?)?;
+                grants.extend(egresses);
+                pins.extend(egress_pins);
                 // The closure touches no Ruby VALUE (the runtime is magnus-free, and
                 // a guest→host dispatch, or a mount's block, comes back to this
                 // `Fiber`), and owns all it reads, as the guest's thread runs it. It

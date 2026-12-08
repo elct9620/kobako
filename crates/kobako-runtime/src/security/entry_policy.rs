@@ -1,10 +1,10 @@
-//! A network entry's connect policy as a security module, as Landlock's
+//! An egress entry's connect policy as a security module, as Landlock's
 //! `net.c` answers the network rights of its domain.
 
 use std::sync::Arc;
 
 use super::SecurityOperations;
-use crate::network::Connection;
+use crate::egress::Connection;
 use crate::policy::Policy;
 use crate::Errno;
 

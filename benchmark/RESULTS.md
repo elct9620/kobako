@@ -60,7 +60,7 @@ The time that each option adds to a step.
 
 | Option | Time added |
 |---|---|
-| Mount and network grants | 10 µs ± 20% |
+| Mount and egress grants | 10 µs ± 20% |
 | Trace recording of the step | 2 µs ± 77% |
 
 The time that each preloaded snippet adds to a run.
@@ -174,7 +174,7 @@ The time of one call of each network operation, to a server on the same machine.
 
 | Operation | Time per call |
 |---|---|
-| TCP connection through a network entry | 200 µs ± 18% |
+| TCP connection through an egress entry | 200 µs ± 18% |
 | UDP echo of one datagram | 200 µs ± 18% |
 | HTTP GET of a small body, new connection | 300 µs ± 63% |
 | Name lookup, `Network::Mock` | 5.1 µs ± 1.6% |

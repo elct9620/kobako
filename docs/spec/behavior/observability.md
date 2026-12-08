@@ -752,7 +752,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, with a `policy(:connect)` block that refuses |
 | When | the guest opens a TCPSocket the endpoints allow and rescues the failure |
-| Then | a `network:policy` entry carries the hook `connect`, and its exit carries `allowed: false` |
+| Then | an `egress:policy` entry carries the hook `connect`, and its exit carries `allowed: false` |
 
 ## `OB-067` A credential's value is recorded without the value
 
@@ -765,7 +765,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, with a bearer credential whose block answers a value |
 | When | the guest sends a bound HTTPS request |
-| Then | a `network:credential` exit carries `sent: true`, and no event carries the value |
+| Then | an `egress:credential` exit carries `sent: true`, and no event carries the value |
 
 ## `OB-068` A guest span's exit keeps no more fields than its room holds
 
@@ -1218,7 +1218,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a Sandbox whose sample rate is one, with a bearer credential whose block raises `RuntimeError` |
 | When | the guest sends a bound HTTPS request and rescues the failure |
-| Then | the request is refused, and the `network:credential` exit carries the `RuntimeError`'s class and message |
+| Then | the request is refused, and the `egress:credential` exit carries the `RuntimeError`'s class and message |
 
 ## `OB-104` An OpenTelemetry subscriber leaves out a guest field with an empty key or no value
 

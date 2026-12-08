@@ -2,9 +2,9 @@
 
 require "test_helper"
 
-# E2E — a Sandbox#network block adding to the object given beside it, through
+# E2E — a Sandbox#egress block adding to the object given beside it, through
 # the real Guest Binary against a peer the test holds.
-class TestE2ENetworkBuilder < Minitest::Test
+class TestE2EEgressBuilder < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
 
@@ -21,7 +21,7 @@ class TestE2ENetworkBuilder < Minitest::Test
   # every connect while +refusing+.
   RefusesWhileTold = Struct.new(:port, :refusing) do
     def endpoints
-      [Kobako::Network::Endpoint.new(host: "127.0.0.1", port: port, protocol: :tcp, addresses: [:local])]
+      [Kobako::Egress::Endpoint.new(host: "127.0.0.1", port: port, protocol: :tcp, addresses: [:local])]
     end
 
     def connect?(_connection) = !refusing
@@ -31,7 +31,7 @@ class TestE2ENetworkBuilder < Minitest::Test
   # connect policy answers +block_allows+.
   def connect_through(port, mock, refusing:, block_allows:)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock)
-    sandbox.network(:given, RefusesWhileTold.new(port, refusing)) { |net| net.policy(:connect) { block_allows } }
+    sandbox.egress(:given, RefusesWhileTold.new(port, refusing)) { |net| net.policy(:connect) { block_allows } }
     sandbox.eval(format(CONNECT, port: port)).value
   end
 
@@ -43,7 +43,7 @@ class TestE2ENetworkBuilder < Minitest::Test
       end
 
       assert_equal %i[connected refused refused], answers,
-                   "Sandbox#network given an object and a block must reach the object's endpoints and refuse " \
+                   "Sandbox#egress given an object and a block must reach the object's endpoints and refuse " \
                    "what either the object's connect? or the block's policy(:connect) refuses"
     end
   end

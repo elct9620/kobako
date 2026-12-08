@@ -8,8 +8,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::egress::EntryError;
 use crate::mount::UnplacedMountError;
-use crate::network::EntryError;
 use crate::sched::FatalSignal;
 
 /// A guest invocation that faulted in the wasm engine, or a host-detected
@@ -50,7 +50,7 @@ pub enum SetupError {
 }
 
 /// A failure that prevented the invocation from starting — a pre-call
-/// engine fault (`Trap`), a host-side setup fault (`Setup`), or a network
+/// engine fault (`Trap`), a host-side setup fault (`Setup`), or an egress
 /// entry whose endpoints the ruleset refused (`Entry`), which each frontend
 /// answers as the Host App's argument error — unified so
 /// the run mechanics can propagate each with `?`; a frontend destructures

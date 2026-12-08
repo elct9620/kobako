@@ -45,7 +45,7 @@ class TestE2ENetworkHttpCruby < Minitest::Test
     size = 8 << 20
     with_answering_peers("HTTP/1.1 200 OK\r\ncontent-length: #{size}\r\n\r\n#{"x" * size}") do |port, mock|
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 4 << 20, network: mock)
-                               .network(:web) { |net| net.endpoint "127.0.0.1", port: port }
+                               .egress(:web) { |net| net.endpoint "127.0.0.1", port: port }
 
       assert_equal size, sandbox.eval(format(LARGE_BODY, port: port)).value,
                    "Net::HTTP#get with a block must stream a body twice the guest's memory_limit chunk by chunk"

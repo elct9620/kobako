@@ -646,7 +646,7 @@ impl HttpHost for Invocation {
         self.table_mut().delete(handle).map(drop)
     }
 
-    /// Send `request`, which it takes. Without a network Grant it answers
+    /// Send `request`, which it takes. Without an egress Grant it answers
     /// `HTTP-request-denied` at once, doing nothing first. The request leaves
     /// at once, bound by the timeouts `options` sets, and its body streams
     /// after it as the guest writes it, as wasi-http's backpressure asks.
@@ -680,7 +680,7 @@ mod tests {
     use std::time::Instant;
 
     use crate::run_task;
-    use kobako_runtime::network;
+    use kobako_runtime::egress;
 
     use super::super::IntoAnswer;
     use super::*;
@@ -718,13 +718,13 @@ mod tests {
     }
 
     /// A hermetic invocation whose network holds `endpoints`, or none at all.
-    fn guest(endpoints: Option<Vec<network::Endpoint>>) -> Invocation {
+    fn guest(endpoints: Option<Vec<egress::Endpoint>>) -> Invocation {
         limited_guest(endpoints, None)
     }
 
     /// A guest as `guest` makes one, allotted `memory_limit` bytes.
     fn limited_guest(
-        endpoints: Option<Vec<network::Endpoint>>,
+        endpoints: Option<Vec<egress::Endpoint>>,
         memory_limit: Option<usize>,
     ) -> Invocation {
         Invocation::hermetic(endpoints, |config| {
@@ -768,7 +768,7 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nx-kind: test\r\n\r\n")
                 .unwrap();
         });
-        let endpoint = network::Endpoint::new("127.0.0.1", port).unwrap();
+        let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
         let started = Instant::now();
         let headers = run_task(Some(started + MAX_WAIT), || {
@@ -803,7 +803,7 @@ mod tests {
                 guest.outgoing_handler_handle(request, None).into_answer(),
                 Ok(Err(ErrorCode::HTTPRequestDenied))
             ),
-            "outgoing-handler.handle with no network entry must answer HTTP-request-denied"
+            "outgoing-handler.handle with no egress entry must answer HTTP-request-denied"
         );
     }
 
@@ -820,7 +820,7 @@ mod tests {
             let mut reader = BufReader::new(stream);
             while reader.read_line(&mut line).unwrap_or(0) > 0 {}
         });
-        let endpoint = network::Endpoint::new("127.0.0.1", port).unwrap();
+        let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
         let started = Instant::now();
         let (read_back, answer) = run_task(Some(started + MAX_WAIT), || {
@@ -905,7 +905,7 @@ mod tests {
                 .unwrap();
             line
         });
-        let endpoint = network::Endpoint::new("127.0.0.1", port).unwrap();
+        let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
         let started = Instant::now();
         let (status, kind, body, nothing) = run_task(Some(started + MAX_WAIT), || {
@@ -988,7 +988,7 @@ mod tests {
                 let mut rest = [0; 1];
                 matches!(std::io::Read::read(&mut reader, &mut rest), Ok(0))
             });
-            let endpoint = network::Endpoint::new("127.0.0.1", port).unwrap();
+            let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
             let mut guest = Some(guest(Some(vec![endpoint])));
             let started = Instant::now();
             let body = run_task(Some(started + MAX_WAIT), || {
@@ -1181,10 +1181,10 @@ mod tests {
     // @behavior NW-145
     #[test]
     fn a_rule_judges_the_target_sent_with_no_fragment() {
-        let endpoint = network::Endpoint::new("example.com", 80)
+        let endpoint = egress::Endpoint::new("example.com", 80)
             .unwrap()
-            .with_rules(vec![network::HttpRule::new(
-                network::Action::Deny,
+            .with_rules(vec![egress::HttpRule::new(
+                egress::Action::Deny,
                 None,
                 "/admin",
             )]);
@@ -1267,7 +1267,7 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nx-kind: test\r\n\r\n")
                 .unwrap();
         });
-        let endpoint = network::Endpoint::new("127.0.0.1", port).unwrap();
+        let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
         let started = Instant::now();
         let (dropped, kind) = run_task(Some(started + MAX_WAIT), || {
@@ -1331,9 +1331,9 @@ mod tests {
     // @behavior NW-162
     #[test]
     fn a_requests_scheme_is_judged_where_wasmtime_judges_it() {
-        let mut guest = guest(Some(vec![
-            network::Endpoint::new("example.com", 80).unwrap()
-        ]));
+        let mut guest = guest(Some(
+            vec![egress::Endpoint::new("example.com", 80).unwrap()],
+        ));
         let other = |name: &str| Scheme::Other(name.to_string());
         let answers = [
             send_unnamed(&mut guest, other("not a scheme")),
@@ -1358,9 +1358,9 @@ mod tests {
     fn guest_of_a_silent_server() -> (Invocation, String, TcpListener) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let guest = guest(Some(vec![
-            network::Endpoint::new("127.0.0.1", port).unwrap()
-        ]));
+        let guest = guest(Some(
+            vec![egress::Endpoint::new("127.0.0.1", port).unwrap()],
+        ));
         (guest, format!("127.0.0.1:{port}"), listener)
     }
 
@@ -1418,9 +1418,9 @@ mod tests {
                 .unwrap();
             body
         });
-        let mut guest = guest(Some(vec![
-            network::Endpoint::new("127.0.0.1", port).unwrap()
-        ]));
+        let mut guest = guest(Some(
+            vec![egress::Endpoint::new("127.0.0.1", port).unwrap()],
+        ));
         let sent = (0..8 << 20).map(|i| (i % 251) as u8).collect::<Vec<_>>();
         let deadline = Instant::now() + MAX_WAIT;
         let (most, unready, status) = run_task(Some(deadline), || {
