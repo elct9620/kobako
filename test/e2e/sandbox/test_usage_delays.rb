@@ -9,8 +9,7 @@ require "test_helper"
 class TestSandboxUsageDelays < Minitest::Test
   include E2eGuestHelper
   include Handshake
-  include NetworkLoopback
-  include NetworkSandboxes
+  include NetworkPairs
 
   NAP = 0.05
   SLOW_GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("/").code'
@@ -18,8 +17,8 @@ class TestSandboxUsageDelays < Minitest::Test
 
   # @behavior S-272
   def test_a_wait_on_a_socket_counts_as_an_io_delay
-    with_slow_http_server do |port|
-      io = http_sandbox(port).eval(format(SLOW_GET, port: port)).usage.delays[:io]
+    with_slow_http_peer do |port, mock|
+      io = http_sandbox(port, network: mock).eval(format(SLOW_GET, port: port)).usage.delays[:io]
 
       assert_operator io[:count], :>=, 1, "a guest's Net::HTTP to a slow server must count at least one io wait"
       assert_operator io[:total], :>, 0.0, "that io delay's total must be above zero"
@@ -28,8 +27,9 @@ class TestSandboxUsageDelays < Minitest::Test
 
   # @behavior S-277
   def test_a_wait_on_a_socket_that_times_out_still_counts_as_an_io_delay
-    with_listening_server do |port|
-      io = loopback_sandbox(port, profile: :permissive).eval(format(SELECT, port: port)).usage.delays[:io]
+    with_idle_peer do |port, mock|
+      sandbox = loopback_sandbox(port, profile: :permissive, network: mock)
+      io = sandbox.eval(format(SELECT, port: port)).usage.delays[:io]
 
       assert_operator io[:count], :>=, 1,
                       "a guest's IO.select on a socket that never becomes ready must count an io wait as it times out"
@@ -55,8 +55,9 @@ class TestSandboxUsageDelays < Minitest::Test
 
   # @behavior S-275
   def test_the_delays_together_never_pass_the_paused_time
-    with_listening_server do |port|
-      usage = loopback_sandbox(port, profile: :permissive, gvl: :hold).eval(format(SELECT, port: port)).usage
+    with_idle_peer do |port, mock|
+      sandbox = loopback_sandbox(port, profile: :permissive, gvl: :hold, network: mock)
+      usage = sandbox.eval(format(SELECT, port: port)).usage
 
       assert_operator usage.delays.values.sum { |delay| delay[:total] }, :<=, usage.wall_time - usage.cpu_time,
                       "the io, lock, and gvl totals of a run keeping the GVL must add up to at most " \
@@ -75,21 +76,14 @@ class TestSandboxUsageDelays < Minitest::Test
 
   private
 
-  # A loopback HTTP server that answers its one request after NAP seconds.
-  def with_slow_http_server
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { answer_late(server.accept) }
-    yield server.addr[1]
-  ensure
-    thread&.join(5)
-    server&.close
-  end
-
-  def answer_late(client)
-    nil until client.gets.to_s.strip.empty?
-    sleep(NAP)
-    client.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-    client.close
+  # A peer that answers its one request after NAP seconds.
+  def with_slow_http_peer(&block)
+    with_peers(lambda { |peer|
+      read_head(peer)
+      sleep(NAP)
+      peer.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+      peer.close
+    }, &block)
   end
 
   # The Execution of a run that waited on a directory another run held, until

@@ -8,8 +8,7 @@ require "opentelemetry/sdk"
 # peer, and each entry's payload as the span starts.
 class TestObservabilityOpenTelemetryConventions < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
-  include NetworkSandboxes
+  include NetworkPairs
   include ExportedSpans
 
   # A sampler that keeps every span and what each one started with.
@@ -38,7 +37,26 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider)
   end
 
-  def get(port, path) = http_sandbox(port).eval(format(GET, port: port, path: path))
+  # The Execution of a guest's Net::HTTP#get of +path+ from a peer answering
+  # `created`.
+  def get(path)
+    with_http_peer { |port, _seen, mock| http_sandbox(port, network: mock).eval(format(GET, port: port, path: path)) }
+  end
+
+  # The virtual address a guest's lookup of `localhost` hands out for the one
+  # address connect_to_localhost answers it with.
+  LOCALHOST = "198.18.0.0"
+
+  # The Execution of a guest's TCPSocket.new to the address its lookup of
+  # `localhost` handed out, the lookup answered with the address a peer
+  # answers.
+  def connect_to_localhost
+    with_idle_peer do |port, mock|
+      mock.resolve("localhost", to: ADDRESS)
+      sandbox = mock_sandbox(mock) { |net| net.endpoint "localhost", port: port, protocol: :tcp, addresses: [:local] }
+      sandbox.eval(format(CONNECT, address: LOCALHOST, port: port))
+    end
+  end
 
   # Run the block with the known methods listed as +methods+, then as they were.
   def with_known_methods(methods)
@@ -61,56 +79,46 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
 
   # @behavior OB-072
   def test_an_http_request_becomes_a_client_span_named_by_its_method
-    with_http_server do |port, _seen|
-      span = export_span(get(port, "/greeting?lang=en"), "GET")
-      expected = { "http.request.method" => "GET", "server.address" => "127.0.0.1", "server.port" => port,
-                   "url.full" => "http://127.0.0.1:#{port}/greeting?lang=en", "http.response.status_code" => 201 }
+    span = export_span(get("/greeting?lang=en"), "GET")
+    expected = { "http.request.method" => "GET", "server.address" => ADDRESS, "server.port" => PORT,
+                 "url.full" => "http://#{ADDRESS}:#{PORT}/greeting?lang=en", "http.response.status_code" => 201 }
 
-      assert_equal [:client, expected, OpenTelemetry::Trace::Status::UNSET],
-                   [span&.kind, span&.attributes, span&.status&.code],
-                   "a guest's Net::HTTP#get answered 201 must become a client span named GET carrying the " \
-                   "method, the server, the URL, and the status, with its status unset"
-    end
+    assert_equal [:client, expected, OpenTelemetry::Trace::Status::UNSET],
+                 [span&.kind, span&.attributes, span&.status&.code],
+                 "a guest's Net::HTTP#get answered 201 must become a client span named GET carrying the " \
+                 "method, the server, the URL, and the status, with its status unset"
   end
 
   # @behavior OB-082
   def test_the_known_methods_a_host_app_lists_replace_the_conventions_list
-    with_http_server do |port, _seen|
-      execution = get(port, "/")
-      span = with_known_methods("POST") { export_span(execution, "HTTP") }
+    execution = get("/")
+    span = with_known_methods("POST") { export_span(execution, "HTTP") }
 
-      assert_equal({ "http.request.method" => "_OTHER", "http.request.method_original" => "GET" },
-                   span&.attributes&.slice("http.request.method", "http.request.method_original"),
-                   "a guest's Net::HTTP#get handed to the subscriber while OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS " \
-                   "lists only POST must become a span named HTTP carrying _OTHER and the original GET")
-    end
+    assert_equal({ "http.request.method" => "_OTHER", "http.request.method_original" => "GET" },
+                 span&.attributes&.slice("http.request.method", "http.request.method_original"),
+                 "a guest's Net::HTTP#get handed to the subscriber while OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS " \
+                 "lists only POST must become a span named HTTP carrying _OTHER and the original GET")
   end
 
   # @behavior OB-075
   def test_a_signature_in_a_requests_query_stays_out_of_its_span
-    with_http_server do |port, _seen|
-      span = export_span(get(port, "/greeting?sig=secret&si%67=secret&lang=en"), "GET")
+    span = export_span(get("/greeting?sig=secret&si%67=secret&lang=en"), "GET")
 
-      assert_equal "http://127.0.0.1:#{port}/greeting?sig=REDACTED&si%67=REDACTED&lang=en",
-                   span&.attributes&.fetch("url.full", nil),
-                   "a guest's Net::HTTP#get of a URL whose query carries sig=secret, once plain and once with " \
-                   "its key in percent escapes, must record url.full with both REDACTED and the rest as named"
-    end
+    assert_equal "http://#{ADDRESS}:#{PORT}/greeting?sig=REDACTED&si%67=REDACTED&lang=en",
+                 span&.attributes&.fetch("url.full", nil),
+                 "a guest's Net::HTTP#get of a URL whose query carries sig=secret, once plain and once with " \
+                 "its key in percent escapes, must record url.full with both REDACTED and the rest as named"
   end
 
   # @behavior OB-076
   def test_a_tcp_connect_carries_its_real_peers_address_and_port
-    with_listening_server do |port|
-      virtual = localhost_virtual_address("127.0.0.1")
-      execution = localhost_sandbox(port).eval(format(CONNECT, address: virtual, port: port))
-      span = export_span(execution, "net:connect")
+    span = export_span(connect_to_localhost, "net:connect")
 
-      assert_equal({ "kobako.address" => "#{virtual}:#{port}", "network.peer.address" => "127.0.0.1",
-                     "network.peer.port" => port }, span&.attributes,
-                   "a guest's TCPSocket.new to the address its lookup of localhost handed out must become a " \
-                   "net:connect span carrying the real address it dialed as network.peer.address and " \
-                   "network.peer.port, and the address the guest named as kobako.address")
-    end
+    assert_equal({ "kobako.address" => "#{LOCALHOST}:#{PORT}", "network.peer.address" => ADDRESS,
+                   "network.peer.port" => PORT }, span&.attributes,
+                 "a guest's TCPSocket.new to the address its lookup of localhost handed out must become a " \
+                 "net:connect span carrying the real address it dialed as network.peer.address and " \
+                 "network.peer.port, and the address the guest named as kobako.address")
   end
 
   # @behavior OB-090

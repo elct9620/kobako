@@ -3,10 +3,10 @@
 require "test_helper"
 
 # E2E — a Sandbox#network block adding to the object given beside it, through
-# the real Guest Binary against a loopback server.
+# the real Guest Binary against a peer the test holds.
 class TestE2ENetworkBuilder < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   CONNECT = <<~RUBY
     begin
@@ -27,23 +27,19 @@ class TestE2ENetworkBuilder < Minitest::Test
     def connect?(_connection) = !refusing
   end
 
-  # Connect from a sandbox given that entry and a block whose connect policy
-  # answers +block_allows+, then once from the host so the server's accept
-  # returns whatever the guest did.
-  def connect_through(port, refusing:, block_allows:)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:given, RefusesWhileTold.new(port, refusing)) do |net|
-      net.policy(:connect) { block_allows }
-    end
-    value = sandbox.eval(format(CONNECT, port: port)).value
-    TCPSocket.new("127.0.0.1", port).close
-    value
+  # Connect through +mock+ from a sandbox given that entry and a block whose
+  # connect policy answers +block_allows+.
+  def connect_through(port, mock, refusing:, block_allows:)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock)
+    sandbox.network(:given, RefusesWhileTold.new(port, refusing)) { |net| net.policy(:connect) { block_allows } }
+    sandbox.eval(format(CONNECT, port: port)).value
   end
 
   # @behavior NW-020
   def test_a_block_adds_its_policy_to_the_object_given_beside_it
-    with_upcase_server do |port|
+    with_idle_peer do |port, mock|
       answers = [[false, true], [true, true], [false, false]].map do |refusing, block_allows|
-        connect_through(port, refusing: refusing, block_allows: block_allows)
+        connect_through(port, mock, refusing: refusing, block_allows: block_allows)
       end
 
       assert_equal %i[connected refused refused], answers,

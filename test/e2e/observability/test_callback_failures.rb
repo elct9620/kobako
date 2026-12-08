@@ -8,9 +8,12 @@ require "test_helper"
 # span.
 class TestObservabilityCallbackFailures < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
   include NetworkSandboxes
   include CallbackSpans
+
+  # The port a refused connect names; the policy refuses before any dial, and
+  # a Mock with no pair stands for the host, so no host port is reached.
+  PORT = 8080
 
   # A Ruby Filesystem whose open fails with no errno.
   class FailsOpen
@@ -79,15 +82,14 @@ class TestObservabilityCallbackFailures < Minitest::Test
 
   # @behavior OB-100
   def test_a_network_policy_that_raises_closes_its_span_with_what_it_raised
-    with_listening_server do |port|
-      sandbox = loopback_sandbox(port).network(:raising) { |net| net.policy(:connect) { raise "no policy" } }
+    sandbox = loopback_sandbox(PORT, network: Kobako::Network::Mock.new)
+              .network(:raising) { |net| net.policy(:connect) { raise "no policy" } }
 
-      value, _, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{port})), "network:policy")
+    value, _, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{PORT})), "network:policy")
 
-      assert_equal ["Errno::EACCES", { allowed: false, exception: ["RuntimeError", "no policy"] }],
-                   [value, exit&.payload],
-                   "a guest's TCPSocket.new under a policy(:connect) block raising RuntimeError 'no policy' must " \
-                   "be refused, and close network:policy with allowed: false and the RuntimeError's class and message"
-    end
+    assert_equal ["Errno::EACCES", { allowed: false, exception: ["RuntimeError", "no policy"] }],
+                 [value, exit&.payload],
+                 "a guest's TCPSocket.new under a policy(:connect) block raising RuntimeError 'no policy' must " \
+                 "be refused, and close network:policy with allowed: false and the RuntimeError's class and message"
   end
 end

@@ -8,9 +8,12 @@ require "test_helper"
 # carries the value.
 class TestObservabilityCallbacks < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
   include NetworkSandboxes
   include CallbackSpans
+
+  # The port a refused connect names; the policy refuses before any dial, and
+  # a Mock with no pair stands for the host, so no host port is reached.
+  PORT = 8080
 
   # A Ruby Filesystem whose open refuses as EPERM.
   class RefusesOpen
@@ -46,16 +49,14 @@ class TestObservabilityCallbacks < Minitest::Test
 
   # @behavior OB-066
   def test_a_network_policy_is_recorded_with_the_hook_it_answered_and_its_answer
-    with_listening_server do |port|
-      sandbox = loopback_sandbox(port)
-      sandbox = sandbox.network(:refusing) { |net| net.policy(:connect) { false } }
-      value, entry, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{port})), "network:policy")
+    sandbox = loopback_sandbox(PORT, network: Kobako::Network::Mock.new)
+    sandbox = sandbox.network(:refusing) { |net| net.policy(:connect) { false } }
+    value, entry, exit = eval_rescuing(sandbox, %(TCPSocket.new("127.0.0.1", #{PORT})), "network:policy")
 
-      assert_equal ["Errno::EACCES", { hook: "connect", method: "call" }, { allowed: false }],
-                   [value, entry&.payload, exit&.payload],
-                   "a guest's TCPSocket.new refused by a policy(:connect) block must record a network:policy span " \
-                   "naming the connect hook, closed with allowed: false"
-    end
+    assert_equal ["Errno::EACCES", { hook: "connect", method: "call" }, { allowed: false }],
+                 [value, entry&.payload, exit&.payload],
+                 "a guest's TCPSocket.new refused by a policy(:connect) block must record a network:policy span " \
+                 "naming the connect hook, closed with allowed: false"
   end
 
   # @behavior OB-067

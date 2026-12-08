@@ -8,8 +8,7 @@ require "test_helper"
 # short or a request it sent outlives no block.
 class TestObservabilityGuestSpans < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
-  include NetworkSandboxes
+  include NetworkPairs
 
   def sampled(**) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, **)
 
@@ -131,8 +130,8 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-057
   def test_an_http_request_inside_an_instrument_block_closes_before_the_blocks_span
-    with_http_server do |port, _seen|
-      events = http_sandbox(port).eval(format(KEPT_RESPONSE, port: port)).events
+    with_http_peer do |port, _seen, mock|
+      events = http_sandbox(port, network: mock).eval(format(KEPT_RESPONSE, port: port)).events
       order = events.select { |event| event.phase == :exit }.map(&:name) & %w[net:http_request guest:instrument]
 
       assert_equal %w[net:http_request guest:instrument], order,

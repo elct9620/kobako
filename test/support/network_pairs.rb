@@ -16,11 +16,11 @@ module NetworkPairs
   PORT = 8080
 
   # A peer answering what it reads with its upcase.
-  def with_upcase_peer(&block)
+  def with_upcase_peer(**, &block)
     with_peers(lambda { |peer|
       peer.write(peer.read.upcase)
       peer.close
-    }, &block)
+    }, **, &block)
   end
 
   # +count+ peers answering each request with the status its path names,
@@ -67,16 +67,17 @@ module NetworkPairs
     }, &block)
   end
 
-  # A Mock pairing +count+ dials to ADDRESS at PORT, each peer served by
-  # +serve+ on a Thread of its own, yielded with PORT. The peers the guest
-  # dialed are awaited once the block returns; the rest are closed unread.
-  def with_peers(serve, count: 1)
+  # A Mock pairing +count+ dials to the address and port +at+ names, ADDRESS
+  # at PORT unless told, each peer served by +serve+ on a Thread of its own,
+  # yielded with that port. The peers the guest dialed are awaited once the
+  # block returns; the rest are closed unread.
+  def with_peers(serve, count: 1, at: [ADDRESS, PORT])
     mock = Kobako::Network::Mock.new
-    peers = Array.new(count) { mock.pair(ADDRESS, PORT) }
+    peers = Array.new(count) { mock.pair(*at) }
     threads = serve ? peers.map { |peer| serving(peer, serve) } : []
-    yield PORT, mock
+    yield at.last, mock
   ensure
-    settle_peers(mock, peers, threads)
+    settle_peers(mock, peers, threads, at)
   end
 
   private
@@ -91,10 +92,10 @@ module NetworkPairs
   end
 
   # Await the threads of the peers the guest dialed, then close every peer.
-  def settle_peers(mock, peers, threads)
+  def settle_peers(mock, peers, threads, at)
     return unless peers
 
-    dialed = mock.dialed_addresses.count { |address| address == [ADDRESS, PORT] }
+    dialed = mock.dialed_addresses.count { |address| address == at }
     threads.first(dialed).each do |thread|
       thread.join(5) or flunk "a dialed peer never finished serving within 5 seconds"
     end

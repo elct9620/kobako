@@ -8,8 +8,7 @@ require "test_helper"
 class TestObservabilityHttpRequests < Minitest::Test
   include CallbackSpans
   include E2eGuestHelper
-  include NetworkLoopback
-  include NetworkSandboxes
+  include NetworkPairs
 
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("/greeting?lang=en").code'
 
@@ -38,8 +37,8 @@ class TestObservabilityHttpRequests < Minitest::Test
 
   # @behavior OB-070
   def test_a_service_called_while_a_response_is_held_is_recorded_beside_the_request
-    with_http_server do |port, _seen|
-      sandbox = http_sandbox(port).bind("Host::Audit", ->(&block) { block.call.bytesize })
+    with_http_peer do |port, _seen, mock|
+      sandbox = http_sandbox(port, network: mock).bind("Host::Audit", ->(&block) { block.call.bytesize })
       events = sandbox.eval(format(HELD_GET, port: port)).events
 
       assert_equal ["sandbox:guest", {}], placement_of(events, "service:call"),
@@ -50,8 +49,8 @@ class TestObservabilityHttpRequests < Minitest::Test
 
   # @behavior OB-039
   def test_an_http_request_is_recorded_with_its_url_and_its_status
-    with_http_server do |port, _seen|
-      entry, exit = span(http_sandbox(port).eval(format(GET, port: port)).events, "net:http_request")
+    with_http_peer do |port, _seen, mock|
+      entry, exit = span(http_sandbox(port, network: mock).eval(format(GET, port: port)).events, "net:http_request")
 
       assert_equal [{ method: "GET", url: "http://127.0.0.1:#{port}/greeting?lang=en" }, { status: 201 }],
                    [entry&.payload, exit&.payload],

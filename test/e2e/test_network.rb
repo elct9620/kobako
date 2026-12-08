@@ -6,7 +6,7 @@ require "test_helper"
 # the registration rules a network entry shares with a mount.
 class TestE2ENetwork < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   def api_sandbox
     Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:api) { |net| net.endpoint "api.example.com", port: 443 }
@@ -73,18 +73,27 @@ class TestE2ENetwork < Minitest::Test
     end
   RUBY
 
+  # A Mock pairing one dial to ADDRESS at each of +ports+, each peer taking
+  # the connect and never answering, yielded with +ports+.
+  def with_idle_peers_at(*ports)
+    mock = Kobako::Network::Mock.new
+    peers = ports.map { |port| mock.pair(ADDRESS, port) }
+    yield mock, *ports
+  ensure
+    peers&.each(&:close)
+  end
+
   # @behavior NW-006
   def test_a_context_replaces_an_entry_for_its_invocation_only
-    with_listening_server do |own|
-      with_listening_server do |replaced|
-        sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:api) { |net| add_loopback_tcp(net, own) }
-        script = format(REACHED_PORTS, first: own, second: replaced)
-        during = sandbox.eval(script) { |ctx| ctx.network(:api) { |net| add_loopback_tcp(net, replaced) } }.value
+    with_idle_peers_at(PORT, PORT + 1) do |mock, own, replaced|
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock)
+      sandbox.network(:api) { |net| add_loopback_tcp(net, own) }
+      script = format(REACHED_PORTS, first: own, second: replaced)
+      during = sandbox.eval(script) { |ctx| ctx.network(:api) { |net| add_loopback_tcp(net, replaced) } }.value
 
-        assert_equal [%i[refused reached], %i[reached refused]], [during, sandbox.eval(script).value],
-                     "ctx.network(:api) must give that invocation the replacing entry's endpoints, and the next " \
-                     "invocation the Sandbox's own"
-      end
+      assert_equal [%i[refused reached], %i[reached refused]], [during, sandbox.eval(script).value],
+                   "ctx.network(:api) must give that invocation the replacing entry's endpoints, and the next " \
+                   "invocation the Sandbox's own"
     end
   end
 
@@ -112,11 +121,12 @@ class TestE2ENetwork < Minitest::Test
 
   # @behavior NW-078
   def test_a_duck_typed_endpoint_takes_the_defaults_and_an_ipaddr
-    with_http_server do |port, _seen|
+    with_http_peer do |port, _seen, mock|
+      mock.resolve("localhost", to: ADDRESS)
       public_port = other_port(port)
       entry = AnswersEndpoints.new([HostAndPort.new("localhost", public_port),
                                     AddressedEndpoint.new("localhost", port, [IPAddr.new("127.0.0.0/8")])])
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:duck, entry)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).network(:duck, entry)
 
       assert_equal [:refused, "201"], sandbox.eval(format(LOCALHOST_GETS, public: public_port, port: port)).value,
                    "an endpoint object answering only host and port must lead only to public addresses, and one " \

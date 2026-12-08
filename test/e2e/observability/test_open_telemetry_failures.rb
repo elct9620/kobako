@@ -7,8 +7,7 @@ require "opentelemetry/sdk"
 # by an exception or by a response from 400 up, and not one the run cut off.
 class TestObservabilityOpenTelemetryFailures < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
-  include NetworkSandboxes
+  include NetworkPairs
   include ExportedSpans
 
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
@@ -18,28 +17,19 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: exporting_provider)
   end
 
-  # A loopback server answering one request with a 200 head whose body never
-  # comes, holding the connection until the block returns.
-  def with_stalled_body_server
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { stall_body(server.accept) }
-    yield server.addr[1]
-  ensure
-    held = thread&.join(10)&.value
-    held&.close
-    server&.close
-  end
-
-  def stall_body(client)
-    client.gets("\r\n\r\n")
-    client.write("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nok")
-    client
+  # A peer answering one request with a 200 head whose body never comes,
+  # holding the connection until the block returns.
+  def with_stalled_body_peer(&block)
+    with_peers(lambda { |peer|
+      peer.gets("\r\n\r\n")
+      peer.write("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nok")
+    }, &block)
   end
 
   # @behavior OB-073
   def test_a_response_of_404_marks_its_span_as_an_error_by_its_status
-    with_answering_server(NOT_FOUND) do |port|
-      span = export_span(http_sandbox(port).eval(format(GET, port: port, path: "/missing")), "GET")
+    with_answering_peers(NOT_FOUND) do |port, mock|
+      span = export_span(http_sandbox(port, network: mock).eval(format(GET, port: port, path: "/missing")), "GET")
 
       assert_equal [OpenTelemetry::Trace::Status::ERROR, "", "404", []],
                    [span&.status&.code, span&.status&.description, span&.attributes&.fetch("error.type", nil),
@@ -61,9 +51,9 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
 
   # @behavior OB-086
   def test_a_request_the_run_cuts_off_carries_its_status_without_failing
-    with_stalled_body_server do |port|
+    with_stalled_body_peer do |port, mock|
       error = assert_raises(Kobako::TimeoutError) do
-        http_sandbox(port, timeout: 0.2).eval(format(GET, port: port, path: "/"))
+        http_sandbox(port, timeout: 0.2, network: mock).eval(format(GET, port: port, path: "/"))
       end
       span = export_span(error.execution, "GET")
       kept = span&.attributes.to_h.values_at("http.response.status_code", "kobako.forced", "error.type")

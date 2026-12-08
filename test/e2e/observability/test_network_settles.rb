@@ -9,8 +9,7 @@ require "test_helper"
 class TestObservabilityNetworkSettles < Minitest::Test
   include CallbackSpans
   include E2eGuestHelper
-  include NetworkLoopback
-  include NetworkSandboxes
+  include NetworkPairs
 
   PUBLIC = "93.184.216.34"
 
@@ -43,6 +42,17 @@ class TestObservabilityNetworkSettles < Minitest::Test
     [execution.value, *span(execution.events, "net:connect")]
   end
 
+  # The virtual address a guest's lookup of `localhost` hands out for the one
+  # address localhost_through answers it with.
+  LOCALHOST = "198.18.0.0"
+
+  # A Sandbox whose one entry reaches `localhost` at +port+ over TCP through
+  # +mock+, which answers `localhost` with the address its pairs answer.
+  def localhost_through(mock, port)
+    mock.resolve("localhost", to: ADDRESS)
+    mock_sandbox(mock) { |net| net.endpoint "localhost", port: port, protocol: :tcp, addresses: [:local] }
+  end
+
   # @behavior OB-060
   def test_a_guests_name_lookup_is_recorded_from_the_name_to_its_addresses
     sandbox = mock_sandbox(mock_resolving({ "app.test" => PUBLIC })) { |net| add_tcp_hosts(net, "app.test") }
@@ -66,11 +76,10 @@ class TestObservabilityNetworkSettles < Minitest::Test
 
   # @behavior OB-062
   def test_a_guests_tcp_connect_is_recorded_from_its_address_until_it_connects
-    with_listening_server do |port|
-      virtual = localhost_virtual_address("127.0.0.1")
-      value, entry, exit = connect(localhost_sandbox(port), port, address: virtual, lookup: true)
+    with_idle_peer do |port, mock|
+      value, entry, exit = connect(localhost_through(mock, port), port, address: LOCALHOST, lookup: true)
 
-      assert_equal [:connected, { address: "#{virtual}:#{port}" }, { real_address: "127.0.0.1:#{port}" }],
+      assert_equal [:connected, { address: "#{LOCALHOST}:#{port}" }, { real_address: "#{ADDRESS}:#{port}" }],
                    [value, entry&.payload, exit&.payload],
                    "a guest's TCPSocket.new to the address its lookup of localhost handed out must record a " \
                    "net:connect span from the address it named that closes with the real address it dialed " \

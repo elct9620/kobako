@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — a Sandbox built with network: Kobako::Network::Mock, its guest naming
-# hosts the Mock answers while a loopback server the test runs takes the
-# dials it routes.
+# hosts the Mock answers while a peer the test holds takes a paired dial and
+# a loopback server takes the dials it routes.
 class TestE2ENetworkMock < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
   include Handshake
 
   PUBLIC = "93.184.216.34"
@@ -30,16 +30,11 @@ class TestE2ENetworkMock < Minitest::Test
     mock_sandbox(mock) { |net| add_tcp_hosts(net, *hosts) }.eval(format(CONNECT_EACH, hosts: hosts)).value
   end
 
-  # A Mock answering +name+ with PUBLIC, routed to the loopback +port+.
-  def routed_mock(name, port)
-    mock_resolving({ name => PUBLIC }).tap { |mock| mock.route(PUBLIC, 80, to: ["127.0.0.1", port]) }
-  end
-
   # @behavior NW-212
   def test_a_mock_answers_names_from_its_table_and_dials_only_its_routes
     with_upcase_server do |port|
-      mock = routed_mock("app.test", port)
-      mock.resolve("unrouted.test", to: OTHER_PUBLIC)
+      mock = mock_resolving({ "app.test" => PUBLIC, "unrouted.test" => OTHER_PUBLIC })
+      mock.route(PUBLIC, 80, to: ["127.0.0.1", port])
 
       assert_equal [%w[PING Errno::ECONNREFUSED], %w[app.test unrouted.test], [[PUBLIC, 80], [OTHER_PUBLIC, 80]]],
                    [connect_each(mock, "app.test", "unrouted.test"), mock.lookups, mock.dialed_addresses],
@@ -50,8 +45,9 @@ class TestE2ENetworkMock < Minitest::Test
 
   # @behavior NW-217
   def test_a_block_alone_gives_a_network_entry
-    with_upcase_server do |port|
-      assert_equal ["PING"], connect_each(routed_mock("app.test", port), "app.test"),
+    with_upcase_peer(at: [PUBLIC, 80]) do |_, mock|
+      mock.resolve("app.test", to: PUBLIC)
+      assert_equal ["PING"], connect_each(mock, "app.test"),
                    "Sandbox#network given only a block must give the guest the endpoint the block adds"
     end
   end
@@ -82,8 +78,8 @@ class TestE2ENetworkMock < Minitest::Test
 
   # @behavior NW-214
   def test_a_mocks_held_name_answers_once_its_hold_ends
-    with_upcase_server do |port|
-      mock = routed_mock("held.test", port)
+    with_upcase_peer(at: [PUBLIC, 80]) do |_, mock|
+      mock.resolve("held.test", to: PUBLIC)
       waited, run = mock.hold("held.test") { connect_while_held(mock) }
 
       assert_equal [true, ["PING"]], [waited, run.value],
