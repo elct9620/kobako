@@ -3,10 +3,10 @@
 require "test_helper"
 
 # E2E — what an http endpoint's rules and a request policy let a script's
-# Net::HTTP send, through the real Guest Binary against a loopback server.
+# Net::HTTP send, through the real Guest Binary against a peer the test holds.
 class TestE2ENetworkHttpPolicy < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   POLICED_REQUEST = <<~RUBY
     begin
@@ -18,21 +18,18 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
 
   def script(port, call) = format(POLICED_REQUEST, port: port, call: call)
 
-  # Send `call` through a Sandbox whose endpoint the block builds, then reach
-  # the server once from the host so its accept returns whatever the guest did.
-  def answer(port, call, &build)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:web, &build)
-    value = sandbox.eval(script(port, call)).value
-    TCPSocket.open("127.0.0.1", port) { |socket| socket.write("GET / HTTP/1.1\r\n\r\n") } if value == :refused
-    value
+  # Send `call` through a Sandbox built with network: +mock+, whose endpoint
+  # the block builds.
+  def answer(port, call, mock, &build)
+    mock_sandbox(mock, &build).eval(script(port, call)).value
   end
 
   # The request a policy(:request) block is handed for a POST, and the code
   # the script reads back.
   def handed_post
     seen = []
-    value = with_http_server do |port, _|
-      answer(port, 'post("/items?x=1", "secret", { "X-Probe" => "yes" })') do |net|
+    value = with_http_peer do |port, _, mock|
+      answer(port, 'post("/items?x=1", "secret", { "X-Probe" => "yes" })', mock) do |net|
         net.endpoint "127.0.0.1", port: port
         net.policy(:request) { |request| (seen << request) && false }
       end
@@ -43,8 +40,8 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   # @behavior NW-046
   def test_an_endpoints_rules_admit_only_the_methods_and_paths_they_allow
     answers = %w[get("/repos/a/b") post("/repos/a/b","x")].map do |call|
-      with_http_server do |port, _|
-        answer(port, call) { |net| net.endpoint("127.0.0.1", port: port) { |e| e.allow :get, "/repos/**" } }
+      with_http_peer do |port, _, mock|
+        answer(port, call, mock) { |net| net.endpoint("127.0.0.1", port: port) { |e| e.allow :get, "/repos/**" } }
       end
     end
 
@@ -56,9 +53,10 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
     Net::HTTP.new("127.0.0.1", %<port>d).get("/", { "Authorization" => "Bearer kobako-token" }).code
   RUBY
 
-  # A Sandbox reaching `port`, binding a bearer credential the block answers.
-  def bearer_sandbox(port, &value)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:api) do |net|
+  # A Sandbox built with network: +mock+ reaching `port`, binding a bearer
+  # credential the block answers.
+  def bearer_sandbox(port, mock, &value)
+    mock_sandbox(mock) do |net|
       net.endpoint "127.0.0.1", port: port
       net.credential(:bearer, placeholder: "kobako-token", &value)
     end
@@ -67,8 +65,8 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   # @behavior NW-052
   def test_a_credential_is_never_swapped_into_a_request_in_clear
     asked = 0
-    with_http_server do |port, seen|
-      bearer_sandbox(port) { (asked += 1) && "s3cret" }.eval(format(BEARER, port: port))
+    with_http_peer do |port, seen, mock|
+      bearer_sandbox(port, mock) { (asked += 1) && "s3cret" }.eval(format(BEARER, port: port))
       sent = seen.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
 
       assert_equal ["Bearer kobako-token", 0], [sent, asked],

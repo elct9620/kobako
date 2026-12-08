@@ -3,13 +3,12 @@
 require "test_helper"
 
 # E2E — the methods a script's Net::HTTP sends beyond GET and its kin, as
-# CRuby's net/http names them, through the real Guest Binary against a
-# loopback server. Each expected value is what CRuby 3.4's net/http answers
+# CRuby's net/http names them, through the real Guest Binary against peers
+# the test holds. Each expected value is what CRuby 3.4's net/http answers
 # for the same script.
 class TestE2ENetworkHttpMethods < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
-  include RecordingServer
+  include NetworkPairs
 
   GENERIC = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
@@ -93,8 +92,8 @@ class TestE2ENetworkHttpMethods < Minitest::Test
 
   # @behavior NW-264
   def test_trace_and_the_webdav_verbs_send_as_crubys
-    with_recording_server do |port, seen|
-      value = http_sandbox(port).eval(format(WEBDAV, port: port)).value
+    with_recording_peers(10) do |port, seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(WEBDAV, port: port)).value
 
       assert_equal [WEBDAV_ANSWERS, WEBDAV_SENT], [value, webdav_sent(seen, 10)],
                    "Net::HTTP#trace and the WebDAV verbs must send their method, body, and default Depth, and " \
@@ -104,8 +103,8 @@ class TestE2ENetworkHttpMethods < Minitest::Test
 
   # @behavior NW-262
   def test_a_generic_request_names_its_own_method
-    with_recording_server do |port, seen|
-      value = http_sandbox(port).eval(format(GENERIC, port: port)).value
+    with_recording_peers(3) do |port, seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(GENERIC, port: port)).value
 
       assert_equal [GENERIC_ANSWERS,
                     [["PURGE /x HTTP/1.1", nil], ["HEAD /hd HTTP/1.1", nil], ["POST /pb HTTP/1.1", "zz"]]],

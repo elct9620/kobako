@@ -3,12 +3,12 @@
 require "test_helper"
 
 # E2E — the headers and form data a script's Net::HTTP request carries,
-# through the real Guest Binary against a loopback server. Each expected value
-# is what CRuby 3.4's net/http answers for the same script, except where the
-# host writes a header itself.
+# through the real Guest Binary against peers the test holds. Each expected
+# value is what CRuby 3.4's net/http answers for the same script, except where
+# the host writes a header itself.
 class TestE2ENetworkHttpHeaders < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   DEFAULTS = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
@@ -17,8 +17,8 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
 
   # @behavior NW-102
   def test_a_request_carries_crubys_default_headers
-    with_serving_server do |port, seen|
-      http_sandbox(port).eval(format(DEFAULTS, port: port))
+    with_serving_peers(2) do |port, seen, mock|
+      http_sandbox(port, network: mock).eval(format(DEFAULTS, port: port))
       get, post = [seen.pop, seen.pop].map { |head| fields_of(head) }
 
       assert_equal [["*/*", "ruby", nil], ["*/*", "ruby", "application/x-www-form-urlencoded"], [nil, nil]],
@@ -66,12 +66,12 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
 
   # @behavior NW-105
   def test_a_header_the_host_writes_or_wasi_refuses_raises_argument_error
-    with_serving_server do |port, seen|
-      value = http_sandbox(port).eval(format(REFUSED_HEADERS, port: port)).value
+    with_serving_peers(3) do |port, _seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(REFUSED_HEADERS, port: port)).value
 
       assert_equal [["header host cannot be set, as the host writes it",
                      "header connection cannot be set, as the host writes it",
-                     "header a b is not a valid HTTP field"], 0], [value, seen.size],
+                     "header a b is not a valid HTTP field"], 0], [value, mock.dialed_addresses.size],
                    "Net::HTTP#get naming host, connection, or a name that is no token must raise ArgumentError " \
                    "before anything is sent"
     end

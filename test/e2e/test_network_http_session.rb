@@ -3,12 +3,12 @@
 require "test_helper"
 
 # E2E — the sessions, responses, and objects a script's Net::HTTP shares with
-# CRuby, through the real Guest Binary against a loopback server, and where
-# the subset stops. Each expected value is what CRuby 3.4's net/http answers
-# for the same script, except where a scenario names the difference.
+# CRuby, through the real Guest Binary against peers the test holds, and
+# where the subset stops. Each expected value is what CRuby 3.4's net/http
+# answers for the same script, except where a scenario names the difference.
 class TestE2ENetworkHttpSession < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   BODYLESS = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
@@ -19,8 +19,8 @@ class TestE2ENetworkHttpSession < Minitest::Test
 
   # @behavior NW-103
   def test_a_response_that_carries_no_body_answers_nil
-    with_serving_server do |port, _seen|
-      value = http_sandbox(port).eval(format(BODYLESS, port: port)).value
+    with_serving_peers(4) do |port, _seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(BODYLESS, port: port)).value
 
       assert_equal [nil, nil, nil, [], nil], value,
                    "the body of a HEAD response and of a 204 or 304 response must answer nil, and read_body " \
@@ -42,15 +42,13 @@ class TestE2ENetworkHttpSession < Minitest::Test
 
   # @behavior NW-107
   def test_a_session_and_a_request_refuse_what_crubys_refuse
-    with_serving_server do |port, _seen|
-      value = http_sandbox(port).eval(format(REFUSALS, port: port)).value
+    value = http_sandbox(PORT, network: Kobako::Network::Mock.new).eval(format(REFUSALS, port: PORT)).value
 
-      assert_equal ["HTTP session already opened", "HTTP session not yet started",
-                    "both of body argument and HTTPRequest#body set",
-                    ["no HTTP request path given", "HTTP request path is empty"]], value,
-                   "Net::HTTP#start twice and #finish unstarted must raise IOError, #request with a body beside " \
-                   "the request's own must raise ArgumentError, and so must a nil or empty request path"
-    end
+    assert_equal ["HTTP session already opened", "HTTP session not yet started",
+                  "both of body argument and HTTPRequest#body set",
+                  ["no HTTP request path given", "HTTP request path is empty"]], value,
+                 "Net::HTTP#start twice and #finish unstarted must raise IOError, #request with a body beside " \
+                 "the request's own must raise ArgumentError, and so must a nil or empty request path"
   end
 
   OBJECTS = <<~RUBY
@@ -65,8 +63,8 @@ class TestE2ENetworkHttpSession < Minitest::Test
 
   # @behavior NW-108
   def test_net_http_objects_read_as_crubys
-    with_serving_server do |port, _seen|
-      value = http_sandbox(port).eval(format(OBJECTS, port: port)).value
+    with_serving_peers(1) do |port, _seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(OBJECTS, port: port)).value
 
       assert_equal [80, [443, "#<Net::HTTP 127.0.0.1:443 open=true>"], "#<Net::HTTP 127.0.0.1:#{port} open=false>",
                     "#<Net::HTTP::Get GET>", "#<Net::HTTPOK 200 OK readbody=false>",
@@ -84,8 +82,8 @@ class TestE2ENetworkHttpSession < Minitest::Test
 
   # @behavior NW-062
   def test_a_response_takes_the_class_crubys_net_http_gives_its_status
-    with_serving_server do |port, _seen|
-      value = http_sandbox(port).eval(format(CLASSES, port: port)).value
+    with_serving_peers(4) do |port, _seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(CLASSES, port: port)).value
 
       assert_equal ["Net::HTTPNonAuthoritativeInformation", "Net::HTTPUnavailableForLegalReasons",
                     "Net::HTTPNotImplemented", "Net::HTTPClientError", true, "Net::HTTPServerError"], value,
@@ -103,8 +101,8 @@ class TestE2ENetworkHttpSession < Minitest::Test
 
   # @behavior NW-109
   def test_net_http_is_a_subset_without_enumerator
-    with_serving_server do |port, _seen|
-      value = http_sandbox(port).eval(format(SUBSET, port: port)).value
+    with_serving_peers(4) do |port, _seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(SUBSET, port: port)).value
 
       assert_equal [:no_enumerator, "invalid path", "No Content", "Non-Authoritative Information",
                     "Unavailable For Legal Reasons", "HTTP Version Not Supported"], value,

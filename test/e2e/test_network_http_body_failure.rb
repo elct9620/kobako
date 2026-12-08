@@ -7,7 +7,7 @@ require "test_helper"
 # not carry, and one nothing takes.
 class TestE2ENetworkHttpBodyFailure < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   # A body past what the host takes at once, so it streams after the request.
   LARGE_TRACE = <<~RUBY
@@ -27,8 +27,8 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
 
   # @behavior NW-230
   def test_a_request_body_a_trace_may_not_carry_raises_epipe
-    with_listening_server do |port|
-      assert_equal "Errno::EPIPE", http_sandbox(port).eval(format(LARGE_TRACE, port: port)).value,
+    with_idle_peer do |port, mock|
+      assert_equal "Errno::EPIPE", http_sandbox(port, network: mock).eval(format(LARGE_TRACE, port: port)).value,
                    "Net::HTTP#request of a TRACE with a 100000-byte body through Sandbox#eval must raise " \
                    "Errno::EPIPE once the body's write is refused, as a TRACE carries no content"
     end
@@ -74,7 +74,7 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
 
   # @behavior NW-258
   def test_a_long_body_to_a_reset_connection_raises_as_a_short_one_does
-    answers = [100, 1_000_000].map { |size| with_resetting_server { |port| post_of(size, port) } }
+    answers = [100, 1_000_000].map { |size| with_resetting_peer { |port, mock| post_of(size, port, network: mock) } }
     assert_equal %w[EOFError EOFError], answers,
                  "Net::HTTP#post to a server that resets the connection, with no write_timeout, must raise " \
                  "EOFError for a megabyte body as for a 100-byte one, never waiting on the body"
@@ -82,11 +82,11 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
 
   private
 
-  # What a script posting +size+ bytes to +port+ answers, or the timeout a
-  # post left waiting ends the run with.
-  def post_of(size, port)
-    sandbox = Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, timeout: 10)
-    sandbox.network(:web) { |net| net.endpoint "127.0.0.1", port: port }
+  # What a script posting +size+ bytes to +port+ through a Sandbox built
+  # with +options+ answers, or the timeout a post left waiting ends the run
+  # with.
+  def post_of(size, port, **)
+    sandbox = http_sandbox(port, timeout: 10, **)
     sandbox.eval(format(UNBOUNDED_POST, port: port, size: size)).value
   rescue Kobako::TimeoutError => e
     e.class.to_s

@@ -3,14 +3,13 @@
 require "test_helper"
 
 # E2E — Net::HTTP taking a URI where CRuby's net/http takes one, through the
-# real Guest Binary: the class helpers, a request built from a URI, and the
-# URI a response answers. Each expected value is what CRuby 3.4.7 answers for
-# the same script against the same kind of server.
+# real Guest Binary against peers the test holds: the class helpers, a
+# request built from a URI, and the URI a response answers. Each expected
+# value is what CRuby 3.4.7 answers for the same script against the same kind
+# of server.
 class TestE2ENetworkHttpUri < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
-  include NetworkSandboxes
-  include RecordingServer
+  include NetworkPairs
 
   URI_FORMS = <<~'RUBY'
     base = "http://127.0.0.1:%<port>d"
@@ -60,8 +59,8 @@ class TestE2ENetworkHttpUri < Minitest::Test
 
   # @behavior NW-265
   def test_net_http_takes_a_uri_as_crubys
-    with_recording_server do |port, seen|
-      value = http_sandbox(port).eval(format(URI_FORMS, port: port)).value
+    with_recording_peers(9) do |port, seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(URI_FORMS, port: port)).value
 
       assert_equal [answers(port), SENT, true], [value, *sent_with_authorization(seen)],
                    "Net::HTTP.get, get_response, post, put, post_form, a request built from a URI, and a " \

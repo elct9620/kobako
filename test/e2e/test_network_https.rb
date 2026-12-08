@@ -3,10 +3,11 @@
 require "test_helper"
 
 # E2E — a script's Net::HTTP over TLS through the real Guest Binary: TLS ends
-# on the host, so a server that cannot speak it fails as CRuby's does.
+# on the host, so a peer the test holds that cannot speak it fails as CRuby's
+# does.
 class TestE2ENetworkHttps < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   TLS_REQUEST = <<~RUBY
     begin
@@ -16,19 +17,9 @@ class TestE2ENetworkHttps < Minitest::Test
     end
   RUBY
 
-  # A loopback server answering in clear whatever the client sends first. It
-  # reads what came and closes only once the client has, so no host resets a
-  # connection holding unread bytes before the client reads the answer.
-  def with_clear_server
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { answer_in_clear(server.accept) }
-    yield server.addr[1]
-  ensure
-    thread&.join(5)
-    server&.close
-  end
-
-  # Read what +client+ sent, answer it in clear, and close once it closes.
+  # Read what +client+ sent, answer it in clear, and close only once it
+  # closes, so no host resets a connection holding unread bytes before the
+  # client reads the answer.
   def answer_in_clear(client)
     client.readpartial(4096)
     client.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
@@ -41,8 +32,9 @@ class TestE2ENetworkHttps < Minitest::Test
 
   # @behavior NW-049
   def test_tls_to_a_server_speaking_clear_raises_ssl_error
-    with_clear_server do |port|
-      assert_equal ["OpenSSL::SSL::SSLError", true], http_sandbox(port).eval(format(TLS_REQUEST, port: port)).value,
+    with_peers(method(:answer_in_clear)) do |port, mock|
+      assert_equal ["OpenSSL::SSL::SSLError", true],
+                   http_sandbox(port, network: mock).eval(format(TLS_REQUEST, port: port)).value,
                    "Net::HTTP with use_ssl to a server speaking clear must raise OpenSSL::SSL::SSLError"
     end
   end
@@ -55,18 +47,8 @@ class TestE2ENetworkHttps < Minitest::Test
     end
   RUBY
 
-  # A loopback server that reads the client's first flight and closes,
+  # Read the first flight +client+ sent, then close without answering,
   # ending the handshake before it answers.
-  def with_closing_server
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { close_after_hello(server.accept) }
-    yield server.addr[1]
-  ensure
-    thread&.join(5)
-    server&.close
-  end
-
-  # Read the first flight +client+ sent, then close without answering.
   def close_after_hello(client)
     client.readpartial(4096)
   rescue IOError, SystemCallError
@@ -77,8 +59,8 @@ class TestE2ENetworkHttps < Minitest::Test
 
   # @behavior NW-225
   def test_a_handshake_the_server_ends_raises_eof_error
-    with_closing_server do |port|
-      assert_equal "EOFError", http_sandbox(port).eval(format(HANDSHAKE_REQUEST, port: port)).value,
+    with_peers(method(:close_after_hello)) do |port, mock|
+      assert_equal "EOFError", http_sandbox(port, network: mock).eval(format(HANDSHAKE_REQUEST, port: port)).value,
                    "Net::HTTP with use_ssl to a server that closes before answering the handshake must raise " \
                    "EOFError, as WASI names no handshake apart from the response"
     end

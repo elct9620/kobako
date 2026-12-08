@@ -4,10 +4,10 @@ require "test_helper"
 
 # E2E — a script's Net::HTTP handing a response body to a destination, as
 # net-http 0.6.0's `dest` argument does, through the real Guest Binary
-# against a loopback server.
+# against peers the test holds.
 class TestE2ENetworkHttpDest < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   DESTS = <<~RUBY
     outcome = lambda do |&call|
@@ -33,27 +33,13 @@ class TestE2ENetworkHttpDest < Minitest::Test
     [got, response.body.equal?(got), posted, read, twice, [head.body, headless], both, proxy]
   RUBY
 
-  # A loopback server answering each of +count+ requests with "hello".
-  def with_hello_server(count)
-    server = TCPServer.new("127.0.0.1", 0)
-    thread = Thread.new { count.times { answer_hello(server.accept) } }
-    yield server.addr[1]
-  ensure
-    thread&.join(5)
-    server&.close
-  end
-
-  # Read +client+'s request head and answer "hello", closing after.
-  def answer_hello(client)
-    read_head(client)
-    client.write("HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello")
-    client.close
-  end
+  # An answer of "hello" that closes the connection after it.
+  HELLO = "HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello"
 
   # @behavior NW-192
   def test_a_response_body_goes_to_a_destination_as_net_https
-    with_hello_server(5) do |port|
-      value = http_sandbox(port).eval(format(DESTS, port: port)).value
+    with_answering_peers(HELLO, count: 5) do |port, mock|
+      value = http_sandbox(port, network: mock).eval(format(DESTS, port: port)).value
 
       assert_equal ["<hello", true, "hello", "hello", ["IOError", "Net::HTTPOK#read_body called twice"],
                     [nil, "x"], ["ArgumentError", "both arg and block given for HTTP method"],

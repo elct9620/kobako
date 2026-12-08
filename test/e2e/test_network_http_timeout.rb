@@ -3,9 +3,10 @@
 require "test_helper"
 
 # E2E — a script's Net::HTTP timeouts through the real Guest Binary against a
-# loopback server that accepts and never answers.
+# peer the test holds, which takes the connect and never answers.
 class TestE2ENetworkHttpTimeout < Minitest::Test
   include E2eGuestHelper
+  include NetworkPairs
 
   SILENT_SERVER = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
@@ -20,9 +21,8 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
 
   # @behavior NW-068
   def test_a_request_past_its_read_timeout_raises_net_read_timeout
-    with_silent_server do |port|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 10)
-                               .network(:web) { |net| net.endpoint "127.0.0.1", port: port }
+    with_idle_peer do |port, mock|
+      sandbox = http_sandbox(port, timeout: 10, network: mock)
 
       assert_equal [[[60, 60, 60], true, true], ["Net::OpenTimeout", true]],
                    [sandbox.eval(format(SILENT_SERVER, port: port)).value, stalled_open],
@@ -63,17 +63,13 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
 
   # @behavior NW-177
   def test_a_timeout_crubys_would_refuse_raises_before_the_request_leaves
-    server = TCPServer.new("127.0.0.1", 0)
-    port = server.addr[1]
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).network(:web) { |net| net.endpoint "127.0.0.1", port: port }
-    value = sandbox.eval(format(NEGATIVE_READ, port: port)).value
-    reached = server.wait_readable(0.2) ? :reached : :untouched
+    with_idle_peer do |port, mock|
+      value = http_sandbox(port, network: mock).eval(format(NEGATIVE_READ, port: port)).value
 
-    assert_equal [["ArgumentError", "time interval must not be negative"], :untouched], [value, reached],
-                 "Net::HTTP#get with a negative read_timeout must raise ArgumentError before the request reaches " \
-                 "the server, where CRuby's raises only once a read waits"
-  ensure
-    server&.close
+      assert_equal [["ArgumentError", "time interval must not be negative"], []], [value, mock.dialed_addresses],
+                   "Net::HTTP#get with a negative read_timeout must raise ArgumentError before the request reaches " \
+                   "the server, where CRuby's raises only once a read waits"
+    end
   end
 
   UNBOUNDED_REQUEST = <<~RUBY
@@ -85,9 +81,8 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
 
   # @behavior NW-210
   def test_a_request_waiting_on_a_server_that_never_answers_ends_with_the_run
-    with_silent_server do |port|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 0.3)
-                               .network(:web) { |net| net.endpoint "127.0.0.1", port: port }
+    with_idle_peer do |port, mock|
+      sandbox = http_sandbox(port, timeout: 0.3, network: mock)
 
       assert_raises(Kobako::TimeoutError,
                     "Net::HTTP#get with no timeout of its own against a server that never answers must end at " \
@@ -95,18 +90,5 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
         sandbox.eval(format(UNBOUNDED_REQUEST, port: port))
       end
     end
-  end
-
-  # A loopback server that accepts one connection and holds it unanswered
-  # until the test ends.
-  def with_silent_server
-    server = TCPServer.new("127.0.0.1", 0)
-    accepted = Queue.new
-    thread = Thread.new { accepted << server.accept }
-    yield server.addr[1]
-  ensure
-    accepted&.pop(timeout: 1)&.close
-    thread&.kill
-    server&.close
   end
 end

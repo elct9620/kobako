@@ -1547,7 +1547,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback port nothing listens on |
+| Given | an `http` endpoint whose peer refuses the connect |
 | When | the script starts a session, then sends a request. It also names a proxy |
 | Then | `start` passes and the request raises, where CRuby's `start` connects. A proxy raises `NotImplementedError`, since a request reaches only its own endpoint |
 

@@ -3,29 +3,22 @@
 require "test_helper"
 
 # E2E — the Net::HTTP edges a script shares with CRuby, through the real Guest
-# Binary against a loopback server: a body cut short, the verbs that take no
-# block, the header setters, and where a session connects. Each expected value
-# is what CRuby 3.4's net/http answers for the same script.
+# Binary against peers the test holds: a body cut short, the verbs that take
+# no block, the header setters, and where a session connects. Each expected
+# value is what CRuby 3.4's net/http answers for the same script.
 class TestE2ENetworkHttpEdges < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
-  # A loopback server answering every request with `response`, handing back
+  # +count+ peers each answering one request with +response+, handing back
   # the request line and headers each one carried.
-  def with_repeating_server(response)
-    server = TCPServer.new("127.0.0.1", 0)
+  def with_repeating_peers(response, count)
     seen = Queue.new
-    thread = Thread.new { loop { answer_and_record(server.accept, response, seen) } }
-    yield server.addr[1], seen
-  ensure
-    thread&.kill
-    server&.close
-  end
-
-  def answer_and_record(client, response, seen)
-    seen << read_head(client)
-    client.write(response)
-    client.close
+    with_peers(lambda { |peer|
+      seen << read_head(peer)
+      peer.write(response)
+      peer.close
+    }, count: count) { |port, mock| yield port, seen, mock }
   end
 
   CUT_BODY = <<~RUBY
@@ -40,8 +33,8 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   # @behavior NW-119
   def test_a_response_body_cut_short_reads_as_crubys
     answers = ["content-length: 10\r\n\r\nabc", "transfer-encoding: chunked\r\n\r\n3\r\nabc\r\n"].map do |rest|
-      with_answering_server("HTTP/1.1 200 OK\r\n#{rest}") do |port|
-        http_sandbox(port).eval(format(CUT_BODY, port: port)).value
+      with_answering_peers("HTTP/1.1 200 OK\r\n#{rest}") do |port, mock|
+        http_sandbox(port, network: mock).eval(format(CUT_BODY, port: port)).value
       end
     end
 
@@ -72,8 +65,8 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   # @behavior NW-120
   def test_net_http_verbs_and_setters_answer_as_crubys
     head = "HTTP/1.1 200 OK\r\ncontent-length: 5, 5\r\ncontent-type: text / html\r\n\r\nhello"
-    with_repeating_server(head) do |port, seen|
-      value = http_sandbox(port).eval(format(VERBS, port: port)).value
+    with_repeating_peers(head, 4) do |port, seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(VERBS, port: port)).value
 
       depth = seen.pop.find { |line| line.downcase.start_with?("depth:") }&.split(": ", 2)&.last
 
@@ -93,15 +86,14 @@ class TestE2ENetworkHttpEdges < Minitest::Test
 
   # @behavior NW-121
   def test_a_net_http_session_connects_at_its_first_request
-    closed = TCPServer.new("127.0.0.1", 0)
-    port = closed.addr[1]
-    closed.close
+    mock = Kobako::Network::Mock.new
+    mock.refuse(ADDRESS, PORT, Errno::ECONNREFUSED)
 
-    value = http_sandbox(port).eval(format(UNCONNECTED_SESSION, port: port)).value
+    value = http_sandbox(PORT, network: mock).eval(format(UNCONNECTED_SESSION, port: PORT)).value
 
     assert_equal [true, "Errno::ECONNREFUSED", :refused], value,
-                 "Net::HTTP#start on a port nothing listens on must pass and the first request raise, and a " \
-                 "proxy raise NotImplementedError"
+                 "Net::HTTP#start on a port that refuses the connect must pass and the first request raise, and " \
+                 "a proxy raise NotImplementedError"
   end
 
   ARITY = <<~RUBY

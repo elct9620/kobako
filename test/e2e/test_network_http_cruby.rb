@@ -3,11 +3,11 @@
 require "test_helper"
 
 # E2E — the Net::HTTP surface a script shares with CRuby, through the real
-# Guest Binary against a loopback server. Each expected value is what CRuby
+# Guest Binary against a peer the test holds. Each expected value is what CRuby
 # 3.4's net/http answers for the same script.
 class TestE2ENetworkHttpCruby < Minitest::Test
   include E2eGuestHelper
-  include NetworkLoopback
+  include NetworkPairs
 
   STREAMED_BODY = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
@@ -25,8 +25,8 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-061
   def test_read_body_streams_the_body_within_a_requests_block
-    with_http_server do |port, _seen|
-      value = http_sandbox(port).eval(format(STREAMED_BODY, port: port)).value
+    with_http_peer do |port, _seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(STREAMED_BODY, port: port)).value
 
       assert_equal ["ok", "Net::HTTPCreated#read_body called twice", "201", nil], value,
                    "read_body with a block inside Net::HTTP#request's block must hand over the body, a second " \
@@ -43,8 +43,8 @@ class TestE2ENetworkHttpCruby < Minitest::Test
   # @behavior NW-061
   def test_a_body_past_the_guests_memory_streams_through_a_block
     size = 8 << 20
-    with_answering_server("HTTP/1.1 200 OK\r\ncontent-length: #{size}\r\n\r\n#{"x" * size}") do |port|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 4 << 20)
+    with_answering_peers("HTTP/1.1 200 OK\r\ncontent-length: #{size}\r\n\r\n#{"x" * size}") do |port, mock|
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 4 << 20, network: mock)
                                .network(:web) { |net| net.endpoint "127.0.0.1", port: port }
 
       assert_equal size, sandbox.eval(format(LARGE_BODY, port: port)).value,
@@ -72,9 +72,9 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-208
   def test_a_session_reads_its_port_inspect_and_body_as_crubys
-    with_http_server do |port, _seen|
+    with_http_peer do |port, _seen, mock|
       assert_equal ["#<Session 127.0.0.1:#{port} open=false>", "201", "ok", nil, nil],
-                   http_sandbox(port).eval(format(SESSION_SHAPE, port: port)).value,
+                   http_sandbox(port, network: mock).eval(format(SESSION_SHAPE, port: port)).value,
                    "Net::HTTP given its port as a String must reach the server, inspect must name the subclass " \
                    "and the port as text, body with a block must pass none and answer the body, and the request " \
                    "sent must carry no Host or Connection written back"
@@ -83,8 +83,8 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-062
   def test_request_and_response_helpers_answer_as_cruby
-    with_http_server do |port, seen|
-      value = http_sandbox(port).eval(format(HELPERS, port: port)).value
+    with_http_peer do |port, seen, mock|
+      value = http_sandbox(port, network: mock).eval(format(HELPERS, port: port)).value
       head, body = seen.pop
 
       assert_equal ["application/x-www-form-urlencoded", "Basic dTpw", "a=1+2&b=%26", true, nil,
@@ -107,8 +107,8 @@ class TestE2ENetworkHttpCruby < Minitest::Test
   # @behavior NW-063
   def test_value_raises_the_error_cruby_raises_for_the_family
     raised = ["404 Not Found", "503 Service Unavailable"].map do |status|
-      with_answering_server("HTTP/1.1 #{status}\r\ncontent-length: 0\r\n\r\n") do |port|
-        http_sandbox(port).eval(format(FAILED_RESPONSE, port: port)).value
+      with_answering_peers("HTTP/1.1 #{status}\r\ncontent-length: 0\r\n\r\n") do |port, mock|
+        http_sandbox(port, network: mock).eval(format(FAILED_RESPONSE, port: port)).value
       end
     end
 

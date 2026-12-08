@@ -5,9 +5,10 @@ require "socket"
 # The peers the network journeys under test/e2e/ answer a guest's TCP dials
 # through: a Mock pairs each dial to 127.0.0.1 at PORT, and the test holds the
 # other end, so no host port is listened on or let go of. Each serves as the
-# loopback server of the same name in NetworkLoopback does.
+# loopback server of the same name in NetworkLoopback or RecordingServer does.
 module NetworkPairs
   include NetworkLoopback
+  include RecordingServer
 
   # The address and port each pair answers; the guest dials and reads back
   # these, and no host socket holds the port.
@@ -34,6 +35,13 @@ module NetworkPairs
   def with_http_peer
     seen = Queue.new
     with_peers(->(peer) { serve_http_once_on(peer, seen) }) { |port, mock| yield port, seen, mock }
+  end
+
+  # +count+ peers each answering one request with 200 and "ok", or no body
+  # to a HEAD, handing back each request's line, body, and headers.
+  def with_recording_peers(count)
+    seen = Queue.new
+    with_peers(->(peer) { record_request(peer, seen) }, count: count) { |port, mock| yield port, seen, mock }
   end
 
   # +count+ peers each answering one request with +response+, written whole.
