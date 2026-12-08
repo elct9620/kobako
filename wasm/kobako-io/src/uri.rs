@@ -8,7 +8,7 @@ mod generic;
 mod schemes;
 
 use beni::prelude::*;
-use beni::value::qnil;
+use beni::value::{qnil, Lazy};
 use beni::{
     ArgList, Error, ExceptionClass, IntoValue, Module, Mrb, RArray, RClass, RHash, RModule,
     RString, Symbol, TryConvert, Value,
@@ -19,11 +19,10 @@ use iri_string::types::UriReferenceStr;
 use crate::convert::{bytes_of, check_funcall, check_string_type, obj_as_bytes, string_value_of};
 use crate::errno::{argument_error, to_error};
 use crate::io::split_options;
-use crate::values::ToValues;
 
-/// Where `register_scheme` keeps each scheme's class, on the `URI` module
-/// under a name lacking `@`, as CRuby keeps them in a private constant.
-const SCHEMES: &core::ffi::CStr = c"__schemes__";
+/// Where `register_scheme` keeps each scheme's class, out of any script's
+/// reach, as CRuby keeps them under its private constant `URI::Schemes`.
+static SCHEMES: Lazy<RHash> = Lazy::new(|mrb| mrb.hash_new());
 
 pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     let uri = mrb.define_module(c"URI")?;
@@ -70,30 +69,12 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     ] {
         uri.define_singleton_method(mrb, name, func)?;
     }
-    put(mrb, uri.as_value(), SCHEMES, mrb.hash_new().as_value())?;
-
     generic::init(mrb, uri)?;
     schemes::init(mrb, uri)?;
 
     mrb.module_kernel()
         .define_module_function(mrb, c"URI", beni::method!(kernel_uri, 1))?;
     Ok(())
-}
-
-/// The value `put` left on `object` under `name`, or `nil`.
-pub(super) fn get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
-    crate::values::hidden_get(mrb, object, name)
-}
-
-/// Leave `value` on `object` under `name`, an instance variable when the name
-/// starts with `@`.
-pub(super) fn put(
-    mrb: &Mrb,
-    object: Value,
-    name: &core::ffi::CStr,
-    value: Value,
-) -> Result<(), Error> {
-    crate::values::hidden_set(mrb, object, name, value)
 }
 
 /// `value`'s text, `None` for `nil`, a String through its `to_str`.
@@ -145,8 +126,8 @@ pub(super) fn generic_class(mrb: &Mrb) -> Result<RClass, Error> {
     mrb.module_get(c"URI")?.const_get(mrb, c"Generic")
 }
 
-fn scheme_registry(mrb: &Mrb) -> Result<RHash, Error> {
-    RHash::try_convert(get(mrb, mrb.module_get(c"URI")?.as_value(), SCHEMES)?, mrb)
+fn scheme_registry(mrb: &Mrb) -> RHash {
+    mrb.get_inner(&SCHEMES)
 }
 
 /// The nine components CRuby's `RFC3986_Parser#split` answers, in its order:
@@ -332,7 +313,7 @@ fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     };
     let mut default = generic_class(mrb)?.as_value();
     if let Some(options) = options {
-        for key in options.keys(mrb).to_values(mrb)? {
+        for key in options.keys(mrb).entries(mrb).collect::<Vec<_>>() {
             match Symbol::from_value(key)
                 .map(|name| name.name(mrb))
                 .transpose()?
@@ -348,7 +329,7 @@ fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let name = scheme_constant(mrb, scheme)?;
     let mut class = qnil().as_value();
     if is_constant_name(&name) {
-        class = scheme_registry(mrb)?.aref(mrb, name.as_str())?;
+        class = scheme_registry(mrb).aref(mrb, name.as_str())?;
     }
     if class.is_nil() {
         class = default;
@@ -384,13 +365,13 @@ fn uri_register_scheme(
         let message = format!("wrong constant name {name}");
         return Err(to_error(mrb, mrb.exception_name_error(), &message));
     }
-    scheme_registry(mrb)?.aset(mrb, name.as_str(), class)?;
+    scheme_registry(mrb).aset(mrb, name.as_str(), class)?;
     Ok(class)
 }
 
 /// `URI.scheme_list`: each registered scheme's name and class.
 fn uri_scheme_list(mrb: &Mrb, _self: Value) -> Result<Value, Error> {
-    Ok(scheme_registry(mrb)?.dup(mrb).as_value())
+    Ok(scheme_registry(mrb).dup(mrb).as_value())
 }
 
 /// Takes the codecs' optional encoding, which the guest's byte strings leave
@@ -549,7 +530,7 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
     let mut separator = b"&".to_vec();
     let mut isindex = false;
     if let Some(options) = options {
-        for key in options.keys(mrb).to_values(mrb)? {
+        for key in options.keys(mrb).entries(mrb).collect::<Vec<_>>() {
             let value: Value = options.aref(mrb, key)?;
             match Symbol::from_value(key)
                 .map(|name| name.name(mrb))

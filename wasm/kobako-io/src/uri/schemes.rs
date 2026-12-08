@@ -10,9 +10,9 @@ use beni::{
 };
 
 use super::generic::{self, frozen_symbols, same, shown};
-use super::{get, put, send, text_of, uri_error};
+use super::{send, text_of, uri_error};
 use crate::errno::argument_error;
-use crate::values::ToValues;
+use crate::values::{ivar_get, ivar_set};
 
 pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<(), Error> {
     let generic = super::generic_class(mrb)?;
@@ -62,16 +62,19 @@ pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<(), Error> {
 /// after the class.
 fn components_hash(mrb: &Mrb, class: Value, given: Value) -> Result<RHash, Error> {
     let component = RArray::try_convert(send(mrb, class, c"component", ())?, mrb)?;
-    let names = component.to_values(mrb)?;
+    let names = component.entries(mrb).collect::<Vec<_>>();
     let hash = mrb.hash_new();
     match (RArray::from_value(given), RHash::from_value(given)) {
         (Some(array), _) if array.len() + 1 == names.len() => {
-            for (name, value) in names[1..].iter().zip(array.to_values(mrb)?) {
+            for (name, value) in names[1..]
+                .iter()
+                .zip(array.entries(mrb).collect::<Vec<_>>())
+            {
                 hash.aset(mrb, *name, cloned(mrb, value)?)?;
             }
         }
         (_, Some(given)) => {
-            for key in given.keys(mrb).to_values(mrb)? {
+            for key in given.keys(mrb).entries(mrb).collect::<Vec<_>>() {
                 let value: Value = given.aref(mrb, key)?;
                 hash.aset(mrb, key, cloned(mrb, value)?)?;
             }
@@ -117,10 +120,10 @@ fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
 
 /// `request_uri`: the path and query a request line names, from `/`.
 fn request_uri(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let Some(path) = text_of(mrb, get(mrb, self_, c"@path")?)? else {
+    let Some(path) = text_of(mrb, ivar_get(mrb, self_, c"@path")?)? else {
         return Ok(qnil().as_value());
     };
-    let mut uri = match text_of(mrb, get(mrb, self_, c"@query")?)? {
+    let mut uri = match text_of(mrb, ivar_get(mrb, self_, c"@query")?)? {
         Some(query) => format!("{path}?{query}"),
         None => path,
     };
@@ -177,7 +180,7 @@ fn file_set_host(mrb: &Mrb, self_: Value, host: Value) -> Result<Value, Error> {
         None | Some("localhost") => "".into_value(mrb),
         Some(_) => host,
     };
-    put(mrb, self_, c"@host", host)?;
+    ivar_set(mrb, self_, c"@host", host)?;
     Ok(host)
 }
 

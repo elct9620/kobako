@@ -11,12 +11,12 @@ use beni::{
 };
 
 use super::{
-    default_parser, generic_class, get, inspect_of, is_escape, is_host, is_scheme, is_userinfo,
-    put, send, text_of, uri_error,
+    default_parser, generic_class, inspect_of, is_escape, is_host, is_scheme, is_userinfo, send,
+    text_of, uri_error,
 };
 use crate::convert::{bytes_of, string_value_of};
 use crate::errno::{argument_error, to_error};
-use crate::values::ToValues;
+use crate::values::{ivar_get, ivar_set};
 
 /// `URI::Generic::COMPONENT`.
 const COMPONENT: [&str; 9] = [
@@ -204,7 +204,7 @@ pub(super) fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Er
     let mut components: Vec<Value> = if let Some(array) =
         RArray::from_value(given).filter(|array| array.len() == COMPONENT.len())
     {
-        array.to_values(mrb)?
+        array.entries(mrb).collect::<Vec<_>>()
     } else if let Some(hash) = RHash::from_value(given) {
         let mut components = Vec::with_capacity(COMPONENT.len());
         for name in COMPONENT {
@@ -242,7 +242,7 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
     }
     if let Some(array) = RArray::from_value(given) {
         let escaped = mrb.ary_new();
-        for value in array.to_values(mrb)? {
+        for value in array.entries(mrb).collect::<Vec<_>>() {
             escaped.push(
                 mrb,
                 match RString::from_value(value) {
@@ -255,7 +255,7 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
     }
     if let Some(hash) = RHash::from_value(given) {
         let escaped = mrb.hash_new();
-        for key in hash.keys(mrb).to_values(mrb)? {
+        for key in hash.keys(mrb).entries(mrb).collect::<Vec<_>>() {
             let value: Value = hash.aref(mrb, key)?;
             let value = match value.to_bool() {
                 true => escape_rfc2396(&bytes_of(string_value_of(mrb, value)?)).into_value(mrb),
@@ -328,13 +328,13 @@ pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
         c"@opaque",
         c"@fragment",
     ] {
-        put(mrb, self_, name, qnil().as_value())?;
+        ivar_set(mrb, self_, name, qnil().as_value())?;
     }
     let parser = match same(mrb, parser, default)? {
         true => qnil().as_value(),
         false => parser,
     };
-    put(mrb, self_, c"@parser", parser)?;
+    ivar_set(mrb, self_, c"@parser", parser)?;
     let setters: [(&core::ffi::CStr, Value); 8] = match arg_check {
         true => [
             (c"scheme=", scheme),
@@ -361,22 +361,22 @@ pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
         send(mrb, self_, setter, [value])?;
     }
     if registry.to_bool() {
-        let scheme = shown(mrb, get(mrb, self_, c"@scheme")?)?;
+        let scheme = shown(mrb, ivar_get(mrb, self_, c"@scheme")?)?;
         let registry = shown(mrb, registry)?;
         let message = format!(
             "the scheme {scheme} does not accept registry part: {registry} (or bad hostname?)"
         );
         return Err(uri_error(mrb, c"InvalidURIError", &message));
     }
-    let scheme = get(mrb, self_, c"@scheme")?;
+    let scheme = ivar_get(mrb, self_, c"@scheme")?;
     if !scheme.is_nil() {
         scheme.freeze(mrb);
     }
-    if get(mrb, self_, c"@path")?.is_nil() && get(mrb, self_, c"@opaque")?.is_nil() {
+    if ivar_get(mrb, self_, c"@path")?.is_nil() && ivar_get(mrb, self_, c"@opaque")?.is_nil() {
         send(mrb, self_, c"set_path", ["".into_value(mrb)])?;
     }
     let default_port = send(mrb, self_, c"default_port", ())?;
-    if default_port.to_bool() && get(mrb, self_, c"@port")?.is_nil() {
+    if default_port.to_bool() && ivar_get(mrb, self_, c"@port")?.is_nil() {
         send(mrb, self_, c"set_port", [default_port])?;
     }
     Ok(qnil().as_value())
@@ -391,7 +391,7 @@ fn component(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn parser(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let parser = get(mrb, self_, c"@parser")?;
+    let parser = ivar_get(mrb, self_, c"@parser")?;
     match parser.to_bool() {
         true => Ok(parser),
         false => default_parser(mrb),
@@ -399,7 +399,7 @@ fn parser(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn scheme(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@scheme")
+    ivar_get(mrb, self_, c"@scheme")
 }
 
 fn check_scheme(mrb: &Mrb, _self: Value, scheme: Value) -> Result<Value, Error> {
@@ -418,7 +418,7 @@ fn set_scheme(mrb: &Mrb, self_: Value, scheme: Value) -> Result<Value, Error> {
         true => qnil().as_value(),
         false => send(mrb, scheme, c"downcase", ())?,
     };
-    put(mrb, self_, c"@scheme", scheme)?;
+    ivar_set(mrb, self_, c"@scheme", scheme)?;
     Ok(scheme)
 }
 
@@ -459,7 +459,7 @@ fn check_userinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
 }
 
 fn check_user(mrb: &Mrb, self_: Value, user: Value) -> Result<Value, Error> {
-    if get(mrb, self_, c"@opaque")?.to_bool() {
+    if ivar_get(mrb, self_, c"@opaque")?.to_bool() {
         return Err(uri_error(
             mrb,
             c"InvalidURIError",
@@ -480,11 +480,11 @@ fn check_user(mrb: &Mrb, self_: Value, user: Value) -> Result<Value, Error> {
 /// `check_password(v, user = @user)`.
 fn check_password(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (password, user) = match args {
-        [password] => (*password, get(mrb, self_, c"@user")?),
+        [password] => (*password, ivar_get(mrb, self_, c"@user")?),
         [password, user] => (*password, *user),
         _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
     };
-    if get(mrb, self_, c"@opaque")?.to_bool() {
+    if ivar_get(mrb, self_, c"@opaque")?.to_bool() {
         return Err(uri_error(
             mrb,
             c"InvalidURIError",
@@ -514,7 +514,7 @@ fn assign_userinfo(mrb: &Mrb, self_: Value, userinfo: Value) -> Result<Value, Er
         return Ok(qnil().as_value());
     }
     let parts = match RArray::from_value(userinfo) {
-        Some(array) => array.to_values(mrb)?,
+        Some(array) => array.entries(mrb).collect::<Vec<_>>(),
         None => vec![userinfo],
     };
     send(mrb, self_, c"check_userinfo", parts.as_slice())?;
@@ -534,8 +534,8 @@ fn assign_password(mrb: &Mrb, self_: Value, password: Value) -> Result<Value, Er
 /// `set_userinfo(user, password = nil)`.
 fn set_userinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (user, password) = user_and_password(mrb, args)?;
-    put(mrb, self_, c"@user", user)?;
-    put(mrb, self_, c"@password", password)?;
+    ivar_set(mrb, self_, c"@user", user)?;
+    ivar_set(mrb, self_, c"@password", password)?;
     Ok(mrb.ary_new_from_values(&[user, password]).as_value())
 }
 
@@ -545,13 +545,13 @@ fn set_user(mrb: &Mrb, self_: Value, user: Value) -> Result<Value, Error> {
 }
 
 fn set_password(mrb: &Mrb, self_: Value, password: Value) -> Result<Value, Error> {
-    put(mrb, self_, c"@password", password)?;
+    ivar_set(mrb, self_, c"@password", password)?;
     Ok(password)
 }
 
 fn userinfo(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let user = get(mrb, self_, c"@user")?;
-    let password = get(mrb, self_, c"@password")?;
+    let user = ivar_get(mrb, self_, c"@user")?;
+    let password = ivar_get(mrb, self_, c"@password")?;
     if user.is_nil() || password.is_nil() {
         return Ok(user);
     }
@@ -562,18 +562,18 @@ fn userinfo(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn user(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@user")
+    ivar_get(mrb, self_, c"@user")
 }
 
 fn password(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@password")
+    ivar_get(mrb, self_, c"@password")
 }
 
 /// `authority`: user, password, host, and port, or `nil` with none of them.
 fn authority(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let mut parts = Vec::with_capacity(4);
     for name in [c"@user", c"@password", c"@host", c"@port"] {
-        parts.push(get(mrb, self_, name)?);
+        parts.push(ivar_get(mrb, self_, name)?);
     }
     match parts.iter().any(|part| part.to_bool()) {
         true => Ok(mrb.ary_new_from_values(&parts).as_value()),
@@ -582,11 +582,11 @@ fn authority(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn decoded_user(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    decoded(mrb, get(mrb, self_, c"@user")?)
+    decoded(mrb, ivar_get(mrb, self_, c"@user")?)
 }
 
 fn decoded_password(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    decoded(mrb, get(mrb, self_, c"@password")?)
+    decoded(mrb, ivar_get(mrb, self_, c"@password")?)
 }
 
 fn decoded(mrb: &Mrb, component: Value) -> Result<Value, Error> {
@@ -597,14 +597,14 @@ fn decoded(mrb: &Mrb, component: Value) -> Result<Value, Error> {
 }
 
 fn host(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@host")
+    ivar_get(mrb, self_, c"@host")
 }
 
 fn check_host(mrb: &Mrb, self_: Value, host: Value) -> Result<Value, Error> {
     let Some(text) = text_of(mrb, host)? else {
         return Ok(host);
     };
-    if get(mrb, self_, c"@opaque")?.to_bool() {
+    if ivar_get(mrb, self_, c"@opaque")?.to_bool() {
         let message = "cannot set host with registry or opaque";
         return Err(uri_error(mrb, c"InvalidURIError", message));
     }
@@ -616,7 +616,7 @@ fn check_host(mrb: &Mrb, self_: Value, host: Value) -> Result<Value, Error> {
 }
 
 fn set_host(mrb: &Mrb, self_: Value, host: Value) -> Result<Value, Error> {
-    put(mrb, self_, c"@host", host)?;
+    ivar_set(mrb, self_, c"@host", host)?;
     Ok(host)
 }
 
@@ -632,10 +632,10 @@ fn set_authority(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error
         true => port,
         false => send(mrb, self_, c"default_port", ())?,
     };
-    put(mrb, self_, c"@user", user)?;
-    put(mrb, self_, c"@password", password)?;
-    put(mrb, self_, c"@host", host)?;
-    put(mrb, self_, c"@port", port)?;
+    ivar_set(mrb, self_, c"@user", user)?;
+    ivar_set(mrb, self_, c"@password", password)?;
+    ivar_set(mrb, self_, c"@host", host)?;
+    ivar_set(mrb, self_, c"@port", port)?;
     Ok(mrb
         .ary_new_from_values(&[user, password, host, port])
         .as_value())
@@ -673,7 +673,7 @@ fn assign_hostname(mrb: &Mrb, self_: Value, hostname: Value) -> Result<Value, Er
 }
 
 fn port(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@port")
+    ivar_get(mrb, self_, c"@port")
 }
 
 /// Whether `text` is digits wrapped in whitespace, as CRuby's `PORT` reads it.
@@ -686,7 +686,7 @@ fn check_port(mrb: &Mrb, self_: Value, port: Value) -> Result<Value, Error> {
     if !port.to_bool() {
         return Ok(port);
     }
-    if get(mrb, self_, c"@opaque")?.to_bool() {
+    if ivar_get(mrb, self_, c"@opaque")?.to_bool() {
         let message = "cannot set port with registry or opaque";
         return Err(uri_error(mrb, c"InvalidURIError", message));
     }
@@ -708,7 +708,7 @@ fn set_port(mrb: &Mrb, self_: Value, port: Value) -> Result<Value, Error> {
     } else {
         send(mrb, port, c"to_i", ())?
     };
-    put(mrb, self_, c"@port", port)?;
+    ivar_set(mrb, self_, c"@port", port)?;
     Ok(port)
 }
 
@@ -729,7 +729,7 @@ fn refuse_registry(mrb: &Mrb, _self: Value, _registry: Value) -> Result<Value, E
 }
 
 fn path(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@path")
+    ivar_get(mrb, self_, c"@path")
 }
 
 /// Whether `bytes` are each a path character, `/` included, or `%XX`, as
@@ -762,7 +762,7 @@ fn is_segments(bytes: &[u8]) -> bool {
 }
 
 fn check_path(mrb: &Mrb, self_: Value, path: Value) -> Result<Value, Error> {
-    if path.to_bool() && get(mrb, self_, c"@opaque")?.to_bool() {
+    if path.to_bool() && ivar_get(mrb, self_, c"@opaque")?.to_bool() {
         return Err(uri_error(
             mrb,
             c"InvalidURIError",
@@ -773,7 +773,7 @@ fn check_path(mrb: &Mrb, self_: Value, path: Value) -> Result<Value, Error> {
         return Ok(true.into_value(mrb));
     };
     let absolute = text.starts_with('/') && is_segments(text.as_bytes());
-    let scheme = text_of(mrb, get(mrb, self_, c"@scheme")?)?;
+    let scheme = text_of(mrb, ivar_get(mrb, self_, c"@scheme")?)?;
     if scheme.is_some_and(|scheme| scheme != "ftp") {
         if !absolute {
             let message = format!("bad component(expected absolute path component): {text}");
@@ -787,7 +787,7 @@ fn check_path(mrb: &Mrb, self_: Value, path: Value) -> Result<Value, Error> {
 }
 
 fn set_path(mrb: &Mrb, self_: Value, path: Value) -> Result<Value, Error> {
-    put(mrb, self_, c"@path", path)?;
+    ivar_set(mrb, self_, c"@path", path)?;
     Ok(path)
 }
 
@@ -798,7 +798,7 @@ fn assign_path(mrb: &Mrb, self_: Value, path: Value) -> Result<Value, Error> {
 }
 
 fn query(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@query")
+    ivar_get(mrb, self_, c"@query")
 }
 
 /// `query=(v)`: tabs and line breaks dropped, a `%` two non-hex characters
@@ -806,10 +806,10 @@ fn query(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// CRuby's.
 fn assign_query(mrb: &Mrb, self_: Value, query: Value) -> Result<Value, Error> {
     if query.is_nil() {
-        put(mrb, self_, c"@query", query)?;
+        ivar_set(mrb, self_, c"@query", query)?;
         return Ok(query);
     }
-    if get(mrb, self_, c"@opaque")?.to_bool() {
+    if ivar_get(mrb, self_, c"@opaque")?.to_bool() {
         return Err(uri_error(
             mrb,
             c"InvalidURIError",
@@ -833,7 +833,7 @@ fn assign_query(mrb: &Mrb, self_: Value, query: Value) -> Result<Value, Error> {
         |byte| matches!(byte, b'!' | b'$'..=b'&' | b'('..=b';' | b'=' | b'?'..=b'_' | b'a'..=b'~'),
     )
     .into_value(mrb);
-    put(mrb, self_, c"@query", escaped)?;
+    ivar_set(mrb, self_, c"@query", escaped)?;
     Ok(query)
 }
 
@@ -865,7 +865,7 @@ fn escape_except(bytes: &[u8], keeps: impl Fn(u8) -> bool) -> String {
 }
 
 fn opaque(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@opaque")
+    ivar_get(mrb, self_, c"@opaque")
 }
 
 fn check_opaque(mrb: &Mrb, self_: Value, opaque: Value) -> Result<Value, Error> {
@@ -873,7 +873,7 @@ fn check_opaque(mrb: &Mrb, self_: Value, opaque: Value) -> Result<Value, Error> 
         return Ok(opaque);
     }
     for name in [c"@host", c"@port", c"@user", c"@path"] {
-        if get(mrb, self_, name)?.to_bool() {
+        if ivar_get(mrb, self_, name)?.to_bool() {
             let message = "cannot set opaque with host, port, userinfo or path";
             return Err(uri_error(mrb, c"InvalidURIError", message));
         }
@@ -889,7 +889,7 @@ fn check_opaque(mrb: &Mrb, self_: Value, opaque: Value) -> Result<Value, Error> 
 }
 
 fn set_opaque(mrb: &Mrb, self_: Value, opaque: Value) -> Result<Value, Error> {
-    put(mrb, self_, c"@opaque", opaque)?;
+    ivar_set(mrb, self_, c"@opaque", opaque)?;
     Ok(opaque)
 }
 
@@ -900,28 +900,28 @@ fn assign_opaque(mrb: &Mrb, self_: Value, opaque: Value) -> Result<Value, Error>
 }
 
 fn fragment(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    get(mrb, self_, c"@fragment")
+    ivar_get(mrb, self_, c"@fragment")
 }
 
 /// `fragment=(v)`: tabs and line breaks dropped, each byte past printable
 /// ASCII escaped, as CRuby's.
 fn assign_fragment(mrb: &Mrb, self_: Value, fragment: Value) -> Result<Value, Error> {
     if fragment.is_nil() {
-        put(mrb, self_, c"@fragment", fragment)?;
+        ivar_set(mrb, self_, c"@fragment", fragment)?;
         return Ok(fragment);
     }
     let bytes = stripped(mrb, fragment)?;
     let escaped = escape_except(&bytes, |byte| (b'!'..=b'~').contains(&byte)).into_value(mrb);
-    put(mrb, self_, c"@fragment", escaped)?;
+    ivar_set(mrb, self_, c"@fragment", escaped)?;
     Ok(fragment)
 }
 
 fn hierarchical_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok(get(mrb, self_, c"@path")?.to_bool().into_value(mrb))
+    Ok(ivar_get(mrb, self_, c"@path")?.to_bool().into_value(mrb))
 }
 
 fn absolute_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok(get(mrb, self_, c"@scheme")?.to_bool().into_value(mrb))
+    Ok(ivar_get(mrb, self_, c"@scheme")?.to_bool().into_value(mrb))
 }
 
 fn relative_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
@@ -1020,7 +1020,7 @@ pub(super) fn merge(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error>
     let base_path = send(mrb, base, c"path", ())?;
     if authority.to_bool() {
         let parts = match RArray::from_value(authority) {
-            Some(array) => array.to_values(mrb)?,
+            Some(array) => array.entries(mrb).collect::<Vec<_>>(),
             None => vec![authority],
         };
         send(mrb, base, c"set_authority", parts.as_slice())?;
@@ -1060,7 +1060,7 @@ fn replace_bang(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
     }
     let names = RArray::try_convert(send(mrb, self_, c"component", ())?, mrb)?;
     let mut last = qnil().as_value();
-    for name in names.to_values(mrb)? {
+    for name in names.entries(mrb).collect::<Vec<_>>() {
         let name = Symbol::try_convert(name, mrb)?.name(mrb)?;
         let value = send(mrb, oth, c"__send__", [Symbol::new(mrb, &name)?.as_value()])?;
         let setter = Symbol::new(mrb, format!("{name}="))?.as_value();
@@ -1241,16 +1241,16 @@ fn normalize_bang(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 /// `to_s`: the components written back, as CRuby's.
 pub(super) fn to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let scheme = text_of(mrb, get(mrb, self_, c"@scheme")?)?;
+    let scheme = text_of(mrb, ivar_get(mrb, self_, c"@scheme")?)?;
     let mut uri = String::new();
     if let Some(scheme) = &scheme {
         uri.push_str(scheme);
         uri.push(':');
     }
-    if let Some(opaque) = text_of(mrb, get(mrb, self_, c"@opaque")?)? {
+    if let Some(opaque) = text_of(mrb, ivar_get(mrb, self_, c"@opaque")?)? {
         uri.push_str(&opaque);
     } else {
-        let host = text_of(mrb, get(mrb, self_, c"@host")?)?;
+        let host = text_of(mrb, ivar_get(mrb, self_, c"@host")?)?;
         if host.is_some() || matches!(scheme.as_deref(), Some("file" | "postgres")) {
             uri.push_str("//");
         }
@@ -1261,22 +1261,22 @@ pub(super) fn to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         if let Some(host) = &host {
             uri.push_str(host);
         }
-        let port = get(mrb, self_, c"@port")?;
+        let port = ivar_get(mrb, self_, c"@port")?;
         if port.to_bool() && !same(mrb, port, send(mrb, self_, c"default_port", ())?)? {
             uri.push(':');
             uri.push_str(&shown(mrb, port)?);
         }
-        let path = text_of(mrb, get(mrb, self_, c"@path")?)?.unwrap_or_default();
+        let path = text_of(mrb, ivar_get(mrb, self_, c"@path")?)?.unwrap_or_default();
         if (host.is_some() || port.to_bool()) && !path.is_empty() && !path.starts_with('/') {
             uri.push('/');
         }
         uri.push_str(&path);
-        if let Some(query) = text_of(mrb, get(mrb, self_, c"@query")?)? {
+        if let Some(query) = text_of(mrb, ivar_get(mrb, self_, c"@query")?)? {
             uri.push('?');
             uri.push_str(&query);
         }
     }
-    if let Some(fragment) = text_of(mrb, get(mrb, self_, c"@fragment")?)? {
+    if let Some(fragment) = text_of(mrb, ivar_get(mrb, self_, c"@fragment")?)? {
         uri.push('#');
         uri.push_str(&fragment);
     }
@@ -1286,7 +1286,7 @@ pub(super) fn to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 fn component_ary(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let names = RArray::try_convert(send(mrb, self_, c"component", ())?, mrb)?;
     let values = mrb.ary_new();
-    for name in names.to_values(mrb)? {
+    for name in names.entries(mrb).collect::<Vec<_>>() {
         values.push(mrb, send(mrb, self_, c"__send__", [name])?)?;
     }
     Ok(values.as_value())

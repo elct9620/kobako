@@ -12,7 +12,7 @@ use beni::prelude::*;
 use beni::value::qnil;
 use beni::{
     Error, ExceptionClass, ForEach, IntoValue, Module, Mrb, Proc, RArray, RClass, RHash, RModule,
-    RObject, Symbol, TryConvert, Value,
+    Symbol, TryConvert, Value,
 };
 
 use crate::convert::{obj_as_bytes, obj_as_string};
@@ -20,7 +20,7 @@ use crate::errno;
 use crate::errno::argument_error;
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
-use crate::values::{hidden_get, hidden_set, ToValues};
+use crate::values::{hidden_get, hidden_set, ivar_get, ivar_set};
 use crate::wasi::wasi::http::outgoing_handler::handle;
 use crate::wasi::wasi::http::types::{
     ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody, OutgoingRequest,
@@ -366,18 +366,6 @@ fn define_http_exceptions(mrb: &Mrb, net: RModule, standard: ExceptionClass) -> 
             .include_module(mrb, exceptions)?;
     }
     Ok(())
-}
-
-fn to_object(mrb: &Mrb, value: Value) -> Result<RObject, Error> {
-    RObject::from_value(value).ok_or_else(|| argument_error(mrb, "not a Net object"))
-}
-
-fn ivar_get(mrb: &Mrb, self_: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
-    to_object(mrb, self_)?.ivar_get(mrb, name)
-}
-
-fn ivar_set(mrb: &Mrb, self_: Value, name: &core::ffi::CStr, value: Value) -> Result<(), Error> {
-    to_object(mrb, self_)?.ivar_set(mrb, name, value)
 }
 
 fn to_text(mrb: &Mrb, value: Value) -> Result<String, Error> {
@@ -738,7 +726,9 @@ fn start_sending(
 /// the session it is yielded.
 fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
-    let call = RArray::try_convert(hidden_get(mrb, http, PENDING_CALL)?, mrb)?.to_values(mrb)?;
+    let call = RArray::try_convert(hidden_get(mrb, http, PENDING_CALL)?, mrb)?
+        .entries(mrb)
+        .collect::<Vec<_>>();
     match Proc::from_value(hidden_get(mrb, http, PENDING_BLOCK)?) {
         Some(block) => http.funcall_with_block(mrb, c"__send__", call.as_slice(), block),
         None => http.funcall(mrb, c"__send__", call.as_slice()),

@@ -1,12 +1,38 @@
-//! Reading and keeping mruby values where beni's typed wrapper stops: an
-//! instance variable under a name lacking `@`, which no script reads or
-//! lists, as mruby keeps a class's `__classname__`, and an Array's elements
-//! as they are.
+//! Reading and keeping an object's instance variables: those a script may
+//! read, through beni's typed wrapper, and Net::HTTP's hidden ones, under a
+//! name lacking `@`, which no script reads or lists.
 
 use beni::prelude::*;
 use beni::sys::{self, AsRawId, AsRawValue, FromRawValue};
 use beni::value::qnil;
-use beni::{Error, IntoId, Mrb, RArray, Value};
+use beni::{Error, IntoId, Mrb, RObject, Value};
+
+/// The instance variable `name` of `object`, or `nil` where it holds none,
+/// as `mrb_iv_get` answers a value with no variable table.
+pub(crate) fn ivar_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
+    match RObject::from_value(object) {
+        Some(object) => object.ivar_get(mrb, name),
+        None => Ok(qnil().as_value()),
+    }
+}
+
+/// Set the instance variable `name` of `object` to `value`. A frozen
+/// `object` raises `FrozenError`, and a value with no variable table
+/// `ArgumentError`.
+pub(crate) fn ivar_set(
+    mrb: &Mrb,
+    object: Value,
+    name: &core::ffi::CStr,
+    value: Value,
+) -> Result<(), Error> {
+    match RObject::from_value(object) {
+        Some(object) => object.ivar_set(mrb, name, value),
+        None => Err(crate::errno::argument_error(
+            mrb,
+            "cannot set instance variable",
+        )),
+    }
+}
 
 /// The value `hidden_set` left on `object` under `name`, or `nil`.
 pub(crate) fn hidden_get(mrb: &Mrb, object: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
@@ -32,17 +58,4 @@ pub(crate) fn hidden_set(
         qnil().as_value()
     })?;
     Ok(())
-}
-
-/// An Array's elements as they are, which `RArray::to_vec` cannot read.
-pub(crate) trait ToValues {
-    fn to_values(self, mrb: &Mrb) -> Result<Vec<Value>, Error>;
-}
-
-impl ToValues for RArray {
-    fn to_values(self, mrb: &Mrb) -> Result<Vec<Value>, Error> {
-        (0..self.len())
-            .map(|at| self.entry(mrb, at as isize))
-            .collect()
-    }
 }
