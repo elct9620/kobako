@@ -71,6 +71,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_session.rb`
 - `test/e2e/test_network_http_timeout.rb`
 - `test/e2e/test_network_http_policy.rb`
+- `test/e2e/test_network_http_denial.rb`
 - `test/e2e/test_network_http_request.rb`
 - `test/e2e/test_network_http_uri.rb`
 - `test/e2e/test_network_https.rb`
@@ -3417,3 +3418,15 @@ endpoint "api.example.com", port: 443
 | Given | a Mock's pair, and a child forked after the pair was made |
 | When | the child's guest, then the parent's, connects to the paired address and writes |
 | Then | the child's connect raises `Errno::ECONNREFUSED`, and the Host App's end reads the parent's write alone. A pair is the guest's of the process that made it |
+
+## `NW-272` A denial in one entry refuses what another entry allows
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-044` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry denying `/admin` at an `http` endpoint, and another entry with no rules at that host and port |
+| When | the guest sends requests to `/admin`, to `/%61dmin`, and to another path there |
+| Then | the first two are refused and the third passes. A denial reaches every endpoint at that host and port. A path servers may spell apart is refused with it |

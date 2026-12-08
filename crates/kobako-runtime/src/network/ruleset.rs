@@ -362,6 +362,18 @@ impl Rule {
                 }))
     }
 
+    /// Whether this endpoint's rules deny `method` on `path`: one denying it
+    /// in any spelling a lenient server routes the same, or any denial at all
+    /// when servers may read the path apart.
+    fn denies_request(&self, method: &str, path: &str) -> bool {
+        let mut denials = self.rules.iter().filter(|rule| rule.action == Action::Deny);
+        if is_unambiguous(path) {
+            denials.any(|rule| rule.matches_leniently(method, path))
+        } else {
+            denials.next().is_some()
+        }
+    }
+
     /// Whether this rule's host names `name`, exactly or beneath its wildcard
     /// on a label boundary.
     fn names(&self, name: &str) -> bool {
@@ -455,15 +467,17 @@ impl Ruleset {
             })
     }
 
-    /// Whether an `http` endpoint holding `host` at `port` allows `method` on
-    /// `path`, the path with no query: endpoints join, so any one allowing it
-    /// admits the request.
+    /// Whether the `http` endpoints holding `host` at `port` admit `method` on
+    /// `path`, the path with no query: a denial by any of them refuses it,
+    /// whatever entry gave it, and otherwise any one allowing it admits it.
     pub(crate) fn admits_request(&self, host: &Host, port: u16, method: &str, path: &str) -> bool {
-        self.rules.iter().any(|rule| {
-            rule.serves(port, Protocol::Http)
-                && rule.holds(host)
-                && rule.allows_request(method, path)
-        })
+        let holders = || {
+            self.rules
+                .iter()
+                .filter(|rule| rule.serves(port, Protocol::Http) && rule.holds(host))
+        };
+        !holders().any(|rule| rule.denies_request(method, path))
+            && holders().any(|rule| rule.allows_request(method, path))
     }
 
     /// The addresses at `port`, of `real` that the name the guest looked up
@@ -772,6 +786,30 @@ mod tests {
              trailing slash, refuse a denied path however a lenient server spells it (a trailing \
              slash, another case) while an allow matches exactly, and pass any request to an \
              endpoint with no rules"
+        );
+    }
+
+    // @behavior NW-272
+    #[test]
+    fn a_denial_in_one_entry_refuses_what_another_entry_allows() {
+        let rules = Ruleset::new([
+            Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_rules(vec![
+                    HttpRule::new(Action::Allow, None, "/**"),
+                    HttpRule::new(Action::Deny, None, "/admin"),
+                ]),
+            Endpoint::new("api.example.com", 443).unwrap(),
+        ])
+        .unwrap();
+        let admit =
+            |path| rules.admits_request(&Host::parse("api.example.com").unwrap(), 443, "GET", path);
+        assert_eq!(
+            [admit("/admin"), admit("/%61dmin"), admit("/status")],
+            [false, false, true],
+            "an endpoint denying /admin must refuse it, and a path servers may read apart, even \
+             where another entry's endpoint at that host and port has no rules, and still pass \
+             any other path"
         );
     }
 }

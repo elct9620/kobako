@@ -130,7 +130,7 @@ end
 ## `Kobako::Network::Rules#deny`
 
 Deny a method, or `:any`, on the paths a pattern matches. A denial wins over
-any allowance.
+any allowance of any entry reaching the same host and port.
 
 ```ruby
 module Kobako
