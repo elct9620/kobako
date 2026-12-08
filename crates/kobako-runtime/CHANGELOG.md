@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.23.1...kobako-runtime-v0.24.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** kobako_runtime::net::Backends is gone. Where a Host App set `config.network = Backends::new(stack, resolver)` on kobako_wasmtime::Config, or `options.network = …` on kobako::Options, it sets `config.stack = stack` and `config.resolver = resolver`. Backends' default is `Arc::new(HostInet)` in each field, which the defaults already hold.
+* **runtime:** Namespace::new(networks, &backends, open_connections, connection_limit) is Namespace::new(endpoints, stack). net::resolve(net, name) is Nameserver::resolve(name, open_connections, budget), and Namespace::alloc_virtual_addresses moved to Nameserver. net::send(net, cred, request) is L7Proxy::send(cred, request, open_connections, budget). ProtoOps::connect and sys_connect take the open connections and the budget after the address.
+* **network:** Mock::with_local_addresses is now Mock::with_interface_addrs, and Kobako::Network::Mock.new takes interface_addrs: in place of local_addresses:. Both take the same addresses, or none for a host that cannot say them.
+* **runtime:** kobako_runtime::net::ProtocolFamily is now kobako_runtime::net::Stack. Its methods local_addresses, connect_datagram, and route_datagram are now interface_addrs, datagram_connect, and route_connect; connect is unchanged.
+
+### Features
+
+* **network:** let a Mock answer a dial with a pair the test holds ([7268c48](https://github.com/elct9620/kobako/commit/7268c484b1e3a6c83ac594263b826609e10b7b9e))
+* **network:** let a Mock trust a test's own CA for HTTPS ([42d8e60](https://github.com/elct9620/kobako/commit/42d8e6000f22c22dbd8e7b6e04c177b8c510df10))
+
+
+### Bug Fixes
+
+* **network:** close every pair a forked child inherited as it dials ([edda487](https://github.com/elct9620/kobako/commit/edda4876be6059e75e8fd4d985e0ccdeebfafe5f))
+* **network:** let a denial refuse what any entry's endpoint allows ([168a460](https://github.com/elct9620/kobako/commit/168a4608e46c4fe5057ef60092a9e8709ffeac60))
+
+
+### Code Refactoring
+
+* **network:** name a Mock's own addresses as the stack it stands for names them ([9a8be26](https://github.com/elct9620/kobako/commit/9a8be26dc06618138f07fab713eb16bb98eb52f0))
+* **runtime:** name the replaceable network beneath the socket layer Stack ([d6de568](https://github.com/elct9620/kobako/commit/d6de568fae7311a9148fe31d0d142256ba2878ce))
+* **runtime:** run a nameserver and an L7 proxy in the namespace, charging connections apart ([6f68749](https://github.com/elct9620/kobako/commit/6f687493302ec459067af015b876163460793443))
+* **runtime:** take the network stack and the resolver as two fields, dropping Backends ([684ba4c](https://github.com/elct9620/kobako/commit/684ba4cf9ac4f94f3659827d5b19d55f450cfe9c))
+
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.23.0...kobako-runtime-v0.23.1) (2026-12-07)
 
 

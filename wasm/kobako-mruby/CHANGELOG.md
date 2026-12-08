@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.23.1...kobako-mruby-v0.24.0) (2026-12-08)
+
+
+### Performance Improvements
+
+* **mruby:** bake the boot state after a full collection ([9b21bbc](https://github.com/elct9620/kobako/commit/9b21bbc63788ac3aabb192cec282390a10569f05))
+
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.23.0...kobako-mruby-v0.23.1) (2026-12-07)
 
 
