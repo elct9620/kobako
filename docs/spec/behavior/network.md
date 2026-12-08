@@ -74,6 +74,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_request.rb`
 - `test/e2e/test_network_http_uri.rb`
 - `test/e2e/test_network_https.rb`
+- `test/e2e/test_network_https_credentials.rb`
 - `test/e2e/test_network_udp.rb`
 - `test/e2e/test_network_mock.rb`
 - `test/e2e/test_network_mock_names.rb`
