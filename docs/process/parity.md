@@ -51,7 +51,7 @@ grows append-only with the corpus.
 | flags | Flags, each advisory or critical |
 | extensions | Extensions to install |
 | mounts | a Tmpfs seeded with files, its guest path and access |
-| networks | a named entry holding endpoints only |
+| egresses | a named entry holding endpoints only |
 | invocations | the verbs run in order |
 
 Both executors interpret the same closed sets, so a new member lands on

@@ -9,7 +9,7 @@ setup (a) --> seal --> invocation 1 --> Execution
                    +-> ...
 ```
 
-- (a) `bind`, `mount`, `network`, `preload`, `install`, and `flag`.
+- (a) `bind`, `mount`, `egress`, `preload`, `install`, and `flag`.
 
 A sandbox keeps nothing from one invocation to the next, so the same sandbox
 serves many of them.
