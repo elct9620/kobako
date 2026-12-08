@@ -1773,12 +1773,7 @@ mod tests {
         let cancelled = resolver.0.clone();
         let mut guest = Invocation::hermetic(
             Some(vec![network::Endpoint::new("slow.test", 443).unwrap()]),
-            |config| {
-                config.network = kobako_runtime::net::Backends::new(
-                    Arc::new(kobako_runtime::net::HostInet),
-                    resolver,
-                )
-            },
+            |config| config.resolver = resolver,
         );
         let network = guest.instance_network_instance_network().unwrap();
         guest
@@ -2709,18 +2704,15 @@ mod tests {
     }
 
     /// A hermetic guest dialing the loopback listener through a
-    /// `FillsHostSendBuffer`, and that listener and family.
+    /// `FillsHostSendBuffer`, and that listener and stack.
     fn guest_filling_host_send_buffer(
     ) -> (Invocation, std::net::TcpListener, Arc<FillsHostSendBuffer>) {
         let (listener, endpoint) = loopback_listener();
-        let family = Arc::new(FillsHostSendBuffer::default());
+        let stack = Arc::new(FillsHostSendBuffer::default());
         let guest = Invocation::hermetic(Some(vec![endpoint]), |config| {
-            config.network = kobako_runtime::net::Backends::new(
-                family.clone(),
-                Arc::new(kobako_runtime::net::HostInet),
-            )
+            config.stack = stack.clone();
         });
-        (guest, listener, family)
+        (guest, listener, stack)
     }
 
     /// Write to `output` until it permits no more, the host taking nothing.
@@ -2919,7 +2911,7 @@ mod tests {
     /// nothing, answering what a poll beside a zero-length clock found ready,
     /// what check-write offered then, and what it offered once the peer read.
     fn flush_beside_a_full_host() -> (Vec<u32>, Option<u64>, Option<u64>) {
-        let (mut guest, listener, family) = guest_filling_host_send_buffer();
+        let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network_instance_network()?;
@@ -2944,7 +2936,7 @@ mod tests {
             let (mut peer, _) = listener.accept().unwrap();
             // The host takes nothing more and the peer reads nothing, so
             // what a flush holds cannot leave.
-            family.fill();
+            stack.fill();
             fill_output(&mut guest, output)?;
             guest
                 .streams_output_stream_flush(output)
@@ -3185,7 +3177,7 @@ mod tests {
     // @behavior NW-091
     #[test]
     fn a_tcp_sockets_pollable_waits_only_on_its_connect() {
-        let (mut guest, listener, family) = guest_filling_host_send_buffer();
+        let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
         let answered = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network_instance_network()?;
@@ -3214,7 +3206,7 @@ mod tests {
             // The host takes nothing more, so the stream stays without room and
             // a wait for room would hold; the pollable answers anyway once
             // connected.
-            family.fill();
+            stack.fill();
             fill_output(&mut guest, output)?;
             let waits = crate::waits::count_waits();
             let connected = guest.tcp_tcp_socket_subscribe(socket)?;
@@ -3606,7 +3598,7 @@ mod tests {
     // @behavior NW-229
     #[test]
     fn a_blocking_flush_after_the_send_side_shut_answers_closed_though_bytes_wait() {
-        let (mut guest, listener, family) = guest_filling_host_send_buffer();
+        let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network_instance_network()?;
@@ -3631,7 +3623,7 @@ mod tests {
             let (_peer, _) = listener.accept().unwrap();
             // The host takes nothing more and the peer reads nothing, so
             // what the socket queues cannot leave.
-            family.fill();
+            stack.fill();
             fill_output(&mut guest, output)?;
             guest
                 .tcp_tcp_socket_shutdown(socket, ShutdownType::Send)

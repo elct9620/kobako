@@ -318,9 +318,9 @@ fn a_wildcard_endpoint_leading_to_private_addresses_is_an_argument_error() {
 #[cfg(feature = "wasmtime")]
 #[test]
 fn a_mock_handed_through_options_answers_the_guests_names() {
+    use kobako::net::{IpProtocol, Mock};
     use kobako::network::{Builder, Protocol};
     use kobako::Options;
-    use kobako_runtime::net::{Backends, IpProtocol, Mock};
     use std::net::{IpAddr, SocketAddr, TcpListener};
 
     let public = IpAddr::from([93, 184, 216, 34]);
@@ -334,7 +334,8 @@ fn a_mock_handed_through_options_answers_the_guests_names() {
         server.local_addr().expect("the server's address"),
     );
     let mut options = Options::default();
-    options.network = Backends::new(mock.clone(), mock.clone());
+    options.stack = mock.clone();
+    options.resolver = mock.clone();
     let Some(mut sandbox) = crate::common::real_sandbox_with(options) else {
         return;
     };
@@ -355,7 +356,8 @@ fn a_mock_handed_through_options_answers_the_guests_names() {
     assert_eq!(
         (execution.stdout(), mock.dialed_addresses()),
         (&b"connected"[..], vec![SocketAddr::new(public, 80)]),
-        "a Sandbox built with Options::network as a Mock must answer the guest's name from \
+        "a Sandbox built with a Mock as Options::stack and Options::resolver must answer the \
+         guest's name from \
          the Mock and dial its route, got stdout {:?}",
         String::from_utf8_lossy(execution.stdout())
     );

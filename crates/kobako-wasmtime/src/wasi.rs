@@ -18,9 +18,8 @@ use std::sync::Arc;
 use kobako_runtime::cred::Cred;
 use kobako_runtime::filesystem::{create_pipe_files, PipeInodeInfo};
 use kobako_runtime::grant::Grant;
-use kobako_runtime::limits::Limits;
 use kobako_runtime::net::{
-    sys_connect, Backends, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError, NameLookup,
+    sys_connect, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError, NameLookup,
     Nameserver, Namespace, OpenConnections, OutgoingRequest, ProtoOps,
 };
 use kobako_runtime::network::EntryError;
@@ -69,7 +68,7 @@ impl Wasi {
             config.profile,
             grants,
         )?;
-        wasi.network = to_network(grants, &config.network, &config.limits)?;
+        wasi.network = to_network(grants, config)?;
         Ok(wasi)
     }
 
@@ -345,15 +344,11 @@ impl Net {
 }
 
 /// The network an invocation's Grants make, one namespace for every entry
-/// with its nameserver and L7 proxy, dialed and looked up through
-/// `backends`, each connection counted against
-/// the run's `open_connection_limit` while open and its `connection_limit`
-/// in all. No network Grant makes none.
-fn to_network(
-    grants: &[Grant],
-    backends: &Backends,
-    limits: &Limits,
-) -> Result<Option<Net>, EntryError> {
+/// with its nameserver and L7 proxy, dialing through `config`'s stack and
+/// asking its resolver, each connection counted against the run's
+/// `open_connection_limit` while open and its `connection_limit` in all. No
+/// network Grant makes none.
+fn to_network(grants: &[Grant], config: &Config) -> Result<Option<Net>, EntryError> {
     let entries = grants
         .iter()
         .filter_map(|grant| match grant {
@@ -372,12 +367,12 @@ fn to_network(
         .collect::<Vec<_>>();
     let namespace = Arc::new(Namespace::new(
         endpoints.iter().flatten().cloned(),
-        backends.stack().clone(),
+        config.stack.clone(),
     )?);
     let nameserver = Arc::new(Nameserver::new(
         entries.iter().copied(),
         namespace.clone(),
-        backends.resolver().clone(),
+        config.resolver.clone(),
     ));
     let bound = entries
         .iter()
@@ -387,8 +382,8 @@ fn to_network(
         l7_proxy: L7Proxy::new(bound, nameserver.clone())?,
         namespace,
         nameserver,
-        open_connections: OpenConnections::new(limits.open_connection_limit),
-        budget: ConnectionBudget::new(limits.connection_limit),
+        open_connections: OpenConnections::new(config.limits.open_connection_limit),
+        budget: ConnectionBudget::new(config.limits.connection_limit),
     }))
 }
 

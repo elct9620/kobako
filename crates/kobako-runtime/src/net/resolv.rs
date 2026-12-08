@@ -25,7 +25,7 @@ use super::reactor::Ready;
 
 /// The host's addresses for `name`, a fully qualified name with its root.
 /// Windows sorts its own answer; on a Unix host they are sorted here, as
-/// glibc's `getaddrinfo` sorts what its backends answer.
+/// glibc's `getaddrinfo` sorts what its NSS services answer.
 pub(super) fn resolve(name: &str) -> Resolving {
     #[cfg(windows)]
     return windows::resolve(name);

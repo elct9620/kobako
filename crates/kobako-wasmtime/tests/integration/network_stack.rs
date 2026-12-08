@@ -1,5 +1,5 @@
-//! A Host App's own network backends, handed to the Driver's config, beneath
-//! the rules the invocation's entries make.
+//! A Host App's own network stack and resolver, handed to the Driver's
+//! config, beneath the rules the invocation's entries make.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
 use kobako_runtime::grant::Grant;
-use kobako_runtime::net::{Backends, IpProtocol, Mock, Resolver, Resolving, Stack};
+use kobako_runtime::net::{IpProtocol, Mock, Resolver, Resolving, Stack};
 use kobako_runtime::network::{Builder, Endpoint, Network, Protocol};
 use kobako_runtime::snapshot::Completion;
 use kobako_runtime::{Entry, Errno, Runtime};
@@ -66,9 +66,11 @@ fn entry() -> Grant {
 /// Run `script` on a driver whose network is `mock`, under one `tcp` entry
 /// naming each of `hosts` at port 80, answering what it printed.
 fn print_through(mock: &Arc<Mock>, hosts: &[&str], script: &str) -> String {
-    let backends = Backends::new(mock.clone(), mock.clone());
-    let driver = support::bundled_driver_with(|config| config.network = backends)
-        .expect("the Guest Binary must be built");
+    let driver = support::bundled_driver_with(|config| {
+        config.stack = mock.clone();
+        config.resolver = mock.clone();
+    })
+    .expect("the Guest Binary must be built");
     let mut entry = Builder::default();
     for &host in hosts {
         entry.endpoint(
@@ -225,10 +227,12 @@ fn a_mocks_held_name_answers_once_its_hold_ends() {
 
 // @behavior NW-211
 #[test]
-fn a_host_apps_own_backends_dial_and_resolve_beneath_the_rules() {
+fn a_host_apps_own_stack_and_resolver_dial_and_resolve_beneath_the_rules() {
     let recorded = Arc::new(RecordsCalls::default());
-    let backends = Backends::new(recorded.clone(), recorded.clone());
-    let Some(driver) = support::bundled_driver_with(|config| config.network = backends) else {
+    let Some(driver) = support::bundled_driver_with(|config| {
+        config.stack = recorded.clone();
+        config.resolver = recorded.clone();
+    }) else {
         return;
     };
     let script = r#"

@@ -5,7 +5,7 @@ mod support;
 
 mod compile_profile;
 mod guest_file;
-mod network_backends;
+mod network_stack;
 mod preamble_flags;
 mod snippet_compile;
 mod trace_points;

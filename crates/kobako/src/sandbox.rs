@@ -111,7 +111,8 @@ impl Sandbox {
         let Options {
             limits,
             profile,
-            network,
+            stack,
+            resolver,
             sample_rate,
         } = options;
         limits
@@ -126,7 +127,8 @@ impl Sandbox {
         let mut config = Config::default();
         config.limits = limits;
         config.profile = profile;
-        config.network = network;
+        config.stack = stack;
+        config.resolver = resolver;
         let driver = Driver::from_file(wasm_path.as_ref(), config).map_err(Error::Setup)?;
         let mut sandbox = Sandbox::with_runtime(driver, profile)?;
         sandbox.sample_rate = sample_rate;

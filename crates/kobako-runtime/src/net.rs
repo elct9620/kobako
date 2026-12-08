@@ -2,7 +2,6 @@
 //! network stack beneath dials the host, and the guest waits on the socket's
 //! wait queue. What may be reached is the Network Grant's to say.
 
-mod backends;
 mod connections;
 mod credential;
 mod http;
@@ -24,7 +23,6 @@ mod tls;
 mod transport;
 mod udp;
 
-pub use backends::Backends;
 pub use connections::{process_connections, ConnectionBudget, OpenConnections};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
