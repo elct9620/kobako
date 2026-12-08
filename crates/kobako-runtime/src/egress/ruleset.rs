@@ -348,18 +348,16 @@ impl Rule {
     }
 
     /// Whether this endpoint's rules allow `method` on `path`: with none,
-    /// every request; with some, one allowing it exactly and none denying it
-    /// in any spelling a lenient server routes the same.
+    /// every request; with some, one allowing it exactly on a path every
+    /// server reads alike. A denial is `denies_request`'s to judge, across
+    /// every endpoint holding the request.
     fn allows_request(&self, method: &str, path: &str) -> bool {
         self.rules.is_empty()
             || (is_unambiguous(path)
                 && self
                     .rules
                     .iter()
-                    .any(|rule| rule.action == Action::Allow && rule.matches(method, path))
-                && !self.rules.iter().any(|rule| {
-                    rule.action == Action::Deny && rule.matches_leniently(method, path)
-                }))
+                    .any(|rule| rule.action == Action::Allow && rule.matches(method, path)))
     }
 
     /// Whether this endpoint's rules deny `method` on `path`: one denying it
