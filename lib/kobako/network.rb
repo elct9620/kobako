@@ -20,9 +20,14 @@ module Kobako
   #   mock.route("93.184.216.34", 443, to: ["127.0.0.1", server.addr[1]])
   #   sandbox = Kobako::Sandbox.new(network: mock)
   #
-  # [<tt>Mock.new(interface_addrs: [])</tt>]
+  # [<tt>Mock.new(interface_addrs: [], trusted_ca: nil)</tt>]
   #   The host's own addresses, which the rules count as local; +nil+ for a
   #   host that cannot say them, so every connect to a name is refused.
+  #   +trusted_ca+ is a PEM string of the CAs a guest's HTTPS trusts in place
+  #   of the OS's store, so a test's own server passes TLS. A CA's own
+  #   certificate never ends a chain, so a server's certificate must be one
+  #   a CA issued, or self-signed without the CA flag. Raises ArgumentError
+  #   for text holding no certificate, or one no root can be.
   # [<tt>resolve(name, to: address)</tt>, <tt>resolve(name, to: [address, ...])</tt>]
   #   What a lookup of +name+ answers from now on; a name with no answer
   #   resolves to nothing. The name reads as a guest's lookup reads it, so
