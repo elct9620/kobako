@@ -286,6 +286,7 @@ mod tests {
 
     use super::super::stack::testing::CountsDials;
     use super::super::testing::{dial, resolving_network, Invocation, ResolvesNames};
+    use super::super::HostInet;
     use super::*;
     use crate::egress::{Builder, Egress, Entry, Name, Placement, Policies};
     use crate::grant::Grant;
@@ -346,7 +347,7 @@ mod tests {
         let net = Invocation::for_egress(
             &egress,
             Arc::new(CountsDials::default()),
-            Arc::new(HyperOutbound::new()),
+            Arc::new(HyperOutbound::through(&HostInet)),
         );
         let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Egress(egress)])
             .expect("every Mount stands");

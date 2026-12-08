@@ -141,7 +141,7 @@ mod tests {
         dial, resolve_virtual_addresses, resolving_network, settle, tcp, wait_for_answer,
         Invocation, ResolvesNames,
     };
-    use super::super::{HyperOutbound, Resolving};
+    use super::super::{HostInet, HyperOutbound, Resolving};
     use super::*;
     use crate::egress::{Addresses, Builder, Egress};
     use crate::security::prepare_creds;
@@ -316,7 +316,11 @@ mod tests {
         let refuses = refusing.clone();
         entry.resolve_policy(move |_: &Name<'_>| !refuses.load(Ordering::SeqCst));
         let egress = Egress::new("names", Arc::new(entry)).unwrap();
-        let net = Invocation::for_egress(&egress, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_egress(
+            &egress,
+            stack.clone(),
+            Arc::new(HyperOutbound::through(&HostInet)),
+        );
         let first = resolve_virtual_addresses(&net, "cache.internal");
         *stack.answers.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
         let again = net.resolve("Cache.Internal.").expect("the lookup starts");

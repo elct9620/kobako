@@ -25,7 +25,7 @@ use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::tls::tls_through;
 use super::transport::Connector;
-use super::{platform_tls, Stack, MAX_SOCKET_BUFFER};
+use super::{Stack, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
@@ -1070,24 +1070,12 @@ pub struct HyperOutbound {
 }
 
 impl HyperOutbound {
-    pub fn new() -> Self {
-        Self {
-            tls: platform_tls(),
-        }
-    }
-
     /// The seam for HTTPS dialed through `stack`, trusting the roots of the
     /// host the connection passes.
     pub(crate) fn through(stack: &dyn Stack) -> Self {
         Self {
             tls: tls_through(stack),
         }
-    }
-}
-
-impl Default for HyperOutbound {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -1495,7 +1483,11 @@ mod tests {
             entry.endpoint(endpoint);
         });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        Invocation::for_egress(&egress, Arc::new(HostInet), Arc::new(HyperOutbound::new()))
+        Invocation::for_egress(
+            &egress,
+            Arc::new(HostInet),
+            Arc::new(HyperOutbound::through(&HostInet)),
+        )
     }
 
     /// A network whose one entry holds `endpoints`, over a host that counts
@@ -1507,7 +1499,7 @@ mod tests {
         });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let outbound = Arc::new(HyperOutbound::new());
+        let outbound = Arc::new(HyperOutbound::through(&HostInet));
         (
             Invocation::for_egress(&egress, stack.clone(), outbound),
             stack,
@@ -1799,8 +1791,11 @@ mod tests {
             true
         });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        let net =
-            Invocation::for_egress(&egress, Arc::new(HostInet), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_egress(
+            &egress,
+            Arc::new(HostInet),
+            Arc::new(HyperOutbound::through(&HostInet)),
+        );
         let cred = crate::security::restrict_self(
             &prepare_creds(&[], None),
             [&crate::grant::Grant::Egress(egress.clone())],
@@ -2246,7 +2241,11 @@ mod tests {
         );
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(KeepsStreams::default());
-        let net = Invocation::for_egress(&egress, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_egress(
+            &egress,
+            stack.clone(),
+            Arc::new(HyperOutbound::through(&HostInet)),
+        );
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
@@ -2567,7 +2566,11 @@ mod tests {
             });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
-        let net = Invocation::for_egress(&egress, stack.clone(), Arc::new(HyperOutbound::new()));
+        let net = Invocation::for_egress(
+            &egress,
+            stack.clone(),
+            Arc::new(HyperOutbound::through(&HostInet)),
+        );
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request
             .headers

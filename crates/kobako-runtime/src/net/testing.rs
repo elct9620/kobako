@@ -12,8 +12,8 @@ use super::http::{Exchange, HttpError, HyperOutbound, Outbound, OutgoingRequest}
 use super::lookup::{LookupError, NameLookup, Resolver, Resolving};
 use super::socket::{sys_connect, AddressFamily};
 use super::{
-    setup_net, ConnectionBudget, L7Proxy, Nameserver, Namespace, OpenConnections, ProtoOps, Stack,
-    TcpSock,
+    setup_net, ConnectionBudget, HostInet, L7Proxy, Nameserver, Namespace, OpenConnections,
+    ProtoOps, Stack, TcpSock,
 };
 use crate::cred::Cred;
 use crate::egress::{Builder, Egress, Endpoint, EntryError, Name, Protocol};
@@ -169,7 +169,7 @@ pub(crate) fn resolving_network(
     });
     entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
     let egress = Egress::new("names", Arc::new(entry)).unwrap();
-    Invocation::for_egress(&egress, stack, Arc::new(HyperOutbound::new()))
+    Invocation::for_egress(&egress, stack, Arc::new(HyperOutbound::through(&HostInet)))
 }
 
 /// A `tcp` endpoint naming `host` at `port`.

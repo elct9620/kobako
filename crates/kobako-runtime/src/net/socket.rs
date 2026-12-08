@@ -907,7 +907,9 @@ mod tests {
         let net = crate::net::testing::Invocation::for_egress(
             &egress,
             Arc::new(super::super::stack::testing::CountsDials::default()),
-            Arc::new(super::super::HyperOutbound::new()),
+            Arc::new(super::super::HyperOutbound::through(
+                &super::super::HostInet,
+            )),
         );
         let answers = (
             TcpSock::create(&net, AddressFamily::Inet6).err(),

@@ -582,7 +582,7 @@ mod tests {
         let net = Invocation::for_egress(
             &egress,
             stack.clone(),
-            Arc::new(crate::net::HyperOutbound::new()),
+            Arc::new(crate::net::HyperOutbound::through(&crate::net::HostInet)),
         );
         let cred = prepare_creds(&[], None);
         let mut at = resolve_virtual_address(&net, "api.example.com");
@@ -720,7 +720,7 @@ mod tests {
         let net = Invocation::for_egress(
             &egress,
             Arc::new(crate::net::HostInet),
-            Arc::new(crate::net::HyperOutbound::new()),
+            Arc::new(crate::net::HyperOutbound::through(&crate::net::HostInet)),
         );
         let cred = prepare_creds(&[], None);
         let admitted = dial_datagram(&net, &cred, Some(peer.local_addr().unwrap()));
