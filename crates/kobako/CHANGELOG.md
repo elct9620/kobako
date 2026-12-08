@@ -6,9 +6,11 @@
 ### ⚠ BREAKING CHANGES
 
 * **runtime:** kobako_runtime::net::Backends is gone. Where a Host App set `config.network = Backends::new(stack, resolver)` on kobako_wasmtime::Config, or `options.network = …` on kobako::Options, it sets `config.stack = stack` and `config.resolver = resolver`. Backends' default is `Arc::new(HostInet)` in each field, which the defaults already hold.
+* **network:** the outbound grant is spelled egress, with no alias. kobako::network becomes kobako::egress; Sandbox and Context's network and network_with become egress and egress_with.
 
 ### Code Refactoring
 
+* **network:** name the guest's outbound grant egress ([1f45462](https://github.com/elct9620/kobako/commit/1f45462167b77adead7474fe62a07dea4126dba4))
 * **runtime:** take the network stack and the resolver as two fields, dropping Backends ([684ba4c](https://github.com/elct9620/kobako/commit/684ba4cf9ac4f94f3659827d5b19d55f450cfe9c))
 
 ## [0.23.1](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.23.0...kobako-sdk-v0.23.1) (2026-12-07)

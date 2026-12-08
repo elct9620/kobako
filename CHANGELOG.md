@@ -5,6 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **network:** the outbound grant is spelled egress, with no alias. Sandbox#network and Context#network become #egress; the Endpoint, Rules, HttpRule, Credential, Request, Builder, and Connection under Kobako::Network move to Kobako::Egress, and Kobako::Network keeps only Mock. The network:policy and network:credential spans become egress:policy and egress:credential.
 * **network:** Mock::with_local_addresses is now Mock::with_interface_addrs, and Kobako::Network::Mock.new takes interface_addrs: in place of local_addresses:. Both take the same addresses, or none for a host that cannot say them.
 
 ### Features
@@ -36,6 +37,7 @@
 ### Code Refactoring
 
 * **network:** name a Mock's own addresses as the stack it stands for names them ([9a8be26](https://github.com/elct9620/kobako/commit/9a8be26dc06618138f07fab713eb16bb98eb52f0))
+* **network:** name the guest's outbound grant egress ([1f45462](https://github.com/elct9620/kobako/commit/1f45462167b77adead7474fe62a07dea4126dba4))
 
 ## [0.33.1](https://github.com/elct9620/kobako/compare/v0.33.0...v0.33.1) (2026-12-07)
 

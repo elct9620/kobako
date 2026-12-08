@@ -9,6 +9,7 @@
 * **runtime:** Namespace::new(networks, &backends, open_connections, connection_limit) is Namespace::new(endpoints, stack). net::resolve(net, name) is Nameserver::resolve(name, open_connections, budget), and Namespace::alloc_virtual_addresses moved to Nameserver. net::send(net, cred, request) is L7Proxy::send(cred, request, open_connections, budget). ProtoOps::connect and sys_connect take the open connections and the budget after the address.
 * **network:** Mock::with_local_addresses is now Mock::with_interface_addrs, and Kobako::Network::Mock.new takes interface_addrs: in place of local_addresses:. Both take the same addresses, or none for a host that cannot say them.
 * **runtime:** kobako_runtime::net::ProtocolFamily is now kobako_runtime::net::Stack. Its methods local_addresses, connect_datagram, and route_datagram are now interface_addrs, datagram_connect, and route_connect; connect is unchanged.
+* **network:** the outbound grant is spelled egress, with no alias. kobako_runtime::network becomes kobako_runtime::egress and its Network becomes Egress; Grant::Network and GrantKind::Network become Grant::Egress and GrantKind::Egress.
 
 ### Features
 
@@ -25,6 +26,7 @@
 ### Code Refactoring
 
 * **network:** name a Mock's own addresses as the stack it stands for names them ([9a8be26](https://github.com/elct9620/kobako/commit/9a8be26dc06618138f07fab713eb16bb98eb52f0))
+* **network:** name the guest's outbound grant egress ([1f45462](https://github.com/elct9620/kobako/commit/1f45462167b77adead7474fe62a07dea4126dba4))
 * **runtime:** name the replaceable network beneath the socket layer Stack ([d6de568](https://github.com/elct9620/kobako/commit/d6de568fae7311a9148fe31d0d142256ba2878ce))
 * **runtime:** run a nameserver and an L7 proxy in the namespace, charging connections apart ([6f68749](https://github.com/elct9620/kobako/commit/6f687493302ec459067af015b876163460793443))
 * **runtime:** take the network stack and the resolver as two fields, dropping Backends ([684ba4c](https://github.com/elct9620/kobako/commit/684ba4cf9ac4f94f3659827d5b19d55f450cfe9c))
