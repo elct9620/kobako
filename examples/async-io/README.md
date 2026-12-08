@@ -23,6 +23,17 @@ c. Build the final result.
 
 Each guest runs on a thread kobako keeps. So a Fiber whose run waits inside a Service leaves its own Thread free for another Fiber's run. A Service waiting on scheduler-aware I/O thus yields the Fiber, and the reactor runs a peer meanwhile.
 
+A run waiting in a Service still holds its guest thread. A process keeps one for each CPU unless told otherwise, and a run past them waits its turn, so the script raises the count to `--count`:
+
+```ruby
+Kobako.max_guest_threads = [Kobako.max_guest_threads, options[:count]].max
+```
+
+| `--count 40 --latency 200`, 16 CPUs | Total |
+|---|---|
+| the default, 16 guest threads | 615 ms, three rounds of fetches |
+| raised to 40 | 208 ms, one round |
+
 ## Running
 
 The script uses `bundler/inline`, so it resolves its own dependencies on first run — no `Gemfile` is required in the working directory.
@@ -32,7 +43,7 @@ ruby examples/async-io/app.rb                  # async reactor, single thread
 ruby examples/async-io/app.rb --sequential     # blocking baseline
 ruby examples/async-io/app.rb --count 8 --latency 250
 ruby examples/async-io/app.rb --compute        # guests compute; runs serialize
-ASYNC_SCHEDULER_WORKER_POOL=true ruby examples/async-io/app.rb --compute --gvl release  # Ruby 4.0: runs overlap
+ruby examples/async-io/app.rb --compute --gvl release  # guests release the GVL; runs overlap
 ```
 
 From a clone of the kobako repository, prefix with `bundle exec` so the local checkout is used. CLI parsing runs before `bundler/inline`, so `--sequential` does not pull in the `async` dependency it would not use.
@@ -55,7 +66,7 @@ The async run starts every request and its fetch on one thread, then completes t
 
 ```
 $ ruby examples/async-io/app.rb --count 4 --latency 200
-mode: async reactor (single thread), gvl: hold, ruby 3.4.7, ASYNC_SCHEDULER_WORKER_POOL=false
+mode: async reactor (single thread), gvl: hold, ruby 3.4.7
 
 [+    2ms] [thread 664] [req 0] run:start
 [+    3ms] [thread 664] [req 0] fetch:start  resource/0
@@ -75,16 +86,15 @@ Every line carries the same thread id, so the four requests share one OS thread.
 
 ## Fiber Overlap
 
-Whether a run lets the Thread's other Fibers go on depends on what the run waits for. Five requests, each a 300 ms fetch or about 275 ms of guest compute:
+Whether a run lets the Thread's other Fibers go on depends on what the run waits for. Five requests, each a 300 ms fetch or about 275 ms of guest compute, on Ruby 3.4 and 4.0 alike:
 
-| Each run | Setup | Total for five |
+| Each run | `--gvl` | Total for five |
 |---|---|---|
-| waits in a Service | any Ruby, either `--gvl` | 302–304 ms |
-| computes in the guest | `--gvl hold`, with or without a worker pool | 1,373–1,384 ms |
-| computes in the guest | `--gvl release`, on Ruby 3.4 or without a worker pool | 1,362–1,384 ms |
-| computes in the guest | `--gvl release`, Ruby 4.0, worker pool | 286 ms |
+| waits in a Service | either | 302–304 ms |
+| computes in the guest | `hold` | 1,370–1,415 ms |
+| computes in the guest | `release` | 278–282 ms |
 
-A guest keeping the GVL leaves the Thread's other Fibers waiting until its run ends. A guest releasing it hands its wait to a scheduler offering `blocking_operation_wait`. Async offers that hook with its worker pool on Ruby 4.0, set by `ASYNC_SCHEDULER_WORKER_POOL=true`. A run hands its wait over only once its guest outlasts a short spin, so a brief run never needs the pool.
+A guest keeping the GVL leaves the Thread's other Fibers waiting until its run ends. A guest releasing it waits in a wait of Ruby's own, which the scheduler takes, so the reactor runs the other Fibers meanwhile. Async's worker pool (`ASYNC_SCHEDULER_WORKER_POOL=true`) changes neither row. On Windows only a scheduler offering `blocking_operation_wait` takes that wait.
 
 ### Runs Taking Turns
 
@@ -92,38 +102,53 @@ With the guest keeping the GVL, each run starts only once the one before it ends
 
 ```
 $ ruby examples/async-io/app.rb --compute
-mode: async reactor (single thread), gvl: hold, ruby 3.4.7, ASYNC_SCHEDULER_WORKER_POOL=false
+mode: async reactor (single thread), gvl: hold, ruby 3.4.7
 
-[+  276ms] [thread 672] [req 0] run:start
-[+  549ms] [thread 672] [req 0] run:done     -> work/0 => 4000000
-[+  550ms] [thread 672] [req 1] run:start
-[+  824ms] [thread 672] [req 1] run:done     -> work/1 => 4000000
-[+  824ms] [thread 672] [req 2] run:start
+[+  269ms] [thread 672] [req 0] run:start
+[+  536ms] [thread 672] [req 0] run:done     -> work/0 => 4000000
+[+  536ms] [thread 672] [req 1] run:start
+[+  807ms] [thread 672] [req 1] run:done     -> work/1 => 4000000
+[+  807ms] [thread 672] [req 2] run:start
 ...
-total wall time:         1374ms
-serialized would spend:  1367ms (count x latency)
+total wall time:         1332ms
+serialized would spend:  1344ms (count x latency)
 ```
 
 ### Runs Overlapping
 
-With the guest releasing the GVL to Async's worker pool on Ruby 4.0, all five runs start at once and end together. The total is one run:
+With the guest releasing the GVL, all five runs start at once and end together. The total is one run:
 
 ```
-$ ASYNC_SCHEDULER_WORKER_POOL=true ruby examples/async-io/app.rb --compute --gvl release
-mode: async reactor (single thread), gvl: release, ruby 4.0.10, ASYNC_SCHEDULER_WORKER_POOL=true
+$ ruby examples/async-io/app.rb --compute --gvl release
+mode: async reactor (single thread), gvl: release, ruby 3.4.7
 
-[+  275ms] [thread 688] [req 0] run:start
-[+  276ms] [thread 688] [req 1] run:start
+[+  270ms] [thread 672] [req 0] run:start
+[+  270ms] [thread 672] [req 1] run:start
 ...
-[+  276ms] [thread 688] [req 4] run:start
-[+  560ms] [thread 688] [req 0] run:done     -> work/0 => 4000000
-[+  560ms] [thread 688] [req 1] run:done     -> work/1 => 4000000
+[+  270ms] [thread 672] [req 4] run:start
+[+  549ms] [thread 672] [req 3] run:done     -> work/3 => 4000000
+[+  549ms] [thread 672] [req 1] run:done     -> work/1 => 4000000
 ...
-total wall time:          286ms
-serialized would spend:  1364ms (count x latency)
+total wall time:          280ms
+serialized would spend:  1338ms (count x latency)
 ```
 
 Both traces stay on one thread id: the overlap comes from the guests, never from more Ruby Threads.
+
+### Shorter Runs
+
+Runs shorter than these still overlap under `--gvl release`, only less. Each run keeps a part of its own on the Thread, about 40–80 µs in all, and only the rest overlaps, so the shorter the run, the more of it that part is. Eight Fibers each start one run on one Sandbox, on Ruby 3.4. Each ratio is eight runs alone over the eight together: 1 is one after another, 8 is all at once.
+
+| One run alone | Ratio with `release` | Ratio with `hold` |
+|---|---|---|
+| 94 µs | 1.9 | 0.7 |
+| 290 µs | 2.8–3.2 | 0.9 |
+| 760 µs | 5.1–5.3 | 1.0 |
+| 2.1 ms | 6.5–6.7 | 1.0 |
+| 6.9 ms | 7.2–7.5 | 1.0 |
+| 68 ms | 7.6–7.9 | 1.0 |
+
+A run of `--compute`, about 275 ms, sits past the last row, so its five runs overlap almost fully.
 
 ## Shared Sandbox
 

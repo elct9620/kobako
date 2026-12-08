@@ -140,7 +140,7 @@ Binding a host object with `Sandbox#bind("MyService::KV", object)` adds a capabi
 
 ## Puma vs Falcon
 
-Falcon is a Fiber-based reactor server, and Puma is a Thread-pool server. Puma with `--gvl release` is the fastest here, reaching about 6,400 req/s from `c=10`. These are perceived numbers for a sizing decision, hardware-dependent and outside the `rake bench` suite.
+Falcon is a Fiber-based reactor server, and Puma is a Thread-pool server. With `--gvl release`, both reach about 5,600 req/s from `c=10`. These are perceived numbers for a sizing decision, hardware-dependent and outside the `rake bench` suite.
 
 ```bash
 ruby examples/serverless/app.rb --type puma --gvl hold &    # or --type falcon, --gvl release
@@ -150,40 +150,40 @@ ab -n 3000 -c 100 'http://127.0.0.1:9292/hello?name=alice'    # also -c 1, 10, 5
 
 ### Measurement
 
-Both servers run single-process on macOS arm64, Ruby 3.4.7, YJIT off, kobako 0.32.0, with the default cache. Each request also pays one `req.params` Handle round-trip. Each cell is the median of three runs, alternating the four setups, with zero failed requests:
+Both servers run single-process on macOS arm64, Ruby 3.4.7, YJIT off, kobako 0.34.0, with the default cache. Each request also pays one `req.params` Handle round-trip. Each cell is the median of three runs, alternating the four setups, with zero failed requests. Runs vary by up to 15% at the same setting, so read a gap smaller than that as none:
 
 | Concurrency | Puma `hold` | Puma `release` |
 |-------------|-------------|----------------|
-| 1           | 4,370       | 4,210          |
-| 10          | 5,130       | 6,390          |
-| 50          | 5,070       | 6,320          |
-| 100         | 5,270       | 6,350          |
+| 1           | 4,130       | 3,510          |
+| 10          | 5,150       | 5,650          |
+| 50          | 5,040       | 5,390          |
+| 100         | 5,210       | 6,200          |
 
 | Concurrency | Falcon `hold` | Falcon `release` |
 |-------------|---------------|------------------|
-| 1           | 3,630         | 3,580            |
-| 10          | 4,380         | 4,400            |
-| 50          | 4,450         | 4,450            |
-| 100         | 4,490         | 4,230            |
+| 1           | 2,700         | 3,090            |
+| 10          | 3,600         | 5,610            |
+| 50          | 3,800         | 5,690            |
+| 100         | 3,920         | 5,580            |
 
 All four plateau from `c=10`, and past that more concurrency only lengthens the queue. Every p99 stays at 1 ms or less at `c=1`:
 
 | Setup | p99 at `c=10` | p99 at `c=50` | p99 at `c=100` |
 |---|---|---|---|
-| Puma `hold` | 3 ms | 11 ms | 24 ms |
-| Puma `release` | 2 ms | 20 ms | 24 ms |
-| Falcon `hold` | 3 ms | 16 ms | 30 ms |
-| Falcon `release` | 3 ms | 17 ms | 28 ms |
+| Puma `hold` | 2 ms | 19 ms | 31 ms |
+| Puma `release` | 3 ms | 21 ms | 22 ms |
+| Falcon `hold` | 4 ms | 21 ms | 30 ms |
+| Falcon `release` | 2 ms | 10 ms | 29 ms |
 
 ### GVL Modes
 
-`gvl: :release` drops the GVL while a guest runs, and only another Thread can use that time:
+`gvl: :release` drops the GVL while a guest runs, so the server can use that time elsewhere:
 
 | Server | What `release` changes |
 |---|---|
-| Puma | its Threads run guests in parallel, 20–25% more from `c=10` |
-| Falcon | nothing: one Thread runs every request, so its Fibers wait out each run |
+| Puma | its Threads run guests in parallel, 7–19% more from `c=10` |
+| Falcon | its Fibers overlap their runs, 42–56% more from `c=10` |
 
-A single request pays a small handoff under `release`, as `c=1` shows. Falcon gains no overlap even with a scheduler offering `blocking_operation_wait`. A run hands its wait to a scheduler only when its guest outlasts a short spin. These runs end long before.
+A guest releasing the GVL waits in a wait of Ruby's own, which a Fiber scheduler takes, so Falcon's one Thread runs other requests meanwhile. These runs are short, and a short run overlaps only in part, as the async-io demo's [Shorter Runs](../async-io/README.md#shorter-runs) measures. A single request pays a small handoff under `release` on Puma, as `c=1` shows.
 
-These scripts do no I/O, so no Fiber ever yields. A Service doing scheduler-aware I/O frees the Thread's other Fibers while its run waits. The [async-io demo](../async-io/README.md) shows that case.
+These scripts do no I/O. A Service doing scheduler-aware I/O frees the Thread's other Fibers while its run waits, with either `gvl:`. The [async-io demo](../async-io/README.md) shows that case.

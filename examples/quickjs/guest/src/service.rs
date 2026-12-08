@@ -9,12 +9,12 @@
 
 use std::cell::RefCell;
 
-use kobako_codec::msgpack::{Arguments, Decoder, Encode, Encoder};
 use kobako_core::proxy::DispatchError;
 use kobako_core::YieldReply;
 use kobako_transport::envelope::{ErrorRecord, Target, TRANSPORT_ERROR};
-use rquickjs::{Array, Ctx, Exception, Function, IntoJs, Persistent, Result, Value as JsValue};
+use rquickjs::{Array, Ctx, Function, IntoJs, Persistent, Result, Value as JsValue};
 
+use crate::convert::ReadError;
 use crate::engine::{self, error_record};
 
 thread_local! {
@@ -52,20 +52,7 @@ pub(crate) fn call<'js>(
     kwargs: JsValue<'js>,
 ) -> Result<Array<'js>> {
     let bridge = engine::bridge(&ctx)?;
-    let args = args
-        .iter::<JsValue>()
-        .map(|arg| bridge.to_wire(&ctx, &arg?))
-        .collect::<Result<Vec<_>>>()?;
-    let mut keywords = Vec::new();
-    if let Some(object) = kwargs.as_object() {
-        for entry in object.props::<String, JsValue>() {
-            let (name, value) = entry?;
-            keywords.push((name, bridge.to_wire(&ctx, &value)?));
-        }
-    }
-    let payload = Arguments::new(args, keywords)
-        .encode()
-        .map_err(|err| Exception::throw_type(&ctx, &format!("cannot send the arguments: {err}")))?;
+    let payload = bridge.encode_call(&ctx, &args, &kwargs)?;
 
     let path;
     let target = if kind == 0 {
@@ -84,9 +71,10 @@ pub(crate) fn call<'js>(
     drop(open);
 
     let answer: (&str, JsValue<'js>, Option<String>) = match reply {
-        Ok(body) => match Decoder::new(&body).read_sole_value() {
-            Ok(value) => ("ok", bridge.to_js(&ctx, value)?, None),
-            Err(err) => (
+        Ok(body) => match bridge.decode(&ctx, &body) {
+            Ok(value) => ("ok", value, None),
+            Err(ReadError::Js(err)) => return Err(err),
+            Err(ReadError::Wire(err)) => (
                 "transport",
                 JsValue::new_null(ctx.clone()),
                 Some(format!("unreadable reply: {err}")),
@@ -127,27 +115,29 @@ pub(crate) fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
     let Some(block) = block else {
         return error("LocalJumpError", "no block given (yield)");
     };
-    let values = match Decoder::new(args).read_sole_value() {
-        Ok(kobako_codec::msgpack::Value::Array(values)) => values,
-        _ => return error(TRANSPORT_ERROR, "the block arguments are unreadable"),
+    let bridge = match engine::bridge(&ctx) {
+        Ok(bridge) => bridge,
+        Err(err) => return YieldReply::Error(error_record(&ctx, err)),
+    };
+    let values = match bridge.decode_elements(&ctx, args) {
+        Ok(values) => values,
+        Err(ReadError::Js(err)) => return YieldReply::Error(error_record(&ctx, err)),
+        Err(ReadError::Wire(_)) => {
+            return error(TRANSPORT_ERROR, "the block arguments are unreadable")
+        }
     };
 
     let result = (|| {
-        let bridge = engine::bridge(&ctx)?;
         let block = block.restore(&ctx)?;
         let mut call = rquickjs::function::Args::new(ctx.clone(), values.len());
         for value in values {
-            call.push_arg(bridge.to_js(&ctx, value)?)?;
+            call.push_arg(value)?;
         }
         let value: JsValue = call.apply(&block)?;
-        bridge.to_wire(&ctx, &value)
+        bridge.encode(&ctx, &value)
     })();
-    match result.map(|value| Encoder::encode(&value)) {
-        Ok(Ok(payload)) => YieldReply::Ok(payload),
-        Ok(Err(err)) => error(
-            TRANSPORT_ERROR,
-            &format!("cannot send the block value: {err}"),
-        ),
+    match result {
+        Ok(payload) => YieldReply::Ok(payload),
         Err(err) => YieldReply::Error(error_record(&ctx, err)),
     }
 }

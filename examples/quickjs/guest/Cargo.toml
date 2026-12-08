@@ -25,14 +25,14 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The guest ABI contract: `Guest`, `export_guest!`, and `proxy::dispatch`.
-kobako-core = "0.22"
+kobako-core = "0.24"
 
 # The Envelope's types: a Call's target and the error records an answer
 # carries.
-kobako-transport = "0.22"
+kobako-transport = "0.24"
 
 # The MessagePack payload the Ruby gem reads and writes.
-kobako-codec = "0.22"
+kobako-codec = "0.24"
 
 # QuickJS through rquickjs, which bundles quickjs-ng and fetches a wasi-sdk
 # to compile it for wasm32-wasip1.

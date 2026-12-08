@@ -36,11 +36,11 @@ When the plugin returns the note, the host resolves the returned Handle to the v
 
 ## Guest Binary
 
-The 0.22 crates release together with kobako 0.32.0, so the host runs the default Guest Binary from that [GitHub Release](https://github.com/elct9620/kobako/releases/tag/v0.32.0).
+The 0.24 crates release together with kobako 0.34.0, so the host runs the default Guest Binary from that [GitHub Release](https://github.com/elct9620/kobako/releases/tag/v0.34.0).
 
 ```bash
 cd examples/plugin-rs
-curl -LO https://github.com/elct9620/kobako/releases/download/v0.32.0/kobako-0.32.0.wasm
+curl -LO https://github.com/elct9620/kobako/releases/download/v0.34.0/kobako-0.34.0.wasm
 ```
 
 ## Running
@@ -49,16 +49,16 @@ The host takes the Guest Binary first and an optional plugin source second.
 
 ```bash
 # Default plugin: opens the seeded "welcome" note, edits it, iterates its tags
-cargo run -- kobako-0.32.0.wasm
+cargo run -- kobako-0.34.0.wasm
 
 # Your own plugin as the second argument
-cargo run -- kobako-0.32.0.wasm 'Notes::Store.open("draft").tag("idea")'
+cargo run -- kobako-0.34.0.wasm 'Notes::Store.open("draft").tag("idea")'
 
 # A Service misuse surfaces in the plugin as a rescuable Kobako::ServiceError
-cargo run -- kobako-0.32.0.wasm 'begin; Notes::Store.frobnicate; rescue => e; e.class.to_s; end'
+cargo run -- kobako-0.34.0.wasm 'begin; Notes::Store.frobnicate; rescue => e; e.class.to_s; end'
 
 # An uncaught guest exception comes back as a decoded failure, exit code 1
-cargo run -- kobako-0.32.0.wasm 'raise ArgumentError, "boom"'
+cargo run -- kobako-0.34.0.wasm 'raise ArgumentError, "boom"'
 ```
 
 ## Plugin Reach
@@ -97,6 +97,6 @@ This example is a standalone cargo workspace on the crates.io release, so it bui
 
 | Needs | Source |
 |---|---|
-| the crates | crates.io, `kobako = "0.22"` |
+| the crates | crates.io, `kobako = "0.24"` |
 | the Guest Binary | the GitHub Release, the only artifact downloaded |
 | Rust | 1.98, inherited from the SDK |

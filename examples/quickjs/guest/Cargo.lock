@@ -55,9 +55,9 @@ dependencies = [
 
 [[package]]
 name = "kobako-codec"
-version = "0.22.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80d17e6dfff6cf7d03674310a848777465277c47d7d7399ee941114aa75152b9"
+checksum = "5617df355ea140d6eac00d256f86bab2b1249827061cecec4bd4687539f3c57b"
 dependencies = [
  "kobako-transport",
  "rmp",
@@ -65,9 +65,9 @@ dependencies = [
 
 [[package]]
 name = "kobako-core"
-version = "0.22.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2cc24a25cb5ab559c83dc1e37a782453b29534526c71dce0c112597cd885319"
+checksum = "137bcc6b84d883296c7a8f8eefe284814c02c28c493d2ac5faf68e2c452e2690"
 dependencies = [
  "kobako-transport",
 ]
@@ -84,9 +84,9 @@ dependencies = [
 
 [[package]]
 name = "kobako-transport"
-version = "0.22.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9dd16f7325859a37481c303f070a7a8a21c2310a7df147fc02f1d54e1a47b6ff"
+checksum = "3cba0c00591262525fe0ca25b6b90d9f47d31bf13547d39007848bd2f0c15a4d"
 
 [[package]]
 name = "num-traits"

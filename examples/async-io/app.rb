@@ -18,12 +18,17 @@
 # The guest keeps every line of the request's logic; the host only owns the
 # I/O. Many Fibers may run on one Sandbox at once, as on many Threads.
 #
+# A run waiting in a Service still holds its guest thread, and a process
+# keeps one for each CPU unless told otherwise; a run past them waits its
+# turn. A host whose runs mostly wait therefore raises
+# Kobako.max_guest_threads to the runs it means to keep in flight, as this
+# one does to --count.
+#
 # A run spent computing in the guest is another matter. While the guest
 # keeps the GVL, the Thread's other Fibers wait until the run ends. A guest
-# releasing it (--gvl release) hands its wait to a scheduler offering
-# `blocking_operation_wait`, which Async does on Ruby 4.0 with its worker
-# pool (ASYNC_SCHEDULER_WORKER_POOL=true); only then do computing runs
-# overlap. --compute shows each case.
+# releasing it (--gvl release) waits in a wait of Ruby's own, which the
+# scheduler takes, so computing runs overlap; on Windows only a scheduler
+# offering `blocking_operation_wait` takes it. --compute shows each case.
 #
 # The fetch latency is SIMULATED with `sleep` (intercepted by the fiber
 # scheduler under Async) — the point is the concurrency structure, not a
@@ -35,7 +40,7 @@
 #   ruby examples/async-io/app.rb --sequential      # blocking baseline
 #   ruby examples/async-io/app.rb --count 8 --latency 250
 #   ruby examples/async-io/app.rb --compute         # guests compute; runs serialize
-#   ASYNC_SCHEDULER_WORKER_POOL=true ruby examples/async-io/app.rb --compute --gvl release
+#   ruby examples/async-io/app.rb --compute --gvl release  # runs overlap
 #
 # Parsing CLI flags before bundler/inline runs is deliberate: --sequential
 # needs no reactor, so the `async` gem is only added to the inline Gemfile
@@ -73,7 +78,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.32.0"
+  gem "kobako", "~> 0.34.0"
   gem "async", "~> 2.46" unless options[:sequential]
 end
 
@@ -190,11 +195,14 @@ module AsyncIO
   end
 end
 
+# Every request's run waits in the Service at once, so each needs a guest
+# thread of its own; fewer, and the requests past them queue.
+Kobako.max_guest_threads = [Kobako.max_guest_threads, options[:count]].max
+
 timeline = AsyncIO::Timeline.new
 sandbox = AsyncIO.build_sandbox(AsyncIO::Fetcher.new(options[:latency], timeline), options[:gvl].to_sym)
 entrypoint = options[:compute] ? :Compute : :Request
 mode = options[:sequential] ? "sequential (blocking)" : "async reactor (single thread)"
-pool = ENV.fetch("ASYNC_SCHEDULER_WORKER_POOL", "false")
 
 # A computing run takes as long as it takes, so one run alone is the unit
 # the serialized total is counted in.
@@ -207,7 +215,7 @@ latency_ms =
 
 work = options[:compute] ? "guest compute (#{latency_ms.round}ms alone)" : "~#{options[:latency]}ms simulated fetch"
 puts "async-io demo: #{options[:count]} requests, #{work} each"
-puts "mode: #{mode}, gvl: #{options[:gvl]}, ruby #{RUBY_VERSION}, ASYNC_SCHEDULER_WORKER_POOL=#{pool}"
+puts "mode: #{mode}, gvl: #{options[:gvl]}, ruby #{RUBY_VERSION}"
 puts
 
 runner = options[:sequential] ? :run_sequential : :run_async

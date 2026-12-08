@@ -62,7 +62,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.32.0"
+  gem "kobako", "~> 0.34.0"
   gem "rack", "~> 3.2"
   gem "rackup", "~> 2.3"
   gem options[:type]

@@ -64,9 +64,7 @@ pub fn invoke(sandbox: &Sandbox, body: &[u8]) -> Result<Vec<u8>, String> {
             // capability is issued by the table the verb is about to
             // create, so the payload cannot be finished before then.
             RunPayload::from_fn(move |handles| {
-                let id = handles
-                    .alloc(Arc::new(Session::new(scoped, b"req/".to_vec())))
-                    .expect("an invocation's first Handle fits its table");
+                let id = handles.alloc(Arc::new(Session::new(scoped, b"req/".to_vec())))?;
                 Ok(EntryRequest {
                     body: body.to_vec(),
                     env: id,

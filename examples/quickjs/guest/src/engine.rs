@@ -8,7 +8,6 @@
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
-use kobako_codec::msgpack::{Arguments, Decode, Encoder};
 use kobako_core::{sandbox_panic, Outcome, Preamble, Run};
 use kobako_transport::envelope::{
     ErrorRecord, Origin, Panic, Snippet, BOOT_ERROR, BYTECODE_ERROR, NO_SERVICE_ERROR,
@@ -23,7 +22,7 @@ use rquickjs::{
     qjs, Context, Ctx, Error, Function, Object, Persistent, Runtime, Symbol, Value as JsValue,
 };
 
-use crate::convert::Bridge;
+use crate::convert::{Bridge, ReadError};
 
 thread_local! {
     /// The context of the invocation in progress, for the yield downcall,
@@ -49,34 +48,33 @@ pub(crate) fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome {
 /// The `run` operation: call the global the Run names with its arguments.
 /// An object answering `call` is called through it, as the mruby guest
 /// calls an entrypoint constant.
+/// The arguments are read inside the context, since they arrive as the
+/// JavaScript values they become.
 pub(crate) fn run(preamble: Preamble, run: Run) -> Outcome {
-    let arguments = match Arguments::decode(&run.payload) {
-        Ok(arguments) => arguments,
-        Err(err) => {
-            return Outcome::Panic(sandbox_panic(
-                SANDBOX_ERROR,
-                format!("unreadable invocation argument: {err}"),
-            ))
-        }
-    };
     invoke(&preamble, move |ctx| {
+        let read = bridge(ctx)
+            .map_err(ReadError::Js)
+            .and_then(|bridge| bridge.decode_arguments(ctx, &run.payload));
+        let (positional, keywords) = match read {
+            Ok(arguments) => arguments,
+            Err(ReadError::Js(err)) => return Err(panic(ctx, err)),
+            Err(ReadError::Wire(err)) => {
+                return Err(sandbox_panic(
+                    SANDBOX_ERROR,
+                    format!("unreadable invocation argument: {err}"),
+                ))
+            }
+        };
         let entry = entrypoint(ctx, &run.entrypoint)?;
         let (function, this) = callable(ctx, entry, &run.entrypoint)?;
         let called = (|| {
-            let bridge = bridge(ctx)?;
-            let mut args = Args::new(ctx.clone(), arguments.args.len() + 1);
+            let mut args = Args::new(ctx.clone(), positional.len() + 1);
             args.this(this)?;
-            for arg in arguments.args {
-                args.push_arg(bridge.to_js(ctx, arg)?)?;
+            for arg in positional {
+                args.push_arg(arg)?;
             }
-            if !arguments.kwargs.is_empty() {
-                let pairs = arguments
-                    .kwargs
-                    .into_iter()
-                    .map(|(name, value)| (kobako_codec::msgpack::Value::Sym(name), value));
-                args.push_arg(
-                    bridge.to_js(ctx, kobako_codec::msgpack::Value::Map(pairs.collect()))?,
-                )?;
+            if let Some(keywords) = keywords {
+                args.push_arg(keywords)?;
             }
             args.apply::<JsValue>(&function)
         })();
@@ -287,18 +285,12 @@ fn settle<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<JsValue<'js>, Pani
 /// The Outcome carrying `value`, or a Sandbox failure when it has no wire
 /// form.
 fn answer<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<Outcome, Panic> {
-    let wire = bridge(ctx).and_then(|bridge| bridge.to_wire(ctx, &value));
-    let wire = wire.map_err(|err| {
+    let written = bridge(ctx).and_then(|bridge| bridge.encode(ctx, &value));
+    written.map(Outcome::Ok).map_err(|err| {
         let record = error_record(ctx, err);
         sandbox_panic(
             SANDBOX_ERROR,
             format!("failed to write the invocation value: {}", record.message),
-        )
-    })?;
-    Encoder::encode(&wire).map(Outcome::Ok).map_err(|err| {
-        sandbox_panic(
-            SANDBOX_ERROR,
-            format!("failed to write the invocation value: {err}"),
         )
     })
 }

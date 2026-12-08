@@ -27,7 +27,7 @@ beni = "0.27.0"
 # The mruby harness, for `dispatch` and the `Target` / `DispatchError` its
 # signature names. Named without features, so the bundled codec stays out:
 # reaching the wire does not mean inheriting a schema.
-kobako-mruby = "0.22"
+kobako-mruby = "0.24"
 
 # The schema's encoder. Hand-annotated structs rather than a `.proto`
 # plus `prost-build`, so building this example needs no `protoc` — the

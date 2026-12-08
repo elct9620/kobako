@@ -240,7 +240,7 @@ impl ValueReceiver for Store {
             // rides the wire as an opaque token, never a serialized copy.
             // The table issues the id; this schema decides it is spelled
             // `Value::Handle`.
-            ("open", [Value::Str(id)]) => handles.alloc(self.open(id)).map(Value::Handle),
+            ("open", [Value::Str(id)]) => Ok(Value::Handle(handles.alloc(self.open(id))?)),
             ("open", _) => Err(Fault::new(
                 FaultKind::Argument,
                 "Notes::Store.open takes one String note id",

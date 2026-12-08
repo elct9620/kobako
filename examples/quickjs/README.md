@@ -3,7 +3,7 @@
 The Ruby gem drives any Guest Binary that speaks the kobako ABI, so the guest's language is its own choice. Here `guest/` replaces the whole mruby guest with QuickJS, and the host registers Services, Mounts, and snippets exactly as it would for mruby.
 
 ```
-app.rb (gem 0.32)                       guest/ (wasm32-wasip1 cdylib)
+app.rb (gem 0.34)                       guest/ (wasm32-wasip1 cdylib)
   bind / mount / preload                  kobako-core    the ABI exports
   eval / run          ── downcall ──>     rquickjs       QuickJS (quickjs-ng)
   Service             <── upcall ───      kobako-codec   MessagePack payloads

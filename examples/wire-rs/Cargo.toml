@@ -23,11 +23,11 @@ publish = false
 # The core envelope both sides share — the Preamble, the Call and its
 # Reply, the Outcome. Named directly because a host assembled by hand
 # speaks it directly; the SDK is what hides this tier behind a Sandbox.
-kobako-transport = "0.22"
+kobako-transport = "0.24"
 
 # The payload schema, and only that. Separate from the envelope above so
 # a host on another schema replaces this line alone.
-kobako-codec = "0.22"
+kobako-codec = "0.24"
 
-kobako-runtime = "0.22"
-kobako-wasmtime = "0.22"
+kobako-runtime = "0.24"
+kobako-wasmtime = "0.24"

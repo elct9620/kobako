@@ -32,13 +32,23 @@ The host drives one `#eval`-equivalent invocation. Its `Preamble` binds a `MySer
 
 The Ruby gem's `Transport::Dispatcher` pins the same first rule. The SDK layers its glue on top of this seam, and `plugin-rs` shows it from the other side. That glue is the Handle table for non-wire values, block yields, snippet replay, and seal-once registration. Reach for the SDK unless you need this level of control.
 
+## Payload
+
+`kobako-codec` reads and writes the bytes, and hands each value it reads to a `Visitor` the host writes. So the host builds only what it keeps, with no value tree in between. `src/payload.rs` holds this host's three.
+
+| Visitor | Makes | Because |
+|---|---|---|
+| `Raw` | one value as its own bytes | the store hands back what the guest sent, unread |
+| `Arguments` | the Call's `[args, kwargs]` frame, each argument a `Raw` | a method decides what its arguments must be |
+| `Inspect` | Ruby's `#inspect` text | the readout prints values and keeps none |
+
 ## Guest Binary
 
-The 0.22 crates release together with kobako 0.32.0, so the host runs the default Guest Binary from that [GitHub Release](https://github.com/elct9620/kobako/releases/tag/v0.32.0).
+The 0.24 crates release together with kobako 0.34.0, so the host runs the default Guest Binary from that [GitHub Release](https://github.com/elct9620/kobako/releases/tag/v0.34.0).
 
 ```bash
 cd examples/wire-rs
-curl -LO https://github.com/elct9620/kobako/releases/download/v0.32.0/kobako-0.32.0.wasm
+curl -LO https://github.com/elct9620/kobako/releases/download/v0.34.0/kobako-0.34.0.wasm
 ```
 
 ## Running
@@ -47,14 +57,14 @@ The host takes the Guest Binary first and an optional mruby source second.
 
 ```bash
 # Default demo: a store round-trip, a rescued Service fault, and a miss
-cargo run -- kobako-0.32.0.wasm
+cargo run -- kobako-0.34.0.wasm
 
 # Your own mruby source as the second argument
-cargo run -- kobako-0.32.0.wasm 'MyService::KV.set("n", 41); MyService::KV.get("n") + 1'
+cargo run -- kobako-0.34.0.wasm 'MyService::KV.set("n", 41); MyService::KV.get("n") + 1'
 
 # A guest failure comes back as a decoded Panic; an engine fault as a trap
-cargo run -- kobako-0.32.0.wasm 'raise ArgumentError, "boom"'
-cargo run -- kobako-0.32.0.wasm 'loop { }'   # trips the 5s wall-clock cap
+cargo run -- kobako-0.34.0.wasm 'raise ArgumentError, "boom"'
+cargo run -- kobako-0.34.0.wasm 'loop { }'   # trips the 5s wall-clock cap
 ```
 
 ## Options

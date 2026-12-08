@@ -26,7 +26,10 @@
 //!
 //! A Fault is typed on the envelope rather than encoded in the payload,
 //! so refusing a call reaches no codec at all — the half of this example
-//! a host speaking another schema would keep unchanged.
+//! a host speaking another schema would keep unchanged. The other half,
+//! what the payload bytes become, is `payload`.
+
+mod payload;
 
 use std::collections::HashMap;
 use std::env;
@@ -35,15 +38,17 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kobako_codec::msgpack::{Arguments, Decode, Decoder, Encoder, Value};
+use kobako_codec::msgpack::from_slice;
 use kobako_runtime::{
-    Capture, Completion, DispatchHandler, Entry, InvokeError, Profile, Runtime, SetupError,
-    Snapshot, Trap, Yielder,
+    Answer, Capture, Completion, DispatchHandler, Entry, Exception, InvokeError, Profile, Runtime,
+    SetupError, Snapshot, Trap, Yielder,
 };
 use kobako_transport::envelope::{
     Bindings, Call, CallReply, Fault, FaultKind, Outcome, Panic, Preamble, Target,
 };
 use kobako_wasmtime::{Config, Driver};
+
+use payload::{Arguments, Raw};
 
 /// Demo source when none is given on the command line: a round-trip
 /// through the store, a rescued Service fault, and a miss returning
@@ -99,7 +104,8 @@ fn main() -> ExitCode {
         paths: vec!["MyService::KV".to_string()],
     };
     let handler = Arc::new(KvHandler::default());
-    // No Grant: this host mounts no filesystem for the guest.
+    // No Grant: this host mounts no filesystem for the guest. No Recorder:
+    // it samples no run for a trace.
     let snapshot = driver.invoke(
         Entry::Eval {
             source: source.as_bytes(),
@@ -107,6 +113,7 @@ fn main() -> ExitCode {
         &preamble,
         Some(handler.clone()),
         &[],
+        None,
     );
 
     let exit = match snapshot {
@@ -130,23 +137,24 @@ fn main() -> ExitCode {
     // The store outlives the invocation on the host side — the state the
     // guest mutated through dispatch is ordinary host state now.
     for (key, value) in handler.entries() {
-        println!("host store: {key:?} => {}", render(&value));
+        println!("host store: {key:?} => {}", value.inspect());
     }
     exit
 }
 
 /// An in-process key-value store exposed to the guest as `MyService::KV`
-/// — the host side of every dispatch the demo source makes.
+/// — the host side of every dispatch the demo source makes. It keeps each
+/// value as the bytes the guest sent, since it only ever hands them back.
 #[derive(Default)]
 struct KvHandler {
-    store: Mutex<HashMap<String, Value>>,
+    store: Mutex<HashMap<String, Raw>>,
 }
 
 impl KvHandler {
     /// Snapshot of the store for the post-invocation readout.
-    fn entries(&self) -> Vec<(String, Value)> {
+    fn entries(&self) -> Vec<(String, Raw)> {
         let store = self.lock_store();
-        let mut entries: Vec<(String, Value)> =
+        let mut entries: Vec<(String, Raw)> =
             store.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         entries.sort_by(|(a, _), (b, _)| a.cmp(b));
         entries
@@ -169,7 +177,7 @@ impl KvHandler {
         if path != "MyService::KV" {
             return fault(FaultKind::Undefined, format!("unknown constant {path}"));
         }
-        let arguments = match Arguments::decode(call.payload) {
+        let arguments = match from_slice::<Arguments>(call.payload) {
             Ok(arguments) => arguments,
             Err(err) => {
                 return fault(
@@ -184,20 +192,22 @@ impl KvHandler {
                 "KV methods accept no keyword arguments",
             );
         }
-        match (call.method, arguments.args.as_slice()) {
-            ("get", [Value::Str(key)]) => {
-                let value = self.lock_store().get(key).cloned().unwrap_or(Value::Nil);
-                ok(&value)
+        // Only the key is read; the value stays the bytes it arrived as.
+        let key = arguments.args.first().and_then(Raw::text);
+        match (call.method, key, arguments.args.as_slice()) {
+            ("get", Some(key), [_]) => {
+                let value = self.lock_store().get(&key).cloned();
+                ok(value.unwrap_or_else(Raw::nil))
             }
-            ("set", [Value::Str(key), value]) => {
-                self.lock_store().insert(key.clone(), value.clone());
-                ok(value)
+            ("set", Some(key), [_, value]) => {
+                self.lock_store().insert(key, value.clone());
+                ok(value.clone())
             }
-            ("get" | "set", _) => fault(
+            ("get" | "set", _, _) => fault(
                 FaultKind::Argument,
                 "get takes one String key; set takes a String key and a value",
             ),
-            (method, _) => fault(
+            (method, _, _) => fault(
                 FaultKind::Undefined,
                 format!("method :{method} is not a Service method"),
             ),
@@ -207,7 +217,7 @@ impl KvHandler {
     /// A poisoned lock only means a previous holder panicked; the map
     /// itself is still usable, and the never-fail dispatch contract
     /// outranks poisoning hygiene here.
-    fn lock_store(&self) -> std::sync::MutexGuard<'_, HashMap<String, Value>> {
+    fn lock_store(&self) -> std::sync::MutexGuard<'_, HashMap<String, Raw>> {
         self.store
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -215,26 +225,28 @@ impl KvHandler {
 }
 
 impl DispatchHandler for KvHandler {
-    /// `None` is reserved for "the handler itself failed"; this handler
+    /// `Err` is reserved for "the handler itself failed"; this handler
     /// reifies every failure as a fault Reply instead, so the guest always
-    /// receives an answer.
+    /// receives an answer. A fault here is the store's own refusal, with no
+    /// host exception behind it for a trace to keep.
     ///
     /// The envelope is already decoded on the way in and encoded on the
     /// way out, so there is no longer a malformed-Call arm here — a Call
     /// the runtime could not read never reaches a handler.
-    fn dispatch(&self, call: Call<'_>, _yielder: &mut dyn Yielder) -> Option<CallReply> {
-        Some(self.handle(&call))
+    fn dispatch(
+        &self,
+        call: Call<'_>,
+        _yielder: &mut dyn Yielder,
+    ) -> Result<Answer, Option<Exception>> {
+        Ok(Answer::new(self.handle(&call)))
     }
 }
 
-/// A successful Reply carrying one value under this host's payload
-/// schema. A value the wire cannot carry back — nested past the depth cap
-/// — folds into a fault like every other failure.
-fn ok(value: &Value) -> CallReply {
-    match Encoder::encode(value) {
-        Ok(bytes) => CallReply::Ok(bytes),
-        Err(err) => fault(FaultKind::Runtime, format!("value not encodable: {err}")),
-    }
+/// A successful Reply carrying one value under this host's payload schema.
+/// The value arrived through the decoder, which bounds its nesting, so its
+/// bytes need no second check on the way back.
+fn ok(value: Raw) -> CallReply {
+    CallReply::Ok(value.into_bytes())
 }
 
 /// A refusal. Typed on the envelope, so the category and the message are
@@ -259,9 +271,9 @@ fn report_snapshot(snapshot: &Snapshot) -> ExitCode {
         // The runtime already read the envelope's arm; only the ok arm's
         // body is this host's schema to read.
         Completion::Outcome(outcome) => match outcome {
-            Outcome::Ok(body) => match Decoder::new(body).read_sole_value() {
-                Ok(value) => {
-                    println!("=> {}", render(&value));
+            Outcome::Ok(body) => match payload::inspect(body) {
+                Ok(text) => {
+                    println!("=> {text}");
                     ExitCode::SUCCESS
                 }
                 Err(err) => {
@@ -343,31 +355,4 @@ fn report_setup_error(setup: &SetupError) {
         _ => "setup failed",
     };
     eprintln!("{kind}: {setup}");
-}
-
-/// Render a decoded wire `Value` in Ruby `#inspect` style, so the
-/// printed result reads like what the guest script returned.
-fn render(value: &Value) -> String {
-    match value {
-        Value::Nil => "nil".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Int(n) => n.to_string(),
-        Value::UInt(n) => n.to_string(),
-        Value::Float(f) => f.to_string(),
-        Value::Str(s) => format!("{s:?}"),
-        Value::Bin(bytes) => format!("<{} binary bytes>", bytes.len()),
-        Value::Array(items) => {
-            let inner: Vec<String> = items.iter().map(render).collect();
-            format!("[{}]", inner.join(", "))
-        }
-        Value::Map(pairs) => {
-            let inner: Vec<String> = pairs
-                .iter()
-                .map(|(k, v)| format!("{} => {}", render(k), render(v)))
-                .collect();
-            format!("{{{}}}", inner.join(", "))
-        }
-        Value::Sym(name) => format!(":{name}"),
-        Value::Handle(id) => format!("#<Kobako::Handle {id}>"),
-    }
 }

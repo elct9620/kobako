@@ -161,18 +161,18 @@ dependencies = [
 
 [[package]]
 name = "kobako-core"
-version = "0.22.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2cc24a25cb5ab559c83dc1e37a782453b29534526c71dce0c112597cd885319"
+checksum = "137bcc6b84d883296c7a8f8eefe284814c02c28c493d2ac5faf68e2c452e2690"
 dependencies = [
  "kobako-transport",
 ]
 
 [[package]]
 name = "kobako-mruby"
-version = "0.22.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c793a761d1bcf16a998429ce3d355efa27d9d5d0a6ba00bd2778f0c63d88e21"
+checksum = "023f0e5fd7757f57f258a036d280333df6e8342002af7fb5af53292a71d52c92"
 dependencies = [
  "beni",
  "kobako-core",
@@ -181,9 +181,9 @@ dependencies = [
 
 [[package]]
 name = "kobako-transport"
-version = "0.22.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9dd16f7325859a37481c303f070a7a8a21c2310a7df147fc02f1d54e1a47b6ff"
+checksum = "3cba0c00591262525fe0ca25b6b90d9f47d31bf13547d39007848bd2f0c15a4d"
 
 [[package]]
 name = "kv"
