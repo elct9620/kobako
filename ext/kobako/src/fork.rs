@@ -8,7 +8,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kobako_runtime::filesystem::Bind;
-use magnus::{function, prelude::*, Error as MagnusError, RModule, Ruby, Value};
+use magnus::rb_sys::{AsRawId, AsRawValue};
+use magnus::{function, prelude::*, Error as MagnusError, Module, RModule, Ruby, Value};
 
 use super::run;
 
@@ -46,14 +47,24 @@ pub(crate) fn tell_pitchfork_past_trust(ruby: &Ruby) {
     if kobako_runtime::net::first_trusted_host().is_none() || TOLD.load(Ordering::Relaxed) {
         return;
     }
-    let info = ruby
-        .class_object()
-        .const_get::<_, RModule>("Pitchfork")
-        .and_then(|pitchfork| pitchfork.const_get::<_, Value>("Info"));
-    if let Ok(info) = info {
+    let info = defined_under(ruby, ruby.class_object(), "Pitchfork")
+        .and_then(RModule::from_value)
+        .and_then(|pitchfork| defined_under(ruby, pitchfork, "Info"));
+    if let Some(info) = info {
         TOLD.store(true, Ordering::Relaxed);
         let _: Result<Value, _> = info.funcall("no_longer_fork_safe!", ());
     }
+}
+
+/// The constant `name` under `module`, looked up only once it is defined:
+/// the run ends here even as a `Thread#kill` unwinds its `Thread`, where
+/// an exception Ruby raised and rescued would stand in for the kill.
+fn defined_under(ruby: &Ruby, module: impl Module + AsRawValue, name: &str) -> Option<Value> {
+    let id = ruby.intern(name);
+    // SAFETY: both are live Ruby values, and the check raises nothing nor
+    // loads an autoload.
+    let defined = unsafe { rb_sys::rb_const_defined(module.as_raw(), id.as_raw()) } != 0;
+    defined.then(|| module.const_get(id).ok()).flatten()
 }
 
 /// Raise for a fork on macOS once the system verified a certificate.

@@ -78,6 +78,27 @@ class TestE2EForkAfterHttps < Minitest::Test
     print [before, Pitchfork::Info.told].inspect
   RUBY
 
+  # A run killed as its guest computes, once a guest's HTTPS had the system
+  # verify a certificate, so its end tells Pitchfork as the kill unwinds.
+  KILL_AFTER_HTTPS = <<~RUBY.freeze
+    #{HTTPS_PRELUDE}
+    web.eval(request)
+    started = Queue.new
+    computing = Kobako::Sandbox.new(wasm_path: WASM, timeout: 30).bind("Started", -> { started << true })
+    runner = Thread.new { computing.eval("Started.call; loop { }") }
+    runner.report_on_exception = false
+    started.pop
+    runner.kill.join
+    print runner.status.inspect
+  RUBY
+
+  # @behavior S-242
+  def test_a_kill_after_a_guests_https_ends_the_thread_as_a_kill
+    assert_equal "false", run_forking_child(KILL_AFTER_HTTPS),
+                 "a Thread#kill of a Thread whose run computes, after a guest's HTTPS had the system verify a " \
+                 "certificate, must end that Thread as killed, its status false, rather than raise in its place"
+  end
+
   # @behavior S-241
   def test_a_guests_https_on_macos_tells_pitchfork_once
     skip "only macOS verifies through services a forked child loses" unless RUBY_PLATFORM.include?("darwin")
