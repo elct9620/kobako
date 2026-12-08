@@ -700,7 +700,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and an endpoint where a server listens |
+| Given | a Sandbox whose sample rate is one, and an endpoint whose peer takes the connect |
 | When | the guest opens a TCPSocket there |
 | Then | a `net:connect` entry carries the address the guest named. Its exit carries the real address it dialed and no exception |
 

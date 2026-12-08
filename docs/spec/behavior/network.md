@@ -829,7 +829,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script builds a request with `basic_auth` and `set_form_data`, sends it, and reads the response's helpers |
 | Then | the server reads the form and the Basic credentials. `content_type`, `key?`, `delete`, `content_length`, `header`, and `code_type` answer as CRuby's, and `http_version` answers `"1.1"` |
 
@@ -865,7 +865,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers once the script closes its write side |
+| Given | a TCP endpoint naming a peer that answers once the script closes its write side |
 | When | the script selects the socket to read, closes its write side, and selects again. Then it selects `$stdout` and the socket to write |
 | Then | `TCPSocket` descends from `IPSocket`, `BasicSocket`, and `IO`, and its `fileno` is an Integer. The first select times out with `nil`. The second answers the socket readable, and the third answers both writable |
 
@@ -889,7 +889,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers once the script closes its write side |
+| Given | a TCP endpoint naming a peer that answers once the script closes its write side |
 | When | the script connects with `connect_timeout:`, writes several strings in one call, and reads with `gets(sep)` and `readpartial(n, buf)` |
 | Then | each answers as CRuby's does. A local port the script chooses raises `Errno::EACCES`, and an unknown keyword raises `ArgumentError`. A literal address reads no `resolv_timeout:`, as CRuby reads it only for a name. A connect refused at once reads no `connect_timeout:`, as CRuby reads it only once a connect waits |
 
@@ -901,7 +901,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server that accepts and never answers |
+| Given | an `http` endpoint naming a peer that accepts and never answers |
 | When | the script sends a GET with `read_timeout` set to a tenth of a second |
 | Then | it raises `Net::ReadTimeout`, a `Timeout::Error`, once the limit passes. Each timeout starts at 60 seconds, as CRuby's does. The host bounds the connect by `open_timeout`, raising `Net::OpenTimeout`, and the head by `read_timeout` |
 
@@ -1228,7 +1228,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers two lines, and a UDP peer that answers datagrams |
+| Given | a TCP endpoint naming a peer that answers two lines, and a UDP peer that answers datagrams |
 | When | the script reads the TCP socket with `eof?`, `gets(chomp: true)`, `read(n, buf)`, `each_line`, and `readlines`. Then it reads the UDP socket with `read` |
 | Then | each answers as CRuby's does, and a call takes what an earlier call held back first. A UDP read takes one whole datagram |
 
@@ -1252,7 +1252,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that resets the connection |
+| Given | a TCP endpoint naming a peer that resets the connection |
 | When | the script reads the socket |
 | Then | the read raises `Errno::ECONNRESET`, as CRuby's does |
 
@@ -1278,7 +1278,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script opens a `TCPSocket` to the server's port as a String, and as an Integer past 16 bits. Then it names a service |
 | Then | the String and the Integer reach the port Linux's `getaddrinfo` reads from them. The service name raises `Socket::ResolutionError` with `EAI_SERVICE`, where CRuby looks it up, since the guest has no services database. A port of 32 bytes raises `ArgumentError`, and an `Addrinfo`'s Integer past an `int` raises `RangeError`, as CRuby's do. Port 0 raises `Errno::EINVAL`, where CRuby's dials it, since WASI calls port 0 invalid |
 
@@ -1314,7 +1314,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the script sends a GET, and a POST whose body names no content type |
 | Then | each carries `accept: */*` and `user-agent: Ruby`, and the POST carries `application/x-www-form-urlencoded`, as CRuby's do. No `accept-encoding` is sent, where CRuby asks for gzip, since the guest decodes no content |
 
@@ -1326,7 +1326,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the script sends a HEAD, and a GET the server answers with 204 or 304 |
 | Then | each response's `body` answers `nil`, as CRuby's does |
 
@@ -1351,7 +1351,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the script sends a request naming `host`, `connection`, or a name that is no token |
 | Then | each raises `ArgumentError` before anything is sent, where CRuby sends it. The host writes the authority, so a script names no other host |
 
@@ -1375,7 +1375,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the script starts a session twice, finishes one never started, and sends a request holding a body with another |
 | Then | the session calls raise `IOError` and the two bodies `ArgumentError`, as CRuby's do. A path that is `nil` or empty raises `ArgumentError` |
 
@@ -1387,7 +1387,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the script sets `use_ssl` after `new`, and calls `Net::HTTP.start` with `use_ssl: true`. Then it inspects each object |
 | Then | the first keeps port 80 and the second takes 443, as CRuby's do. Each `inspect` answers CRuby's form, a response unread within its block as `readbody=false` |
 
@@ -1399,7 +1399,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the script calls `each_header` with no block and a request with a relative path. Then it reads a response's `message` |
 | Then | `each_header` raises `NotImplementedError`, as the guest has no Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code |
 
@@ -1510,7 +1510,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers `"a\n\n\nb\nhello"` and closes |
+| Given | a TCP endpoint naming a peer that answers `"a\n\n\nb\nhello"` and closes |
 | When | the script reads zero bytes, gets a zero limit, then two paragraphs. It reads lines at a zero limit, gives bad advice, and writes after `close_write` |
 | Then | each zero answers `""`, and the paragraphs are `"a\n\n"` and `"b\nhello"`. Lines at zero raise `ArgumentError`, and the advice `NotImplementedError` or `TypeError`. The write raises `IOError`, as CRuby's IO does |
 
@@ -1522,7 +1522,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server that closes inside a body |
+| Given | an `http` endpoint naming a peer that closes inside a body |
 | When | the script gets a body its `content-length` bounds, then one sent in chunks |
 | Then | the first answers what arrived, as CRuby's `ignore_eof` reads it. The chunked one raises `EOFError` |
 
@@ -1534,7 +1534,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server whose `content-length` is `"5, 5"` and `content-type` `"text / html"` |
+| Given | an `http` endpoint naming a peer whose `content-length` is `"5, 5"` and `content-type` `"text / html"` |
 | When | the script sends `delete`, `options`, and `put` with blocks, and asks `started?` inside a request. It sets headers and `use_ssl` on a started session |
 | Then | each body is read whole and `delete` sends `Depth: Infinity`. `started?` is true, the length 5, and the type `"text/html"`. The setters answer or raise as CRuby's |
 
@@ -1572,7 +1572,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script sets `SO_KEEPALIVE` by number, by name, by String, and by `Socket::Option`, and reads it back |
 | Then | each set answers 0 and each read a `Socket::Option` holding the setting, as CRuby's on Linux. A short value raises `Errno::EINVAL`, an unknown name or level `SocketError`, and a closed socket `IOError` |
 
@@ -1585,7 +1585,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script reads, then sets, `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT`, `SO_RCVBUF`, and `SO_SNDBUF` |
 | Then | each reads Linux's default within the socket's own buffer. Each refuses with `Errno::EINVAL` what Linux refuses, and reads back what was set. A buffer size reads twice the size set, above Linux's least and within the socket's own buffer |
 
@@ -1611,7 +1611,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script sets `IP_TTL` on a `TCPSocket` and a `UDPSocket`, and a `UDPSocket`'s buffer sizes. It asks the `UDPSocket` for TCP options |
 | Then | each answers as CRuby's on Linux: 64 by default, EINVAL outside 1 to 255, and -1 back to 64. A TCP option on a `UDPSocket` raises `Errno::ENOTSUP` to read and `Errno::ENOPROTOOPT` to set. So does any level a socket does not take. An IP option shorter than an `int` reads its first byte, as `do_ip_setsockopt` does |
 
@@ -1623,7 +1623,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script asks for `TCP_NODELAY`, sets `SO_KEEPALIVE` on a `UDPSocket`, and sets `SO_REUSEADDR`. It makes a `Socket::Option` for `AF_UNIX`, then for a family no one names |
 | Then | the first two raise `Errno::ENOPROTOOPT` and the name `SocketError`, where CRuby sets each. `AF_UNIX` raises `NotImplementedError`, where CRuby numbers it, since the guest numbers only IPv4 and IPv6. The unknown family raises `SocketError`, as CRuby's does. On a closed socket, an unknown level raises `IOError` first, as CRuby reads the open IO before the arguments |
 
@@ -1648,7 +1648,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers `"ab\ncd"` to a line and closes |
+| Given | a TCP endpoint naming a peer that answers `"ab\ncd"` to a line and closes |
 | When | the script calls `read_nonblock` and `recv_nonblock` before the answer comes, then after it comes, then at its end |
 | Then | before it comes each raises `IO::EAGAINWaitReadable`, an `Errno::EAGAIN` that is an `IO::WaitReadable`, or answers `:wait_readable` with `exception: false`. Any other `exception:` value raises, as CRuby asks only for `false`. After a `gets`, `read_nonblock` takes what the `gets` held back first. `recv_nonblock` then raises `IOError`, as CRuby's does over a buffer. At the end `read_nonblock` raises `EOFError` and `recv_nonblock` answers `nil` |
 
@@ -1660,7 +1660,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that never reads |
+| Given | a TCP endpoint naming a peer that never reads |
 | When | the script calls `write_nonblock` until the socket is full, then after `close_write`. It calls `write_nonblock` on a `UDPSocket` with a peer and on one with none |
 | Then | each write answers how many bytes it sent. The full one raises `IO::EAGAINWaitWritable`, an `IO::WaitWritable`, or answers `:wait_writable` with `exception: false`. After `close_write` it raises `IOError`. The UDP write with a peer answers its length, and the one with none raises `Errno::EDESTADDRREQ` |
 
@@ -1686,7 +1686,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers `"a\nb"` to a line |
+| Given | a TCP endpoint naming a peer that answers `"a\nb"` to a line |
 | When | the script calls `wait_readable(0)` and `wait_writable(0)` before writing the line. It calls `wait_readable` after, again after a `gets`, and once the socket is closed |
 | Then | before the answer `wait_readable(0)` answers `nil` and `wait_writable(0)` the socket. After it `wait_readable` answers the socket, and `true` once a `gets` held bytes back. The closed socket raises `IOError` |
 
@@ -1698,7 +1698,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers in parts and closes, and a UDP peer that answers datagrams |
+| Given | a TCP endpoint naming a peer that answers in parts and closes, and a UDP peer that answers datagrams |
 | When | the script calls `recv`, `sysread`, and `syswrite` on the TCP socket. It reads again while a `getc` holds bytes back, then at the end. It calls `recv` on the UDP socket after a `getc` |
 | Then | `recv` answers up to its length and `nil` at the end, and `sysread` raises `EOFError` there. `syswrite` answers its length. While bytes are held back each read past the buffer raises `IOError` on either socket, as CRuby's does |
 
@@ -1710,7 +1710,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers UTF-8 text, an invalid byte, and closes |
+| Given | a TCP endpoint naming a peer that answers UTF-8 text, an invalid byte, and closes |
 | When | the script calls `getc`, `readchar`, `getbyte`, `readbyte`, `ungetc`, `ungetbyte`, `readline`, `each_char`, and `each_byte`, then each again at the end |
 | Then | each answers as CRuby's socket does: a character is one byte, as `rsock_init_sock` sets binary mode. What `ungetc` and `ungetbyte` push comes first, and `ungetc` raises `RangeError` past 255. At the end the `get` forms answer `nil` and the `read` forms raise `EOFError` |
 
@@ -1722,7 +1722,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers bytes |
+| Given | a TCP endpoint naming a peer that answers bytes |
 | When | the script calls `recv` with `0`, with `MSG_DONTWAIT`'s 64, and with `MSG_PEEK`'s 2 or `MSG_OOB`'s 1 |
 | Then | `0` and 64 read, as CRuby's `recv` does. The others raise `Errno::ENOTSUP`, where CRuby peeks or reads urgent data, since WASI carries no receive flag |
 
@@ -1734,7 +1734,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers a line and reads to its end |
+| Given | a TCP endpoint naming a peer that answers a line and reads to its end |
 | When | the script calls `shutdown` by each name and number CRuby takes. It calls `close_read`, `close_write`, and `close` while a `gets` holds bytes back |
 | Then | each `shutdown` answers 0, and a name or number CRuby refuses raises as CRuby's does. A write after the writing side shuts raises `Errno::EPIPE`, and what arrived still reads after the reading side shuts. A wait on the shut reading side answers at once, as `tcp_poll` reports `RCV_SHUTDOWN`. After `close_read` a read raises `IOError`, and the socket closes once both sides are. A closed socket raises `IOError` on every read, held bytes or not |
 
@@ -1771,7 +1771,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server, and a UDP peer |
+| Given | a TCP endpoint naming a peer, and a UDP peer |
 | When | the script calls `getsockname`, `getpeername`, `addr`, and `peeraddr` on a `TCPSocket` and on a closed one. It calls each on a `UDPSocket` before and after `connect` |
 | Then | the packed ends unpack to what `addr` and `peeraddr` answer, virtual addresses included. A `UDPSocket` with no peer raises `Errno::ENOTCONN` for its peer, and the closed socket raises `IOError` |
 
@@ -1808,7 +1808,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server, and a UDP peer |
+| Given | a TCP endpoint naming a peer, and a UDP peer |
 | When | the script calls `local_address` and `remote_address` on a `TCPSocket` and on a `UDPSocket` before and after `connect` |
 | Then | each answers the `Addrinfo` of the end `addr` or `peeraddr` answers, of the socket's kind. A `UDPSocket` with no peer raises `Errno::ENOTCONN` |
 
@@ -1821,7 +1821,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script calls `Socket.tcp` with and without a block, and to a closed port |
 | Then | it answers a connected `TCPSocket`, where CRuby's answers a `Socket`, since the guest makes no raw socket. The block's socket is closed after it, and the call answers the block's value. A refusal names its end as `host:port`, as CRuby's does. `resolv_timeout:` reads as the deadline `now + sec`, as CRuby's `Socket.tcp` takes it. A negative one so ends only a lookup still waiting |
 
@@ -1833,7 +1833,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers paragraphs and closes, and a UDP peer |
+| Given | a TCP endpoint naming a peer that answers paragraphs and closes, and a UDP peer |
 | When | the script calls `recv(0)` on each socket, and `recv_nonblock(0)` before bytes come. It calls `recv` and `wait_readable` after `close_read`, reads paragraphs, fills an `outbuf` at the end, and sends after `close_write` |
 | Then | a TCP `recv(0)` answers `nil` once bytes come, and a UDP one drops a datagram. Before bytes come `recv_nonblock(0)` raises `IO::EAGAINWaitReadable`. After `close_read`, `recv` reads what came and `wait_readable` raises `IOError`. A paragraph takes the newlines after it. At the end `readpartial` empties its `outbuf` and `recv` keeps it. The UDP send raises `Errno::EPIPE` |
 
@@ -2240,7 +2240,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a script's `Net::HTTP` to a loopback server, its `read_timeout` set negative |
+| Given | a script's `Net::HTTP` to a peer, its `read_timeout` set negative |
 | When | it sends a request |
 | Then | it raises `ArgumentError` before the request reaches the server. CRuby's raises only once a read waits, which turns on timing; the guest reads both timeouts as the request starts |
 
@@ -2277,7 +2277,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers, upcased, what it read once the script closes its write side |
+| Given | a TCP endpoint naming a peer that answers, upcased, what it read once the script closes its write side |
 | When | the script sends with flags 0, `MSG_DONTWAIT`, 64.7, and a destination. It sends with `MSG_OOB`, `nil`, NaN, and an Integer message or destination. It closes its write side and sends, then closes the socket and sends |
 | Then | the first four answer how many bytes they sent, and the server reads them in order. A destination changes nothing, as Linux's TCP ignores one. 64.7 sends as 64, as `NUM2INT` drops a fraction. `MSG_OOB` raises `Errno::ENOTSUP`, since WASI carries no send flag. `nil` and each Integer raise `TypeError`, as CRuby converts them, and NaN `RangeError`. The send after `close_write` raises `Errno::EPIPE` naming `send(2)`, and the closed socket `IOError` |
 
@@ -2365,7 +2365,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script opens a `TCPSocket` and a `UDPSocket` with `open` and a block, then a `UDPSocket` with no block |
 | Then | each block's value is answered and its socket closed after it, as `rb_io_s_open` does. Without a block, `open` answers the socket |
 
@@ -2377,7 +2377,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers a line |
+| Given | a TCP endpoint naming a peer that answers a line |
 | When | the script calls `recvfrom` with a length, then with a buffer |
 | Then | each answers what comes next beside `nil` for the sender, the buffer filled, as CRuby's `IPSocket#recvfrom` answers a stream |
 
@@ -2389,7 +2389,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server that answers a word, and two unconnected `UDPSocket`s |
+| Given | a TCP endpoint naming a peer that answers a word, and two unconnected `UDPSocket`s |
 | When | the script reads into an Integer buffer and closes each side of a socket with no peer. It writes nothing, then reads and asks `sync` on a closed socket |
 | Then | the buffer raises `TypeError` and the word still reads after. Each side closes, so the socket ends closed. An empty `write` answers 0 where `syswrite` sends. A closed socket answers `sysread(0)` with `""`. It refuses `readpartial`, `read_nonblock`, and `sync` with `IOError`, and `recv(-1)` with `ArgumentError`, as CRuby's do |
 
@@ -2401,7 +2401,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script connects naming the host by an Integer, by `nil`, and by a Symbol. It packs a `sockaddr_in` from the Integer. Then it connects each of the Integer, `nil`, and `""` to a refusing port |
 | Then | the Integer is the IPv4 address it numbers and `nil` the loopback, as CRuby's `host_str` reads them. The Symbol raises `TypeError`. Each refusal quotes the host as the script wrote it, as `rsock_syserr_fail_host_port` inspects it. An Integer past an `unsigned int` raises `RangeError`. A host holding NUL, or of 1025 bytes, raises `ArgumentError` |
 
@@ -2413,7 +2413,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script passes socket calls arguments CRuby converts. It gives a side past `int`, negative lengths, and too few position arguments. It gives a String offset, extra `addr` arguments, and a Symbol to `gets` |
 | Then | each raises the class CRuby's raises, its wording mruby's where mruby converts, and `addr` takes its first argument alone |
 
@@ -2426,7 +2426,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server that answers `hello` |
+| Given | an `http` endpoint naming a peer that answers `hello` |
 | When | the script gets and posts with a `dest`, and reads a body with `read_body(dest)`, then again, and a `HEAD` answer's. It gives a `dest` beside a block, and starts with `use_ssl:` and a proxy |
 | Then | each body is appended to its `dest`, which stands as the body. A second `read_body(dest)` raises `IOError`, and a `HEAD` answer's answers `nil` and leaves `dest` alone. A `dest` beside a block raises `ArgumentError`. The proxy raises `NotImplementedError`, as no `use_ssl:` drops it |
 
@@ -2515,7 +2515,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an HTTP endpoint naming a loopback server |
+| Given | an HTTP endpoint naming a peer |
 | When | the guest spells a request's authority in another case, with a trailing dot, or with the default port |
 | Then | the server reads the host as the rules judged it. It is lowercase with no trailing dot, and a default port is left out |
 
@@ -2554,7 +2554,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a guest holding a network Grant and two new TCP sockets, one with a send buffer size set |
-| When | it reads each socket's buffer sizes before and after each connects to a loopback server |
+| When | it reads each socket's buffer sizes before and after each connects to a peer |
 | Then | the send buffer reads Linux's `tcp_wmem` default until the connect, then the socket's own buffer. One set reads what was set throughout, as Linux keeps a set buffer from growing |
 
 ## `NW-203` A request's method is judged as it is sent
@@ -2616,7 +2616,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a TCP endpoint naming a loopback server |
+| Given | a TCP endpoint naming a peer |
 | When | the script passes objects answering `to_str` as a port, a packed address, and an option's data. It passes them as a string pushed back to a socket, and as a family's name |
 | Then | each reads as the String its `to_str` answers, as CRuby's `StringValue` and `rb_check_string_type` take one |
 
@@ -2629,7 +2629,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script names the port as a String, inspects a subclass's session, and calls `body` with a block |
 | Then | the String port reaches the server. `inspect` names the class and the port as text. `body` passes no block and answers the body, as CRuby's does. A request's `Host` and `Connection` are not written back to it, where CRuby's writes them. `NW-105` would refuse them on a request sent again |
 
@@ -3272,7 +3272,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script sends `request_get` with a block, then `request_head`, `request_post`, and `request_put` |
 | Then | the server reads each method, path, and data. Each answers the response, a `HEAD` answer's body `nil`, as CRuby's does |
 
@@ -3285,7 +3285,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server, and a script prepending a module to `Net::HTTP` |
+| Given | an `http` endpoint naming a peer, and a script prepending a module to `Net::HTTP` |
 | When | the script sends `request`, each verb, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
 | Then | each reaches the module's `request`. One outside a session reaches it unstarted, then through `start` started, as CRuby's does |
 
@@ -3298,7 +3298,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script builds `Net::HTTPGenericRequest.new` with a method, whether each body is permitted, and a path, then sends it |
 | Then | the server reads that method. `request_body_permitted?` and `response_body_permitted?` answer what it was told, as CRuby's do |
 
@@ -3311,7 +3311,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script calls `send_request` for `PATCH` with data, then for `HEAD` and `PURGE` without |
 | Then | the server reads each method, path, and data. A `HEAD` answer's body is `nil`, as CRuby's `send_request` permits it none |
 
@@ -3324,7 +3324,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script sends `trace`, `propfind`, `proppatch`, `mkcol`, `copy`, `move`, `lock`, and `unlock` |
 | Then | the server reads each method, body, and header. `propfind` sends `Depth: 0` unless given headers, as CRuby's does |
 
@@ -3337,7 +3337,7 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint naming a loopback server |
+| Given | an `http` endpoint naming a peer |
 | When | the script sends through `Net::HTTP.get`, `get_response`, `post`, `put`, and `post_form` with a URI, then builds and sends requests from URIs |
 | Then | the server reads each path, body, and the URI's user. A response answers its request's URI on the session's port, and a non-HTTP or hostless URI raises `ArgumentError`. A URI writes no `Host`, where CRuby's does |
 

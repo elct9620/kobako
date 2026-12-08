@@ -39,6 +39,7 @@ A premise is a condition the test does not control. Each has a ground a verdict 
 | a value the host shapes | the widest each platform gives, fed in | what this host gave |
 | a host port | one the test holds to the verdict; port 1 for a refusal | one it let go of, or one guessed beside its own |
 | one port over two sockets | the next number once the second is taken | the second dropped in silence |
+| a TCP peer | a Mock pair the test holds | a real listener, unless the host's path is the subject |
 
 A deadline stays as a backstop: reaching it means the other side jammed, and it never decides a pass.
 
