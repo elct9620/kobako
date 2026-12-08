@@ -513,10 +513,10 @@ socket layer -> network stack -> host sockets
 
 ### Resolver
 
-The backend that resolves a name, as userspace's `getaddrinfo` does beside Linux's sockets. A guest's lookup and the L7 proxy both ask it, and it checks nothing.
+The service that resolves a name upstream, as a glibc NSS service answers `getaddrinfo`. The nameserver and the L7 proxy both ask it, and it checks nothing.
 
 ```
-lookup, L7 proxy -> Resolver -> host resolver
+nameserver, L7 proxy -> Resolver -> host resolver
 ```
 
 ### Mock
@@ -537,10 +537,26 @@ L7 proxy -> outbound seam -> socket layer -> the server
 
 ### Namespace
 
-One invocation's network namespace, as Linux's `struct net`. It holds the ruleset, the virtual addresses, the ports, the network stack, the resolver, and the connection limits. The socket layer and the L7 proxy read them; it checks nothing itself.
+One invocation's network namespace, as Linux's `struct net`. It holds the ruleset, the virtual addresses, the ports, and the network stack. The socket layer reads them, and the nameserver and the L7 proxy run in it; it checks nothing itself. An invocation's connections are counted apart from it, as a cgroup charges a task apart from its namespace.
 
 ```
-socket layer, L7 proxy -> read -> Namespace: ruleset, virtual addresses, limits
+socket layer, nameserver, L7 proxy -> read -> Namespace: ruleset, virtual addresses, ports
+```
+
+### Nameserver
+
+What a guest's lookup asks, as the `nameserver` in `resolv.conf`. Each entry's `resolve` policy and the ruleset judge the name before it asks the Resolver. It hands out virtual addresses, as a fake-IP DNS server does. The guest sends it no DNS packet.
+
+```
+lookup -> nameserver -> policies, ruleset -> Resolver -> virtual addresses
+```
+
+### L7 Proxy
+
+What a guest's HTTP request passes, as an egress proxy such as Envoy. It judges the authority and each entry's request policy, swaps in bound credentials, and sends through the outbound seam.
+
+```
+request -> L7 proxy -> policies, credentials -> outbound seam
 ```
 
 ### Socket Hooks

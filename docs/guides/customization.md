@@ -357,7 +357,7 @@ every answer (→ [`isolation/README.md`](../isolation/README.md)).
 | Imports a guest binary links | The driver answers them through |
 |---|---|
 | preview1's descriptor calls, `fd_*`, `path_*`, `poll_oneoff` | `vfs` and a descriptor table |
-| `wasi:sockets`, `wasi:http`, and the `wasi:io` they stand on | `net::Namespace` and a resource table |
+| `wasi:sockets`, `wasi:http`, and the `wasi:io` they stand on | `net`'s namespace, nameserver, and L7 proxy, and a resource table |
 | the kobako ABI's `upcall` and `preamble` | `endpoint` |
 
 ### Engine Options
