@@ -179,6 +179,18 @@ class TestE2ESandboxOpenBounds < Minitest::Test
                  "Sandbox#open with a piped stdout must hand every byte past stdout_limit to the Host App"
   end
 
+  # @behavior PS-018
+  def test_a_write_to_an_output_no_longer_read_raises_epipe
+    script = "begin; loop { puts 'x' * 100 }; rescue Errno::EPIPE => e; $stderr.print e.class; end"
+    _, stdout, _, waiter = sandbox(timeout: 30).open("-e", script, in: :null, err: :capture)
+    status = within("the process ending once its stdout was closed") { stdout.tap(&:gets).close || waiter.value }
+
+    assert_equal [0, "Errno::EPIPE"], [status.exitstatus, status.execution.stderr],
+                 "Sandbox#open of a script printing to a stdout the host app closed must raise Errno::EPIPE in it"
+  ensure
+    waiter&.kill
+  end
+
   # @behavior PS-014
   def test_a_wrong_argument_ends_with_status_one
     endings = [["-z"], ["-e"], ["/nope.rb"]].map do |argv|

@@ -17,13 +17,14 @@ fn lock_open_descriptors() -> std::sync::MutexGuard<'static, BTreeSet<i32>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Descriptor 1 or 2, which the host captures.
-pub(crate) fn is_channel(fd: i32) -> bool {
+/// Descriptor 1 or 2, the standard output or error, which the host captures
+/// or pipes to the Host App.
+pub(crate) fn is_standard_output(fd: i32) -> bool {
     fd == 1 || fd == 2
 }
 
 pub(crate) fn is_reachable(fd: i32) -> bool {
-    is_channel(fd) || lock_open_descriptors().contains(&fd)
+    is_standard_output(fd) || lock_open_descriptors().contains(&fd)
 }
 
 pub(crate) fn remember(fd: i32) {

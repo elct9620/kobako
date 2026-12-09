@@ -245,7 +245,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
         point_at(mrb, self_, fd, None);
         return Ok(());
     };
-    if descriptors::is_channel(fd) {
+    if descriptors::is_standard_output(fd) {
         let mode = RString::from_value(mode).ok_or_else(|| errno::type_error(mrb, mode))?;
         if crate::convert::bytes_of(mrb, mode) != b"w" {
             return Err(argument_error(mrb, "kobako IO only supports mode \"w\""));
@@ -277,11 +277,10 @@ fn io_initialize_copy(mrb: &Mrb, self_: RTypedData, orig: Value) -> Result<Value
     Ok(self_.as_value())
 }
 
-/// Truncation at the output cap surfaces as a short return value, not a
-/// Ruby-level error: past the pipe's limit `write(2)` short-writes, and the
-/// total counts only the accepted bytes. A file takes every byte, however
-/// many writes its Filesystem needs, and its failed write raises the
-/// `Errno` it names, as CRuby's does.
+/// Every byte goes out, however many writes it takes, and a failed write
+/// raises the `Errno` it names, as CRuby's does. A captured output past its
+/// cap answers EFBIG, which surfaces as a short return value instead, so a
+/// script outlives its cap; the total counts only the accepted bytes.
 fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     // The construction-time allowlist in `io_initialize` is not
     // self-enforcing: a copy keeps the descriptor after the original
@@ -310,18 +309,20 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
                     rest.len(),
                 )
             };
-            if n < 0 && !descriptors::is_channel(fd) {
+            if n < 0 {
                 let err = std::io::Error::last_os_error();
+                if descriptors::is_standard_output(fd)
+                    && err.kind() == std::io::ErrorKind::FileTooLarge
+                {
+                    break;
+                }
                 let label = crate::stream::label_of(mrb, self_);
                 return Err(errno::from_transfer(mrb, &err, &label, "writing"));
             }
-            if n <= 0 {
+            if n == 0 {
                 break;
             }
             total = total.saturating_add(n as i64);
-            if descriptors::is_channel(fd) {
-                break;
-            }
             rest = &rest[n as usize..];
         }
     }

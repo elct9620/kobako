@@ -178,3 +178,15 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | Given | a Sandbox |
 | When | the Host App opens scripts calling `exit!(4)` and `exit!(false)` |
 | Then | each ends with exit status 4 and 1, raising nothing, as WASI's `proc_exit` ends a process |
+
+## `PS-018` A write to an output the host app stopped reading raises EPIPE
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-013` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens a script printing in a loop, then closes the stdout it reads |
+| Then | the script's write raises `Errno::EPIPE`, as CRuby's does, so the run ends before its timeout |

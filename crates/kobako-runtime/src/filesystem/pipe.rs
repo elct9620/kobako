@@ -100,14 +100,15 @@ impl FileOperations for AnonPipe {
     }
 
     /// A pipe has no offsets, so a write lands after the last. A write past
-    /// the capacity keeps what fit and answers a failure, which is how a
-    /// capture one past its limit learns it was truncated.
+    /// the capacity keeps what fit and answers EFBIG, as a write past
+    /// `RLIMIT_FSIZE` does, which is how a capture one past its limit learns
+    /// it was truncated.
     fn write_iter(&mut self, _iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let mut state = self.0.state();
         let take = buf.len().min(self.0.capacity - state.bytes.len());
         state.bytes.extend_from_slice(&buf[..take]);
         if take < buf.len() {
-            return Err(Errno::Other("the pipe is full".to_string()));
+            return Err(Errno::FileTooLarge);
         }
         Ok(take)
     }
