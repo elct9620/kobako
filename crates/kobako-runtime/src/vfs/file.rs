@@ -665,10 +665,22 @@ impl File {
     /// does; a stream starts from no position and keeps none, as
     /// `new_sync_read` hands it `ki_pos` 0.
     pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, Errno> {
+        self.read_iocb(buf, false)
+    }
+
+    /// Read as `read` does, but answer EAGAIN where it would wait, as
+    /// `preadv2` with `RWF_NOWAIT` asks through `IOCB_NOWAIT`, whatever the
+    /// file's own `O_NONBLOCK`.
+    pub fn read_nowait(&mut self, buf: &mut [u8]) -> Result<usize, Errno> {
+        self.read_iocb(buf, true)
+    }
+
+    fn read_iocb(&mut self, buf: &mut [u8], nowait: bool) -> Result<usize, Errno> {
         self.may_read()?;
         let ppos = self.file_ppos();
         self.rw_verify_area(ppos, buf.len())?;
         let mut iocb = self.kiocb(ppos.unwrap_or(0));
+        iocb.nonblock |= nowait;
         let count = buf.len().min(MAX_RW_COUNT);
         let read = self.ops.read_iter(&mut iocb, &mut buf[..count])?;
         if ppos.is_some() {

@@ -616,6 +616,42 @@ mod tests {
         );
     }
 
+    // @behavior RT-442
+    #[test]
+    fn a_preview2_read_of_an_empty_stdin_pipe_answers_nothing_at_once() {
+        use crate::invocation::Invocation;
+        use crate::preview2::bindings::wasi_io_streams_0_2_12::InputStream;
+        use crate::preview2::bindings::IoHost as _;
+        use crate::waits::MAX_WAIT;
+        use crate::wasi::Process;
+
+        let config = crate::config::Config::for_profile(kobako_runtime::profile::Profile::Hermetic);
+        let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
+        let process = Process {
+            argv: Vec::new(),
+            stdio: kobako_runtime::Stdio {
+                stdin: Some(reader),
+                ..Default::default()
+            },
+        };
+        let wasi = Wasi::for_invocation(&config, &[], Some(process))
+            .unwrap_or_else(|_| panic!("the context must make"));
+        let mut guest = Invocation::new(wasi);
+        // Ends a read that waits, so a regression fails instead of hanging.
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(MAX_WAIT);
+            drop(writer);
+        });
+        let read = guest.streams_input_stream_read(InputStream(1), 16).ok();
+        assert_eq!(
+            read,
+            Some(Vec::new()),
+            "a preview2 read of a stdin pipe the host app holds open and empty must answer no \
+             bytes at once, as io.wit makes a read non-blocking"
+        );
+        drop(closer);
+    }
+
     // @behavior RT-177
     #[test]
     fn a_standard_stream_answers_as_a_pipe_does() {

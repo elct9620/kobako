@@ -103,7 +103,7 @@ impl Stream {
     /// Read what the stream holds now; `WouldBlock` while it holds nothing
     /// yet, as `io.wit` makes a read non-blocking.
     pub(crate) fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
-        self.lock().read(buf)
+        self.lock().read_nowait(buf)
     }
 
     /// Write what the stream takes now, never waiting.

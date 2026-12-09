@@ -4867,3 +4867,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a preview1 call whose interruptible wait answered ERESTARTSYS |
 | When | the call returns on a run its signal did not stop |
 | Then | the signal is taken and the call is made again, so the guest never reads ERESTARTSYS |
+
+## `RT-442` A preview2 read of a stdin holding nothing yet never waits
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-401` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose stdin is a pipe the host app holds open, empty |
+| When | the guest reads it through preview2's stdin handle |
+| Then | the read answers no bytes at once, as `io.wit` makes a read non-blocking |
