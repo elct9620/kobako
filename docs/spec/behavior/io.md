@@ -1,10 +1,10 @@
 # Guest IO
 
-The two descriptors guest code may write to, and the writing surface it reaches them through.
+The three standard descriptors guest code reaches, and the surface it reads and writes them through.
 
 ### Why these scenarios
 
-Guest code can write to the two captured descriptors and the files it opened, and no others. The constraint is witnessed twice: where a stream is opened and where it is written through. A copy of a stream keeps its descriptor after the original closes it. The opening check alone is therefore only a courtesy.
+Guest code reads the standard input and writes the captured outputs and its own files, and reaches no others. The constraint is witnessed twice: where a stream is opened and where it is written through. A copy of a stream keeps its descriptor after the original closes it. The opening check alone is therefore only a courtesy.
 
 The rest is fidelity. Bytes go out as bytes: inline and heap strings alike, zero bytes included. A String goes out unchanged, and anything else goes out through its string form.
 
@@ -20,17 +20,18 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 - `test/e2e/test_io_state.rb`
 - `test/e2e/test_io_wait.rb`
 - `test/e2e/test_io_position.rb`
+- `test/e2e/test_io_stdin.rb`
 - `test/e2e/test_network_socket_nonblock.rb`
 
-## `IO-001` Only the captured descriptors and the guest's own files may be opened
+## `IO-001` Only the standard descriptors and the guest's own files may be opened
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | guest code constructs an IO over a descriptor it neither captures nor opened |
+| When | guest code constructs an IO over a descriptor that is neither standard nor one it opened |
 | Then | the invocation fails with a message naming the descriptor constraint |
 
-## `IO-002` Only writing is offered on a captured descriptor
+## `IO-002` Only writing is offered on a captured output descriptor
 
 | Step | Statement |
 | --- | --- |
@@ -565,3 +566,89 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 | Given | a guest whose `Integer#to_s` and `Symbol#to_s` answer `X` and `Y`, and an object whose `to_s` answers no String |
 | When | guest code writes, prints, and puts them, and writes them to a file |
 | Then | the Integers and the Symbol are written as `X` and `Y`. The object is written as its default description, as CRuby's `rb_obj_as_string` renders it |
+
+### Standard input
+
+A Host App hands the standard input in through `Sandbox#open`; an invocation given none reads its end at once. The input is a pipe, so it answers as a pipe's read end does on Linux. A line read past its line keeps the rest for the next read, as CRuby's read buffer does.
+
+## `IO-058` The standard input stream reports descriptor 0
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-004` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | guest code reads the standard input stream's descriptor number |
+| Then | it is 0 |
+
+## `IO-059` An invocation given no input reads its end at once
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox run with no input |
+| When | guest code reads the standard input to its end |
+| Then | it answers an empty String |
+
+## `IO-060` An IO over the standard input reads
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox run with no input |
+| When | guest code constructs an IO over descriptor 0 in mode `r` and reads a line |
+| Then | the read answers nil |
+
+## `IO-061` An IO over the standard input asked to write raises EINVAL
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-041` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | guest code constructs an IO over descriptor 0 in mode `w` |
+| Then | it raises `Errno::EINVAL` |
+
+## `IO-062` The standard input has no position
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-045` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | guest code asks the standard input for its position |
+| Then | it raises `Errno::ESPIPE` |
+
+## `IO-063` The standard input is not a terminal
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | guest code asks the standard input whether it is a terminal |
+| Then | it is not |
+
+## `IO-064` A closed standard input is no longer reached
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| Given | guest code that closed the standard input |
+| When | it constructs an IO over descriptor 0 |
+| Then | the invocation fails with a message naming the descriptor constraint |
+
+## `IO-069` The Kernel readers reach a rebound `$stdin`
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-049` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| Given | guest code that bound `$stdin` to an object answering `gets` |
+| When | it calls `gets` |
+| Then | the answer is that object's |

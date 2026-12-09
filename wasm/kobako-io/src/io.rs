@@ -19,10 +19,11 @@
 //!
 //! ## Scope restriction
 //!
-//! Only `fd == 1` (stdout), `fd == 2` (stderr), and the files this guest
-//! opened (`crate::descriptors`) are accepted at construction. A captured
-//! one takes only the String `"w"` as its `mode`, and a file's mode is
-//! read as `File.open` reads it; anything else raises at construction.
+//! Only the standard input, `fd == 1` (stdout), `fd == 2` (stderr), and the
+//! files this guest opened (`crate::descriptors`) are accepted at
+//! construction. A captured one takes only the String `"w"` as its `mode`,
+//! and the standard input's or a file's mode is read as `File.open` reads
+//! it; anything else raises at construction.
 //! Without a mode, either takes the access its descriptor holds.
 //! Reading, seeking, and closing live in `crate::stream`.
 
@@ -54,6 +55,9 @@ pub(crate) struct State {
     /// Where a `File` was opened, which its errors name.
     pub path: Option<String>,
     pub sync: bool,
+    /// What a read took past what it answered from a descriptor that cannot
+    /// seek back, kept for the next read, as CRuby's `rbuf` is.
+    pub rbuf: Vec<u8>,
 }
 
 impl Stream {
@@ -68,6 +72,20 @@ impl Stream {
         if let Ok(stream) = <&Stream>::try_convert(value, mrb) {
             change(&mut stream.0.borrow_mut());
         }
+    }
+
+    /// Takes what `value` holds from an earlier read.
+    pub(crate) fn take_held(mrb: &Mrb, value: Value) -> Vec<u8> {
+        let mut held = Vec::new();
+        Self::update(mrb, value, |state| held = std::mem::take(&mut state.rbuf));
+        held
+    }
+
+    /// Holds `bytes` in front of what `value` already holds, for the next read.
+    pub(crate) fn hold(mrb: &Mrb, value: Value, bytes: Vec<u8>) {
+        Self::update(mrb, value, |state| {
+            state.rbuf.splice(0..0, bytes);
+        });
     }
 }
 
@@ -89,6 +107,7 @@ pub(crate) fn new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Err
         fd: None,
         path: None,
         sync: false,
+        rbuf: Vec::new(),
     }));
     let stream = mrb.wrap_as(stream, class).as_value();
     stream.funcall::<_, _, Value>(mrb, c"initialize", args)?;
@@ -183,6 +202,11 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
     // them. Guests can reassign either global at script time, which is
     // the whole point of routing through the Kernel delegators that
     // `crate::kernel_ext::init` registers afterwards.
+    // The standard input is the guest's to read and close, as a file it
+    // opened is. Built with no mode, it takes the access its descriptor
+    // holds, which the image is baked without asking.
+    descriptors::remember(0);
+    let stdin_val = new(mrb, io, &[0i32.into_value(mrb)])?;
     let mode_str = mrb.str_new(b"w").as_value();
     let stdout_val = new(mrb, io, &[1i32.into_value(mrb), mode_str])?;
     let stderr_val = new(mrb, io, &[2i32.into_value(mrb), mode_str])?;
@@ -190,18 +214,20 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
     // to `write(2)` whatever the flag reads.
     Stream::update(mrb, stderr_val, |state| state.sync = true);
 
+    mrb.define_global_const(c"STDIN", stdin_val)?;
     mrb.define_global_const(c"STDOUT", stdout_val)?;
     mrb.define_global_const(c"STDERR", stderr_val)?;
 
+    mrb.gv_set(c"$stdin", stdin_val)?;
     mrb.gv_set(c"$stdout", stdout_val)?;
     mrb.gv_set(c"$stderr", stderr_val)?;
     Ok(io)
 }
 
-/// `IO.new(fd, mode = nil)` refuses any `fd` but 1, 2, or a file this
-/// guest opened: stdin reads nothing a Sandbox gives it, and a preopened
-/// directory is the host's, so neither is the guest's to wrap. A captured
-/// descriptor only writes, so its `mode` must be `"w"`; a file's mode is read as
+/// `IO.new(fd, mode = nil)` refuses any `fd` but the standard input, 1, 2,
+/// or a file this guest opened: a preopened directory is the host's, not
+/// the guest's to wrap. A captured descriptor only writes, so its `mode`
+/// must be `"w"`; the standard input's and a file's mode is read as
 /// `File.open` reads it. Without a mode, the IO takes the access its
 /// descriptor holds, as CRuby's does.
 fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> {
@@ -211,7 +237,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     if !descriptors::is_reachable(fd) {
         return Err(argument_error(
             mrb,
-            "kobako IO only supports fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
+            "kobako IO only supports fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
         ));
     }
 
@@ -237,9 +263,12 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
 }
 
 /// `dup` and `clone` copy the payload, so a copy stands for its
-/// original's descriptor, which every use re-validates.
+/// original's descriptor, which every use re-validates. What the original
+/// holds from an earlier read stays its own, as CRuby's copy starts with an
+/// empty buffer.
 fn io_initialize_copy(mrb: &Mrb, self_: RTypedData, orig: Value) -> Result<Value, Error> {
-    if let Some(state) = Stream::state(mrb, orig) {
+    if let Some(mut state) = Stream::state(mrb, orig) {
+        state.rbuf.clear();
         if let Err(Stream(state)) = self_.init(mrb, Stream(RefCell::new(state))) {
             let state = state.into_inner();
             Stream::update(mrb, self_.as_value(), |own| *own = state);

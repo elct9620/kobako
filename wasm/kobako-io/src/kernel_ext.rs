@@ -3,6 +3,10 @@
 //! the assignable `$stdout` / `$stderr` globals at call time, so a script can
 //! rebind either channel to any object answering `write`, as CRuby's do.
 //!
+//! The input half — `#gets` / `#readline` / `#readlines` — reads `$stdin`,
+//! which CRuby's `ARGF` reads when `ARGV` names no file. The guest has no
+//! `ARGF`, so these read `$stdin` whatever `ARGV` holds.
+//!
 //! The writers register private, so `42.puts("x")` does not dispatch.
 //! `Mrb::define_module` returns the existing core module, so the `Kernel`
 //! lookup is the same idempotent call every gem uses.
@@ -23,7 +27,29 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     kernel.define_private_method(mrb, c"p", beni::method!(kernel_p, -1))?;
     kernel.define_private_method(mrb, c"putc", beni::method!(kernel_putc, 1))?;
     kernel.define_private_method(mrb, c"warn", beni::method!(kernel_warn, -1))?;
+    kernel.define_private_method(mrb, c"gets", beni::method!(kernel_gets, -1))?;
+    kernel.define_private_method(mrb, c"readline", beni::method!(kernel_readline, -1))?;
+    kernel.define_private_method(mrb, c"readlines", beni::method!(kernel_readlines, -1))?;
     Ok(())
+}
+
+/// The next line of `$stdin`, kept in `$_` too, as `rb_f_gets` keeps it.
+fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+    let line = global(mrb, c"$stdin")?.funcall(mrb, c"gets", args)?;
+    mrb.gv_set(c"$_", line)?;
+    Ok(line)
+}
+
+/// As `gets`, raising `EOFError` at the end.
+fn kernel_readline(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+    let line = global(mrb, c"$stdin")?.funcall(mrb, c"readline", args)?;
+    mrb.gv_set(c"$_", line)?;
+    Ok(line)
+}
+
+/// Every line left in `$stdin`.
+fn kernel_readlines(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+    global(mrb, c"$stdin")?.funcall(mrb, c"readlines", args)
 }
 
 /// An unset global reads as `nil`, so the call that follows raises

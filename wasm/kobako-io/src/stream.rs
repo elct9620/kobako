@@ -1,7 +1,8 @@
-//! The read, seek, sync, and close half of `::IO`, which a file this guest
-//! opened answers: `#read`, `#gets`, `#each_line`, `#readlines`,
-//! `#eof?`, `#seek`, `#rewind`, `#pos` / `#tell`, `#pos=`, `#pread`,
-//! `#pwrite`, `#fsync`, `#fdatasync`, `#advise`, `#close`, `#closed?`.
+//! The read, seek, sync, and close half of `::IO`, which the standard input
+//! and a file this guest opened answer: `#read`, `#gets`, `#readline`,
+//! `#each_line`, `#readlines`, `#eof?`, `#seek`, `#rewind`, `#pos` /
+//! `#tell`, `#pos=`, `#pread`, `#pwrite`, `#fsync`, `#fdatasync`,
+//! `#advise`, `#close`, `#closed?`.
 //!
 //! A sync, a position, a positioned write, and an advice reach a captured
 //! stream too, which answers as the pipe it is on Linux.
@@ -31,12 +32,13 @@ use crate::lines::{self, LineSource};
 use crate::{descriptors, errno};
 
 /// What a stream that may not be read from is refused with.
-const READ_REFUSAL: &str = "kobako IO reads only from a file this guest opened";
+const READ_REFUSAL: &str =
+    "kobako IO reads only from the standard input or a file this guest opened";
 
 /// What a stream standing for a descriptor this guest may no longer reach is
 /// refused with.
 pub(crate) const REACH_REFUSAL: &str =
-    "kobako IO reaches only fd 1 (stdout), fd 2 (stderr), or a file this guest opened";
+    "kobako IO reaches only fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened";
 
 /// The advices `#advise` takes, in the order wasi-libc numbers them.
 const ADVICES: [&str; 6] = [
@@ -57,6 +59,7 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     io.const_set(mrb, c"SEEK_END", 2)?;
     io.define_method(mrb, c"read", beni::method!(io_read, -1))?;
     io.define_method(mrb, c"gets", beni::method!(io_gets, -1))?;
+    io.define_method(mrb, c"readline", beni::method!(io_readline, -1))?;
     io.define_method(mrb, c"each_line", beni::method!(io_each_line, -1))?;
     io.define_method(mrb, c"readlines", beni::method!(io_readlines, -1))?;
     io.define_method(mrb, c"eof?", beni::method!(io_eof_p, 0))?;
@@ -139,18 +142,23 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         .filter(|v| !v.is_nil())
         .map(|v| read_length_of(mrb, v))
         .transpose()?;
+    let mut held = Stream::take_held(mrb, self_);
+    if let Some(len) = length.filter(|len| held.len() >= *len) {
+        Stream::hold(mrb, self_, held.split_off(len));
+        return Ok(mrb.str_new(&held).as_value());
+    }
     let bytes = with_file(fd, |file| match length {
         None => {
-            let mut all = Vec::new();
-            file.read_to_end(&mut all)?;
-            Ok(all)
+            file.read_to_end(&mut held)?;
+            Ok(held)
         }
         Some(len) => {
             // Room for the first chunk up front, so one read can answer a
             // length the file holds instead of a small probe and regrowth.
-            let mut some = Vec::with_capacity(len.min(MAX_FILE_READ));
-            file.take(len as u64).read_to_end(&mut some)?;
-            Ok(some)
+            held.reserve(len.min(MAX_FILE_READ));
+            let rest = (len - held.len()) as u64;
+            file.take(rest).read_to_end(&mut held)?;
+            Ok(held)
         }
     })
     .map_err(|err| read_error(mrb, self_, &err))?;
@@ -160,8 +168,10 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     Ok(mrb.str_new(&bytes).as_value())
 }
 
-/// A file read line by line: a chunk at a time from its position, a read
-/// past the line given back by seeking, since the host keeps the position.
+/// A stream read line by line: what an earlier read held back first, then a
+/// chunk at a time from its position. A read past the line is given back by
+/// seeking, since the host keeps a file's position; a pipe cannot seek, so
+/// the stream holds it.
 pub(crate) struct FileLines {
     fd: i32,
     stream: Value,
@@ -169,20 +179,43 @@ pub(crate) struct FileLines {
 
 impl LineSource for FileLines {
     fn fill(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
-        with_file(self.fd, |file| {
-            let mut buf = vec![0u8; MAX_FILE_READ];
-            let read = file.read(&mut buf)?;
-            buf.truncate(read);
-            Ok((read > 0).then_some(buf))
-        })
-        .map_err(|err| read_error(mrb, self.stream, &err))
+        let held = Stream::take_held(mrb, self.stream);
+        if !held.is_empty() {
+            return Ok(Some(held));
+        }
+        read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))
     }
 
     fn give_back(&mut self, mrb: &Mrb, rest: Vec<u8>) -> Result<(), Error> {
-        with_file(self.fd, |file| {
-            file.seek(SeekFrom::Current(-(rest.len() as i64))).map(drop)
-        })
-        .map_err(|err| read_error(mrb, self.stream, &err))
+        give_back(mrb, self.fd, self.stream, rest)
+    }
+}
+
+/// The next chunk `fd` reads, `None` at the end.
+fn read_chunk(fd: i32) -> io::Result<Option<Vec<u8>>> {
+    with_file(fd, |file| {
+        let mut buf = vec![0u8; MAX_FILE_READ];
+        let read = file.read(&mut buf)?;
+        buf.truncate(read);
+        Ok((read > 0).then_some(buf))
+    })
+}
+
+/// Hand `rest` back for the next read of `stream`: a seek back over a file,
+/// or held by the stream over a pipe, which has no position.
+fn give_back(mrb: &Mrb, fd: i32, stream: Value, rest: Vec<u8>) -> Result<(), Error> {
+    if rest.is_empty() {
+        return Ok(());
+    }
+    match with_file(fd, |file| {
+        file.seek(SeekFrom::Current(-(rest.len() as i64)))
+    }) {
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotSeekable => {
+            Stream::hold(mrb, stream, rest);
+            Ok(())
+        }
+        Err(err) => Err(read_error(mrb, stream, &err)),
     }
 }
 
@@ -200,6 +233,16 @@ fn io_gets(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     lines::gets(mrb, args, || FileLines::new(mrb, self_))
 }
 
+/// `readline(sep = $/, limit = nil, chomp: false)` answers as `gets` does,
+/// raising `EOFError` at the end.
+fn io_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let line = io_gets(mrb, self_, args)?;
+    match line.is_nil() {
+        true => Err(errno::eof_error(mrb)),
+        false => Ok(line),
+    }
+}
+
 fn io_each_line(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     lines::each_line(mrb, self_, args, || FileLines::new(mrb, self_))
 }
@@ -209,15 +252,31 @@ fn io_readlines(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
 }
 
 /// Whether the position stands at the end; a stream not opened for reading
-/// raises, as CRuby's `eof?` reads before it answers.
+/// raises, as CRuby's `eof?` reads before it answers. A pipe has no
+/// position, so it waits for bytes or its writer's close, holding what came,
+/// as CRuby fills its buffer.
 fn io_eof_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     let fd = readable_fd(mrb, self_)?;
-    with_file(fd, |file| {
+    if Stream::state(mrb, self_).is_some_and(|state| !state.rbuf.is_empty()) {
+        return Ok(false);
+    }
+    let at_end = with_file(fd, |file| {
         // A read of nothing asks the host only whether the file reads at all.
         let _read_nothing = file.read(&mut [])?;
         Ok(file.stream_position()? >= fstat_of(fd)?.size())
-    })
-    .map_err(|err| read_error(mrb, self_, &err))
+    });
+    match at_end {
+        Err(err) if err.kind() == io::ErrorKind::NotSeekable => {
+            match read_chunk(fd).map_err(|err| read_error(mrb, self_, &err))? {
+                Some(bytes) => {
+                    Stream::hold(mrb, self_, bytes);
+                    Ok(false)
+                }
+                None => Ok(true),
+            }
+        }
+        at_end => at_end.map_err(|err| read_error(mrb, self_, &err)),
+    }
 }
 
 fn io_seek(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {

@@ -1,5 +1,5 @@
 //! The descriptors an `IO` may stand for: the two captured Channels, and
-//! each file this guest opened and has not yet closed.
+//! the standard input and each file this guest opened, until it closes them.
 //!
 //! The record lives in guest memory, which every invocation starts from
 //! the baked image, so no invocation inherits another's. A copy of an
