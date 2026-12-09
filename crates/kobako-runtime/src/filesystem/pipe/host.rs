@@ -611,13 +611,23 @@ mod tests {
         );
     }
 
+    // Another test's forked child can hold the reader for its short life, as
+    // any process holding a pipe's reader keeps a write going, so the write
+    // is retried until no reader is left.
     #[test]
     fn a_write_after_the_host_app_closed_its_end_fails_with_epipe() {
         let (reader, writer) = io::pipe().unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
+        let ends = std::time::Instant::now() + BACKSTOP;
+        let refused = loop {
+            match file.write(b"x") {
+                Ok(_) if std::time::Instant::now() < ends => thread::yield_now(),
+                answer => break answer,
+            }
+        };
         assert_eq!(
-            file.write(b"x"),
+            refused,
             Err(Errno::BrokenPipe),
             "File::write of a host pipe whose reader the Host App closed must fail with EPIPE"
         );

@@ -1,30 +1,40 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "tmpdir"
 
-# E2E — Sandbox#open runs the bundled guest as a process beside the caller:
-# its arguments, its standard streams over host pipes, and how it ends.
-class TestE2ESandboxOpen < Minitest::Test
+# A Sandbox of the bundled guest, and a whole conversation with a process.
+module ProcessConversation
   include E2eGuestHelper
-  include Handshake
-
-  ECHO = "while (line = $stdin.gets); print line.upcase; end"
 
   def sandbox(**)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, **)
   end
 
   # Open +argv+ with every stream piped, write +input+ and close the stdin,
-  # and answer the stdout, the stderr, and the ProcessStatus.
+  # and answer the stdout, the stderr, and the ProcessStatus. A process that
+  # ends before reading its stdin refuses the write, as a pipe with no reader
+  # does.
   def converse(argv, input = "", target: sandbox)
     stdin, stdout, stderr, waiter = target.open(*argv)
-    stdin.write(input)
+    begin
+      stdin.write(input)
+    rescue Errno::EPIPE
+      nil
+    end
     stdin.close
     [stdout.read, stderr.read, waiter.value]
   ensure
     [stdout, stderr].each { |io| io&.close }
   end
+end
+
+# E2E — Sandbox#open runs the bundled guest as a process beside the caller:
+# its arguments, its standard streams over host pipes, and how it ends.
+class TestE2ESandboxOpen < Minitest::Test
+  include ProcessConversation
+  include Handshake
+
+  ECHO = "while (line = $stdin.gets); print line.upcase; end"
 
   # @behavior PS-001
   def test_a_process_reads_what_the_host_app_writes
