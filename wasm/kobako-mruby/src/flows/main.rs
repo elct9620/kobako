@@ -50,46 +50,45 @@ impl Refusal {
 }
 
 /// Parse `args`, past the program name `args_get` puts first, as `ruby`
-/// does, taking only `-e`, a path, and `--`.
+/// does, taking only `-e`, a path, and `--`. Each `-e` adds a line to the
+/// program, its code given apart or joined to the switch.
 fn parse(args: Vec<String>) -> Result<Invocation, Refusal> {
     let mut rest = args.into_iter().skip(1).peekable();
-    let mut code = None;
-    while let Some(arg) = rest.peek() {
-        match arg.as_str() {
-            "--" => {
-                rest.next();
-                break;
-            }
-            "-e" => {
-                rest.next();
-                let line = rest
-                    .next()
-                    .ok_or_else(|| Refusal::new("no code specified for -e (RuntimeError)", 1))?;
-                code = Some(line.into_bytes());
-            }
-            switch if switch.starts_with('-') && switch.len() > 1 => {
+    let mut code: Option<Vec<u8>> = None;
+    while let Some(arg) = rest.next_if(|arg| arg.starts_with('-') && arg.len() > 1) {
+        let line = match arg.as_str() {
+            "--" => break,
+            "-e" => rest
+                .next()
+                .ok_or_else(|| Refusal::new("no code specified for -e (RuntimeError)", 1))?,
+            joined if joined.starts_with("-e") => joined[2..].to_owned(),
+            switch => {
                 return Err(Refusal::new(
                     format!("invalid option {switch} (RuntimeError)"),
                     1,
-                ));
+                ))
             }
-            _ => break,
+        };
+        match &mut code {
+            Some(script) => {
+                script.push(b'\n');
+                script.extend_from_slice(line.as_bytes());
+            }
+            None => code = Some(line.into_bytes()),
         }
     }
     let (script, filename) = match code {
         Some(script) => (script, c"-e".to_owned()),
         None => {
-            let path = rest.next().ok_or_else(|| {
+            // `-` names the standard input as the program, which it never is.
+            let path = rest.next().filter(|path| path != "-").ok_or_else(|| {
                 Refusal::new(
                     "no program given; the standard input is the script's data",
                     NO_PROGRAM,
                 )
             })?;
-            let script = std::fs::read(&path).map_err(|_| {
-                Refusal::new(
-                    format!("No such file or directory -- {path} (LoadError)"),
-                    1,
-                )
+            let script = std::fs::read(&path).map_err(|err| {
+                Refusal::new(format!("{} -- {path} (LoadError)", reason_of(&err)), 1)
             })?;
             let filename = std::ffi::CString::new(path)
                 .map_err(|_| Refusal::new("a program path holds a NUL byte (ArgumentError)", 1))?;
@@ -101,6 +100,25 @@ fn parse(args: Vec<String>) -> Result<Invocation, Refusal> {
         filename,
         argv: rest.collect(),
     })
+}
+
+/// What `err` says went wrong, as `strerror` words its errno.
+fn reason_of(err: &std::io::Error) -> String {
+    let Some(errno) = err.raw_os_error() else {
+        return err.to_string();
+    };
+    // SAFETY: wasi-libc's `strerror` answers a NUL-terminated string it
+    // owns for any errno, which is read before the next call.
+    unsafe { std::ffi::CStr::from_ptr(strerror(errno)) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+unsafe extern "C" {
+    /// wasi-libc `strerror(3)`. Declared locally because this is a libc
+    /// concern, not a mruby concern, so beni's mruby-only scope keeps out
+    /// of it.
+    fn strerror(errnum: core::ffi::c_int) -> *const core::ffi::c_char;
 }
 
 fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic> {
@@ -154,7 +172,8 @@ fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
     }
 }
 
-/// `ARGV` and `$0`, as `ruby` sets them before the program runs.
+/// `ARGV`, and `$0` with `$PROGRAM_NAME` as the same String, as `ruby` sets
+/// them before the program runs.
 fn set_program(kobako: &Kobako, invocation: &Invocation) -> Result<(), Panic> {
     let mrb = kobako.mrb();
     let to_panic = |err| panic::panic_from_error(kobako, err);
@@ -168,7 +187,9 @@ fn set_program(kobako: &Kobako, invocation: &Invocation) -> Result<(), Panic> {
     let name = mrb
         .str_new(invocation.filename.as_bytes())
         .map_err(to_panic)?;
-    mrb.gv_set(c"$0", name.as_value()).map_err(to_panic)
+    mrb.gv_set(c"$0", name.as_value()).map_err(to_panic)?;
+    mrb.gv_set(c"$PROGRAM_NAME", name.as_value())
+        .map_err(to_panic)
 }
 
 /// What escaped the program, written to the standard error as `ruby`

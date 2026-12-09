@@ -45,7 +45,7 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | --- | --- |
 | Given | a Sandbox mounting a directory that holds a script |
 | When | the Host App opens the script's path |
-| Then | the script runs, with `$0` its path |
+| Then | the script runs, with `$0` and `$PROGRAM_NAME` its path |
 
 ## `PS-004` An exception escaping the script ends it with status 1
 
@@ -60,8 +60,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the Host App opens no argument |
-| Then | the waiter answers exit status 2, since the standard input is never the source |
+| When | the Host App opens no argument, or `-`, which `ruby` reads the program from the standard input for |
+| Then | each answers exit status 2, since the standard input is never the source |
 
 ## `PS-006` A null standard input reads its end at once
 
@@ -144,7 +144,7 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the Host App opens an unknown switch, `-e` with no code, or a path no Mount holds |
+| When | the host app opens an unknown switch, `-e` with no code, a missing path, a directory, or a refused path |
 | Then | each ends with exit status 1, and the stderr names the mistake, as `ruby` does |
 
 ## `PS-015` A script's exit ends the process with the status it gives
@@ -218,3 +218,15 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a sandbox |
 | When | the host app opens a script calling `exit!(126)` |
 | Then | the waiter raises `Kobako::TrapError`, since wasmtime-wasi's `proc_exit` refuses a status of 126 or more, where `ruby` would end with 126 |
+
+## `PS-021` Each `-e` adds a line to the program
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens two `-e` switches, then `-e` with its code joined to it |
+| Then | the lines run as one program, as `ruby` joins them |

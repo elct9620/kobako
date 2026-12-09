@@ -65,11 +65,11 @@ class TestE2ESandboxOpen < Minitest::Test
 
   # @behavior PS-003
   def test_a_program_named_by_its_path_runs_from_a_mount
-    filesystem = Kobako::Filesystem::Tmpfs.new("main.rb" => "print $0, ' ', ARGV.first")
+    filesystem = Kobako::Filesystem::Tmpfs.new("main.rb" => "print $0, ' ', $PROGRAM_NAME, ' ', ARGV.first")
     out, = converse(["/app/main.rb", "arg"], target: sandbox.mount("/app", filesystem))
 
-    assert_equal "/app/main.rb arg", out,
-                 "Sandbox#open of a mounted script's path must run it, with $0 its path"
+    assert_equal "/app/main.rb /app/main.rb arg", out,
+                 "Sandbox#open of a mounted script's path must run it, with $0 and $PROGRAM_NAME its path"
   end
 
   # @behavior PS-004
@@ -82,10 +82,10 @@ class TestE2ESandboxOpen < Minitest::Test
 
   # @behavior PS-005
   def test_a_process_naming_no_program_ends_with_status_two
-    _, _, status = converse([], "print 1")
+    statuses = [[], ["-"]].map { |argv| converse(argv, "print 1")[2].exitstatus }
 
-    assert_equal 2, status.exitstatus,
-                 "Sandbox#open of no argument must end with exit status 2, never reading its stdin as the program"
+    assert_equal [2, 2], statuses,
+                 "Sandbox#open of no argument, or of -, must end with exit status 2, never reading its stdin as code"
   end
 
   # @behavior PS-006
@@ -193,14 +193,24 @@ class TestE2ESandboxOpenBounds < Minitest::Test
 
   # @behavior PS-014
   def test_a_wrong_argument_ends_with_status_one
-    endings = [["-z"], ["-e"], ["/nope.rb"]].map do |argv|
-      _, err, status = converse(argv)
-      [status.exitstatus, err.empty?]
+    target = sandbox.mount("/app", Kobako::Filesystem::Tmpfs.new("d/x.rb" => "", "p.rb" => "")) { |path, _| path != "/app/p.rb" }
+    endings = [["-z"], ["-e"], ["/nope.rb"], ["/app/d"], ["/app/p.rb"]].map do |argv|
+      _, err, status = converse(argv, target: target)
+      [status.exitstatus, err[/: (.*) \(/, 1]]
     end
 
-    assert_equal [[1, false]] * 3, endings,
-                 "Sandbox#open of an unknown switch, -e with no code, or a missing path must end with 1, " \
-                 "naming the mistake on the stderr"
+    assert_equal [[1, "invalid option -z"], [1, "no code specified for -e"],
+                  [1, "No such file or directory -- /nope.rb"], [1, "Is a directory -- /app/d"],
+                  [1, "Permission denied -- /app/p.rb"]], endings,
+                 "Sandbox#open of an unknown switch, -e with no code, a missing path, a directory, or a refused path " \
+                 "must end with 1, naming the mistake on the stderr as ruby does"
+  end
+
+  # @behavior PS-021
+  def test_each_dash_e_adds_a_line_to_the_program
+    out, = converse(["-e", "a = 1", "-e", "b = a + 1", "-eprint b"])
+
+    assert_equal "2", out, "Sandbox#open of two -e switches and one joined to its code must run them as one program"
   end
 
   # @behavior PS-015
