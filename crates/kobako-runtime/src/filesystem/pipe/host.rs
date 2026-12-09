@@ -93,6 +93,11 @@ struct State {
     /// a closed pipe's buffers wait for its reader.
     #[cfg(unix)]
     orphan: Option<Arc<HostPipe>>,
+    /// A write end's second handle on the host pipe, which asks it whether
+    /// a reader is left while the thread holds the first; dropped as the
+    /// guest closes its end, so the reader still meets the end of file.
+    #[cfg(windows)]
+    probe: Option<std::io::PipeWriter>,
 }
 
 impl State {
@@ -476,6 +481,9 @@ mod backend {
     /// Move `end`'s bytes on a thread of the pipe's own, which blocks on the
     /// host pipe as the reactor cannot.
     pub(super) fn attach(pipe: &Arc<HostPipe>, end: HostEnd) -> io::Result<()> {
+        if let HostEnd::Write(writer) = &end {
+            pipe.state().probe = Some(writer.try_clone()?);
+        }
         let pipe = pipe.clone();
         thread::Builder::new()
             .name("kobako-pipe".into())
@@ -567,8 +575,22 @@ mod backend {
         }
     }
 
-    /// The thread moves the host pipe itself.
-    pub(super) fn pump(_state: &mut State) {}
+    /// The thread moves the host pipe itself. A write end holding nothing
+    /// learns its reader left from a write of no bytes, which Windows
+    /// refuses with ERROR_NO_DATA once no reader is left, as `pipe_poll`
+    /// reports EPOLLERR then; nothing else tells the waiting thread.
+    pub(super) fn pump(state: &mut State) {
+        if !state.buffer.is_empty() || state.ended {
+            return;
+        }
+        let Some(probe) = &mut state.probe else {
+            return;
+        };
+        if matches!(probe.write(&[]), Err(err) if err.kind() == io::ErrorKind::BrokenPipe) {
+            state.ended = true;
+            state.probe = None;
+        }
+    }
 
     /// Tell the thread the buffer changed.
     pub(super) fn kick(pipe: &HostPipe) {
@@ -578,7 +600,10 @@ mod backend {
     /// The thread lets the host pipe go: at once for a read end, and once
     /// the buffer drained for a write end.
     pub(super) fn release(pipe: &Arc<HostPipe>) {
-        pipe.state().released = true;
+        let mut state = pipe.state();
+        state.released = true;
+        state.probe = None;
+        drop(state);
         pipe.wake.notify_all();
     }
 }
