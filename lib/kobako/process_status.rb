@@ -6,9 +6,9 @@ module Kobako
   # is the same status. A run that trapped raises instead, so a status always
   # means the script itself ended.
   class ProcessStatus
-    # The status the script ended with: 0 when it ran to its end, 1 when an
-    # exception escaped it or an argument was wrong, and 2 when it named no
-    # program.
+    # The status the script ended with: 0 when it ran to its end, the status
+    # its +exit+ or +exit!+ gave, 1 when an exception escaped it or an
+    # argument was wrong, and 2 when it named no program.
     attr_reader :exitstatus
 
     # The Execution of the run, whose stdout and stderr are +nil+ for a
