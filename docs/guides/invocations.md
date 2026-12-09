@@ -99,6 +99,7 @@ Each subclass narrows one of the three roots.
 | `BytecodeError` | `SandboxError` | preloaded bytecode failed validation |
 | `UnsupportedFlagError` | `SandboxError` | a critical flag is unrecognised |
 | `UndefinedEntrypointError` | `SandboxError` | `#run` named no snippet's constant |
+| `ExitError` | `SandboxError` | the script ended its process with `exit!`; `#status` holds its status |
 
 A `NoServiceError` also covers a dead handle and a method the guest may not
 call. A `ServiceArgumentError` also covers a service raising `ArgumentError`.
@@ -155,6 +156,7 @@ filling while you write.
 | Ends with | `waiter.value` |
 |---|---|
 | the script's end | status 0 |
+| `exit` or `exit!` | the status it gives: 0 for `true`, 1 for `false` |
 | an exception escaping it, or a wrong argument | status 1, the message on the stderr |
 | no program named | status 2; the stdin is never the source |
 | a trap, a deadline, or what you raise into `waiter` | raises it, as `#eval` does |
@@ -184,6 +186,7 @@ let _ = (execution.stdout(), execution.usage());
 |---|---|
 | `TimeoutError`, `CpuTimeoutError`, `MemoryLimitError`, `TrapError` | `Timeout`, `CpuTimeout`, `MemoryLimit`, `Trap` |
 | `SandboxError`, `BytecodeError`, `UnsupportedFlagError` | `Sandbox`, `Bytecode`, `UnsupportedFlag` |
+| `ExitError` | `Exit` |
 | `ServiceError` | `Service` |
 | `TypeError`, `ArgumentError`, `RangeError` before the run | `Argument` |
 | `FrozenError` after the seal | `Sealed` |
