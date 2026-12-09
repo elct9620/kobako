@@ -652,6 +652,58 @@ mod tests {
         drop(closer);
     }
 
+    // @behavior RT-445
+    #[test]
+    fn a_preview2_write_to_a_full_stdout_pipe_is_offered_nothing_instead_of_waiting() {
+        use crate::invocation::Invocation;
+        use crate::preview2::bindings::wasi_io_streams_0_2_12::OutputStream;
+        use crate::preview2::bindings::IoHost as _;
+        use crate::waits::MAX_WAIT;
+        use crate::wasi::Process;
+
+        let config = crate::config::Config::for_profile(kobako_runtime::profile::Profile::Hermetic);
+        let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
+        let process = Process {
+            argv: Vec::new(),
+            stdio: kobako_runtime::Stdio {
+                stdout: Some(writer),
+                ..Default::default()
+            },
+        };
+        let wasi = Wasi::for_invocation(&config, &[], Some(process))
+            .unwrap_or_else(|_| panic!("the context must make"));
+        let mut guest = Invocation::new(wasi);
+        // Drains the pipe after a while, so a write that waits fails instead
+        // of hanging.
+        let drainer = std::thread::spawn(move || {
+            std::thread::sleep(MAX_WAIT);
+            std::io::copy(&mut { reader }, &mut std::io::sink())
+        });
+        let started = std::time::Instant::now();
+        let mut offers = Vec::new();
+        while let Ok(offer) = guest.streams_output_stream_check_write(OutputStream(2)) {
+            offers.push(offer);
+            if offer == 0 || offers.len() > 1 << 10 {
+                break;
+            }
+            let written =
+                guest.streams_output_stream_write(OutputStream(2), vec![7; offer as usize]);
+            if written.is_err() {
+                break;
+            }
+        }
+        let waited = started.elapsed() >= MAX_WAIT;
+        let (last, earlier) = offers.split_last().expect("check-write must answer");
+        assert_eq!(
+            (*last, earlier.iter().all(|&offer| offer > 0), waited),
+            (0, true, false),
+            "preview2 check-write on a stdout pipe the host app does not read must offer what \
+             fits until the pipe is full, then nothing, and the writes it offered must never wait, \
+             as io.wit makes a write non-blocking"
+        );
+        drop(drainer);
+    }
+
     // @behavior RT-177
     #[test]
     fn a_standard_stream_answers_as_a_pipe_does() {

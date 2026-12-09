@@ -17,6 +17,10 @@ use crate::vfs::{
 use crate::wait::PollTable;
 use crate::Errno;
 
+/// The most bytes one write to a pipe puts whole, as Linux's `PIPE_BUF`; a
+/// pipe polled writable takes that many without waiting.
+pub const PIPE_BUF: usize = 4096;
+
 /// The one Filesystem every pipe stands on, as Linux's `pipe_mnt`. No path
 /// reaches it: a pipe is only ever open.
 static PIPE_MNT: LazyLock<Arc<VfsMount>> = LazyLock::new(|| {

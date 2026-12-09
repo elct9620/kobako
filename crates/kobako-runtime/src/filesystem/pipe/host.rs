@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::io::{self, PipeReader, PipeWriter};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::{PipeFs, PIPE_MNT};
+use super::{PipeFs, PIPE_BUF, PIPE_MNT};
 use crate::cred::Cred;
 use crate::sched::Resource;
 use crate::vfs::{
@@ -22,9 +22,6 @@ use crate::Errno;
 /// What a host pipe's buffer holds at most, Linux's default pipe of sixteen
 /// pages.
 const PIPE_DEF_SIZE: usize = 16 * 4096;
-
-/// The most bytes one write puts whole, as Linux's `PIPE_BUF`.
-const PIPE_BUF: usize = 4096;
 
 /// The most one move takes from the host pipe at a time.
 const HOST_CHUNK: usize = 16 * 1024;

@@ -4904,3 +4904,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a read end whose host app wrote then closed, and a write end whose reader closed |
 | When | the guest polls each, before and after draining the read end |
 | Then | the read end is readable and hung up, then hung up alone; the write end writable and failed |
+
+## `RT-445` A preview2 write to a full stdout pipe never waits
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-401` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose stdout is a pipe the host app does not read |
+| When | a preview2 guest writes what each check-write offers |
+| Then | each offer fits without waiting, and a full pipe offers nothing, as `io.wit` asks |

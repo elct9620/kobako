@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use kobako_runtime::filesystem::PIPE_BUF;
 use kobako_runtime::net::{Exchange, RequestBody, TcpSock};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::vfs::{File, PollMask};
@@ -106,7 +107,7 @@ impl Stream {
         self.lock().read_nowait(buf)
     }
 
-    /// Write what the stream takes now, never waiting.
+    /// Write what the stream takes, never waiting within what `room` offered.
     pub(crate) fn write(&self, buf: &[u8]) -> Result<usize, Errno> {
         self.lock().write(buf)
     }
@@ -126,8 +127,16 @@ impl Stream {
             Stream::Socket(socket) => socket.sock.send_room(),
             Stream::RequestBody(body, _) => body.room(),
             // A file takes any write, so it offers what wasmtime-wasi offers
-            // a file's output stream.
-            Stream::File(_) => MAX_READ_SIZE_ALLOC,
+            // a file's output stream; a pipe polled writable promises only
+            // `PIPE_BUF`, and none while full, so a write never waits.
+            Stream::File(file) => {
+                let file = lock(file);
+                match file.is_stream() {
+                    false => MAX_READ_SIZE_ALLOC,
+                    true if file.poll(None).is_ready_for(PollMask::OUT) => PIPE_BUF,
+                    true => 0,
+                }
+            }
         }
     }
 
