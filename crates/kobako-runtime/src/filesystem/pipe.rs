@@ -3,6 +3,10 @@
 //! and writes a Channel through them, so none brings its own, and a pipe's two
 //! ends are open files like any other.
 
+mod host;
+
+pub use host::{host_pipe_reader, host_pipe_writer};
+
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crate::cred::Cred;

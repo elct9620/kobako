@@ -18,7 +18,7 @@ pub(crate) mod wrap;
 pub(crate) use anon_inodes::anon_inode_getfile;
 pub use bind::Bind;
 pub use overlay::Overlay;
-pub use pipe::{create_pipe_files, PipeInodeInfo};
+pub use pipe::{create_pipe_files, host_pipe_reader, host_pipe_writer, PipeInodeInfo};
 pub use rdir::Rdir;
 pub use tmpfs::{SeedError, Tmpfs};
 

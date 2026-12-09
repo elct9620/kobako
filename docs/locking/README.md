@@ -113,7 +113,7 @@ Each lock belongs to one lock group, and the groups form an order with no cycle.
 | gate | a fork's closed gate | sleeping |
 | netg | the guest's open sockets, a request's place and header lists | other |
 | request | an exchange's or a lookup's future | other |
-| sock | a socket's state, an exchange's state, a request body's buffer | other |
+| sock | a socket's state, an exchange's state, a request body's buffer, a host pipe's buffer | other |
 
 The leaf groups take nothing beyond one another, except init, whose initializers build a Filesystem's dentry cache.
 
@@ -303,7 +303,7 @@ The order keeps threads from waiting on each other; a lifecycle keeps every wait
 | a `SeqLock` write | the write | ending its count on drop, as `write_sequnlock` |
 | the `Namespace` | every TCP socket left | aborting it, as `tcp_abort` |
 | an exchange or a lookup | its future | cancelling it |
-| the reactor | every socket and timer it watches | aborting each from a guard as its thread stops |
+| the reactor | every socket, host pipe, and timer it watches | aborting each from a guard as its thread stops |
 
 ### Invocation Teardown
 

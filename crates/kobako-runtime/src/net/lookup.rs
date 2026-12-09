@@ -293,10 +293,10 @@ mod tests {
     use std::time::Duration;
 
     use super::super::connections::{try_charge, try_charge_within};
-    use super::super::reactor::testing::Tells;
-    use super::super::reactor::{Reactor, Ready};
     use super::super::stack::testing::StallsLookups;
     use super::*;
+    use crate::reactor::testing::Tells;
+    use crate::reactor::{Reactor, Ready};
 
     // @behavior NW-085
     #[test]

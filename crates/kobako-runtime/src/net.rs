@@ -10,12 +10,11 @@ mod lookup;
 mod mock;
 mod nameserver;
 mod namespace;
-mod reactor;
 mod resolv;
 mod skbuff;
 mod socket;
 mod stack;
-mod task;
+pub(crate) mod task;
 mod tcp;
 #[cfg(test)]
 pub(crate) mod testing;

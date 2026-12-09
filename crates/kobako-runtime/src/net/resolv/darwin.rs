@@ -17,7 +17,7 @@ use mio::unix::SourceFd;
 
 use super::ReadyWaker;
 use crate::net::lookup::{LookupError, Resolving};
-use crate::net::reactor::{Reactor, Ready, Registration};
+use crate::reactor::{Reactor, Ready, Registration};
 
 /// `DNSServiceRef`, an opaque handle to one query.
 type ServiceRef = *mut c_void;

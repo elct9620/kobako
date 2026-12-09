@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::connections::{ConnectionBudget, OpenConnections};
 use super::namespace::Namespace;
-use super::reactor::{Reactor, Ready, Registration};
 use super::stack::Stack;
 use crate::egress::Protocol;
+use crate::reactor::{Reactor, Ready, Registration};
 use socket2::SockRef;
 
 use super::socket::{

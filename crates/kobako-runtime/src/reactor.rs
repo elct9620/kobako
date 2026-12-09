@@ -1,10 +1,11 @@
-//! The one thread that waits on every host socket of the process, as Linux's
-//! softirq hands each arriving segment to the socket it belongs to: an event
-//! calls its socket's `on_event`, which moves what it can without blocking and
-//! wakes the socket's wait queue. The same thread wakes a waker whose timer is
-//! due, so no socket holds a thread of its own. It only wakes: an HTTP
-//! exchange or a name lookup moves on the thread that waits for it. A forked
-//! child, which inherits no thread, starts a reactor of its own.
+//! The one thread that waits on every host socket and host pipe of the
+//! process, as Linux's softirq hands each arriving segment to the socket it
+//! belongs to: an event calls its owner's `on_event`, which moves what it can
+//! without blocking and wakes the owner's wait queue. The same thread wakes a
+//! waker whose timer is due, so no socket or pipe holds a thread of its own.
+//! It only wakes: an HTTP exchange or a name lookup moves on the thread that
+//! waits for it. A forked child, which inherits no thread, starts a reactor
+//! of its own.
 
 use std::collections::HashMap;
 use std::io;
@@ -374,13 +375,13 @@ impl Drop for Timer {
 
 /// Sockets the net tests hand the reactor.
 #[cfg(test)]
-pub(super) mod testing {
+pub(crate) mod testing {
     use std::sync::{mpsc, Mutex};
 
     use super::{PollMask, Ready};
 
     /// A socket the reactor tells of each change through a channel.
-    pub(in crate::net) struct Tells(pub(in crate::net) Mutex<mpsc::Sender<()>>);
+    pub(crate) struct Tells(pub(crate) Mutex<mpsc::Sender<()>>);
 
     impl Ready for Tells {
         fn on_event(&self, _events: PollMask) {
@@ -397,9 +398,9 @@ mod tests {
     use std::task::{Poll, Wake};
     use std::time::Duration;
 
-    use super::super::task::Task;
     use super::testing::Tells;
     use super::*;
+    use crate::net::task::Task;
 
     // A reactor started in another process, as a forked child inherits its
     // parent's, is never handed out: the child starts its own.

@@ -19,7 +19,7 @@ use simple_dns::{Name, Packet, PacketFlag, Question, CLASS, QCLASS, QTYPE, RCODE
 
 use super::ReadyWaker;
 use crate::net::lookup::{LookupError, Resolving, NS_MAXCDNAME};
-use crate::net::reactor::{Reactor, Ready, Registration};
+use crate::reactor::{Reactor, Ready, Registration};
 
 /// glibc's `RES_TIMEOUT`, `RES_DFLRETRY`, `RES_MAXRETRANS`, `RES_MAXRETRY`,
 /// and `MAXNS`.

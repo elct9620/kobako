@@ -45,6 +45,9 @@ pub struct Kiocb {
     /// Whether everything a write changed is durable before it answers, as
     /// `IOCB_SYNC` asks along with `IOCB_DSYNC`.
     pub sync: bool,
+    /// Whether a call that would wait answers EAGAIN instead, as `pipe_read`
+    /// reads the file's `O_NONBLOCK` through `ki_filp`.
+    pub nonblock: bool,
 }
 
 impl Kiocb {
@@ -55,6 +58,7 @@ impl Kiocb {
             append: false,
             dsync: false,
             sync: false,
+            nonblock: false,
         }
     }
 
@@ -582,12 +586,13 @@ impl File {
     }
 
     /// A call landing at `pos`, at the end where it was opened to append, and
-    /// asking the sync it was opened for, as `init_sync_kiocb` takes
-    /// `IOCB_APPEND`, `IOCB_DSYNC`, and `IOCB_SYNC` from `f_flags`.
+    /// asking the sync and the waits it was opened for, as `init_sync_kiocb`
+    /// takes `IOCB_APPEND`, `IOCB_DSYNC`, and `IOCB_SYNC` from `f_flags`.
     fn kiocb(&self, pos: u64) -> Kiocb {
         let iocb = Kiocb {
             dsync: self.dsync,
             sync: self.sync,
+            nonblock: self.nonblock,
             ..Kiocb::new(pos)
         };
         match self.append {

@@ -38,8 +38,9 @@ Groups == [
                 "fields_list"},
   request  |-> {"task_future"},
   \* A request body's buffer is a leaf the guest writes and its future drains.
+  \* A host pipe's buffer is a leaf the guest and the reactor both move.
   sock     |-> {"tcp_state", "udp_state", "exchange_state", "request_body",
-                "lookup_answer", "bindhash", "open_conn", "tcp_sockets"},
+                "lookup_answer", "bindhash", "open_conn", "tcp_sockets", "host_pipe"},
   mock     |-> {"mock_state"},
   resolv   |-> {"ready_waker", "query_ctx"},
   rleaf    |-> {"CURRENT", "sockets", "repoll", "timers"},
@@ -103,7 +104,7 @@ Edges ==
   \* ruby: a guest under :hold makes every network call with the GVL held
   \cup E("GVL", {"SharedFile", "translations", "fields_list", "request_body",
                  "exchange_task", "task_future", "exchange_state", "exchange_place",
-                 "mock_state"})
+                 "mock_state", "host_pipe"})
   \* ruby: a guest under :hold grows its Store, and a trap ending it reads the
   \* growth refused, with the GVL held, as one run counts as one thread
   \cup E("GVL", {"memcg"})
@@ -118,7 +119,7 @@ Edges ==
   \* netg: the guest thread's side
   \cup E("SharedFile", {"tcp_state", "udp_state", "exchange_state", "lookup_answer",
                         "wq_waiters", "wq_tasks", "exchange_task", "task_future",
-                        "request_body", "pipe_state"})
+                        "request_body", "pipe_state", "host_pipe"})
   \cup E("exchange_place", {"open_conn"})
   \* request: what a request's future takes as the guest waiting on it polls
   \* it, its body's next part among them
@@ -129,6 +130,8 @@ Edges ==
   \* sock: a socket registering on the reactor
   \cup E("tcp_state", {"CURRENT", "sockets", "mock_state", "bindhash", "open_conn"})
   \cup E("udp_state", {"mock_state", "repoll", "sockets", "bindhash", "open_conn"})
+  \* sock: a host pipe the guest closes leaves the reactor under its buffer
+  \cup E("host_pipe", {"sockets"})
   \* mock, resolv: a wake made under the lock reaches the request's wait queue
   \cup E("mock_state", {"wq_waiters", "wq_tasks"})
   \cup E("ready_waker", {"wq_waiters", "wq_tasks"})

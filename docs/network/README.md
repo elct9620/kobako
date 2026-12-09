@@ -271,7 +271,7 @@ An HTTP request carries the name to the host itself, so no address ever reaches 
 
 ## Waiting
 
-One reactor thread per process waits on every host socket, as a softirq fills a socket's queue and wakes its waiters.
+One reactor thread per process waits on every host socket, as a softirq fills a socket's queue and wakes its waiters. It waits on the host pipes of the standard streams too, so it stands outside the network.
 
 | Waits | On |
 |---|---|

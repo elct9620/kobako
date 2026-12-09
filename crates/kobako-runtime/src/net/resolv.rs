@@ -20,9 +20,9 @@ use std::sync::{Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
 use super::lookup::{Resolver, Resolving};
-#[cfg(unix)]
-use super::reactor::Ready;
 use super::HostInet;
+#[cfg(unix)]
+use crate::reactor::Ready;
 
 impl Resolver for HostInet {
     /// The host's resolver, asked for `name` with its trailing dot, so no

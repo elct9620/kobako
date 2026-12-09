@@ -14,7 +14,6 @@ use socket2::{SockRef, TcpKeepalive};
 
 use super::connections::{ConnectionBudget, OpenConnections, Place};
 use super::namespace::Namespace;
-use super::reactor::{Reactor, Ready, Registration};
 use super::skbuff::SkBuffHead;
 use super::socket::{
     connect4, ensure_within, filter, filter_with, set_hop_limit, take_connect_outcome, BindHash,
@@ -22,6 +21,7 @@ use super::socket::{
 };
 use super::stack::Stack;
 use crate::egress::{Protocol, Ruleset};
+use crate::reactor::{Reactor, Ready, Registration};
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use crate::vfs::PollMask;
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
