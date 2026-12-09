@@ -1,0 +1,25 @@
+// What an agent may touch, as the Gate hands it to Cedar.
+
+// A file sits in every folder above it, so `resource in folder` reads as
+// "beneath that folder".
+entity Folder in [Folder];
+entity File in [Folder];
+entity Host;
+
+// The user an agent acts for in one run; its files live beneath `home`.
+entity User { home: Folder };
+
+// An agent's `scopes` are the most it may ever do, whoever it acts for.
+entity Agent { scopes: Set<Action> };
+
+action read, write appliesTo {
+  principal: [Agent],
+  resource: [File],
+  context: { user: User }
+};
+
+action http appliesTo {
+  principal: [Agent],
+  resource: [Host],
+  context: { user: User, method: String, path: String }
+};
