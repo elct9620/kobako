@@ -571,7 +571,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 A host app hands the standard input in through `Sandbox#open`; an invocation given none reads its end at once. The input is a pipe, so it answers as a pipe's read end does on Linux. A line read past its line keeps the rest for the next read, as CRuby's read buffer does.
 
-A script may close a standard output, as CRuby lets it. WASI holds the output's stream for the whole instance, though, so a host app reading a piped one sees its end only once the process ends.
+A script may close a standard output, as CRuby lets it. WASI holds its stream for the whole instance, so its reader sees the end once the process ends.
 
 ## `IO-058` The standard input stream reports descriptor 0
 
