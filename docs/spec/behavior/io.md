@@ -695,8 +695,12 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 ## `IO-075` IO.select waits on the standard input
 
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-285` |
+
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with a piped standard input |
-| When | guest code selects the standard input, and the Host App writes to it |
-| Then | the select answers it ready, and the read takes the bytes written |
+| Given | a Sandbox opened with a piped standard input the Host App has not written yet |
+| When | guest code selects the standard input, and the Host App then writes to it |
+| Then | the select waits until the bytes arrive, then answers it ready, and the read takes them |

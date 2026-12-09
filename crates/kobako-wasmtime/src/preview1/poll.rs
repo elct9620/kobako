@@ -3,11 +3,13 @@
 //!
 //! Each subscription becomes the pollable preview2 waits on, and preview2's
 //! poll answers which are ready, as wasmtime-wasi's preview1 builds its
-//! `poll_oneoff` on preview2's pollables. Every descriptor preview1 holds is
-//! a file, ready at once. A clock is due as the profile has it: at once on
-//! the hermetic profile's frozen clocks, and in host time on the permissive
-//! profile, never past the invocation's deadline. What only preview1 has
-//! stays here: which descriptor answers what.
+//! `poll_oneoff` on preview2's pollables. A file is ready at once; a
+//! standard stream's pipe end, which the Host App may feed or drain, is
+//! waited on through the file its stream shares. A clock is due as the
+//! profile has it: at once on the hermetic profile's frozen clocks, and in
+//! host time on the permissive profile, never past the invocation's
+//! deadline. What only preview1 has stays here: which descriptor answers
+//! what.
 
 use std::time::{Duration, Instant};
 
@@ -19,6 +21,7 @@ use super::fd::get_file;
 use super::memory::GuestMemory;
 use super::types::{self, Clockid, Eventrwflags, Eventtype, Subclockflags, SubscriptionU};
 use crate::invocation::Invocation;
+use crate::preview2::io::SharedFile;
 use crate::preview2::Pollable;
 
 /// One subscription as the guest wrote it, and the error its event reports.
@@ -36,7 +39,9 @@ impl Subscription {
             Kind::Clock(timeout) => Pollable::Clock {
                 at: start + Duration::from_nanos(timeout),
             },
-            Kind::FdRead | Kind::FdWrite => Pollable::Ready,
+            Kind::FdRead(None) | Kind::FdWrite(None) => Pollable::Ready,
+            Kind::FdRead(Some(ref file)) => Pollable::File(file.clone(), PollMask::IN),
+            Kind::FdWrite(Some(ref file)) => Pollable::File(file.clone(), PollMask::OUT),
         }
     }
 }
@@ -44,8 +49,12 @@ impl Subscription {
 enum Kind {
     /// A clock, as the nanoseconds left before it fires.
     Clock(u64),
-    FdRead,
-    FdWrite,
+    /// A descriptor to read, and the file to wait on where it is not ready
+    /// yet.
+    FdRead(Option<SharedFile>),
+    /// A descriptor to write, and the file to wait on where it is not ready
+    /// yet.
+    FdWrite(Option<SharedFile>),
 }
 
 pub(crate) fn poll_oneoff(
@@ -79,7 +88,7 @@ pub(crate) fn poll_oneoff(
         let sub = &subscriptions[*index as usize];
         let nbytes = match sub.kind {
             Kind::Clock(_) => 0,
-            Kind::FdRead | Kind::FdWrite => u64::from(sub.error == Errno::Success),
+            Kind::FdRead(_) | Kind::FdWrite(_) => u64::from(sub.error == Errno::Success),
         };
         mem.write(events.add(written as u32)?, to_event(sub, nbytes))?;
     }
@@ -92,7 +101,7 @@ fn read_subscription(
     sub: GuestPtr<types::Subscription>,
 ) -> Answer<Subscription> {
     let sub = mem.read(sub)?;
-    let (kind, readwrite) = match sub.u {
+    let (readwrite, event, kind): (_, _, fn(Option<SharedFile>) -> Kind) = match sub.u {
         SubscriptionU::Clock(clock) => {
             return Ok(Subscription {
                 userdata: sub.userdata,
@@ -100,37 +109,44 @@ fn read_subscription(
                 error: Errno::Success,
             })
         }
-        SubscriptionU::FdRead(readwrite) => (Kind::FdRead, readwrite),
-        SubscriptionU::FdWrite(readwrite) => (Kind::FdWrite, readwrite),
+        SubscriptionU::FdRead(readwrite) => (readwrite, PollMask::IN, Kind::FdRead),
+        SubscriptionU::FdWrite(readwrite) => (readwrite, PollMask::OUT, Kind::FdWrite),
     };
-    let mask = match kind {
-        Kind::FdRead => PollMask::IN,
-        _ => PollMask::OUT,
-    };
+    let (error, wait) = poll_descriptor(invocation, readwrite.file_descriptor.into(), event)?;
     Ok(Subscription {
         userdata: sub.userdata,
-        kind,
-        error: poll_descriptor(invocation, readwrite, mask)?,
+        kind: kind(wait),
+        error,
     })
 }
 
 /// The error a subscription's event reports for what its descriptor would
-/// find ready. A number no descriptor holds, or one standing only for its
-/// path, is reported in its event, as Linux's `do_pollfd` marks it
-/// `POLLNVAL` when `fdget` refuses it and the wait goes on. A pipe's end is
-/// never ready for what the other end does, and nothing here would wake a
-/// wait on it, so that is `BADF` rather than a wait that never ends.
+/// find ready, and the file to wait on where it is not ready yet. A number
+/// no descriptor holds, or one standing only for its path, is reported in
+/// its event, as Linux's `do_pollfd` marks it `POLLNVAL` when `fdget`
+/// refuses it and the wait goes on. A standard stream's pipe end opened for
+/// `event` is waited on, as the Host App feeds or drains it; one opened only
+/// the other way never finds `event`, so that is `BADF` rather than a wait
+/// no event ends.
 fn poll_descriptor(
     invocation: &Invocation,
-    readwrite: types::SubscriptionFdReadwrite,
+    fd: u32,
     event: PollMask,
-) -> Answer<Errno> {
-    let Ok(file) = get_file(invocation.wasi(), readwrite.file_descriptor.into()) else {
-        return Ok(Errno::Badf);
+) -> Answer<(Errno, Option<SharedFile>)> {
+    let wasi = invocation.wasi();
+    let Ok(file) = get_file(wasi, fd) else {
+        return Ok((Errno::Badf, None));
     };
-    match file.poll(None).contains(event) {
-        true => Ok(Errno::Success),
-        false => Err(Errno::Badf.into()),
+    if file.poll(None).contains(event) {
+        return Ok((Errno::Success, None));
+    }
+    let opened_for = match event.contains(PollMask::IN) {
+        true => file.is_readable(),
+        false => file.is_writable(),
+    };
+    match wasi.stream_file(fd) {
+        Some(stream_file) if opened_for => Ok((Errno::Success, Some(stream_file))),
+        _ => Err(Errno::Badf.into()),
     }
 }
 
@@ -157,8 +173,8 @@ fn to_event(sub: &Subscription, nbytes: u64) -> types::Event {
         error: sub.error,
         type_: match sub.kind {
             Kind::Clock(_) => Eventtype::Clock,
-            Kind::FdRead => Eventtype::FdRead,
-            Kind::FdWrite => Eventtype::FdWrite,
+            Kind::FdRead(_) => Eventtype::FdRead,
+            Kind::FdWrite(_) => Eventtype::FdWrite,
         },
         fd_readwrite: types::EventFdReadwrite {
             nbytes,

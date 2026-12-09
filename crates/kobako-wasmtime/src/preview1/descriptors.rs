@@ -23,7 +23,7 @@ pub(crate) use crate::preview2::bindings::wasi_filesystem_types_0_2_12::Descript
 use crate::preview2::bindings::wasi_io_streams_0_2_12::{
     InputStream as InputHandle, OutputStream as OutputHandle,
 };
-use crate::preview2::io::{InputStream, OutputStream, Stream};
+use crate::preview2::io::{InputStream, OutputStream, SharedFile, Stream};
 use crate::preview2::table::Handle;
 use crate::preview2::Table;
 
@@ -151,6 +151,12 @@ impl Descriptors {
             Resource::File(handle) => FileRef::Table(table.get(handle).ok()?),
             stream => FileRef::Stream(stream.stream(table)?.lock()),
         })
+    }
+
+    /// The pipe's end a standard stream's `fd` stands over, shared with its
+    /// stream, so a wait can poll it as the stream's own pollable does.
+    pub(crate) fn stream_file(&self, fd: u32, table: &Table) -> Option<SharedFile> {
+        Some(self.get(fd)?.resource.stream(table)?.shared_file())
     }
 
     /// The file `fd` stands for, to change.

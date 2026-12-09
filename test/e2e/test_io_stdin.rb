@@ -111,15 +111,17 @@ class TestE2EIoStdin < Minitest::Test
 
   # @behavior IO-075
   def test_select_waits_on_the_standard_input
-    assert_equal "hi", fed("hi", "IO.select([STDIN], nil, nil, 5) ? print(STDIN.read) : print(:timeout)"),
-                 "IO.select on STDIN through Sandbox#open must answer it ready once the Host App writes"
+    assert_equal "hi", fed("hi", "IO.select([STDIN]) && print(STDIN.read)", once_waiting: true),
+                 "IO.select on STDIN through Sandbox#open must wait until the Host App writes, then answer it ready"
   end
 
   private
 
-  # What +script+ writes, run by Sandbox#open with +input+ on its stdin.
-  def fed(input, script)
+  # What +script+ writes, run by Sandbox#open with +input+ on its stdin;
+  # +once_waiting+ holds the input until the script waits on its stdin.
+  def fed(input, script, once_waiting: false)
     stdin, stdout, _, waiter = @sandbox.open("-e", script, err: :capture)
+    wait_until("the process never waited on its stdin") { @sandbox.stat(:waiting_runs) == 1 } if once_waiting
     within("the process's output and its end") do
       stdin.write(input)
       stdin.close

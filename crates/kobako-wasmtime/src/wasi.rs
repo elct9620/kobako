@@ -11,6 +11,7 @@ use crate::ambient::{self, Clocks};
 use crate::config::Config;
 use crate::preview1::descriptors::{Descriptors, FileRef, FileRefMut};
 use crate::preview2;
+use crate::preview2::io::SharedFile;
 use kobako_runtime::error::{InvokeError, Trap};
 use kobako_runtime::snapshot::Capture;
 use std::sync::Arc;
@@ -368,6 +369,12 @@ impl Wasi {
     /// The file `fd` stands for.
     pub(crate) fn file(&self, fd: u32) -> Option<FileRef<'_>> {
         self.descriptors.file(fd, &self.table)
+    }
+
+    /// The pipe's end a standard stream's `fd` stands over, shared with its
+    /// stream.
+    pub(crate) fn stream_file(&self, fd: u32) -> Option<SharedFile> {
+        self.descriptors.stream_file(fd, &self.table)
     }
 
     /// The file `fd` stands for, to change.
