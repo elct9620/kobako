@@ -266,6 +266,7 @@ mod backend {
     use std::sync::{Arc, Weak};
 
     use mio::unix::pipe::{Receiver, Sender};
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
 
     use super::{HostPipe, State, Way, HOST_CHUNK, PIPE_DEF_SIZE};
     use crate::reactor::{Reactor, Ready, Registration};
@@ -392,6 +393,33 @@ mod backend {
         way == Way::Read || state.buffer.is_empty() || state.ended || state.failure.is_some()
     }
 
+    /// End a write end whose reader left while it held nothing, which no
+    /// write would find out: the host pipe's own poll reports it, as
+    /// `pipe_poll` sets EPOLLERR once no reader is left, where mio reports
+    /// the reader's close apart from the write end's.
+    fn hear_reader_gone(state: &mut State) {
+        let Some(Host {
+            io: Io::Write(sender),
+            ..
+        }) = &state.host
+        else {
+            return;
+        };
+        if state.buffer.is_empty() && !state.ended && is_reader_gone(sender) {
+            state.ended = true;
+        }
+    }
+
+    fn is_reader_gone(sender: &Sender) -> bool {
+        let mut fds = [PollFd::new(sender, PollFlags::OUT)];
+        let now = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        poll(&mut fds, Some(&now)).is_ok()
+            && fds[0].revents().intersects(PollFlags::ERR | PollFlags::HUP)
+    }
+
     fn close(state: &mut State) {
         if let Some(mut host) = state.host.take() {
             match &mut host.io {
@@ -406,6 +434,7 @@ mod backend {
         /// end the guest closed lets go of itself once its bytes left.
         fn on_event(&self, _events: PollMask) {
             let mut state = self.state();
+            hear_reader_gone(&mut state);
             pump(&mut state);
             let orphan = (state.released && is_settled(self.way, &state)).then(|| {
                 close(&mut state);
@@ -669,6 +698,29 @@ mod tests {
             "File::write of 3000 bytes to a non-blocking host pipe filling up must put them \
              whole each time, then answer EAGAIN, never part of them, as Linux's PIPE_BUF keeps; \
              a poll then finds it not writable, so a poll-and-write loop waits"
+        );
+    }
+
+    // @behavior RT-446
+    // Another test's forked child can hold the reader a moment longer, so
+    // the poll is retried until no reader is left.
+    #[test]
+    fn a_write_end_polls_err_once_its_reader_closed_though_nothing_was_written() {
+        let (reader, writer) = io::pipe().unwrap();
+        let file = host_pipe_writer(writer, &Arc::default()).unwrap();
+        drop(reader);
+        let unread = within(move || loop {
+            let mask = file.poll(None);
+            if mask.contains(PollMask::ERR) {
+                break mask;
+            }
+            thread::yield_now();
+        });
+        assert_eq!(
+            unread,
+            Some(PollMask::OUT | PollMask::ERR),
+            "File::poll of a host pipe's write end whose reader closed must answer OUT and ERR \
+             before anything is written, as pipe_poll does"
         );
     }
 

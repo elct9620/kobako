@@ -4916,3 +4916,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a process whose stdout is a pipe the host app does not read |
 | When | a preview2 guest writes what each check-write offers |
 | Then | each offer fits without waiting, and a full pipe offers nothing, as `io.wit` asks |
+
+## `RT-446` A host pipe's write end polls ERR once its reader closes
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-444` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host pipe's write end the guest has written nothing to |
+| When | the host app closes the reader, and the guest polls the write end |
+| Then | the poll answers OUT and ERR, as Linux's `pipe_poll` does once no reader is left |
