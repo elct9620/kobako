@@ -142,3 +142,27 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | Given | a Sandbox |
 | When | the Host App opens an unknown switch, `-e` with no code, or a path no Mount holds |
 | Then | each ends with exit status 1, and the stderr names the mistake, as `ruby` does |
+
+## `PS-015` A script's exit ends the process with the status it gives
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-004` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens scripts calling `exit(3)`, `exit(true)`, and `exit(false)`, and one raising `SystemExit` unrescued |
+| Then | each ends with exit status 3, 0, 1, and 0, and writes nothing to the stderr, as `ruby` does |
+
+## `PS-016` A script reads the status of an exit it rescues
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script that rescues `exit(3)` and a raised `SystemExit`, and prints each one's `status` and `success?` |
+| Then | the script reads 3 and false for the exit, and 0 and true for the raise, as `SystemExit` answers in CRuby |

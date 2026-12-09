@@ -82,6 +82,7 @@ unless defined?(KobakoBuildConfig)
       mruby-sprintf
       mruby-symbol-ext
       mruby-error
+      mruby-exit
       mruby-metaprog
     ].freeze
 

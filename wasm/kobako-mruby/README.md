@@ -117,7 +117,8 @@ the shippable artifact.
 
 Every build links the `libmruby.a` archive that `beni-sys` discovers.
 That archive carries `mruby-bigint`, so every integer the wire carries
-has a guest `Integer`. The [beni](https://github.com/elct9620/beni) gem's rake tasks vendor
+has a guest `Integer`. An archive that also carries `mruby-exit` ends
+a process with the status its `exit` gives. The [beni](https://github.com/elct9620/beni) gem's rake tasks vendor
 the toolchain that builds it.
 
 | Target | Where the archive is discovered |

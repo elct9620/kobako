@@ -1,6 +1,7 @@
 //! The `KobakoBridge` gem behind `super::Kobako::init`.
 //!
-//! Registers the Kobako class hierarchy + C bridges. The IO surface
+//! Registers the Kobako class hierarchy + C bridges, and the status
+//! `SystemExit` reads. The IO surface
 //! is the sibling `kobako-io` crate's gem, composed alongside this
 //! one by `super::Kobako::init`. `Mrb::init_gem` owns the panic
 //! boundary around each `init`.
@@ -109,6 +110,22 @@ impl Gem for KobakoBridge {
         // sites re-resolve it lazily (`super::Kobako::from_mrb_unchecked`, the
         // snippet-replay bytecode structural-failure path).
         kobako_mod.define_error(mrb, c"BytecodeError", runtime_error_class)?;
+
+        // A process ends with the status its `exit` gave, so a script
+        // reads it as CRuby's `SystemExit` answers it. An archive built
+        // without `mruby-exit` has no `exit` to read.
+        if let Ok(system_exit) = mrb.exc_get(c"SystemExit") {
+            system_exit.define_method(
+                mrb,
+                c"status",
+                beni::method!(super::system_exit::system_exit_status, 0),
+            )?;
+            system_exit.define_method(
+                mrb,
+                c"success?",
+                beni::method!(super::system_exit::system_exit_success_p, 0),
+            )?;
+        }
 
         Ok(())
     }

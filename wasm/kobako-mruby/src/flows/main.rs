@@ -6,8 +6,9 @@
 //! never its source, so a run naming no program is refused.
 //!
 //! The answer is the exit status as an Integer on the ok arm: 0 when the
-//! script ends, 1 with the message on the standard error when an exception
-//! escapes it or an argument is wrong, and 2 when no program is named. A
+//! script ends, the status its `exit` gives when a `SystemExit` escapes, 1
+//! with the message on the standard error when another exception escapes
+//! it or an argument is wrong, and 2 when no program is named. A
 //! Preamble that fails to boot answers as the Panic `eval` would.
 
 use std::io::Write;
@@ -16,7 +17,7 @@ use beni::{IntoValue, ReprValue};
 use kobako_transport::envelope::{Outcome, Panic, Preamble};
 
 use super::{boot, panic};
-use crate::runtime::Kobako;
+use crate::runtime::{system_exit, Kobako};
 
 /// The status of a run that named no program.
 const NO_PROGRAM: i64 = 2;
@@ -125,12 +126,31 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     };
     let status = match result {
         Ok(_) => 0,
-        Err(err) => {
-            report_escape(&kobako, &invocation.filename, err);
-            1
-        }
+        Err(err) => match exit_of(mrb, &err) {
+            Some(exc) => system_exit::status_of(mrb, exc)
+                .map_err(|err| panic::panic_from_error(&kobako, err))?
+                .into(),
+            None => {
+                report_escape(&kobako, &invocation.filename, err);
+                1
+            }
+        },
     };
     Ok(status_outcome::<G>(&kobako, status))
+}
+
+/// The `SystemExit` that escaped the program, which ends it with its status
+/// and writes nothing, as `ruby` ends.
+fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
+    use beni::convert::FromValue;
+
+    let system_exit = mrb.exc_get(c"SystemExit").ok()?;
+    match err {
+        beni::Error::Exception(raised) if err.is_kind_of(mrb, system_exit) => {
+            beni::Exception::from_value(*raised)
+        }
+        _ => None,
+    }
 }
 
 /// `ARGV` and `$0`, as `ruby` sets them before the program runs.

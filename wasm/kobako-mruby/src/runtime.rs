@@ -13,6 +13,7 @@ pub(crate) mod bridges;
 pub(crate) mod codec_slot;
 mod init;
 mod instrument;
+pub(crate) mod system_exit;
 mod values;
 
 pub use bindings::InstallError;

@@ -190,6 +190,33 @@ class TestE2ESandboxOpenBounds < Minitest::Test
                  "Sandbox#open of an unknown switch, -e with no code, or a missing path must end with 1, " \
                  "naming the mistake on the stderr"
   end
+
+  # @behavior PS-015
+  def test_a_scripts_exit_ends_with_the_status_it_gives
+    endings = ["exit(3)", "exit(true)", "exit(false)", "raise SystemExit"].map do |script|
+      _, err, status = converse(["-e", script])
+      [status.exitstatus, err]
+    end
+
+    assert_equal [[3, ""], [0, ""], [1, ""], [0, ""]], endings,
+                 "Sandbox#open of exit(3), exit(true), exit(false), and an unrescued SystemExit must end with " \
+                 "3, 0, 1, and 0, writing nothing to the stderr"
+  end
+
+  # @behavior PS-016
+  def test_a_script_reads_the_status_of_an_exit_it_rescues
+    script = <<~RUBY
+      [-> { exit(3) }, -> { raise SystemExit }].each do |ending|
+        ending.call
+      rescue SystemExit => e
+        print e.status, " ", e.success?, ";"
+      end
+    RUBY
+    out, = converse(["-e", script])
+
+    assert_equal "3 false;0 true;", out,
+                 "a script rescuing exit(3) and a raised SystemExit must read status 3 and 0, success? false and true"
+  end
 end
 
 # Sandbox#open refuses what it cannot hand the guest, before any run starts.

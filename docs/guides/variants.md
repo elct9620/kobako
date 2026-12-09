@@ -65,7 +65,7 @@ sleep, or random-seed gem enters it.
 
 | Area | Gems |
 |---|---|
-| compiling and errors | `mruby-compiler`, `mruby-error`, `mruby-metaprog` |
+| compiling and errors | `mruby-compiler`, `mruby-error`, `mruby-exit`, `mruby-metaprog` |
 | numbers | `mruby-bigint`, `mruby-numeric-ext`, `mruby-sprintf` |
 | collections | `mruby-array-ext`, `mruby-hash-ext`, `mruby-enum-ext`, `mruby-range-ext` |
 | objects and text | `mruby-object-ext`, `mruby-proc-ext`, `mruby-string-ext`, `mruby-symbol-ext` |
