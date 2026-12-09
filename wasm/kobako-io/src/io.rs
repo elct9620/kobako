@@ -202,10 +202,12 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
     // them. Guests can reassign either global at script time, which is
     // the whole point of routing through the Kernel delegators that
     // `crate::kernel_ext::init` registers afterwards.
-    // The standard input is the guest's to read and close, as a file it
-    // opened is. Built with no mode, it takes the access its descriptor
-    // holds, which the image is baked without asking.
-    descriptors::remember(0);
+    // The standard streams are the guest's to close, as a file it opened
+    // is. Built with no mode, the standard input takes the access its
+    // descriptor holds, which the image is baked without asking.
+    for fd in 0..=2 {
+        descriptors::remember(fd);
+    }
     let stdin_val = new(mrb, io, &[0i32.into_value(mrb)])?;
     let mode_str = mrb.str_new_static(b"w").as_value();
     let stdout_val = new(mrb, io, &[1i32.into_value(mrb), mode_str])?;

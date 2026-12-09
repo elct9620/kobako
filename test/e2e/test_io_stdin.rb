@@ -66,6 +66,14 @@ class TestE2EIoStdin < Minitest::Test
                     "IO.new(0) after STDIN.close through Sandbox#eval must fail naming the descriptor constraint"
   end
 
+  # @behavior IO-076
+  def test_a_closed_standard_output_writes_no_more
+    result = @sandbox.eval("$stdout.close; [$stdout.closed?, (begin; puts 1; rescue IOError => e; e.message; end)]")
+
+    assert_equal [true, "closed stream"], result.value,
+                 "Sandbox#eval of $stdout.close then puts must read closed and raise IOError, as CRuby's does"
+  end
+
   # @behavior IO-069
   def test_the_kernel_readers_reach_a_rebound_stdin
     script = <<~RUBY

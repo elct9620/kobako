@@ -499,8 +499,9 @@ unsafe extern "C" {
 /// Closing a file this guest opened releases its descriptor, raising what
 /// the Filesystem reported if releasing it failed; closing one already
 /// closed, or a copy whose descriptor another closed, only marks it
-/// closed, as CRuby's close answers `nil`. A captured stream is the host's
-/// and stays open.
+/// closed, as CRuby's close answers `nil`. A standard output closes alike,
+/// but WASI holds its stream for the whole instance, so its reader sees
+/// the end once the process ends.
 fn io_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     if is_closed(mrb, self_) {
         return Ok(qnil().as_value());
@@ -509,12 +510,6 @@ fn io_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         release(mrb, self_);
         return Ok(qnil().as_value());
     };
-    if descriptors::is_standard_output(fd) {
-        return Err(errno::io_error(
-            mrb,
-            "kobako IO cannot close a captured stream",
-        ));
-    }
     // SAFETY: this guest opened `fd` and has just stopped tracking it, so
     // nothing else closes it.
     let failed = descriptors::forget(fd) && unsafe { close(fd) } != 0;

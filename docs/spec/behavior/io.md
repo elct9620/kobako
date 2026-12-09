@@ -113,7 +113,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 | When | guest code flushes the standard output stream |
 | Then | the flush answers that same stream |
 
-## `IO-012` A captured stream is open for as long as the invocation runs
+## `IO-012` A captured stream is open until the script closes it
 
 | Step | Statement |
 | --- | --- |
@@ -704,3 +704,15 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 | Given | a Sandbox opened with a piped standard input the Host App has not written yet |
 | When | guest code selects the standard input, and the Host App then writes to it |
 | Then | the select waits until the bytes arrive, then answers it ready, and the read takes them |
+
+## `IO-076` A closed standard output writes no more
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-012` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | guest code closes the standard output, then writes to it |
+| Then | the stream reads closed and the write raises `IOError`, as CRuby's does |
