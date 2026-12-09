@@ -215,29 +215,33 @@ class TestE2ESandboxOpenBounds < Minitest::Test
 
   # @behavior PS-015
   def test_a_scripts_exit_ends_with_the_status_it_gives
-    endings = ["exit(3)", "exit(true)", "exit(false)", "raise SystemExit"].map do |script|
+    endings = ["exit(3)", "exit(true)", "exit(false)", "raise SystemExit", "exit(2**40)"].map do |script|
       _, err, status = converse(["-e", script])
-      [status.exitstatus, err]
+      [status.exitstatus, err[/RangeError/] || err]
     end
 
-    assert_equal [[3, ""], [0, ""], [1, ""], [0, ""]], endings,
-                 "Sandbox#open of exit(3), exit(true), exit(false), and an unrescued SystemExit must end with " \
-                 "3, 0, 1, and 0, writing nothing to the stderr"
+    assert_equal [[3, ""], [0, ""], [1, ""], [0, ""], [1, "RangeError"]], endings,
+                 "Sandbox#open of exit(3), exit(true), exit(false), an unrescued SystemExit, and exit(2**40) must " \
+                 "end with 3, 0, 1, 0, and 1, writing nothing to the stderr but the last's RangeError, as ruby does"
   end
+
+  # A script rescuing each way it may end, printing each one's status and
+  # success? in turn.
+  RESCUED_EXITS_SCRIPT = <<~RUBY
+    [-> { exit(3) }, -> { raise SystemExit }, -> { raise SystemExit.new(5) }].each do |ending|
+      ending.call
+    rescue SystemExit => e
+      print e.status, " ", e.success?, ";"
+    end
+  RUBY
 
   # @behavior PS-016
   def test_a_script_reads_the_status_of_an_exit_it_rescues
-    script = <<~RUBY
-      [-> { exit(3) }, -> { raise SystemExit }].each do |ending|
-        ending.call
-      rescue SystemExit => e
-        print e.status, " ", e.success?, ";"
-      end
-    RUBY
-    out, = converse(["-e", script])
+    out, = converse(["-e", RESCUED_EXITS_SCRIPT])
 
-    assert_equal "3 false;0 true;", out,
-                 "a script rescuing exit(3) and a raised SystemExit must read status 3 and 0, success? false and true"
+    assert_equal "3 false;0 true;5 false;", out,
+                 "a script rescuing exit(3), a raised SystemExit, and SystemExit.new(5) must read status 3, 0, " \
+                 "and 5, success? false, true, and false, as CRuby's SystemExit does"
   end
 
   # @behavior PS-017

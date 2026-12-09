@@ -125,7 +125,18 @@ impl Gem for KobakoBridge {
                 c"success?",
                 beni::method!(super::system_exit::system_exit_success_p, 0),
             )?;
-            mrb.define_module(c"Kernel")?.define_private_method(
+            system_exit.define_singleton_method(
+                mrb,
+                c"new",
+                beni::method!(super::system_exit::system_exit_new, -1),
+            )?;
+            let kernel = mrb.define_module(c"Kernel")?;
+            kernel.define_private_method(
+                mrb,
+                c"exit",
+                beni::method!(super::system_exit::kernel_exit, -1),
+            )?;
+            kernel.define_private_method(
                 mrb,
                 c"exit!",
                 beni::method!(super::system_exit::kernel_exit_bang, -1),

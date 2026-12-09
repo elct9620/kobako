@@ -156,8 +156,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| When | the host app opens scripts calling `exit(3)`, `exit(true)`, and `exit(false)`, and one raising `SystemExit` unrescued |
-| Then | each ends with exit status 3, 0, 1, and 0, and writes nothing to the stderr, as `ruby` does |
+| When | the host app opens scripts calling `exit(3)`, `exit(true)`, `exit(false)`, `raise SystemExit`, and `exit(2**40)` |
+| Then | each ends with exit status 3, 0, 1, 0, and 1; only the last writes, its `RangeError`, as `ruby` does |
 
 ## `PS-016` A script reads the status of an exit it rescues
 
@@ -168,8 +168,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| When | the host app opens a script that rescues `exit(3)` and a raised `SystemExit`, and prints each one's `status` and `success?` |
-| Then | the exit reads 3 and false, and the raise reads 0 and true, as CRuby's `SystemExit` does |
+| When | a script rescues `exit(3)`, `raise SystemExit`, and `raise SystemExit.new(5)`, printing each `status` and `success?` |
+| Then | they read 3 and false, 0 and true, then 5 and false, as CRuby's `SystemExit` does |
 
 ## `PS-017` A script's `exit!` ends the process with the status it gives
 
