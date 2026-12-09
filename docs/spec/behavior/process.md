@@ -176,8 +176,8 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the Host App opens scripts calling `exit!(4)` and `exit!(false)` |
-| Then | each ends with exit status 4 and 1, raising nothing, as WASI's `proc_exit` ends a process |
+| When | the Host App opens scripts calling `exit!(4)`, `exit!(false)`, `exit!`, and `exit!(2**40)` |
+| Then | each ends with exit status 4, 1, 1, and 1; the last raises `RangeError` first, as CRuby's does |
 
 ## `PS-018` A write to an output the host app stopped reading raises EPIPE
 
@@ -190,3 +190,27 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | Given | a sandbox |
 | When | the host app opens a script printing in a loop, then closes the stdout it reads |
 | Then | the script's write raises `Errno::EPIPE`, as CRuby's does, so the run ends before its timeout |
+
+## `PS-019` A status past one byte ends the process with its low byte
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-015`, `PS-017` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens scripts calling `exit(256)`, `exit(-1)`, and `exit!(256)` |
+| Then | each ends with exit status 0, 255, and 0, as Linux's `exit_group` keeps the low byte |
+
+## `PS-020` An `exit!` status the engine refuses traps
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-017` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens a script calling `exit!(126)` |
+| Then | the waiter raises `Kobako::TrapError`, since wasmtime-wasi's `proc_exit` refuses a status of 126 or more, where `ruby` would end with 126 |

@@ -232,13 +232,29 @@ class TestE2ESandboxOpenBounds < Minitest::Test
 
   # @behavior PS-017
   def test_a_scripts_exit_bang_ends_with_the_status_it_gives
-    endings = ["exit!(4)", "exit!(false)"].map do |script|
-      _, _, status = converse(["-e", script])
-      [status.exitstatus, status.success?]
+    endings = ["exit!(4)", "exit!(false)", "exit!", "exit!(2**40)"].map do |script|
+      _, err, status = converse(["-e", script])
+      [status.exitstatus, err[/RangeError/]]
     end
 
-    assert_equal [[4, false], [1, false]], endings,
-                 "Sandbox#open of exit!(4) and exit!(false) must end with 4 and 1, raising nothing from the waiter"
+    assert_equal [[4, nil], [1, nil], [1, nil], [1, "RangeError"]], endings,
+                 "Sandbox#open of exit!(4), exit!(false), exit!, and exit!(2**40) must end with 4, 1, 1, and 1, " \
+                 "the last raising RangeError, as CRuby's exit! does"
+  end
+
+  # @behavior PS-019
+  def test_a_status_past_one_byte_ends_with_its_low_byte
+    statuses = ["exit(256)", "exit(-1)", "exit!(256)"].map { |script| converse(["-e", script])[2].exitstatus }
+
+    assert_equal [0, 255, 0], statuses,
+                 "Sandbox#open of exit(256), exit(-1), and exit!(256) must end with their low byte, as Linux keeps it"
+  end
+
+  # @behavior PS-020
+  def test_an_exit_bang_status_the_engine_refuses_traps
+    assert_raises(Kobako::TrapError, "Sandbox#open of exit!(126) must raise TrapError from the waiter") do
+      converse(["-e", "exit!(126)"])
+    end
   end
 end
 

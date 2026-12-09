@@ -128,6 +128,7 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
         Ok(_) => 0,
         Err(err) => match exit_of(mrb, &err) {
             Some(exc) => system_exit::status_of(mrb, exc)
+                .map(system_exit::reported)
                 .map_err(|err| panic::panic_from_error(&kobako, err))?
                 .into(),
             None => {
