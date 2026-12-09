@@ -27,7 +27,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code constructs an IO over a descriptor that is neither standard nor one it opened |
 | Then | the invocation fails with a message naming the descriptor constraint |
 
@@ -35,7 +35,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code constructs an IO over a captured descriptor in a mode other than write |
 | Then | the invocation fails with a message naming the mode constraint |
 
@@ -43,7 +43,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | Given | guest code that copied an opened file and closed the original |
 | When | it writes through the copy |
 | Then | the invocation fails with a message naming the descriptor constraint |
@@ -52,7 +52,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code reads the standard output stream's descriptor number |
 | Then | it is 1 |
 
@@ -60,7 +60,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code reads the standard error stream's descriptor number |
 | Then | it is 2 |
 
@@ -68,7 +68,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code appends to the standard output stream |
 | Then | the append answers that same stream |
 
@@ -76,7 +76,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code asks the standard output stream whether it is a terminal |
 | Then | it is not |
 
@@ -84,7 +84,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code reads the sync flag of standard output and of standard error |
 | Then | it is false for standard output and true for standard error, as CRuby's |
 
@@ -92,7 +92,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code assigns the standard output stream's sync flag |
 | Then | the assignment answers the value assigned |
 
@@ -100,7 +100,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | Given | guest code that turned the standard output stream's sync flag off |
 | When | it reads the flag back |
 | Then | it is false |
@@ -109,7 +109,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code flushes the standard output stream |
 | Then | the flush answers that same stream |
 
@@ -117,7 +117,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code asks the standard output stream whether it is closed |
 | Then | it is not |
 
@@ -125,7 +125,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code converts the standard output stream to an Integer |
 | Then | it is the stream's descriptor number |
 
@@ -133,7 +133,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code appends bytes to the standard output stream |
 | Then | those bytes appear in the output capture |
 
@@ -141,7 +141,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code prints a string short enough to be stored inline |
 | Then | the capture holds it byte for byte |
 
@@ -149,7 +149,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code prints a string too long to be stored inline |
 | Then | the capture holds it byte for byte |
 
@@ -157,7 +157,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code prints a string containing a zero byte |
 | Then | the capture holds every byte including the zero |
 
@@ -165,7 +165,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code prints a String |
 | Then | the capture holds its bytes unchanged |
 
@@ -173,7 +173,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code prints a value that is not a String |
 | Then | the capture holds that value's string form |
 
@@ -181,7 +181,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code formats a number with width and precision specifiers |
 | Then | the invocation answers the formatted String |
 
@@ -189,7 +189,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code formats a String against an Array of arguments |
 | Then | the invocation answers the interpolated String |
 
@@ -197,7 +197,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code prints with a format string |
 | Then | the capture holds the formatted bytes |
 
@@ -205,7 +205,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts a character by its number |
 | Then | the capture holds that one byte |
 
@@ -213,7 +213,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts a character |
 | Then | the error capture is empty |
 
@@ -221,7 +221,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts a character by a number larger than a byte |
 | Then | the capture holds the low byte of that number |
 
@@ -229,7 +229,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code's last expression puts a character |
 | Then | the invocation answers that character, as CRuby's `Kernel#putc` does |
 
@@ -237,7 +237,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code calls a Kernel writer with an explicit receiver |
 | Then | the invocation fails with the guest's no-method error |
 
@@ -245,7 +245,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code calls a Kernel writer with an explicit receiver |
 | Then | the output capture is empty |
 
@@ -253,7 +253,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts a multi-character String |
 | Then | the capture holds only its first character |
 
@@ -261,7 +261,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code inspects a Hash to the output stream |
 | Then | the capture holds the Hash's inspect form |
 
@@ -269,7 +269,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code writes a hundred and fifty arguments in one call |
 | Then | the capture holds a line for every one of them |
 
@@ -277,7 +277,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code writes an instance of an Array subclass |
 | Then | the capture holds one line per element |
 
@@ -285,7 +285,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts to the output stream with no arguments |
 | Then | the capture holds a single line break |
 
@@ -293,7 +293,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code writes several values to the output stream in one call |
 | Then | the capture holds each value's string form in the order given |
 
@@ -301,7 +301,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code constructs an IO with a Symbol naming the write mode |
 | Then | a type error is raised |
 
@@ -314,7 +314,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code writes many values to the output stream in one call |
 | Then | each value's string form is released for collection once it is written |
 
@@ -326,7 +326,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a Mount |
+| Given | a sandbox with a Mount |
 | When | guest code lists the instance variables of the output stream and of an opened file |
 | Then | both lists are empty |
 
@@ -338,7 +338,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | Given | guest code that set the standard output stream's sync flag to a truthy value other than true |
 | When | it reads the flag back |
 | Then | it is true |
@@ -351,7 +351,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts a character by a number past a C `int`, through `Kernel` and through `$stdout` |
 | Then | each raises `RangeError` and the capture holds nothing |
 
@@ -364,7 +364,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose script opened a file beneath a read-write Mount |
+| Given | a sandbox whose script opened a file beneath a read-write Mount |
 | When | the script wraps that file's descriptor with `File::RDWR`, then with `zz` |
 | Then | the first IO is built, and the second raises `ArgumentError` |
 
@@ -376,7 +376,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose script opened a file only to read |
+| Given | a sandbox whose script opened a file only to read |
 | When | the script wraps that file's descriptor in a mode that writes |
 | Then | the wrap raises `Errno::EINVAL` |
 
@@ -388,7 +388,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose script opened a file only to write |
+| Given | a sandbox whose script opened a file only to write |
 | When | the script wraps that descriptor with no mode and with `nil`, then reads and writes |
 | Then | each IO writes, and each read raises `IOError` |
 
@@ -400,7 +400,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code wraps the output descriptor with no mode and with `nil`, then writes |
 | Then | the capture holds both writes |
 
@@ -412,7 +412,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose script opened a file to read and another only to write |
+| Given | a sandbox whose script opened a file to read and another only to write |
 | When | the script calls `wait_readable` and `wait_writable` on each file, on `$stdout`, and on a closed file |
 | Then | a wait its stream is opened for answers the IO at once, as a file is always ready. A wait it is not opened for raises `IOError`, as `$stdout` does to read. The closed file raises `IOError` |
 
@@ -460,7 +460,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts a character by `65.0`, then by `:a` and by `nil` |
 | Then | the first writes `A`, and the others raise `TypeError`, as CRuby's `NUM2CHR` reads one |
 
@@ -472,7 +472,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose script rebinds `$stdout` and `$stderr` to objects answering only `write` |
+| Given | a sandbox whose script rebinds `$stdout` and `$stderr` to objects answering only `write` |
 | When | the script calls `print`, `printf`, `p`, and `warn` |
 | Then | each reaches the rebound object's `write`, as CRuby's `rb_io_write` does |
 
@@ -484,7 +484,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | the script calls `printf` and `warn` bare, `printf` with `$stderr` first, and `warn` with `uplevel:` |
 | Then | the bare calls write nothing, `printf` writes to standard error, and `warn` writes its message alone |
 
@@ -496,7 +496,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code calls `p` on `$stdout` |
 | Then | it raises `NoMethodError`, as CRuby's IO defines no `p` |
 
@@ -508,7 +508,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a Mount, and a file the script opened and closed |
+| Given | a sandbox with a Mount, and a file the script opened and closed |
 | When | the script asks it for `fileno`, `tty?`, `sync`, `sync=`, and `flush` |
 | Then | each raises `IOError`, as CRuby's `GetOpenFile` refuses a closed stream |
 
@@ -520,7 +520,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts an Array that holds itself |
 | Then | the capture holds `[...]` on its own line, as CRuby's `rb_exec_recursive` writes |
 
@@ -532,7 +532,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code puts an object answering `to_int`, then `true` |
 | Then | the capture holds that object's character, and `true` raises `TypeError` |
 
@@ -544,14 +544,14 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code warns with a Hash, then with a keyword `warn` does not take |
 | Then | standard error holds the Hash, and the keyword raises `ArgumentError` |
 ## `IO-056` A count given as a Float drops its fraction, and NaN raises RangeError
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code writes a character by `65.9`, then by NaN and by an infinity |
 | Then | the first writes `A`, and each other raises `RangeError`, as CRuby's `NUM2INT` reads a Float |
 
@@ -569,7 +569,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 ### Standard input
 
-A Host App hands the standard input in through `Sandbox#open`; an invocation given none reads its end at once. The input is a pipe, so it answers as a pipe's read end does on Linux. A line read past its line keeps the rest for the next read, as CRuby's read buffer does.
+A host app hands the standard input in through `Sandbox#open`; an invocation given none reads its end at once. The input is a pipe, so it answers as a pipe's read end does on Linux. A line read past its line keeps the rest for the next read, as CRuby's read buffer does.
 
 ## `IO-058` The standard input stream reports descriptor 0
 
@@ -579,7 +579,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code reads the standard input stream's descriptor number |
 | Then | it is 0 |
 
@@ -587,7 +587,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox run with no input |
+| Given | a sandbox run with no input |
 | When | guest code reads the standard input to its end |
 | Then | it answers an empty String |
 
@@ -595,7 +595,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox run with no input |
+| Given | a sandbox run with no input |
 | When | guest code constructs an IO over descriptor 0 in mode `r` and reads a line |
 | Then | the read answers nil |
 
@@ -607,7 +607,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code constructs an IO over descriptor 0 in mode `w` |
 | Then | it raises `Errno::EINVAL` |
 
@@ -619,7 +619,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code asks the standard input for its position |
 | Then | it raises `Errno::ESPIPE` |
 
@@ -627,7 +627,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | guest code asks the standard input whether it is a terminal |
 | Then | it is not |
 
@@ -635,7 +635,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | Given | guest code that closed the standard input |
 | When | it constructs an IO over descriptor 0 |
 | Then | the invocation fails with a message naming the descriptor constraint |
@@ -648,7 +648,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | Given | guest code that bound `$stdin` to an object answering `gets` |
 | When | it calls `gets` |
 | Then | the answer is that object's |
@@ -657,7 +657,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with two lines of input |
+| Given | a sandbox opened with two lines of input |
 | When | guest code calls `gets` and reads `$_` |
 | Then | both answer the first line |
 
@@ -665,7 +665,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with two lines of input |
+| Given | a sandbox opened with two lines of input |
 | When | guest code reads a line, then reads the standard input to its end |
 | Then | the second read answers the second line |
 
@@ -673,7 +673,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with one line of input |
+| Given | a sandbox opened with one line of input |
 | When | guest code calls `readline` twice |
 | Then | the second call raises `EOFError` |
 
@@ -681,7 +681,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with two lines of input |
+| Given | a sandbox opened with two lines of input |
 | When | guest code calls `readlines` |
 | Then | it answers both lines in order |
 
@@ -689,7 +689,7 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with one line of input whose writer the Host App closed |
+| Given | a sandbox opened with one line of input whose writer the host app closed |
 | When | guest code reads the line, then asks whether the standard input is at its end |
 | Then | it is |
 
@@ -701,8 +701,8 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox opened with a piped standard input the Host App has not written yet |
-| When | guest code selects the standard input, and the Host App then writes to it |
+| Given | a sandbox opened with a piped standard input the host app has not written yet |
+| When | guest code selects the standard input, and the host app then writes to it |
 | Then | the select waits until the bytes arrive, then answers it ready, and the read takes them |
 
 ## `IO-076` A closed standard output writes no more

@@ -60,7 +60,7 @@ These terms name what the rest of this README builds on.
 | Term | Meaning |
 |---|---|
 | Sandbox | the unit you configure once and invoke many times |
-| Invocation | one run of guest code, by `#eval` or `#run` |
+| Invocation | one run of guest code, by `#eval`, `#run`, or `#open` |
 | Execution | the frozen record an Invocation leaves |
 | Service | a host object the guest reaches by name |
 | Mount | a Filesystem placed at a guest path |

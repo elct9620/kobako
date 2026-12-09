@@ -122,6 +122,10 @@ An Invocation that names an entrypoint already loaded in the guest, instead of s
 
 One run of guest code, from entry until it settles. It is the act; the Execution is the record it leaves.
 
+### Process
+
+An invocation run beside the host app, as `Open3.popen3` runs a command. Guest code takes its arguments as `ruby` does, and the process ends with an exit status.
+
 ### Execution
 
 The record one Invocation leaves — what it produced, what it wrote, and what it consumed. Frozen once the Invocation settles, and never revised.
@@ -343,9 +347,9 @@ An invocation failing outside the guest's code: a cap was reached, the host ende
 
 The host-side stand-in for a Block, valid only while the dispatch that received the Block lasts.
 
-### Standard Output, Standard Error
+### Standard Input, Standard Output, Standard Error
 
-The two streams guest code writes to, as POSIX and WASI's `wasi:cli` name them. Each is captured apart, so what a script printed never mixes with what it warned.
+The three streams guest code reads from and writes to, as POSIX and WASI's `wasi:cli` name them. An output is captured apart, so what a script printed never mixes with what it warned. A process may pipe each stream to the host app instead.
 
 ## Filesystem
 

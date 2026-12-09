@@ -253,13 +253,13 @@ The handoff follows Linux's rwsem: a waiter keeps its place through a signal, an
 
 ## Reactor
 
-The reactor serves every invocation's sockets on one thread, so one turn is bounded.
+The reactor serves every invocation's sockets, and on Unix its host pipes, on one thread, so one turn is bounded.
 
 | Promise | Kept by |
 |---|---|
 | lock ordering | the reactor takes neither the GVL nor a future |
 | starvation freedom | leftover work goes behind new events, and none is dropped |
-| forward progress | a bounded share for each socket, one waiter for each source |
+| forward progress | a bounded share for each socket or pipe, one waiter for each source |
 
 A closed connection returns once its peer takes it, or at the latest as its invocation ends. Until then it keeps its place among the invocation's connections.
 

@@ -21,7 +21,7 @@ The Guest Binary crosses three ABIs. `wasm-tools print` shows the same 122 impor
 | kobako ABI | `upcall` and `preamble` from `kobako:abi/host@0.6.0` | `kobako-runtime`'s `endpoint` |
 | WASI file calls | 21 `fd_*` and `path_*`, and `poll_oneoff` | kobako |
 | WASI entropy | `random_get` | kobako, from wasmtime-wasi's source |
-| WASI rest | `environ_*`, `proc_exit` | wasmtime-wasi |
+| WASI rest | `args_*`, `environ_*`, `proc_exit` | wasmtime-wasi |
 | WASI 0.2 | 94 `wasi:*`, for sockets, HTTP, and their waits | kobako |
 
 The Wasm Driver only wires the kobako ABI's import to `endpoint`.

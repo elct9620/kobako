@@ -1,10 +1,10 @@
 # Outcome attribution
 
-An invocation's outcome, which side it is attributed to, and which class a Host App rescues it as.
+An invocation's outcome, which side it is attributed to, and which class a host app rescues it as.
 
 ### Attribution order
 
-Every invocation writes exactly one Outcome. So this feature alone decides what a Host App can do about a failure. It decides whether the Sandbox is still usable, whose mistake it was, and which class the rescue must name.
+Every invocation writes exactly one Outcome. So this feature alone decides what a host app can do about a failure. It decides whether the Sandbox is still usable, whose mistake it was, and which class the rescue must name.
 
 The scenarios follow that decision in the order it is made. First comes the arm, then the origin, then the class the guest named.
 
@@ -14,7 +14,7 @@ The origin decides the layer and the class name may only narrow inside it. Both 
 
 Two arms carry no record at all: nothing answered, and bytes the envelope cannot frame. Both mean the guest runtime is past reasoning about. They are separated from every readable failure because they are the only ones that cost the Sandbox.
 
-The class hierarchy is asserted as relations rather than through failures. A Host App writes one rescue and expects it to cover a family. The shape of the tree makes that true, and no single failure shows that shape.
+The class hierarchy is asserted as relations rather than through failures. A host app writes one rescue and expects it to cover a family. The shape of the tree makes that true, and no single failure shows that shape.
 
 ### Frontend parity
 
@@ -65,14 +65,14 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | an invocation answering bytes the payload codec cannot read |
 | When | the outcome is read |
-| Then | it fails as a Sandbox failure rather than a trap |
+| Then | it fails as a sandbox failure rather than a trap |
 
 ## `OC-004` The refusal stays in the caller's vocabulary
 
 | Step | Statement |
 | --- | --- |
 | Given | an invocation answering a payload the codec cannot read |
-| When | the Host App reads the failure's message |
+| When | the host app reads the failure's message |
 | Then | it names an invalid result and no codec detail |
 
 ## `OC-005` The codec's own account is still reachable
@@ -113,7 +113,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | a failed invocation whose record names the sandbox origin |
 | When | the outcome is read |
-| Then | it fails as a Sandbox failure and not as a Service failure |
+| Then | it fails as a sandbox failure and not as a Service failure |
 
 ## `OC-010` An origin the contract does not name lands with the sandbox
 
@@ -121,7 +121,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | a failed invocation whose record names an origin the contract reserves nothing for |
 | When | the outcome is read |
-| Then | it fails as a Sandbox failure carrying that origin unchanged |
+| Then | it fails as a sandbox failure carrying that origin unchanged |
 
 ## `OC-011` A class the guest named narrows inside the origin's branch
 
@@ -145,7 +145,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | a failed invocation whose record names the bytecode class |
 | When | the outcome is read |
-| Then | it fails as a bytecode failure and is still a Sandbox failure |
+| Then | it fails as a bytecode failure and is still a sandbox failure |
 
 ## `OC-014` An unresolved entrypoint carries its correction
 
@@ -179,7 +179,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | When | its ancestry is read |
 | Then | it descends from `Kobako::Error` without being an invocation outcome |
 
-## `OC-018` Running out of references is a Sandbox failure
+## `OC-018` Running out of references is a sandbox failure
 
 | Step | Statement |
 | --- | --- |
@@ -187,7 +187,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | When | its ancestry is read |
 | Then | it descends from `Kobako::SandboxError` |
 
-## `OC-019` An entrypoint that did not resolve is a Sandbox failure
+## `OC-019` An entrypoint that did not resolve is a sandbox failure
 
 | Step | Statement |
 | --- | --- |
@@ -307,12 +307,12 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | When | the failure is classified |
 | Then | it is the budget's own kind, carrying the message it was given |
 
-## `OC-034` Each trap kind reaches the Host App as its own failure
+## `OC-034` Each trap kind reaches the host app as its own failure
 
 | Step | Statement |
 | --- | --- |
 | Given | a trap of each kind |
-| When | each is carried out to the Host App |
+| When | each is carried out to the host app |
 | Then | each arrives as the failure kind naming what stopped the run |
 
 ## `OC-041` A construction failure never becomes an invocation outcome
@@ -320,7 +320,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | Step | Statement |
 | --- | --- |
 | Given | a construction failure |
-| When | it is carried out to the Host App |
+| When | it is carried out to the host app |
 | Then | it stays a construction failure rather than becoming an outcome |
 
 ## `OC-043` A failure before the guest is ready is the Sandbox's own boot failure
@@ -397,7 +397,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | a guest answering an invocation as unsupported |
 | When | the outcome is read |
-| Then | it fails as a Sandbox failure rather than a trap |
+| Then | it fails as a sandbox failure rather than a trap |
 
 ## `OC-053` A result naming a Handle the invocation never issued does not
 
@@ -409,7 +409,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | an invocation answering a Handle id its table never issued |
 | When | the outcome is read |
-| Then | it fails as a Sandbox failure rather than a trap |
+| Then | it fails as a sandbox failure rather than a trap |
 
 ## `OC-054` A trap the host ends a run with reads as its reason alone
 
@@ -423,15 +423,15 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | When | its trap's message is read |
 | Then | the message is the host's reason alone. The guest's frames say nothing of why the host ended it |
 
-## `OC-055` A guest that ends its own process is a Sandbox failure carrying its status
+## `OC-055` A guest that ends its own process is a sandbox failure carrying its status
 
 | Step | Statement |
 | --- | --- |
 | Given | an invocation whose guest code calls `exit!(3)` |
 | When | the outcome is read |
-| Then | it fails as an exit carrying status 3. It is a Sandbox failure, not a trap, as WASI's `proc_exit` ends a process |
+| Then | it fails as an exit carrying status 3. It is a sandbox failure, not a trap, as WASI's `proc_exit` ends a process |
 
-## `OC-056` An exit is a Sandbox failure
+## `OC-056` An exit is a sandbox failure
 
 | Attribute | Value |
 | --- | --- |
@@ -465,4 +465,4 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | --- | --- |
 | Given | an invocation whose guest code calls `exit(3)` and leaves it unrescued |
 | When | the outcome is read |
-| Then | it fails as a Sandbox failure naming `SystemExit`, as any exception escaping the script does |
+| Then | it fails as a sandbox failure naming `SystemExit`, as any exception escaping the script does |

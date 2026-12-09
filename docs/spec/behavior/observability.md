@@ -26,7 +26,7 @@ A guest can close only its own innermost span, at the frame that opened it. The 
 
 ### Ending a run
 
-A run can end four ways: it succeeds, it fails, the Host App stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby; a run that never started reaches none. So each scenario reads what the subscriber received and what the caller sees afterwards.
+A run can end four ways: it succeeds, it fails, the host app stops it, or a `throw` leaves it. Each way reaches the subscribers once the run is back in Ruby; a run that never started reaches none. So each scenario reads what the subscriber received and what the caller sees afterwards.
 
 A `throw` carries no exception. So its trace says why the run ended, and the subscriber reads that from the events.
 
@@ -36,7 +36,7 @@ A trace has a fixed room, so a long run can fill it. A full trace keeps its firs
 
 ### OpenTelemetry
 
-kobako ships one subscriber, which turns a trace into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the Host App's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it.
+kobako ships one subscriber, which turns a trace into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the host app's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it.
 
 A span the semantic conventions name stably takes their words, as an HTTP request does. Any other keeps kobako's under the `kobako.` prefix. A span starts with what its entry carried, since a sampler reads only that.
 
@@ -58,8 +58,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | the Execution's events start with a `sandbox:invocation` entry without a parent and end with its exit |
 
 ## `OB-002` A sampled run records its instantiation and its guest under the root
@@ -70,8 +70,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | a `sandbox:instantiate` entry and a `sandbox:guest` entry each name the root as their parent |
 
 ## `OB-003` The instantiation closes before the guest starts
@@ -82,19 +82,19 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | the `sandbox:instantiate` exit comes before the `sandbox:guest` entry |
 
 ## `OB-004` A run left out of the sample carries no trace
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is zero |
-| When | the Host App evaluates a script |
+| Given | a sandbox whose sample rate is zero |
+| When | the host app evaluates a script |
 | Then | the Execution's events, drop count, and start time are each `nil` |
 
-## `OB-005` A Sandbox's sample rate replaces the process default
+## `OB-005` A sandbox's sample rate replaces the process default
 
 | Attribute | Value |
 | --- | --- |
@@ -102,8 +102,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a process sample rate of zero, and a Sandbox built with a sample rate of one |
-| When | the Host App evaluates a script |
+| Given | a process sample rate of zero, and a sandbox built with a sample rate of one |
+| When | the host app evaluates a script |
 | Then | the Execution carries events |
 
 ## `OB-006` A process sample rate outside zero to one is refused
@@ -111,31 +111,31 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | the process default sample rate |
-| When | the Host App sets it to a number above one |
+| When | the host app sets it to a number above one |
 | Then | an `ArgumentError` is raised and the default stays as it was |
 
-## `OB-007` A Sandbox sample rate outside zero to one is refused
+## `OB-007` A sandbox sample rate outside zero to one is refused
 
 | Step | Statement |
 | --- | --- |
 | Given | no Sandbox yet |
-| When | the Host App builds one with a negative sample rate |
+| When | the host app builds one with a negative sample rate |
 | Then | an `ArgumentError` is raised |
 
 ## `OB-008` Each exit closes an entry recorded before it
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | every exit's id is the id of exactly one earlier entry |
 
 ## `OB-009` Event times count from the start and never go back
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | each event's time is at least zero and at least the time of the event before it |
 
 ## `OB-010` A run's events cannot be changed
@@ -143,63 +143,63 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | an Execution that carries events |
-| When | the Host App reads its events |
+| When | the host app reads its events |
 | Then | the list and each event are frozen |
 
 ## `OB-011` A trapped run closes the root with its trap
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one and whose timeout is short |
-| When | the Host App evaluates a script that loops forever |
+| Given | a sandbox whose sample rate is one and whose timeout is short |
+| When | the host app evaluates a script that loops forever |
 | Then | the root's exit carries the timeout error's class and the reason the run ended as its exception |
 
 ## `OB-012` A guest failure closes the root with the guest's exception
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script that raises a `RuntimeError` |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script that raises a `RuntimeError` |
 | Then | the root's exit carries `RuntimeError` and its message as its exception |
 
 ## `OB-013` A subscriber receives each sampled run once it ends
 
 | Step | Statement |
 | --- | --- |
-| Given | a subscriber on the process list, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | a subscriber on the process list, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | the subscriber's `emit` is called once, with the run's Execution and `nil` |
 
 ## `OB-014` A subscriber hears nothing of a run left out of the sample
 
 | Step | Statement |
 | --- | --- |
-| Given | a subscriber on the process list, and a Sandbox whose sample rate is zero |
-| When | the Host App evaluates a script |
+| Given | a subscriber on the process list, and a sandbox whose sample rate is zero |
+| When | the host app evaluates a script |
 | Then | the subscriber's `emit` is not called |
 
-## `OB-015` A Sandbox's subscribers replace the process list
+## `OB-015` A sandbox's subscribers replace the process list
 
 | Step | Statement |
 | --- | --- |
-| Given | one subscriber on the process list, and a Sandbox built with another |
-| When | the Host App evaluates a script |
+| Given | one subscriber on the process list, and a sandbox built with another |
+| When | the host app evaluates a script |
 | Then | only the Sandbox's subscriber is called |
 
 ## `OB-016` A failed run hands its error to the subscribers
 
 | Step | Statement |
 | --- | --- |
-| Given | a subscriber, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script that raises |
+| Given | a subscriber, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script that raises |
 | Then | the subscriber receives the `SandboxError` the caller rescues, with that error's Execution |
 
 ## `OB-017` A run that never started reaches no subscriber
 
 | Step | Statement |
 | --- | --- |
-| Given | a subscriber, and a Sandbox whose Extension backend raises as it is resolved |
-| When | the Host App evaluates a script |
+| Given | a subscriber, and a sandbox whose Extension backend raises as it is resolved |
+| When | the host app evaluates a script |
 | Then | the subscriber's `emit` is not called |
 
 ## `OB-018` A subscriber that raises leaves the others to run
@@ -207,10 +207,10 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | two subscribers, the first of which raises |
-| When | the Host App evaluates a script |
+| When | the host app evaluates a script |
 | Then | the second subscriber is called, and the first one's error reaches the caller afterwards |
 
-## `OB-019` An exception the Host App raises in a run reaches the subscribers
+## `OB-019` An exception the host app raises in a run reaches the subscribers
 
 | Step | Statement |
 | --- | --- |
@@ -218,7 +218,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest calls the Service |
 | Then | the subscriber receives the `Interrupt`, and the caller rescues that same `Interrupt` |
 
-## `OB-020` A subscriber failing after a Host App exception is that exception's cause
+## `OB-020` A subscriber failing after a host app exception is that exception's cause
 
 | Attribute | Value |
 | --- | --- |
@@ -294,8 +294,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber on a tracer provider, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | an OpenTelemetry subscriber on a tracer provider, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | the provider ends a `sandbox:invocation` span whose children are `sandbox:instantiate` and `sandbox:guest` |
 
 ## `OB-028` Each span keeps the times its run recorded
@@ -306,8 +306,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | each span starts at the run's start time plus its entry's time, and ends at that plus its exit's time |
 
 ## `OB-029` The root span is a child of the caller's current span
@@ -318,8 +318,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a span the Host App made current |
-| When | the Host App evaluates a script inside that span |
+| Given | an OpenTelemetry subscriber, and a span the host app made current |
+| When | the host app evaluates a script inside that span |
 | Then | the `sandbox:invocation` span names that span as its parent |
 
 ## `OB-030` The root span carries the run's usage and drop count
@@ -330,8 +330,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | the root span carries `kobako.usage.wall_time` and `kobako.usage.cpu_time` in seconds, `kobako.usage.memory_peak` in bytes, and `kobako.dropped_events` |
 
 ## `OB-031` A failed run's root span carries an error status and an exception event
@@ -342,8 +342,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script that raises a `RuntimeError` |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script that raises a `RuntimeError` |
 | Then | the root span's status is an error, and its `exception` event names `RuntimeError` and its message |
 
 ## `OB-032` A throw out of a run leaves the root span's status unset
@@ -363,7 +363,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | an OpenTelemetry subscriber built with no tracer provider, and a global tracer provider |
-| When | the Host App evaluates a script |
+| When | the host app evaluates a script |
 | Then | the global tracer provider ends the run's spans |
 
 ## `OB-034` Building an OpenTelemetry subscriber without its API gem is refused
@@ -371,7 +371,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a process that cannot load the `opentelemetry-api` gem |
-| When | the Host App builds an OpenTelemetry subscriber |
+| When | the host app builds an OpenTelemetry subscriber |
 | Then | a `LoadError` is raised that names the `opentelemetry-api` gem |
 
 ## `OB-035` A Service call is recorded under the guest
@@ -382,7 +382,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service |
+| Given | a sandbox whose sample rate is one, and a Service |
 | When | the guest calls the Service |
 | Then | a `service:call` entry names the `sandbox:guest` entry as its parent and carries the target and the method |
 
@@ -394,7 +394,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service that raises a `KeyError` |
+| Given | a sandbox whose sample rate is one, and a Service that raises a `KeyError` |
 | When | the guest calls the Service and rescues the failure |
 | Then | the `service:call` exit carries `KeyError` and its message as its exception |
 
@@ -406,7 +406,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service that yields to a block |
+| Given | a sandbox whose sample rate is one, and a Service that yields to a block |
 | When | the guest's block breaks out of the call |
 | Then | the `service:call` exit carries no exception |
 
@@ -418,7 +418,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service that yields to a block |
+| Given | a sandbox whose sample rate is one, and a Service that yields to a block |
 | When | the guest calls the Service with a block |
 | Then | a `service:yield` entry names the `service:call` entry as its parent |
 
@@ -431,7 +431,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| Given | a sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest sends an HTTP request there and reads the response |
 | Then | a `net:http_request` entry carries the method and the URL, and its exit carries the response status |
 
@@ -444,7 +444,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a network that allows no origin |
+| Given | a sandbox whose sample rate is one, and a network that allows no origin |
 | When | the guest sends an HTTP request and rescues the failure |
 | Then | the `net:http_request` exit carries the failure as its exception |
 
@@ -457,7 +457,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| Given | a sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest sends an HTTP request there and ends without letting go of the response |
 | Then | the `net:http_request` exit carries the status it received and is marked `forced: true`, before the `sandbox:guest` exit |
 
@@ -469,8 +469,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
+| When | the host app evaluates a script |
 | Then | the root span carries `kobako.usage.delays.<resource>.count` and `kobako.usage.delays.<resource>.total` for each resource the usage names |
 
 ## `OB-043` An exit closes each span still open inside it as forced
@@ -493,7 +493,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest calls `Kobako.instrument("parse", rows: 2)` with a block |
 | Then | a `guest:instrument` entry under `sandbox:guest` carries `label: "parse"` |
 
@@ -505,7 +505,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest's instrument block sets `payload[:parsed] = 3` on a payload of `rows: 2` |
 | Then | the `guest:instrument` exit carries `rows: 2` and `parsed: 3` |
 
@@ -517,7 +517,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is zero |
+| Given | a sandbox whose sample rate is zero |
 | When | the guest returns `Kobako.instrument("x") { 42 }` |
 | Then | the script answers 42 |
 
@@ -529,7 +529,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest rescues a `RuntimeError` raised inside an instrument block |
 | Then | the `guest:instrument` exit carries the exception's class and message |
 
@@ -541,7 +541,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest rescues a `RuntimeError` raised inside an instrument block |
 | Then | the rescue receives that same exception |
 
@@ -549,7 +549,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, `dropped_fields`, `aborted`, or `kobako.` key |
 | Then | the call raises `ArgumentError` before its block runs |
 
@@ -561,7 +561,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest calls `Kobako.instrument` with a label of 100 bytes |
 | Then | the `guest:instrument` entry's label keeps its first 64 bytes |
 
@@ -617,7 +617,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a timeout |
+| Given | a sandbox whose sample rate is one, and a timeout |
 | When | the guest loops inside an instrument block until the timeout |
 | Then | the `guest:instrument` exit is marked `forced: true` |
 
@@ -637,7 +637,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| Given | a sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest keeps a response from a request it sent inside an instrument block |
 | Then | the `net:http_request` exit comes before the `guest:instrument` exit |
 
@@ -649,7 +649,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
 | When | the guest calls `Kobako.instrument("parse", rows: 2)` with a block |
 | Then | a span named `parse` from the tracer `kobako.guest` carries the attribute `rows` |
 
@@ -662,7 +662,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest hands an instrument `ok: 1` and a key whose `to_s` raises, or its block adds them, then returns 42 |
 | Then | the script answers 42, and the `guest:instrument` exit carries `ok: 1` and `dropped_fields: 1` |
 
@@ -675,7 +675,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a resolver that answers a name an endpoint names |
+| Given | a sandbox whose sample rate is one, and a resolver that answers a name an endpoint names |
 | When | the guest looks the name up |
 | Then | a `net:name_lookup` entry carries the name, and its exit carries the real addresses the resolver answered |
 
@@ -687,7 +687,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a resolver that answers no address for a name an endpoint names |
+| Given | a sandbox whose sample rate is one, and a resolver that answers no address for a name an endpoint names |
 | When | the guest looks the name up and rescues the failure |
 | Then | the `net:name_lookup` exit carries the failure as its exception |
 
@@ -700,7 +700,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and an endpoint whose peer takes the connect |
+| Given | a sandbox whose sample rate is one, and an endpoint whose peer takes the connect |
 | When | the guest opens a TCPSocket there |
 | Then | a `net:connect` entry carries the address the guest named. Its exit carries the real address it dialed and no exception |
 
@@ -712,7 +712,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and an endpoint where nothing listens |
+| Given | a sandbox whose sample rate is one, and an endpoint where nothing listens |
 | When | the guest opens a TCPSocket there and rescues the failure |
 | Then | the `net:connect` exit's exception names the class `Errno::ECONNREFUSED`, the errno the connect answered |
 
@@ -725,7 +725,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, with a Ruby Filesystem mounted whose `open` raises `Errno::EPERM` |
+| Given | a sandbox whose sample rate is one, with a Ruby Filesystem mounted whose `open` raises `Errno::EPERM` |
 | When | the guest opens a file there and rescues the failure |
 | Then | a `filesystem:call` entry carries the method `open`, and its exit's exception names the class `Errno::EPERM` |
 
@@ -737,7 +737,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, with a Mount whose block refuses every access |
+| Given | a sandbox whose sample rate is one, with a Mount whose block refuses every access |
 | When | the guest reads a file there and rescues the failure |
 | Then | a `mount:policy` entry carries the path and the access asked, and its exit carries `allowed: false` |
 
@@ -750,7 +750,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, with a `policy(:connect)` block that refuses |
+| Given | a sandbox whose sample rate is one, with a `policy(:connect)` block that refuses |
 | When | the guest opens a TCPSocket the endpoints allow and rescues the failure |
 | Then | an `egress:policy` entry carries the hook `connect`, and its exit carries `allowed: false` |
 
@@ -763,7 +763,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, with a bearer credential whose block answers a value |
+| Given | a sandbox whose sample rate is one, with a bearer credential whose block answers a value |
 | When | the guest sends a bound HTTPS request |
 | Then | an `egress:credential` exit carries `sent: true`, and no event carries the value |
 
@@ -800,7 +800,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a network that answers an origin |
+| Given | a sandbox whose sample rate is one, and a network that answers an origin |
 | When | the guest calls a Service while it still holds a response |
 | Then | the `service:call` entry names the `sandbox:guest` entry as its parent, and its exit is not forced. The request's exit thus closes nothing that never ran inside it |
 
@@ -889,7 +889,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a subscriber that raises, and a script that raises |
-| When | the Host App evaluates the script |
+| When | the host app evaluates the script |
 | Then | the caller rescues the run's `SandboxError`, whose cause is the subscriber's error. An error already caused by the run's keeps the run's error as it was |
 
 ## `OB-078` A subscriber raising an `Interrupt` ends the run at once
@@ -901,7 +901,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | two subscribers, the first of which raises `Interrupt` |
-| When | the Host App evaluates a script |
+| When | the host app evaluates a script |
 | Then | the caller rescues the `Interrupt`, and the second subscriber is not called |
 
 ## `OB-079` An object answering no `emit` is refused as a subscriber
@@ -913,7 +913,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | an object that answers no `emit` |
-| When | the Host App hands it to `Kobako.subscribe`, or to a Sandbox as one of its subscribers |
+| When | the host app hands it to `Kobako.subscribe`, or to a sandbox as one of its subscribers |
 | Then | each raises `ArgumentError` |
 
 ## `OB-080` A TCP connect the guest gives up closes its span as it gives up
@@ -925,7 +925,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a guest TCP connect still under way |
+| Given | a sandbox whose sample rate is one, and a guest TCP connect still under way |
 | When | the guest shuts the socket down, or closes it |
 | Then | the `net:connect` span closes then: with `Errno::ECONNRESET` as its exception for the shutdown, as forced for the close |
 
@@ -938,11 +938,11 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a guest name lookup its resolver has not answered |
+| Given | a sandbox whose sample rate is one, and a guest name lookup its resolver has not answered |
 | When | the guest drops the lookup |
 | Then | the `net:name_lookup` span closes then as forced |
 
-## `OB-082` The known HTTP methods a Host App lists replace the conventions' list
+## `OB-082` The known HTTP methods a host app lists replace the conventions' list
 
 | Attribute | Value |
 | --- | --- |
@@ -954,7 +954,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the run is handed to an OpenTelemetry subscriber |
 | Then | the span is named `HTTP`. It carries `http.request.method` `_OTHER` and `http.request.method_original` `GET` |
 
-## `OB-083` A subscriber the Host App removes hears no later run
+## `OB-083` A subscriber the host app removes hears no later run
 
 | Attribute | Value |
 | --- | --- |
@@ -962,8 +962,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a subscriber that `Kobako.subscribe` added, and a Sandbox whose sample rate is one |
-| When | the Host App hands it to `Kobako.unsubscribe`, then evaluates a script |
+| Given | a subscriber that `Kobako.subscribe` added, and a sandbox whose sample rate is one |
+| When | the host app hands it to `Kobako.unsubscribe`, then evaluates a script |
 | Then | `Kobako.unsubscribe` returns the subscriber, and its `emit` is not called. Handed one no longer added, it returns `nil` |
 
 ## `OB-084` A subscriber failing after another has failed is warned of
@@ -975,7 +975,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | three subscribers, the first two of which raise |
-| When | the Host App evaluates a script |
+| When | the host app evaluates a script |
 | Then | the first one's error reaches the caller, and a warning names the second one's error |
 
 ## `OB-085` A Service that ends the run closes its call with what ended it
@@ -987,7 +987,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service that raises `Interrupt` |
+| Given | a sandbox whose sample rate is one, and a Service that raises `Interrupt` |
 | When | the guest calls the Service |
 | Then | the `service:call` exit carries `Interrupt` as its exception, as the run's root does. A Service that throws closes it as forced |
 
@@ -1012,7 +1012,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service that yields to a block |
+| Given | a sandbox whose sample rate is one, and a Service that yields to a block |
 | When | the guest's block raises `ArgumentError`, and the guest rescues the call's failure |
 | Then | the `service:yield` exit carries `ArgumentError` and its message as its exception |
 
@@ -1025,7 +1025,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, a timeout, and a Service that yields to a block |
+| Given | a sandbox whose sample rate is one, a timeout, and a Service that yields to a block |
 | When | the guest's block loops until the timeout |
 | Then | the `service:yield` exit is marked `forced: true` |
 
@@ -1037,7 +1037,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, a Service that yields to a block, and a Service that raises `Interrupt` |
+| Given | a sandbox whose sample rate is one, a Service that yields to a block, and a Service that raises `Interrupt` |
 | When | the guest's block calls the raising Service |
 | Then | the yielding Service's `service:call` exit carries `Interrupt` as its exception, as the run's root does |
 
@@ -1050,11 +1050,11 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
 | When | the guest calls `Kobako.instrument` with two text fields of 3000 bytes each |
 | Then | the span carries the first field and `kobako.dropped_fields` of 1. OTLP counts a span's dropped attributes on the span, and the SDK gives no way to set that count |
 
-## `OB-091` A subscriber class the Host App removes takes every subscriber of it
+## `OB-091` A subscriber class the host app removes takes every subscriber of it
 
 | Attribute | Value |
 | --- | --- |
@@ -1062,9 +1062,9 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | two subscribers of one class that a dependency added with `Kobako.subscribe`, and a Sandbox whose sample rate is one |
-| When | the Host App hands that class to `Kobako.unsubscribe`, then evaluates a script |
-| Then | `Kobako.unsubscribe` returns the class, and neither subscriber's `emit` is called. Rails's reporters take a subscriber or its class too. A Host App rarely holds one a dependency added |
+| Given | two subscribers of one class that a dependency added with `Kobako.subscribe`, and a sandbox whose sample rate is one |
+| When | the host app hands that class to `Kobako.unsubscribe`, then evaluates a script |
+| Then | `Kobako.unsubscribe` returns the class, and neither subscriber's `emit` is called. Rails's reporters take a subscriber or its class too. A host app rarely holds one a dependency added |
 
 ## `OB-092` A guest block a trap ends closes the yielding call with what ended it
 
@@ -1127,7 +1127,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a sampled Sandbox whose Guest Binary does not serve `eval` |
-| When | the Host App evaluates a script |
+| When | the host app evaluates a script |
 | Then | the root's exit carries `Kobako::SandboxError` and the message of the error the evaluation raises, which names `#eval` |
 
 ## `OB-097` A failure message UTF-8 cannot spell keeps its text in the trace
@@ -1155,7 +1155,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest closes it with an exception whose message is 3000 bytes, and a text field of 3000 bytes |
 | Then | the exit carries the exception whole and `dropped_fields: 1`, as the exception takes its room first. A longer message keeps only what the room holds |
 
-## `OB-099` A Ruby Filesystem's failure with no errno records the Host App's exception
+## `OB-099` A Ruby Filesystem's failure with no errno records the host app's exception
 
 | Attribute | Value |
 | --- | --- |
@@ -1177,7 +1177,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, with a Mount's block or a `policy(:connect)` block that raises `RuntimeError` |
+| Given | a sandbox whose sample rate is one, with a Mount's block or a `policy(:connect)` block that raises `RuntimeError` |
 | When | the guest reaches it and rescues the failure |
 | Then | the guest's call is refused, and the policy's exit carries `allowed: false` and the `RuntimeError`'s class and message |
 
@@ -1190,7 +1190,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
+| Given | a sandbox whose sample rate is one |
 | When | the guest instruments a label, its block adding a key and String value, each with a byte UTF-8 cannot spell |
 | Then | the block runs, and the `guest:instrument` span carries that label and field in UTF-8, each such byte replaced |
 
@@ -1216,7 +1216,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, with a bearer credential whose block raises `RuntimeError` |
+| Given | a sandbox whose sample rate is one, with a bearer credential whose block raises `RuntimeError` |
 | When | the guest sends a bound HTTPS request and rescues the failure |
 | Then | the request is refused, and the `egress:credential` exit carries the `RuntimeError`'s class and message |
 
@@ -1228,7 +1228,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a Sandbox whose sample rate is one |
+| Given | an OpenTelemetry subscriber, and a sandbox whose sample rate is one |
 | When | the guest calls `Kobako.instrument` with a field under an empty key, a `nil` field, and the field `rows` |
 | Then | the span carries `rows` and `kobako.dropped_fields` of 2. OpenTelemetry allows no empty key, and its Ruby SDK no `nil` value |
 
@@ -1240,8 +1240,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one |
-| When | the Host App evaluates a script that raises a `RuntimeError` |
+| Given | a sandbox whose sample rate is one |
+| When | the host app evaluates a script that raises a `RuntimeError` |
 | Then | the `sandbox:guest` exit carries `RuntimeError` and its message as its exception, as the root's does |
 
 ## `OB-106` A trap closes the `sandbox:guest` span as forced
@@ -1252,11 +1252,11 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one and whose timeout is short |
-| When | the Host App evaluates a script that loops forever |
+| Given | a sandbox whose sample rate is one and whose timeout is short |
+| When | the host app evaluates a script that loops forever |
 | Then | the `sandbox:guest` exit is marked `forced: true`, since the trap ended the run around it |
 
-## `OB-107` A Host App ending the run closes the `sandbox:guest` span as forced
+## `OB-107` A host app ending the run closes the `sandbox:guest` span as forced
 
 | Attribute | Value |
 | --- | --- |
@@ -1264,7 +1264,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose sample rate is one, and a Service that raises `Interrupt` |
+| Given | a sandbox whose sample rate is one, and a Service that raises `Interrupt` |
 | When | the guest calls that Service |
 | Then | the root and the `service:call` exits carry `Interrupt`. The `sandbox:guest` exit is marked `forced: true`, since the exception never ran through the guest |
 
@@ -1351,6 +1351,6 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | an OpenTelemetry subscriber, and a span the Host App made current |
-| When | the Host App opens a script inside that span |
+| Given | an OpenTelemetry subscriber, and a span the host app made current |
+| When | the host app opens a script inside that span |
 | Then | the `sandbox:invocation` span names no parent, since the process runs on a Thread of its own |

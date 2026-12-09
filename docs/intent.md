@@ -6,9 +6,9 @@ Ruby what a V8 isolate is to JavaScript: embeddable, self-hosted, and isolated
 from the process around it.
 
 ```
-Host App --eval / run--> Sandbox --> Guest Binary (a)
-    ^                                      |
-    +------------ Service calls <----------+
+Host App --eval / run / open--> Sandbox --> Guest Binary (a)
+    ^                                             |
+    +------------ Service calls <-----------------+
 ```
 
 - (a) mruby compiled to Wasm.
@@ -35,6 +35,7 @@ host memory, I/O, or credentials. The scenarios under
 |--------|-------------------------|
 | One-shot execution | `#eval` answers a result or a categorized error |
 | Preload and dispatch | preload source or bytecode once, dispatch many `#run` calls |
+| Process execution | `#open` runs guest code as a process, its standard streams piped to the Host App |
 | Service injection | Services and Grants are guest code's only reach outside the Sandbox |
 | File access | `#mount` hands guest `File` and `Dir` a Filesystem the Host App chose |
 | Network access | `#egress` hands guest sockets and `Net::HTTP` only the endpoints the Host App named |

@@ -1,6 +1,6 @@
 # Process
 
-A Sandbox runs the guest as a process, as `Open3.popen3` runs a command. The Host App holds the far end of each standard stream.
+A sandbox runs the guest as a process, as `Open3.popen3` runs a command. The host app holds the far end of each standard stream.
 
 ### Why these scenarios
 
@@ -19,23 +19,23 @@ A process runs beside its caller over live pipes, which the parity harness does 
 - `test/e2e/test_sandbox_open.rb`
 - `crates/kobako/tests/integration/process.rs`
 
-## `PS-001` A process reads what the Host App writes and writes what it reads
+## `PS-001` A process reads what the host app writes and writes what it reads
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script that echoes its input, writes a line, and closes its stdin |
-| Then | the Host App reads the line from its stdout, and the waiter answers exit status 0 |
+| Given | a sandbox |
+| When | the host app opens a script that echoes its input, writes a line, and closes its stdin |
+| Then | the host app reads the line from its stdout, and the waiter answers exit status 0 |
 
 ## `PS-002` The words after the program reach ARGV
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens `-e` and a script with two more words, one of them past `--` |
+| Given | a sandbox |
+| When | the host app opens `-e` and a script with two more words, one of them past `--` |
 | Then | the script reads both words in `ARGV`, in order |
 
-## `PS-003` A program named by its path runs from a Mount
+## `PS-003` A program named by its path runs from a mount
 
 | Attribute | Value |
 | --- | --- |
@@ -43,43 +43,43 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox mounting a directory that holds a script |
-| When | the Host App opens the script's path |
+| Given | a sandbox mounting a directory that holds a script |
+| When | the host app opens the script's path |
 | Then | the script runs, with `$0` and `$PROGRAM_NAME` its path |
 
 ## `PS-004` An exception escaping the script ends it with status 1
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script that raises and leaves it unrescued |
+| Given | a sandbox |
+| When | the host app opens a script that raises and leaves it unrescued |
 | Then | the waiter answers exit status 1, and the stderr carries the message and the class |
 
 ## `PS-005` A process naming no program ends with status 2
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens no argument, or `-`, which `ruby` reads the program from the standard input for |
+| Given | a sandbox |
+| When | the host app opens no argument, or `-`, which `ruby` reads the program from the standard input for |
 | Then | each answers exit status 2, since the standard input is never the source |
 
 ## `PS-006` A null standard input reads its end at once
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script reading its stdin, with `in: :null` |
+| Given | a sandbox |
+| When | the host app opens a script reading its stdin, with `in: :null` |
 | Then | the stdin it is handed is `nil`, and the script reads the end at once |
 
-## `PS-007` A captured output lands on the status's Execution
+## `PS-007` A captured output lands on the status's `Execution`
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script printing a line, with `out: :capture` |
-| Then | the stdout it is handed is `nil`, and the Execution's stdout holds the line |
+| Given | a sandbox |
+| When | the host app opens a script printing a line, with `out: :capture` |
+| Then | the stdout it is handed is `nil`, and the `Execution`'s stdout holds the line |
 
-## `PS-008` A piped output is absent from the Execution
+## `PS-008` A piped output is absent from the `Execution`
 
 | Attribute | Value |
 | --- | --- |
@@ -87,40 +87,40 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script printing a line, with every stream piped |
-| Then | the Execution's stdout and stderr are `nil` |
+| Given | a sandbox |
+| When | the host app opens a script printing a line, with every stream piped |
+| Then | the `Execution`'s stdout and stderr are `nil` |
 
 ## `PS-009` A process past its timeout raises from the waiter
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a short timeout |
-| When | the Host App opens a script waiting on its stdin, and never closes it |
+| Given | a sandbox with a short timeout |
+| When | the host app opens a script waiting on its stdin, and never closes it |
 | Then | the waiter's value raises `Kobako::TimeoutError`, as `eval` raises it |
 
 ## `PS-010` The block receives the Context before the process starts
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox binding a fillable Service |
-| When | the Host App opens a script calling it, filling it through the block's Context |
+| Given | a sandbox binding a fillable service |
+| When | the host app opens a script calling it, filling it through the block's Context |
 | Then | the script reaches the object the block bound |
 
 ## `PS-011` A wait on a pipe counts as an I/O delay
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script reading its stdin, and closes it once the run waits |
+| Given | a sandbox |
+| When | the host app opens a script reading its stdin, and closes it once the run waits |
 | Then | `:waiting_runs` counted the run while it waited, and its usage holds an I/O delay |
 
-## `PS-012` The Host App stops a process it gave up
+## `PS-012` The host app stops a process it gave up
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script waiting on its stdin, then stops it, never closing the stdin |
+| Given | a sandbox |
+| When | the host app opens a script waiting on its stdin, then stops it, never closing the stdin |
 | Then | the run ends at once, with no exit status |
 
 ## `PS-013` A piped output is not held to the output cap
@@ -131,9 +131,9 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox with a standard-output cap |
-| When | the Host App opens a script printing past the cap, with its stdout piped |
-| Then | the Host App reads every byte, since the cap bounds a capture the run holds |
+| Given | a sandbox with a standard-output cap |
+| When | the host app opens a script printing past the cap, with its stdout piped |
+| Then | the host app reads every byte, since the cap bounds a capture the run holds |
 
 ## `PS-014` A wrong argument ends the process with status 1
 
@@ -143,7 +143,7 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
+| Given | a sandbox |
 | When | the host app opens an unknown switch, `-e` with no code, a missing path, a directory, or a refused path |
 | Then | each ends with exit status 1, and the stderr names the mistake after the program name `kobako`, as `ruby` does |
 
@@ -155,8 +155,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens scripts calling `exit(3)`, `exit(true)`, and `exit(false)`, and one raising `SystemExit` unrescued |
+| Given | a sandbox |
+| When | the host app opens scripts calling `exit(3)`, `exit(true)`, and `exit(false)`, and one raising `SystemExit` unrescued |
 | Then | each ends with exit status 3, 0, 1, and 0, and writes nothing to the stderr, as `ruby` does |
 
 ## `PS-016` A script reads the status of an exit it rescues
@@ -167,8 +167,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens a script that rescues `exit(3)` and a raised `SystemExit`, and prints each one's `status` and `success?` |
+| Given | a sandbox |
+| When | the host app opens a script that rescues `exit(3)` and a raised `SystemExit`, and prints each one's `status` and `success?` |
 | Then | the exit reads 3 and false, and the raise reads 0 and true, as CRuby's `SystemExit` does |
 
 ## `PS-017` A script's `exit!` ends the process with the status it gives
@@ -179,8 +179,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox |
-| When | the Host App opens scripts calling `exit!(4)`, `exit!(false)`, `exit!`, and `exit!(2**40)` |
+| Given | a sandbox |
+| When | the host app opens scripts calling `exit!(4)`, `exit!(false)`, `exit!`, and `exit!(2**40)` |
 | Then | each ends with exit status 4, 1, 1, and 1; the last raises `RangeError` first, as CRuby's does |
 
 ## `PS-018` A write to an output the host app stopped reading raises EPIPE

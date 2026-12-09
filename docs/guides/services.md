@@ -49,7 +49,7 @@ RUBY
 
 Some objects belong to one run: the current request, the acting user, a
 per-tenant store. `bind(path)` without an object declares a fillable, and the
-`#eval` or `#run` block fills it through the `Context`.
+`#eval`, `#run`, or `#open` block fills it through the `Context`.
 
 ```ruby
 sandbox.bind("Req::Current")  # declared, unfilled

@@ -133,7 +133,7 @@ one outside `StandardError`, as `Timeout.timeout(n)` does.
 
 `#open` runs the guest as a process beside the caller, as `Open3.popen3` runs
 a command. The guest takes its arguments as `ruby` does, and reads its input as
-the Host App writes it.
+you write it.
 
 ```ruby
 stdin, _, _, waiter = sandbox.open("-e", code, out: :capture, err: :capture)

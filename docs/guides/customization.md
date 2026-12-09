@@ -322,7 +322,7 @@ the difference.
 | one invocation flow | that `Guest` method, not forwarded | answer with its outcome, yield reply, or compile reply |
 | the whole guest | `kobako_core::Guest` + `export_guest!` | the ABI's exports, import, and version |
 
-`MrbGuest` provides `eval`, `run`, `yield_to_block`, and `compile` over mruby. A non-mruby guest
+`MrbGuest` provides `eval`, `run`, `main`, `yield_to_block`, and `compile` over mruby. A non-mruby guest
 skips `kobako-mruby` entirely. `wasm/kobako-wasm` takes this same path, so the
 shipped shell is not privileged. The ABI is in
 [`wire/abi.md`](../wire/abi.md).
