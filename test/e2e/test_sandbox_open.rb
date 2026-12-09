@@ -245,4 +245,10 @@ class TestE2ESandboxOpenRefusals < Minitest::Test
       Kobako::Sandbox.new(wasm_path: REAL_WASM).open("-e", 1)
     end
   end
+
+  def test_an_argument_holding_a_nul_is_refused
+    assert_raises(ArgumentError, "Sandbox#open must refuse an argument holding a NUL, which WASI cannot hand over") do
+      Kobako::Sandbox.new(wasm_path: REAL_WASM).open("-e", "p ARGV", "a\0b")
+    end
+  end
 end

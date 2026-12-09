@@ -138,6 +138,8 @@ pub enum ArgumentKind {
     Entry,
     /// A standard stream given a redirection it cannot take.
     Redirection,
+    /// A process argument holding a NUL byte, which WASI cannot hand over.
+    Nul,
 }
 
 impl Error {

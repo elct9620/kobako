@@ -90,9 +90,16 @@ impl<'a> Command<'a> {
     }
 
     /// Start the process on a thread of its own. Fails with
-    /// `Error::Argument` for a stream given a redirection it cannot take,
-    /// and as `eval` fails for a run that cannot begin.
+    /// `Error::Argument` for a stream given a redirection it cannot take or
+    /// an argument holding a NUL byte, and as `eval` fails for a run that
+    /// cannot begin.
     pub fn spawn(self) -> Result<Child, Error> {
+        if let Some(arg) = self.argv.iter().find(|arg| arg.contains('\0')) {
+            return Err(Error::argument(
+                ArgumentKind::Nul,
+                format!("argument {arg:?} contains a NUL byte"),
+            ));
+        }
         check(self.stdin, Redirection::Null, "stdin")?;
         check(self.stdout, Redirection::Capture, "stdout")?;
         check(self.stderr, Redirection::Capture, "stderr")?;

@@ -214,3 +214,22 @@ fn a_stream_given_a_redirection_it_cannot_take_is_refused() {
         "Sandbox::open must refuse a captured stdin before any run starts"
     );
 }
+
+#[test]
+fn an_argument_holding_a_nul_is_refused() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let refused = sandbox.open(["-e", "p ARGV", "a\0b"]).spawn().err();
+
+    assert!(
+        matches!(
+            refused,
+            Some(Error::Argument {
+                kind: ArgumentKind::Nul,
+                ..
+            })
+        ),
+        "Sandbox::open must refuse an argument holding a NUL, which WASI cannot hand over"
+    );
+}

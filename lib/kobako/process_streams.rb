@@ -9,10 +9,13 @@ module Kobako
     # What each stream may be; the first is its default.
     MODES = { in: %i[pipe null], out: %i[pipe capture], err: %i[pipe capture] }.freeze
 
-    # +argv+ as the guest takes it: each a String of UTF-8 text.
+    # +argv+ as the guest takes it: each a String of UTF-8 text. WASI hands
+    # an argument over NUL-terminated, so one holding a NUL is refused, as
+    # Process.spawn refuses it.
     def self.to_argv(argv)
       argv.map do |arg|
         raise TypeError, "argument must be a String, got #{arg.class}" unless arg.is_a?(String)
+        raise ArgumentError, "string contains null byte" if arg.include?("\0")
 
         Catalog.to_utf8(arg, "argument")
       end
