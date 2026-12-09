@@ -8,6 +8,8 @@ A script that filters its input reads the standard input and writes the standard
 
 The guest takes its arguments as `ruby` does. A program comes from `-e` or a path, and every word after it lands in `ARGV`. The standard input is the script's data, never its source.
 
+`$PROGRAM_NAME` starts as the same String as `$0`, but mruby has no global alias, so assigning one leaves the other.
+
 A process ends with a status, as `Process::Status` reads it. A trap or a deadline still raises, as `eval` raises, so a status always means the script ended.
 
 ### Frontend parity
