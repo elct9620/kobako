@@ -133,6 +133,8 @@ pub enum ArgumentKind {
     Path,
     /// An egress entry, endpoint, or rule the ruleset refuses.
     Entry,
+    /// A standard stream given a redirection it cannot take.
+    Redirection,
 }
 
 impl Error {

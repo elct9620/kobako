@@ -1,0 +1,136 @@
+//! `Sandbox::open` runs the bundled guest as a process beside the caller:
+//! its standard streams over pipes, its status, and a kill.
+
+#![cfg(feature = "wasmtime")]
+
+use std::io::{BufRead, BufReader, Read, Write};
+
+use kobako::{ArgumentKind, Error, Redirection};
+
+use crate::common::real_sandbox;
+
+// @behavior PS-001
+#[test]
+fn a_process_reads_what_the_host_app_writes() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "while (line = $stdin.gets); print line.upcase; end"])
+        .stderr(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let mut stdin = child.stdin.take().expect("a piped stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("a piped stdout"));
+    stdin.write_all(b"hello\n").expect("the line is written");
+    let mut line = String::new();
+    stdout.read_line(&mut line).expect("the line is read back");
+    drop(stdin);
+    let status = child.wait().expect("the run started");
+
+    assert_eq!(
+        (line.as_str(), status.code()),
+        ("HELLO\n", Some(0)),
+        "Sandbox::open of a script echoing its stdin must hand each line back while it runs, then end with 0"
+    );
+}
+
+// @behavior PS-007
+#[test]
+fn a_captured_output_lands_on_the_execution() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let child = sandbox
+        .open(["-e", "print 'kept'"])
+        .stdin(Redirection::Null)
+        .stdout(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let piped = child.stdout.is_some();
+    let status = child.wait().expect("the run started");
+
+    assert_eq!(
+        (piped, status.execution().stdout()),
+        (false, &b"kept"[..]),
+        "Sandbox::open with a captured stdout must hand no pipe, and keep the output on the Execution"
+    );
+}
+
+// @behavior PS-004
+#[test]
+fn an_escaping_exception_ends_with_status_one() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "raise ArgumentError, 'boom'"])
+        .stdin(Redirection::Null)
+        .stdout(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let mut stderr = String::new();
+    child
+        .stderr
+        .take()
+        .expect("a piped stderr")
+        .read_to_string(&mut stderr)
+        .expect("the stderr reads to its end");
+    let status = child.wait().expect("the run started");
+
+    assert_eq!(
+        (status.code(), stderr.contains("boom (ArgumentError)")),
+        (Some(1), true),
+        "Sandbox::open of a script raising unrescued must end with 1, its message and class on the stderr"
+    );
+}
+
+// @behavior PS-012
+#[test]
+fn killing_a_process_ends_its_run() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "$stdout.puts 'ready'; $stdout.flush; $stdin.read"])
+        .stderr(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let stdin = child.stdin.take();
+    let mut ready = String::new();
+    BufReader::new(child.stdout.take().expect("a piped stdout"))
+        .read_line(&mut ready)
+        .expect("the script says it is ready");
+    child.kill();
+    let status = child.wait().expect("the run started");
+    drop(stdin);
+
+    assert!(
+        status.code().is_none() && status.execution().payload().is_err(),
+        "Sandbox::open of a script waiting on a stdin never closed must end once killed, with no status, \
+         got {status:?}"
+    );
+}
+
+#[test]
+fn a_stream_given_a_redirection_it_cannot_take_is_refused() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let refused = sandbox
+        .open(["-e", "1"])
+        .stdin(Redirection::Capture)
+        .spawn()
+        .err();
+
+    assert!(
+        matches!(
+            refused,
+            Some(Error::Argument {
+                kind: ArgumentKind::Redirection,
+                ..
+            })
+        ),
+        "Sandbox::open must refuse a captured stdin before any run starts"
+    );
+}

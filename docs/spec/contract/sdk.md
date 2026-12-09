@@ -16,6 +16,7 @@ them.
 - `crates/kobako/src/msgpack/execution.rs`
 - `crates/kobako/src/msgpack/handles.rs`
 - `crates/kobako/src/msgpack/payload.rs`
+- `crates/kobako/src/msgpack/process.rs`
 - `crates/kobako/src/msgpack/receiver.rs`
 - `crates/kobako/src/msgpack/value.rs`
 - `crates/kobako/src/msgpack/yielder.rs`
@@ -24,6 +25,7 @@ them.
 - `crates/kobako/src/sandbox.rs`
 - `crates/kobako/src/sandbox/context.rs`
 - `crates/kobako/src/sandbox/options.rs`
+- `crates/kobako/src/sandbox/process.rs`
 - `crates/kobako/src/yielder.rs`
 
 ## `Execution::payload`
@@ -794,5 +796,151 @@ Call the block once with MessagePack arguments and return its value.
 ```rust
 impl Yielder<'_> {
     pub fn call_values(&mut self, args: &[Value]) -> Result<Value, YieldError> {}
+}
+```
+
+## `Sandbox::open`
+
+Build a process running the guest from its arguments, as `std::process::Command` builds a command.
+
+```rust
+impl Sandbox {
+    pub fn open<I, S>(&self, argv: I) -> Command<'_> {}
+}
+```
+
+## `Command`
+
+A process to start from a Sandbox, each stream piped until set otherwise.
+
+```rust
+pub struct Command<'a> {}
+```
+
+## `Command::stdin`
+
+Where the process's standard input comes from.
+
+```rust
+impl<'a> Command<'a> {
+    pub fn stdin(self, redirection: Redirection) -> Self {}
+}
+```
+
+## `Command::stdout`
+
+Where the process's standard output goes.
+
+```rust
+impl<'a> Command<'a> {
+    pub fn stdout(self, redirection: Redirection) -> Self {}
+}
+```
+
+## `Command::stderr`
+
+Where the process's standard error goes.
+
+```rust
+impl<'a> Command<'a> {
+    pub fn stderr(self, redirection: Redirection) -> Self {}
+}
+```
+
+## `Command::overrides`
+
+Shape the process's run through its Context, as `eval_with` does.
+
+```rust
+impl<'a> Command<'a> {
+    pub fn overrides<F>(self, overrides: F) -> Self {}
+}
+```
+
+## `Command::spawn`
+
+Start the process on a thread of its own.
+
+```rust
+impl<'a> Command<'a> {
+    pub fn spawn(self) -> Result<Child, Error> {}
+}
+```
+
+## `Redirection`
+
+Where one standard stream of a process goes: a pipe, the capture, or nothing.
+
+```rust
+pub enum Redirection {}
+```
+
+## `Child`
+
+A running process and the caller's end of each piped stream.
+
+```rust
+pub struct Child {
+    pub stdin: Option<PipeWriter>,
+    pub stdout: Option<PipeReader>,
+    pub stderr: Option<PipeReader>,
+}
+```
+
+## `Child::kill`
+
+Stop a process the caller gave up.
+
+```rust
+impl Child {
+    pub fn kill(&self) {}
+}
+```
+
+## `Child::wait`
+
+Close the standard input and wait for the process to end.
+
+```rust
+impl Child {
+    pub fn wait(self) -> Result<ExitStatus, Error> {}
+}
+```
+
+## `ExitStatus`
+
+How a process ended.
+
+```rust
+pub struct ExitStatus {}
+```
+
+## `ExitStatus::execution`
+
+The record of the process's run.
+
+```rust
+impl ExitStatus {
+    pub fn execution(&self) -> &Execution {}
+}
+```
+
+## `ExitStatus::code`
+
+The status the script ended with, or none for a run that trapped.
+
+```rust
+impl ExitStatus {
+    pub fn code(&self) -> Option<i32> {}
+}
+```
+
+## `ExitStatus::success`
+
+Whether the script ended with status 0.
+
+```rust
+impl ExitStatus {
+    pub fn success(&self) -> bool {}
 }
 ```

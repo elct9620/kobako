@@ -69,6 +69,27 @@ fn main() -> Result<(), kobako::Error> {
 Bind host Services with `Sandbox::bind` and pass capability Handles
 through the `Receiver` seam to let guest code call back into the host.
 
+`Sandbox::open` runs the guest as a process, as `std::process::Command`
+runs a command. The guest takes its arguments as `ruby` does, and reads its
+input as the host writes it.
+
+```rust
+use std::io::Write;
+use kobako::Redirection;
+
+let mut child = sandbox
+    .open(["-e", "print $stdin.read.upcase"])
+    .stdout(Redirection::Capture)
+    .spawn()?;
+child.stdin.take().unwrap().write_all(b"hello").unwrap();
+let status = child.wait()?; // closes the stdin first
+assert_eq!(status.code(), Some(0));
+assert_eq!(status.execution().stdout(), b"HELLO");
+```
+
+`Child::kill` stops a run the host gave up; `code()` is `None` for a run that
+trapped or was killed.
+
 ## License
 
 Licensed under [Apache-2.0](https://github.com/elct9620/kobako/blob/main/LICENSE).

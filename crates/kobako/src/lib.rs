@@ -82,5 +82,5 @@ pub use kobako_runtime::profile::Profile;
 pub use kobako_runtime::Errno;
 pub use payload::RunPayload;
 pub use receiver::{Fault, FaultKind, Receiver};
-pub use sandbox::{Context, Options, Sandbox};
+pub use sandbox::{Child, Command, Context, ExitStatus, Options, Redirection, Sandbox};
 pub use yielder::{YieldError, Yielder};

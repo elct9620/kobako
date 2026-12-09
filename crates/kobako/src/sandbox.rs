@@ -31,15 +31,18 @@ use crate::payload::RunPayload;
 use crate::receiver::Receiver;
 use kobako_runtime::egress::{self, Egress};
 use kobako_runtime::filesystem::Filesystem;
-use kobako_runtime::grant::GrantKind;
+use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
+use kobako_transport::envelope::Preamble;
 
 mod context;
 mod options;
+mod process;
 
 pub use context::Context;
 pub use options::Options;
+pub use process::{Child, Command, ExitStatus, Redirection};
 
 use context::{collect_overrides, Overrides};
 
@@ -84,8 +87,9 @@ impl Registry {
 pub struct Sandbox {
     // Held behind the contract rather than as the bundled driver, so an
     // engine the caller brought carries this whole tier unchanged —
-    // nothing above this field names a wasm engine.
-    runtime: Box<dyn Runtime + Send + Sync>,
+    // nothing above this field names a wasm engine. Shared, so a process
+    // `open` starts runs on a thread that outlives the borrow of `self`.
+    runtime: Arc<dyn Runtime + Send + Sync>,
     // Behind a `Mutex` so the first `eval` / `run` can seal it through
     // `&self`: setup verbs reach it with `get_mut` (they hold `&mut self`,
     // before the Sandbox is shared), the seal locks it. `Send + Sync`, so
@@ -153,7 +157,7 @@ impl Sandbox {
             ))));
         }
         Ok(Sandbox {
-            runtime: Box::new(runtime),
+            runtime: Arc::new(runtime),
             registry: Mutex::new(Registry::Open(Catalog::default())),
             extensions: Extensions::default(),
             sample_rate: 1.0,
@@ -359,9 +363,6 @@ impl Sandbox {
         )
     }
 
-    /// One owner for the wiring, so a handler, frame, or Grant change cannot
-    /// drift between verbs. The resolved Services start with the overrides,
-    /// so the handler answers them before this run's provider results.
     fn invoke(
         &self,
         catalog: Arc<Catalog>,
@@ -369,32 +370,33 @@ impl Sandbox {
         entry: Entry<'_>,
         overrides: Overrides,
     ) -> Result<Execution, Error> {
+        self.prepare(catalog, handles, overrides).run(entry)
+    }
+
+    /// One owner for the wiring, so a handler, frame, or Grant change cannot
+    /// drift between verbs. The resolved Services start with the overrides,
+    /// so the handler answers them before this run's provider results.
+    fn prepare(
+        &self,
+        catalog: Arc<Catalog>,
+        handles: Arc<Mutex<HandleTable>>,
+        overrides: Overrides,
+    ) -> Invocation {
         let Overrides {
             mut resolutions,
             grants,
         } = overrides;
         resolutions.extend(self.extensions.resolve());
-        let preamble = catalog.preamble();
-        let grants = catalog.grants.for_invocation(&grants);
-        let verb = entry.verb();
-        let handler = Arc::new(CatalogHandler::new(catalog, handles.clone(), resolutions));
-        // Decided once for the whole run, so a run is recorded whole or not
-        // at all; a run that never started drops its trace.
-        let buffer = draw_sample(self.sample_rate).then(|| Arc::new(TraceBuffer::new()));
-        let root = buffer
-            .as_ref()
-            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
-        let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let snapshot = self
-            .runtime
-            .invoke(entry, &preamble, Some(handler), &grants, recorder)?;
-        let trace = buffer.map(|buffer| {
-            if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&snapshot, verb));
-            }
-            buffer.finish()
-        });
-        Ok(execution(snapshot, handles, verb, trace))
+        Invocation {
+            runtime: self.runtime.clone(),
+            preamble: catalog.preamble(),
+            grants: catalog.grants.for_invocation(&grants),
+            handler: Arc::new(CatalogHandler::new(catalog, handles.clone(), resolutions)),
+            handles,
+            // Decided once for the whole run, so a run is recorded whole or
+            // not at all.
+            sampled: draw_sample(self.sample_rate),
+        }
     }
 
     /// The seal alone holds the registry lock, so every invocation observes
@@ -414,6 +416,42 @@ impl Sandbox {
         }
         dependencies?;
         Ok((catalog, Arc::new(Mutex::new(HandleTable::default()))))
+    }
+}
+
+/// What one run needs, owned whole so the run may go on any thread.
+struct Invocation {
+    runtime: Arc<dyn Runtime + Send + Sync>,
+    preamble: Preamble,
+    grants: Vec<Grant>,
+    handler: Arc<CatalogHandler>,
+    handles: Arc<Mutex<HandleTable>>,
+    sampled: bool,
+}
+
+impl Invocation {
+    /// Run `entry`; a run that never started drops its trace.
+    fn run(self, entry: Entry<'_>) -> Result<Execution, Error> {
+        let verb = entry.verb();
+        let buffer = self.sampled.then(|| Arc::new(TraceBuffer::new()));
+        let root = buffer
+            .as_ref()
+            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
+        let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
+        let snapshot = self.runtime.invoke(
+            entry,
+            &self.preamble,
+            Some(self.handler),
+            &self.grants,
+            recorder,
+        )?;
+        let trace = buffer.map(|buffer| {
+            if let Some(root) = root {
+                buffer.exit(root, &root_exit_of(&snapshot, verb));
+            }
+            buffer.finish()
+        });
+        Ok(execution(snapshot, self.handles, verb, trace))
     }
 }
 

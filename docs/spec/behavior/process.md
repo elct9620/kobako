@@ -13,6 +13,7 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 ## Includes
 
 - `test/e2e/test_sandbox_open.rb`
+- `crates/kobako/tests/integration/process.rs`
 
 ## `PS-001` A process reads what the Host App writes and writes what it reads
 
@@ -110,10 +111,10 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | When | the Host App opens a script reading its stdin, and closes it once the run waits |
 | Then | `:waiting_runs` counted the run while it waited, and its usage holds an I/O delay |
 
-## `PS-012` Raising into the waiter ends the process
+## `PS-012` The Host App stops a process it gave up
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the Host App opens a script waiting on its stdin, and raises into the waiter |
-| Then | the waiter ends with what was raised, well before the timeout |
+| When | the Host App opens a script waiting on its stdin, then stops it, never closing the stdin |
+| Then | the run ends at once, with no exit status |

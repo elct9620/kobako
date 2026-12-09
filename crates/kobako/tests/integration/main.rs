@@ -15,6 +15,7 @@ mod install;
 mod mount;
 mod observability;
 mod overrides;
+mod process;
 mod run_arguments;
 mod runtime_injection;
 mod snippet_compile;
