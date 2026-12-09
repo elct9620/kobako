@@ -281,9 +281,12 @@ fn io_initialize_copy(mrb: &Mrb, self_: RTypedData, orig: Value) -> Result<Value
 
 /// Every byte goes out, however many writes it takes, and a failed write
 /// raises the `Errno` it names, as CRuby's does. A captured output past its
-/// cap answers EFBIG, which surfaces as a short return value instead, so a
-/// script outlives its cap; the total counts only the accepted bytes.
+/// cap answers EIO, as wasmtime-wasi's capped pipe does, which surfaces as a
+/// short return value instead, so a script outlives its cap; the total
+/// leaves out the write that crossed it.
 fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    /// wasi-libc's `EIO`.
+    const EIO: i32 = 29;
     // The construction-time allowlist in `io_initialize` is not
     // self-enforcing: a copy keeps the descriptor after the original
     // closes it. Re-validate where the fd reaches a syscall, so the
@@ -313,9 +316,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             };
             if n < 0 {
                 let err = std::io::Error::last_os_error();
-                if descriptors::is_standard_output(fd)
-                    && err.kind() == std::io::ErrorKind::FileTooLarge
-                {
+                if descriptors::is_standard_output(fd) && err.raw_os_error() == Some(EIO) {
                     break;
                 }
                 let label = crate::stream::label_of(mrb, self_);
