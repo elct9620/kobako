@@ -51,6 +51,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 - `test/e2e/test_file_stat_ino.rb`
 - `crates/kobako-runtime/src/security.rs`
 - `crates/kobako-runtime/src/filesystem/pipe.rs`
+- `crates/kobako-runtime/src/filesystem/pipe/host.rs`
 - `crates/kobako-runtime/src/vfs/namei.rs`
 - `crates/kobako-runtime/src/vfs/dentry.rs`
 - `crates/kobako-runtime/src/vfs/file.rs`
@@ -4879,3 +4880,27 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a process whose stdin is a pipe the host app holds open, empty |
 | When | the guest reads it through preview2's stdin handle |
 | Then | the read answers no bytes at once, as `io.wit` makes a read non-blocking |
+
+## `RT-443` A short non-blocking write to a host pipe puts all or none
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-177` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a non-blocking write end of a pipe the host app is not reading |
+| When | the guest writes chunks no longer than `PIPE_BUF` until refused |
+| Then | each chunk goes whole, then the write answers EAGAIN, as Linux keeps such a write atomic |
+
+## `RT-444` A poll of a host pipe answers as Linux's pipe_poll
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-177` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a read end whose host app wrote then closed, and a write end whose reader closed |
+| When | the guest polls each, before and after draining the read end |
+| Then | the read end is readable and hung up, then hung up alone; the write end writable and failed |

@@ -23,6 +23,9 @@ use crate::Errno;
 /// pages.
 const PIPE_DEF_SIZE: usize = 16 * 4096;
 
+/// The most bytes one write puts whole, as Linux's `PIPE_BUF`.
+const PIPE_BUF: usize = 4096;
+
 /// The most one move takes from the host pipe at a time.
 const HOST_CHUNK: usize = 16 * 1024;
 
@@ -101,9 +104,12 @@ impl State {
         !self.buffer.is_empty() || self.ended || self.failure.is_some()
     }
 
-    /// Whether a write would put something or learn the pipe ended.
-    fn writable(&self) -> bool {
-        self.buffer.len() < PIPE_DEF_SIZE || self.ended || self.failure.is_some()
+    /// Whether a write of `len` bytes would put something or learn the pipe
+    /// ended. One of at most `PIPE_BUF` bytes waits for room for all of
+    /// them, so it is never split, as `pipe_write` keeps it atomic.
+    fn writable(&self, len: usize) -> bool {
+        let needed = if len <= PIPE_BUF { len } else { 1 };
+        PIPE_DEF_SIZE - self.buffer.len() >= needed || self.ended || self.failure.is_some()
     }
 }
 
@@ -156,13 +162,19 @@ impl HostPipe {
         let mut state = self.state();
         backend::pump(&mut state);
         let mut mask = PollMask::default();
-        match self.way {
-            Way::Read if !state.buffer.is_empty() => mask = mask | PollMask::IN,
-            Way::Read if state.ended => mask = mask | PollMask::IN | PollMask::HUP,
-            Way::Read => {}
-            Way::Write if state.ended => mask = mask | PollMask::ERR,
-            Way::Write if state.buffer.len() < PIPE_DEF_SIZE => mask = mask | PollMask::OUT,
-            Way::Write => {}
+        let (ready, ready_mask, ended_mask) = match self.way {
+            Way::Read => (!state.buffer.is_empty(), PollMask::IN, PollMask::HUP),
+            Way::Write => (
+                state.buffer.len() < PIPE_DEF_SIZE,
+                PollMask::OUT,
+                PollMask::ERR,
+            ),
+        };
+        if ready {
+            mask = mask | ready_mask;
+        }
+        if state.ended {
+            mask = mask | ended_mask;
         }
         if state.failure.is_some() {
             mask = mask | PollMask::ERR;
@@ -193,27 +205,33 @@ impl FileOperations for HostPipeFile {
     }
 
     /// Put all of `buf`, waiting for room, as a blocking `pipe_write`; a
-    /// non-blocking one puts what fits. A pipe whose reader is gone fails
+    /// non-blocking one puts what fits, all or none of one no longer than
+    /// `PIPE_BUF`. A pipe whose reader is gone fails
     /// with EPIPE, as one with no readers does where no signal is sent.
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let mut done = 0;
         while done < buf.len() {
-            let put = self.0.wait_for(iocb.nonblock, State::writable, |state| {
-                if let Some(failure) = &state.failure {
-                    return Err(failure.clone());
-                }
-                if state.ended {
-                    return Err(Errno::BrokenPipe);
-                }
-                let take = (PIPE_DEF_SIZE - state.buffer.len()).min(buf.len() - done);
-                state.buffer.extend(&buf[done..done + take]);
-                // A reader found gone as these bytes leave fails this write.
-                backend::pump(state);
-                match state.ended {
-                    true => Err(Errno::BrokenPipe),
-                    false => Ok(take),
-                }
-            });
+            let rest = buf.len() - done;
+            let put = self.0.wait_for(
+                iocb.nonblock,
+                |state| state.writable(rest),
+                |state| {
+                    if let Some(failure) = &state.failure {
+                        return Err(failure.clone());
+                    }
+                    if state.ended {
+                        return Err(Errno::BrokenPipe);
+                    }
+                    let take = (PIPE_DEF_SIZE - state.buffer.len()).min(buf.len() - done);
+                    state.buffer.extend(&buf[done..done + take]);
+                    // A reader found gone as these bytes leave fails this write.
+                    backend::pump(state);
+                    match state.ended {
+                        true => Err(Errno::BrokenPipe),
+                        false => Ok(take),
+                    }
+                },
+            );
             match put {
                 Ok(Ok(put)) => done += put,
                 Ok(Err(err)) | Err(err) if done == 0 => return Err(err),
@@ -627,6 +645,71 @@ mod tests {
             (Errno::WouldBlock, Some(Ok(sent))),
             "File::write of a host pipe until it refuses, then closing the guest's end, must \
              still bring the Host App every byte and then the end of file"
+        );
+    }
+
+    // @behavior RT-443
+    #[test]
+    fn a_nonblocking_write_within_pipe_buf_puts_all_or_none() {
+        let (_reader, writer) = io::pipe().unwrap();
+        let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
+        file.setfl(false, true);
+        // The buffer's size is no multiple of the chunk, so filling it
+        // reaches a room some chunk would not fit whole.
+        let mut puts = Vec::new();
+        let refused = loop {
+            match file.write(&[7; 3000]) {
+                Ok(n) if puts.len() < 1 << 16 => puts.push(n),
+                Ok(_) => break Errno::NoBufferSpace,
+                Err(err) => break err,
+            }
+        };
+        assert_eq!(
+            (refused, puts.iter().all(|&n| n == 3000)),
+            (Errno::WouldBlock, true),
+            "File::write of 3000 bytes to a non-blocking host pipe filling up must put them \
+             whole each time, then answer EAGAIN, never part of them, as Linux's PIPE_BUF keeps"
+        );
+    }
+
+    // @behavior RT-444
+    #[test]
+    fn a_poll_of_a_host_pipe_reads_as_linux_pipe_poll() {
+        let (reader, mut writer) = io::pipe().unwrap();
+        let file = host_pipe_reader(reader, &Arc::default()).unwrap();
+        writer.write_all(b"hi").unwrap();
+        drop(writer);
+        let mut file = within(move || {
+            while !file.poll(None).contains(PollMask::HUP) {
+                thread::yield_now();
+            }
+            file
+        })
+        .expect("the host pipe's end never reached the guest's buffer; its pump is jammed");
+        let holding = file.poll(None);
+        let mut buf = [0; 8];
+        let _ = file.read(&mut buf);
+        let drained = file.poll(None);
+
+        let (reader, writer) = io::pipe().unwrap();
+        let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
+        drop(reader);
+        let refused = within(move || {
+            while file.write(b"x").is_ok() {
+                thread::yield_now();
+            }
+            file.poll(None)
+        });
+        assert_eq!(
+            (holding, drained, refused),
+            (
+                PollMask::IN | PollMask::HUP,
+                PollMask::HUP,
+                Some(PollMask::OUT | PollMask::ERR)
+            ),
+            "File::poll of a host pipe must answer as pipe_poll: a read end holding bytes after \
+             its writer closed is IN and HUP, an empty one HUP alone, and a write end whose \
+             reader closed OUT and ERR"
         );
     }
 
