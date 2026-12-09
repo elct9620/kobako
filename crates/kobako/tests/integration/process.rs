@@ -5,9 +5,21 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 
-use kobako::{ArgumentKind, Error, Redirection};
+use kobako::{ArgumentKind, Error, ExitStatus, Redirection};
 
+// The status crosses in the guest's schema, so it is read as a host owning
+// that schema reads it rather than through a feature.
+use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox;
+
+/// The exit status the run's payload carries; `None` for a run that ended
+/// with no status of its own.
+fn code(status: &ExitStatus) -> Option<i64> {
+    match host_schema::decode(status.execution().payload().ok()?) {
+        Ok(Plain::Int(code)) => Some(code),
+        _ => None,
+    }
+}
 
 // @behavior PS-001
 #[test]
@@ -29,7 +41,7 @@ fn a_process_reads_what_the_host_app_writes() {
     let status = child.wait().expect("the run started");
 
     assert_eq!(
-        (line.as_str(), status.code()),
+        (line.as_str(), code(&status)),
         ("HELLO\n", Some(0)),
         "Sandbox::open of a script echoing its stdin must hand each line back while it runs, then end with 0"
     );
@@ -79,7 +91,7 @@ fn an_escaping_exception_ends_with_status_one() {
     let status = child.wait().expect("the run started");
 
     assert_eq!(
-        (status.code(), stderr.contains("boom (ArgumentError)")),
+        (code(&status), stderr.contains("boom (ArgumentError)")),
         (Some(1), true),
         "Sandbox::open of a script raising unrescued must end with 1, its message and class on the stderr"
     );
@@ -106,9 +118,34 @@ fn killing_a_process_ends_its_run() {
     drop(stdin);
 
     assert!(
-        status.code().is_none() && status.execution().payload().is_err(),
+        code(&status).is_none() && status.execution().payload().is_err(),
         "Sandbox::open of a script waiting on a stdin never closed must end once killed, with no status, \
          got {status:?}"
+    );
+}
+
+#[cfg(feature = "msgpack")]
+#[test]
+fn the_status_reads_through_the_default_codec() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let ended = |script: &str| {
+        sandbox
+            .open(["-e", script])
+            .stdin(Redirection::Null)
+            .stdout(Redirection::Capture)
+            .stderr(Redirection::Capture)
+            .spawn()
+            .and_then(|child| child.wait())
+            .map(|status| (status.code(), status.success()))
+            .expect("the run started")
+    };
+
+    assert_eq!(
+        (ended("1"), ended("raise 'boom'")),
+        ((Some(0), true), (Some(1), false)),
+        "ExitStatus::code must answer the script's status, and success only for 0"
     );
 }
 
