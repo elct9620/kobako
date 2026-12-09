@@ -147,6 +147,33 @@ class TestE2ESandboxOpen < Minitest::Test
   end
 end
 
+# Sandbox#open's caps and arguments, as the guest meets them.
+class TestE2ESandboxOpenBounds < Minitest::Test
+  include E2eGuestHelper
+
+  # @behavior PS-013
+  def test_a_piped_output_is_not_held_to_the_output_cap
+    _, stdout, _, waiter = Kobako::Sandbox.new(wasm_path: REAL_WASM, stdout_limit: 16)
+                                          .open("-e", "print 'x' * 100", in: :null)
+
+    assert_equal [100, 0], [stdout.read.bytesize, waiter.value.exitstatus],
+                 "Sandbox#open with a piped stdout must hand every byte past stdout_limit to the Host App"
+  end
+
+  # @behavior PS-014
+  def test_a_wrong_argument_ends_with_status_one
+    endings = [["-z"], ["-e"], ["/nope.rb"]].map do |argv|
+      _, stdout, stderr, waiter = Kobako::Sandbox.new(wasm_path: REAL_WASM).open(*argv, in: :null)
+      stdout.read
+      [waiter.value.exitstatus, stderr.read.empty?]
+    end
+
+    assert_equal [[1, false]] * 3, endings,
+                 "Sandbox#open of an unknown switch, -e with no code, or a missing path must end with 1, " \
+                 "naming the mistake on the stderr"
+  end
+end
+
 # Sandbox#open refuses what it cannot hand the guest, before any run starts.
 class TestE2ESandboxOpenRefusals < Minitest::Test
   include E2eGuestHelper

@@ -692,3 +692,11 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 | Given | a Sandbox opened with one line of input whose writer the Host App closed |
 | When | guest code reads the line, then asks whether the standard input is at its end |
 | Then | it is |
+
+## `IO-075` IO.select waits on the standard input
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox opened with a piped standard input |
+| When | guest code selects the standard input, and the Host App writes to it |
+| Then | the select answers it ready, and the read takes the bytes written |

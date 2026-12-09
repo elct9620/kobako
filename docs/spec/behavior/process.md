@@ -118,3 +118,27 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | Given | a Sandbox |
 | When | the Host App opens a script waiting on its stdin, then stops it, never closing the stdin |
 | Then | the run ends at once, with no exit status |
+
+## `PS-013` A piped output is not held to the output cap
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-024` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a standard-output cap |
+| When | the Host App opens a script printing past the cap, with its stdout piped |
+| Then | the Host App reads every byte, since the cap bounds a capture the run holds |
+
+## `PS-014` A wrong argument ends the process with status 1
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-005` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens an unknown switch, `-e` with no code, or a path no Mount holds |
+| Then | each ends with exit status 1, and the stderr names the mistake, as `ruby` does |

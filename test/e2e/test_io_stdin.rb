@@ -108,6 +108,12 @@ class TestE2EIoStdin < Minitest::Test
                  "$stdin.eof? through Sandbox#open must answer true once the Host App closed its stdin"
   end
 
+  # @behavior IO-075
+  def test_select_waits_on_the_standard_input
+    assert_equal "hi", fed("hi", "IO.select([STDIN], nil, nil, 5) ? print(STDIN.read) : print(:timeout)"),
+                 "IO.select on STDIN through Sandbox#open must answer it ready once the Host App writes"
+  end
+
   private
 
   # What +script+ writes, run by Sandbox#open with +input+ on its stdin.
