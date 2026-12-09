@@ -191,16 +191,17 @@ impl Child {
 }
 
 /// How a process ended, as `std::process::ExitStatus`: the `Execution` of
-/// its run, whose payload is the exit status. A piped stream leaves its
-/// capture on the `Execution` empty.
+/// its run, whose payload is the exit status, or `Error::Exit` for one the
+/// script's `exit!` gave, since only a Codec writes a payload. A piped
+/// stream leaves its capture on the `Execution` empty.
 #[derive(Debug)]
 pub struct ExitStatus {
     execution: Execution,
 }
 
 impl ExitStatus {
-    /// The record of the run: its usage, its captures, and a trap as its
-    /// payload's `Err`.
+    /// The record of the run: its usage, its captures, and a trap or an
+    /// `exit!` as its payload's `Err`.
     pub fn execution(&self) -> &Execution {
         &self.execution
     }
