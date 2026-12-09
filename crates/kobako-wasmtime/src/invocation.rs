@@ -185,7 +185,7 @@ impl Invocation {
             entry.endpoint(endpoint);
         }
         let grant = Grant::Egress(Egress::new("local", Arc::new(entry)).unwrap());
-        let wasi = Wasi::for_invocation(config, &[grant]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(config, &[grant], None).expect("WASI context must build");
         Self::new(wasi)
     }
 
@@ -201,7 +201,8 @@ impl Invocation {
         match endpoints {
             Some(endpoints) => Self::with_egress(&config, endpoints),
             None => {
-                let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+                let wasi =
+                    Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
                 Self::new(wasi)
             }
         }

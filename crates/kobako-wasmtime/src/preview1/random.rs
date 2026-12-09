@@ -71,7 +71,7 @@ mod tests {
     fn read_two_pages(at: i32, past_deadline: bool) -> (wasmtime::Result<i32>, Vec<u8>) {
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(Profile::Permissive);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
         let module = Module::new(engine, READ_WAT).expect("read module must compile");

@@ -248,7 +248,7 @@ mod tests {
     ) -> (wasmtime::Result<i32>, Duration) {
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(profile);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
         let linker = imports::linker().expect("host imports must link");
@@ -303,7 +303,7 @@ mod tests {
     fn poll_count(count: i32) -> wasmtime::Result<i32> {
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(Profile::Hermetic);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
         let linker = imports::linker().expect("host imports must link");
@@ -385,7 +385,7 @@ mod tests {
         "#;
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(Profile::Hermetic);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
         let linker = imports::linker().expect("host imports must link");
@@ -427,7 +427,7 @@ mod tests {
         "#;
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(Profile::Hermetic);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
         let linker = imports::linker().expect("host imports must link");

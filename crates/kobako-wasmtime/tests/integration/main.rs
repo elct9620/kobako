@@ -7,6 +7,7 @@ mod compile_profile;
 mod guest_file;
 mod network_stack;
 mod preamble_flags;
+mod process_entry;
 mod snippet_compile;
 mod trace_points;
 mod unanswered_call;

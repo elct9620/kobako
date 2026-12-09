@@ -29,6 +29,8 @@ pub fn request_of(entry: Entry<'_>) -> Vec<u8> {
             entrypoint: entrypoint.to_owned(),
             payload,
         }),
+        // A process reads its arguments and its streams through WASI.
+        Entry::Main { .. } => Downcall::Main,
     }
     .encode()
 }

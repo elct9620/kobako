@@ -577,7 +577,7 @@ mod tests {
     fn a_host_call_returning_past_its_runs_deadline_ends_the_run_there() {
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(Profile::Hermetic);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
         let module = Module::new(engine, CALL_WAT).expect("call module must compile");
@@ -605,7 +605,7 @@ mod tests {
     /// `answer` on a run signalled before it, and how often it was made.
     fn answer_after_one_restart(signal: impl FnOnce()) -> (Result<u32, String>, usize) {
         let config = Config::for_profile(Profile::Hermetic);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut invocation = Invocation::new(wasi);
         let mut bytes = [0u8; 8];
         let mut memory = wiggle::GuestMemory::Unshared(&mut bytes);

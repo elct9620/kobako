@@ -17,7 +17,7 @@ use crate::config::Config;
 use crate::exports::{self, Exports};
 use crate::guest::Guest;
 use crate::invocation::Invocation;
-use crate::wasi::Wasi;
+use crate::wasi::{Process, Wasi};
 use crate::{instance_pre, limiter, trap};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint;
@@ -176,7 +176,15 @@ impl ContractRuntime for Driver {
         let recorder = recorder.as_ref();
         let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));
         let preamble = endpoint::preamble_bytes(preamble)?;
-        let wasi = Wasi::for_invocation(&self.config, grants)?;
+        let mut entry = entry;
+        let process = match &mut entry {
+            Entry::Main { argv, stdio } => Some(Process {
+                argv: std::mem::take(argv),
+                stdio: std::mem::take(stdio),
+            }),
+            Entry::Eval { .. } | Entry::Run { .. } => None,
+        };
+        let wasi = Wasi::for_invocation(&self.config, grants, process)?;
         let mut store = self.store(wasi)?;
         store.data_mut().set_preamble(preamble);
         if let Some(handler) = handler {

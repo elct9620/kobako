@@ -17,7 +17,9 @@ use std::sync::Arc;
 
 use kobako_runtime::cred::Cred;
 use kobako_runtime::egress::EntryError;
-use kobako_runtime::filesystem::{create_pipe_files, PipeInodeInfo};
+use kobako_runtime::filesystem::{
+    create_pipe_files, host_pipe_reader, host_pipe_writer, PipeInodeInfo,
+};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::net::{
     setup_net, sys_connect, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError,
@@ -27,7 +29,27 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::security::{prepare_creds, restrict_self, WalkGuard};
 use kobako_runtime::vfs::{File, OpenFiles};
 use kobako_runtime::Errno;
+use kobako_runtime::Stdio;
 use std::net::SocketAddr;
+
+/// The program name a process run hands the guest ahead of its arguments,
+/// as `execve` passes a process its own as `argv[0]`.
+const PROGRAM_NAME: &str = "kobako";
+
+/// A run of the guest as a process: its arguments, and the streams it
+/// stands on.
+pub(crate) struct Process {
+    pub(crate) argv: Vec<String>,
+    pub(crate) stdio: Stdio,
+}
+
+/// What an instance's standard streams and arguments start as.
+enum Streams {
+    /// Descriptor 0 reads these bytes, both outputs are captured, and no
+    /// argument is given.
+    Captured(Vec<u8>),
+    Process(Process),
+}
 
 /// One instance's WASI context: who its calls are made for, each encoding's
 /// table, the clocks its waits pass on, and the capture pipes stdout and
@@ -63,10 +85,17 @@ impl Wasi {
     /// from descriptor 3 in order. An egress entry whose endpoints the ruleset
     /// refuses answers `InvokeError::Entry`, the Host App's argument, and a
     /// nested Mount Linux's `mount` would refuse answers `InvokeError::Setup`,
-    /// as a container fails to start. Descriptor 0 reads nothing.
-    pub(crate) fn for_invocation(config: &Config, grants: &[Grant]) -> Result<Self, InvokeError> {
+    /// as a container fails to start. Descriptor 0 reads nothing, and both
+    /// outputs are captured, unless `process` runs the guest as a process:
+    /// then its arguments reach `args_get`, and each stream it gives stands
+    /// on that host pipe.
+    pub(crate) fn for_invocation(
+        config: &Config,
+        grants: &[Grant],
+        process: Option<Process>,
+    ) -> Result<Self, InvokeError> {
         let mut wasi = Self::new(
-            Vec::new(),
+            process.map_or(Streams::Captured(Vec::new()), Streams::Process),
             config.limits.stdout_limit,
             config.limits.stderr_limit,
             config.limits.open_file_limit,
@@ -85,7 +114,7 @@ impl Wasi {
     #[cfg(test)]
     pub(crate) fn with_stdin(config: &Config, stdin: Vec<u8>) -> Self {
         Self::new(
-            stdin,
+            Streams::Captured(stdin),
             config.limits.stdout_limit,
             config.limits.stderr_limit,
             config.limits.open_file_limit,
@@ -101,7 +130,7 @@ impl Wasi {
     /// it is granted none.
     pub(crate) fn for_compile(config: &Config) -> Result<Self, InvokeError> {
         Self::new(
-            Vec::new(),
+            Streams::Captured(Vec::new()),
             config.limits.stdout_limit,
             config.limits.stderr_limit,
             config.limits.open_file_limit,
@@ -117,7 +146,7 @@ impl Wasi {
     /// hermetic profile, and pipes sized to keep nothing.
     pub(crate) fn for_probe() -> Result<Self, InvokeError> {
         Self::new(
-            Vec::new(),
+            Streams::Captured(Vec::new()),
             Some(0),
             Some(0),
             None,
@@ -137,7 +166,7 @@ impl Wasi {
     ) -> Result<Self, InvokeError> {
         let grants = mounts.into_iter().map(Grant::Mount).collect::<Vec<_>>();
         Self::new(
-            Vec::new(),
+            Streams::Captured(Vec::new()),
             None,
             None,
             open_file_limit,
@@ -150,7 +179,7 @@ impl Wasi {
     /// An uncapped output channel has no ceiling on the host: a guest
     /// rewriting one buffer grows the pipe, not its own memory.
     fn new(
-        stdin: Vec<u8>,
+        streams: Streams,
         stdout_limit: Option<usize>,
         stderr_limit: Option<usize>,
         open_file_limit: Option<usize>,
@@ -183,10 +212,25 @@ impl Wasi {
         // asks for; the guest's Cred, with the hooks `restrict_self` adds,
         // decides what each walk reaches from there.
         let cred = restrict_self(&opener, grants)?;
+        let (stdin, argv, stdio) = match streams {
+            Streams::Captured(stdin) => (stdin, None, Stdio::default()),
+            Streams::Process(Process { argv, stdio }) => (Vec::new(), Some(argv), stdio),
+        };
+        let host_pipe =
+            |err: std::io::Error| Trap::Other(format!("a host pipe did not open: {err}"));
+        let stdin_file = match stdio.stdin {
+            Some(reader) => host_pipe_reader(reader, &opener).map_err(host_pipe)?,
+            None => create_pipe_files(&PipeInodeInfo::from_bytes(stdin), &opener).0,
+        };
+        let output_file =
+            |given: Option<std::io::PipeWriter>, capture: &Arc<PipeInodeInfo>| match given {
+                Some(writer) => host_pipe_writer(writer, &opener).map_err(host_pipe),
+                None => Ok(create_pipe_files(capture, &opener).1),
+            };
         let descriptors = Descriptors::new(
-            create_pipe_files(&PipeInodeInfo::from_bytes(stdin), &opener).0,
-            create_pipe_files(&stdout, &opener).1,
-            create_pipe_files(&stderr, &opener).1,
+            stdin_file,
+            output_file(stdio.stdout, &stdout)?,
+            output_file(stdio.stderr, &stderr)?,
             &mut table,
             (&opener, &cred),
         )
@@ -194,6 +238,10 @@ impl Wasi {
         let walk_guard = WalkGuard::new(mounts);
 
         let mut builder = WasiCtxBuilder::new();
+        if let Some(argv) = argv {
+            builder.arg(PROGRAM_NAME);
+            builder.args(&argv);
+        }
         // The profile decides the ambient authority granted: the hermetic
         // profile denies the preview1 time and entropy imports (see
         // `ambient`), the permissive one wires the live clocks that the
@@ -439,7 +487,7 @@ mod tests {
     fn probe(profile: Profile) -> impl FnMut(&str) -> i64 {
         let engine = load_engine().expect("shared engine must be constructible");
         let config = Config::for_profile(profile);
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(engine, Invocation::new(wasi));
         store.set_epoch_deadline(crate::trap::NO_TIMEOUT_EPOCH_DELTA);
 
@@ -540,7 +588,8 @@ mod tests {
         }
         let draw = || {
             let config = Config::for_profile(Profile::Permissive);
-            let mut wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+            let mut wasi =
+                Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
             wasmtime_wasi::p2::bindings::random::random::Host::get_random_bytes(
                 wasmtime_wasi::WasiView::ctx(wasi.ctx_mut()).ctx.random(),
                 16,

@@ -1303,7 +1303,7 @@ mod tests {
 
     /// The guest module, instantiated over an Invocation `config` builds.
     fn guest_of(config: Config) -> (Store<Invocation>, Instance) {
-        let wasi = Wasi::for_invocation(&config, &[]).expect("WASI context must build");
+        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         instantiate(Invocation::new(wasi))
     }
 

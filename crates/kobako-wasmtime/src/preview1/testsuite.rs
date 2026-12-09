@@ -62,8 +62,8 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     let filesystem = Filesystem::new(bind).map_err(|err| format!("{err:?}"))?;
     let mount = Mount::new("/", filesystem, Access::ReadWrite).map_err(|err| err.to_string())?;
     let config = Config::for_profile(Profile::Permissive);
-    let wasi =
-        Wasi::for_invocation(&config, &[Grant::Mount(mount)]).map_err(|err| err.to_string())?;
+    let wasi = Wasi::for_invocation(&config, &[Grant::Mount(mount)], None)
+        .map_err(|err| err.to_string())?;
     let mut store = Store::new(engine, Invocation::new(wasi));
     arm_ticks(&mut store);
     let deadline = Instant::now() + Duration::from_secs(30);

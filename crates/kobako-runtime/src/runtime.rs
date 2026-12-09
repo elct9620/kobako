@@ -18,8 +18,9 @@ use crate::profile::Profile;
 use crate::snapshot::Snapshot;
 use crate::trace::Recorder;
 
-/// The per-invocation entry: a one-shot mruby source (`Eval`) or an
-/// entrypoint and its payload (`Run`). Both ride alongside the Sandbox's
+/// The per-invocation entry: a one-shot mruby source (`Eval`), an
+/// entrypoint and its payload (`Run`), or the guest run as a process from
+/// its arguments (`Main`). Each rides alongside the Sandbox's
 /// `Preamble`; the runtime frames `Run` and the `Preamble` onto the wire,
 /// so a frontend never encodes either. The payload is owned so that framing it needs no
 /// second copy.
@@ -36,6 +37,12 @@ pub enum Entry<'a> {
         entrypoint: &'a str,
         payload: Vec<u8>,
     },
+    /// `argv` reaches the guest through WASI's arguments, after a program
+    /// name of the runtime's own, as `execve` hands a process its own.
+    Main {
+        argv: Vec<String>,
+        stdio: Stdio,
+    },
 }
 
 impl Entry<'_> {
@@ -44,8 +51,20 @@ impl Entry<'_> {
         match self {
             Self::Eval { .. } => "eval",
             Self::Run { .. } => "run",
+            Self::Main { .. } => "open",
         }
     }
+}
+
+/// The standard streams a process run stands on, as a parent hands a child
+/// the ends of its pipes. Each given end is a host pipe whose far end the
+/// Host App holds; standard input given none reads its end at once, and an
+/// output given none is captured, as `eval`'s is.
+#[derive(Debug, Default)]
+pub struct Stdio {
+    pub stdin: Option<std::io::PipeReader>,
+    pub stdout: Option<std::io::PipeWriter>,
+    pub stderr: Option<std::io::PipeWriter>,
 }
 
 /// Engine-neutral runtime: drives one guest invocation on a fresh instance
