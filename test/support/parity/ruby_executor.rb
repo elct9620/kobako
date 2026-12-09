@@ -108,6 +108,8 @@ module Parity
     end
 
     def classify(error)
+      return { "status" => "exit", "exit_status" => error.status } if error.is_a?(Kobako::ExitError)
+
       status_only = STATUS_ONLY.find { |(klass, _)| error.is_a?(klass) }
       return { "status" => status_only.last } if status_only
 

@@ -84,6 +84,9 @@ pub enum Error {
     /// Binary that could not start the run, or a wire violation (Ruby:
     /// `Kobako::SandboxError`).
     Sandbox(Box<Failure>),
+    /// The guest ended its own process with this status, as WASI's
+    /// `proc_exit` ends one (Ruby: `Kobako::ExitError`).
+    Exit(i32),
     /// Rejected RITE bytecode at replay (Ruby: `Kobako::BytecodeError`).
     Bytecode(Box<Failure>),
     /// The Guest Binary does not support a flag the Sandbox set, so no
@@ -193,6 +196,7 @@ impl fmt::Display for Error {
             | Error::MemoryLimit(msg)
             | Error::Trap(msg) => f.write_str(msg),
             Error::Argument { message, .. } => f.write_str(message),
+            Error::Exit(status) => write!(f, "the guest exited with status {status}"),
             Error::Sandbox(failure)
             | Error::Bytecode(failure)
             | Error::UnsupportedFlag(failure)

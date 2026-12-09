@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime};
-use kobako_runtime::snapshot::{exit_of, Completion, Snapshot};
+use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot};
 use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION, ROOT_SPAN};
 use kobako_transport::envelope::name::is_constant_name;
 #[cfg(feature = "wasmtime")]
@@ -475,6 +475,7 @@ fn execution(
 ) -> Execution {
     let outcome = match snapshot.completion {
         Completion::Outcome(outcome) => classify(outcome, verb),
+        Completion::Exit(status) => Err(Error::Exit(status)),
         Completion::Trap(trap) => Err(trap.into()),
     };
     Execution::new(
@@ -495,12 +496,12 @@ fn draw_sample(rate: f64) -> bool {
 }
 
 /// What the root `sandbox:invocation` exit says ended the run `verb` names:
-/// the trap, by the `Error` it becomes, or the guest's own failure, as the
-/// run raises it; nothing for a run that answered.
+/// the trap, by the `Error` it becomes, or the guest's own failure or exit,
+/// as the run raises it; nothing for a run that answered.
 fn root_exit_of(snapshot: &Snapshot, verb: &str) -> Vec<(Key, Value)> {
     match &snapshot.completion {
         Completion::Trap(trap) => vec![(EXCEPTION, Value::from(&exception_of_trap(trap)))],
-        Completion::Outcome(outcome) => exit_of(outcome, verb),
+        completion => completion_exit_of(completion, verb).unwrap_or_default(),
     }
 }
 

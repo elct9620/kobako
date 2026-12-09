@@ -667,6 +667,9 @@ fn run_verb(
 fn write_failure(observable: &mut Map<String, Json>, error: &Error) {
     let (status, failure) = classify(error);
     observable.insert("status".into(), json!(status));
+    if let Error::Exit(code) = error {
+        observable.insert("exit_status".into(), json!(code));
+    }
     if let Some(failure) = failure {
         // The observable key stays `class`: it is the cross-frontend
         // comparison key the Ruby executor writes from `error.klass`.
@@ -760,6 +763,7 @@ fn classify(error: &Error) -> (&'static str, Option<&kobako::Failure>) {
         Error::Bytecode(failure) => ("bytecode", Some(failure)),
         Error::UnsupportedFlag(failure) => ("unsupported_flag", Some(failure)),
         Error::Service(failure) => ("service", Some(failure)),
+        Error::Exit(_) => ("exit", None),
         Error::Setup(_) => ("setup", None),
         Error::Sealed(_) => ("sealed", None),
         Error::Argument { .. } => ("argument", None),

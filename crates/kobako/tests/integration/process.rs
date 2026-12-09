@@ -154,6 +154,7 @@ fn killing_a_process_ends_its_run() {
     );
 }
 
+// @behavior PS-017
 #[cfg(feature = "msgpack")]
 #[test]
 fn the_status_reads_through_the_default_codec() {
@@ -174,9 +175,20 @@ fn the_status_reads_through_the_default_codec() {
     };
 
     assert_eq!(
-        (ended("1"), ended("raise 'boom'")),
-        ((Some(0), true), (Some(1), false)),
-        "ExitStatus::code must answer the script's status, and success only for 0"
+        [
+            ended("1"),
+            ended("raise 'boom'"),
+            ended("exit(3)"),
+            ended("exit!(4)")
+        ],
+        [
+            (Some(0), true),
+            (Some(1), false),
+            (Some(3), false),
+            (Some(4), false)
+        ],
+        "ExitStatus::code must answer the script's status, the one exit and exit! give included, \
+         and success only for 0"
     );
 }
 

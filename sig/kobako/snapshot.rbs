@@ -5,6 +5,8 @@ module Kobako
 
     def trap_error: () -> Kobako::TrapError?
 
+    def exit_status: () -> Integer?
+
     def wall_time: () -> Float
 
     def memory_peak: () -> Integer

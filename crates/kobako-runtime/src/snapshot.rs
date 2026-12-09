@@ -54,18 +54,22 @@ impl Capture {
 }
 
 /// How the guest invocation completed: `Outcome` is the result the guest
-/// left, already framed; `Trap` is an engine fault after the export call
-/// started, kept as a value so the rest of the `Snapshot` survives it.
+/// left, already framed; `Exit` is the status the guest ended its own
+/// process with, through WASI's `proc_exit`; `Trap` is an engine fault after
+/// the export call started. `Exit` and `Trap` are kept as values so the rest
+/// of the `Snapshot` survives them.
 ///
 /// A guest that returned without an Outcome the envelope can frame —
 /// nothing written included — ends as a `Trap`: with no record to read,
 /// there is nothing a frontend could attribute.
 ///
-/// Closed rather than `#[non_exhaustive]`: an invocation either returned
-/// a result or failed to, and there is no third way for one to end. A
-/// wildcard would only hide a frontend that had not been told otherwise.
+/// Closed rather than `#[non_exhaustive]`: an invocation returns a result,
+/// ends its process, or faults, as WASI's `proc_exit` ends a process
+/// without a fault, and there is no fourth way for one to end. A wildcard
+/// would only hide a frontend that had not been told otherwise.
 pub enum Completion {
     Outcome(Outcome),
+    Exit(i32),
     Trap(Trap),
 }
 
@@ -113,13 +117,41 @@ pub fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
     vec![(EXCEPTION, Value::from(&failure))]
 }
 
+/// The class a guest ending its own process raises from a verb that
+/// answers a value. Never on the wire: the host names it.
+pub const EXIT_ERROR: &str = "Kobako::ExitError";
+
+/// The failure a guest ending its own process with `status` ends the
+/// frontend's `verb` with: none for `open`, whose process status it is, and
+/// the exit for a verb that answers a value.
+pub fn exit_failure(status: i32, verb: &str) -> Option<Exception> {
+    (verb != "open")
+        .then(|| Exception::new(EXIT_ERROR, format!("the guest exited with status {status}")))
+}
+
+/// What a span a run ending with `completion` closes with, so the root and
+/// the `sandbox:guest` span record the same failure: as `exit_of` says for
+/// an Outcome, and as `exit_failure` says for an exit. A trap has none of
+/// its own, since it ends the run around it.
+pub fn completion_exit_of(completion: &Completion, verb: &str) -> Option<Vec<(Key, Value)>> {
+    match completion {
+        Completion::Outcome(outcome) => Some(exit_of(outcome, verb)),
+        Completion::Exit(status) => Some(
+            exit_failure(*status, verb)
+                .map(|failure| vec![(EXCEPTION, Value::from(&failure))])
+                .unwrap_or_default(),
+        ),
+        Completion::Trap(_) => None,
+    }
+}
+
 /// Close the `sandbox:guest` span with how its run ended, so every runtime
-/// ends it alike: as `exit_of` says for an Outcome, or forced, as a trap ends
+/// ends it alike: as `completion_exit_of` says, or forced, as a trap ends
 /// the run around it.
 pub fn exit_sandbox_guest_span(span: Span, completion: &Completion, verb: &str) {
-    match completion {
-        Completion::Outcome(outcome) => span.exit(&exit_of(outcome, verb)),
-        Completion::Trap(_) => drop(span),
+    match completion_exit_of(completion, verb) {
+        Some(exit) => span.exit(&exit),
+        None => drop(span),
     }
 }
 

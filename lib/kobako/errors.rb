@@ -112,6 +112,18 @@ module Kobako
   # can succeed.
   class UnsupportedFlagError < SandboxError; end
 
+  # The guest ended its own process, as +exit!+ does, instead of answering a
+  # value. +status+ is the status it gave. Sandbox#open reads it as the
+  # process's status rather than raising it.
+  class ExitError < SandboxError
+    attr_reader :status
+
+    def initialize(message, status:, **) # :nodoc:
+      super(message, **)
+      @status = status
+    end
+  end
+
   # Sandbox#run named no top-level constant.
   class UndefinedEntrypointError < SandboxError
     # The constant asked for, and the ones the preloaded snippets define.

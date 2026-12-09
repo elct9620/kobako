@@ -165,4 +165,16 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 | --- | --- |
 | Given | a Sandbox |
 | When | the Host App opens a script that rescues `exit(3)` and a raised `SystemExit`, and prints each one's `status` and `success?` |
-| Then | the script reads 3 and false for the exit, and 0 and true for the raise, as `SystemExit` answers in CRuby |
+| Then | the exit reads 3 and false, and the raise reads 0 and true, as CRuby's `SystemExit` does |
+
+## `PS-017` A script's `exit!` ends the process with the status it gives
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens scripts calling `exit!(4)` and `exit!(false)` |
+| Then | each ends with exit status 4 and 1, raising nothing, as WASI's `proc_exit` ends a process |

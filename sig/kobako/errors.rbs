@@ -75,6 +75,18 @@ module Kobako
   class UnsupportedFlagError < SandboxError
   end
 
+  class ExitError < SandboxError
+    attr_reader status: Integer
+
+    def initialize: (
+      String message,
+      status: Integer,
+      ?origin: String?,
+      ?class_name: String?,
+      ?backtrace_lines: Array[String]?
+    ) -> void
+  end
+
   class UndefinedEntrypointError < SandboxError
     attr_reader name: Symbol?
     attr_reader available: Array[Symbol]

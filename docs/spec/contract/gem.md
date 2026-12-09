@@ -1083,6 +1083,18 @@ module Kobako
 end
 ```
 
+## `Kobako::ExitError`
+
+A guest that ended its own process, with the status it gave.
+
+```ruby
+module Kobako
+  class ExitError
+    attr_reader :status
+  end
+end
+```
+
 ## `Kobako::UndefinedEntrypointError`
 
 A `#run` target the guest does not define.

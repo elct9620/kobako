@@ -217,6 +217,17 @@ class TestE2ESandboxOpenBounds < Minitest::Test
     assert_equal "3 false;0 true;", out,
                  "a script rescuing exit(3) and a raised SystemExit must read status 3 and 0, success? false and true"
   end
+
+  # @behavior PS-017
+  def test_a_scripts_exit_bang_ends_with_the_status_it_gives
+    endings = ["exit!(4)", "exit!(false)"].map do |script|
+      _, _, status = converse(["-e", script])
+      [status.exitstatus, status.success?]
+    end
+
+    assert_equal [[4, false], [1, false]], endings,
+                 "Sandbox#open of exit!(4) and exit!(false) must end with 4 and 1, raising nothing from the waiter"
+  end
 end
 
 # Sandbox#open refuses what it cannot hand the guest, before any run starts.

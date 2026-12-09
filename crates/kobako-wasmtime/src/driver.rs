@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use wasmtime::{AsContextMut, InstancePre as WtInstancePre, ResourceLimiter, Store as WtStore};
+use wasmtime_wasi::I32Exit;
 
 use crate::cache::load_engine;
 use crate::config::Config;
@@ -206,14 +207,21 @@ impl ContractRuntime for Driver {
             )),
             other => other,
         })?;
+        // WASI's `proc_exit` ends the process rather than faulting it.
+        let exit = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.downcast_ref::<I32Exit>())
+            .map(|exit| exit.0);
         let read = match result {
             Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
             Err(e) => Err(trap::to_trap(&e)),
         };
         let budget = store.data().memory_budget();
-        let completion = match read {
-            Ok(outcome) => snapshot::completion_of(outcome, budget),
-            Err(cause) => Completion::Trap(snapshot::attributed_trap(cause, budget)),
+        let completion = match (exit, read) {
+            (Some(status), _) => Completion::Exit(status),
+            (None, Ok(outcome)) => snapshot::completion_of(outcome, budget),
+            (None, Err(cause)) => Completion::Trap(snapshot::attributed_trap(cause, budget)),
         };
         if let Some(guest) = guest {
             exit_sandbox_guest_span(guest, &completion, verb);

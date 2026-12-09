@@ -22,6 +22,7 @@ pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     let snapshot = crate::define_wrapped::<Snapshot>(ruby, kobako, "Snapshot")?;
     snapshot.define_method("outcome", method!(Snapshot::outcome, 0))?;
     snapshot.define_method("trap_error", method!(Snapshot::trap_error, 0))?;
+    snapshot.define_method("exit_status", method!(Snapshot::exit_status, 0))?;
     snapshot.define_method("wall_time", method!(Snapshot::wall_time, 0))?;
     snapshot.define_method("memory_peak", method!(Snapshot::memory_peak, 0))?;
     snapshot.define_method("cpu_time", method!(Snapshot::cpu_time, 0))?;
@@ -54,8 +55,9 @@ impl Snapshot {
 
     /// Already split off the Envelope, so the Ruby side maps a failure
     /// onto its error taxonomy without decoding a payload byte: the ok
-    /// arm's payload, or a Panic's fields beside an empty payload. A trap
-    /// has no Outcome; `#trap_error` is the discriminator there.
+    /// arm's payload, or a Panic's fields beside an empty payload. An exit
+    /// or a trap has no Outcome; `#exit_status` and `#trap_error` are the
+    /// discriminators there.
     fn outcome(&self) -> Result<(RString, Option<PanicFields>), MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         match &self.0.completion {
@@ -85,10 +87,19 @@ impl Snapshot {
                     )
                 }),
             )),
-            Completion::Trap(_) => Err(MagnusError::new(
+            Completion::Exit(_) | Completion::Trap(_) => Err(MagnusError::new(
                 ruby.exception_runtime_error(),
-                "a trapped run has no outcome",
+                "a run that exited or trapped has no outcome",
             )),
+        }
+    }
+
+    /// The status a guest that ended its own process gave; `nil` for a run
+    /// that answered or trapped.
+    fn exit_status(&self) -> Option<i32> {
+        match self.0.completion {
+            Completion::Exit(status) => Some(status),
+            _ => None,
         }
     }
 

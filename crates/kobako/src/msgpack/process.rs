@@ -3,16 +3,19 @@
 use super::Value;
 
 use crate::sandbox::ExitStatus;
+use crate::Error;
 
 impl ExitStatus {
     /// The status the script ended with, as `std::process::ExitStatus::code`
-    /// answers it: 0 at its end, 1 for an exception escaping it or a wrong
-    /// argument, 2 for no program. `None` for a run that trapped or was
-    /// killed, which ended with no status of its own.
+    /// answers it: 0 at its end, the status its `exit` or `exit!` gives, 1
+    /// for an exception escaping it or a wrong argument, 2 for no program.
+    /// `None` for a run that trapped or was killed, which ended with no
+    /// status of its own.
     pub fn code(&self) -> Option<i32> {
-        match self.execution().value().ok()? {
-            Value::Int(code) => i32::try_from(code).ok(),
-            Value::UInt(code) => i32::try_from(code).ok(),
+        match self.execution().value() {
+            Ok(Value::Int(code)) => i32::try_from(code).ok(),
+            Ok(Value::UInt(code)) => i32::try_from(code).ok(),
+            Err(Error::Exit(code)) => Some(code),
             _ => None,
         }
     }

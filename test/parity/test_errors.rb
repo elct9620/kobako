@@ -28,6 +28,19 @@ class TestParityErrors < Parity::Case
     )
   end
 
+  # @behavior OC-057
+  # Both a nonzero and a zero status, since a frontend could read the
+  # status from a trap's message and still attribute a success.
+  def test_guest_exit
+    assert_parity Parity::Scenario.new(
+      name: "guest-exit",
+      invocations: [
+        { verb: "eval", source: "exit!(3)" },
+        { verb: "eval", source: "exit!(0)" }
+      ]
+    )
+  end
+
   # @behavior OC-026
   def test_timeout_cap
     assert_parity Parity::Scenario.new(

@@ -94,4 +94,13 @@ class TestErrorClassHierarchy < Minitest::Test
     assert Kobako::MemoryLimitError < Kobako::TrapError
     assert Kobako::MemoryLimitError < Kobako::Error
   end
+
+  # @behavior OC-056
+  # A guest that ended its own process failed on its own, so the Sandbox
+  # needs no discarding: an exit rescues as the guest's failure, never a
+  # trap's.
+  def test_exit_error_chains_under_sandbox_error
+    assert Kobako::ExitError < Kobako::SandboxError
+    refute Kobako::ExitError < Kobako::TrapError
+  end
 end

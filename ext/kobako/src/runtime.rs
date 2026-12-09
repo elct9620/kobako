@@ -37,7 +37,7 @@ use kobako_runtime::dispatch::{DispatchHandler, Exception};
 use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, Stdio};
-use kobako_runtime::snapshot::{exit_of, Completion, Snapshot as RuntimeSnapshot};
+use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
     Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
 };
@@ -56,8 +56,8 @@ type RunOutput = (Snapshot, Option<Trace>);
 
 /// What the root `sandbox:invocation` exit says ended the run: the Host App's
 /// exception or `throw` held from a callback, the trap, or the guest's own
-/// failure, by its class and message as each was raised; nothing for a run
-/// that answered.
+/// failure or exit, by its class and message as each was raised; nothing for
+/// a run that answered.
 fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
@@ -78,7 +78,7 @@ fn root_exit_of(
             class_name_of(ruby, errors::trap_class(ruby, trap)),
             trap.to_string(),
         )),
-        Completion::Outcome(outcome) => exit_of(outcome, verb),
+        completion => completion_exit_of(completion, verb).unwrap_or_default(),
     }
 }
 

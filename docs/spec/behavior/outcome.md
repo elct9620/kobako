@@ -31,6 +31,7 @@ One block here is deliberately written in one frontend's own names. The ancestry
 - `test/parity/test_errors.rb`
 - `test/e2e/test_caps.rb`
 - `test/e2e/sandbox/test_sandbox.rb`
+- `test/e2e/sandbox/test_exit.rb`
 - `test/e2e/sandbox/test_unframed_outcome.rb`
 - `test/e2e/sandbox/test_unsupported_outcome.rb`
 - `crates/kobako-wasmtime/src/trap.rs`
@@ -421,3 +422,47 @@ One block here is deliberately written in one frontend's own names. The ancestry
 | Given | a run its host interrupts, or gives up on, beneath the frames of the guest's code |
 | When | its trap's message is read |
 | Then | the message is the host's reason alone. The guest's frames say nothing of why the host ended it |
+
+## `OC-055` A guest that ends its own process is a Sandbox failure carrying its status
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation whose guest code calls `exit!(3)` |
+| When | the outcome is read |
+| Then | it fails as an exit carrying status 3. It is a Sandbox failure, not a trap, as WASI's `proc_exit` ends a process |
+
+## `OC-056` An exit is a Sandbox failure
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OC-055` |
+
+| Step | Statement |
+| --- | --- |
+| Given | `Kobako::ExitError` |
+| When | its ancestry is read |
+| Then | it descends from `Kobako::SandboxError` |
+
+## `OC-057` Both frontends attribute a guest's own exit the same way
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OC-055` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a scenario whose guest code calls `exit!` with a status |
+| When | both frontends run it |
+| Then | they observe the same exit and the same status |
+
+## `OC-058` A `SystemExit` escaping the script is the guest's exception, not an exit
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OC-055` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation whose guest code calls `exit(3)` and leaves it unrescued |
+| When | the outcome is read |
+| Then | it fails as a Sandbox failure naming `SystemExit`, as any exception escaping the script does |
