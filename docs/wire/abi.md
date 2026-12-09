@@ -44,7 +44,7 @@ Each direction has one symbol, named for the way it crosses. An operation is a t
 
 | Symbol | Caller | Carries |
 |---|---|---|
-| `downcall` | host | eval, run, yield, compile |
+| `downcall` | host | eval, run, main, yield, compile |
 | `upcall` | guest | call |
 
 1. The caller writes a message at `[ptr, ptr + len)` in guest memory; the host takes that room from `cabi_realloc`.

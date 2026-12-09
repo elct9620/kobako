@@ -1,0 +1,177 @@
+//! The `main` downcall — the guest run as a process.
+//!
+//! The arguments come through WASI's `args_get`, so the guest parses them
+//! as `ruby` does: `-e code` or a script path, then the rest into `ARGV`,
+//! with `--` ending the switches. The standard input is the script's data,
+//! never its source, so a run naming no program is refused.
+//!
+//! The answer is the exit status as an Integer on the ok arm: 0 when the
+//! script ends, 1 with the message on the standard error when an exception
+//! escapes it or an argument is wrong, and 2 when no program is named. A
+//! Preamble that fails to boot answers as the Panic `eval` would.
+
+use std::io::Write;
+
+use beni::{IntoValue, ReprValue};
+use kobako_transport::envelope::{Outcome, Panic, Preamble};
+
+use super::{boot, panic};
+use crate::runtime::Kobako;
+
+/// The status of a run that named no program.
+const NO_PROGRAM: i64 = 2;
+
+pub(crate) fn main<G: crate::MrbGuest>(preamble: Preamble) -> Outcome {
+    run_process::<G>(&preamble).unwrap_or_else(Outcome::Panic)
+}
+
+/// What the arguments ask: the program and the name it runs under, and
+/// `ARGV`.
+struct Invocation {
+    script: Vec<u8>,
+    filename: std::ffi::CString,
+    argv: Vec<String>,
+}
+
+/// Why the arguments name nothing to run, with the status it ends with.
+struct Refusal {
+    message: String,
+    status: i64,
+}
+
+impl Refusal {
+    fn new(message: impl Into<String>, status: i64) -> Self {
+        Refusal {
+            message: message.into(),
+            status,
+        }
+    }
+}
+
+/// Parse `args`, past the program name `args_get` puts first, as `ruby`
+/// does, taking only `-e`, a path, and `--`.
+fn parse(args: Vec<String>) -> Result<Invocation, Refusal> {
+    let mut rest = args.into_iter().skip(1).peekable();
+    let mut code = None;
+    while let Some(arg) = rest.peek() {
+        match arg.as_str() {
+            "--" => {
+                rest.next();
+                break;
+            }
+            "-e" => {
+                rest.next();
+                let line = rest
+                    .next()
+                    .ok_or_else(|| Refusal::new("no code specified for -e (RuntimeError)", 1))?;
+                code = Some(line.into_bytes());
+            }
+            switch if switch.starts_with('-') && switch.len() > 1 => {
+                return Err(Refusal::new(
+                    format!("invalid option {switch} (RuntimeError)"),
+                    1,
+                ));
+            }
+            _ => break,
+        }
+    }
+    let (script, filename) = match code {
+        Some(script) => (script, c"-e".to_owned()),
+        None => {
+            let path = rest.next().ok_or_else(|| {
+                Refusal::new(
+                    "no program given; the standard input is the script's data",
+                    NO_PROGRAM,
+                )
+            })?;
+            let script = std::fs::read(&path).map_err(|_| {
+                Refusal::new(
+                    format!("No such file or directory -- {path} (LoadError)"),
+                    1,
+                )
+            })?;
+            let filename = std::ffi::CString::new(path)
+                .map_err(|_| Refusal::new("a program path holds a NUL byte (ArgumentError)", 1))?;
+            (script, filename)
+        }
+    };
+    Ok(Invocation {
+        script,
+        filename,
+        argv: rest.collect(),
+    })
+}
+
+fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic> {
+    use beni::Ccontext;
+
+    let kobako = boot::enter::<G>(preamble)?;
+    let mrb = kobako.mrb();
+
+    let invocation = match parse(std::env::args().collect()) {
+        Ok(invocation) => invocation,
+        Err(refusal) => {
+            let _ = writeln!(std::io::stderr(), "kobako: {}", refusal.message);
+            return Ok(status_outcome::<G>(&kobako, refusal.status));
+        }
+    };
+    set_program(&kobako, &invocation)?;
+
+    let result = {
+        let cxt = Ccontext::new(mrb, &invocation.filename)
+            .ok_or_else(|| panic::boot_panic(boot::CONTEXT_FAILED_MESSAGE))?;
+        cxt.load_nstring(&invocation.script)
+    };
+    let status = match result {
+        Ok(_) => 0,
+        Err(err) => {
+            report_escape(&kobako, &invocation.filename, err);
+            1
+        }
+    };
+    Ok(status_outcome::<G>(&kobako, status))
+}
+
+/// `ARGV` and `$0`, as `ruby` sets them before the program runs.
+fn set_program(kobako: &Kobako, invocation: &Invocation) -> Result<(), Panic> {
+    let mrb = kobako.mrb();
+    let to_panic = |err| panic::panic_from_error(kobako, err);
+    let argv = mrb.ary_new();
+    for arg in &invocation.argv {
+        argv.push(mrb, mrb.str_new(arg.as_bytes()).as_value())
+            .map_err(to_panic)?;
+    }
+    mrb.define_global_const(c"ARGV", argv.as_value())
+        .map_err(to_panic)?;
+    let name = mrb.str_new(invocation.filename.as_bytes()).as_value();
+    mrb.gv_set(c"$0", name).map_err(to_panic)
+}
+
+/// What escaped the program, written to the standard error as `ruby`
+/// writes it: where it was raised, its message, and its class.
+fn report_escape(kobako: &Kobako, filename: &core::ffi::CStr, err: beni::Error) {
+    let line = match err {
+        beni::Error::Exception(exc) => {
+            let (class, message, backtrace) = panic::exception_fields(kobako, exc);
+            let at = backtrace
+                .first()
+                .cloned()
+                .unwrap_or_else(|| filename.to_string_lossy().into_owned());
+            format!("{at}: {message} ({class})")
+        }
+        other => {
+            let error = panic::load_panic(kobako, filename, other).error;
+            format!(
+                "{}: {} ({})",
+                filename.to_string_lossy(),
+                error.message,
+                error.name
+            )
+        }
+    };
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+fn status_outcome<G: crate::MrbGuest>(kobako: &Kobako, status: i64) -> Outcome {
+    panic::value_outcome::<G>(kobako, status.into_value(kobako.mrb()))
+}

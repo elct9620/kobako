@@ -54,7 +54,7 @@ Every exchange is one request answered by one answer, and the request decides wh
 
 | Request | Sent by | Answered by | Scope |
 |---------|---------|-------------|-------|
-| eval, run | host | an Outcome | starts an Invocation |
+| eval, run, main | host | an Outcome | starts an Invocation |
 | compile | host | a Compile Reply | compiles the Snippets |
 | Call | Guest Binary (`Kobako::Proxy`) | a Reply from the host | inside the same import call frame |
 | Yield Call | host | a Yield Reply | only to re-enter a Block |

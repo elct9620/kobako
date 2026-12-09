@@ -67,6 +67,10 @@ impl kobako_core::Guest for KobakoGuest {
     fn compile(preamble: Preamble) -> CompileReply {
         <KobakoGuest as kobako_mruby::MrbGuest>::compile(preamble)
     }
+
+    fn main(preamble: Preamble) -> Outcome {
+        <KobakoGuest as kobako_mruby::MrbGuest>::main(preamble)
+    }
 }
 
 kobako_core::export_guest!(KobakoGuest);

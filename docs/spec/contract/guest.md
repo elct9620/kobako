@@ -107,6 +107,17 @@ pub trait Guest {
 }
 ```
 
+## `Guest::main`
+
+Run the guest as a process from the arguments WASI hands it. Its Outcome
+carries the exit status on the ok arm. The default answers as unsupported.
+
+```rust
+pub trait Guest {
+    fn main(_preamble: Preamble) -> Outcome;
+}
+```
+
 ## `DispatchError`
 
 Why a Call came back without a value. It names the Service's own Fault, a break,

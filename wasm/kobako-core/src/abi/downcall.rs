@@ -19,6 +19,7 @@ pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {
         Ok(Downcall::Run(run)) => invoke(|preamble| G::run(preamble, run)),
         Ok(Downcall::Yield { frame, args }) => G::yield_to_block(frame, &args).encode(),
         Ok(Downcall::Compile) => compile::<G>().encode(),
+        Ok(Downcall::Main) => invoke(G::main),
         Ok(_) => Unsupported::new(format!(
             "this guest does not support tag {:#04x}",
             request[0]
@@ -95,10 +96,25 @@ mod tests {
         );
     }
 
+    // As with a compile, `handle` reads the Preamble first, so the default
+    // answer is witnessed on its own.
+    // @behavior T-393
+    #[test]
+    fn a_guest_that_does_not_run_as_a_process_answers_a_main_as_unsupported() {
+        assert!(
+            matches!(
+                LacksBlocks::main(Preamble::default()),
+                Outcome::Unsupported(_)
+            ),
+            "a main against a guest with the default Guest::main must answer as unsupported \
+             rather than fail"
+        );
+    }
+
     // @behavior T-277
     #[test]
     fn a_tag_the_guest_does_not_support_is_answered_as_unsupported() {
-        let answer = handle::<LacksBlocks>(&[0x0B]);
+        let answer = handle::<LacksBlocks>(&[0x0C]);
 
         assert_eq!(
             answer[0], 0x15,

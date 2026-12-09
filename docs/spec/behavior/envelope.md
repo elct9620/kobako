@@ -558,7 +558,7 @@ These rules let every other undefined value be a refusal. The extension point is
 
 | Step | Statement |
 | --- | --- |
-| Given | an eval, a run, a yield, a compile, a call, a span entry, and a span exit request |
+| Given | an eval, a run, a yield, a compile, a main, a call, a span entry, and a span exit request |
 | When | each is written |
 | Then | each opens with its operation's tag, followed by its body alone |
 
@@ -815,3 +815,15 @@ These rules let every other undefined value be a refusal. The extension point is
 | Given | a span exit with a field of kind 5 |
 | When | it is read |
 | Then | the read is refused |
+
+## `WE-096` A main request carrying a body is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `WE-071`, `WE-084` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a main request with bytes after its tag |
+| When | it is read |
+| Then | it is refused |

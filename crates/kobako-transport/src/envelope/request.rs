@@ -25,6 +25,10 @@ pub enum Downcall {
     /// carries no body: what it compiles is the Preamble an invocation
     /// would read.
     Compile,
+    /// Run the guest as a process, from the arguments WASI hands it. It
+    /// carries no body: a process reads its program and its input as
+    /// `ruby` does.
+    Main,
     /// A tag the registry has not assigned, with the body it carried.
     Unknown { tag: UnknownTag, body: Vec<u8> },
 }
@@ -43,6 +47,8 @@ impl Downcall {
             },
             tag::COMPILE if body.is_empty() => Downcall::Compile,
             tag::COMPILE => return Err(DecodeError::new("a compile request carries no body")),
+            tag::MAIN if body.is_empty() => Downcall::Main,
+            tag::MAIN => return Err(DecodeError::new("a main request carries no body")),
             tag => Downcall::Unknown {
                 tag: unknown(tag)?,
                 body: body.to_vec(),
@@ -57,6 +63,7 @@ impl Downcall {
             Downcall::Run(run) => writer.u8(tag::RUN).remainder(&run.encode()),
             Downcall::Yield { frame, args } => writer.u8(tag::YIELD).u32(*frame).remainder(args),
             Downcall::Compile => writer.u8(tag::COMPILE),
+            Downcall::Main => writer.u8(tag::MAIN),
             Downcall::Unknown { tag, body } => writer.u8(tag.get()).remainder(body),
         };
         writer.into_bytes()
@@ -163,6 +170,7 @@ mod tests {
                 }
                 .encode(),
                 Downcall::Compile.encode(),
+                Downcall::Main.encode(),
                 Upcall::Call(call).encode(),
                 Upcall::SpanEntry(SpanEntry { label: "p" }).encode(),
                 Upcall::SpanExit(SpanExit {
@@ -178,6 +186,7 @@ mod tests {
                 vec![0x02, 0, 0, 0, 1, b'M', 0x90],
                 vec![0x03, 0, 0, 0, 2, 0x90],
                 vec![0x08],
+                vec![0x0B],
                 vec![
                     0x04, // tag: call
                     0,    // kind: path
@@ -213,6 +222,7 @@ mod tests {
                 args: vec![0x91, 0x01],
             },
             Downcall::Compile,
+            Downcall::Main,
             Downcall::Unknown {
                 tag: UnknownTag::new(0xf0).unwrap(),
                 body: vec![0xaa, 0xbb],
@@ -231,12 +241,12 @@ mod tests {
     fn an_unassigned_tag_reads_as_unknown_with_its_body() {
         assert_eq!(
             (
-                Downcall::decode(&[0x0B, 0xff]),
+                Downcall::decode(&[0x0C, 0xff]),
                 Upcall::decode(&[0xf0, 0x01, 0x02])
             ),
             (
                 Ok(Downcall::Unknown {
-                    tag: UnknownTag::new(0x0B).unwrap(),
+                    tag: UnknownTag::new(0x0C).unwrap(),
                     body: vec![0xff]
                 }),
                 Ok(Upcall::Unknown {
@@ -290,6 +300,16 @@ mod tests {
             Downcall::decode(&[0x08, 0x90]).is_err(),
             "a compile request with bytes after its tag through Downcall::decode must be \
              refused, since the operation reads its input from the Preamble"
+        );
+    }
+
+    // @behavior WE-096
+    #[test]
+    fn a_main_request_carrying_a_body_is_refused() {
+        assert!(
+            Downcall::decode(&[0x0B, 0x90]).is_err(),
+            "a main request with bytes after its tag through Downcall::decode must be \
+             refused, since a process reads its arguments through WASI"
         );
     }
 

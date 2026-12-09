@@ -104,6 +104,15 @@ pub trait MrbGuest {
         flows::compile::<Self>(preamble)
     }
 
+    /// The `main` operation — runs the guest as a process from the
+    /// arguments WASI hands it, answering its exit status.
+    fn main(preamble: Preamble) -> Outcome
+    where
+        Self: Sized,
+    {
+        flows::main::<Self>(preamble)
+    }
+
     /// Bake the canonical boot state — the VM, the Kobako runtime, and the
     /// shell gem set — into the running instance, for the shell's
     /// build-time pre-initialization export. Panics on failure so a bake

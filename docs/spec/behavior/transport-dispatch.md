@@ -1219,3 +1219,15 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | Given | a dispatch the host cannot route, carrying arguments the host cannot read. It names no bound Service, or a method the Service does not expose |
 | When | both frontends read it |
 | Then | each answers on the fault arm as an undefined target. Routing reads only the target and the method, so the arguments stay unread |
+
+## `T-393` A guest that does not run as a process answers a main as unsupported
+
+| Attribute | Value |
+| --- | --- |
+| relates | `T-281` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest that did not implement running as a process |
+| When | a main request reaches it |
+| Then | it answers that it does not serve the operation |

@@ -41,6 +41,13 @@ pub trait Guest {
     fn compile(_preamble: Preamble) -> CompileReply {
         CompileReply::Unsupported(Unsupported::new("this guest does not compile"))
     }
+
+    /// The `main` operation — runs the guest as a process, from the
+    /// arguments WASI hands it, answering its exit status on the ok arm.
+    /// A guest that keeps this default answers as unsupported.
+    fn main(_preamble: Preamble) -> Outcome {
+        Outcome::Unsupported(Unsupported::new("this guest does not run as a process"))
+    }
 }
 
 /// Emit every wasm export of the Guest ABI in the invoking crate: the

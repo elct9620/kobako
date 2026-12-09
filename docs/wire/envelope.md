@@ -81,18 +81,19 @@ All tags share one number space, so a byte means one thing in every message. The
 | `0x08` | compile | downcall | none |
 | `0x09` | span entry | upcall | a Span Entry |
 | `0x0A` | span exit | upcall | a Span Exit |
+| `0x0B` | main | downcall | none |
 | `0x10` | ok | an answer to any | that operation's value |
 | `0x11` | fault | an answer to call | a Fault |
 | `0x12` | break | an answer to yield, call | none |
 | `0x13` | error | an answer to yield, compile | an Error Record |
-| `0x14` | panic | an answer to eval, run | a Panic |
+| `0x14` | panic | an answer to eval, run, main | a Panic |
 | `0x15` | unsupported | an answer to any | an Unsupported |
 
 A policy sets where a future tag goes, by range. kobako never assigns the third-party range, so a private tag there never collides with a later registry entry.
 
 | Range | Reserved for |
 |---|---|
-| `0x0B`–`0x0F`, `0x16`–`0x7F` | kobako, unassigned |
+| `0x0C`–`0x0F`, `0x16`–`0x7F` | kobako, unassigned |
 | `0x80`–`0xEF` | either side, not yet assigned |
 | `0xF0`–`0xFF` | third parties, never assigned by kobako |
 
@@ -280,7 +281,7 @@ A bytecode entry is what a bytecode Snippet carries, so the host replays it unch
 
 ## Outcome
 
-The Outcome is the final result of one Invocation, the answer to an `eval` or `run` downcall.
+The Outcome is the final result of one Invocation, the answer to an `eval`, `run`, or `main` downcall. A `main` answers its exit status on the ok arm.
 
 | Tag | Arm | Body |
 |-----|-----|------|
