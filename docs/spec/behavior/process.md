@@ -10,6 +10,10 @@ The guest takes its arguments as `ruby` does. A program comes from `-e` or a pat
 
 A process ends with a status, as `Process::Status` reads it. A trap or a deadline still raises, as `eval` raises, so a status always means the script ended.
 
+### Frontend parity
+
+A process runs beside its caller over live pipes, which the parity harness does not stage. Each frontend pins these scenarios on its own, in its own spelling. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it.
+
 ## Includes
 
 - `test/e2e/test_sandbox_open.rb`

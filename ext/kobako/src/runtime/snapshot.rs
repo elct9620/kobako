@@ -6,7 +6,7 @@ use magnus::{
 };
 
 use kobako_runtime::snapshot::{
-    unsupported_failure, Completion, Delay, Snapshot as RuntimeSnapshot,
+    exit_failure, unsupported_failure, Completion, Delay, Snapshot as RuntimeSnapshot,
 };
 use kobako_transport::envelope::{Origin, Outcome};
 
@@ -23,6 +23,7 @@ pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     snapshot.define_method("outcome", method!(Snapshot::outcome, 0))?;
     snapshot.define_method("trap_error", method!(Snapshot::trap_error, 0))?;
     snapshot.define_method("exit_status", method!(Snapshot::exit_status, 0))?;
+    snapshot.define_method("exit_failure", method!(Snapshot::exit_failure, 0))?;
     snapshot.define_method("wall_time", method!(Snapshot::wall_time, 0))?;
     snapshot.define_method("memory_peak", method!(Snapshot::memory_peak, 0))?;
     snapshot.define_method("cpu_time", method!(Snapshot::cpu_time, 0))?;
@@ -99,6 +100,16 @@ impl Snapshot {
     fn exit_status(&self) -> Option<i32> {
         match self.0.completion {
             Completion::Exit(status) => Some(status),
+            _ => None,
+        }
+    }
+
+    /// The message an exit fails the invocation's verb with, as the runtime
+    /// decides it; `nil` for a verb whose status the exit is, and for a run
+    /// that answered or trapped.
+    fn exit_failure(&self) -> Option<String> {
+        match self.0.completion {
+            Completion::Exit(status) => exit_failure(status, self.1).map(|failure| failure.message),
             _ => None,
         }
     }

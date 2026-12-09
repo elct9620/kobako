@@ -40,7 +40,7 @@ module Kobako
     # The Execution the run settles into, or the error raised carrying it.
     def settle(verb, entrypoint)
       status = @snapshot.exit_status
-      return exited(verb, status) if status
+      return settle_exit(verb, status) if status
 
       trap = @snapshot.trap_error
       return settle_outcome(entrypoint) unless trap
@@ -56,12 +56,13 @@ module Kobako
 
     private
 
-    # A guest that ended its own process gave #open the status it ends with,
-    # and failed a verb that answers a value.
-    def exited(verb, status)
-      return execution(status, failed: false) if verb == :open
+    # A guest that ended its own process ends the run with its status, unless
+    # the runtime fails the verb for it, as it does one that answers a value.
+    def settle_exit(verb, status)
+      failure = @snapshot.exit_failure
+      return execution(status, failed: false) unless failure
 
-      raise ExitError.new("Sandbox##{verb} failed: the guest exited with status #{status}", status: status)
+      raise ExitError.new("Sandbox##{verb} failed: #{failure}", status: status)
                      .with_execution(execution(nil, failed: true))
     end
 

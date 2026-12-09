@@ -13,6 +13,7 @@
 use std::fmt;
 
 use kobako_runtime::dispatch::Exception;
+use kobako_runtime::snapshot::exit_message;
 use kobako_transport::envelope::{SANDBOX_ERROR, TRANSPORT_ERROR};
 
 pub use kobako_runtime::error::SetupError;
@@ -198,7 +199,7 @@ impl fmt::Display for Error {
             | Error::MemoryLimit(msg)
             | Error::Trap(msg) => f.write_str(msg),
             Error::Argument { message, .. } => f.write_str(message),
-            Error::Exit(status) => write!(f, "the guest exited with status {status}"),
+            Error::Exit(status) => f.write_str(&exit_message(*status)),
             Error::Sandbox(failure)
             | Error::Bytecode(failure)
             | Error::UnsupportedFlag(failure)

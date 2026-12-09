@@ -125,8 +125,12 @@ pub const EXIT_ERROR: &str = "Kobako::ExitError";
 /// frontend's `verb` with: none for `open`, whose process status it is, and
 /// the exit for a verb that answers a value.
 pub fn exit_failure(status: i32, verb: &str) -> Option<Exception> {
-    (verb != "open")
-        .then(|| Exception::new(EXIT_ERROR, format!("the guest exited with status {status}")))
+    (verb != "open").then(|| Exception::new(EXIT_ERROR, exit_message(status)))
+}
+
+/// How a frontend words a guest ending its own process with `status`.
+pub fn exit_message(status: i32) -> String {
+    format!("the guest exited with status {status}")
 }
 
 /// What a span a run ending with `completion` closes with, so the root and

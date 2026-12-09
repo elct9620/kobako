@@ -16,7 +16,7 @@ module Kobako
 
     private
 
-    def exited: (Symbol verb, Integer status) -> Kobako::Execution
+    def settle_exit: (Symbol verb, Integer status) -> Kobako::Execution
 
     def settle_outcome: (Symbol? entrypoint) -> Kobako::Execution
   end

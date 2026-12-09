@@ -188,3 +188,4 @@ each Frontend.
 | Mount | what the guest reads and its refusals | path validation, a Mount's Policy |
 | Network | the ruleset, its refusals, and the guest's view of each | an entry's Policies, the network stack, the outbound seam |
 | Usage | the presence of each field, and the io and lock delays' names | the values, which are timing; the GVL delay, which only Ruby has |
+| Process | nothing in a parity case; each Frontend pins the process scenarios | a stream not captured, `nil` in Ruby and empty in Rust as `std::process::Output` leaves it; an `exit!`, Rust's `Error::Exit` payload |
