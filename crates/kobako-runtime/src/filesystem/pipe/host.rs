@@ -164,8 +164,9 @@ impl HostPipe {
         let mut mask = PollMask::default();
         let (ready, ready_mask, ended_mask) = match self.way {
             Way::Read => (!state.buffer.is_empty(), PollMask::IN, PollMask::HUP),
+            // Room for a `PIPE_BUF` write, as `pipe_poll` wants a free slot.
             Way::Write => (
-                state.buffer.len() < PIPE_DEF_SIZE,
+                PIPE_DEF_SIZE - state.buffer.len() >= PIPE_BUF,
                 PollMask::OUT,
                 PollMask::ERR,
             ),
@@ -664,11 +665,13 @@ mod tests {
                 Err(err) => break err,
             }
         };
+        let writable = file.poll(None).contains(PollMask::OUT);
         assert_eq!(
-            (refused, puts.iter().all(|&n| n == 3000)),
-            (Errno::WouldBlock, true),
+            (refused, puts.iter().all(|&n| n == 3000), writable),
+            (Errno::WouldBlock, true, false),
             "File::write of 3000 bytes to a non-blocking host pipe filling up must put them \
-             whole each time, then answer EAGAIN, never part of them, as Linux's PIPE_BUF keeps"
+             whole each time, then answer EAGAIN, never part of them, as Linux's PIPE_BUF keeps; \
+             a poll then finds it not writable, so a poll-and-write loop waits"
         );
     }
 

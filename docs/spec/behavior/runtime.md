@@ -4891,7 +4891,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a non-blocking write end of a pipe the host app is not reading |
 | When | the guest writes chunks no longer than `PIPE_BUF` until refused |
-| Then | each chunk goes whole, then the write answers EAGAIN, as Linux keeps such a write atomic |
+| Then | each chunk goes whole, then writes answer EAGAIN and polls find no room, as Linux's `PIPE_BUF` keeps |
 
 ## `RT-444` A poll of a host pipe answers as Linux's pipe_poll
 
