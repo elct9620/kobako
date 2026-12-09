@@ -16,4 +16,15 @@ module Handshake
       sleep 0.001
     end
   end
+
+  # Answer what the block answers, run on a thread of its own; flunk with
+  # +never+ once MAX_WAIT seconds pass with it still waiting.
+  def within(never, &block)
+    thread = Thread.new(&block)
+    thread.report_on_exception = false
+    return thread.value if thread.join(MAX_WAIT)
+
+    thread.kill
+    flunk("#{never} within #{MAX_WAIT} s")
+  end
 end

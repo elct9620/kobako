@@ -551,17 +551,30 @@ mod tests {
     /// jammed; it never decides a pass.
     const BACKSTOP: Duration = Duration::from_secs(10);
 
+    /// What `f` answers on a thread of its own, or `None` where it still
+    /// waits once `BACKSTOP` passed, so a jammed pipe fails the test.
+    fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let (done, answer) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = done.send(f());
+        });
+        answer.recv_timeout(BACKSTOP).ok()
+    }
+
     #[test]
     fn a_read_takes_what_the_host_app_wrote_then_the_end_once_it_closed() {
         let (reader, mut writer) = io::pipe().unwrap();
         let mut file = host_pipe_reader(reader, &Arc::default()).unwrap();
         writer.write_all(b"hi").unwrap();
         drop(writer);
-        let mut buf = [0; 8];
-        let first = file.read(&mut buf).map(|n| buf[..n].to_vec());
+        let reads = within(move || {
+            let mut buf = [0; 8];
+            let first = file.read(&mut buf).map(|n| buf[..n].to_vec());
+            (first, file.read(&mut buf))
+        });
         assert_eq!(
-            (first, file.read(&mut buf)),
-            (Ok(b"hi".to_vec()), Ok(0)),
+            reads,
+            Some((Ok(b"hi".to_vec()), Ok(0))),
             "File::read of a host pipe's read end must take what the Host App wrote, then \
              read the end of file once the Host App closed its end"
         );
@@ -592,21 +605,27 @@ mod tests {
     fn what_the_guest_wrote_reaches_the_host_app_after_it_closed_its_end() {
         let (mut reader, writer) = io::pipe().unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
-        let sent = vec![7; 70 * 1024];
-        let wrote = file.write(&sent);
+        // Writing until refused fills the host pipe and the guest's buffer
+        // whatever the host pipe holds, so bytes are still on the way as
+        // the guest's end closes.
+        file.setfl(false, true);
+        let mut sent = 0;
+        let refused = loop {
+            match file.write(&[7; 1024]) {
+                Ok(n) if sent < 64 << 20 => sent += n,
+                Ok(_) => break Errno::NoBufferSpace,
+                Err(err) => break err,
+            }
+        };
         drop(file);
-        let (done, read) = mpsc::channel();
-        thread::spawn(move || {
+        let got = within(move || {
             let mut got = Vec::new();
-            let _ = done.send(reader.read_to_end(&mut got).map(|_| got));
+            reader.read_to_end(&mut got).map_err(|err| err.kind())
         });
-        let got = read
-            .recv_timeout(BACKSTOP)
-            .map(|got| got.map(|got| got.len()).map_err(|err| err.kind()));
         assert_eq!(
-            (wrote, got),
-            (Ok(sent.len()), Ok(Ok(sent.len()))),
-            "File::write of more than the host pipe holds, then closing the guest's end, must \
+            (refused, got),
+            (Errno::WouldBlock, Some(Ok(sent))),
+            "File::write of a host pipe until it refuses, then closing the guest's end, must \
              still bring the Host App every byte and then the end of file"
         );
     }
@@ -619,16 +638,15 @@ mod tests {
         let (reader, writer) = io::pipe().unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let ends = std::time::Instant::now() + BACKSTOP;
-        let refused = loop {
+        let refused = within(move || loop {
             match file.write(b"x") {
-                Ok(_) if std::time::Instant::now() < ends => thread::yield_now(),
-                answer => break answer,
+                Ok(_) => thread::yield_now(),
+                refused => break refused,
             }
-        };
+        });
         assert_eq!(
             refused,
-            Err(Errno::BrokenPipe),
+            Some(Err(Errno::BrokenPipe)),
             "File::write of a host pipe whose reader the Host App closed must fail with EPIPE"
         );
     }

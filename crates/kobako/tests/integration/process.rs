@@ -4,6 +4,9 @@
 #![cfg(feature = "wasmtime")]
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use kobako::{ArgumentKind, Error, ExitStatus, Redirection};
 
@@ -21,6 +24,24 @@ fn code(status: &ExitStatus) -> Option<i64> {
     }
 }
 
+/// The longest a test waits on a process, so one that never answers fails
+/// the test instead of hanging the suite.
+const MAX_WAIT: Duration = Duration::from_secs(10);
+
+/// What `talk` answers on a thread of its own; past `MAX_WAIT` the test
+/// fails naming what never happened.
+fn within<T: Send + 'static>(never: &str, talk: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, answer) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = done.send(talk());
+    });
+    match answer.recv_timeout(MAX_WAIT) {
+        Ok(answer) => answer,
+        Err(RecvTimeoutError::Timeout) => panic!("{never} within {MAX_WAIT:?}"),
+        Err(RecvTimeoutError::Disconnected) => panic!("{never}: the waiting thread panicked"),
+    }
+}
+
 // @behavior PS-001
 #[test]
 fn a_process_reads_what_the_host_app_writes() {
@@ -32,13 +53,15 @@ fn a_process_reads_what_the_host_app_writes() {
         .stderr(Redirection::Capture)
         .spawn()
         .expect("the process starts");
-    let mut stdin = child.stdin.take().expect("a piped stdin");
-    let mut stdout = BufReader::new(child.stdout.take().expect("a piped stdout"));
-    stdin.write_all(b"hello\n").expect("the line is written");
-    let mut line = String::new();
-    stdout.read_line(&mut line).expect("the line is read back");
-    drop(stdin);
-    let status = child.wait().expect("the run started");
+    let (line, status) = within("the echoed line and the process's end", move || {
+        let mut stdin = child.stdin.take().expect("a piped stdin");
+        let mut stdout = BufReader::new(child.stdout.take().expect("a piped stdout"));
+        stdin.write_all(b"hello\n").expect("the line is written");
+        let mut line = String::new();
+        stdout.read_line(&mut line).expect("the line is read back");
+        drop(stdin);
+        (line, child.wait().expect("the run started"))
+    });
 
     assert_eq!(
         (line.as_str(), code(&status)),
@@ -60,7 +83,9 @@ fn a_captured_output_lands_on_the_execution() {
         .spawn()
         .expect("the process starts");
     let piped = child.stdout.is_some();
-    let status = child.wait().expect("the run started");
+    let status = within("the process's end", move || {
+        child.wait().expect("the run started")
+    });
 
     assert_eq!(
         (piped, status.execution().stdout()),
@@ -81,14 +106,16 @@ fn an_escaping_exception_ends_with_status_one() {
         .stdout(Redirection::Capture)
         .spawn()
         .expect("the process starts");
-    let mut stderr = String::new();
-    child
-        .stderr
-        .take()
-        .expect("a piped stderr")
-        .read_to_string(&mut stderr)
-        .expect("the stderr reads to its end");
-    let status = child.wait().expect("the run started");
+    let (stderr, status) = within("the stderr's end and the process's end", move || {
+        let mut stderr = String::new();
+        child
+            .stderr
+            .take()
+            .expect("a piped stderr")
+            .read_to_string(&mut stderr)
+            .expect("the stderr reads to its end");
+        (stderr, child.wait().expect("the run started"))
+    });
 
     assert_eq!(
         (code(&status), stderr.contains("boom (ArgumentError)")),
@@ -108,14 +135,17 @@ fn killing_a_process_ends_its_run() {
         .stderr(Redirection::Capture)
         .spawn()
         .expect("the process starts");
-    let stdin = child.stdin.take();
-    let mut ready = String::new();
-    BufReader::new(child.stdout.take().expect("a piped stdout"))
-        .read_line(&mut ready)
-        .expect("the script says it is ready");
-    child.kill();
-    let status = child.wait().expect("the run started");
-    drop(stdin);
+    let status = within("the killed process's end", move || {
+        let stdin = child.stdin.take();
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().expect("a piped stdout"))
+            .read_line(&mut ready)
+            .expect("the script says it is ready");
+        child.kill();
+        let status = child.wait().expect("the run started");
+        drop(stdin);
+        status
+    });
 
     assert!(
         code(&status).is_none() && status.execution().payload().is_err(),
@@ -137,7 +167,8 @@ fn the_status_reads_through_the_default_codec() {
             .stdout(Redirection::Capture)
             .stderr(Redirection::Capture)
             .spawn()
-            .and_then(|child| child.wait())
+            .map(|child| within("the process's end", move || child.wait()))
+            .and_then(|status| status)
             .map(|status| (status.code(), status.success()))
             .expect("the run started")
     };

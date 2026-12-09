@@ -5,26 +5,32 @@ require "test_helper"
 # A Sandbox of the bundled guest, and a whole conversation with a process.
 module ProcessConversation
   include E2eGuestHelper
+  include Handshake
 
   def sandbox(**)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, **)
   end
 
   # Open +argv+ with every stream piped, write +input+ and close the stdin,
-  # and answer the stdout, the stderr, and the ProcessStatus. A process that
-  # ends before reading its stdin refuses the write, as a pipe with no reader
-  # does.
+  # and answer the stdout, the stderr, and the ProcessStatus.
   def converse(argv, input = "", target: sandbox)
     stdin, stdout, stderr, waiter = target.open(*argv)
-    begin
-      stdin.write(input)
-    rescue Errno::EPIPE
-      nil
+    within("the process's output and its end") do
+      offer(stdin, input)
+      [stdout.read, stderr.read, waiter.value]
     end
-    stdin.close
-    [stdout.read, stderr.read, waiter.value]
   ensure
-    [stdout, stderr].each { |io| io&.close }
+    [stdin, stdout, stderr].each { |io| io&.close }
+  end
+
+  # Write +input+ to +stdin+ and close it. A process that ends before reading
+  # its stdin refuses the write, as a pipe with no reader does.
+  def offer(stdin, input)
+    stdin.write(input)
+  rescue Errno::EPIPE
+    nil
+  ensure
+    stdin.close
   end
 end
 
@@ -32,18 +38,18 @@ end
 # its arguments, its standard streams over host pipes, and how it ends.
 class TestE2ESandboxOpen < Minitest::Test
   include ProcessConversation
-  include Handshake
 
   ECHO = "while (line = $stdin.gets); print line.upcase; end"
 
   # @behavior PS-001
   def test_a_process_reads_what_the_host_app_writes
     stdin, stdout, stderr, waiter = sandbox.open("-e", ECHO)
-    stdin.puts("hello")
-    line = stdout.gets
-    stdin.close
+    line, status = within("the echoed line and the process's end") do
+      stdin.puts("hello")
+      [stdout.gets, waiter.tap { stdin.close }.value]
+    end
 
-    assert_equal ["HELLO\n", 0, true], [line, waiter.value.exitstatus, waiter.value.success?],
+    assert_equal ["HELLO\n", 0, true], [line, status.exitstatus, status.success?],
                  "Sandbox#open of a script echoing its stdin must hand each line back while it runs, then end with 0"
   ensure
     [stdin, stdout, stderr].each { |io| io&.close }
@@ -85,17 +91,18 @@ class TestE2ESandboxOpen < Minitest::Test
   # @behavior PS-006
   def test_a_null_standard_input_reads_its_end_at_once
     stdin, stdout, _, waiter = sandbox.open("-e", "print $stdin.read.inspect", in: :null)
+    out = within("the process's output and its end") { stdout.read.tap { waiter.join } }
 
-    assert_equal [nil, '""'], [stdin, stdout.read],
+    assert_equal [nil, '""'], [stdin, out],
                  "Sandbox#open with in: :null must hand no stdin, and the script must read its end at once"
-    waiter.join
   end
 
   # @behavior PS-007
   def test_a_captured_output_lands_on_the_execution
     _, stdout, _, waiter = sandbox.open("-e", "print 'kept'", in: :null, out: :capture)
+    status = within("the process's end") { waiter.value }
 
-    assert_equal [nil, "kept"], [stdout, waiter.value.execution.stdout],
+    assert_equal [nil, "kept"], [stdout, status.execution.stdout],
                  "Sandbox#open with out: :capture must hand no stdout, and keep the output on the status's Execution"
   end
 
@@ -112,7 +119,7 @@ class TestE2ESandboxOpen < Minitest::Test
     stdin, stdout, stderr, waiter = sandbox(timeout: 0.2).open("-e", "$stdin.read")
 
     assert_raises(Kobako::TimeoutError, "Sandbox#open waiting on a stdin never closed must raise at its timeout") do
-      waiter.value
+      within("the process's end at its timeout") { waiter.value }
     end
   ensure
     [stdin, stdout, stderr].each { |io| io&.close }
@@ -125,7 +132,9 @@ class TestE2ESandboxOpen < Minitest::Test
       ctx.bind("Store", store)
     end
 
-    assert_equal ["filled", 0], [stdout.read, waiter.value.exitstatus],
+    ending = within("the process's output and its end") { [stdout.read, waiter.value.exitstatus] }
+
+    assert_equal ["filled", 0], ending,
                  "Sandbox#open must fill a fillable through the block's Context before the script runs"
   end
 
@@ -135,8 +144,9 @@ class TestE2ESandboxOpen < Minitest::Test
     stdin, stdout, _, waiter = target.open("-e", "$stdin.read", err: :capture)
     wait_until("the process never waited on its stdin") { target.stat(:waiting_runs) == 1 }
     stdin.close
+    status = within("the process's end once its stdin closed") { waiter.value }
 
-    assert_operator waiter.value.execution.usage.delays[:io][:count], :>=, 1,
+    assert_operator status.execution.usage.delays[:io][:count], :>=, 1,
                     "Sandbox#open of a script waiting on its stdin must count the wait as an :io delay"
   ensure
     stdout&.close
@@ -159,23 +169,21 @@ end
 
 # Sandbox#open's caps and arguments, as the guest meets them.
 class TestE2ESandboxOpenBounds < Minitest::Test
-  include E2eGuestHelper
+  include ProcessConversation
 
   # @behavior PS-013
   def test_a_piped_output_is_not_held_to_the_output_cap
-    _, stdout, _, waiter = Kobako::Sandbox.new(wasm_path: REAL_WASM, stdout_limit: 16)
-                                          .open("-e", "print 'x' * 100", in: :null)
+    out, _, status = converse(["-e", "print 'x' * 100"], target: sandbox(stdout_limit: 16))
 
-    assert_equal [100, 0], [stdout.read.bytesize, waiter.value.exitstatus],
+    assert_equal [100, 0], [out.bytesize, status.exitstatus],
                  "Sandbox#open with a piped stdout must hand every byte past stdout_limit to the Host App"
   end
 
   # @behavior PS-014
   def test_a_wrong_argument_ends_with_status_one
     endings = [["-z"], ["-e"], ["/nope.rb"]].map do |argv|
-      _, stdout, stderr, waiter = Kobako::Sandbox.new(wasm_path: REAL_WASM).open(*argv, in: :null)
-      stdout.read
-      [waiter.value.exitstatus, stderr.read.empty?]
+      _, err, status = converse(argv)
+      [status.exitstatus, err.empty?]
     end
 
     assert_equal [[1, false]] * 3, endings,

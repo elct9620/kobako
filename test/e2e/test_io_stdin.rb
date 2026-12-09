@@ -7,6 +7,7 @@ require "test_helper"
 # Kernel readers over `$stdin`.
 class TestE2EIoStdin < Minitest::Test
   include E2eGuestHelper
+  include Handshake
 
   def setup
     @sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
@@ -119,10 +120,12 @@ class TestE2EIoStdin < Minitest::Test
   # What +script+ writes, run by Sandbox#open with +input+ on its stdin.
   def fed(input, script)
     stdin, stdout, _, waiter = @sandbox.open("-e", script, err: :capture)
-    stdin.write(input)
-    stdin.close
-    stdout.read.tap { waiter.join }
+    within("the process's output and its end") do
+      stdin.write(input)
+      stdin.close
+      stdout.read.tap { waiter.join }
+    end
   ensure
-    stdout&.close
+    [stdin, stdout].each { |io| io&.close }
   end
 end
