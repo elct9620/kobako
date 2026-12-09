@@ -52,6 +52,8 @@ pub(crate) struct Stream(RefCell<State>);
 pub(crate) struct State {
     /// `None` once `close` released it.
     pub fd: Option<i32>,
+    /// The opening of `fd` this stream stands for, which a copy keeps.
+    pub opening: u64,
     /// Where a `File` was opened, which its errors name.
     pub path: Option<String>,
     pub sync: bool,
@@ -91,8 +93,10 @@ impl Stream {
 
 /// Points `self_` at `fd`, and at `path` when one is given.
 pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: i32, path: Option<String>) {
+    let opening = descriptors::opening(fd).unwrap_or_default();
     Stream::update(mrb, self_, |state| {
         state.fd = Some(fd);
+        state.opening = opening;
         if path.is_some() {
             state.path = path;
         }
@@ -105,6 +109,7 @@ pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: i32, path: Option<String>) {
 pub(crate) fn new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     let stream = Stream(RefCell::new(State {
         fd: None,
+        opening: 0,
         path: None,
         sync: false,
         rbuf: Vec::new(),
@@ -236,7 +241,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     let args = scan_args::<(i32,), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (fd,) = args.required;
     let (mode,) = args.optional;
-    if !descriptors::is_reachable(fd) {
+    if descriptors::opening(fd).is_none() {
         return Err(argument_error(
             mrb,
             "kobako IO only supports fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
@@ -713,8 +718,11 @@ pub(crate) fn checked_fd(mrb: &Mrb, self_: Value, refusal: &str) -> Result<i32, 
     if is_closed(mrb, self_) {
         return Err(errno::io_error(mrb, "closed stream"));
     }
-    let fd = fd_of(mrb, self_);
-    if !descriptors::is_reachable(fd) {
+    let Some(state) = Stream::state(mrb, self_) else {
+        return Err(errno::io_error(mrb, "closed stream"));
+    };
+    let fd = state.fd.unwrap_or_default();
+    if !descriptors::is_reachable(fd, state.opening) {
         return Err(argument_error(mrb, refusal));
     }
     Ok(fd)

@@ -718,3 +718,16 @@ A script may close a standard output, as CRuby lets it. WASI holds its stream fo
 | Given | a sandbox |
 | When | guest code closes the standard output, then writes to it |
 | Then | the stream reads closed and the write raises `IOError`, as CRuby's does |
+
+## `IO-077` A copy never follows its descriptor into a later opening
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-003` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| Given | guest code that copied a stream, closed the original, and opened a file under its number |
+| When | it writes through the copy |
+| Then | the invocation fails with the descriptor constraint, and the file stays empty |

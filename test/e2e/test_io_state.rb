@@ -19,6 +19,24 @@ class TestE2EIoState < Minitest::Test
     copy.write("escape")
   RUBY
 
+  # A guest that copies a file and then $stdout, closes each original, and
+  # opens a file under the freed number before writing through the copy:
+  # whether the number was taken, whether the write was refused, and what
+  # the file holds.
+  REOPENED_COPY_SCRIPT = <<~RUBY
+    %w[file stdout].map do |kind|
+      original = kind == "file" ? File.open("/data/note.txt", "w") : $stdout
+      number = original.fileno
+      copy = original.dup
+      original.close
+      reopened = File.open("/data/\#{kind}.txt", "w")
+      refused = begin; copy.write("escape"); false; rescue ArgumentError; true; end
+      taken = reopened.fileno == number
+      reopened.close
+      [taken, refused, File.read("/data/\#{kind}.txt")]
+    end
+  RUBY
+
   # A guest that wraps a file it opened, first in a mode File.open honors,
   # then in one it refuses.
   WRAP_FILE_SCRIPT = <<~RUBY
@@ -63,6 +81,13 @@ class TestE2EIoState < Minitest::Test
     assert_includes err.message, "kobako IO writes only to fd",
                     "a write through a copy of a closed File through Sandbox#eval must be refused at IO#write, " \
                     "not forwarded to write(2)"
+  end
+
+  # @behavior IO-077
+  def test_a_copy_never_writes_into_a_file_opened_under_its_number
+    assert_equal [[true, true, ""]] * 2, sandbox.eval(REOPENED_COPY_SCRIPT).value,
+                 "a write through a copy of a closed File or $stdout through Sandbox#eval must be refused " \
+                 "once a later File.open takes its number, leaving that file empty, as a dup'd descriptor never follows"
   end
 
   # @behavior IO-037
