@@ -1,0 +1,119 @@
+# Process
+
+A Sandbox runs the guest as a process, as `Open3.popen3` runs a command. The Host App holds the far end of each standard stream.
+
+### Why these scenarios
+
+A script that filters its input reads the standard input and writes the standard output as it goes. Neither `eval` nor `run` hands it a stream it can wait on. So `open` runs the guest beside the caller, and the caller feeds and drains it.
+
+The guest takes its arguments as `ruby` does. A program comes from `-e` or a path, and every word after it lands in `ARGV`. The standard input is the script's data, never its source.
+
+A process ends with a status, as `Process::Status` reads it. A trap or a deadline still raises, as `eval` raises, so a status always means the script ended.
+
+## Includes
+
+- `test/e2e/test_sandbox_open.rb`
+
+## `PS-001` A process reads what the Host App writes and writes what it reads
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script that echoes its input, writes a line, and closes its stdin |
+| Then | the Host App reads the line from its stdout, and the waiter answers exit status 0 |
+
+## `PS-002` The words after the program reach ARGV
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens `-e` and a script with two more words, one of them past `--` |
+| Then | the script reads both words in `ARGV`, in order |
+
+## `PS-003` A program named by its path runs from a Mount
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox mounting a directory that holds a script |
+| When | the Host App opens the script's path |
+| Then | the script runs, with `$0` its path |
+
+## `PS-004` An exception escaping the script ends it with status 1
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script that raises and leaves it unrescued |
+| Then | the waiter answers exit status 1, and the stderr carries the message and the class |
+
+## `PS-005` A process naming no program ends with status 2
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens no argument |
+| Then | the waiter answers exit status 2, since the standard input is never the source |
+
+## `PS-006` A null standard input reads its end at once
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script reading its stdin, with `in: :null` |
+| Then | the stdin it is handed is `nil`, and the script reads the end at once |
+
+## `PS-007` A captured output lands on the status's Execution
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script printing a line, with `out: :capture` |
+| Then | the stdout it is handed is `nil`, and the Execution's stdout holds the line |
+
+## `PS-008` A piped output is absent from the Execution
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-007` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script printing a line, with every stream piped |
+| Then | the Execution's stdout and stderr are `nil` |
+
+## `PS-009` A process past its timeout raises from the waiter
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a short timeout |
+| When | the Host App opens a script waiting on its stdin, and never closes it |
+| Then | the waiter's value raises `Kobako::TimeoutError`, as `eval` raises it |
+
+## `PS-010` The block receives the Context before the process starts
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox binding a fillable Service |
+| When | the Host App opens a script calling it, filling it through the block's Context |
+| Then | the script reaches the object the block bound |
+
+## `PS-011` A wait on a pipe counts as an I/O delay
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script reading its stdin, and closes it once the run waits |
+| Then | `:waiting_runs` counted the run while it waited, and its usage holds an I/O delay |
+
+## `PS-012` Raising into the waiter ends the process
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the Host App opens a script waiting on its stdin, and raises into the waiter |
+| Then | the waiter ends with what was raised, well before the timeout |

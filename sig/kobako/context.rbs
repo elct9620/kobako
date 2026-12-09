@@ -24,6 +24,10 @@ module Kobako
 
     def run: (Kobako::Transport::Run request, Array[Kobako::Subscribers::subscriber]? subscribers) ?{ (Kobako::Context) -> void } -> Kobako::Execution
 
+    def prepare: () ?{ (Kobako::Context) -> void } -> void
+
+    def open: (Array[String] argv, Array[Integer?] fds, Array[Symbol] piped, Array[Kobako::Subscribers::subscriber]? subscribers) -> Kobako::Execution
+
     type emitter = ^(Kobako::Snapshot snapshot, Kobako::Trace trace, Exception? exception) -> void
 
     private
@@ -36,6 +40,6 @@ module Kobako
 
     def held_emitter: (Array[Kobako::Subscribers::subscriber]? subscribers) -> emitter
 
-    def invoke: (Symbol verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?) { (emitter?) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
+    def invoke: (Symbol verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?, ?piped: Array[Symbol]) { (emitter?) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
   end
 end

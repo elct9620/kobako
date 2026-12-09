@@ -63,6 +63,16 @@ keep the `Thread`'s other `Fiber`s from ending their runs.
 A run's `timeout` counts from its guest's start, so the wait is no part of it.
 An interrupt ends the wait, and `Sandbox#stat(:waiting_runs)` counts it.
 
+### Process Waiters
+
+`#open` starts its run on a `Thread` of its own, the waiter it returns.
+
+| Concern | The waiter's run |
+|---|---|
+| run count | counts as any other run |
+| `waiter.raise` | interrupts it, as § Interrupts says |
+| a wait on a pipe | an `:io` delay, counted in `:waiting_runs`, as a socket's |
+
 ### Held Threads
 
 A run keeps its guest thread until it ends, whatever it waits on meanwhile.

@@ -1342,3 +1342,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, and a service that yields to the guest's block |
 | When | the block answers past the 16 MiB message cap, and the service rescues what its yield raises |
 | Then | the `service:yield` exit carries `Kobako::SandboxError` and why the answer could not be read, not forced, as the block answered |
+
+## `OB-114` A process's root span starts a trace of its own
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-029` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a span the Host App made current |
+| When | the Host App opens a script inside that span |
+| Then | the `sandbox:invocation` span names no parent, since the process runs on a Thread of its own |

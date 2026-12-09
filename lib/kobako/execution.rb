@@ -5,9 +5,9 @@ require_relative "event"
 require_relative "usage"
 
 module Kobako
-  # The record of one Sandbox#eval or Sandbox#run: the guest's #value, its
-  # output, and its #usage. A failed run raises instead, and the error carries
-  # the same record on +execution+, where #value is +nil+.
+  # The record of one Sandbox#eval, Sandbox#run, or Sandbox#open: the guest's
+  # #value, its output, and its #usage. A failed run raises instead, and the
+  # error carries the same record on +execution+, where #value is +nil+.
   #
   # #failed? tells the two apart when both #value are +nil+: a script whose
   # last expression was +nil+ versus one that failed.
@@ -50,16 +50,17 @@ module Kobako
 
     # What the guest wrote to stdout, up to +stdout_limit+ bytes: a UTF-8
     # String, or a binary one when the bytes are not valid UTF-8. The text
-    # carries no sign it was cut; #stdout_truncated? says so.
-    def stdout = @stdout_capture.bytes
+    # carries no sign it was cut; #stdout_truncated? says so. +nil+ for a
+    # stdout Sandbox#open piped to the Host App, which captured nothing.
+    def stdout = @stdout_capture&.bytes
 
     # What the guest wrote to stderr; see #stdout.
-    def stderr = @stderr_capture.bytes
+    def stderr = @stderr_capture&.bytes
 
-    # Whether stdout reached +stdout_limit+.
-    def stdout_truncated? = @stdout_capture.truncated?
+    # Whether stdout reached +stdout_limit+; never for a piped one.
+    def stdout_truncated? = @stdout_capture&.truncated? || false
 
-    # Whether stderr reached +stderr_limit+.
-    def stderr_truncated? = @stderr_capture.truncated?
+    # Whether stderr reached +stderr_limit+; never for a piped one.
+    def stderr_truncated? = @stderr_capture&.truncated? || false
   end
 end

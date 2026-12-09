@@ -1,0 +1,10 @@
+module Kobako
+  class ProcessStatus
+    attr_reader exitstatus: Integer
+    attr_reader execution: Kobako::Execution
+
+    def initialize: (Kobako::Execution execution) -> void
+
+    def success?: () -> bool
+  end
+end

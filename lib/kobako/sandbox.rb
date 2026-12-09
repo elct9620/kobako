@@ -9,6 +9,8 @@ require_relative "sampling"
 require_relative "transport"
 require_relative "catalog"
 require_relative "context"
+require_relative "process_status"
+require_relative "process_streams"
 
 module Kobako
   # Runs untrusted mruby scripts in an isolated Wasm instance. Configure it
@@ -198,6 +200,30 @@ module Kobako
       raise TypeError, "code must be a String, got #{code.class}" unless code.is_a?(String)
 
       begin_invocation.eval(Catalog.to_utf8(code, "code"), @sampling.draw, &block)
+    end
+
+    # Run the guest as a process from +argv+, as +ruby+ takes its arguments,
+    # and return <tt>[stdin, stdout, stderr, waiter]</tt>, as Open3.popen3
+    # does. A given block receives the invocation's Context, on this Thread,
+    # before the guest runs beside it.
+    #
+    # Each stream the Host App pipes is an IO it holds the far end of; the
+    # guest reads its stdin's end once the Host App closes it. +in:+ is
+    # +:pipe+ or +:null+, which reads its end at once, and +out:+ and +err:+
+    # are +:pipe+ or +:capture+, which keeps the output on the Execution.
+    # Either answers +nil+ in place of its IO. +waiter.value+ is the
+    # ProcessStatus, and raises as #eval does for a run that did not end on
+    # its own, a deadline included.
+    #
+    # Raises TypeError when an argument is no String, and ArgumentError for a
+    # stream given another value or an argument that is not UTF-8 text.
+    def open(*argv, in: :pipe, out: :pipe, err: :pipe, &block)
+      streams = ProcessStreams.new({ in: binding.local_variable_get(:in), out: out, err: err })
+      argv = ProcessStreams.to_argv(argv)
+      context = begin_invocation
+      context.prepare(&block)
+      subscribers = @sampling.draw
+      streams.spawn { |fds, piped| ProcessStatus.new(context.open(argv, fds, piped, subscribers)) }
     end
 
     # What this Sandbox's runs are doing now, as a Hash, or the one value

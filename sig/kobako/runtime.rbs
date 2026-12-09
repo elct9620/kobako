@@ -78,6 +78,15 @@ module Kobako
       String payload
     ) -> [Kobako::Snapshot, Kobako::Trace?]
 
+    def main: (
+      Kobako::Transport::dispatch_proc on_dispatch,
+      Kobako::Context::emitter? on_held,
+      bool sampled,
+      setup setup,
+      Array[String] argv,
+      Array[Integer?] fds
+    ) -> [Kobako::Snapshot, Kobako::Trace?]
+
     def profile: () -> Symbol
 
     def compile: (Kobako::Context::preamble preamble) -> Array[String]?

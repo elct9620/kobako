@@ -22,6 +22,7 @@ plainly the code works.
 - `lib/kobako/handle.rb`
 - `lib/kobako/network.rb`
 - `lib/kobako/open_telemetry/subscriber.rb`
+- `lib/kobako/process_status.rb`
 - `lib/kobako/runtime.rb`
 - `lib/kobako/sandbox.rb`
 - `lib/kobako/sandbox_options.rb`
@@ -546,6 +547,44 @@ module Kobako
 end
 ```
 
+## `Kobako::Sandbox#open`
+
+Run the guest as a process from its arguments, as `Open3.popen3` runs a command.
+
+```ruby
+module Kobako
+  class Sandbox
+    def open(*argv, in: :pipe, out: :pipe, err: :pipe, &block)
+    end
+  end
+end
+```
+
+## `Kobako::ProcessStatus`
+
+How a process ended: its exit status, and the Execution of its run.
+
+```ruby
+module Kobako
+  class ProcessStatus
+    attr_reader :exitstatus, :execution
+  end
+end
+```
+
+## `Kobako::ProcessStatus#success?`
+
+Whether the process ended with status 0.
+
+```ruby
+module Kobako
+  class ProcessStatus
+    def success?
+    end
+  end
+end
+```
+
 ## `Kobako::SandboxOptions`
 
 The options a Sandbox was built with, each read by its keyword's name.
@@ -769,7 +808,7 @@ end
 
 ## `Kobako::Execution#stdout`
 
-What the guest wrote to its first descriptor.
+What the guest wrote to its first descriptor, or `nil` for one the Host App piped.
 
 ```ruby
 module Kobako
@@ -782,7 +821,7 @@ end
 
 ## `Kobako::Execution#stderr`
 
-What the guest wrote to its second descriptor.
+What the guest wrote to its second descriptor, or `nil` for one the Host App piped.
 
 ```ruby
 module Kobako

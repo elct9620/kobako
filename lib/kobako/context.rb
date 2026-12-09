@@ -99,6 +99,21 @@ module Kobako
       end
     end
 
+    # Collect the block's overrides now, on the caller's Thread, before the
+    # process starts beside it.
+    def prepare(&block) # :nodoc:
+      collect_overrides(&block) if block
+    end
+
+    # Run the guest as a process from +argv+. +fds+ holds the descriptor of
+    # the guest's end of each standard stream's pipe, or +nil+ for none, and
+    # +piped+ names the outputs read through a pipe, which capture nothing.
+    def open(argv, fds, piped, subscribers) # :nodoc:
+      invoke(:open, subscribers, piped: piped) do |on_held|
+        @runtime.main(dispatch_handler, on_held, !subscribers.nil?, setup, argv, fds)
+      end
+    end
+
     private
 
     # What the Runtime builds the invocation from: the Preamble's parts,
@@ -145,14 +160,14 @@ module Kobako
     # that raises propagates unwrapped and leaves the guest unrun. A
     # could-not-start fault ran no invocation at all, so it carries no
     # Execution, reaches no subscriber, and gains only the verb prefix.
-    def invoke(verb, subscribers, entrypoint: nil)
+    def invoke(verb, subscribers, entrypoint: nil, piped: [])
       @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
       begin
         snapshot, trace = yield(subscribers && held_emitter(subscribers))
       rescue Kobako::TrapError => e
         Settlement.raise_with_verb(e, verb)
       end
-      settlement = Settlement.new(snapshot, trace, @handles)
+      settlement = Settlement.new(snapshot, trace, @handles, piped: piped)
       Subscribers.observe(subscribers) { settlement.settle(verb, entrypoint) }
     end
   end

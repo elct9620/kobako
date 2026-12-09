@@ -1,0 +1,22 @@
+module Kobako
+  class ProcessStreams
+    type mode = :pipe | :null | :capture
+    type modes = { in: mode, out: mode, err: mode }
+
+    MODES: Hash[Symbol, Array[Symbol]]
+
+    @modes: modes
+
+    def self.to_argv: (Array[untyped] argv) -> Array[String]
+
+    def initialize: (modes modes) -> void
+
+    def spawn: () { (Array[Integer?] fds, Array[Symbol] piped) -> Kobako::ProcessStatus } -> [IO?, IO?, IO?, Thread]
+
+    private
+
+    def start: (Array[IO?] guest) { (Array[Integer?] fds, Array[Symbol] piped) -> Kobako::ProcessStatus } -> Thread
+
+    def ends_of: (Symbol name) -> [IO, IO]
+  end
+end

@@ -62,6 +62,14 @@ class TestObservabilityOpenTelemetry < Minitest::Test
                  "a run evaluated inside the Host App's current span must join its trace as that span's child"
   end
 
+  # @behavior OB-114
+  def test_a_process_root_span_starts_a_trace_of_its_own
+    request = @provider.tracer("host").in_span("request") { |span| span.tap { sandbox.open(in: :null).last.join } }
+
+    refute_equal request.context.trace_id, spans.fetch("sandbox:invocation").trace_id,
+                 "a run Sandbox#open started inside the Host App's current span must start a trace of its own"
+  end
+
   # @behavior OB-031
   def test_a_failed_runs_root_span_carries_an_error_status_and_an_exception_event
     assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }

@@ -1,6 +1,6 @@
 # Invocations
 
-An invocation is one run of guest code, by `#eval` or `#run`. It leaves an
+An invocation is one run of guest code, by `#eval`, `#run`, or `#open`. It leaves an
 `Execution`, the frozen record of what the run produced, wrote, and consumed.
 
 ```
@@ -16,7 +16,7 @@ serves many of them.
 
 ## Invocation Lifecycle
 
-The first `#eval` or `#run` seals the sandbox. Services, mounts, network
+The first invocation seals the sandbox. Services, mounts, network
 entries, snippets, and flags then stay fixed, and a later registration raises
 `FrozenError`.
 
@@ -127,6 +127,43 @@ Ruby cannot tell an exception your code raised from one another `Thread` sent
 while it ran. So a `Thread#raise` landing in a service follows the same split:
 a `StandardError` reaches the guest. To stop a run from another `Thread`, raise
 one outside `StandardError`, as `Timeout.timeout(n)` does.
+
+## Processes
+
+`#open` runs the guest as a process beside the caller, as `Open3.popen3` runs
+a command. The guest takes its arguments as `ruby` does, and reads its input as
+the Host App writes it.
+
+```ruby
+stdin, _, _, waiter = sandbox.open("-e", code, out: :capture, err: :capture)
+stdin.write(csv)
+stdin.close
+status = waiter.value
+status.exitstatus       # => 0
+status.execution.stdout # => what the script printed
+```
+
+| Stream | Values | Besides `:pipe` |
+|---|---|---|
+| `in:` | `:pipe`, `:null` | reads its end at once |
+| `out:`, `err:` | `:pipe`, `:capture` | keeps the output on `status.execution` |
+
+A stream not piped answers `nil` in place of its `IO`, and a piped output is
+`nil` on the `Execution`. Piping the stdin alone keeps any output pipe from
+filling while you write.
+
+| Ends with | `waiter.value` |
+|---|---|
+| the script's end | status 0 |
+| an exception escaping it, or a wrong argument | status 1, the message on the stderr |
+| no program named | status 2; the stdin is never the source |
+| a trap, a deadline, or what you raise into `waiter` | raises it, as `#eval` does |
+
+| Pitfall | What happens |
+|---|---|
+| the stdin never closed | the guest waits for its end until `timeout` |
+| a piped output never read | the guest's write waits until `timeout` |
+| a service reading the caller's thread locals | sees the waiter's, which are empty; pass state through `ctx.bind` |
 
 ## Rust SDK
 

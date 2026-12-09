@@ -47,6 +47,8 @@ module Kobako
 
     def eval: (String code) ?{ (Kobako::Context) -> void } -> Kobako::Execution
 
+    def open: (*String argv, ?in: Kobako::ProcessStreams::mode, ?out: Kobako::ProcessStreams::mode, ?err: Kobako::ProcessStreams::mode) ?{ (Kobako::Context) -> void } -> [IO?, IO?, IO?, Thread]
+
     def stat: () -> Hash[Symbol, Integer]
             | (Symbol key) -> Integer
 

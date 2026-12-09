@@ -6,7 +6,7 @@ module Kobako
     def initialize: (
       value: untyped,
       usage: Kobako::Usage,
-      captures: [Kobako::Capture, Kobako::Capture],
+      captures: [Kobako::Capture?, Kobako::Capture?],
       failed: bool,
       ?trace: Kobako::Trace?
     ) -> void
@@ -19,9 +19,9 @@ module Kobako
 
     def failed?: () -> bool
 
-    def stdout: () -> String
+    def stdout: () -> String?
 
-    def stderr: () -> String
+    def stderr: () -> String?
 
     def stdout_truncated?: () -> bool
 

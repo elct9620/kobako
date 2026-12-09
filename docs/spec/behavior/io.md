@@ -652,3 +652,43 @@ A Host App hands the standard input in through `Sandbox#open`; an invocation giv
 | Given | guest code that bound `$stdin` to an object answering `gets` |
 | When | it calls `gets` |
 | Then | the answer is that object's |
+
+## `IO-070` gets reads the next line of `$stdin` and keeps it in `$_`
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox opened with two lines of input |
+| When | guest code calls `gets` and reads `$_` |
+| Then | both answer the first line |
+
+## `IO-071` A line read leaves what followed it for the next read
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox opened with two lines of input |
+| When | guest code reads a line, then reads the standard input to its end |
+| Then | the second read answers the second line |
+
+## `IO-072` readline at the end of the standard input raises EOFError
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox opened with one line of input |
+| When | guest code calls `readline` twice |
+| Then | the second call raises `EOFError` |
+
+## `IO-073` readlines reads every line of `$stdin`
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox opened with two lines of input |
+| When | guest code calls `readlines` |
+| Then | it answers both lines in order |
+
+## `IO-074` The end of the standard input is seen once its writer closes
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox opened with one line of input whose writer the Host App closed |
+| When | guest code reads the line, then asks whether the standard input is at its end |
+| Then | it is |

@@ -36,7 +36,7 @@ use std::time::Duration;
 use kobako_runtime::dispatch::{DispatchHandler, Exception};
 use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::profile::Profile;
-use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
+use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, Stdio};
 use kobako_runtime::snapshot::{exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
     Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
@@ -188,6 +188,7 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
     runtime.define_singleton_method("max_guest_threads=", function!(set_max_guest_threads, 1))?;
     runtime.define_method("eval", method!(Runtime::eval, 5))?;
     runtime.define_method("run", method!(Runtime::run, 6))?;
+    runtime.define_method("main", method!(Runtime::main, 6))?;
     runtime.define_method("profile", method!(Runtime::profile, 0))?;
     runtime.define_method("compile", method!(Runtime::compile, 1))?;
     runtime.define_method("stat", method!(Runtime::stat, 0))?;
@@ -339,6 +340,7 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
 enum Verb {
     Eval(Vec<u8>),
     Run(String, Vec<u8>),
+    Main(Vec<String>, Stdio),
 }
 
 impl Verb {
@@ -346,6 +348,7 @@ impl Verb {
         match self {
             Self::Eval(_) => "eval",
             Self::Run(..) => "run",
+            Self::Main(..) => "open",
         }
     }
 
@@ -357,7 +360,65 @@ impl Verb {
                 entrypoint: &entrypoint,
                 payload,
             }),
+            Self::Main(argv, stdio) => invoke(Entry::Main { argv, stdio }),
         }
+    }
+}
+
+/// The guest's ends of the host pipes whose descriptors `fds` holds, one per
+/// standard stream or `nil` for none, each duplicated so the caller closes
+/// its own once the call returns.
+fn to_stdio(ruby: &Ruby, fds: RArray) -> Result<Stdio, MagnusError> {
+    let end = |index: isize| -> Result<Option<pipe_end::Owned>, MagnusError> {
+        let Some(fd) = fds.entry::<Option<i32>>(index)? else {
+            return Ok(None);
+        };
+        pipe_end::dup(fd)
+            .map(Some)
+            .map_err(|err| MagnusError::new(ruby.exception_io_error(), err.to_string()))
+    };
+    Ok(Stdio {
+        stdin: end(0)?.map(std::io::PipeReader::from),
+        stdout: end(1)?.map(std::io::PipeWriter::from),
+        stderr: end(2)?.map(std::io::PipeWriter::from),
+    })
+}
+
+/// A pipe end as the host names it: a descriptor on Unix, a handle on
+/// Windows, where Ruby's descriptors live in its C runtime.
+mod pipe_end {
+    #[cfg(unix)]
+    pub(super) type Owned = std::os::fd::OwnedFd;
+    #[cfg(windows)]
+    pub(super) type Owned = std::os::windows::io::OwnedHandle;
+
+    /// A duplicate of the pipe end `fd` names.
+    #[cfg(unix)]
+    pub(super) fn dup(fd: i32) -> std::io::Result<Owned> {
+        // SAFETY: the caller's IO holds `fd` open across this call.
+        unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()
+    }
+
+    /// A duplicate of the handle behind Ruby's descriptor `fd`.
+    #[cfg(windows)]
+    pub(super) fn dup(fd: i32) -> std::io::Result<Owned> {
+        unsafe extern "C" {
+            // Ruby's own, declared in `ruby/win32.h`.
+            fn rb_w32_get_osfhandle(fd: std::ffi::c_int) -> usize;
+        }
+        // SAFETY: Ruby answers the handle of a descriptor it holds, or an
+        // invalid one.
+        let handle = unsafe { rb_w32_get_osfhandle(fd) };
+        if handle == usize::MAX {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        // SAFETY: the caller's IO holds the handle open across this call.
+        unsafe {
+            std::os::windows::io::BorrowedHandle::borrow_raw(
+                handle as std::os::windows::io::RawHandle,
+            )
+        }
+        .try_clone_to_owned()
     }
 }
 
@@ -499,6 +560,29 @@ impl Runtime {
             sampled,
             setup,
             Verb::Run(entrypoint, to_bytes(payload)),
+        )
+    }
+
+    /// Run the guest as a process from `argv`. `stdio` holds, for each
+    /// standard stream, the descriptor of the guest's end of a host pipe, or
+    /// `nil` for none.
+    fn main(
+        &self,
+        on_dispatch: Value,
+        on_held: Value,
+        sampled: bool,
+        setup: RArray,
+        argv: Vec<String>,
+        stdio: RArray,
+    ) -> Result<RunOutput, MagnusError> {
+        let ruby = Ruby::get().expect("Ruby thread");
+        let stdio = to_stdio(&ruby, stdio)?;
+        self.invoke(
+            on_dispatch,
+            on_held,
+            sampled,
+            setup,
+            Verb::Main(argv, stdio),
         )
     }
 
