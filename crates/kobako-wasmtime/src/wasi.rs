@@ -30,12 +30,8 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::security::{prepare_creds, restrict_self, WalkGuard};
 use kobako_runtime::vfs::{File, OpenFiles};
 use kobako_runtime::Errno;
-use kobako_runtime::Stdio;
+use kobako_runtime::{Stdio, PROGRAM_NAME};
 use std::net::SocketAddr;
-
-/// The program name a process run hands the guest ahead of its arguments,
-/// as `execve` passes a process its own as `argv[0]`.
-const PROGRAM_NAME: &str = "kobako";
 
 /// A run of the guest as a process: its arguments, and the streams it
 /// stands on.

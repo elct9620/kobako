@@ -127,10 +127,13 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     let kobako = boot::enter::<G>(preamble)?;
     let mrb = kobako.mrb();
 
-    let invocation = match parse(std::env::args().collect()) {
+    let args: Vec<String> = std::env::args().collect();
+    // Named by the program name it was handed, as `ruby` names its own.
+    let program = args.first().cloned().unwrap_or_default();
+    let invocation = match parse(args) {
         Ok(invocation) => invocation,
         Err(refusal) => {
-            let _ = writeln!(std::io::stderr(), "kobako: {}", refusal.message);
+            let _ = writeln!(std::io::stderr(), "{program}: {}", refusal.message);
             return Ok(status_outcome::<G>(&kobako, refusal.status));
         }
     };

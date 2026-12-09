@@ -145,7 +145,7 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | --- | --- |
 | Given | a Sandbox |
 | When | the host app opens an unknown switch, `-e` with no code, a missing path, a directory, or a refused path |
-| Then | each ends with exit status 1, and the stderr names the mistake, as `ruby` does |
+| Then | each ends with exit status 1, and the stderr names the mistake after the program name `kobako`, as `ruby` does |
 
 ## `PS-015` A script's exit ends the process with the status it gives
 

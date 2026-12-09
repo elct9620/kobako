@@ -196,14 +196,14 @@ class TestE2ESandboxOpenBounds < Minitest::Test
     target = sandbox.mount("/app", Kobako::Filesystem::Tmpfs.new("d/x.rb" => "", "p.rb" => "")) { |path, _| path != "/app/p.rb" }
     endings = [["-z"], ["-e"], ["/nope.rb"], ["/app/d"], ["/app/p.rb"]].map do |argv|
       _, err, status = converse(argv, target: target)
-      [status.exitstatus, err[/: (.*) \(/, 1]]
+      [status.exitstatus, err[/\Akobako: (.*) \(/, 1]]
     end
 
     assert_equal [[1, "invalid option -z"], [1, "no code specified for -e"],
                   [1, "No such file or directory -- /nope.rb"], [1, "Is a directory -- /app/d"],
                   [1, "Permission denied -- /app/p.rb"]], endings,
                  "Sandbox#open of an unknown switch, -e with no code, a missing path, a directory, or a refused path " \
-                 "must end with 1, naming the mistake on the stderr as ruby does"
+                 "must end with 1, naming the mistake on the stderr after kobako, as ruby does"
   end
 
   # @behavior PS-021

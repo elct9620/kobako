@@ -18,6 +18,11 @@ use crate::profile::Profile;
 use crate::snapshot::Snapshot;
 use crate::trace::Recorder;
 
+/// The program name a process run hands the guest ahead of its arguments,
+/// as `execve` passes a process its own as `argv[0]`; the guest names its
+/// own messages with it, as `ruby` does.
+pub const PROGRAM_NAME: &str = "kobako";
+
 /// The per-invocation entry: a one-shot mruby source (`Eval`), an
 /// entrypoint and its payload (`Run`), or the guest run as a process from
 /// its arguments (`Main`). Each rides alongside the Sandbox's
@@ -37,8 +42,8 @@ pub enum Entry<'a> {
         entrypoint: &'a str,
         payload: Vec<u8>,
     },
-    /// `argv` reaches the guest through WASI's arguments, after a program
-    /// name of the runtime's own, as `execve` hands a process its own.
+    /// `argv` reaches the guest through WASI's arguments, after
+    /// `PROGRAM_NAME`, as `execve` hands a process its own.
     Main {
         argv: Vec<String>,
         stdio: Stdio,
