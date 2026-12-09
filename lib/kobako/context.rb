@@ -107,9 +107,10 @@ module Kobako
 
     # Run the guest as a process from +argv+. +fds+ holds the descriptor of
     # the guest's end of each standard stream's pipe, or +nil+ for none, and
-    # +piped+ names the outputs read through a pipe, which capture nothing.
-    def open(argv, fds, piped, subscribers) # :nodoc:
-      invoke(:open, subscribers, piped: piped) do |on_held|
+    # +piped_outputs+ names the outputs read through a pipe, which capture
+    # nothing.
+    def open(argv, fds, piped_outputs, subscribers) # :nodoc:
+      invoke(:open, subscribers, piped_outputs: piped_outputs) do |on_held|
         @runtime.main(dispatch_handler, on_held, !subscribers.nil?, setup, argv, fds)
       end
     end
@@ -160,14 +161,14 @@ module Kobako
     # that raises propagates unwrapped and leaves the guest unrun. A
     # could-not-start fault ran no invocation at all, so it carries no
     # Execution, reaches no subscriber, and gains only the verb prefix.
-    def invoke(verb, subscribers, entrypoint: nil, piped: [])
+    def invoke(verb, subscribers, entrypoint: nil, piped_outputs: [])
       @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
       begin
         snapshot, trace = yield(subscribers && held_emitter(subscribers))
       rescue Kobako::TrapError => e
         Settlement.raise_with_verb(e, verb)
       end
-      settlement = Settlement.new(snapshot, trace, @handles, piped: piped)
+      settlement = Settlement.new(snapshot, trace, @handles, piped_outputs: piped_outputs)
       Subscribers.observe(subscribers) { settlement.settle(verb, entrypoint) }
     end
   end

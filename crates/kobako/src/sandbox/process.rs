@@ -26,7 +26,7 @@ pub enum Redirection {
 }
 
 /// The overrides a process applies, as `eval_with` takes them.
-type Overrides<'a> = Box<dyn FnOnce(&mut Context<'_>) -> Result<(), Error> + 'a>;
+type OverridesFn<'a> = Box<dyn FnOnce(&mut Context<'_>) -> Result<(), Error> + 'a>;
 
 /// A process to start from a Sandbox, as `std::process::Command` builds one.
 /// Each stream is piped until set otherwise.
@@ -37,7 +37,7 @@ pub struct Command<'a> {
     stdin: Redirection,
     stdout: Redirection,
     stderr: Redirection,
-    overrides: Option<Overrides<'a>>,
+    overrides: Option<OverridesFn<'a>>,
 }
 
 impl Sandbox {
@@ -100,16 +100,16 @@ impl<'a> Command<'a> {
                 format!("argument {arg:?} contains a NUL byte"),
             ));
         }
-        check(self.stdin, Redirection::Null, "stdin")?;
-        check(self.stdout, Redirection::Capture, "stdout")?;
-        check(self.stderr, Redirection::Capture, "stderr")?;
+        check_redirection(self.stdin, Redirection::Null, "stdin")?;
+        check_redirection(self.stdout, Redirection::Capture, "stdout")?;
+        check_redirection(self.stderr, Redirection::Capture, "stderr")?;
         let (catalog, handles) = self.sandbox.begin_invocation()?;
         let overrides =
             collect_overrides(&catalog, self.overrides.unwrap_or(Box::new(|_| Ok(()))))?;
         let invocation = self.sandbox.prepare(catalog, handles, overrides);
-        let (stdin, guest_stdin) = piped(self.stdin, |(reader, writer)| (writer, reader))?;
-        let (stdout, guest_stdout) = piped(self.stdout, |ends| ends)?;
-        let (stderr, guest_stderr) = piped(self.stderr, |ends| ends)?;
+        let (stdin, guest_stdin) = open_pipe(self.stdin, |(reader, writer)| (writer, reader))?;
+        let (stdout, guest_stdout) = open_pipe(self.stdout, |ends| ends)?;
+        let (stderr, guest_stderr) = open_pipe(self.stderr, |ends| ends)?;
         let entry = Entry::Main {
             argv: self.argv,
             stdio: Stdio {
@@ -135,7 +135,11 @@ impl<'a> Command<'a> {
 }
 
 /// Refuse `redirection` unless it is `Pipe` or the `other` this stream takes.
-fn check(redirection: Redirection, other: Redirection, stream: &str) -> Result<(), Error> {
+fn check_redirection(
+    redirection: Redirection,
+    other: Redirection,
+    stream: &str,
+) -> Result<(), Error> {
     if redirection == Redirection::Pipe || redirection == other {
         return Ok(());
     }
@@ -147,7 +151,7 @@ fn check(redirection: Redirection, other: Redirection, stream: &str) -> Result<(
 
 /// The caller's end and the guest's end of a new pipe for a piped stream,
 /// which `ends` orders from the pipe's reader and writer; none otherwise.
-fn piped<C, G>(
+fn open_pipe<C, G>(
     redirection: Redirection,
     ends: impl FnOnce((PipeReader, PipeWriter)) -> (C, G),
 ) -> Result<(Option<C>, Option<G>), Error> {

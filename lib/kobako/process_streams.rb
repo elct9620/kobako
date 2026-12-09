@@ -35,7 +35,7 @@ module Kobako
     # and the outputs piped. Answers the Host App's ends and the Thread. The
     # guest's ends close once the run ends, so a piped output reads its end.
     def spawn(&run)
-      ends = @modes.map { |name, mode| mode == :pipe ? ends_of(name) : [nil, nil] }
+      ends = @modes.map { |name, mode| mode == :pipe ? open_pipe(name) : [nil, nil] }
       waiter = start(ends.map(&:last), &run)
       stdin, stdout, stderr = ends.map(&:first)
       [stdin, stdout, stderr, waiter]
@@ -43,18 +43,18 @@ module Kobako
 
     private
 
-    def start(guest)
-      piped = %i[out err].select { |name| @modes[name] == :pipe }
-      Thread.new(guest.map { |io| io&.fileno }) do |fds|
+    def start(guest_ends)
+      piped_outputs = %i[out err].select { |name| @modes[name] == :pipe }
+      Thread.new(guest_ends.map { |io| io&.fileno }) do |fds|
         Thread.current.report_on_exception = false
-        yield(fds, piped)
+        yield(fds, piped_outputs)
       ensure
-        guest.each { |io| io&.close }
+        guest_ends.each { |io| io&.close }
       end
     end
 
     # The Host App's end and the guest's end of a new pipe for stream +name+.
-    def ends_of(name)
+    def open_pipe(name)
       reader, writer = IO.pipe
       name == :in ? [writer, reader] : [reader, writer]
     end

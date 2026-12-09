@@ -28,7 +28,7 @@ pub(crate) fn main<G: crate::MrbGuest>(preamble: Preamble) -> Outcome {
 
 /// What the arguments ask: the program and the name it runs under, and
 /// `ARGV`.
-struct Invocation {
+struct Program {
     script: Vec<u8>,
     filename: std::ffi::CString,
     argv: Vec<String>,
@@ -52,7 +52,7 @@ impl Refusal {
 /// Parse `args`, past the program name `args_get` puts first, as `ruby`
 /// does, taking only `-e`, a path, and `--`. Each `-e` adds a line to the
 /// program, its code given apart or joined to the switch.
-fn parse(args: Vec<String>) -> Result<Invocation, Refusal> {
+fn parse(args: Vec<String>) -> Result<Program, Refusal> {
     let mut rest = args.into_iter().skip(1).peekable();
     let mut code: Option<Vec<u8>> = None;
     while let Some(arg) = rest.next_if(|arg| arg.starts_with('-') && arg.len() > 1) {
@@ -95,7 +95,7 @@ fn parse(args: Vec<String>) -> Result<Invocation, Refusal> {
             (script, filename)
         }
     };
-    Ok(Invocation {
+    Ok(Program {
         script,
         filename,
         argv: rest.collect(),
@@ -129,21 +129,21 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
 
     let args: Vec<String> = std::env::args().collect();
     // Named by the program name it was handed, as `ruby` names its own.
-    let program = args.first().cloned().unwrap_or_default();
-    let invocation = match parse(args) {
-        Ok(invocation) => invocation,
+    let program_name = args.first().cloned().unwrap_or_default();
+    let program = match parse(args) {
+        Ok(program) => program,
         Err(refusal) => {
-            let _ = writeln!(std::io::stderr(), "{program}: {}", refusal.message);
+            let _ = writeln!(std::io::stderr(), "{program_name}: {}", refusal.message);
             return Ok(status_outcome::<G>(&kobako, refusal.status));
         }
     };
-    set_program(&kobako, &invocation)?;
+    set_program(&kobako, &program)?;
 
     let result = {
         let mut cxt =
             Ccontext::new(mrb).ok_or_else(|| panic::boot_panic(boot::CONTEXT_FAILED_MESSAGE))?;
-        cxt.filename(&invocation.filename)
-            .load_nstring::<beni::Value>(&invocation.script)
+        cxt.filename(&program.filename)
+            .load_nstring::<beni::Value>(&program.script)
     };
     let status = match result {
         Ok(_) => 0,
@@ -153,7 +153,7 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
                 .map_err(|err| panic::panic_from_error(&kobako, err))?
                 .into(),
             None => {
-                report_escape(&kobako, &invocation.filename, err);
+                report_escape(&kobako, &program.filename, err);
                 1
             }
         },
@@ -177,19 +177,17 @@ fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
 
 /// `ARGV`, and `$0` with `$PROGRAM_NAME` as the same String, as `ruby` sets
 /// them before the program runs.
-fn set_program(kobako: &Kobako, invocation: &Invocation) -> Result<(), Panic> {
+fn set_program(kobako: &Kobako, program: &Program) -> Result<(), Panic> {
     let mrb = kobako.mrb();
     let to_panic = |err| panic::panic_from_error(kobako, err);
     let argv = mrb.ary_new();
-    for arg in &invocation.argv {
+    for arg in &program.argv {
         let arg = mrb.str_new(arg.as_bytes()).map_err(to_panic)?;
         argv.push(mrb, arg.as_value()).map_err(to_panic)?;
     }
     mrb.define_global_const(c"ARGV", argv.as_value())
         .map_err(to_panic)?;
-    let name = mrb
-        .str_new(invocation.filename.as_bytes())
-        .map_err(to_panic)?;
+    let name = mrb.str_new(program.filename.as_bytes()).map_err(to_panic)?;
     mrb.gv_set(c"$0", name.as_value()).map_err(to_panic)?;
     mrb.gv_set(c"$PROGRAM_NAME", name.as_value())
         .map_err(to_panic)

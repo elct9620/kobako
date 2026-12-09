@@ -76,7 +76,7 @@ struct HostPipe {
     wait: Arc<WaitQueueHead>,
     /// Where the Windows thread waits for room to fill or bytes to send.
     #[cfg(windows)]
-    moved: std::sync::Condvar,
+    wake: std::sync::Condvar,
 }
 
 #[derive(Default)]
@@ -120,7 +120,7 @@ impl HostPipe {
             state: Mutex::default(),
             wait: Arc::default(),
             #[cfg(windows)]
-            moved: std::sync::Condvar::new(),
+            wake: std::sync::Condvar::new(),
         })
     }
 
@@ -382,7 +382,7 @@ mod backend {
         let mut state = pipe.state();
         state.released = true;
         pump(&mut state);
-        if settled(pipe.way, &state) {
+        if is_settled(pipe.way, &state) {
             close(&mut state);
         } else {
             state.orphan = Some(pipe.clone());
@@ -390,7 +390,7 @@ mod backend {
     }
 
     /// Whether a released end has nothing left to move.
-    fn settled(way: Way, state: &State) -> bool {
+    fn is_settled(way: Way, state: &State) -> bool {
         way == Way::Read || state.buffer.is_empty() || state.ended || state.failure.is_some()
     }
 
@@ -409,7 +409,7 @@ mod backend {
         fn on_event(&self, _events: PollMask) {
             let mut state = self.state();
             pump(&mut state);
-            let orphan = (state.released && settled(self.way, &state)).then(|| {
+            let orphan = (state.released && is_settled(self.way, &state)).then(|| {
                 close(&mut state);
                 state.orphan.take()
             });
@@ -475,7 +475,7 @@ mod backend {
             while matches!(read, Ok(Some(n)) if PIPE_DEF_SIZE - state.buffer.len() < n)
                 && !state.released
             {
-                state = pipe.moved.wait(state).unwrap_or_else(|e| e.into_inner());
+                state = pipe.wake.wait(state).unwrap_or_else(|e| e.into_inner());
             }
             let go_on = match read {
                 _ if state.released => false,
@@ -507,7 +507,7 @@ mod backend {
             let bytes: Vec<u8> = {
                 let mut state = pipe.state();
                 while state.buffer.is_empty() && !state.released {
-                    state = pipe.moved.wait(state).unwrap_or_else(|e| e.into_inner());
+                    state = pipe.wake.wait(state).unwrap_or_else(|e| e.into_inner());
                 }
                 if state.buffer.is_empty() {
                     return;
@@ -545,14 +545,14 @@ mod backend {
 
     /// Tell the thread the buffer changed.
     pub(super) fn kick(pipe: &HostPipe) {
-        pipe.moved.notify_all();
+        pipe.wake.notify_all();
     }
 
     /// The thread lets the host pipe go: at once for a read end, and once
     /// the buffer drained for a write end.
     pub(super) fn release(pipe: &Arc<HostPipe>) {
         pipe.state().released = true;
-        pipe.moved.notify_all();
+        pipe.wake.notify_all();
     }
 }
 
@@ -567,16 +567,16 @@ mod tests {
 
     /// How long a test waits for another thread before it calls that side
     /// jammed; it never decides a pass.
-    const BACKSTOP: Duration = Duration::from_secs(10);
+    const MAX_WAIT: Duration = Duration::from_secs(10);
 
     /// What `f` answers on a thread of its own, or `None` where it still
-    /// waits once `BACKSTOP` passed, so a jammed pipe fails the test.
+    /// waits once `MAX_WAIT` passed, so a jammed pipe fails the test.
     fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let (done, answer) = mpsc::channel();
         thread::spawn(move || {
             let _ = done.send(f());
         });
-        answer.recv_timeout(BACKSTOP).ok()
+        answer.recv_timeout(MAX_WAIT).ok()
     }
 
     #[test]
@@ -612,7 +612,7 @@ mod tests {
         });
         writer.write_all(b"x").unwrap();
         assert_eq!(
-            (before, read.recv_timeout(BACKSTOP)),
+            (before, read.recv_timeout(MAX_WAIT)),
             (Err(Errno::WouldBlock), Ok(Ok(b"x".to_vec()))),
             "File::read of an empty host pipe must answer EAGAIN where non-blocking, and wait \
              for the Host App's bytes where blocking"

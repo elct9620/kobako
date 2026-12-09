@@ -223,7 +223,7 @@ module Kobako
       context = begin_invocation
       context.prepare(&block)
       subscribers = @sampling.draw
-      streams.spawn { |fds, piped| ProcessStatus.new(context.open(argv, fds, piped, subscribers)) }
+      streams.spawn { |fds, piped_outputs| ProcessStatus.new(context.open(argv, fds, piped_outputs, subscribers)) }
     end
 
     # What this Sandbox's runs are doing now, as a Hash, or the one value

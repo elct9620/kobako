@@ -213,15 +213,14 @@ impl Wasi {
             Streams::Captured(stdin) => (stdin, None, Stdio::default()),
             Streams::Process(Process { argv, stdio }) => (Vec::new(), Some(argv), stdio),
         };
-        let host_pipe =
-            |err: std::io::Error| Trap::Other(format!("a host pipe did not open: {err}"));
+        let to_trap = |err: std::io::Error| Trap::Other(format!("a host pipe did not open: {err}"));
         let stdin_file = match stdio.stdin {
-            Some(reader) => host_pipe_reader(reader, &opener).map_err(host_pipe)?,
+            Some(reader) => host_pipe_reader(reader, &opener).map_err(to_trap)?,
             None => create_pipe_files(&PipeInodeInfo::from_bytes(stdin), &opener).0,
         };
         let output_file =
             |given: Option<std::io::PipeWriter>, capture: &Arc<PipeInodeInfo>| match given {
-                Some(writer) => host_pipe_writer(writer, &opener).map_err(host_pipe),
+                Some(writer) => host_pipe_writer(writer, &opener).map_err(to_trap),
                 None => Ok(create_pipe_files(capture, &opener).1),
             };
         let descriptors = Descriptors::new(

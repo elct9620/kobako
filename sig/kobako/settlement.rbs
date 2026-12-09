@@ -6,7 +6,7 @@ module Kobako
     @captures: [Kobako::Capture?, Kobako::Capture?]
     @trace: Kobako::Trace?
 
-    def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles, ?piped: Array[Symbol]) -> void
+    def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles, ?piped_outputs: Array[Symbol]) -> void
 
     def self.raise_with_verb: (Kobako::TrapError err, Symbol verb, ?Kobako::Execution? execution) -> bot
 

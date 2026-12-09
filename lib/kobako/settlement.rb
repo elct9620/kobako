@@ -12,16 +12,17 @@ module Kobako
   # trace make, or the error carrying it. Every Snapshot carries usage and
   # captures, trap or not, so they stay readable after a rescued trap.
   class Settlement # :nodoc:
-    # +piped+ names the outputs the Host App read through a pipe, which hold
-    # no capture.
-    def initialize(snapshot, trace, handles, piped: [])
+    # +piped_outputs+ names the outputs the Host App read through a pipe,
+    # which hold no capture.
+    def initialize(snapshot, trace, handles, piped_outputs: [])
       @snapshot = snapshot
       @handles = handles
       @usage = Usage.new(wall_time: snapshot.wall_time, memory_peak: snapshot.memory_peak,
                          cpu_time: snapshot.cpu_time, delays: snapshot.delays)
+      captured = %i[out err] - piped_outputs
       @captures = [
-        (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) unless piped.include?(:out)),
-        (Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?) unless piped.include?(:err))
+        (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) if captured.include?(:out)),
+        (Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?) if captured.include?(:err))
       ]
       @trace = trace
     end
