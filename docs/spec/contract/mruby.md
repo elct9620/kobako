@@ -261,6 +261,16 @@ pub trait MrbGuest {
 }
 ```
 
+## `MrbGuest::main`
+
+The flow that runs the guest as a process from its WASI arguments and answers with its exit status.
+
+```rust
+pub trait MrbGuest {
+    fn main(preamble: Preamble) -> Outcome;
+}
+```
+
 ## `MrbGuest::yield_to_block`
 
 The flow that re-enters the guest to run the block of the open Call `frame` names.
