@@ -64,7 +64,7 @@ fn emit(mrb: &Mrb, obj: Value, pretty: bool) -> Result<Value, Error> {
         serde_json::to_string(&json)
     }
     .map_err(|e| errors::generator_error(mrb, &e.to_string()))?;
-    Ok(mrb.str_new(text.as_bytes()).as_value())
+    Ok(mrb.str_new(text.as_bytes())?.as_value())
 }
 
 /// The raising default: an object that has not overridden it is refused

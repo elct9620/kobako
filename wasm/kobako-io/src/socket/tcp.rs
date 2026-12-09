@@ -264,10 +264,8 @@ enum Caller {
 /// raises; a connect slower than `connect_timeout` raises at once.
 fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> {
     let (args, options) = split_options(args);
-    let (host, port, local) = match args {
-        [host, port, local @ ..] if local.len() <= 2 => (*host, *port, local),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 4)),
-    };
+    mrb.check_arity(args.len(), 2..=4)?;
+    let (host, port, local) = (args[0], args[1], &args[2..]);
     let Timeouts { resolv, connect } = timeouts_of(mrb, options)?;
     let resolv_timeout = || match (resolv, caller) {
         (None, _) => Ok(None),

@@ -443,10 +443,8 @@ fn addrinfo_s_getaddrinfo(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Val
     if let Some(options) = options {
         get_kwargs::<_, (), (Option<Value>,), ()>(mrb, options, &[], &["timeout"])?;
     }
-    let (node, service, rest) = match args {
-        [node, service, rest @ ..] if rest.len() <= 4 => (*node, *service, rest),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 6)),
-    };
+    mrb.check_arity(args.len(), 2..=6)?;
+    let (node, service, rest) = (args[0], args[1], &args[2..]);
     let infos = addrinfos_of(mrb, node, service, &hints_of(mrb, rest)?)?;
     let answer = mrb.ary_new();
     for info in infos {
@@ -503,10 +501,8 @@ fn addrinfo_s_ip(mrb: &Mrb, _self: Value, host: Value) -> Result<Value, Error> {
 /// reads it, a numeric lookup of its address limited to its family and to
 /// `family`, `socktype`, and `protocol`.
 fn addrinfo_s_new(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let (sockaddr, rest) = match args {
-        [sockaddr, rest @ ..] if rest.len() <= 3 => (*sockaddr, rest),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 4)),
-    };
+    mrb.check_arity(args.len(), 1..=4)?;
+    let (sockaddr, rest) = (args[0], &args[1..]);
     let at = |i: usize| rest.get(i).copied();
     // CRuby's `addrinfo_initialize` reads the family, the kind, and the
     // protocol before the address.
@@ -550,7 +546,7 @@ fn addrinfo_protocol(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
 
 fn addrinfo_canonname(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     Ok(match &Addrinfo::of(mrb, self_)?.canonname {
-        Some(name) => mrb.str_new(name.as_bytes()).as_value(),
+        Some(name) => mrb.str_new(name.as_bytes())?.as_value(),
         None => qnil().as_value(),
     })
 }
@@ -574,7 +570,7 @@ fn addrinfo_unix_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
 
 fn addrinfo_ip_address(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let ip = Addrinfo::of(mrb, self_)?.ip.to_string();
-    Ok(mrb.str_new(ip.as_bytes()).as_value())
+    Ok(mrb.str_new(ip.as_bytes())?.as_value())
 }
 
 fn addrinfo_ip_port(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
@@ -585,14 +581,14 @@ fn addrinfo_ip_port(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
 fn addrinfo_ip_unpack(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let info = Addrinfo::of(mrb, self_)?;
     let answer = mrb.ary_new();
-    answer.push(mrb, mrb.str_new(info.ip.to_string().as_bytes()).as_value())?;
+    answer.push(mrb, mrb.str_new(info.ip.to_string().as_bytes())?.as_value())?;
     answer.push(mrb, i64::from(info.port).into_value(mrb))?;
     Ok(answer.as_value())
 }
 
 fn addrinfo_to_sockaddr(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let info = Addrinfo::of(mrb, self_)?;
-    Ok(mrb.str_new(&to_sockaddr(info.ip, info.port)).as_value())
+    Ok(mrb.str_new(&to_sockaddr(info.ip, info.port))?.as_value())
 }
 
 /// The address as CRuby's `inspect_sockaddr` shows it: the port after it
@@ -607,7 +603,7 @@ fn sockaddr_text_of(info: &Addrinfo) -> String {
 
 fn addrinfo_inspect_sockaddr(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let text = sockaddr_text_of(Addrinfo::of(mrb, self_)?);
-    Ok(mrb.str_new(text.as_bytes()).as_value())
+    Ok(mrb.str_new(text.as_bytes())?.as_value())
 }
 
 /// `inspect` as CRuby's `addrinfo_inspect` builds it: the address, a family
@@ -654,7 +650,7 @@ fn addrinfo_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         text += &format!(" ({name})");
     }
     text.push('>');
-    Ok(mrb.str_new(text.as_bytes()).as_value())
+    Ok(mrb.str_new(text.as_bytes())?.as_value())
 }
 
 /// `ipv6_to_ipv4` answers the IPv4 `Addrinfo` an IPv4-mapped or
@@ -681,7 +677,8 @@ fn addrinfo_ipv6_to_ipv4(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// host and keeps no services database, so both answer as numbers, as
 /// `NI_NUMERICHOST` and `NI_NUMERICSERV` ask.
 fn addrinfo_getnameinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    if let Some(flags) = args.first().filter(|_| args.len() == 1) {
+    mrb.check_arity(args.len(), 0..=1)?;
+    if let Some(flags) = args.first() {
         let flags = crate::convert::num2int_or_zero(mrb, Some(*flags))?;
         if flags & !NI_FLAGS != 0 {
             let (code, words) = EAI_BADFLAGS;
@@ -691,15 +688,13 @@ fn addrinfo_getnameinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value
                 &format!("getnameinfo: {words}"),
             ));
         }
-    } else if !args.is_empty() {
-        return Err(Error::argnum(mrb, args.len(), 0, 1));
     }
     let info = Addrinfo::of(mrb, self_)?;
     let answer = mrb.ary_new();
-    answer.push(mrb, mrb.str_new(info.ip.to_string().as_bytes()).as_value())?;
+    answer.push(mrb, mrb.str_new(info.ip.to_string().as_bytes())?.as_value())?;
     answer.push(
         mrb,
-        mrb.str_new(info.port.to_string().as_bytes()).as_value(),
+        mrb.str_new(info.port.to_string().as_bytes())?.as_value(),
     )?;
     Ok(answer.as_value())
 }
@@ -733,10 +728,8 @@ fn addrinfo_family_addrinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<V
 /// `["AF_INET", port, host, ip, family, socktype, protocol]`. The guest names
 /// no host, so a reverse lookup answers the address.
 fn socket_s_getaddrinfo(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let (node, service, rest) = match args {
-        [node, service, rest @ ..] if rest.len() <= 5 => (*node, *service, rest),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 7)),
-    };
+    mrb.check_arity(args.len(), 2..=7)?;
+    let (node, service, rest) = (args[0], args[1], &args[2..]);
     let hints = hints_of(mrb, &rest[..rest.len().min(4)])?;
     if let Some(flag) = rest.get(4) {
         ensure_reverse_lookup_flag(mrb, *flag)?;

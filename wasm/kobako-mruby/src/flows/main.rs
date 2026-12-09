@@ -118,9 +118,10 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     set_program(&kobako, &invocation)?;
 
     let result = {
-        let cxt = Ccontext::new(mrb, &invocation.filename)
-            .ok_or_else(|| panic::boot_panic(boot::CONTEXT_FAILED_MESSAGE))?;
-        cxt.load_nstring(&invocation.script)
+        let mut cxt =
+            Ccontext::new(mrb).ok_or_else(|| panic::boot_panic(boot::CONTEXT_FAILED_MESSAGE))?;
+        cxt.filename(&invocation.filename)
+            .load_nstring::<beni::Value>(&invocation.script)
     };
     let status = match result {
         Ok(_) => 0,
@@ -138,13 +139,15 @@ fn set_program(kobako: &Kobako, invocation: &Invocation) -> Result<(), Panic> {
     let to_panic = |err| panic::panic_from_error(kobako, err);
     let argv = mrb.ary_new();
     for arg in &invocation.argv {
-        argv.push(mrb, mrb.str_new(arg.as_bytes()).as_value())
-            .map_err(to_panic)?;
+        let arg = mrb.str_new(arg.as_bytes()).map_err(to_panic)?;
+        argv.push(mrb, arg.as_value()).map_err(to_panic)?;
     }
     mrb.define_global_const(c"ARGV", argv.as_value())
         .map_err(to_panic)?;
-    let name = mrb.str_new(invocation.filename.as_bytes()).as_value();
-    mrb.gv_set(c"$0", name).map_err(to_panic)
+    let name = mrb
+        .str_new(invocation.filename.as_bytes())
+        .map_err(to_panic)?;
+    mrb.gv_set(c"$0", name.as_value()).map_err(to_panic)
 }
 
 /// What escaped the program, written to the standard error as `ruby`

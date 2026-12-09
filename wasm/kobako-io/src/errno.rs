@@ -6,7 +6,9 @@ use std::io;
 
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{Error, Exception, ExceptionClass, Integer, IntoValue, Mrb, Qfalse, Qtrue, Value};
+use beni::{
+    Error, Exception, ExceptionClass, Integer, IntoValue, Mrb, Qfalse, Qtrue, RString, Value,
+};
 
 use crate::wasi::wasi::io::streams::StreamError;
 
@@ -162,7 +164,8 @@ fn to_number(mrb: &Mrb, class: Value) -> Option<i32> {
     ExceptionClass::from_value(class)?
         .const_get::<_, Value>(mrb, c"Errno")
         .ok()
-        .and_then(i32::from_value)
+        .and_then(Integer::from_value)
+        .and_then(|number| number.to_i32(mrb).ok())
 }
 
 /// An Integer errno past the C `int` range raises `RangeError`, as CRuby's
@@ -216,14 +219,16 @@ fn sce_s_new(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         (None, None) => "unknown error".to_string(),
     };
     if let Some(message) = message {
-        let message = String::from_value(message).ok_or_else(|| type_error(mrb, message))?;
+        let message = RString::from_value(message)
+            .and_then(|text| text.to_string(mrb).ok())
+            .ok_or_else(|| type_error(mrb, message))?;
         if let Some(func) = func {
             let func: String = func.funcall(mrb, c"to_s", ())?;
             text = format!("{text} @ {func}");
         }
         text = format!("{text} - {message}");
     }
-    let exception = class.new_str(mrb, mrb.str_new(text.as_bytes()));
+    let exception = class.new_str(mrb, mrb.str_new(text.as_bytes())?);
     if let (None, Some(number)) = (code, number) {
         exception.ivar_set(mrb, c"@errno", number)?;
     }

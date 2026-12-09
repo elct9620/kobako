@@ -300,7 +300,7 @@ fn stat_zero_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
 
 fn stat_ftype(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let ftype = Stat::of(mrb, self_)?.ftype();
-    Ok(mrb.str_new(ftype.as_bytes()).as_value())
+    Ok(mrb.str_new(ftype.as_bytes())?.as_value())
 }
 
 fn stat_file_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
@@ -335,7 +335,7 @@ fn file_stat(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 fn file_lstat(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     crate::io::checked_fd(mrb, self_, REACH_REFUSAL)?;
     let path = crate::stream::label_of(mrb, self_);
-    let path = mrb.str_new(path.as_bytes()).as_value();
+    let path = mrb.str_new(path.as_bytes())?.as_value();
     Ok(report_value(
         mrb,
         report_at(mrb, "File#lstat", path, raw::lstat)?,
@@ -359,7 +359,7 @@ fn file_s_lstat(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
 /// Linux's CRuby reads a link as itself here, through `lstat`.
 fn file_s_ftype(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
     let ftype = report_at(mrb, "File.ftype", path, raw::lstat)?.ftype();
-    Ok(mrb.str_new(ftype.as_bytes()).as_value())
+    Ok(mrb.str_new(ftype.as_bytes())?.as_value())
 }
 
 fn file_s_symlink_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {

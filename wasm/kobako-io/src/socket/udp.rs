@@ -237,9 +237,7 @@ fn is_inet(mrb: &Mrb, family: Value) -> Result<bool, Error> {
 /// family raises `Errno::EAFNOSUPPORT`, as `socket(2)` answers IPv6 here and
 /// an unknown family everywhere.
 fn udp_socket_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
-    if args.len() > 1 {
-        return Err(Error::argnum(mrb, args.len(), 0, 1));
-    }
+    mrb.check_arity(args.len(), 0..=1)?;
     if let Some(family) = args.first() {
         if !is_inet(mrb, *family)? {
             return Err(errno::error_by_name(
@@ -326,11 +324,12 @@ fn udp_socket_connect(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Resu
 /// `Errno::EACCES`, and one with no peer at all `Errno::EDESTADDRREQ`, as
 /// Linux's.
 fn udp_socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (mesg, flags, dest, host_port) = match args {
-        [mesg, flags] => (*mesg, *flags, None, None),
-        [mesg, flags, dest] => (*mesg, *flags, Some(*dest), None),
-        [mesg, flags, host, port] => (*mesg, *flags, None, Some((*host, *port))),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 4)),
+    mrb.check_arity(args.len(), 2..=4)?;
+    let (mesg, flags) = (args[0], args[1]);
+    let (dest, host_port) = match args[2..] {
+        [host, port] => (None, Some((host, port))),
+        [dest] => (Some(dest), None),
+        _ => (None, None),
     };
     let send = send_args_of(mrb, self_, mesg, flags, dest, host_port.is_some())?;
     let (data, call) = (send.bytes, send.call);

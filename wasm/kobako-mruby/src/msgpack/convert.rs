@@ -16,7 +16,7 @@ use crate::codec::CodecError;
 use crate::runtime::Kobako;
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{ForEach, Integer, IntoValue, RArray, RHash, RString, Symbol, Value};
+use beni::{Float, ForEach, Integer, IntoValue, RArray, RHash, RString, Symbol, Value};
 use kobako_codec::msgpack::{cautious, Encoder, Error, MapAccess, SeqAccess, Visitor};
 
 // The write caps at the same depth the decoder enforces; the constant lives
@@ -118,7 +118,9 @@ impl Kobako {
         if let Some(symbol) = Symbol::from_value(key) {
             return name_of(self, symbol);
         }
-        String::from_utf8(Vec::<u8>::from_value(key)?).ok()
+        let key = RString::from_value(key)?;
+        // SAFETY: the bytes are copied out before any other mruby call.
+        String::from_utf8(unsafe { key.as_slice(self.mrb()) }.to_vec()).ok()
     }
 
     /// Write `value` and everything inside it, or refuse at the first value
@@ -143,8 +145,8 @@ impl Kobako {
                 },
             };
         }
-        if let Some(f) = f64::from_value(value) {
-            return Ok(encoder.write_f64(f)?);
+        if let Some(f) = Float::from_value(value) {
+            return Ok(encoder.write_f64(f.to_f64())?);
         }
         if value.is_nil() {
             return Ok(encoder.write_nil()?);
@@ -260,10 +262,12 @@ impl Visitor for MrbVisitor<'_> {
         Ok(value.into_value(self.kobako.mrb()))
     }
     fn visit_str(self, text: &str) -> Result<Value, Error> {
-        Ok(self.kobako.mrb().str_new(text.as_bytes()).as_value())
+        self.visit_bytes(text.as_bytes())
     }
     fn visit_bytes(self, bytes: &[u8]) -> Result<Value, Error> {
-        Ok(self.kobako.mrb().str_new(bytes).as_value())
+        // A string past the guest's length limit is one the guest cannot hold.
+        let string = self.kobako.mrb().str_new(bytes);
+        Ok(string.map_err(|_| Error::PayloadTooLarge)?.as_value())
     }
     fn visit_sym(self, name: &str) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
@@ -271,7 +275,7 @@ impl Visitor for MrbVisitor<'_> {
         // degrades to the String.
         Ok(match mrb.intern(name.as_bytes()) {
             Ok(id) => id.into_value(mrb),
-            Err(_) => mrb.str_new(name.as_bytes()).as_value(),
+            Err(_) => return self.visit_bytes(name.as_bytes()),
         })
     }
     fn visit_handle(self, id: u32) -> Result<Value, Error> {
@@ -279,7 +283,9 @@ impl Visitor for MrbVisitor<'_> {
     }
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
-        let array = mrb.ary_new_capa(cautious::<Value>(seq.size_hint()));
+        let array = mrb
+            .ary_new_capa(cautious::<Value>(seq.size_hint()))
+            .map_err(|_| Error::PayloadTooLarge)?;
         while let Some(item) = seq.next_element_seed(self)? {
             // Fresh array, never frozen — the push cannot raise.
             let _ = array.push(mrb, item);

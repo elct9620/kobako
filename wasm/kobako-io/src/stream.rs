@@ -145,7 +145,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let mut held = Stream::take_held(mrb, self_);
     if let Some(len) = length.filter(|len| held.len() >= *len) {
         Stream::hold(mrb, self_, held.split_off(len));
-        return Ok(mrb.str_new(&held).as_value());
+        return Ok(mrb.str_new(&held)?.as_value());
     }
     let bytes = with_file(fd, |file| match length {
         None => {
@@ -165,7 +165,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     if bytes.is_empty() && length.is_some_and(|len| len > 0) {
         return Ok(qnil().as_value());
     }
-    Ok(mrb.str_new(&bytes).as_value())
+    Ok(mrb.str_new(&bytes)?.as_value())
 }
 
 /// A stream read line by line: what an earlier read held back first, then a
@@ -409,7 +409,7 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         return Err(crate::errno::eof_error(mrb));
     }
     let Some(outbuf) = outbuf else {
-        return Ok(mrb.str_new(&bytes).as_value());
+        return Ok(mrb.str_new(&bytes)?.as_value());
     };
     outbuf.resize(mrb, 0)?;
     outbuf.cat(mrb, &bytes)?;

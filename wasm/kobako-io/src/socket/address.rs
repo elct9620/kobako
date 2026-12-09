@@ -387,7 +387,7 @@ fn socket_s_sockaddr_in(mrb: &Mrb, _self: Value, port: Value, host: Value) -> Re
     let (host_text, service) = host_and_service_of(mrb, host, port)?;
     let port = port_of_service(mrb, service.as_deref())?;
     let ip = addresses_of(mrb, &node_of(host_text.as_deref(), false))?[0];
-    Ok(mrb.str_new(&to_sockaddr(ip, port)).as_value())
+    Ok(mrb.str_new(&to_sockaddr(ip, port))?.as_value())
 }
 
 /// `Socket.unpack_sockaddr_in(sockaddr)` answers `[port, ip]`; a String no
@@ -396,7 +396,7 @@ fn socket_s_unpack_sockaddr_in(mrb: &Mrb, _self: Value, sockaddr: Value) -> Resu
     let (ip, port) = end_of(mrb, sockaddr)?;
     let answer = mrb.ary_new();
     answer.push(mrb, i64::from(port).into_value(mrb))?;
-    answer.push(mrb, mrb.str_new(ip.to_string().as_bytes()).as_value())?;
+    answer.push(mrb, mrb.str_new(ip.to_string().as_bytes())?.as_value())?;
     Ok(answer.as_value())
 }
 

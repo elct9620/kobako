@@ -103,9 +103,9 @@ pub(super) fn to_addr_array(
     } else {
         b"AF_INET6"
     };
-    let host = mrb.str_new(ip.to_string().as_bytes()).as_value();
+    let host = mrb.str_new(ip.to_string().as_bytes())?.as_value();
     let addr = mrb.ary_new();
-    addr.push(mrb, mrb.str_new(family).as_value())?;
+    addr.push(mrb, mrb.str_new(family)?.as_value())?;
     addr.push(mrb, i64::from(port).into_value(mrb))?;
     addr.push(mrb, host)?;
     addr.push(mrb, host)?;
@@ -118,5 +118,5 @@ pub(super) fn to_addr_array(
 fn ip_socket_s_getaddress(mrb: &Mrb, _self: Value, host: Value) -> Result<Value, Error> {
     let (host_text, _) = host_and_service_of(mrb, host, qnil().as_value())?;
     let ip = addresses_of(mrb, &node_of(host_text.as_deref(), false))?[0];
-    Ok(mrb.str_new(ip.to_string().as_bytes()).as_value())
+    Ok(mrb.str_new(ip.to_string().as_bytes())?.as_value())
 }

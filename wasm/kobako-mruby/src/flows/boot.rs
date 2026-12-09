@@ -151,7 +151,7 @@ fn replay_panic(panic: Panic) -> Panic {
 fn load_source_snippet(kobako: &Kobako, name: &str, body: &str) -> Result<(), Panic> {
     let filename = snippet_filename(name)?;
     snippet_context(kobako, &filename)?
-        .load_nstring(body.as_bytes())
+        .load_nstring::<beni::Value>(body.as_bytes())
         .map(drop)
         .map_err(|err| replay_panic(load_panic(kobako, &filename, err)))
 }
@@ -168,7 +168,9 @@ pub(super) fn snippet_context<'mrb>(
     kobako: &'mrb Kobako,
     filename: &std::ffi::CStr,
 ) -> Result<Ccontext<'mrb>, Panic> {
-    Ccontext::new(kobako.mrb(), filename).ok_or_else(|| boot_panic(CONTEXT_FAILED_MESSAGE))
+    let mut cxt = Ccontext::new(kobako.mrb()).ok_or_else(|| boot_panic(CONTEXT_FAILED_MESSAGE))?;
+    cxt.filename(filename);
+    Ok(cxt)
 }
 
 /// What a run that could not get a compile context for its source fails with.

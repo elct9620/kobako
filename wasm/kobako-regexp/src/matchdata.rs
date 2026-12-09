@@ -12,7 +12,9 @@ use crate::regexp;
 use beni::prelude::*;
 use beni::typed_data::Obj;
 use beni::value::qnil;
-use beni::{Error, IntoValue, Mrb, RArray, RHash, RString, Symbol, TryConvert, TypedData, Value};
+use beni::{
+    Error, Integer, IntoValue, Mrb, RArray, RHash, RString, Symbol, TryConvert, TypedData, Value,
+};
 
 /// Owned snapshot of one successful match.
 #[derive(Clone)]
@@ -98,20 +100,20 @@ fn md_new_forbidden(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, E
     Err(no_method_error(mrb, "undefined method 'new' for MatchData"))
 }
 
-fn group_str(mrb: &Mrb, state: &MatchState, index: usize) -> Value {
-    match state.groups.get(index).copied().flatten() {
+fn group_str(mrb: &Mrb, state: &MatchState, index: usize) -> Result<Value, Error> {
+    Ok(match state.groups.get(index).copied().flatten() {
         Some((begin, end)) => mrb
-            .str_new(&state.subject.as_bytes()[begin..end])
+            .str_new(&state.subject.as_bytes()[begin..end])?
             .as_value(),
         None => qnil().as_value(),
-    }
+    })
 }
 
 /// An undefined capture name raises IndexError; an argument that is neither
 /// index nor name (e.g. a Range) yields `None`, so the caller delegates to
 /// `Array#[]` on the group list.
 fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<i64>, Error> {
-    if let Some(n) = i64::from_value(arg) {
+    if let Some(n) = Integer::from_value(arg).and_then(|n| n.to_i64(mrb).ok()) {
         return Ok(Some(n));
     }
     if Symbol::from_value(arg).is_some() || RString::from_value(arg).is_some() {
@@ -186,7 +188,7 @@ fn md_offset(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> 
 fn md_captures(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
     let captures = mrb.ary_new();
     for index in 1..state.groups.len() {
-        captures.push(mrb, group_str(mrb, state, index))?;
+        captures.push(mrb, group_str(mrb, state, index)?)?;
     }
     Ok(captures.as_value())
 }
@@ -195,15 +197,16 @@ fn md_named_captures(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Va
     let symbolize = symbolize_names_requested(mrb, args)?;
     let map = mrb.hash_new();
     for (name, indexes) in &state.names {
-        let key = mrb.str_new(name.as_bytes()).as_value();
+        let key = mrb.str_new(name.as_bytes())?.as_value();
         let key = if symbolize {
             key.funcall(mrb, c"to_sym", ())?
         } else {
             key
         };
-        let value = state
-            .group_of(indexes)
-            .map_or(qnil().as_value(), |index| group_str(mrb, state, index));
+        let value = match state.group_of(indexes) {
+            Some(index) => group_str(mrb, state, index)?,
+            None => qnil().as_value(),
+        };
         map.aset(mrb, key, value)?;
     }
     Ok(map.as_value())
@@ -219,7 +222,7 @@ fn symbolize_names_requested(mrb: &Mrb, args: &[Value]) -> Result<bool, Error> {
         return Ok(false);
     };
     let key = mrb
-        .str_new(b"symbolize_names")
+        .str_new_static(b"symbolize_names")
         .as_value()
         .funcall::<_, _, Value>(mrb, c"to_sym", ())?;
     options.funcall(mrb, c"[]", [key])
@@ -228,7 +231,7 @@ fn symbolize_names_requested(mrb: &Mrb, args: &[Value]) -> Result<bool, Error> {
 fn md_names(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
     let names = mrb.ary_new();
     for (name, _) in &state.names {
-        names.push(mrb, mrb.str_new(name.as_bytes()).as_value())?;
+        names.push(mrb, mrb.str_new(name.as_bytes())?.as_value())?;
     }
     Ok(names.as_value())
 }
@@ -237,22 +240,22 @@ fn md_size(mrb: &Mrb, state: &MatchState) -> Value {
     (state.groups.len() as i32).into_value(mrb)
 }
 
-fn md_pre_match(mrb: &Mrb, state: &MatchState) -> Value {
-    match state.groups.first().copied().flatten() {
-        Some((begin, _)) => mrb.str_new(&state.subject.as_bytes()[..begin]).as_value(),
-        None => mrb.str_new(b"").as_value(),
-    }
+fn md_pre_match(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
+    Ok(match state.groups.first().copied().flatten() {
+        Some((begin, _)) => mrb.str_new(&state.subject.as_bytes()[..begin])?.as_value(),
+        None => mrb.str_new_static(b"").as_value(),
+    })
 }
 
-fn md_post_match(mrb: &Mrb, state: &MatchState) -> Value {
-    match state.groups.first().copied().flatten() {
-        Some((_, end)) => mrb.str_new(&state.subject.as_bytes()[end..]).as_value(),
-        None => mrb.str_new(b"").as_value(),
-    }
+fn md_post_match(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
+    Ok(match state.groups.first().copied().flatten() {
+        Some((_, end)) => mrb.str_new(&state.subject.as_bytes()[end..])?.as_value(),
+        None => mrb.str_new_static(b"").as_value(),
+    })
 }
 
-fn md_string(mrb: &Mrb, state: &MatchState) -> Value {
-    mrb.str_new(state.subject.as_bytes()).as_value()
+fn md_string(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
+    Ok(mrb.str_new(state.subject.as_bytes())?.as_value())
 }
 
 fn md_regexp(mrb: &Mrb, rb_self: Obj<MatchState>) -> Result<Value, Error> {
@@ -266,11 +269,11 @@ fn md_to_a(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
 fn to_a(mrb: &Mrb, state: &MatchState) -> Result<RArray, Error> {
     let all = mrb.ary_new();
     for index in 0..state.groups.len() {
-        all.push(mrb, group_str(mrb, state, index))?;
+        all.push(mrb, group_str(mrb, state, index)?)?;
     }
     Ok(all)
 }
 
-fn md_to_s(mrb: &Mrb, state: &MatchState) -> Value {
+fn md_to_s(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
     group_str(mrb, state, 0)
 }

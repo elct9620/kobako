@@ -116,7 +116,7 @@ fn kernel_warn(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         text.extend_from_slice(unsafe { line.as_slice(mrb) });
         Ok(())
     })?;
-    let text = mrb.str_new(&text).as_value();
+    let text = mrb.str_new(&text)?.as_value();
     global(mrb, c"$stderr")?.funcall::<_, _, Value>(mrb, c"write", [text])?;
     Ok(qnil().as_value())
 }

@@ -34,9 +34,9 @@ fn evaluate<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Result<Ou
     // array when scripts are loaded via the bare `mrb_load_nstring`.
     let filename = c"(eval)";
     let result = {
-        let cxt = Ccontext::new(mrb, filename)
-            .ok_or_else(|| panic::boot_panic(boot::CONTEXT_FAILED_MESSAGE))?;
-        cxt.load_nstring(source)
+        let mut cxt =
+            Ccontext::new(mrb).ok_or_else(|| panic::boot_panic(boot::CONTEXT_FAILED_MESSAGE))?;
+        cxt.filename(filename).load_nstring(source)
         // `cxt` drops here — `mrb_ccontext_free` runs automatically.
     };
 

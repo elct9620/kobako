@@ -37,7 +37,7 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     use beni::Module;
 
     let file = mrb.define_class(c"File", io)?;
-    file.const_set(mrb, c"SEPARATOR", mrb.str_new(b"/").as_value())?;
+    file.const_set(mrb, c"SEPARATOR", mrb.str_new_static(b"/").as_value())?;
     mode::define_constants(mrb, file, io)?;
     file.define_method(mrb, c"initialize", beni::method!(file_initialize, -1))?;
     file.define_method(mrb, c"path", beni::method!(file_path, 0))?;
@@ -156,11 +156,13 @@ fn file_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error
     Ok(())
 }
 
-fn file_path(mrb: &Mrb, self_: Value) -> Value {
-    match Stream::state(mrb, self_).and_then(|state| state.path) {
-        Some(path) => mrb.str_new(path.as_bytes()).as_value(),
-        None => qnil().as_value(),
-    }
+fn file_path(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
+    Ok(
+        match Stream::state(mrb, self_).and_then(|state| state.path) {
+            Some(path) => mrb.str_new(path.as_bytes())?.as_value(),
+            None => qnil().as_value(),
+        },
+    )
 }
 
 fn file_size(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
@@ -251,7 +253,7 @@ fn with_opened(
 /// `rb_io_s_write` ensures.
 fn file_s_write(mrb: &Mrb, file: Value, path: Value, data: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.write")?;
-    let mode = mrb.str_new(b"w").as_value();
+    let mode = mrb.str_new_static(b"w").as_value();
     close_after(mrb, file.funcall(mrb, c"new", [path, mode])?, |opened| {
         opened.funcall(mrb, c"write", [data])
     })
@@ -327,7 +329,7 @@ fn path_bytes_of(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
 fn file_s_join(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let mut within = Vec::new();
     let joined = join_parts(mrb, args, &mut within)?;
-    Ok(mrb.str_new(&joined).as_value())
+    Ok(mrb.str_new(&joined)?.as_value())
 }
 
 fn join_parts(mrb: &Mrb, parts: &[Value], within: &mut Vec<i64>) -> Result<Vec<u8>, Error> {
@@ -401,7 +403,7 @@ fn file_s_basename(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Er
             base.truncate(base.len() - suffix.len());
         }
     }
-    Ok(mrb.str_new(&base).as_value())
+    Ok(mrb.str_new(&base)?.as_value())
 }
 
 fn file_s_dirname(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
@@ -414,12 +416,12 @@ fn file_s_dirname(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> 
         None => b".",
     };
     let dir: &[u8] = if dir.is_empty() { b"/" } else { dir };
-    Ok(mrb.str_new(dir).as_value())
+    Ok(mrb.str_new(dir)?.as_value())
 }
 
 fn file_s_extname(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
     let path = path_bytes_of(mrb, path)?;
     let base = last_component_of(&path);
     let ext = extname_start_of(base).map_or(&b""[..], |dot| &base[dot..]);
-    Ok(mrb.str_new(ext).as_value())
+    Ok(mrb.str_new(ext)?.as_value())
 }

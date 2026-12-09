@@ -207,7 +207,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
     // holds, which the image is baked without asking.
     descriptors::remember(0);
     let stdin_val = new(mrb, io, &[0i32.into_value(mrb)])?;
-    let mode_str = mrb.str_new(b"w").as_value();
+    let mode_str = mrb.str_new_static(b"w").as_value();
     let stdout_val = new(mrb, io, &[1i32.into_value(mrb), mode_str])?;
     let stderr_val = new(mrb, io, &[2i32.into_value(mrb), mode_str])?;
     // Only `STDERR` starts synchronous, as CRuby's; every write goes straight
@@ -246,8 +246,8 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
         return Ok(());
     };
     if descriptors::is_channel(fd) {
-        let mode = Vec::<u8>::from_value(mode).ok_or_else(|| errno::type_error(mrb, mode))?;
-        if mode != b"w" {
+        let mode = RString::from_value(mode).ok_or_else(|| errno::type_error(mrb, mode))?;
+        if crate::convert::bytes_of(mrb, mode) != b"w" {
             return Err(argument_error(mrb, "kobako IO only supports mode \"w\""));
         }
     } else {
@@ -407,7 +407,7 @@ pub(crate) fn puts_lines(
     emit: &mut dyn FnMut(Value) -> Result<(), Error>,
 ) -> Result<(), Error> {
     if args.is_empty() {
-        return emit(mrb.str_new(b"\n").as_value());
+        return emit(mrb.str_new_static(b"\n").as_value());
     }
     let mut within = Vec::new();
     for &val in args {
@@ -427,7 +427,7 @@ fn puts_one(
     if let Some(ary) = RArray::from_value(val) {
         let id = val.object_id();
         if within.contains(&id) {
-            return line_of(mrb, mrb.str_new(b"[...]").as_value(), emit);
+            return line_of(mrb, mrb.str_new_static(b"[...]").as_value(), emit);
         }
         within.push(id);
         // Walk the C-level slots, never a Ruby `#each`: a hostile Array
@@ -454,7 +454,7 @@ fn line_of(
     let ends_nl = unsafe { s.as_slice(mrb) }.last() == Some(&b'\n');
     emit(s.as_value())?;
     if !ends_nl {
-        emit(mrb.str_new(b"\n").as_value())?;
+        emit(mrb.str_new_static(b"\n").as_value())?;
     }
     Ok(())
 }
@@ -477,7 +477,7 @@ pub(crate) fn printf_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<(), Err
 /// written, as CRuby's `NUM2CHR` reads one.
 fn io_putc(mrb: &Mrb, self_: Value, obj: Value) -> Result<Value, Error> {
     if let Some(byte) = to_putc_byte(mrb, obj)? {
-        write_one(mrb, self_, mrb.str_new(&[byte]).as_value())?;
+        write_one(mrb, self_, mrb.str_new(&[byte])?.as_value())?;
     }
     Ok(obj)
 }
@@ -511,13 +511,13 @@ pub(crate) fn p_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<Value, Error
     for &val in args {
         let _scope = mrb.arena_scope();
         let insp: Value = val.funcall(mrb, c"inspect", ())?;
-        let nl = mrb.str_new(b"\n").as_value();
+        let nl = mrb.str_new_static(b"\n").as_value();
         out.funcall::<_, _, Value>(mrb, c"write", [insp, nl])?;
     }
     Ok(match args {
         [] => qnil().as_value(),
         [only] => *only,
-        _ => mrb.ary_new_from_values(args).as_value(),
+        _ => mrb.ary_new_from_values(args)?.as_value(),
     })
 }
 

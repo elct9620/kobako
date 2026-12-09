@@ -42,36 +42,28 @@ pub(super) fn finalize(
 /// The derived globals are views of `$~`, so every path that sets `$~`
 /// refreshes them from this one routine.
 fn set_derived(mrb: &Mrb, subject: &str, groups: &[Option<(usize, usize)>]) {
+    // A slice of a subject the guest already holds stays within the string
+    // length limit, so a slice that cannot be made never arises.
+    let slice = |bytes: &[u8]| mrb.str_new(bytes).ok().map(|text| text.as_value());
+    let subject = subject.as_bytes();
     let whole = groups.first().copied().flatten();
-    set_global(
-        mrb,
-        c"$&",
-        whole.map(|(s, e)| mrb.str_new(&subject.as_bytes()[s..e]).as_value()),
-    );
-    set_global(
-        mrb,
-        c"$`",
-        whole.map(|(s, _)| mrb.str_new(&subject.as_bytes()[..s]).as_value()),
-    );
-    set_global(
-        mrb,
-        c"$'",
-        whole.map(|(_, e)| mrb.str_new(&subject.as_bytes()[e..]).as_value()),
-    );
+    set_global(mrb, c"$&", whole.and_then(|(s, e)| slice(&subject[s..e])));
+    set_global(mrb, c"$`", whole.and_then(|(s, _)| slice(&subject[..s])));
+    set_global(mrb, c"$'", whole.and_then(|(_, e)| slice(&subject[e..])));
     // $+ is the last capture group that participated (MRI semantics): the
     // highest-numbered non-nil group, nil when the pattern has no groups.
     let last_group = groups.iter().skip(1).rev().find_map(|group| *group);
     set_global(
         mrb,
         c"$+",
-        last_group.map(|(s, e)| mrb.str_new(&subject.as_bytes()[s..e]).as_value()),
+        last_group.and_then(|(s, e)| slice(&subject[s..e])),
     );
     for (i, name) in NUMBERED_GLOBALS.iter().enumerate() {
         let value = groups
             .get(i + 1)
             .copied()
             .flatten()
-            .map(|(s, e)| mrb.str_new(&subject.as_bytes()[s..e]).as_value());
+            .and_then(|(s, e)| slice(&subject[s..e]));
         set_global(mrb, name, value);
     }
 }

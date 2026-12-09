@@ -85,7 +85,7 @@ pub(super) fn fill(mrb: &Mrb, outbuf: Option<Value>, read: Value) -> Result<Valu
         return Ok(read);
     };
     let filling = match read.is_nil() {
-        true => mrb.str_new(b"").as_value(),
+        true => mrb.str_new_static(b"").as_value(),
         false => read,
     };
     outbuf.funcall::<_, _, Value>(mrb, c"replace", [filling])?;
@@ -99,12 +99,8 @@ pub(super) fn fill(mrb: &Mrb, outbuf: Option<Value>, read: Value) -> Result<Valu
 /// without one, into `outbuf` when given, as CRuby's `IO#read` does; `nil` at
 /// the end when a length was asked for.
 fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (length, outbuf) = match args {
-        [] => (None, None),
-        [length] => (Some(*length), None),
-        [length, outbuf] => (Some(*length), Some(*outbuf)),
-        _ => return Err(Error::argnum(mrb, args.len(), 0, 2)),
-    };
+    mrb.check_arity(args.len(), 0..=2)?;
+    let (length, outbuf) = (args.first().copied(), args.get(1).copied());
     // CRuby's `io_read` takes the open stream before the buffer when no length
     // is given, and the length and the buffer before the stream otherwise.
     let (length, outbuf, source) = match length.filter(|v| !v.is_nil()) {
@@ -128,7 +124,7 @@ fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
     }
     let answer = match read.is_empty() && length.is_some_and(|length| length > 0) {
         true => qnil().as_value(),
-        false => mrb.str_new(&read).as_value(),
+        false => mrb.str_new(&read)?.as_value(),
     };
     fill(mrb, outbuf, answer)
 }
@@ -157,11 +153,8 @@ fn read_partial(
     wait: Wait,
     exception: bool,
 ) -> Result<Value, Error> {
-    let (maxlen, outbuf) = match args {
-        [maxlen] => (*maxlen, None),
-        [maxlen, outbuf] => (*maxlen, Some(*outbuf)),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
-    };
+    mrb.check_arity(args.len(), 1..=2)?;
+    let (maxlen, outbuf) = (args[0], args.get(1).copied());
     // `readpartial` reads its length as `io_getpartial` does, and
     // `read_nonblock` as `rsock_read_nonblock` sizes its buffer.
     let maxlen = match wait {
@@ -178,10 +171,10 @@ fn read_partial(
         Wait::DontWait => open_socket_of(mrb, self_)?,
     };
     if maxlen == 0 {
-        return fill(mrb, outbuf, mrb.str_new(b"").as_value());
+        return fill(mrb, outbuf, mrb.str_new_static(b"").as_value());
     }
     match read_some(mrb, source, maxlen, wait)? {
-        Poll::Ready(Some(bytes)) => fill(mrb, outbuf, mrb.str_new(&bytes).as_value()),
+        Poll::Ready(Some(bytes)) => fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value()),
         Poll::Ready(None) if !exception => fill(mrb, outbuf, qnil().as_value()),
         Poll::Ready(None) => {
             fill(mrb, outbuf, qnil().as_value())?;
@@ -224,7 +217,7 @@ fn socket_gets(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
 fn socket_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let line_args = line_args_of(mrb, args)?;
     match take_line(mrb, reader_of(mrb, self_)?, &line_args)? {
-        Some(line) => Ok(mrb.str_new(&line).as_value()),
+        Some(line) => Ok(mrb.str_new(&line)?.as_value()),
         None => Err(eof_error(mrb)),
     }
 }
@@ -253,7 +246,7 @@ fn take_char(mrb: &Mrb, source: &dyn SocketIo) -> Result<Option<Vec<u8>>, Error>
 /// `getc` answers the next character, `nil` at the end.
 fn socket_getc(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     Ok(match take_char(mrb, reader_of(mrb, self_)?)? {
-        Some(char) => mrb.str_new(&char).as_value(),
+        Some(char) => mrb.str_new(&char)?.as_value(),
         None => qnil().as_value(),
     })
 }
@@ -261,7 +254,7 @@ fn socket_getc(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `readchar` answers the next character, raising `EOFError` at the end.
 fn socket_readchar(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     match take_char(mrb, reader_of(mrb, self_)?)? {
-        Some(char) => Ok(mrb.str_new(&char).as_value()),
+        Some(char) => Ok(mrb.str_new(&char)?.as_value()),
         None => Err(eof_error(mrb)),
     }
 }
@@ -289,7 +282,7 @@ fn socket_each_char(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let source = reader_of(mrb, self_)?;
     while let Some(char) = take_char(mrb, source)? {
         let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(&char).as_value()])?;
+        block.call::<_, Value>(mrb, [mrb.str_new(&char)?.as_value()])?;
     }
     Ok(self_)
 }

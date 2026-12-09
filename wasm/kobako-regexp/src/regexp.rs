@@ -26,8 +26,8 @@ use beni::typed_data::Obj;
 use beni::value::qnil;
 use beni::value::Lazy;
 use beni::{
-    DataType, Error, IntoValue, Mrb, Proc, Qfalse, Qtrue, RClass, RString, Symbol, TryConvert,
-    TypedData, Value,
+    DataType, Error, Integer, IntoValue, Mrb, Proc, Qfalse, Qtrue, RClass, RString, Symbol,
+    TryConvert, TypedData, Value,
 };
 use lru::LruCache;
 use std::cell::RefCell;
@@ -103,15 +103,15 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.const_set(mrb, c"EXTENDED", translate::EXTENDED)?;
     cls.const_set(mrb, c"MULTILINE", translate::MULTILINE)?;
 
-    cls.define_singleton_method(mrb, c"new", beni::method!(rx_compile, 1, 1))?;
-    cls.define_singleton_method(mrb, c"compile", beni::method!(rx_compile, 1, 1))?;
+    cls.define_singleton_method(mrb, c"new", beni::method!(rx_compile, -1))?;
+    cls.define_singleton_method(mrb, c"compile", beni::method!(rx_compile, -1))?;
     cls.define_singleton_method(mrb, c"escape", beni::method!(rx_escape, 1))?;
     cls.define_singleton_method(mrb, c"quote", beni::method!(rx_escape, 1))?;
     cls.define_singleton_method(mrb, c"last_match", beni::method!(rx_last_match, 0))?;
     cls.define_singleton_method(mrb, c"last_match=", beni::method!(rx_set_last_match, 1))?;
 
-    cls.define_method(mrb, c"match", beni::method!(rx_match, 1, 1))?;
-    cls.define_method(mrb, c"match?", beni::method!(rx_match_p, 1, 1))?;
+    cls.define_method(mrb, c"match", beni::method!(rx_match, -1))?;
+    cls.define_method(mrb, c"match?", beni::method!(rx_match_p, -1))?;
     cls.define_method(mrb, c"=~", beni::method!(rx_eqtilde, 1))?;
     cls.define_method(mrb, c"===", beni::method!(rx_eqq, 1))?;
     cls.define_method(mrb, c"source", beni::method!(rx_source, 0))?;
@@ -144,12 +144,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
 /// The Sandbox's timeout and memory limit still bound every pattern.
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
-fn rx_compile(
-    mrb: &Mrb,
-    _self: Value,
-    pattern: Value,
-    options: Option<Value>,
-) -> Result<Value, Error> {
+fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+    let (pattern, options) = crate::args::one_and_optional(mrb, args)?;
     // A pattern keeps its own source and options; MRI ignores any given
     // alongside.
     if let Some(state) = read_state(mrb, pattern) {
@@ -211,8 +207,8 @@ fn parse_options(mrb: &Mrb, flags: Option<Value>) -> Result<i64, Error> {
     let Some(value) = flags else {
         return Ok(0);
     };
-    if let Some(mask) = i64::from_value(value) {
-        Ok(mask)
+    if let Some(mask) = Integer::from_value(value) {
+        mask.to_i64(mrb)
     } else if RString::from_value(value).is_some() {
         let flags = to_text(mrb, value)?;
         translate::parse_flag_string(&flags)
@@ -249,7 +245,8 @@ pub(crate) fn integer_arg(mrb: &Mrb, arg: Option<Value>) -> Result<i64, Error> {
 
 /// The position is read before the subject, so a nil subject still refuses
 /// one that is no Integer, as in CRuby.
-fn rx_match(mrb: &Mrb, self_: Value, arg: Value, pos: Option<Value>) -> Result<Value, Error> {
+fn rx_match(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (arg, pos) = crate::args::one_and_optional(mrb, args)?;
     let block = crate::args::block(mrb)?;
     let pos = integer_arg(mrb, pos)?;
     if arg.is_nil() {
@@ -271,7 +268,8 @@ pub(crate) fn yield_match(mrb: &Mrb, md: Value, block: Option<Proc>) -> Result<V
     }
 }
 
-fn rx_match_p(mrb: &Mrb, self_: Value, arg: Value, pos: Option<Value>) -> Result<bool, Error> {
+fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
+    let (arg, pos) = crate::args::one_and_optional(mrb, args)?;
     let pos = integer_arg(mrb, pos)?;
     if arg.is_nil() {
         return Ok(false);
@@ -312,8 +310,8 @@ fn rx_eqq(mrb: &Mrb, self_: Value, arg: Value) -> Result<bool, Error> {
     Ok(!do_match(mrb, self_, subject, 0)?.is_nil())
 }
 
-fn rx_source(mrb: &Mrb, state: &RegexpState) -> Value {
-    mrb.str_new(state.source.as_bytes()).as_value()
+fn rx_source(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
+    Ok(mrb.str_new(state.source.as_bytes())?.as_value())
 }
 
 fn rx_options(mrb: &Mrb, state: &RegexpState) -> Value {
@@ -333,7 +331,7 @@ fn rx_named_captures(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
         }
         map.aset(
             mrb,
-            mrb.str_new(name.as_bytes()).as_value(),
+            mrb.str_new(name.as_bytes())?.as_value(),
             array.as_value(),
         )?;
     }
@@ -346,7 +344,7 @@ fn rx_names(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     };
     let names = mrb.ary_new();
     for (name, _) in named_groups(state) {
-        names.push(mrb, mrb.str_new(name.as_bytes()).as_value())?;
+        names.push(mrb, mrb.str_new(name.as_bytes())?.as_value())?;
     }
     Ok(names.as_value())
 }
@@ -383,24 +381,21 @@ pub(crate) fn group_of_name(indexes: &[usize], took_part: impl Fn(usize) -> bool
         .copied()
 }
 
-fn rx_inspect(mrb: &Mrb, self_: Value) -> Value {
+fn rx_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let Some(state) = read_state(mrb, self_) else {
-        return qnil().as_value();
+        return Ok(qnil().as_value());
     };
-    mrb.str_new(
-        format!(
-            "/{}/{}",
-            render::inspect_source(&state.source),
-            render::enabled_flags(state.options)
-        )
-        .as_bytes(),
-    )
-    .as_value()
+    let text = format!(
+        "/{}/{}",
+        render::inspect_source(&state.source),
+        render::enabled_flags(state.options)
+    );
+    Ok(mrb.str_new(text.as_bytes())?.as_value())
 }
 
-fn rx_to_s(mrb: &Mrb, self_: Value) -> Value {
+fn rx_to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let Some(state) = read_state(mrb, self_) else {
-        return qnil().as_value();
+        return Ok(qnil().as_value());
     };
     let (options, body) = match render::lift_inline_group(&state.source) {
         Some((enabled, disabled, inner)) => ((state.options | enabled) & !disabled, inner),
@@ -412,7 +407,7 @@ fn rx_to_s(mrb: &Mrb, self_: Value) -> Value {
     } else {
         format!("(?{on}-{off}:{body})")
     };
-    mrb.str_new(text.as_bytes()).as_value()
+    Ok(mrb.str_new(text.as_bytes())?.as_value())
 }
 
 fn rx_eq(mrb: &Mrb, self_: Value, arg: Value) -> bool {
@@ -437,7 +432,7 @@ fn rx_set_last_match(mrb: &Mrb, _self: Value, value: Value) -> Value {
 
 fn rx_escape(mrb: &Mrb, _self: Value, text: Value) -> Result<Value, Error> {
     Ok(mrb
-        .str_new(render::escape_str(&string_or_symbol_text(mrb, text)?).as_bytes())
+        .str_new(render::escape_str(&string_or_symbol_text(mrb, text)?).as_bytes())?
         .as_value())
 }
 
@@ -520,7 +515,10 @@ pub(crate) fn to_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
         Some(string) => string,
         None => {
             let text = val.funcall(mrb, c"to_s", ())?;
-            RString::from_value(text).unwrap_or_else(|| val.any_to_s(mrb))
+            match RString::from_value(text) {
+                Some(text) => text,
+                None => val.any_to_s(mrb)?,
+            }
         }
     };
     to_chars(mrb, string)
@@ -530,7 +528,7 @@ pub(crate) fn to_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
 /// than read as an empty string, where an empty subject silently matches
 /// nothing and an empty pattern silently matches everywhere.
 fn to_chars(mrb: &Mrb, string: RString) -> Result<String, Error> {
-    String::from_value(string.as_value()).ok_or_else(|| not_text(mrb))
+    string.to_string(mrb).map_err(|_| not_text(mrb))
 }
 
 fn not_text(mrb: &Mrb) -> Error {

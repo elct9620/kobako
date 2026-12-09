@@ -235,11 +235,8 @@ fn events_and_timeout_of(mrb: &Mrb, args: &[Value]) -> Result<(i64, Option<Value
 /// timeout, the IO's way checked before its buffer, as CRuby's
 /// `rb_io_check_readable` comes before `rb_io_read_pending`.
 fn wait_for(mrb: &Mrb, self_: Value, args: &[Value], event: i64) -> Result<Value, Error> {
-    let timeout = match args {
-        [] => None,
-        [timeout] => Some(*timeout),
-        _ => return Err(Error::argnum(mrb, args.len(), 0, 1)),
-    };
+    mrb.check_arity(args.len(), 0..=1)?;
+    let timeout = args.first().copied();
     let targets = targets_of(mrb, self_, event)?;
     if event == IO_READABLE && socket::holds_buffered(mrb, self_) {
         return Ok(true.into_value(mrb));

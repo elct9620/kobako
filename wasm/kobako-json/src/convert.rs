@@ -21,7 +21,9 @@
 use crate::errors::{generator_error, key_added_error, parser_error};
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{Error, Integer, IntoValue, Mrb, Qfalse, Qtrue, RArray, RHash, RString, Symbol, Value};
+use beni::{
+    Error, Float, Integer, IntoValue, Mrb, Qfalse, Qtrue, RArray, RHash, RString, Symbol, Value,
+};
 use serde_json::{Map, Number, Value as JsonValue};
 
 /// The maximum container nesting `generate` accepts. serde_json's parse
@@ -35,7 +37,7 @@ pub(crate) fn decode(mrb: &Mrb, json: &JsonValue, symbolize: bool) -> Result<Val
         JsonValue::Null => Ok(qnil().as_value()),
         JsonValue::Bool(b) => Ok(b.into_value(mrb)),
         JsonValue::Number(n) => decode_number(mrb, n),
-        JsonValue::String(s) => Ok(mrb.str_new(s.as_bytes()).as_value()),
+        JsonValue::String(s) => Ok(mrb.str_new(s.as_bytes())?.as_value()),
         JsonValue::Array(items) => {
             let ary = mrb.ary_new();
             for item in items {
@@ -48,7 +50,7 @@ pub(crate) fn decode(mrb: &Mrb, json: &JsonValue, symbolize: bool) -> Result<Val
         JsonValue::Object(map) => {
             let hash = mrb.hash_new();
             for (k, v) in map {
-                let key = decode_key(mrb, k, symbolize);
+                let key = decode_key(mrb, k, symbolize)?;
                 let val = decode(mrb, v, symbolize)?;
                 // Fresh hash, never frozen — the set cannot raise.
                 let _ = hash.aset(mrb, key, val);
@@ -80,20 +82,20 @@ fn decode_number(mrb: &Mrb, n: &Number) -> Result<Value, Error> {
     }
     // beni builds no Integer wider than 128 bits from text, so the
     // interpreter reads the digits serde has already validated.
-    mrb.str_new(literal.as_bytes())
+    mrb.str_new(literal.as_bytes())?
         .as_value()
         .funcall(mrb, c"to_i", ())
 }
 
 /// Interning routes through `String#to_sym` rather than a `CStr`, so a key
 /// carrying a NUL interns intact.
-fn decode_key(mrb: &Mrb, key: &str, symbolize: bool) -> Value {
-    let s = mrb.str_new(key.as_bytes()).as_value();
-    if symbolize {
+fn decode_key(mrb: &Mrb, key: &str, symbolize: bool) -> Result<Value, Error> {
+    let s = mrb.str_new(key.as_bytes())?.as_value();
+    Ok(if symbolize {
         s.funcall(mrb, c"to_sym", ()).unwrap_or(s)
     } else {
         s
-    }
+    })
 }
 
 pub(crate) fn encode(mrb: &Mrb, val: Value, depth: usize) -> Result<JsonValue, Error> {
@@ -104,8 +106,8 @@ pub(crate) fn encode(mrb: &Mrb, val: Value, depth: usize) -> Result<JsonValue, E
     if let Some(int) = Integer::from_value(val) {
         return number_from_integer(mrb, int);
     }
-    if let Some(f) = f64::from_value(val) {
-        return number_from_f64(mrb, f);
+    if let Some(f) = Float::from_value(val) {
+        return number_from_f64(mrb, f.to_f64());
     }
     if val.is_nil() {
         return Ok(JsonValue::Null);
@@ -177,12 +179,12 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     // an error once a hook changes the pair count. A key the hook removed is
     // skipped and one it added is refused, as in CRuby.
     let size = hash.len();
-    let keys = hash.keys(mrb);
+    let keys = hash.keys(mrb)?;
     let mut map = Map::with_capacity(size);
     for key in keys.entries(mrb) {
-        // `contains_key` and `aref` are the C lookups, not a Ruby `[]`
+        // `has_key` and `aref` are the C lookups, not a Ruby `[]`
         // dispatch; a key whose own `hash` raises still reads as present.
-        if !hash.contains_key(mrb, key).unwrap_or(true) {
+        if !hash.has_key(mrb, key).unwrap_or(true) {
             continue;
         }
         let value = hash.aref(mrb, key).unwrap_or(qnil().as_value());
@@ -196,7 +198,7 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     // keys still present.
     let kept = keys
         .entries(mrb)
-        .filter(|&key| hash.contains_key(mrb, key).unwrap_or(true))
+        .filter(|&key| hash.has_key(mrb, key).unwrap_or(true))
         .count();
     if hash.len() > kept {
         return Err(key_added_error(mrb));
@@ -212,7 +214,7 @@ fn encode_key(mrb: &Mrb, key: Value) -> Result<String, Error> {
     if let Some(int) = Integer::from_value(key) {
         return integer_digits(mrb, int);
     }
-    if f64::from_value(key).is_some() {
+    if Float::from_value(key).is_some() {
         return Ok(key.to_string(mrb));
     }
     if key.is_nil() {
@@ -251,8 +253,8 @@ fn encode_via_as_json(mrb: &Mrb, val: Value, depth: usize) -> Result<JsonValue, 
 /// JSON text is UTF-8, so a non-UTF-8 byte sequence is refused rather than
 /// lossily transcoded.
 fn utf8_string(mrb: &Mrb, s: RString) -> Result<String, Error> {
-    let bytes = Vec::<u8>::from_value(s.as_value())
-        .ok_or_else(|| generator_error(mrb, "string is not valid UTF-8"))?;
+    // SAFETY: the bytes are copied out before any other mruby call.
+    let bytes = unsafe { s.as_slice(mrb) }.to_vec();
     String::from_utf8(bytes).map_err(|_| generator_error(mrb, "string is not valid UTF-8"))
 }
 

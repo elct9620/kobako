@@ -254,17 +254,14 @@ fn int_of(mrb: &Mrb, (level, protocol): (i32, i32), bytes: &[u8]) -> Result<i32,
 /// takes the open IO before reading its arguments.
 fn socket_setsockopt(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let socket = open_socket_of(mrb, self_)?;
-    let (level, optname, data) = match args {
-        [option] => {
-            let option = SockOption::of(mrb, *option)?;
-            (option.level, option.optname, option.data.clone())
-        }
-        [level, optname, value] => {
-            let level = level_of(mrb, *level)?;
-            let optname = optname_of(mrb, level, *optname)?;
-            (level, optname, data_of(mrb, *value)?)
-        }
-        _ => return Err(Error::argnum(mrb, args.len(), 3, 3)),
+    let (level, optname, data) = if let [option] = args {
+        let option = SockOption::of(mrb, *option)?;
+        (option.level, option.optname, option.data.clone())
+    } else {
+        mrb.check_arity(args.len(), 3..=3)?;
+        let level = level_of(mrb, args[0])?;
+        let optname = optname_of(mrb, level, args[1])?;
+        (level, optname, data_of(mrb, args[2])?)
     };
     let int = int_of(mrb, (level, socket.kind().1 as i32), &data)?;
     let option = (level, optname);
@@ -600,7 +597,7 @@ fn option_optname(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn option_data(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok(mrb.str_new(&SockOption::of(mrb, self_)?.data).as_value())
+    Ok(mrb.str_new(&SockOption::of(mrb, self_)?.data)?.as_value())
 }
 
 fn option_int(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
@@ -646,9 +643,9 @@ fn option_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         option.int(mrb),
     ) {
         (true, Ok(int)) => int.to_string(),
-        _ => mrb.str_new(&option.data).as_value().inspect(mrb),
+        _ => mrb.str_new(&option.data)?.as_value().inspect(mrb),
     };
     Ok(mrb
-        .str_new(format!("#<Socket::Option: {family} {names} {value}>").as_bytes())
+        .str_new(format!("#<Socket::Option: {family} {names} {value}>").as_bytes())?
         .as_value())
 }

@@ -10,7 +10,7 @@
 use std::ffi::CStr;
 
 use beni::prelude::*;
-use beni::{Error, Mrb, Proc, RHash, Value};
+use beni::{Error, Float, Integer, Mrb, Proc, RHash, RString, Value};
 use kobako_core::{enter_span, exit_span};
 use kobako_transport::envelope::{span, FieldValue, SpanExit};
 
@@ -41,7 +41,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
     let payload = payload.unwrap_or_else(|| mrb.hash_new());
     // A key that cannot be read names no field kobako writes; the exit leaves
     // it out and counts it.
-    for key in payload.keys(mrb).entries(mrb) {
+    for key in payload.keys(mrb)?.entries(mrb) {
         let Ok(key) = key_name_of(mrb, key) else {
             continue;
         };
@@ -95,8 +95,9 @@ fn key_name_of(mrb: &Mrb, key: Value) -> Result<String, Error> {
 /// trace.
 fn text_of(mrb: &Mrb, value: Value, method: &CStr) -> Result<String, Error> {
     let text: Value = value.funcall(mrb, method, ())?;
-    match Vec::<u8>::from_value(text) {
-        Some(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+    match RString::from_value(text) {
+        // SAFETY: the bytes are copied out before any other mruby call.
+        Some(text) => Ok(String::from_utf8_lossy(unsafe { text.as_slice(mrb) }).into_owned()),
         None => Err(Error::new(
             mrb,
             mrb.exception_type_error()?,
@@ -108,7 +109,10 @@ fn text_of(mrb: &Mrb, value: Value, method: &CStr) -> Result<String, Error> {
 /// The payload's pairs in order, each value as the exit carries it, and how
 /// many pairs it left out because reading one raised.
 fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, OwnedFieldValue)>, u32) {
-    let keys = payload.keys(mrb).entries(mrb).collect::<Vec<_>>();
+    let Ok(keys) = payload.keys(mrb) else {
+        return (Vec::new(), u32::try_from(payload.len()).unwrap_or(u32::MAX));
+    };
+    let keys = keys.entries(mrb).collect::<Vec<_>>();
     let mut dropped_fields = 0;
     let fields = keys
         .into_iter()
@@ -131,11 +135,11 @@ impl OwnedFieldValue {
     /// the wire has no kind for travels as its `inspect`, so the trace still
     /// says what it was.
     fn from_value(mrb: &Mrb, value: Value) -> Result<Self, Error> {
-        if let Some(int) = i64::from_value(value) {
+        if let Some(int) = Integer::from_value(value).and_then(|int| int.to_i64(mrb).ok()) {
             return Ok(Self::Integer(int));
         }
-        if let Some(float) = f64::from_value(value) {
-            return Ok(Self::Float(float));
+        if let Some(float) = Float::from_value(value) {
+            return Ok(Self::Float(float.to_f64()));
         }
         Ok(match value.classname(mrb).as_str() {
             "NilClass" => Self::Nil,

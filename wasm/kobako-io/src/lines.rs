@@ -66,12 +66,12 @@ fn separator_and_limit_of(
         }
         Ok(!responds_to(mrb, value, "to_str")?)
     };
+    mrb.check_arity(args.len(), 0..=2)?;
     match args {
         [] => Ok((Some(b"\n".to_vec()), None)),
         [only] if is_limit(*only)? => Ok((Some(b"\n".to_vec()), limit_of(*only)?)),
         [separator] => Ok((separator_of(*separator)?, None)),
-        [separator, limit] => Ok((separator_of(*separator)?, limit_of(*limit)?)),
-        _ => Err(Error::argnum(mrb, args.len(), 0, 2)),
+        _ => Ok((separator_of(args[0])?, limit_of(args[1])?)),
     }
 }
 
@@ -93,7 +93,10 @@ pub(crate) fn gets<S: LineSource>(
 ) -> Result<Value, Error> {
     let line_args = line_args_of(mrb, args)?;
     let line = take_line(mrb, &mut source()?, &line_args)?;
-    Ok(line.map_or(qnil().as_value(), |line| mrb.str_new(&line).as_value()))
+    Ok(match line {
+        Some(line) => mrb.str_new(&line)?.as_value(),
+        None => qnil().as_value(),
+    })
 }
 
 /// `each_line(sep = $/, limit = nil, chomp: false) { |line| }`: yields each
@@ -110,7 +113,7 @@ pub(crate) fn each_line<S: LineSource>(
     let mut source = source()?;
     while let Some(line) = take_line(mrb, &mut source, &line_args)? {
         let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(&line).as_value()])?;
+        block.call::<_, Value>(mrb, [mrb.str_new(&line)?.as_value()])?;
     }
     Ok(self_)
 }
@@ -127,7 +130,7 @@ pub(crate) fn readlines<S: LineSource>(
     let mut source = source()?;
     let lines = mrb.ary_new();
     while let Some(line) = take_line(mrb, &mut source, &line_args)? {
-        lines.push(mrb, mrb.str_new(&line).as_value())?;
+        lines.push(mrb, mrb.str_new(&line)?.as_value())?;
     }
     Ok(lines.as_value())
 }

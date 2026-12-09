@@ -25,9 +25,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "beni"
-version = "0.27.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aae6ad9148b460cfc8cdba9ca888d068e723c657795f15b5d3698c1abaeeb86e"
+checksum = "61e18c9f4d1a1b7a0b9f32289ca20c69a997ddf18867151dd493e6bd175b1a26"
 dependencies = [
  "beni-macros",
  "beni-sys",
@@ -36,9 +36,9 @@ dependencies = [
 
 [[package]]
 name = "beni-macros"
-version = "0.27.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bd2a85913de64f03289a9d6871bcbf842e18e1590630e8d5ae5c3bbe6b93634"
+checksum = "11bb769259c6fc06282b5a3124f38469bfd00f746ef41b517c1c2b73df398bad"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -47,9 +47,9 @@ dependencies = [
 
 [[package]]
 name = "beni-sys"
-version = "0.27.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abc1c6e39ace2e5eafc7134e68ca3aba34ae3edbb52cecdda006284b21aa0638"
+checksum = "712b5d473882ba60d7aeb283437eca21302be0be56f3d2a0755abe2de67c8ae9"
 dependencies = [
  "bindgen",
  "cc",

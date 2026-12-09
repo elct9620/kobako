@@ -40,7 +40,7 @@ fn compile_source(kobako: &Kobako, name: &str, body: &str) -> Result<Vec<u8>, Pa
         locals: false,
     };
     boot::snippet_context(kobako, &filename)?
-        .compile(body.as_bytes())
+        .generate_code(body.as_bytes())
         .and_then(|program| program.dump(kobako.mrb(), options))
         .map_err(|err| load_panic(kobako, &filename, err))
 }
@@ -82,7 +82,7 @@ mod tests {
         for bytecode in bytecodes {
             // SAFETY: each blob is `compile_sources`' unmodified dump from
             // this same mruby release.
-            unsafe { mrb.load_irep(bytecode) }.map_err(|err| err.message(&mrb))?;
+            unsafe { mrb.load_irep::<beni::Value>(bytecode) }.map_err(|err| err.message(&mrb))?;
         }
         mrb.eval::<String>(script).map_err(|err| err.message(&mrb))
     }

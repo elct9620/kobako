@@ -4,7 +4,7 @@ use core::ffi::c_int;
 use std::ffi::CStr;
 
 use beni::prelude::*;
-use beni::{Error, Integer, Module, Mrb, RClass, Value};
+use beni::{Error, Integer, Module, Mrb, RClass, RString, Value};
 
 use crate::errno;
 use crate::errno::argument_error;
@@ -51,8 +51,11 @@ pub(crate) fn open_flags(mrb: &Mrb, mode: Option<Value>, path: &str) -> Result<c
         None => RDONLY,
         Some(mode) => match Integer::from_value(mode) {
             Some(flags) => flags.to_i64(mrb)?,
-            None => match Vec::<u8>::from_value(mode) {
-                Some(mode) => from_string(mrb, &String::from_utf8_lossy(&mode))?,
+            None => match RString::from_value(mode) {
+                Some(mode) => {
+                    let mode = crate::convert::bytes_of(mrb, mode);
+                    from_string(mrb, &String::from_utf8_lossy(&mode))?
+                }
                 None => return Err(errno::type_error(mrb, mode)),
             },
         },

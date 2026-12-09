@@ -13,7 +13,7 @@ GEM
       console (~> 1.29)
       fiber-annotation
       io-event (~> 1.21)
-    beni (0.27.0)
+    beni (0.30.0)
       rake (~> 13.0)
     concurrent-ruby (1.3.8)
     console (1.38.0)
@@ -147,7 +147,7 @@ PLATFORMS
 
 DEPENDENCIES
   async (~> 2.46)
-  beni (~> 0.27.0)
+  beni (~> 0.30.0)
   fiddle (~> 1.1)
   irb
   kobako!
@@ -162,7 +162,7 @@ DEPENDENCIES
 CHECKSUMS
   ast (2.4.3) sha256=954615157c1d6a382bc27d690d973195e79db7f55e9765ac7c481c60bdb4d383
   async (2.46.0) sha256=34f984733dbf63a997376346451ec995e858cacc3105e86ccfeaf8877b4f490b
-  beni (0.27.0) sha256=ce01431d0abe0884fba6283a2181daa1a9e7d8a88f9266a2cd76dbfaea7c3d10
+  beni (0.30.0) sha256=45b9b7e92ec49a2a7c4637eb496281fac1327e918690366f11312470b3b48af3
   bundler (4.0.12) sha256=7f8b757d28dfb636e7b24fba2344ac6dd13b5b24f4b46d62573d483f211825ac
   concurrent-ruby (1.3.8) sha256=b2f1be836e968ccc78ccfce277ea79c72a88633f22306782c16ff23fb415d1e1
   console (1.38.0) sha256=35b82f59130e95e9be6b832d9e539c8b3988fc192e4a8e9a86ab4922f44ad5de

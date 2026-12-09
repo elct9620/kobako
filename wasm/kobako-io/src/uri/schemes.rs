@@ -6,7 +6,7 @@
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{
-    Error, IntoValue, Module, Mrb, RArray, RClass, RHash, RModule, Symbol, TryConvert, Value,
+    Error, Module, Mrb, RArray, RClass, RHash, RModule, Symbol, TryConvert, TryIntoValue, Value,
 };
 
 use super::generic::{self, frozen_symbols, same, shown};
@@ -21,7 +21,7 @@ pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<(), Error> {
             mrb,
             uri.as_value(),
             c"register_scheme",
-            [name.into_value(mrb), class.as_value()],
+            [name.try_into_value(mrb)?, class.as_value()],
         )?;
         Ok(())
     };
@@ -74,7 +74,7 @@ fn components_hash(mrb: &Mrb, class: Value, given: Value) -> Result<RHash, Error
             }
         }
         (_, Some(given)) => {
-            for key in given.keys(mrb).entries(mrb).collect::<Vec<_>>() {
+            for key in given.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
                 let value: Value = given.aref(mrb, key)?;
                 hash.aset(mrb, key, cloned(mrb, value)?)?;
             }
@@ -130,7 +130,7 @@ fn request_uri(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     if !uri.starts_with('/') {
         uri.insert(0, '/');
     }
-    Ok(uri.into_value(mrb))
+    uri.try_into_value(mrb)
 }
 
 /// `authority`: the host, and its port where it is not the scheme's own.
@@ -140,14 +140,14 @@ fn http_authority(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     if same(mrb, port, send(mrb, self_, c"default_port", ())?)? {
         return Ok(host);
     }
-    Ok(format!("{}:{}", shown(mrb, host)?, shown(mrb, port)?).into_value(mrb))
+    format!("{}:{}", shown(mrb, host)?, shown(mrb, port)?).try_into_value(mrb)
 }
 
 /// `origin`: the scheme and authority.
 fn http_origin(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let scheme = shown(mrb, send(mrb, self_, c"scheme", ())?)?;
     let authority = shown(mrb, send(mrb, self_, c"authority", ())?)?;
-    Ok(format!("{scheme}://{authority}").into_value(mrb))
+    format!("{scheme}://{authority}").try_into_value(mrb)
 }
 
 fn init_file(mrb: &Mrb, uri: RModule, generic: RClass) -> Result<RClass, Error> {
@@ -177,7 +177,7 @@ fn init_file(mrb: &Mrb, uri: RModule, generic: RClass) -> Result<RClass, Error> 
 /// `set_host(v)`: no host or `localhost` as the empty host.
 fn file_set_host(mrb: &Mrb, self_: Value, host: Value) -> Result<Value, Error> {
     let host = match text_of(mrb, host)?.as_deref() {
-        None | Some("localhost") => "".into_value(mrb),
+        None | Some("localhost") => mrb.str_new_static(b"").as_value(),
         Some(_) => host,
     };
     ivar_set(mrb, self_, c"@host", host)?;

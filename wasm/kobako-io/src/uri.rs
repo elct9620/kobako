@@ -10,13 +10,15 @@ mod schemes;
 use beni::prelude::*;
 use beni::value::{qnil, Lazy};
 use beni::{
-    ArgList, Error, ExceptionClass, IntoValue, Module, Mrb, RArray, RClass, RHash, RModule,
-    RString, Symbol, TryConvert, Value,
+    ArgList, Error, ExceptionClass, Module, Mrb, RArray, RClass, RHash, RModule, RString, Symbol,
+    TryConvert, TryIntoValue, Value,
 };
 use iri_string::spec::UriSpec;
 use iri_string::types::UriReferenceStr;
 
-use crate::convert::{bytes_of, check_funcall, check_string_type, obj_as_bytes, string_value_of};
+use crate::convert::{
+    bytes_of, check_funcall, check_string_type, obj_as_bytes, string_bytes_of, string_value_of,
+};
 use crate::errno::{argument_error, to_error};
 use crate::io::split_options;
 
@@ -86,10 +88,10 @@ pub(super) fn text_of(mrb: &Mrb, value: Value) -> Result<Option<String>, Error> 
 }
 
 /// `text` as a String, or `nil`.
-pub(super) fn text(mrb: &Mrb, text: Option<&str>) -> Value {
+pub(super) fn text(mrb: &Mrb, text: Option<&str>) -> Result<Value, Error> {
     match text {
-        Some(text) => text.into_value(mrb),
-        None => qnil().as_value(),
+        Some(text) => text.try_into_value(mrb),
+        None => Ok(qnil().as_value()),
     }
 }
 
@@ -144,18 +146,18 @@ struct Components {
 }
 
 impl Components {
-    fn into_values(self, mrb: &Mrb) -> [Value; 9] {
-        [
-            text(mrb, self.scheme.as_deref()),
-            text(mrb, self.userinfo.as_deref()),
-            text(mrb, self.host.as_deref()),
-            text(mrb, self.port.as_deref()),
+    fn into_values(self, mrb: &Mrb) -> Result<[Value; 9], Error> {
+        Ok([
+            text(mrb, self.scheme.as_deref())?,
+            text(mrb, self.userinfo.as_deref())?,
+            text(mrb, self.host.as_deref())?,
+            text(mrb, self.port.as_deref())?,
             qnil().as_value(),
-            text(mrb, self.path.as_deref()),
-            text(mrb, self.opaque.as_deref()),
-            text(mrb, self.query.as_deref()),
-            text(mrb, self.fragment.as_deref()),
-        ]
+            text(mrb, self.path.as_deref())?,
+            text(mrb, self.opaque.as_deref())?,
+            text(mrb, self.query.as_deref())?,
+            text(mrb, self.fragment.as_deref())?,
+        ])
     }
 }
 
@@ -172,7 +174,7 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
             &format!("bad URI (is not URI?): {shown}"),
         ));
     };
-    let bytes = bytes_of(string);
+    let bytes = bytes_of(mrb, string);
     if !bytes.is_ascii() {
         let dumped = RString::try_convert(send(mrb, string.as_value(), c"dump", ())?, mrb)?;
         let message = format!("URI must be ascii only {}", dumped.to_string(mrb)?);
@@ -250,14 +252,14 @@ pub(super) fn is_scheme(text: &str) -> bool {
 }
 
 fn parser_split(mrb: &Mrb, _self: Value, uri: Value) -> Result<Value, Error> {
-    let parts = split(mrb, uri)?.into_values(mrb);
-    Ok(mrb.ary_new_from_values(&parts).as_value())
+    let parts = split(mrb, uri)?.into_values(mrb)?;
+    Ok(mrb.ary_new_from_values(&parts)?.as_value())
 }
 
 /// `parse(uri)`: the class `URI.for` picks for its scheme, built from its
 /// components and this parser.
 fn parser_parse(mrb: &Mrb, self_: Value, uri: Value) -> Result<Value, Error> {
-    let parts = split(mrb, uri)?.into_values(mrb);
+    let parts = split(mrb, uri)?.into_values(mrb)?;
     let mut arguments = parts.to_vec();
     arguments.push(self_);
     uri_for(mrb, mrb.module_get(c"URI")?.as_value(), &arguments)
@@ -309,12 +311,11 @@ fn kernel_uri(mrb: &Mrb, _self: Value, uri: Value) -> Result<Value, Error> {
 /// `NameError`, as CRuby's `const_defined?` lookup does.
 fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let (args, options) = split_options(args);
-    let Some((&scheme, arguments)) = args.split_first() else {
-        return Err(Error::argnum(mrb, 0, 1, -1));
-    };
+    mrb.check_arity(args.len(), 1..)?;
+    let (scheme, arguments) = (args[0], &args[1..]);
     let mut default = generic_class(mrb)?.as_value();
     if let Some(options) = options {
-        for key in options.keys(mrb).entries(mrb).collect::<Vec<_>>() {
+        for key in options.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
             match Symbol::from_value(key)
                 .map(|name| name.name(mrb))
                 .transpose()?
@@ -401,20 +402,18 @@ fn uri_scheme_list(mrb: &Mrb, _self: Value) -> Result<Value, Error> {
 /// Takes the codecs' optional encoding, which the guest's byte strings leave
 /// as it was.
 fn component_and_encoding(mrb: &Mrb, args: &[Value]) -> Result<Value, Error> {
-    match args {
-        [component] | [component, _] => Ok(*component),
-        _ => Err(Error::argnum(mrb, args.len(), 1, 2)),
-    }
+    mrb.check_arity(args.len(), 1..=2)?;
+    Ok(args[0])
 }
 
 fn uri_encode_www_form_component(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let component = component_and_encoding(mrb, args)?;
-    Ok(escape_component(&obj_as_bytes(mrb, component)?, true).into_value(mrb))
+    escape_component(&obj_as_bytes(mrb, component)?, true).try_into_value(mrb)
 }
 
 fn uri_encode_uri_component(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let component = component_and_encoding(mrb, args)?;
-    Ok(escape_component(&obj_as_bytes(mrb, component)?, false).into_value(mrb))
+    escape_component(&obj_as_bytes(mrb, component)?, false).try_into_value(mrb)
 }
 
 fn uri_decode_www_form_component(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
@@ -431,7 +430,7 @@ fn uri_decode_uri_component(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<V
 /// CRuby's `_decode_uri_component`; a `%` no two hex digits follow raises
 /// `ArgumentError`.
 pub(super) fn decode_component(mrb: &Mrb, component: Value, form: bool) -> Result<Value, Error> {
-    let bytes = bytes_of(string_value_of(mrb, component)?);
+    let bytes = string_bytes_of(mrb, component)?;
     if invalid_escape_at(&bytes).is_some() {
         let shown = String::from_utf8_lossy(&bytes);
         return Err(argument_error(
@@ -439,7 +438,7 @@ pub(super) fn decode_component(mrb: &Mrb, component: Value, form: bool) -> Resul
             &format!("invalid %-encoding ({shown})"),
         ));
     }
-    Ok(mrb.str_new(&unescape(&bytes, form)).as_value())
+    Ok(mrb.str_new(&unescape(&bytes, form))?.as_value())
 }
 
 /// Where a `%` no two hex digits follow sits in `bytes`.
@@ -495,7 +494,7 @@ fn escape_component(bytes: &[u8], form: bool) -> String {
 /// `URI.encode_www_form(enum, enc = nil)`.
 fn uri_encode_www_form(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let params = component_and_encoding(mrb, args)?;
-    Ok(encode_www_form(mrb, params)?.into_value(mrb))
+    encode_www_form(mrb, params)?.try_into_value(mrb)
 }
 
 /// `params` as `URI.encode_www_form` writes them: each pair as `name=value`,
@@ -554,14 +553,14 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
     let mut separator = b"&".to_vec();
     let mut isindex = false;
     if let Some(options) = options {
-        for key in options.keys(mrb).entries(mrb).collect::<Vec<_>>() {
+        for key in options.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
             let value: Value = options.aref(mrb, key)?;
             match Symbol::from_value(key)
                 .map(|name| name.name(mrb))
                 .transpose()?
                 .as_deref()
             {
-                Some("separator") => separator = bytes_of(string_value_of(mrb, value)?),
+                Some("separator") => separator = string_bytes_of(mrb, value)?,
                 Some("isindex") => isindex = value.to_bool(),
                 Some("use__charset_") => {}
                 _ => {
@@ -571,7 +570,7 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
             }
         }
     }
-    let bytes = bytes_of(string_value_of(mrb, form)?);
+    let bytes = string_bytes_of(mrb, form)?;
     if !bytes.is_ascii() {
         let name = RString::try_convert(send(mrb, self_, c"to_s", ())?, mrb)?.to_string(mrb)?;
         let message = format!("the input of {name}.decode_www_form must be ASCII only string");
@@ -591,10 +590,10 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
             isindex = false;
         }
         let pair = [
-            scrubbed(mrb, &unescape(name, true)),
-            scrubbed(mrb, &unescape(value.unwrap_or(b""), true)),
+            scrubbed(mrb, &unescape(name, true))?,
+            scrubbed(mrb, &unescape(value.unwrap_or(b""), true))?,
         ];
-        pairs.push(mrb, mrb.ary_new_from_values(&pair))?;
+        pairs.push(mrb, mrb.ary_new_from_values(&pair)?)?;
     }
     Ok(pairs.as_value())
 }
@@ -630,8 +629,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// `bytes` as a String, each invalid UTF-8 sequence replaced by U+FFFD, as
 /// CRuby's `scrub!` replaces it.
-fn scrubbed(mrb: &Mrb, bytes: &[u8]) -> Value {
-    String::from_utf8_lossy(bytes).as_ref().into_value(mrb)
+fn scrubbed(mrb: &Mrb, bytes: &[u8]) -> Result<Value, Error> {
+    String::from_utf8_lossy(bytes).as_ref().try_into_value(mrb)
 }
 
 /// The `URI` module.

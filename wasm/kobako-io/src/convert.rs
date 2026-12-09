@@ -3,7 +3,7 @@
 //! that names the conversion, asked only when the value answers it.
 
 use beni::prelude::*;
-use beni::{Error, Integer, IntoValue, Mrb, RString, Symbol, TryConvert, Value};
+use beni::{Error, Float, Integer, IntoValue, Mrb, RString, Symbol, TryConvert, Value};
 
 use crate::errno;
 
@@ -50,7 +50,7 @@ pub(crate) fn string_value_of(mrb: &Mrb, value: Value) -> Result<RString, Error>
 
 /// The bytes of `value` as CRuby's `StringValue` takes it.
 pub(crate) fn string_bytes_of(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
-    Ok(bytes_of(string_value_of(mrb, value)?))
+    Ok(bytes_of(mrb, string_value_of(mrb, value)?))
 }
 
 /// The bytes of `value` as `StringValueCStr` takes them: a NUL inside raises
@@ -60,8 +60,9 @@ pub(crate) fn cstr_bytes_of(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
 }
 
 /// The bytes `string` holds, copied out of the VM.
-pub(crate) fn bytes_of(string: RString) -> Vec<u8> {
-    Vec::<u8>::from_value(string.as_value()).unwrap_or_default()
+pub(crate) fn bytes_of(mrb: &Mrb, string: RString) -> Vec<u8> {
+    // SAFETY: the bytes are copied out before any other mruby call.
+    unsafe { string.as_slice(mrb) }.to_vec()
 }
 
 /// `value` as text, as CRuby's `rb_obj_as_string` renders what `IO#write`
@@ -72,12 +73,15 @@ pub(crate) fn obj_as_string(mrb: &Mrb, value: Value) -> Result<RString, Error> {
         return Ok(string);
     }
     let text = value.funcall::<_, _, Value>(mrb, c"to_s", ())?;
-    Ok(RString::from_value(text).unwrap_or_else(|| value.any_to_s(mrb)))
+    match RString::from_value(text) {
+        Some(text) => Ok(text),
+        None => value.any_to_s(mrb),
+    }
 }
 
 /// The bytes of `value` as `rb_obj_as_string` renders it.
 pub(crate) fn obj_as_bytes(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
-    Ok(bytes_of(obj_as_string(mrb, value)?))
+    Ok(bytes_of(mrb, obj_as_string(mrb, value)?))
 }
 
 /// The Integer `obj` stands for, as CRuby's `rb_num2long` reads it: an
@@ -89,7 +93,7 @@ pub(crate) fn to_int(mrb: &Mrb, obj: Value) -> Result<Integer, Error> {
     if let Some(int) = Integer::from_value(obj) {
         return Ok(int);
     }
-    if let Some(float) = f64::from_value(obj) {
+    if let Some(float) = Float::from_value(obj).map(Float::to_f64) {
         // `i64::MIN as f64` is exactly -2⁶³, and `i64::MAX as f64` rounds up
         // to 2⁶³, the first value past it.
         if float >= i64::MIN as f64 && float < i64::MAX as f64 {

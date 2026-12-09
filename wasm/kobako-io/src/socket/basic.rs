@@ -332,10 +332,8 @@ fn socket_write(mrb: &Mrb, self_: Value, objects: &[Value]) -> Result<Value, Err
 /// `exception: false`, as CRuby's does.
 fn socket_write_nonblock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (args, exception) = exception_option_of(mrb, args)?;
-    let [string] = args else {
-        return Err(Error::argnum(mrb, args.len(), 1, 1));
-    };
-    let bytes = crate::convert::obj_as_bytes(mrb, *string)?;
+    mrb.check_arity(args.len(), 1..=1)?;
+    let bytes = crate::convert::obj_as_bytes(mrb, args[0])?;
     match writer_of(mrb, self_)?.send(mrb, &bytes, Wait::DontWait, None)? {
         Poll::Ready(sent) => Ok((sent as i64).into_value(mrb)),
         Poll::Pending => would_wait(mrb, Direction::Write, "write would block", exception),
@@ -376,11 +374,8 @@ pub(super) fn dest_sockaddr_of(mrb: &Mrb, dest: Value) -> Result<Value, Error> {
 /// shut writing side raises `Errno::EPIPE` naming `send(2)`, or `sendto(2)`
 /// with a `dest`, as CRuby's does.
 fn socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (mesg, flags, dest) = match args {
-        [mesg, flags] => (*mesg, *flags, None),
-        [mesg, flags, dest] => (*mesg, *flags, Some(*dest)),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
-    };
+    mrb.check_arity(args.len(), 2..=3)?;
+    let (mesg, flags, dest) = (args[0], args[1], args.get(2).copied());
     let send = send_args_of(mrb, self_, mesg, flags, dest, false)?;
     let sent = ready_of(
         send.socket
@@ -455,12 +450,8 @@ pub(super) struct DirectArgs {
 }
 
 pub(super) fn direct_args_of(mrb: &Mrb, args: &[Value]) -> Result<DirectArgs, Error> {
-    let (maxlen, flags, outbuf) = match args {
-        [maxlen] => (*maxlen, None, None),
-        [maxlen, flags] => (*maxlen, Some(*flags), None),
-        [maxlen, flags, outbuf] => (*maxlen, Some(*flags), Some(*outbuf)),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 3)),
-    };
+    mrb.check_arity(args.len(), 1..=3)?;
+    let (maxlen, flags, outbuf) = (args[0], args.get(1).copied(), args.get(2).copied());
     let flags = crate::convert::num2int_or_zero(mrb, flags)?;
     let maxlen = strbuf_length_of(mrb, maxlen)?;
     Ok(DirectArgs {
@@ -520,9 +511,7 @@ fn shutdown_of(mrb: &Mrb, how: Option<Value>) -> Result<Shutdown, Error> {
 /// 0. What has arrived still reads after the reading side shuts, and a write
 /// after the writing side shuts raises `Errno::EPIPE`, as Linux's.
 fn socket_shutdown(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    if args.len() > 1 {
-        return Err(Error::argnum(mrb, args.len(), 0, 1));
-    }
+    mrb.check_arity(args.len(), 0..=1)?;
     let how = shutdown_of(mrb, args.first().copied())?;
     open_socket_of(mrb, self_)?.shutdown(mrb, how)?;
     Ok(0.into_value(mrb))
@@ -564,13 +553,13 @@ fn close_side(mrb: &Mrb, self_: Value, how: Shutdown) -> Result<Value, Error> {
 /// `getsockname` answers the socket's own end packed as a `sockaddr_in`.
 fn socket_getsockname(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let (ip, port) = open_socket_of(mrb, self_)?.local_end(mrb)?;
-    Ok(mrb.str_new(&to_sockaddr(ip.into(), port)).as_value())
+    Ok(mrb.str_new(&to_sockaddr(ip.into(), port))?.as_value())
 }
 
 /// `getpeername` answers the peer packed as a `sockaddr_in`.
 fn socket_getpeername(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let (ip, port) = open_socket_of(mrb, self_)?.peer_end(mrb)?;
-    Ok(mrb.str_new(&to_sockaddr(ip.into(), port)).as_value())
+    Ok(mrb.str_new(&to_sockaddr(ip.into(), port))?.as_value())
 }
 
 /// `close` releases the socket; closing it again does nothing.
@@ -649,7 +638,7 @@ pub(super) fn receive_past_buffer(
     let Some((bytes, sender)) = received_bytes else {
         return Ok(qnil().as_value());
     };
-    let mesg = fill(mrb, outbuf, mrb.str_new(&bytes).as_value())?;
+    let mesg = fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value())?;
     if !past.with_sender {
         return Ok(mesg);
     }
@@ -657,7 +646,7 @@ pub(super) fn receive_past_buffer(
         Some(sender) => to_addr_array(mrb, sender)?.as_value(),
         None => qnil().as_value(),
     };
-    Ok(mrb.ary_new_from_values(&[mesg, sender]).as_value())
+    Ok(mrb.ary_new_from_values(&[mesg, sender])?.as_value())
 }
 
 /// `sysread(maxlen, outbuf = nil)` answers up to `maxlen` of what comes next,
@@ -665,20 +654,17 @@ pub(super) fn receive_past_buffer(
 /// for nothing it answers `""` before it takes the socket, as CRuby's
 /// `rb_io_sysread` does.
 fn socket_sysread(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let args = match args {
-        [maxlen] => [*maxlen, qnil().as_value(), qnil().as_value()],
-        [maxlen, outbuf] => [*maxlen, qnil().as_value(), *outbuf],
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
-    };
-    let direct = direct_args_of(mrb, &args)?;
+    mrb.check_arity(args.len(), 1..=2)?;
+    let outbuf = args.get(1).copied().unwrap_or(qnil().as_value());
+    let direct = direct_args_of(mrb, &[args[0], qnil().as_value(), outbuf])?;
     let (maxlen, outbuf) = (direct.maxlen, direct.outbuf);
     if maxlen == 0 {
-        return fill(mrb, outbuf, mrb.str_new(b"").as_value());
+        return fill(mrb, outbuf, mrb.str_new_static(b"").as_value());
     }
     let source = reader_of(mrb, self_)?;
     direct.ensure_takes(mrb, source, "sysread for buffered IO")?;
     match ready_of(source.receive(mrb, maxlen, Wait::Blocking)?) {
-        Some(bytes) => fill(mrb, outbuf, mrb.str_new(&bytes).as_value()),
+        Some(bytes) => fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value()),
         None => Err(eof_error(mrb)),
     }
 }
@@ -713,17 +699,13 @@ fn refuse_pwrite(mrb: &Mrb, self_: Value, _string: Value, _offset: Value) -> Res
 
 /// `seek(offset, whence = SEEK_SET)`, its arity checked first, as CRuby's.
 fn refuse_seek(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    if !(1..=2).contains(&args.len()) {
-        return Err(Error::argnum(mrb, args.len(), 1, 2));
-    }
+    mrb.check_arity(args.len(), 1..=2)?;
     refuse_position(mrb, self_)
 }
 
 /// `pread(maxlen, offset, outbuf = nil)`, its arity checked first.
 fn refuse_pread(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    if !(2..=3).contains(&args.len()) {
-        return Err(Error::argnum(mrb, args.len(), 2, 3));
-    }
+    mrb.check_arity(args.len(), 2..=3)?;
     refuse_position(mrb, self_)
 }
 
@@ -738,10 +720,8 @@ fn refuse_sync(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// then is taken and ignored, as Linux's `fadvise` takes advice on a socket;
 /// past the advice, a closed socket raises `IOError`, as CRuby's checks.
 fn socket_advise(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let Some(advice) = args.first().filter(|_| args.len() <= 3) else {
-        return Err(Error::argnum(mrb, args.len(), 1, 3));
-    };
-    crate::stream::advice_of(mrb, *advice)?;
+    mrb.check_arity(args.len(), 1..=3)?;
+    crate::stream::advice_of(mrb, args[0])?;
     open_socket_of(mrb, self_)?;
     // The offset and the length read as `NUM2OFFT`, after the open IO.
     for number in args[1..].iter().filter(|number| !number.is_nil()) {

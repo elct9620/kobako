@@ -137,7 +137,7 @@ fn list_path(
 fn names_value(mrb: &Mrb, names: &[Vec<u8>]) -> Result<Value, Error> {
     let array = mrb.ary_new();
     for name in names {
-        array.push(mrb, mrb.str_new(name).as_value())?;
+        array.push(mrb, mrb.str_new(name)?.as_value())?;
     }
     Ok(array.as_value())
 }
@@ -145,7 +145,7 @@ fn names_value(mrb: &Mrb, names: &[Vec<u8>]) -> Result<Value, Error> {
 fn yield_each(mrb: &Mrb, block: Proc, names: &[Vec<u8>]) -> Result<(), Error> {
     for name in names {
         let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(name).as_value()])?;
+        block.call::<_, Value>(mrb, [mrb.str_new(name)?.as_value()])?;
     }
     Ok(())
 }
@@ -253,7 +253,7 @@ fn dir_globs(
 
 /// The working directory, `/` until a script changes it.
 fn dir_s_pwd(mrb: &Mrb, _self: Value) -> Result<Value, Error> {
-    Ok(mrb.str_new(&cwd(mrb)?).as_value())
+    Ok(mrb.str_new(&cwd(mrb)?)?.as_value())
 }
 
 /// The working directory's name, as wasi-libc's `getcwd` keeps it.
@@ -279,7 +279,9 @@ fn dir_s_chdir(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     };
     let previous = cwd(mrb)?;
     change_dir(mrb, &path)?;
-    let answer = block.call(mrb, [mrb.str_new(path.as_bytes()).as_value()]);
+    let answer = mrb
+        .str_new(path.as_bytes())
+        .and_then(|path| block.call(mrb, [path.as_value()]));
     name_cwd(&previous);
     answer
 }
@@ -423,12 +425,12 @@ fn relist(mrb: &Mrb, self_: Value) -> Result<Vec<Vec<u8>>, Error> {
 
 fn dir_path(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let path = &Listing::of(mrb, self_)?.path;
-    Ok(mrb.str_new(path.as_bytes()).as_value())
+    Ok(mrb.str_new(path.as_bytes())?.as_value())
 }
 
 fn dir_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let path = &Listing::of(mrb, self_)?.path;
-    Ok(mrb.str_new(format!("#<Dir:{path}>").as_bytes()).as_value())
+    Ok(mrb.str_new(format!("#<Dir:{path}>").as_bytes())?.as_value())
 }
 
 fn dir_read(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
@@ -437,7 +439,10 @@ fn dir_read(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         opened.next += usize::from(name.is_some());
         name
     })?;
-    Ok(name.map_or(qnil().as_value(), |name| mrb.str_new(&name).as_value()))
+    Ok(match name {
+        Some(name) => mrb.str_new(&name)?.as_value(),
+        None => qnil().as_value(),
+    })
 }
 
 fn dir_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {

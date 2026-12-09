@@ -24,7 +24,7 @@ categories = ["wasm"]
 [dependencies]
 # Typed mruby wrapper — the `Gem` trait this crate implements plus
 # every `Mrb` / `Value` seam the bridges use.
-beni = "0.27.0"
+beni = "0.30.0"
 # RFC 3986 parsing and component validation behind `URI`, as CRuby's
 # default parser follows RFC 3986; it depends on nothing.
 iri-string = { version = "0.7.15", default-features = false }

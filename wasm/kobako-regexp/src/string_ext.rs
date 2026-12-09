@@ -10,7 +10,7 @@ use crate::errors::{index_error, type_error};
 use crate::regexp;
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{Error, IntoValue, Mrb, Proc, RHash, RString, TryConvert, Value};
+use beni::{Error, Integer, IntoValue, Mrb, Proc, RHash, RString, TryConvert, Value};
 use core::ffi::CStr;
 
 pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
@@ -27,17 +27,17 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     let mut names = Vec::with_capacity(ALIASES.len());
     for (alias, original) in ALIASES {
         cls.define_alias(mrb, alias, original)?;
-        names.push(mrb.intern_cstr(alias)?.into_value(mrb));
+        names.push(mrb.intern_static(alias)?.into_value(mrb));
     }
     cls.as_value()
         .funcall::<_, _, Value>(mrb, c"private", names.as_slice())?;
 
     cls.define_method(mrb, c"=~", beni::method!(str_eqtilde, 1))?;
-    cls.define_method(mrb, c"match", beni::method!(str_match, 1, 1))?;
-    cls.define_method(mrb, c"match?", beni::method!(str_match_p, 1, 1))?;
+    cls.define_method(mrb, c"match", beni::method!(str_match, -1))?;
+    cls.define_method(mrb, c"match?", beni::method!(str_match_p, -1))?;
     cls.define_method(mrb, c"scan", beni::method!(str_scan, 1))?;
-    cls.define_method(mrb, c"gsub", beni::method!(str_gsub, 1, 1))?;
-    cls.define_method(mrb, c"sub", beni::method!(str_sub, 1, 1))?;
+    cls.define_method(mrb, c"gsub", beni::method!(str_gsub, -1))?;
+    cls.define_method(mrb, c"sub", beni::method!(str_sub, -1))?;
     cls.define_method(mrb, c"split", beni::method!(str_split, -1))?;
     cls.define_method(mrb, c"index", beni::method!(str_index, -1))?;
     cls.define_method(mrb, c"[]", beni::method!(str_aref, -1))?;
@@ -58,24 +58,16 @@ pub(crate) fn str_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, 
     arg.funcall(mrb, c"=~", [self_])
 }
 
-pub(crate) fn str_match(
-    mrb: &Mrb,
-    self_: Value,
-    pattern: Value,
-    pos: Option<Value>,
-) -> Result<Value, Error> {
+pub(crate) fn str_match(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (pattern, pos) = crate::args::one_and_optional(mrb, args)?;
     let block = crate::args::block(mrb)?;
     let re = regexp::spelled_regexp(mrb, pattern)?;
     let md = re.funcall(mrb, c"match", to_args(self_, pos).as_slice())?;
     regexp::yield_match(mrb, md, block)
 }
 
-pub(crate) fn str_match_p(
-    mrb: &Mrb,
-    self_: Value,
-    pattern: Value,
-    pos: Option<Value>,
-) -> Result<Value, Error> {
+pub(crate) fn str_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (pattern, pos) = crate::args::one_and_optional(mrb, args)?;
     let re = regexp::spelled_regexp(mrb, pattern)?;
     re.funcall(mrb, c"match?", to_args(self_, pos).as_slice())
 }
@@ -113,22 +105,18 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
 fn scan_item(mrb: &Mrb, subject: &str, span: &regexp::MatchSpan) -> Result<Value, Error> {
     if span.groups.is_empty() {
         return Ok(mrb
-            .str_new(&subject.as_bytes()[span.whole.0..span.whole.1])
+            .str_new(&subject.as_bytes()[span.whole.0..span.whole.1])?
             .as_value());
     }
     let tuple = mrb.ary_new();
     for group in &span.groups {
-        tuple.push(mrb, span_str(mrb, subject, *group))?;
+        tuple.push(mrb, span_str(mrb, subject, *group)?)?;
     }
     Ok(tuple.as_value())
 }
 
-fn str_gsub(
-    mrb: &Mrb,
-    self_: Value,
-    pattern: Value,
-    replacement: Option<Value>,
-) -> Result<Value, Error> {
+fn str_gsub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (pattern, replacement) = crate::args::one_and_optional(mrb, args)?;
     let block = crate::args::block(mrb)?;
     // With neither a block nor a replacement, gsub yields an Enumerator over
     // the matches (as MRI does); the guest must provide Enumerator for it.
@@ -152,20 +140,16 @@ fn str_gsub(
     }
     regexp::settle_span_globals(mrb, re, &subject, spans.last());
     out.push_str(&subject[last..]);
-    Ok(mrb.str_new(out.as_bytes()).as_value())
+    Ok(mrb.str_new(out.as_bytes())?.as_value())
 }
 
-fn str_sub(
-    mrb: &Mrb,
-    self_: Value,
-    pattern: Value,
-    replacement: Option<Value>,
-) -> Result<Value, Error> {
+fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (pattern, replacement) = crate::args::one_and_optional(mrb, args)?;
     let block = crate::args::block(mrb)?;
     // Unlike gsub, sub has no Enumerator form: a block or a replacement is
     // required.
-    if block.is_none() && replacement.is_none() {
-        return Err(Error::argnum(mrb, 1, 2, 2));
+    if block.is_none() {
+        mrb.check_arity(args.len(), 2..=2)?;
     }
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
@@ -175,14 +159,14 @@ fn str_sub(
     // left it, as in MRI.
     regexp::settle_span_globals(mrb, re, &subject, spans.first());
     let Some(span) = spans.first() else {
-        return Ok(mrb.str_new(subject.as_bytes()).as_value());
+        return Ok(mrb.str_new(subject.as_bytes())?.as_value());
     };
     let (start, end) = span.whole;
     let mut out = String::with_capacity(subject.len());
     out.push_str(&subject[..start]);
     out.push_str(&replace_span(mrb, re, &subject, span, block, replacement)?);
     out.push_str(&subject[end..]);
-    Ok(mrb.str_new(out.as_bytes()).as_value())
+    Ok(mrb.str_new(out.as_bytes())?.as_value())
 }
 
 /// A replacement is a Hash or a String; anything else is refused before
@@ -208,14 +192,14 @@ fn replace_span(
     let (start, end) = span.whole;
     if let Some(rep) = replacement {
         if RHash::from_value(rep).is_some() {
-            let match_string = mrb.str_new(&subject.as_bytes()[start..end]).as_value();
+            let match_string = mrb.str_new(&subject.as_bytes()[start..end])?.as_value();
             let value = rep.funcall(mrb, c"[]", [match_string])?;
             return regexp::to_text(mrb, value);
         }
         return regexp::expand_replacement(mrb, re, subject, span, &regexp::to_text(mrb, rep)?);
     }
     if let Some(b) = block {
-        let match_string = mrb.str_new(&subject.as_bytes()[start..end]).as_value();
+        let match_string = mrb.str_new(&subject.as_bytes()[start..end])?.as_value();
         return regexp::to_text(mrb, b.call(mrb, [match_string])?);
     }
     Ok(String::new())
@@ -225,7 +209,7 @@ fn replace_span(
 /// NoMethodError, as it would on any receiver.
 fn enum_for(mrb: &Mrb, self_: Value, method: &CStr, pattern: Value) -> Result<Value, Error> {
     let symbol = mrb
-        .str_new(method.to_bytes())
+        .str_new(method.to_bytes())?
         .as_value()
         .funcall(mrb, c"to_sym", ())?;
     self_.funcall(mrb, c"to_enum", [symbol, pattern])
@@ -242,9 +226,7 @@ fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     if !args.first().is_some_and(|a| regexp::is_regexp(mrb, *a)) {
         return self_.funcall(mrb, c"__kobako_split", args);
     }
-    if args.len() > 2 {
-        return Err(Error::argnum(mrb, args.len(), 0, 2));
-    }
+    mrb.check_arity(args.len(), 0..=2)?;
     let subject = regexp::to_text(mrb, self_)?;
     let limit = regexp::integer_arg(mrb, args.get(1).copied())?;
     let spans = regexp::match_spans(mrb, args[0], &subject)?;
@@ -275,7 +257,10 @@ fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 
     let result = mrb.ary_new();
     for (start, end) in fields {
-        result.push(mrb, mrb.str_new(&subject.as_bytes()[start..end]).as_value())?;
+        result.push(
+            mrb,
+            mrb.str_new(&subject.as_bytes()[start..end])?.as_value(),
+        )?;
     }
     Ok(result.as_value())
 }
@@ -289,21 +274,17 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     if !args.first().is_some_and(|a| regexp::is_regexp(mrb, *a)) {
         return self_.funcall(mrb, c"__kobako_index", args);
     }
-    if args.len() > 2 {
-        return Err(Error::argnum(mrb, args.len(), 1, 2));
-    }
+    mrb.check_arity(args.len(), 1..=2)?;
     let subject = regexp::to_text(mrb, self_)?;
     let pos = regexp::integer_arg(mrb, args.get(1).copied())?;
     let Some(start) = regexp::resolve_pos(&subject, pos) else {
         return Ok(qnil().as_value());
     };
-    let tail = mrb.str_new(&subject.as_bytes()[start..]).as_value();
-    Ok(
-        match i32::from_value(args[0].funcall(mrb, c"=~", [tail])?) {
-            Some(offset) => ((i64::from(offset) + start as i64) as i32).into_value(mrb),
-            None => qnil().as_value(),
-        },
-    )
+    let tail = mrb.str_new(&subject.as_bytes()[start..])?.as_value();
+    Ok(match i32_of(mrb, args[0].funcall(mrb, c"=~", [tail])?) {
+        Some(offset) => ((i64::from(offset) + start as i64) as i32).into_value(mrb),
+        None => qnil().as_value(),
+    })
 }
 
 pub(crate) fn str_aref(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
@@ -324,10 +305,10 @@ fn str_aset(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     if !args.first().is_some_and(|a| regexp::is_regexp(mrb, *a)) {
         return self_.funcall(mrb, c"__kobako_aset", args);
     }
-    let (group, replacement) = match args.len() {
-        2 => (0i32.into_value(mrb), args[1]),
-        3 => (args[1], args[2]),
-        n => return Err(Error::argnum(mrb, n, 2, 3)),
+    mrb.check_arity(args.len(), 2..=3)?;
+    let (group, replacement) = match args {
+        [_, replacement] => (0i32.into_value(mrb), *replacement),
+        _ => (args[1], args[2]),
     };
     let md: Value = args[0].funcall(mrb, c"match", [self_])?;
     if md.is_nil() {
@@ -335,7 +316,7 @@ fn str_aset(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     }
     let begin: Value = md.funcall(mrb, c"begin", [group])?;
     let end: Value = md.funcall(mrb, c"end", [group])?;
-    let (Some(b), Some(e)) = (i32::from_value(begin), i32::from_value(end)) else {
+    let (Some(b), Some(e)) = (i32_of(mrb, begin), i32_of(mrb, end)) else {
         return Err(index_error(mrb, "regexp not matched"));
     };
     let len = (e - b).into_value(mrb);
@@ -347,16 +328,15 @@ fn str_aset(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 /// `Regexp` form saves and restores `$~` around the inner delete so the
 /// visible match stays the slice's own.
 fn str_slice_bang(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let Some(&nth) = args.first() else {
-        return Err(Error::argnum(mrb, 0, 1, 2));
-    };
+    mrb.check_arity(args.len(), 1..)?;
+    let nth = args[0];
     let result: Value = self_.funcall(mrb, c"slice", args)?;
     let regexp_form = regexp::is_regexp(mrb, nth);
     let saved = regexp_form
         .then(|| mrb.gv_get::<_, Value>(c"$~"))
         .transpose()?;
     if !result.is_nil() && slice_bang_should_delete(mrb, self_, args, regexp_form)? {
-        let empty = mrb.str_new(b"").as_value();
+        let empty = mrb.str_new_static(b"").as_value();
         match args.get(1) {
             Some(&len) => self_.funcall::<_, _, Value>(mrb, c"[]=", [nth, len, empty])?,
             None => self_.funcall::<_, _, Value>(mrb, c"[]=", [nth, empty])?,
@@ -381,12 +361,18 @@ fn slice_bang_should_delete(
         return Ok(true);
     }
     let size = self_.funcall(mrb, c"size", ())?;
-    Ok(i32::from_value(args[0]) != i32::from_value(size))
+    Ok(i32_of(mrb, args[0]) != i32_of(mrb, size))
 }
 
-fn span_str(mrb: &Mrb, subject: &str, group: Option<(usize, usize)>) -> Value {
-    match group {
-        Some((start, end)) => mrb.str_new(&subject.as_bytes()[start..end]).as_value(),
+/// An Integer that fits an `i32`; any other value reads as none, never
+/// converted.
+fn i32_of(mrb: &Mrb, value: Value) -> Option<i32> {
+    Integer::from_value(value).and_then(|int| int.to_i32(mrb).ok())
+}
+
+fn span_str(mrb: &Mrb, subject: &str, group: Option<(usize, usize)>) -> Result<Value, Error> {
+    Ok(match group {
+        Some((start, end)) => mrb.str_new(&subject.as_bytes()[start..end])?.as_value(),
         None => qnil().as_value(),
-    }
+    })
 }

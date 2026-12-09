@@ -333,7 +333,11 @@ pub(crate) fn to_resolution_error(mrb: &Mrb, code: i32, message: &str) -> Error 
         Ok(class) => class,
         Err(err) => return err,
     };
-    let exception = class.new_str(mrb, mrb.str_new(message.as_bytes()));
+    let message = match mrb.str_new(message.as_bytes()) {
+        Ok(message) => message,
+        Err(err) => return err,
+    };
+    let exception = class.new_str(mrb, message);
     if let Err(err) = exception.ivar_set(mrb, c"@error_code", code) {
         return err;
     }

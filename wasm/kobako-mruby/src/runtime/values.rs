@@ -84,10 +84,11 @@ impl Kobako {
     /// round-tripped through a string, which would truncate above
     /// `i32::MAX`.
     pub fn handle_id_of(&self, handle_val: Value) -> u32 {
-        use beni::{FromValue, Object, RObject};
+        use beni::{FromValue, Integer, Object, RObject};
         let Some(id) = RObject::from_value(handle_val)
             .and_then(|handle| handle.ivar_get::<_, Value>(self.mrb(), HANDLE_ID_IVAR).ok())
-            .and_then(i32::from_value)
+            .and_then(Integer::from_value)
+            .and_then(|id| id.to_i32(self.mrb()).ok())
         else {
             return 0;
         };

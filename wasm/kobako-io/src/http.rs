@@ -12,7 +12,7 @@ use beni::prelude::*;
 use beni::value::qnil;
 use beni::{
     Error, ExceptionClass, ForEach, IntoValue, Module, Mrb, Proc, RArray, RClass, RHash, RModule,
-    Symbol, TryConvert, Value,
+    Symbol, TryConvert, TryIntoValue, Value,
 };
 
 use crate::convert::{obj_as_bytes, obj_as_string};
@@ -297,7 +297,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     request.define_method(mrb, c"initialize", beni::method!(request_initialize, -1))?;
     for &(name, verb, request_has_body, response_has_body) in REQUEST_CLASSES {
         let class = http.define_class(mrb, name, request)?;
-        class.const_set(mrb, c"METHOD", mrb.str_new(verb.as_bytes()))?;
+        class.const_set(mrb, c"METHOD", mrb.str_new(verb.as_bytes())?)?;
         class.const_set(mrb, c"REQUEST_HAS_BODY", request_has_body)?;
         class.const_set(mrb, c"RESPONSE_HAS_BODY", response_has_body)?;
     }
@@ -381,11 +381,10 @@ fn to_text(mrb: &Mrb, value: Value) -> Result<String, Error> {
 /// raises `NotImplementedError`; `:ENV` names none, as the guest holds no
 /// `http_proxy`.
 fn http_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (address, port, proxy) = match args {
-        [address] => (*address, qnil().as_value(), &[][..]),
-        [address, port, proxy @ ..] if proxy.len() <= 6 => (*address, *port, proxy),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 8)),
-    };
+    mrb.check_arity(args.len(), 1..=8)?;
+    let address = args[0];
+    let port = args.get(1).copied().unwrap_or(qnil().as_value());
+    let proxy = args.get(2..).unwrap_or_default();
     let env = Symbol::new(mrb, "ENV")?.as_value();
     let names_proxy = proxy.iter().enumerate().any(|(at, given)| {
         !given.is_nil()
@@ -405,7 +404,7 @@ fn http_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
         mrb,
         self_,
         c"@address",
-        to_text(mrb, address)?.into_value(mrb),
+        to_text(mrb, address)?.try_into_value(mrb)?,
     )?;
     ivar_set(mrb, self_, c"@port", port)?;
     ivar_set(mrb, self_, c"@started", false.into_value(mrb))?;
@@ -509,7 +508,7 @@ fn http_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let address = to_text(mrb, ivar_get(mrb, self_, c"@address")?)?;
     let port = to_text(mrb, ivar_get(mrb, self_, c"@port")?)?;
     let open = http_started_p(mrb, self_)?;
-    Ok(format!("#<{class} {address}:{port} open={open}>").into_value(mrb))
+    format!("#<{class} {address}:{port} open={open}>").try_into_value(mrb)
 }
 
 fn uses_ssl(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
@@ -641,9 +640,7 @@ fn get_response(
     args: &[Value],
     block: Option<Proc>,
 ) -> Result<Value, Error> {
-    if !(1..=3).contains(&args.len()) {
-        return Err(Error::argnum(mrb, args.len(), 1, 3));
-    }
+    mrb.check_arity(args.len(), 1..=3)?;
     let target = args[0];
     let second = args.get(1).copied().unwrap_or(qnil().as_value());
     if second.to_bool() && RHash::from_value(second).is_none() {
@@ -670,11 +667,9 @@ fn http_s_put(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> 
 /// The verb `name` of `url`, its data, and its header, within a session for
 /// `url`.
 fn send_entity_to(mrb: &Mrb, class: RClass, name: &str, args: &[Value]) -> Result<Value, Error> {
-    let (url, data, header) = match args {
-        [url, data] => (*url, *data, qnil().as_value()),
-        [url, data, header] => (*url, *data, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 3)),
-    };
+    mrb.check_arity(args.len(), 2..=3)?;
+    let (url, data) = (args[0], args[1]);
+    let header = args.get(2).copied().unwrap_or(qnil().as_value());
     let http = session_for(mrb, class, url)?;
     start_sending(mrb, http, name, &[url, data, header], None)
 }
@@ -720,7 +715,7 @@ fn start_sending(
         mrb,
         http,
         PENDING_CALL,
-        mrb.ary_new_from_values(&call).as_value(),
+        mrb.ary_new_from_values(&call)?.as_value(),
     )?;
     ivar_set(mrb, http, PENDING_BLOCK, block_or_nil(block))?;
     http.funcall_with_block(mrb, c"start", (), mrb.proc_new(send_pending))
@@ -741,11 +736,9 @@ fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Err
 
 /// `get(path, initheader = nil, dest = nil) { |chunk| }`.
 fn http_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (path, header) = match args {
-        [path] => (*path, qnil().as_value()),
-        [path, header, ..] => (*path, *header),
-        [] => return Err(Error::argnum(mrb, 0, 1, 3)),
-    };
+    mrb.check_arity(args.len(), 1..=3)?;
+    let path = args[0];
+    let header = args.get(1).copied().unwrap_or(qnil().as_value());
     let dest = dest_of(mrb, args, (2, 1), false)?;
     let request = request(mrb, c"Get", path, header)?;
     request_reading_body(mrb, self_, request, None, dest)
@@ -844,20 +837,13 @@ fn send_verb(
         Takes::Body => (2, 2),
         Takes::OptionalBody => (1, 2),
     };
-    if !(least..=header_at + 1).contains(&args.len()) {
-        return Err(Error::argnum(
-            mrb,
-            args.len(),
-            least as i32,
-            header_at as i32 + 1,
-        ));
-    }
+    mrb.check_arity(args.len(), least..=header_at + 1)?;
     let header = match (args.get(header_at), depth) {
         (Some(header), _) => *header,
         (None, None) => qnil().as_value(),
         (None, Some(depth)) => {
             let header = mrb.hash_new();
-            header.aset(mrb, "Depth".into_value(mrb), depth.into_value(mrb))?;
+            header.aset(mrb, "Depth", depth)?;
             header.as_value()
         }
     };
@@ -887,11 +873,9 @@ fn send_entity(
     class: &core::ffi::CStr,
     args: &[Value],
 ) -> Result<Value, Error> {
-    let (path, data, header) = match args {
-        [path, data] => (*path, *data, qnil().as_value()),
-        [path, data, header, ..] => (*path, *data, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 4)),
-    };
+    mrb.check_arity(args.len(), 2..=4)?;
+    let (path, data) = (args[0], args[1]);
+    let header = args.get(2).copied().unwrap_or(qnil().as_value());
     let dest = dest_of(mrb, args, (3, 2), false)?;
     let request = request(mrb, class, path, header)?;
     request_reading_body(mrb, self_, request, Some(data), dest)
@@ -963,12 +947,10 @@ fn http_request_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Er
 /// of the method `name`, carrying a body only with `data` and permitting a
 /// response body unless it is a HEAD, sent through `request`, as net-http's.
 fn http_send_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (name, path, data, header) = match args {
-        [name, path] => (*name, *path, qnil().as_value(), qnil().as_value()),
-        [name, path, data] => (*name, *path, *data, qnil().as_value()),
-        [name, path, data, header] => (*name, *path, *data, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 2, 4)),
-    };
+    mrb.check_arity(args.len(), 2..=4)?;
+    let (name, path) = (args[0], args[1]);
+    let data = args.get(2).copied().unwrap_or(qnil().as_value());
+    let header = args.get(3).copied().unwrap_or(qnil().as_value());
     let response_has_body = to_text(mrb, name)? != "HEAD";
     let generic: RClass = mrb
         .module_get(c"Net")?
@@ -998,14 +980,7 @@ fn request_through(
     carries_data: bool,
 ) -> Result<Value, Error> {
     let required = 1 + usize::from(carries_data);
-    if !(required..=required + 1).contains(&args.len()) {
-        return Err(Error::argnum(
-            mrb,
-            args.len(),
-            required as i32,
-            required as i32 + 1,
-        ));
-    }
+    mrb.check_arity(args.len(), required..=required + 1)?;
     let header = args.get(required).copied().unwrap_or(qnil().as_value());
     let request = request(mrb, class, args[0], header)?;
     let data = carries_data.then(|| args[1]);
@@ -1034,11 +1009,9 @@ fn call_request(
 /// outside a session calls `request` again within one, as CRuby's does, so a
 /// script's own `request` sees it twice, the second time started.
 fn http_request(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (request, body) = match args {
-        [request] => (*request, None),
-        [request, body] => (*request, Some(*body).filter(|body| !body.is_nil())),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
-    };
+    mrb.check_arity(args.len(), 1..=2)?;
+    let request = args[0];
+    let body = args.get(1).copied().filter(|body| !body.is_nil());
     let block = current_block(mrb)?;
     if !http_started_p(mrb, self_)? {
         let body = args.get(1).copied().unwrap_or(qnil().as_value());
@@ -1091,7 +1064,9 @@ fn transport_request(
         (None, None) => request_body_permitted_p(mrb, request)?.then(Vec::new),
     };
     if body.is_some() && header_content_type(mrb, request)?.is_nil() {
-        let media = "application/x-www-form-urlencoded".into_value(mrb);
+        let media = mrb
+            .str_new_static(b"application/x-www-form-urlencoded")
+            .as_value();
         request_set_content_type(mrb, request, media)?;
     }
     update_uri(mrb, request, http)?;
@@ -1171,7 +1146,7 @@ fn send_from(
     // after it, as CRuby reads the rest.
     if let Some(mut unread) = stream.end() {
         let body = unread.read_body(mrb)?;
-        ivar_set(mrb, response, c"@body", to_body(mrb, body.as_deref()))?;
+        ivar_set(mrb, response, c"@body", to_body(mrb, body.as_deref())?)?;
     }
     Ok(response)
 }
@@ -1549,8 +1524,11 @@ fn response_class_of(mrb: &Mrb, status: u16) -> Result<RClass, Error> {
 }
 
 /// A response's `@body`: the bytes read, or `nil` for none.
-fn to_body(mrb: &Mrb, body: Option<&[u8]>) -> Value {
-    body.map_or_else(|| qnil().as_value(), |body| mrb.str_new(body).as_value())
+fn to_body(mrb: &Mrb, body: Option<&[u8]>) -> Result<Value, Error> {
+    Ok(match body {
+        Some(body) => mrb.str_new(body)?.as_value(),
+        None => qnil().as_value(),
+    })
 }
 
 /// The `Net::HTTPResponse` for `status` and `headers`, holding `body` once it
@@ -1564,7 +1542,7 @@ fn to_response(
     let response: Value = response_class_of(mrb, status)?.funcall(mrb, c"new", ())?;
     let header = mrb.hash_new();
     for (name, value) in headers {
-        let key = mrb.str_new(name.to_ascii_lowercase().as_bytes());
+        let key = mrb.str_new(name.to_ascii_lowercase().as_bytes())?;
         let values = match header.aref::<_, Value>(mrb, key)? {
             held if held.is_nil() => {
                 let values = mrb.ary_new();
@@ -1573,17 +1551,22 @@ fn to_response(
             }
             held => RArray::try_convert(held, mrb)?,
         };
-        values.push(mrb, mrb.str_new(&value).as_value())?;
+        values.push(mrb, mrb.str_new(&value)?.as_value())?;
     }
-    ivar_set(mrb, response, c"@code", status.to_string().into_value(mrb))?;
+    ivar_set(
+        mrb,
+        response,
+        c"@code",
+        status.to_string().try_into_value(mrb)?,
+    )?;
     ivar_set(
         mrb,
         response,
         c"@message",
-        reason_of(status).into_value(mrb),
+        reason_of(status).try_into_value(mrb)?,
     )?;
     ivar_set(mrb, response, c"@header", header.as_value())?;
-    ivar_set(mrb, response, c"@body", to_body(mrb, body))?;
+    ivar_set(mrb, response, c"@body", to_body(mrb, body)?)?;
     Ok(response)
 }
 
@@ -1623,7 +1606,7 @@ fn read_body_once_to(mrb: &Mrb, response: Value, dest: Value) -> Result<Value, E
         ivar_set(mrb, response, c"@body", qnil().as_value())?;
         return Ok(qnil().as_value());
     };
-    dest.funcall::<_, _, Value>(mrb, c"<<", [mrb.str_new(&bytes).as_value()])?;
+    dest.funcall::<_, _, Value>(mrb, c"<<", [mrb.str_new(&bytes)?.as_value()])?;
     ivar_set(mrb, response, c"@body", dest)?;
     Ok(dest)
 }
@@ -1645,14 +1628,7 @@ fn dest_of(
     (at, required): (usize, usize),
     block: bool,
 ) -> Result<Option<Value>, Error> {
-    if args.len() > at + 1 {
-        return Err(Error::argnum(
-            mrb,
-            args.len(),
-            required as i32,
-            at as i32 + 1,
-        ));
-    }
+    mrb.check_arity(args.len(), required..=at + 1)?;
     let dest = args.get(at).copied().filter(|dest| !dest.is_nil());
     if dest.is_some() && block {
         return Err(argument_error(
@@ -1673,7 +1649,7 @@ fn read_body_into(mrb: &Mrb, response: Value, block: Option<Proc>) -> Result<Val
         return ivar_get(mrb, response, c"@body");
     };
     let Some(block) = block.filter(|_| unread.carried) else {
-        let body = to_body(mrb, unread.read_body(mrb)?.as_deref());
+        let body = to_body(mrb, unread.read_body(mrb)?.as_deref())?;
         ivar_set(mrb, response, c"@body", body)?;
         return Ok(body);
     };
@@ -1684,7 +1660,7 @@ fn read_body_into(mrb: &Mrb, response: Value, block: Option<Proc>) -> Result<Val
         // larger than the guest's memory streams through the block.
         let _scope = mrb.arena_scope();
         since_collected += chunk.len();
-        block.call::<_, Value>(mrb, [mrb.str_new(&chunk).as_value()])?;
+        block.call::<_, Value>(mrb, [mrb.str_new(&chunk)?.as_value()])?;
         if since_collected >= BYTES_PER_COLLECTION {
             mrb.gc_start();
             since_collected = 0;
@@ -1706,7 +1682,7 @@ fn response_value(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     };
     let message = to_text(mrb, ivar_get(mrb, self_, c"@message")?)?;
     let class: ExceptionClass = mrb.module_get(c"Net")?.const_get(mrb, name)?;
-    let exception = class.new_str(mrb, mrb.str_new(format!("{code} {message:?}").as_bytes()));
+    let exception = class.new_str(mrb, mrb.str_new(format!("{code} {message:?}").as_bytes())?);
     exception.ivar_set(mrb, c"@response", self_)?;
     Err(Error::Exception(exception.as_value()))
 }
@@ -1723,7 +1699,7 @@ fn exception_response(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `content_length`: the first run of digits in the `content-length` header
 /// as an Integer, or `nil`, as CRuby's `slice(/\d+/)` reads it.
 fn response_content_length(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let length = header_aref(mrb, self_, mrb.str_new(b"content-length").as_value())?;
+    let length = header_aref(mrb, self_, mrb.str_new_static(b"content-length").as_value())?;
     if length.is_nil() {
         return Ok(length);
     }
@@ -1750,7 +1726,7 @@ fn response_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let message = to_text(mrb, ivar_get(mrb, self_, c"@message")?)?;
     let id = self_.object_id();
     let read = !STREAMING_BODIES.with_borrow(|open| open.iter().any(|(other, _)| *other == id));
-    Ok(format!("#<{class} {code} {message} readbody={read}>").into_value(mrb))
+    format!("#<{class} {code} {message} readbody={read}>").try_into_value(mrb)
 }
 
 /// `header`: the response itself, as CRuby answers it.
@@ -1760,7 +1736,7 @@ fn response_header(_mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 /// `http_version`: the HTTP/1.1 the host speaks, as WASI carries none.
 fn response_http_version(mrb: &Mrb, _self: Value) -> Result<Value, Error> {
-    Ok("1.1".into_value(mrb))
+    Ok(mrb.str_new_static(b"1.1").as_value())
 }
 
 /// `code_type`: the response's own class, as CRuby's maps its code.
@@ -1776,11 +1752,9 @@ const MAX_FIELD_LENGTH: usize = 65536;
 /// request of the class's `METHOD`, `REQUEST_HAS_BODY`, and
 /// `RESPONSE_HAS_BODY`, as net-http's `HTTPRequest#initialize` builds one.
 fn request_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (path, header) = match args {
-        [path] => (*path, qnil().as_value()),
-        [path, header] => (*path, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
-    };
+    mrb.check_arity(args.len(), 1..=2)?;
+    let path = args[0];
+    let header = args.get(1).copied().unwrap_or(qnil().as_value());
     let class: RClass = self_.funcall(mrb, c"class", ())?;
     let request_has_body: Value = class.const_get(mrb, c"REQUEST_HAS_BODY")?;
     let response_has_body: Value = class.const_get(mrb, c"RESPONSE_HAS_BODY")?;
@@ -1792,11 +1766,9 @@ fn request_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, 
 /// `Net::HTTPGenericRequest.new(m, reqbody, resbody, path, initheader = nil)`,
 /// a request of any method, as net-http's.
 fn generic_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (method, request_has_body, response_has_body, path, header) = match args {
-        [m, reqbody, resbody, path] => (*m, *reqbody, *resbody, *path, qnil().as_value()),
-        [m, reqbody, resbody, path, header] => (*m, *reqbody, *resbody, *path, *header),
-        _ => return Err(Error::argnum(mrb, args.len(), 4, 5)),
-    };
+    mrb.check_arity(args.len(), 4..=5)?;
+    let [method, request_has_body, response_has_body, path] = [args[0], args[1], args[2], args[3]];
+    let header = args.get(4).copied().unwrap_or(qnil().as_value());
     let permits = (request_has_body.to_bool(), response_has_body.to_bool());
     initialize_request(mrb, self_, method, permits, path, header)
 }
@@ -1822,7 +1794,7 @@ fn initialize_request(
     ivar_set(mrb, self_, c"@request_has_body", permits[0])?;
     ivar_set(mrb, self_, c"@response_has_body", permits[1])?;
     ivar_set(mrb, self_, c"@uri", uri)?;
-    ivar_set(mrb, self_, c"@path", path.into_value(mrb))?;
+    ivar_set(mrb, self_, c"@path", path.try_into_value(mrb)?)?;
     let hash = mrb.hash_new();
     ivar_set(mrb, self_, c"@header", hash.as_value())?;
     if !header.is_nil() {
@@ -1832,10 +1804,10 @@ fn initialize_request(
         })?;
     }
     for (name, default) in [("accept", "*/*"), ("user-agent", "Ruby")] {
-        let key = mrb.str_new(name.as_bytes());
+        let key = mrb.str_new(name.as_bytes())?;
         if hash.aref::<_, Value>(mrb, key)?.is_nil() {
             let values = mrb.ary_new();
-            values.push(mrb, default.into_value(mrb))?;
+            values.push(mrb, default.try_into_value(mrb)?)?;
             hash.aset(mrb, key, values)?;
         }
     }
@@ -1901,7 +1873,7 @@ fn update_uri(mrb: &Mrb, request: Value, http: Value) -> Result<(), Error> {
     let path: Value = uri.funcall(mrb, c"path", ())?;
     let query: Value = uri.funcall(mrb, c"query", ())?;
     let components = [
-        scheme.into_value(mrb),
+        scheme.try_into_value(mrb)?,
         userinfo,
         host,
         port,
@@ -1958,7 +1930,7 @@ fn to_field_key(mrb: &Mrb, name: Value) -> Result<Value, Error> {
 fn request_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let class = to_text(mrb, self_.funcall(mrb, c"class", ())?)?;
     let method = to_text(mrb, ivar_get(mrb, self_, c"@method")?)?;
-    Ok(format!("#<{class} {method}>").into_value(mrb))
+    format!("#<{class} {method}>").try_into_value(mrb)
 }
 
 fn request_method(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
@@ -2034,7 +2006,7 @@ fn header_aref(mrb: &Mrb, self_: Value, name: Value) -> Result<Value, Error> {
     if values.is_nil() {
         return Ok(values);
     }
-    RArray::try_convert(values, mrb)?.funcall(mrb, c"join", [mrb.str_new(b", ").as_value()])
+    RArray::try_convert(values, mrb)?.funcall(mrb, c"join", [mrb.str_new_static(b", ").as_value()])
 }
 
 /// `each_header { |name, value| }` over each header, its values joined; with
@@ -2052,7 +2024,7 @@ fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     header.foreach(mrb, |name: Value, values: RArray| {
         pairs.push((
             name,
-            values.funcall::<_, _, Value>(mrb, c"join", [mrb.str_new(b", ").as_value()])?,
+            values.funcall::<_, _, Value>(mrb, c"join", [mrb.str_new_static(b", ").as_value()])?,
         ));
         Ok(ForEach::Continue)
     })?;
@@ -2089,7 +2061,7 @@ fn header_delete(mrb: &Mrb, self_: Value, name: Value) -> Result<Value, Error> {
 /// `content_type`: the media type without its parameters, or `nil`, its main
 /// and sub types each stripped, as CRuby's `main_type` and `sub_type` are.
 fn header_content_type(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let value = header_aref(mrb, self_, mrb.str_new(b"content-type").as_value())?;
+    let value = header_aref(mrb, self_, mrb.str_new_static(b"content-type").as_value())?;
     if value.is_nil() {
         return Ok(value);
     }
@@ -2104,11 +2076,11 @@ fn header_content_type(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         parts.pop();
     }
     let main = parts.first().copied().unwrap_or_default().trim();
-    Ok(match parts.get(1) {
+    match parts.get(1) {
         Some(sub) => format!("{main}/{}", sub.trim()),
         None => main.to_string(),
     }
-    .into_value(mrb))
+    .try_into_value(mrb)
 }
 
 /// `content_type = type`: set the `content-type` header; `nil` raises
@@ -2121,7 +2093,12 @@ fn request_set_content_type(mrb: &Mrb, self_: Value, media: Value) -> Result<Val
             "undefined method '+' for nil",
         ));
     }
-    request_aset(mrb, self_, mrb.str_new(b"content-type").as_value(), media)
+    request_aset(
+        mrb,
+        self_,
+        mrb.str_new_static(b"content-type").as_value(),
+        media,
+    )
 }
 
 /// `basic_auth(user, password)`: an `authorization` header of the Basic
@@ -2135,8 +2112,13 @@ fn request_basic_auth(
     let mut credentials = obj_as_bytes(mrb, user)?;
     credentials.push(b':');
     credentials.extend(obj_as_bytes(mrb, password)?);
-    let value = format!("Basic {}", to_base64(&credentials)).into_value(mrb);
-    request_aset(mrb, self_, mrb.str_new(b"authorization").as_value(), value)?;
+    let value = format!("Basic {}", to_base64(&credentials)).try_into_value(mrb)?;
+    request_aset(
+        mrb,
+        self_,
+        mrb.str_new_static(b"authorization").as_value(),
+        value,
+    )?;
     let values = mrb.ary_new();
     values.push(mrb, value)?;
     Ok(values.as_value())
@@ -2147,14 +2129,16 @@ fn request_basic_auth(
 /// `URI.encode_www_form` encodes them, answering the content type as CRuby's
 /// `set_form_data` does.
 fn request_set_form_data(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let (params, separator) = match args {
-        [params] => (*params, "&".to_string()),
-        [params, separator] => (*params, to_text(mrb, *separator)?),
-        _ => return Err(Error::argnum(mrb, args.len(), 1, 2)),
+    mrb.check_arity(args.len(), 1..=2)?;
+    let separator = match args.get(1) {
+        Some(separator) => to_text(mrb, *separator)?,
+        None => "&".to_string(),
     };
-    let body = crate::uri::encode_www_form(mrb, params)?.replace('&', &separator);
-    request_set_body(mrb, self_, body.into_value(mrb))?;
-    let media = "application/x-www-form-urlencoded".into_value(mrb);
+    let body = crate::uri::encode_www_form(mrb, args[0])?.replace('&', &separator);
+    request_set_body(mrb, self_, body.try_into_value(mrb)?)?;
+    let media = mrb
+        .str_new_static(b"application/x-www-form-urlencoded")
+        .as_value();
     request_set_content_type(mrb, self_, media)?;
     Ok(media)
 }
