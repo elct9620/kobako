@@ -107,7 +107,7 @@ pub fn completion_of(outcome: Outcome, budget: &MemoryBudget) -> Completion {
 /// guest's `Panic` as the guest named it, or, for an operation the guest
 /// binary does not serve, the sandbox's failure worded by the host; nothing
 /// for an `Outcome` that answered.
-pub fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
+fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
     let failure = match outcome {
         Outcome::Ok(_) => return Vec::new(),
         Outcome::Panic(panic) => {
