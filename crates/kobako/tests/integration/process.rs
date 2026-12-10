@@ -8,12 +8,12 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use kobako::{ArgumentKind, Error, ExitStatus, Redirection};
+use kobako::{ArgumentKind, Error, ExitStatus, Options, Redirection};
 
 // The status crosses in the guest's schema, so it is read as a host owning
 // that schema reads it rather than through a feature.
 use crate::common::host_schema::{self, Plain};
-use crate::common::real_sandbox;
+use crate::common::{real_sandbox, real_sandbox_with};
 
 /// The exit status the run's payload carries; `None` for a run that ended
 /// with no status of its own.
@@ -189,6 +189,178 @@ fn the_status_reads_through_the_default_codec() {
         ],
         "ExitStatus::code must answer the script's status, the one exit and exit! give included, \
          and success only for 0"
+    );
+}
+
+// @behavior PS-006
+#[test]
+fn a_null_stdin_reads_its_end_at_once() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "p $stdin.read"])
+        .stdin(Redirection::Null)
+        .stderr(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let handed = child.stdin.is_some();
+    let read = within("the stdout's end and the process's end", move || {
+        let mut read = String::new();
+        child
+            .stdout
+            .take()
+            .expect("a piped stdout")
+            .read_to_string(&mut read)
+            .expect("the stdout reads to its end");
+        child.wait().expect("the run started");
+        read
+    });
+
+    assert_eq!(
+        (handed, read.as_str()),
+        (false, "\"\"\n"),
+        "Sandbox::open with a null stdin must hand no stdin, and the script must read the end at once"
+    );
+}
+
+// @behavior PS-008
+#[test]
+fn a_piped_output_is_absent_from_the_execution() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "puts 'line'; warn 'note'"])
+        .stdin(Redirection::Null)
+        .spawn()
+        .expect("the process starts");
+    let (read, status) = within("the outputs' ends and the process's end", move || {
+        let mut read = String::new();
+        child
+            .stdout
+            .take()
+            .expect("a piped stdout")
+            .read_to_string(&mut read)
+            .expect("the stdout reads to its end");
+        child
+            .stderr
+            .take()
+            .expect("a piped stderr")
+            .read_to_string(&mut read)
+            .expect("the stderr reads to its end");
+        (read, child.wait().expect("the run started"))
+    });
+
+    assert_eq!(
+        (
+            read.as_str(),
+            status.execution().stdout(),
+            status.execution().stderr()
+        ),
+        ("line\nnote\n", &b""[..], &b""[..]),
+        "Sandbox::open with every stream piped must hand the output to the pipes and leave the Execution's \
+         stdout and stderr empty"
+    );
+}
+
+// @behavior PS-009
+#[test]
+fn a_process_past_its_timeout_fails_its_status() {
+    let mut options = Options::default();
+    options.limits.timeout = Some(Duration::from_millis(200));
+    let Some(sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "$stdin.read"])
+        .stdout(Redirection::Capture)
+        .stderr(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let status = within("the process's end past its timeout", move || {
+        let held = child.stdin.take();
+        let status = child.wait().expect("the run started");
+        drop(held);
+        status
+    });
+
+    assert!(
+        matches!(status.execution().payload(), Err(Error::Timeout(_))),
+        "Sandbox::open of a script waiting on a stdin never closed must fail its status with Timeout past a \
+         200 ms timeout, as eval does; got {status:?}"
+    );
+}
+
+// @behavior PS-010
+#[cfg(feature = "msgpack")]
+#[test]
+fn the_overrides_reach_the_process_before_it_starts() {
+    use kobako::msgpack::ValueReceiver;
+
+    use crate::common::AnswersFixed;
+
+    let Some(mut sandbox) = real_sandbox() else {
+        return;
+    };
+    sandbox
+        .bind_fillable("Store")
+        .expect("a constant path binds");
+    let mut child = sandbox
+        .open(["-e", "print Store.get(1)"])
+        .stdin(Redirection::Null)
+        .stderr(Redirection::Capture)
+        .overrides(|ctx| ctx.bind("Store", AnswersFixed("filled").into_receiver()))
+        .spawn()
+        .expect("the process starts");
+    let read = within("the stdout's end and the process's end", move || {
+        let mut read = String::new();
+        child
+            .stdout
+            .take()
+            .expect("a piped stdout")
+            .read_to_string(&mut read)
+            .expect("the stdout reads to its end");
+        child.wait().expect("the run started");
+        read
+    });
+
+    assert_eq!(
+        read, "filled",
+        "Command::overrides filling a fillable Service must let the process reach the object it bound"
+    );
+}
+
+// @behavior PS-013
+#[test]
+fn a_piped_output_is_not_held_to_the_output_cap() {
+    let mut options = Options::default();
+    options.limits.stdout_limit = Some(16);
+    let Some(sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "print 'x' * 1000"])
+        .stdin(Redirection::Null)
+        .stderr(Redirection::Capture)
+        .spawn()
+        .expect("the process starts");
+    let read = within("the stdout's end and the process's end", move || {
+        let mut read = Vec::new();
+        child
+            .stdout
+            .take()
+            .expect("a piped stdout")
+            .read_to_end(&mut read)
+            .expect("the stdout reads to its end");
+        child.wait().expect("the run started");
+        read.len()
+    });
+
+    assert_eq!(
+        read, 1000,
+        "Sandbox::open with a piped stdout under a 16-byte stdout cap must hand the Host App every byte, \
+         since the cap bounds a capture the run holds"
     );
 }
 
