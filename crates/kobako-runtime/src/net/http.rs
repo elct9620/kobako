@@ -1620,7 +1620,7 @@ mod tests {
             let (peer, _) = listener.accept().expect("the listener accepts");
             // A send buffer set by hand stops growing, so once the peer's
             // window is full the host takes no more of the body.
-            let upstreams = net.tcp_sockets().held();
+            let upstreams = net.tcp_sockets().to_vec();
             for upstream in &upstreams {
                 upstream.lock_host_send_buffer(4096);
             }
@@ -2958,7 +2958,7 @@ mod tests {
         let _ = go.send(());
         // Once the reactor queued every byte the peer sent, the connection
         // stays readable for each look that follows.
-        let upstreams = net.tcp_sockets().held();
+        let upstreams = net.tcp_sockets().to_vec();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
             upstreams.iter().any(|upstream| upstream.unread() == SENT)
         });
@@ -3054,7 +3054,7 @@ mod tests {
             "a request body the seam has not touched must take one whole socket buffer"
         );
         let _ = go.send(());
-        let upstreams = net.tcp_sockets().held();
+        let upstreams = net.tcp_sockets().to_vec();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
             upstreams.iter().any(|upstream| upstream.unread() == SENT)
         });

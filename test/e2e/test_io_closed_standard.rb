@@ -25,7 +25,7 @@ class TestE2EIoClosedStandard < Minitest::Test
 
   # @behavior IO-064
   def test_a_closed_standard_stream_keeps_its_descriptor
-    out, err = ran(CLOSED_STANDARD_SCRIPT)
+    out, err = outputs_of(CLOSED_STANDARD_SCRIPT)
 
     assert_equal "[nil, true]", out,
                  "after a script closes $stdin, $stdout, and $stderr through Sandbox#open, IO.new(0) and IO.new(1) " \
@@ -37,7 +37,7 @@ class TestE2EIoClosedStandard < Minitest::Test
 
   # @behavior IO-079
   def test_warn_reaches_the_standard_error_after_stderr_closes
-    out, err = ran(<<~RUBY)
+    out, err = outputs_of(<<~RUBY)
       $stderr.close
       warn "late"
       $stderr = Object.new.tap { |sink| def sink.write(*) = print("sink;") }
@@ -54,7 +54,7 @@ class TestE2EIoClosedStandard < Minitest::Test
 
   # What +script+ writes to its standard output and error, run by
   # Sandbox#open with its stdin closed at once.
-  def ran(script)
+  def outputs_of(script)
     stdin, stdout, stderr, waiter = @sandbox.open("-e", script)
     stdin.close
     within("the process's outputs and its end") { [stdout.read, stderr.read].tap { waiter.join } }

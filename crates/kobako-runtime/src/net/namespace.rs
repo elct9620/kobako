@@ -65,7 +65,7 @@ impl TcpSockets {
 
     /// Every socket still held, so a test reaches one a proxy dialed.
     #[cfg(test)]
-    pub(crate) fn held(&self) -> Vec<Arc<TcpSock>> {
+    pub(crate) fn to_vec(&self) -> Vec<Arc<TcpSock>> {
         let sockets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         sockets.iter().filter_map(Weak::upgrade).collect()
     }

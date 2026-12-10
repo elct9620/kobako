@@ -81,37 +81,37 @@ class TestE2EIoStdin < Minitest::Test
 
   # @behavior IO-070
   def test_gets_reads_the_next_line_and_keeps_it
-    assert_equal '["a\n", "a\n"]', fed("a\nb\n", "print [gets, $_].inspect"),
+    assert_equal '["a\n", "a\n"]', output_of("a\nb\n", "print [gets, $_].inspect"),
                  "Kernel#gets through Sandbox#open must answer the first line of the input and keep it in $_"
   end
 
   # @behavior IO-071
   def test_a_line_read_leaves_the_rest_for_the_next_read
-    assert_equal '"b\n"', fed("a\nb\n", "$stdin.gets; print $stdin.read.inspect"),
+    assert_equal '"b\n"', output_of("a\nb\n", "$stdin.gets; print $stdin.read.inspect"),
                  "$stdin.read through Sandbox#open after a line read must answer what followed that line"
   end
 
   # @behavior IO-072
   def test_readline_at_the_end_raises_eof_error
-    assert_equal "EOFError", fed("a\n", "readline; begin; readline; rescue EOFError => e; print e.class; end"),
+    assert_equal "EOFError", output_of("a\n", "readline; begin; readline; rescue EOFError => e; print e.class; end"),
                  "a second Kernel#readline through Sandbox#open of one line must raise EOFError"
   end
 
   # @behavior IO-073
   def test_readlines_reads_every_line
-    assert_equal '["a\n", "b\n"]', fed("a\nb\n", "print readlines.inspect"),
+    assert_equal '["a\n", "b\n"]', output_of("a\nb\n", "print readlines.inspect"),
                  "Kernel#readlines through Sandbox#open must answer every line of the input in order"
   end
 
   # @behavior IO-074
   def test_the_end_is_seen_once_the_writer_closes
-    assert_equal "true", fed("a\n", "$stdin.gets; print $stdin.eof?"),
+    assert_equal "true", output_of("a\n", "$stdin.gets; print $stdin.eof?"),
                  "$stdin.eof? through Sandbox#open must answer true once the Host App closed its stdin"
   end
 
   # @behavior IO-075
   def test_select_waits_on_the_standard_input
-    assert_equal "hi", fed("hi", "IO.select([STDIN]) && print(STDIN.read)", once_waiting: true),
+    assert_equal "hi", output_of("hi", "IO.select([STDIN]) && print(STDIN.read)", once_waiting: true),
                  "IO.select on STDIN through Sandbox#open must wait until the Host App writes, then answer it ready"
   end
 
@@ -119,7 +119,7 @@ class TestE2EIoStdin < Minitest::Test
 
   # What +script+ writes, run by Sandbox#open with +input+ on its stdin;
   # +once_waiting+ holds the input until the script waits on its stdin.
-  def fed(input, script, once_waiting: false)
+  def output_of(input, script, once_waiting: false)
     stdin, stdout, _, waiter = @sandbox.open("-e", script, err: :capture)
     wait_until("the process never waited on its stdin") { @sandbox.stat(:waiting_runs) == 1 } if once_waiting
     within("the process's output and its end") do

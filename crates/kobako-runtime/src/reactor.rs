@@ -397,7 +397,7 @@ pub(crate) mod testing {
     }
 
     /// How many timers `reactor` holds.
-    pub(crate) fn timers_held(reactor: &super::Reactor) -> usize {
+    pub(crate) fn timer_count_of(reactor: &super::Reactor) -> usize {
         reactor.timers.lock().unwrap().len()
     }
 }

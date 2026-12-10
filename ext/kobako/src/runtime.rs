@@ -616,17 +616,17 @@ impl Runtime {
                 // lets the pins go once the Store, which reaches them, is gone.
                 Ok(move || {
                     let snapshot = verb.invoke(|entry| {
-                        let name = entry.verb();
+                        let verb_name = entry.verb();
                         runtime
                             .invoke(entry, &preamble, handler, &grants, recorder)
-                            .map(|snapshot| (snapshot, name))
+                            .map(|snapshot| (snapshot, verb_name))
                     });
                     drop(grants);
                     drop(pins);
                     snapshot
                 })
             })?;
-        let (snapshot, name) = match answer {
+        let (snapshot, verb_name) = match answer {
             Ok(answered) => answered,
             Err(error) => {
                 return Err(match escape {
@@ -637,11 +637,14 @@ impl Runtime {
         };
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&ruby, &snapshot, name, escape.as_ref()));
+                buffer.exit(
+                    root,
+                    &root_exit_of(&ruby, &snapshot, verb_name, escape.as_ref()),
+                );
             }
             Trace::new(buffer.finish())
         });
-        let snapshot = Snapshot::new(snapshot, name, gvl);
+        let snapshot = Snapshot::new(snapshot, verb_name, gvl);
         let Some(escape) = escape else {
             return Ok((snapshot, trace));
         };

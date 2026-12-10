@@ -153,7 +153,7 @@ mod tests {
     use std::task::Poll;
 
     use super::*;
-    use crate::reactor::testing::{own_reactor, timers_held};
+    use crate::reactor::testing::{own_reactor, timer_count_of};
     use crate::sched::testing::{count_waits, join, wait_until, within_max_wait};
     use crate::wait::{do_poll, poll_wait};
 
@@ -176,10 +176,10 @@ mod tests {
             Arc::default(),
         );
         task.poll();
-        let held = timers_held(&reactor);
+        let held = timer_count_of(&reactor);
         task.cancel();
         assert_eq!(
-            (held, timers_held(&reactor)),
+            (held, timer_count_of(&reactor)),
             (1, 0),
             "a cancelled lookup's timer must leave the reactor with the lookup, not stay until due"
         );
