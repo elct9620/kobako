@@ -41,7 +41,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
 fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let line = match reads_files(mrb)? {
         false => global(mrb, c"$stdin")?.funcall(mrb, c"gets", args)?,
-        true => next_file_line(mrb, args)?,
+        true => take_file_line(mrb, args)?,
     };
     mrb.gv_set(c"$_", line)?;
     Ok(line)
@@ -51,7 +51,7 @@ fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> 
 fn kernel_readline(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let line = match reads_files(mrb)? {
         false => global(mrb, c"$stdin")?.funcall(mrb, c"readline", args)?,
-        true => next_file_line(mrb, args)?,
+        true => take_file_line(mrb, args)?,
     };
     if line.is_nil() {
         return Err(crate::errno::eof_error(mrb));
@@ -67,7 +67,7 @@ fn kernel_readlines(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Er
     }
     let lines = mrb.ary_new();
     loop {
-        let line = next_file_line(mrb, args)?;
+        let line = take_file_line(mrb, args)?;
         if line.is_nil() {
             return Ok(lines.as_value());
         }
@@ -96,9 +96,10 @@ fn argf_carrier(mrb: &Mrb) -> Result<Value, Error> {
     mrb.class_object().const_get(mrb, c"STDIN")
 }
 
-/// The next line of the file being read, opening the next file `ARGV`
-/// names at the end of each, `-` for `$stdin`; `nil` once none is left.
-fn next_file_line(mrb: &Mrb, args: &[Value]) -> Result<Value, Error> {
+/// Take the next line of the file being read, opening the next file
+/// `ARGV` names at the end of each, `-` for `$stdin`; `nil` once none is
+/// left.
+fn take_file_line(mrb: &Mrb, args: &[Value]) -> Result<Value, Error> {
     let carrier = argf_carrier(mrb)?;
     loop {
         let mut file = ivar_get(mrb, carrier, c"argf_file")?;

@@ -25,7 +25,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     };
     system_exit.define_method(mrb, c"status", beni::method!(system_exit_status, 0))?;
     system_exit.define_method(mrb, c"success?", beni::method!(system_exit_success_p, 0))?;
-    system_exit.define_singleton_method(mrb, c"new", beni::method!(system_exit_new, -1))?;
+    system_exit.define_singleton_method(mrb, c"new", beni::method!(system_exit_s_new, -1))?;
     let kernel = mrb.define_module(c"Kernel")?;
     kernel.define_private_method(mrb, c"exit", beni::method!(kernel_exit, -1))?;
     kernel.define_private_method(mrb, c"exit!", beni::method!(kernel_exit_bang, -1))?;
@@ -33,8 +33,12 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     Ok(())
 }
 
-/// The status a `SystemExit` ends a process with, 0 for one carrying none.
-fn status_of(mrb: &Mrb, exc: Exception) -> Result<i32, Error> {
+/// The status `exc`, a `SystemExit`, ends a process with, 0 for one
+/// carrying none.
+fn status_of(mrb: &Mrb, exc: Value) -> Result<i32, Error> {
+    let Some(exc) = Exception::from_value(exc) else {
+        return Ok(0);
+    };
     if exc.is_exit() {
         return exc.exit_status(mrb);
     }
@@ -90,7 +94,7 @@ fn system_exit(
 /// `SystemExit.new(status = true, message = "SystemExit")`: a leading
 /// argument naming a status is the status, as CRuby's `exit_initialize`
 /// takes it.
-fn system_exit_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
+fn system_exit_s_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>, Option<Value>), (), (), (), ()>(mrb)?;
     let class = ExceptionClass::try_convert(self_, mrb)?;
     let leading = args
@@ -164,14 +168,10 @@ fn kernel_exit_bang(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, E
     std::process::exit(reported_status_of(status))
 }
 
-fn status(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
-    Exception::from_value(self_).map_or(Ok(0), |exc| status_of(mrb, exc))
-}
-
 fn system_exit_status(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok(i64::from(status(mrb, self_)?).into_value(mrb))
+    Ok(i64::from(status_of(mrb, self_)?).into_value(mrb))
 }
 
 fn system_exit_success_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok((status(mrb, self_)? == 0).into_value(mrb))
+    Ok((status_of(mrb, self_)? == 0).into_value(mrb))
 }

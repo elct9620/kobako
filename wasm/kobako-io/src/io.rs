@@ -106,7 +106,7 @@ pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: i32, path: Option<String>) {
 /// `IO.new` and `File.new` wrap a stream standing for no descriptor
 /// before `initialize` points it, since a class whose instances carry
 /// Rust data has no allocator of its own.
-pub(crate) fn new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
+fn io_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     let stream = Stream(RefCell::new(State {
         fd: None,
         opening: 0,
@@ -181,7 +181,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
 
     // A body with a fixed argument list takes them as typed parameters;
     // the variadic ones take the call's arguments as a slice.
-    io.define_singleton_method(mrb, c"new", beni::method!(new, -1))?;
+    io.define_singleton_method(mrb, c"new", beni::method!(io_s_new, -1))?;
     io.define_singleton_method(mrb, c"open", beni::method!(io_s_open, -1))?;
     io.define_method(mrb, c"initialize", beni::method!(io_initialize, -1))?;
     io.define_method(
@@ -213,10 +213,10 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
     for fd in 0..=2 {
         descriptors::remember(fd);
     }
-    let stdin_val = new(mrb, io, &[0i32.into_value(mrb)])?;
+    let stdin_val = io_s_new(mrb, io, &[0i32.into_value(mrb)])?;
     let mode_str = mrb.str_new_static(b"w").as_value();
-    let stdout_val = new(mrb, io, &[1i32.into_value(mrb), mode_str])?;
-    let stderr_val = new(mrb, io, &[2i32.into_value(mrb), mode_str])?;
+    let stdout_val = io_s_new(mrb, io, &[1i32.into_value(mrb), mode_str])?;
+    let stderr_val = io_s_new(mrb, io, &[2i32.into_value(mrb), mode_str])?;
     // Only `STDERR` starts synchronous, as CRuby's; every write goes straight
     // to `write(2)` whatever the flag reads.
     Stream::update(mrb, stderr_val, |state| state.sync = true);
