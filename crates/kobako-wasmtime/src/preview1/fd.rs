@@ -673,13 +673,12 @@ mod tests {
         let wasi = Wasi::for_invocation(&config, &[], Some(process))
             .unwrap_or_else(|_| panic!("the context must make"));
         let mut guest = Invocation::new(wasi);
-        // Drains the pipe after a while, so a write that waits fails instead
-        // of hanging.
+        // Drains the pipe after a while, so a write that waits ends, and the
+        // offers then run past one that is nothing, which fails the test.
         let drainer = std::thread::spawn(move || {
             std::thread::sleep(MAX_WAIT);
             std::io::copy(&mut { reader }, &mut std::io::sink())
         });
-        let started = std::time::Instant::now();
         let mut offers = Vec::new();
         while let Ok(offer) = guest.streams_output_stream_check_write(OutputStream(2)) {
             offers.push(offer);
@@ -692,11 +691,10 @@ mod tests {
                 break;
             }
         }
-        let waited = started.elapsed() >= MAX_WAIT;
         let (last, earlier) = offers.split_last().expect("check-write must answer");
         assert_eq!(
-            (*last, earlier.iter().all(|&offer| offer > 0), waited),
-            (0, true, false),
+            (*last, earlier.iter().all(|&offer| offer > 0)),
+            (0, true),
             "preview2 check-write on a stdout pipe the host app does not read must offer what \
              fits until the pipe is full, then nothing, and the writes it offered must never wait, \
              as io.wit makes a write non-blocking"

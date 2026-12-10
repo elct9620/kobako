@@ -657,25 +657,12 @@ mod backend {
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
+    use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::thread;
-    use std::time::Duration;
 
     use super::*;
-
-    /// How long a test waits for another thread before it calls that side
-    /// jammed; it never decides a pass.
-    const MAX_WAIT: Duration = Duration::from_secs(10);
-
-    /// What `f` answers on a thread of its own, or `None` where it still
-    /// waits once `MAX_WAIT` passed, so a jammed pipe fails the test.
-    fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        let (done, answer) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = done.send(f());
-        });
-        answer.recv_timeout(MAX_WAIT).ok()
-    }
+    use crate::sched::testing::{count_waits, join, wait_until, MAX_WAIT};
 
     #[test]
     fn a_read_takes_what_the_host_app_wrote_then_the_end_once_it_closed() {
@@ -683,14 +670,17 @@ mod tests {
         let mut file = host_pipe_reader(reader, &Arc::default()).unwrap();
         writer.write_all(b"hi").unwrap();
         drop(writer);
-        let reads = within(move || {
-            let mut buf = [0; 8];
-            let first = file.read(&mut buf).map(|n| buf[..n].to_vec());
-            (first, file.read(&mut buf))
-        });
+        let reads = join(
+            "the reads of the Host App's bytes and its end",
+            thread::spawn(move || {
+                let mut buf = [0; 8];
+                let first = file.read(&mut buf).map(|n| buf[..n].to_vec());
+                (first, file.read(&mut buf))
+            }),
+        );
         assert_eq!(
             reads,
-            Some((Ok(b"hi".to_vec()), Ok(0))),
+            (Ok(b"hi".to_vec()), Ok(0)),
             "File::read of a host pipe's read end must take what the Host App wrote, then \
              read the end of file once the Host App closed its end"
         );
@@ -703,15 +693,23 @@ mod tests {
         file.setfl(false, true);
         let before = file.read(&mut [0; 1]);
         file.setfl(false, false);
-        let (done, read) = mpsc::channel();
-        thread::spawn(move || {
+        let (counted, waits) = mpsc::channel();
+        let read = thread::spawn(move || {
+            let _ = counted.send(count_waits());
             let mut buf = [0; 1];
-            let _ = done.send(file.read(&mut buf).map(|n| buf[..n].to_vec()));
+            file.read(&mut buf).map(|n| buf[..n].to_vec())
+        });
+        let waits = waits
+            .recv_timeout(MAX_WAIT)
+            .expect("the reading thread never started");
+        // The Host App writes only once the read sleeps on the empty pipe.
+        wait_until("the read sleeping on the empty host pipe", || {
+            waits.load(Ordering::SeqCst) > 0
         });
         writer.write_all(b"x").unwrap();
         assert_eq!(
-            (before, read.recv_timeout(MAX_WAIT)),
-            (Err(Errno::WouldBlock), Ok(Ok(b"x".to_vec()))),
+            (before, join("the read woken by the Host App's byte", read)),
+            (Err(Errno::WouldBlock), Ok(b"x".to_vec())),
             "File::read of an empty host pipe must answer EAGAIN where non-blocking, and wait \
              for the Host App's bytes where blocking"
         );
@@ -734,13 +732,16 @@ mod tests {
             }
         };
         drop(file);
-        let got = within(move || {
-            let mut got = Vec::new();
-            reader.read_to_end(&mut got).map_err(|err| err.kind())
-        });
+        let got = join(
+            "the Host App's read to the end of what the guest wrote",
+            thread::spawn(move || {
+                let mut got = Vec::new();
+                reader.read_to_end(&mut got).map_err(|err| err.kind())
+            }),
+        );
         assert_eq!(
             (refused, got),
-            (Errno::WouldBlock, Some(Ok(sent))),
+            (Errno::WouldBlock, Ok(sent)),
             "File::write of a host pipe until it refuses, then closing the guest's end, must \
              still bring the Host App every byte and then the end of file"
         );
@@ -787,10 +788,12 @@ mod tests {
         let pipes = pipes.chain([("Ruby's overlapped", overlapped_pipe())]);
         for (kind, (reader, mut writer)) in pipes {
             let file = host_pipe_reader(reader, &Arc::default()).unwrap();
-            assert!(
-                within(move || drop(file)).is_some(),
-                "closing a host pipe's read end over {kind} pipe the Host App neither wrote nor \
-                 closed must return, ending the host pipe's blocked read"
+            join(
+                &format!(
+                    "closing a host pipe's read end over {kind} pipe the Host App neither wrote \
+                     nor closed, which ends the host pipe's blocked read,"
+                ),
+                thread::spawn(move || drop(file)),
             );
             assert_eq!(
                 writer.write(PROBE).map_err(|err| err.kind()),
@@ -870,16 +873,19 @@ mod tests {
         let (reader, writer) = io::pipe().unwrap();
         let file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let unread = within(move || loop {
-            let mask = file.poll(None);
-            if mask.contains(PollMask::ERR) {
-                break mask;
-            }
-            thread::yield_now();
-        });
+        let unread = join(
+            "a poll of the write end finding ERR",
+            thread::spawn(move || loop {
+                let mask = file.poll(None);
+                if mask.contains(PollMask::ERR) {
+                    break mask;
+                }
+                thread::yield_now();
+            }),
+        );
         assert_eq!(
             unread,
-            Some(PollMask::OUT | PollMask::ERR),
+            PollMask::OUT | PollMask::ERR,
             "File::poll of a host pipe's write end whose reader closed must answer OUT and ERR \
              before anything is written, as pipe_poll does"
         );
@@ -892,13 +898,15 @@ mod tests {
         let file = host_pipe_reader(reader, &Arc::default()).unwrap();
         writer.write_all(b"hi").unwrap();
         drop(writer);
-        let mut file = within(move || {
-            while !file.poll(None).contains(PollMask::HUP) {
-                thread::yield_now();
-            }
-            file
-        })
-        .expect("the host pipe's end never reached the guest's buffer; its pump is jammed");
+        let mut file = join(
+            "the host pipe's end reaching the guest's buffer through its pump",
+            thread::spawn(move || {
+                while !file.poll(None).contains(PollMask::HUP) {
+                    thread::yield_now();
+                }
+                file
+            }),
+        );
         let holding = file.poll(None);
         let mut buf = [0; 8];
         let _ = file.read(&mut buf);
@@ -907,18 +915,21 @@ mod tests {
         let (reader, writer) = io::pipe().unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let refused = within(move || {
-            while file.write(b"x").is_ok() {
-                thread::yield_now();
-            }
-            file.poll(None)
-        });
+        let refused = join(
+            "a write to the write end failing once its reader closed",
+            thread::spawn(move || {
+                while file.write(b"x").is_ok() {
+                    thread::yield_now();
+                }
+                file.poll(None)
+            }),
+        );
         assert_eq!(
             (holding, drained, refused),
             (
                 PollMask::IN | PollMask::HUP,
                 PollMask::HUP,
-                Some(PollMask::OUT | PollMask::ERR)
+                PollMask::OUT | PollMask::ERR
             ),
             "File::poll of a host pipe must answer as pipe_poll: a read end holding bytes after \
              its writer closed is IN and HUP, an empty one HUP alone, and a write end whose \
@@ -934,15 +945,18 @@ mod tests {
         let (reader, writer) = io::pipe().unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let refused = within(move || loop {
-            match file.write(b"x") {
-                Ok(_) => thread::yield_now(),
-                refused => break refused,
-            }
-        });
+        let refused = join(
+            "a write to the host pipe failing once its reader closed",
+            thread::spawn(move || loop {
+                match file.write(b"x") {
+                    Ok(_) => thread::yield_now(),
+                    refused => break refused,
+                }
+            }),
+        );
         assert_eq!(
             refused,
-            Some(Err(Errno::BrokenPipe)),
+            Err(Errno::BrokenPipe),
             "File::write of a host pipe whose reader the Host App closed must fail with EPIPE"
         );
     }
