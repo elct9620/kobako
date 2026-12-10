@@ -97,6 +97,13 @@ pub(crate) mod rt {
 
     pub fn maybe_link_cabi_realloc() {}
 
+    /// Each import's `extern` block, kept as written: the guest is only ever
+    /// Wasm, where the block links the host's function itself.
+    macro_rules! extern_wasm {
+        ($($block:tt)*) => { $($block)* };
+    }
+    pub(crate) use extern_wasm;
+
     /// A buffer the guest lowers a list argument into, freed once the import
     /// returns.
     pub struct Cleanup {

@@ -11,7 +11,7 @@ use std::path::Path;
 use wit_bindgen_core::abi::{self, Bindgen, Instruction, LiftLower, WasmType};
 use wit_bindgen_core::wit_parser::{
     Alignment, ArchitectureSize, Function, FunctionKind, Handle, InterfaceId, Resolve, SizeAlign,
-    Type, TypeDefKind, TypeId, TypeOwner,
+    Type, TypeDefKind, TypeId, TypeOwner, WorldId,
 };
 
 /// The packages vendored under `wit/deps`, each depending only on those
@@ -30,6 +30,17 @@ const PACKAGES: [&str; 7] = [
 /// guest as the error code `network-error-code` downcasts it to, as the guest
 /// may not read `to-debug-string` mechanically.
 const FEATURES: &[&str] = &["network-error-code"];
+
+/// The world a Guest Binary imports, as `wasm/kobako-io` declares it; the
+/// Canonical ABI lowers a `borrow` by whether the world owns its resource.
+const WORLD: &str = "
+    package kobako:io;
+
+    world guest {
+        include wasi:sockets/imports@0.2.12;
+        include wasi:http/imports@0.2.12;
+    }
+";
 
 /// The functions kobako answers, each interface's by its WIT name, resource
 /// drops included: those a Guest Binary imports, and those a scenario holds
@@ -287,8 +298,10 @@ pub fn generate(wit: &Path) -> anyhow::Result<String> {
     for package in PACKAGES {
         resolve.push_file(wit.join(package))?;
     }
+    let package = resolve.push_str("world.wit", WORLD)?;
+    let world = resolve.select_world(&[package], Some("guest"))?;
     let mut sizes = SizeAlign::default();
-    sizes.fill(&resolve)?;
+    sizes.fill(&resolve, world)?;
 
     let imports = IMPORTS
         .iter()
@@ -339,7 +352,7 @@ pub fn generate(wit: &Path) -> anyhow::Result<String> {
         out.push_str("}\n\n");
     }
     write_host_trait(&resolve, &imports, &mut out);
-    write_linker(&resolve, &sizes, &imports, &mut out);
+    write_linker(&resolve, world, &sizes, &imports, &mut out);
     Ok(out)
 }
 
@@ -820,6 +833,7 @@ fn to_core_type(ty: &WasmType) -> &'static str {
 /// `add_to_linker`, linking every import under its interface's module.
 fn write_linker(
     resolve: &Resolve,
+    world: WorldId,
     sizes: &SizeAlign,
     imports: &[(InterfaceId, &[&str])],
     out: &mut String,
@@ -831,7 +845,7 @@ fn write_linker(
     for (id, names) in imports {
         let module = resolve.id_of(*id).expect("a named interface");
         for func in functions_of(resolve, *id, names) {
-            let sig = resolve.wasm_signature(abi::AbiVariant::GuestImport, func);
+            let sig = resolve.wasm_signature(world, abi::AbiVariant::GuestImport, func);
             let params = sig
                 .params
                 .iter()
@@ -856,6 +870,7 @@ fn write_linker(
             }
             abi::call(
                 resolve,
+                world,
                 abi::AbiVariant::GuestImport,
                 LiftLower::LiftArgsLowerResults,
                 func,
