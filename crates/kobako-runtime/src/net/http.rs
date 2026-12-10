@@ -27,20 +27,13 @@ use super::tls::tls_through;
 use super::transport::Connector;
 use super::{Stack, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
+use crate::egress::Scheme;
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
 use crate::trace::{Key, Span, Value as TraceValue, EXCEPTION};
 use crate::vfs::{FMode, File, FileOperations, Kiocb, OpenHow, PollMask};
 use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
-
-/// Whether a request travels in clear or over TLS.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Scheme {
-    Http,
-    Https,
-}
 
 /// The headers no guest sets: wasmtime's `DEFAULT_FORBIDDEN_HEADERS`, and
 /// `content-length` and `te`, since the seam frames the body and its encoding

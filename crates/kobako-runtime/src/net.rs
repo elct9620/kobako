@@ -22,12 +22,13 @@ mod tls;
 mod transport;
 mod udp;
 
+pub use crate::egress::Scheme;
 pub use connections::{process_connections, ConnectionBudget, OpenConnections};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
 pub use http::{
     is_authority, is_scheme, is_token, to_field_name, to_field_value, to_origin_form, Exchange,
-    FieldError, Fields, HttpError, OutgoingRequest, RequestBody, ResponseHead, Scheme, Timeouts,
+    FieldError, Fields, HttpError, OutgoingRequest, RequestBody, ResponseHead, Timeouts,
     MAX_FIELD_SIZE,
 };
 pub use l7_proxy::L7Proxy;

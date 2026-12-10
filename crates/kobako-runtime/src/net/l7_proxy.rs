@@ -10,7 +10,7 @@ use super::connections::{ConnectionBudget, OpenConnections};
 use super::credential::{occurrences_of, Swap};
 use super::http::{
     is_token, join_authority, split_authority, to_field_name, to_field_value, to_origin_form,
-    Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest, Scheme,
+    Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest,
 };
 use super::lookup::Resolver;
 use super::nameserver::{resolve_allows, ResolvePolicy};
@@ -19,7 +19,7 @@ use super::transport::Connector;
 use super::Namespace;
 use crate::cred::Cred;
 use crate::egress::{
-    Connection, Credential, Endpoint, EntryError, Host, Protocol, Request, Ruleset,
+    Connection, Credential, Endpoint, EntryError, Host, Protocol, Request, Ruleset, Scheme,
 };
 use crate::policy::Policy;
 use crate::trace::{Key, Span, Value, EXCEPTION};
@@ -212,11 +212,11 @@ impl L7Proxy {
         if !admitted {
             return Err(HttpError::Denied);
         }
-        let swaps = match request.scheme {
-            Scheme::Https if !is_trace => self
-                .swaps_of(&policy_request, &request.headers)
-                .ok_or(HttpError::Denied)?,
-            Scheme::Https | Scheme::Http => Vec::new(),
+        let swaps = if is_trace {
+            Vec::new()
+        } else {
+            self.swaps_of(request.scheme, &policy_request, &request.headers)
+                .ok_or(HttpError::Denied)?
         };
         request.authority = join_authority(&host, port, request.scheme);
         request.swaps = swaps;
@@ -237,19 +237,24 @@ impl L7Proxy {
         self.request.iter().all(|policy| policy.allows(request))
     }
 
-    /// The credentials bound to `request`, one over `https` and no TRACE: an
-    /// entry's own endpoint names its exact host and allows it, and the
-    /// placement's header carries the placeholder once. `None` is a request to
+    /// The credentials bound to `request` over `scheme`, never a TRACE: an
+    /// entry's own endpoint binds it, and the placement's header carries the
+    /// placeholder once. `None` is a request to
     /// refuse: one whose header carries a placeholder more than once, as
     /// OpenShell's leaves no second placeholder resolved, so a swap grows a
     /// request by one secret at most; or one whose credential's source could
     /// not answer. Each source answers here, on the guest thread, so its time
     /// counts against the deadline.
-    fn swaps_of(&self, request: &Request<'_>, headers: &[(String, Vec<u8>)]) -> Option<Vec<Swap>> {
+    fn swaps_of(
+        &self,
+        scheme: Scheme,
+        request: &Request<'_>,
+        headers: &[(String, Vec<u8>)],
+    ) -> Option<Vec<Swap>> {
         let (host, port) = request.authority;
         let mut swaps = Vec::new();
         for (rules, credentials) in &self.bindings {
-            if !rules.binds(host, port, request.method, request.path) {
+            if !rules.binds(scheme, host, port, request.method, request.path) {
                 continue;
             }
             for credential in credentials {

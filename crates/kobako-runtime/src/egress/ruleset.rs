@@ -6,7 +6,9 @@
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use super::{ensure_nonzero_port, Action, Addresses, Endpoint, EntryError, HttpRule, Protocol};
+use super::{
+    ensure_nonzero_port, Action, Addresses, Endpoint, EntryError, HttpRule, Protocol, Scheme,
+};
 use crate::Errno;
 
 /// Where an address falls, by IANA's special-purpose registries.
@@ -451,13 +453,14 @@ impl Ruleset {
         self.rules.iter().any(|rule| rule.names(name))
     }
 
-    /// Whether a credential of these endpoints' entry is bound to a request to
-    /// `host` at `port` by `method` on `path`: an `http` endpoint names that
-    /// exact host, never through a wildcard or an address, and allows the
-    /// request, on a path every server reads alike. The scheme is the caller's
-    /// to hold to `https`.
-    pub fn binds(&self, host: &str, port: u16, method: &str, path: &str) -> bool {
-        is_unambiguous(path)
+    /// Whether a credential of these endpoints' entry is bound to a request
+    /// over `scheme` to `host` at `port` by `method` on `path`: one over
+    /// `https` only, since a request in clear takes none, to which an `http`
+    /// endpoint names that exact host, never through a wildcard or an
+    /// address, and allows the request, on a path every server reads alike.
+    pub fn binds(&self, scheme: Scheme, host: &str, port: u16, method: &str, path: &str) -> bool {
+        scheme == Scheme::Https
+            && is_unambiguous(path)
             && self.rules.iter().any(|rule| {
                 rule.serves(port, Protocol::Http)
                     && matches!(&rule.host, Pattern::Name(name) if name == host)
@@ -784,6 +787,27 @@ mod tests {
              trailing slash, refuse a denied path however a lenient server spells it (a trailing \
              slash, another case) while an allow matches exactly, and pass any request to an \
              endpoint with no rules"
+        );
+    }
+
+    // @behavior NW-050
+    #[test]
+    fn a_credential_binds_only_an_https_request_its_endpoint_allows() {
+        let rules = Ruleset::new([Endpoint::new("api.example.com", 443)
+            .unwrap()
+            .with_rules(vec![HttpRule::new(Action::Allow, Some("get"), "/repos/**")])])
+        .unwrap();
+        let binds =
+            |scheme, method, path| rules.binds(scheme, "api.example.com", 443, method, path);
+        assert_eq!(
+            [
+                binds(Scheme::Https, "GET", "/repos/a"),
+                binds(Scheme::Http, "GET", "/repos/a"),
+                binds(Scheme::Https, "POST", "/repos/a"),
+            ],
+            [true, false, false],
+            "Ruleset::binds must bind a credential to an https request its exact-host endpoint \
+             allows, and never to the same request in clear or by a method the rules refuse"
         );
     }
 

@@ -175,7 +175,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use super::super::http::{HttpError, OutgoingRequest, Scheme};
+    use super::super::http::{HttpError, OutgoingRequest};
     use super::super::lookup::Resolver;
     use super::super::socket::{sys_bind, AddressFamily};
     use super::super::stack::testing::CountsDials;
@@ -186,6 +186,7 @@ mod tests {
     use super::super::{HostInet, UdpSock};
     use super::*;
     use crate::cred::Cred;
+    use crate::egress::Scheme;
     use crate::egress::{Addresses, Endpoint, Entry, Policies};
     use crate::egress::{Connection, Egress};
     use crate::grant::Grant;

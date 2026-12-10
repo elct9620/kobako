@@ -14,9 +14,6 @@ pub use builder::Builder;
 pub(crate) use ruleset::Host;
 pub(crate) use ruleset::Ruleset;
 
-/// The process's open connection limit, which only a Rust Host App moves.
-pub use crate::net::{process_connections, OpenConnections};
-
 use crate::policy::Policy;
 
 /// One named entry of the outbound rules, handed over for an Invocation.
@@ -446,6 +443,14 @@ pub enum Protocol {
     Http,
     Tcp,
     Udp,
+}
+
+/// Whether a request travels in clear or over TLS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Scheme {
+    Http,
+    Https,
 }
 
 /// Where an endpoint's name may lead: an address set, or a CIDR.
