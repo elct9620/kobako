@@ -157,7 +157,7 @@ fn killing_a_process_ends_its_run() {
 // @behavior PS-017
 #[cfg(feature = "msgpack")]
 #[test]
-fn the_status_reads_through_the_default_codec() {
+fn a_scripts_exit_bang_ends_with_the_status_it_gives() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
@@ -170,25 +170,32 @@ fn the_status_reads_through_the_default_codec() {
             .spawn()
             .map(|child| within("the process's end", move || child.wait()))
             .and_then(|status| status)
-            .map(|status| (status.code(), status.success()))
+            .map(|status| {
+                let stderr = String::from_utf8_lossy(status.execution().stderr());
+                (
+                    status.code(),
+                    status.success(),
+                    stderr.contains("RangeError"),
+                )
+            })
             .expect("the run started")
     };
 
     assert_eq!(
         [
-            ended("1"),
-            ended("raise 'boom'"),
-            ended("exit(3)"),
-            ended("exit!(4)")
+            ended("exit!(4)"),
+            ended("exit!(false)"),
+            ended("exit!"),
+            ended("exit!(2**40)")
         ],
         [
-            (Some(0), true),
-            (Some(1), false),
-            (Some(3), false),
-            (Some(4), false)
+            (Some(4), false, false),
+            (Some(1), false, false),
+            (Some(1), false, false),
+            (Some(1), false, true)
         ],
-        "ExitStatus::code must answer the script's status, the one exit and exit! give included, \
-         and success only for 0"
+        "Sandbox::open of exit!(4), exit!(false), exit!, and exit!(2**40) must end with 4, 1, 1, and 1, \
+         the last raising RangeError, as CRuby's exit! does; ExitStatus::code reads each"
     );
 }
 
@@ -361,6 +368,45 @@ fn a_piped_output_is_not_held_to_the_output_cap() {
         read, 1000,
         "Sandbox::open with a piped stdout under a 16-byte stdout cap must hand the Host App every byte, \
          since the cap bounds a capture the run holds"
+    );
+}
+
+// @behavior PS-018
+#[test]
+fn a_write_to_an_output_no_longer_read_raises_epipe() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let loop_script = "loop { puts 'x' * 100 }";
+    let rescued =
+        format!("begin; {loop_script}; rescue Errno::EPIPE => e; $stderr.print e.class; end");
+    let ending_once_stdout_drops = |script: &str| {
+        let mut child = sandbox
+            .open(["-e", script])
+            .stdin(Stdio::Null)
+            .stderr(Stdio::Capture)
+            .spawn()
+            .expect("the process starts");
+        let status = within("the process's end once its stdout was dropped", move || {
+            let mut stdout = BufReader::new(child.stdout.take().expect("a piped stdout"));
+            stdout
+                .read_line(&mut String::new())
+                .expect("a first line is read");
+            drop(stdout);
+            child.wait().expect("the run started")
+        });
+        let stderr = String::from_utf8_lossy(status.execution().stderr()).into_owned();
+        (code(&status), stderr.contains("Errno::EPIPE"))
+    };
+
+    assert_eq!(
+        [
+            ending_once_stdout_drops(&rescued),
+            ending_once_stdout_drops(loop_script)
+        ],
+        [(Some(0), true), (Some(1), true)],
+        "Sandbox::open of a script printing to a stdout the Host App dropped must raise Errno::EPIPE in it, \
+         and one left unrescued must end with status 1 naming it, as no signal reaches the guest"
     );
 }
 

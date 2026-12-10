@@ -16,7 +16,7 @@ A process ends with a status, as `Process::Status` reads it. A trap or a deadlin
 
 ### Frontend parity
 
-A process runs beside its caller over live pipes, which the parity harness does not stage. Each frontend pins these scenarios on its own, in its own spelling. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap or a deadline raises from Ruby's waiter but rides Rust's `ExitStatus`, whose `code` is then `None`.
+A process runs beside its caller over live pipes, which the parity harness does not stage. Each frontend pins the scenarios its own surface shapes, such as its pipes, arguments, and status, in its own spelling. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap or a deadline raises from Ruby's waiter but rides Rust's `ExitStatus`, whose `code` is then `None`.
 
 ## Includes
 
