@@ -304,6 +304,7 @@ The order keeps threads from waiting on each other; a lifecycle keeps every wait
 | the `Namespace` | every TCP socket left | aborting it, as `tcp_abort` |
 | an exchange or a lookup | its future | cancelling it |
 | the reactor | every socket, host pipe, and timer it watches | aborting each from a guard as its thread stops |
+| a host pipe's read end the guest closes | its Windows thread's blocking read | cancelling the read, holding no lock, until the thread ends |
 
 ### Invocation Teardown
 

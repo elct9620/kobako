@@ -98,6 +98,9 @@ struct State {
     /// guest closes its end, so the reader still meets the end of file.
     #[cfg(windows)]
     probe: Option<std::io::PipeWriter>,
+    /// A read end's thread, whose blocking read the guest's close cancels.
+    #[cfg(windows)]
+    filler: Option<std::thread::JoinHandle<()>>,
 }
 
 impl State {
@@ -467,8 +470,11 @@ mod backend {
 #[cfg(windows)]
 mod backend {
     use std::io::{self, PipeReader, PipeWriter, Read, Write};
+    use std::os::windows::io::AsRawHandle;
     use std::sync::Arc;
     use std::thread;
+
+    use windows_sys::Win32::System::IO::CancelSynchronousIo;
 
     use super::{HostPipe, State, HOST_CHUNK, PIPE_DEF_SIZE};
     use crate::Errno;
@@ -484,13 +490,18 @@ mod backend {
         if let HostEnd::Write(writer) = &end {
             pipe.state().probe = Some(writer.try_clone()?);
         }
-        let pipe = pipe.clone();
-        thread::Builder::new()
-            .name("kobako-pipe".into())
-            .spawn(move || match end {
-                HostEnd::Read(reader) => fill(&pipe, reader),
-                HostEnd::Write(writer) => drain(&pipe, writer),
-            })?;
+        let is_read = matches!(end, HostEnd::Read(_));
+        let thread = pipe.clone();
+        let handle =
+            thread::Builder::new()
+                .name("kobako-pipe".into())
+                .spawn(move || match end {
+                    HostEnd::Read(reader) => fill(&thread, reader),
+                    HostEnd::Write(writer) => drain(&thread, writer),
+                })?;
+        if is_read {
+            pipe.state().filler = Some(handle);
+        }
         Ok(())
     }
 
@@ -598,13 +609,26 @@ mod backend {
     }
 
     /// The thread lets the host pipe go: at once for a read end, and once
-    /// the buffer drained for a write end.
+    /// the buffer drained for a write end. A read end's thread may block
+    /// on a host pipe the Host App neither writes nor closes, so its read
+    /// is cancelled until the thread ends, since a cancel landing before
+    /// the read starts misses it.
     pub(super) fn release(pipe: &Arc<HostPipe>) {
         let mut state = pipe.state();
         state.released = true;
         state.probe = None;
+        let filler = state.filler.take();
         drop(state);
         pipe.wake.notify_all();
+        let Some(filler) = filler else {
+            return;
+        };
+        while !filler.is_finished() {
+            // SAFETY: the handle names a thread `filler` still owns, so it
+            // stays open across the call.
+            unsafe { CancelSynchronousIo(filler.as_raw_handle()) };
+            thread::yield_now();
+        }
     }
 }
 
@@ -727,6 +751,20 @@ mod tests {
     }
 
     // @behavior RT-446
+    #[cfg(windows)]
+    #[test]
+    fn a_read_end_the_guest_closed_lets_the_host_pipe_go_though_nothing_came() {
+        let (reader, mut writer) = io::pipe().unwrap();
+        let file = host_pipe_reader(reader, &Arc::default()).unwrap();
+        drop(file);
+        assert_eq!(
+            writer.write(&[]).map_err(|err| err.kind()),
+            Err(io::ErrorKind::BrokenPipe),
+            "closing a host pipe's read end the Host App neither wrote nor closed must let the \
+             host pipe go, so the Host App's writer meets no reader"
+        );
+    }
+
     // Another test's forked child can hold the reader a moment longer, so
     // the poll is retried until no reader is left.
     #[test]
