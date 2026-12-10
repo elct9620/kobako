@@ -228,7 +228,10 @@ class TestE2ESandboxOpenBounds < Minitest::Test
   # A script rescuing each way it may end, printing each one's status and
   # success? in turn.
   RESCUED_EXITS_SCRIPT = <<~RUBY
-    [-> { exit(3) }, -> { raise SystemExit }, -> { raise SystemExit.new(5) }].each do |ending|
+    seven = Object.new
+    def seven.to_int = 7
+    [-> { exit(3) }, -> { raise SystemExit }, -> { raise SystemExit.new(5) },
+     -> { exit(seven) }, -> { raise SystemExit.new(2.5) }].each do |ending|
       ending.call
     rescue SystemExit => e
       print e.status, " ", e.success?, ";"
@@ -239,9 +242,10 @@ class TestE2ESandboxOpenBounds < Minitest::Test
   def test_a_script_reads_the_status_of_an_exit_it_rescues
     out, = converse(["-e", RESCUED_EXITS_SCRIPT])
 
-    assert_equal "3 false;0 true;5 false;", out,
-                 "a script rescuing exit(3), a raised SystemExit, and SystemExit.new(5) must read status 3, 0, " \
-                 "and 5, success? false, true, and false, as CRuby's SystemExit does"
+    assert_equal "3 false;0 true;5 false;7 false;2 false;", out,
+                 "a script rescuing exit(3), a raised SystemExit, SystemExit.new(5), exit of an object whose " \
+                 "to_int answers 7, and SystemExit.new(2.5) must read status 3, 0, 5, 7, and 2, as CRuby's " \
+                 "SystemExit does"
   end
 
   # @behavior PS-017

@@ -10,9 +10,11 @@
 use beni::convert::FromValue;
 use beni::scan_args::scan_args;
 use beni::{
-    Error, Exception, ExceptionClass, Integer, IntoValue, Module, Mrb, Object, Qfalse, Qtrue,
-    RString, ReprValue, TryConvert, Value,
+    Error, Exception, ExceptionClass, Float, Integer, IntoValue, Module, Mrb, Object, Qfalse,
+    Qtrue, RString, ReprValue, TryConvert, Value,
 };
+
+use crate::convert::{check_funcall, num2int};
 
 /// The gem-init step named after upstream's `mruby-exit`. A guest built
 /// without it has no `SystemExit` and no `exit` to patch.
@@ -39,14 +41,36 @@ fn status_of(mrb: &Mrb, exc: Exception) -> Result<i32, Error> {
 }
 
 /// The status `status` names, as CRuby's `exit_status_code` reads one:
-/// `true` is 0, `false` 1, and an Integer past an `int` raises
-/// `RangeError`, as `NUM2INT` refuses it.
-fn status_named(mrb: &Mrb, status: Value) -> Result<i32, Error> {
+/// `true` is 0, `false` 1, and anything else as `NUM2INT` reads it.
+fn exit_status_code(mrb: &Mrb, status: Value) -> Result<i32, Error> {
     match () {
         _ if Qtrue::from_value(status).is_some() => Ok(0),
         _ if Qfalse::from_value(status).is_some() => Ok(1),
-        _ => i32::try_convert(status, mrb),
+        // `num2int` keeps the value inside `int`'s range.
+        _ => Ok(num2int(mrb, status)? as i32),
     }
+}
+
+/// The status a leading `SystemExit.new` argument names, as CRuby's
+/// `exit_initialize` reads one: `true`, `false`, or what `rb_check_to_int`
+/// answers, a Float among them as CRuby's `Float#to_int` truncates it;
+/// `None` for an argument that is the message instead.
+fn leading_status(mrb: &Mrb, value: Value) -> Result<Option<i32>, Error> {
+    let status = match () {
+        _ if Qtrue::from_value(value).is_some() || Qfalse::from_value(value).is_some() => {
+            Some(value)
+        }
+        _ if Integer::from_value(value).is_some() || Float::from_value(value).is_some() => {
+            Some(value)
+        }
+        _ if value.is_nil() => None,
+        _ => {
+            check_funcall(mrb, value, c"to_int")?.filter(|int| Integer::from_value(*int).is_some())
+        }
+    };
+    status
+        .map(|status| exit_status_code(mrb, status))
+        .transpose()
 }
 
 /// A `SystemExit` of `class` ending with `status` and saying `message`.
@@ -62,22 +86,23 @@ fn system_exit(
 }
 
 /// `SystemExit.new(status = true, message = "SystemExit")`: a leading
-/// `true`, `false`, or Integer is the status, as CRuby's `exit_initialize`
+/// argument naming a status is the status, as CRuby's `exit_initialize`
 /// takes it.
 fn system_exit_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>, Option<Value>), (), (), (), ()>(mrb)?;
     let class = ExceptionClass::try_convert(self_, mrb)?;
-    let (status, message) = match args.optional {
-        (Some(status), message)
-            if Integer::from_value(status).is_some()
-                || Qtrue::from_value(status).is_some()
-                || Qfalse::from_value(status).is_some() =>
-        {
-            (status_named(mrb, status)?, message)
-        }
-        (message, _) => (0, message),
+    let leading = args
+        .optional
+        .0
+        .map(|first| leading_status(mrb, first))
+        .transpose()?
+        .flatten();
+    let (status, message) = match (leading, args.optional) {
+        (Some(status), (_, message)) => (status, message),
+        (None, (message, _)) => (0, message),
     };
-    let message = match message {
+    // A `nil` message reads as the class's name, as CRuby's `exc_to_s`.
+    let message = match message.filter(|message| !message.is_nil()) {
         Some(message) => message.funcall::<_, _, RString>(mrb, c"to_s", ())?,
         None => class
             .as_value()
@@ -87,13 +112,13 @@ fn system_exit_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Er
 }
 
 /// `exit(status = true)`: raise a `SystemExit` ending with the status, as
-/// CRuby's does, an Integer past an `int` raising `RangeError` first.
+/// CRuby's does, a status past an `int` raising `RangeError` first.
 fn kernel_exit(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>,), (), (), (), ()>(mrb)?;
     let status = args
         .optional
         .0
-        .map_or(Ok(0), |status| status_named(mrb, status))?;
+        .map_or(Ok(0), |status| exit_status_code(mrb, status))?;
     let class = mrb.exc_get(c"SystemExit")?;
     let exc = system_exit(mrb, class, status, mrb.str_new_static(b"exit"))?;
     Err(Error::Exception(exc))
@@ -101,7 +126,7 @@ fn kernel_exit(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
 
 /// The status a process ending with `status` reports, as Linux's
 /// `exit_group` keeps only its low byte.
-fn reported(status: i32) -> i32 {
+fn reported_status_of(status: i32) -> i32 {
     status & 0xff
 }
 
@@ -112,8 +137,8 @@ fn kernel_exit_bang(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, E
     let status = args
         .optional
         .0
-        .map_or(Ok(1), |status| status_named(mrb, status))?;
-    std::process::exit(reported(status))
+        .map_or(Ok(1), |status| exit_status_code(mrb, status))?;
+    std::process::exit(reported_status_of(status))
 }
 
 fn status(mrb: &Mrb, self_: Value) -> Result<i32, Error> {

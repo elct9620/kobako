@@ -170,8 +170,9 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| When | a script rescues `exit(3)`, `raise SystemExit`, and `raise SystemExit.new(5)`, printing each `status` and `success?` |
-| Then | they read 3 and false, 0 and true, then 5 and false, as CRuby's `SystemExit` does |
+| Given | a script holding an object whose `to_int` answers 7 |
+| When | it rescues `exit(3)`, `raise SystemExit`, `SystemExit.new(5)`, `exit` of that object, and `SystemExit.new(2.5)`, printing each `status` and `success?` |
+| Then | the statuses read 3, 0, 5, 7, and 2, and only the second succeeds, as CRuby's `SystemExit` reads them |
 
 ## `PS-017` A script's `exit!` ends the process with the status it gives
 
