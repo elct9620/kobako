@@ -29,6 +29,14 @@ class TestE2EIoArgf < Minitest::Test
                  "each file in turn and - from the standard input, shifting ARGV as each opens, as CRuby's ARGF"
   end
 
+  # @behavior IO-078
+  def test_a_file_named_after_reading_the_standard_input_is_read_next
+    assert_equal %("s1\\n"\n"b1\\n"\nnil\n),
+                 output_of('p gets; ARGV << "/data/b"; p gets; p gets', stdin: "s1\n"),
+                 "Sandbox#open of a script that reads the standard input with gets, then adds a file to ARGV, " \
+                 "must let the next gets read that file, as CRuby's ARGF switches to it"
+  end
+
   private
 
   # What +script+, run by Sandbox#open with the given words, writes to its standard

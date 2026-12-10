@@ -4,8 +4,8 @@
 //! rebind either channel to any object answering `write`, as CRuby's do.
 //!
 //! The input half — `#gets` / `#readline` / `#readlines` — reads as CRuby's
-//! `ARGF` does: `$stdin` when `ARGV` names no file at the first read, and
-//! otherwise each file `ARGV` names in turn, shifted off as it opens. The
+//! `ARGF` does: `$stdin` while `ARGV` names no file, and once it names one,
+//! each file it names in turn, shifted off as it opens. The
 //! guest has no `ARGF` object; `STDIN` carries where it reads in ivars no
 //! script lists.
 //!
@@ -75,21 +75,18 @@ fn kernel_readlines(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Er
     }
 }
 
-/// Whether Kernel's readers read the files `ARGV` named, decided at the
-/// first read, as `ARGF` decides it: `$stdin` for an `ARGV` naming none.
+/// Whether Kernel's readers read the files `ARGV` names, as
+/// `argf_next_argv` decides it: `$stdin` while `ARGV` names none, and the
+/// files from the first read that finds one named, for good.
 fn reads_files(mrb: &Mrb) -> Result<bool, Error> {
     let carrier = argf_carrier(mrb)?;
-    let decided = ivar_get(mrb, carrier, c"argf_reads_files")?;
-    if !decided.is_nil() {
-        return Ok(decided.to_bool());
+    if ivar_get(mrb, carrier, c"argf_reads_files")?.to_bool() {
+        return Ok(true);
     }
     let reads_files = argv(mrb)?.is_some_and(|argv| !argv.is_empty());
-    ivar_set(
-        mrb,
-        carrier,
-        c"argf_reads_files",
-        reads_files.into_value(mrb),
-    )?;
+    if reads_files {
+        ivar_set(mrb, carrier, c"argf_reads_files", true.into_value(mrb))?;
+    }
     Ok(reads_files)
 }
 

@@ -748,4 +748,4 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | --- | --- |
 | Given | a sandbox mounting two files |
 | When | the host app opens a script calling `gets`, `readlines`, and `readline`, with the files and `-` after the program |
-| Then | the lines come from each file in turn and `-` reads the standard input. Each name leaves `ARGV` as its file opens, and `readline` raises `EOFError` at the end |
+| Then | the lines come from each file in turn and `-` reads the standard input. Each name leaves `ARGV` as its file opens, and `readline` raises `EOFError` at the end. A name a script adds after reading the standard input is read next |
