@@ -1,7 +1,8 @@
 module Kobako
   class ProcessStreams
-    type mode = :pipe | :null | :capture
-    type modes = { in: mode, out: mode, err: mode }
+    type input_mode = :pipe | :null
+    type output_mode = :pipe | :capture
+    type modes = { in: input_mode, out: output_mode, err: output_mode }
 
     MODES: Hash[Symbol, Array[Symbol]]
 
