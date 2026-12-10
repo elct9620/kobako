@@ -17,6 +17,13 @@ module Handshake
     end
   end
 
+  # Wait until +sandbox+ counts a run waiting, or +runner+, the Thread
+  # carrying that run, ended, so a run that failed first shows its own error
+  # next; flunk with +never+ once MAX_WAIT seconds pass.
+  def wait_until_run_waits(never, sandbox, runner)
+    wait_until(never) { sandbox.stat(:waiting_runs) == 1 || !runner.alive? }
+  end
+
   # Answer what the block answers, run on a thread of its own; flunk with
   # +never+ once MAX_WAIT seconds pass with it still waiting.
   def within(never, &block)

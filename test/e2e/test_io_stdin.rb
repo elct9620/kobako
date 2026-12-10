@@ -121,7 +121,7 @@ class TestE2EIoStdin < Minitest::Test
   # +once_waiting+ holds the input until the script waits on its stdin.
   def output_of(input, script, once_waiting: false)
     stdin, stdout, _, waiter = @sandbox.open("-e", script, err: :capture)
-    wait_until("the process never waited on its stdin") { @sandbox.stat(:waiting_runs) == 1 } if once_waiting
+    wait_until_run_waits("the process neither waited on its stdin nor ended", @sandbox, waiter) if once_waiting
     within("the process's output and its end") do
       stdin.write(input)
       stdin.close

@@ -64,7 +64,9 @@ class TestObservabilityOpenTelemetry < Minitest::Test
 
   # @behavior OB-114
   def test_a_process_root_span_starts_a_trace_of_its_own
-    request = @provider.tracer("host").in_span("request") { |span| span.tap { sandbox.open(in: :null).last.join } }
+    captured = { in: :null, out: :capture, err: :capture }
+    request, waiter = @provider.tracer("host").in_span("request") { |span| [span, sandbox.open(**captured).last] }
+    assert waiter.join(Handshake::MAX_WAIT), "the process never ended within #{Handshake::MAX_WAIT} s"
 
     refute_equal request.context.trace_id, spans.fetch("sandbox:invocation").trace_id,
                  "a run Sandbox#open started inside the Host App's current span must start a trace of its own"

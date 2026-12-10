@@ -69,7 +69,7 @@ class TestE2EInstall < Minitest::Test
   # @behavior EX-019
   # A process resolves its backends on the caller's Thread, as #eval does,
   # so a raising provider fails #open itself, handing the caller nothing.
-  def test_raising_provider_fails_open_before_any_pipe
+  def test_raising_provider_fails_open_itself
     sandbox = install_file(provider: raise_once_provider)
 
     assert_raises(RuntimeError, "a raising provider must propagate its own error class from #open itself") do

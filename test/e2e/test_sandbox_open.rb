@@ -161,7 +161,7 @@ class TestE2ESandboxOpen < Minitest::Test
   def test_a_wait_on_a_pipe_counts_as_an_io_delay
     target = sandbox
     stdin, stdout, _, waiter = target.open("-e", "$stdin.read", err: :capture)
-    wait_until("the process never waited on its stdin") { target.stat(:waiting_runs) == 1 }
+    wait_until_run_waits("the process neither waited on its stdin nor ended", target, waiter)
     stdin.close
     status = within("the process's end once its stdin closed") { waiter.value }
 
@@ -175,7 +175,7 @@ class TestE2ESandboxOpen < Minitest::Test
   def test_raising_into_the_waiter_ends_the_process
     target = sandbox(timeout: 30)
     stdin, stdout, stderr, waiter = target.open("-e", "$stdin.read")
-    wait_until("the process never waited on its stdin") { target.stat(:waiting_runs) == 1 }
+    wait_until_run_waits("the process neither waited on its stdin nor ended", target, waiter)
     waiter.raise(Interrupt)
 
     assert_raises(Interrupt, "raising into Sandbox#open's waiter must end the process at once with what was raised") do

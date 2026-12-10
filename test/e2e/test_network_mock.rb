@@ -93,7 +93,7 @@ class TestE2ENetworkMock < Minitest::Test
   def connect_while_held(mock)
     sandbox = mock_sandbox(mock) { |net| add_tcp_hosts(net, "held.test") }
     running = Thread.new { sandbox.eval(format(CONNECT_EACH, hosts: ["held.test"])).value }
-    wait_until("held.test's connect neither waited nor ended") { sandbox.stat(:waiting_runs) == 1 || !running.alive? }
+    wait_until_run_waits("held.test's connect neither waited nor ended", sandbox, running)
     [running.alive? && mock.dialed_addresses.empty?, running]
   end
 

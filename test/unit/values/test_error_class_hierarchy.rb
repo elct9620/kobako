@@ -100,7 +100,7 @@ class TestErrorClassHierarchy < Minitest::Test
   # needs no discarding: an exit rescues as the guest's failure, never a
   # trap's.
   def test_exit_error_chains_under_sandbox_error
-    assert Kobako::ExitError < Kobako::SandboxError
-    refute Kobako::ExitError < Kobako::TrapError
+    assert Kobako::ExitError < Kobako::SandboxError, "Kobako::ExitError must rescue as a Kobako::SandboxError"
+    refute Kobako::ExitError < Kobako::TrapError, "Kobako::ExitError must never rescue as a Kobako::TrapError"
   end
 end

@@ -32,9 +32,8 @@ class TestE2EWakeupDuringDirectoryWait < Minitest::Test
     waiting = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl, timeout: 30)
                              .mount("/data", @tmpfs, access: :read_write)
     writer = Thread.new { waiting.eval('File.write("/data/b", "2")').value }
-    wait_until("the write never waited on the held directory, so its run failed or never asked") do
-      waiting.stat(:waiting_runs) == 1 || !writer.alive?
-    end
+    wait_until_run_waits("the write never waited on the held directory, so its run failed or never asked",
+                         waiting, writer)
     writer
   end
 end
