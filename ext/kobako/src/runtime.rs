@@ -344,14 +344,6 @@ enum Verb {
 }
 
 impl Verb {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Eval(_) => "eval",
-            Self::Run(..) => "run",
-            Self::Main(..) => "open",
-        }
-    }
-
     /// Hand `invoke` the Entry this verb names.
     fn invoke<T>(self, invoke: impl FnOnce(Entry<'_>) -> T) -> T {
         match self {
@@ -604,7 +596,6 @@ impl Runtime {
         verb: Verb,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
-        let name = verb.name();
         let handler = handler(on_dispatch);
         let preamble = to_preamble(&ruby, setup)?;
         let runtime = self.runtime.clone();
@@ -625,15 +616,18 @@ impl Runtime {
                 // lets the pins go once the Store, which reaches them, is gone.
                 Ok(move || {
                     let snapshot = verb.invoke(|entry| {
-                        runtime.invoke(entry, &preamble, handler, &grants, recorder)
+                        let name = entry.verb();
+                        runtime
+                            .invoke(entry, &preamble, handler, &grants, recorder)
+                            .map(|snapshot| (snapshot, name))
                     });
                     drop(grants);
                     drop(pins);
                     snapshot
                 })
             })?;
-        let snapshot = match answer {
-            Ok(snapshot) => snapshot,
+        let (snapshot, name) = match answer {
+            Ok(answered) => answered,
             Err(error) => {
                 return Err(match escape {
                     Some(escape) => escape.into_error(),

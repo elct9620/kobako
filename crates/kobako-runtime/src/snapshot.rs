@@ -15,6 +15,7 @@ use std::time::Duration;
 use crate::dispatch::Exception;
 use crate::error::Trap;
 use crate::memcg::MemoryBudget;
+use crate::runtime::PROCESS_VERB;
 use crate::sched::{Pauses, Resource};
 use crate::trace::{Key, Span, Value, EXCEPTION};
 use kobako_transport::envelope::{Outcome, NO_MEMORY_ERROR, SANDBOX_ERROR};
@@ -122,10 +123,10 @@ pub fn exit_of(outcome: &Outcome, verb: &str) -> Vec<(Key, Value)> {
 pub const EXIT_ERROR: &str = "Kobako::ExitError";
 
 /// The failure a guest ending its own process with `status` ends the
-/// frontend's `verb` with: none for `open`, whose process status it is, and
-/// the exit for a verb that answers a value.
+/// frontend's `verb` with: none for the process verb, whose status it is,
+/// and the exit for a verb that answers a value.
 pub fn exit_failure(status: i32, verb: &str) -> Option<Exception> {
-    (verb != "open").then(|| Exception::new(EXIT_ERROR, exit_message(status)))
+    (verb != PROCESS_VERB).then(|| Exception::new(EXIT_ERROR, exit_message(status)))
 }
 
 /// How a frontend words a guest ending its own process with `status`.

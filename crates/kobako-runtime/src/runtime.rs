@@ -50,13 +50,17 @@ pub enum Entry<'a> {
     },
 }
 
+/// The frontend verb `Entry::Main` answers, whose process status a guest's
+/// exit is rather than its failure.
+pub(crate) const PROCESS_VERB: &str = "open";
+
 impl Entry<'_> {
     /// The frontend verb this entry answers, as a failure names it.
     pub fn verb(&self) -> &'static str {
         match self {
             Self::Eval { .. } => "eval",
             Self::Run { .. } => "run",
-            Self::Main { .. } => "open",
+            Self::Main { .. } => PROCESS_VERB,
         }
     }
 }
