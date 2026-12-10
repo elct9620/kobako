@@ -762,13 +762,19 @@ mod tests {
     }
 
     // @behavior RT-447
-    #[cfg(windows)]
     #[test]
     fn a_read_end_the_guest_closed_lets_the_host_pipe_go_though_nothing_came() {
-        for (kind, (reader, mut writer)) in [
-            ("std's anonymous", io::pipe().unwrap()),
-            ("Ruby's overlapped", overlapped_pipe()),
-        ] {
+        // Linux's `pipe_write` answers a write of no bytes before it looks for
+        // a reader; Windows refuses one with ERROR_NO_DATA once none is left,
+        // the probe a host pipe's write end itself sends.
+        #[cfg(unix)]
+        const PROBE: &[u8] = b"x";
+        #[cfg(windows)]
+        const PROBE: &[u8] = &[];
+        let pipes = [("std's anonymous", io::pipe().unwrap())].into_iter();
+        #[cfg(windows)]
+        let pipes = pipes.chain([("Ruby's overlapped", overlapped_pipe())]);
+        for (kind, (reader, mut writer)) in pipes {
             let file = host_pipe_reader(reader, &Arc::default()).unwrap();
             assert!(
                 within(move || drop(file)).is_some(),
@@ -776,7 +782,7 @@ mod tests {
                  closed must return, ending the host pipe's blocked read"
             );
             assert_eq!(
-                writer.write(&[]).map_err(|err| err.kind()),
+                writer.write(PROBE).map_err(|err| err.kind()),
                 Err(io::ErrorKind::BrokenPipe),
                 "closing a host pipe's read end over {kind} pipe must let the host pipe go, so \
                  the Host App's writer meets no reader"
