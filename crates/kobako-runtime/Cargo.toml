@@ -99,7 +99,7 @@ rustix = { version = "1.1.4", features = ["event", "fs", "system"] }
 # reopens a Bind's open file to set its times, which std cannot either.
 [target.'cfg(windows)'.dependencies]
 rustix = { version = "1.1.4", features = ["net"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 
 # simple-dns reads and writes the DNS messages the Linux stub resolver sends
 # to a name server, its compression loops refused; it pulls in only bitflags.
