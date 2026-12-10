@@ -120,7 +120,7 @@ The leaf groups take nothing beyond one another, except init, whose initializers
 | Leaf group | Holds |
 |---|---|
 | mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters and a task's state |
-| cache, init | the wasmtime caches and the directories Binds keep, a one-time initializer |
+| cache, init | the wasmtime caches, the directories Binds keep, and the descriptors a forked child closes, a one-time initializer |
 | mock, resolv, rleaf | the network Mock, a resolver's waker, the reactor's queues |
 | sdk | the Rust SDK's registry and Handle tables |
 | runs | the runs in progress, those waiting for a fork, and each run's own state |
@@ -164,6 +164,7 @@ A group edge is an edge that leaves a group. Each states what the group holds as
 | request to sock | the request's `task_future` | a socket takes only leaf locks |
 | ruby to sock | the GVL, under `:hold` | a socket takes only leaf locks |
 | netg to sock | the guest's open socket | a socket takes only leaf locks |
+| sock to cache | a host pipe's buffer, as it lets its host pipe go | the descriptors a forked child closes take nothing |
 | gate to ruby, runs, cache | the closed gate | the gate closes beside no run, and a waiter holds nothing |
 
 ### Release Before Wait

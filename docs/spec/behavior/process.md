@@ -22,6 +22,7 @@ A process runs beside its caller over live pipes, which the parity harness does 
 
 - `test/e2e/test_sandbox_open.rb`
 - `crates/kobako/tests/integration/process.rs`
+- `test/e2e/test_sandbox_open_forked.rb`
 
 ## `PS-001` A process reads what the host app writes and writes what it reads
 
@@ -284,3 +285,15 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a sandbox |
 | When | the host app opens scripts calling `abort("bye")`, and rescuing `abort("m")` to print its status and message |
 | Then | the first writes `bye` to its stderr and ends with 1; the second prints `[1, "m"]`, as `ruby` does |
+
+## `PS-026` A child forked once a process ended holds none of its pipes
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-222`, `NW-271` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process that ended with output its host app has not read yet, and a child forked after it ended |
+| When | the host app reads that stdout while the child lives |
+| Then | it reads every byte and then the end, as a child's ended run leaves no writer behind |

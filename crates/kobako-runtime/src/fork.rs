@@ -1,11 +1,14 @@
 //! What a forked child keeps of its parent, as Linux's `kernel/fork.c` copies
 //! the memory but only the thread that called `fork`. A value made for the
-//! process — a count of what its own threads hold, or a thread it started — is
-//! the parent's alone, so the child starts from none.
+//! process — a count of what its own threads hold, a thread it started, or a
+//! descriptor it holds for a guest — is the parent's alone, so the child
+//! starts from none.
 
 use std::marker::PhantomData;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+#[cfg(unix)]
+use std::sync::MutexGuard;
 use std::sync::{Mutex, PoisonError};
 
 /// How many forks this process descends through, as each child counts one
@@ -25,7 +28,7 @@ pub(crate) struct Pid {
 impl Pid {
     /// This process.
     pub(crate) fn current() -> Self {
-        count_forks();
+        watch_forks();
         Self {
             number: std::process::id(),
             generation: GENERATION.load(Ordering::Relaxed),
@@ -48,25 +51,89 @@ impl Pid {
     }
 }
 
-/// Count each fork from here on in the child, so a descendant given a dead
-/// ancestor's number still tells itself apart. The handler only adds, which
-/// is all a child may do before it returns from `fork`.
+/// Handle each fork from here on, as `pthread_atfork` runs its handlers. The
+/// child counts the fork, so a descendant given a dead ancestor's number
+/// still tells itself apart, and closes what `CloseOnFork` marks, whose list
+/// the forking thread holds across the fork, as glibc holds its own locks.
+/// The child's handler only adds and closes, as a child may before it
+/// returns from `fork`.
 #[cfg(unix)]
-fn count_forks() {
+fn watch_forks() {
     static REGISTER: std::sync::Once = std::sync::Once::new();
-    extern "C" fn on_fork() {
+    extern "C" fn before_fork() {
+        FORKING.set(Some(closed_on_fork()));
+    }
+    extern "C" fn in_parent() {
+        drop(FORKING.take());
+    }
+    extern "C" fn in_child() {
         GENERATION.fetch_add(1, Ordering::Relaxed);
+        if let Some(mut fds) = FORKING.take() {
+            for fd in fds.drain(..) {
+                // SAFETY: each descriptor is the parent's own, closed once
+                // here, as the child holds no `CloseOnFork` of its own.
+                unsafe { libc::close(fd) };
+            }
+        }
     }
     REGISTER.call_once(|| {
-        // SAFETY: `on_fork` touches one atomic, as a child handler may.
-        let err = unsafe { libc::pthread_atfork(None, None, Some(on_fork)) };
-        assert_eq!(err, 0, "pthread_atfork must take the fork handler");
+        // SAFETY: each handler touches only an atomic, a lock its thread
+        // holds, and `close`, as a fork's handlers may.
+        let err =
+            unsafe { libc::pthread_atfork(Some(before_fork), Some(in_parent), Some(in_child)) };
+        assert_eq!(err, 0, "pthread_atfork must take the fork handlers");
     });
 }
 
 /// A process that cannot fork has no child to tell apart.
 #[cfg(not(unix))]
-fn count_forks() {}
+fn watch_forks() {}
+
+/// The descriptors a forked child closes.
+#[cfg(unix)]
+static CLOSED_ON_FORK: Mutex<Vec<std::os::fd::RawFd>> = Mutex::new(Vec::new());
+
+#[cfg(unix)]
+thread_local! {
+    /// The list of `CLOSED_ON_FORK`, held by the thread that forks from
+    /// before the fork until the parent and the child each go on.
+    static FORKING: std::cell::Cell<Option<MutexGuard<'static, Vec<std::os::fd::RawFd>>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(unix)]
+fn closed_on_fork() -> MutexGuard<'static, Vec<std::os::fd::RawFd>> {
+    CLOSED_ON_FORK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A descriptor the process holds for itself, which a forked child closes as
+/// it starts, as POSIX's `FD_CLOFORK` marks one where Linux offers none. It
+/// drops before the descriptor closes, so no child closes a number the
+/// parent has since reused.
+#[cfg(unix)]
+pub(crate) struct CloseOnFork(std::os::fd::RawFd);
+
+#[cfg(unix)]
+impl CloseOnFork {
+    pub(crate) fn new(fd: &impl std::os::fd::AsRawFd) -> Self {
+        watch_forks();
+        let fd = fd.as_raw_fd();
+        closed_on_fork().push(fd);
+        Self(fd)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for CloseOnFork {
+    fn drop(&mut self) {
+        let mut fds = closed_on_fork();
+        if let Some(at) = fds.iter().position(|&fd| fd == self.0) {
+            fds.swap_remove(at);
+        }
+    }
+}
 
 /// A value of the process that made it, as `thread_local!` keeps one per
 /// thread: a forked child, which inherits the memory but none of the parent's
@@ -175,6 +242,8 @@ impl<T> Drop for ProcessLocal<T> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::fd::AsRawFd;
     use std::sync::atomic::AtomicUsize;
     use std::sync::{Arc, Barrier};
     use std::thread;
@@ -281,6 +350,44 @@ mod tests {
             Some(THREADS),
             "threads of a forked child replacing an inherited value at once must all count on \
              the one value this process puts in place"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_forked_child_closes_what_close_on_fork_marks_alone() {
+        let (marked, _marked_writer) = std::io::pipe().unwrap();
+        let (unmarked, _unmarked_writer) = std::io::pipe().unwrap();
+        let _mark = CloseOnFork::new(&marked);
+        drop(CloseOnFork::new(&unmarked));
+        let fds = [marked.as_raw_fd(), unmarked.as_raw_fd()];
+        let mut ends = [0; 2];
+        // SAFETY: a pipe into two descriptors this test owns.
+        assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0, "a pipe opens");
+        // SAFETY: the child only asks after two descriptors, writes, and exits.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            // SAFETY: asking after a descriptor's flags changes nothing.
+            let open = fds.map(|fd| u8::from(unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1));
+            // SAFETY: the child writes what it found and exits at once.
+            unsafe {
+                libc::write(ends[1], open.as_ptr().cast(), open.len());
+                libc::_exit(0);
+            }
+        }
+        let mut open = [9u8; 2];
+        // SAFETY: reading into a buffer this test owns, then reaping the child.
+        unsafe {
+            libc::close(ends[1]);
+            libc::read(ends[0], open.as_mut_ptr().cast(), open.len());
+            libc::close(ends[0]);
+            libc::waitpid(child, ptr::null_mut(), 0);
+        }
+        assert_eq!(
+            open,
+            [0, 1],
+            "a forked child must start with a descriptor CloseOnFork marks closed, and one whose \
+             mark dropped still open"
         );
     }
 

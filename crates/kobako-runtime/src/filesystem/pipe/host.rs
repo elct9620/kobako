@@ -277,6 +277,7 @@ mod backend {
     use rustix::event::{poll, PollFd, PollFlags, Timespec};
 
     use super::{HostPipe, State, Way, HOST_CHUNK, PIPE_DEF_SIZE};
+    use crate::fork::CloseOnFork;
     use crate::reactor::{Reactor, Ready, Registration};
     use crate::vfs::PollMask;
     use crate::Errno;
@@ -286,8 +287,10 @@ mod backend {
         Write(PipeWriter),
     }
 
-    /// The host pipe the reactor watches.
+    /// The host pipe the reactor watches, which a forked child closes, as
+    /// its parent's run alone writes or reads it.
     pub(super) struct Host {
+        _close_on_fork: CloseOnFork,
         io: Io,
         registration: Registration,
     }
@@ -315,7 +318,15 @@ mod backend {
                 reactor.register(sender, ready, true)?
             }
         };
-        pipe.state().host = Some(Host { io, registration });
+        let close_on_fork = match &io {
+            Io::Read(receiver) => CloseOnFork::new(receiver),
+            Io::Write(sender) => CloseOnFork::new(sender),
+        };
+        pipe.state().host = Some(Host {
+            _close_on_fork: close_on_fork,
+            io,
+            registration,
+        });
         Ok(())
     }
 
