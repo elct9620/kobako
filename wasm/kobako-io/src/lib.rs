@@ -1,10 +1,12 @@
 //! kobako-io — the sandbox IO capability gem for kobako mruby guests.
 //!
-//! Installs the `::IO` class, the `STDOUT` / `STDERR` constants, the
-//! assignable `$stdout` / `$stderr` globals, `::File < IO` and `::Dir` over
-//! the directories the host preopens, the errors a file operation raises,
-//! the private Kernel writers (`print` / `puts` / `printf` / `p` / `putc` /
-//! `warn`) that reach those globals at call time, `exit` and `SystemExit` as
+//! Installs the `::IO` class, the `STDIN` / `STDOUT` / `STDERR` constants,
+//! the assignable `$stdin` / `$stdout` / `$stderr` globals, `::File < IO`
+//! and `::Dir` over the directories the host preopens, the errors a file
+//! operation raises, the private Kernel writers (`print` / `puts` /
+//! `printf` / `p` / `putc` / `warn`) and readers (`gets` / `readline` /
+//! `readlines`, over `$stdin` or the files `ARGV` names) that reach those
+//! globals at call time, `exit`, `exit!`, `abort`, and `SystemExit` as
 //! CRuby's, the sockets and `IO.select` over the network the host gives,
 //! `Net::HTTP` over its outbound seam, and the `URI` it takes.
 //!

@@ -2,14 +2,14 @@
 
 Sandbox IO / File / Kernel capability gem for
 [kobako](https://github.com/elct9620/kobako) mruby guests. It carries
-`$stdout` / `$stderr` and the host's preopened directories over
-wasi-libc, sockets and `Net::HTTP` over WASI 0.2, and the `URI` they take.
+`$stdin` / `$stdout` / `$stderr` and the host's preopened directories
+over wasi-libc, sockets and `Net::HTTP` over WASI 0.2, and the `URI` they take.
 
 A `beni::Gem` installing the Ruby IO and File surface.
 
 | What it installs | Detail |
 |---|---|
-| The IO surface | the `::IO` class, the `STDOUT` / `STDERR` constants, and the assignable `$stdout` / `$stderr` globals |
+| The IO surface | the `::IO` class, the `STDIN` / `STDOUT` / `STDERR` constants, and the assignable `$stdin` / `$stdout` / `$stderr` globals |
 | The waits | `IO.select`, `IO#wait`, `IO#wait_readable` / `IO#wait_writable`, and `IO::WaitReadable` / `IO::WaitWritable` |
 | The File surface | `::File < IO` and `File::Stat` over the directories the host preopens, raising `NotImplementedError` where it preopens none |
 | The Dir surface | `::Dir`, listing, making, removing, and matching directories beneath those preopens, unimplemented alike without one |
@@ -20,7 +20,9 @@ A `beni::Gem` installing the Ruby IO and File surface.
 | The HTTP surface | a `Net::HTTP` subset over `wasi:http`, its TLS ended on the host |
 | The URI surface | CRuby's `URI` for the HTTP, WebSocket, and file schemes, parsing by RFC 3986 |
 | The errors | `IOError`, `EOFError`, `SystemCallError`, and the `Errno` classes a file operation raises |
-| The Kernel delegators | `print` / `puts` / `printf` / `p` / `putc` / `warn`, private, dispatching through those globals at call time |
+| The Kernel writers | `print` / `puts` / `printf` / `p` / `putc` / `warn`, private, dispatching through those globals at call time |
+| The Kernel readers | `gets` / `readline` / `readlines`, reading `$stdin` or the files `ARGV` names, as CRuby's `ARGF` |
+| The ending | `exit`, `exit!`, `abort`, and `SystemExit`'s status, as CRuby's |
 
 Pure Rust over [beni](https://crates.io/crates/beni) — the whole
 Ruby-level surface is defined through the typed wrapper; no mrblib,

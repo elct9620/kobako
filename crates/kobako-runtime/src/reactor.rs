@@ -40,23 +40,23 @@ fn poll_mask_of(event: &mio::event::Event) -> PollMask {
     mask
 }
 
-/// What a host socket does once the reactor saw it change, as a socket's
-/// `sk_data_ready` and `sk_write_space` do: move what it can without blocking,
-/// then wake whoever waits on it. `events` is what the change reported, as a
-/// wakeup's key carries the poll mask; a repoll reports nothing. A socket
-/// that stops short of `WouldBlock` hears of the host socket again only
-/// through `events`, a repoll, or its guest's next call.
+/// What an owner, a host socket or a host pipe, does once the reactor saw it
+/// change, as a socket's `sk_data_ready` and `sk_write_space` do: move what
+/// it can without blocking, then wake whoever waits on it. `events` is what
+/// the change reported, as a wakeup's key carries the poll mask; a repoll
+/// reports nothing. An owner that stops short of `WouldBlock` hears of its
+/// host end again only through `events`, a repoll, or its guest's next call.
 pub(crate) trait Ready: Send + Sync {
     fn on_event(&self, events: PollMask);
 
-    /// Fail the socket from outside, as the reactor stopping does, and wake
-    /// whoever waits on it, as `tcp_abort` and `udp_abort` end one.
+    /// Fail the owner from outside, as the reactor stopping does, and wake
+    /// whoever waits on it, as `tcp_abort` and `udp_abort` end a socket.
     fn abort(&self);
 }
 
-/// What the reactor watches a socket for: what arrives, always, and room to
+/// What the reactor watches an owner for: what arrives, always, and room to
 /// write only while a writer found none, as Linux wakes a socket's writers
-/// once `SOCK_NOSPACE` marks it. A socket that always has room would
+/// once `SOCK_NOSPACE` marks it. An owner that always has room would
 /// otherwise be reported again each time a host re-arms its watch, as
 /// Windows' AFD does after every read that would block.
 fn interest(nospace: bool) -> Interest {
@@ -76,12 +76,12 @@ pub(crate) struct Reactor {
     /// The owner each token belongs to, a socket or a host pipe, held weakly
     /// so the reactor keeps none alive past its release.
     owners: Mutex<HashMap<Token, Weak<dyn Ready>>>,
-    /// The sockets whose last turn ended at its bound with more waiting, each
+    /// The owners whose last turn ended at its bound with more waiting, each
     /// once, run again after the next round of events, as NAPI puts a poll
     /// that spent its weight back at the tail of `poll_list`.
     repoll: Mutex<Vec<Weak<dyn Ready>>>,
     /// Whether the thread stopped, its poll having failed or a callback
-    /// panicked, so the next socket starts another reactor rather than
+    /// panicked, so the next owner starts another reactor rather than
     /// register on one nobody waits on.
     stopped: AtomicBool,
     /// The wakers due at an instant, as hrtimers wake a task whose timeout
@@ -93,9 +93,9 @@ pub(crate) struct Reactor {
 static CURRENT: ProcessLocal<Arc<Reactor>> = ProcessLocal::new();
 
 impl Reactor {
-    /// The process's reactor, started at the first socket; a forked child
+    /// The process's reactor, started at the first owner; a forked child
     /// starts its own, since its parent's thread never came along, and so does
-    /// the socket after a reactor that stopped.
+    /// the owner after a reactor that stopped.
     pub(crate) fn current() -> io::Result<Arc<Self>> {
         CURRENT.with(|current| {
             if let Some(reactor) = current.as_ref() {
@@ -235,7 +235,7 @@ impl Reactor {
     /// Watch `source` for what arrives, and for room to write while `nospace`
     /// holds, handing each change to `ready`'s `on_event`; a reactor that
     /// stopped refuses it with `ECONNABORTED`, as nobody would wake its
-    /// socket.
+    /// owner.
     pub(crate) fn register(
         self: &Arc<Self>,
         source: &mut impl Source,
@@ -252,7 +252,7 @@ impl Reactor {
             return Err(err);
         }
         // Read after the token is in place, so a reactor stopping meanwhile
-        // either aborts the socket or is seen here.
+        // either aborts the owner or is seen here.
         if self.stopped.load(Ordering::Acquire) {
             let _ = self.registry.deregister(source);
             self.forget(token);
@@ -275,7 +275,7 @@ impl Reactor {
 }
 
 /// Stops the reactor as its thread leaves the loop, by a failed poll or a
-/// panic alike: no socket registers on it again, and each socket and timer
+/// panic alike: no owner registers on it again, and each owner and timer
 /// it watched is aborted or woken, so no waiter waits on a thread that is
 /// gone.
 struct StopGuard<'a>(&'a Reactor);
@@ -302,8 +302,8 @@ impl Drop for StopGuard<'_> {
     }
 }
 
-/// One host socket the reactor watches; the socket deregisters it as it
-/// lets the host socket go.
+/// One host end the reactor watches; its owner deregisters it as it lets
+/// the host end go.
 pub(crate) struct Registration {
     token: Token,
     reactor: Arc<Reactor>,
@@ -329,10 +329,10 @@ impl Registration {
         }
     }
 
-    /// Stop watching `source`, which the socket closes next; the token goes
+    /// Stop watching `source`, which the owner closes next; the token goes
     /// once the registration drops. A forked child leaves its parent's
     /// registration be: the epoll instance is shared, and removing the one
-    /// `<fd, file>` entry would stop the parent watching its own socket.
+    /// `<fd, file>` entry would stop the parent watching its own.
     pub(crate) fn deregister(&self, source: &mut impl Source) {
         if self.pid.is_current() {
             let _ = self.reactor.registry.deregister(source);

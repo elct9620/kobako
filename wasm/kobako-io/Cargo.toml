@@ -1,9 +1,10 @@
 # kobako-io — sandbox IO capability gem.
 #
-# The `::IO` class, `STDOUT` / `STDERR`, the assignable `$stdout` /
-# `$stderr` globals, `::File < IO` and `::Dir` over the preopened directories,
-# the private Kernel writers, the sockets and `IO.select`, and `Net::HTTP`
-# and `URI` for a kobako mruby guest. Pure
+# The `::IO` class, `STDIN` / `STDOUT` / `STDERR`, the assignable `$stdin` /
+# `$stdout` / `$stderr` globals, `::File < IO` and `::Dir` over the preopened
+# directories, the private Kernel writers and readers, `exit` and
+# `SystemExit`, the sockets and `IO.select`, and `Net::HTTP` and `URI` for a
+# kobako mruby guest. Pure
 # Rust over beni — the whole Ruby-level surface is defined through the
 # typed wrapper; no mrblib, no mrbc / RITE pipeline. kobako-free by
 # design: it reaches the host only through WASI, preview1 through
@@ -14,7 +15,7 @@
 name = "kobako-io"
 version = "0.24.0"
 edition = "2021"
-description = "Sandbox IO / File / Kernel capability gem for kobako mruby guests — $stdout / $stderr and preopened files over wasi-libc, sockets and Net::HTTP over WASI 0.2, and URI, built on beni."
+description = "Sandbox IO / File / Kernel capability gem for kobako mruby guests — $stdin / $stdout / $stderr and preopened files over wasi-libc, sockets and Net::HTTP over WASI 0.2, and URI, built on beni."
 license = "Apache-2.0"
 repository = "https://github.com/elct9620/kobako"
 readme = "README.md"
