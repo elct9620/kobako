@@ -132,7 +132,7 @@ pub(crate) fn thread_parker() -> Arc<dyn ThreadParker> {
 /// What a wait waits on, as Linux's delay accounting keeps one count for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Resource {
-    /// A descriptor: a socket, an HTTP exchange, a lookup.
+    /// A descriptor: a socket, a pipe, an HTTP exchange, a lookup.
     Io,
     /// A lock another run holds.
     Lock,

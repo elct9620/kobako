@@ -210,7 +210,7 @@ impl Usage {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Delays {
-    /// Waits on a descriptor: a socket, an HTTP exchange, a lookup.
+    /// Waits on a descriptor: a socket, a pipe, an HTTP exchange, a lookup.
     pub io: Delay,
     /// Waits on a lock another run holds.
     pub lock: Delay,

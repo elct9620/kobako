@@ -40,7 +40,7 @@ impl Execution {
 
 ## `Execution::stdout`
 
-What the guest wrote to its first descriptor.
+What the guest wrote to its first descriptor, or nothing for one the Host App piped.
 
 ```rust
 impl Execution {
@@ -465,7 +465,7 @@ impl Execution {
 
 ## `Execution::stderr`
 
-What the guest wrote to its second descriptor.
+What the guest wrote to its second descriptor, or nothing for one the Host App piped.
 
 ```rust
 impl Execution {

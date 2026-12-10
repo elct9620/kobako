@@ -14,8 +14,8 @@ module Kobako
   #     aside still counts; it is not the OS's CPU time.
   #   * +delays+ — the waits that held the guest up, by the resource each
   #     waited on, as Linux's delay accounting keeps them: +:io+ for a
-  #     socket, an HTTP exchange, or a lookup, +:lock+ for a lock another
-  #     run holds, +:gvl+ for taking the GVL back. Each is a frozen
+  #     socket, a pipe, an HTTP exchange, or a lookup, +:lock+ for a lock
+  #     another run holds, +:gvl+ for taking the GVL back. Each is a frozen
   #     <tt>{count:, total:}</tt>, the total in Float seconds.
   #
   # The wall time less the cpu time is the time the guest was paused. The

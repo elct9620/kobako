@@ -176,7 +176,7 @@ wall_time
 
 | Delay | A wait on |
 |---|---|
-| `:io` | a socket, an HTTP exchange, or a lookup, even one that times out |
+| `:io` | a socket, a pipe, an HTTP exchange, or a lookup, even one that times out |
 | `:lock` | a lock another run holds |
 | `:gvl` | the GVL a run keeping it takes back; Ruby only |
 

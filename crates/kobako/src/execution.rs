@@ -110,12 +110,14 @@ impl Execution {
         Handles::new(&self.handles).resolve(id)
     }
 
-    /// Bytes the guest wrote to `$stdout` during this run.
+    /// Bytes the guest wrote to `$stdout` during this run; empty for a
+    /// stdout the Host App piped, as `std::process::Output` leaves it.
     pub fn stdout(&self) -> &[u8] {
         &self.stdout.bytes
     }
 
-    /// Bytes the guest wrote to `$stderr` during this run.
+    /// Bytes the guest wrote to `$stderr` during this run; empty for a
+    /// stderr the Host App piped.
     pub fn stderr(&self) -> &[u8] {
         &self.stderr.bytes
     }

@@ -216,7 +216,8 @@ module Kobako
     # its own, a deadline included.
     #
     # Raises TypeError when an argument is no String, and ArgumentError for a
-    # stream given another value or an argument that is not UTF-8 text.
+    # stream given another value, or an argument that is not UTF-8 text or
+    # holds a NUL.
     def open(*argv, in: :pipe, out: :pipe, err: :pipe, &block)
       streams = ProcessStreams.new({ in: binding.local_variable_get(:in), out: out, err: err })
       argv = ProcessStreams.to_argv(argv)
