@@ -177,20 +177,20 @@ fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
 /// The status the process ends with for `exc`, read without dispatch, so a
 /// script redefining `#status` changes nothing, as `ruby` reads its own
 /// field: the one mruby 4.0's `exit` kept, or `@status`, where mruby 4.1's
-/// `exit` keeps it, 0 for none. Linux's `exit_group` keeps only its low
-/// byte.
+/// `exit` keeps it, 0 for none or for one past 64 bits. Linux's
+/// `exit_group` keeps only its low byte, of an `@status` past an int too,
+/// as mruby's `MRB_EXC_EXIT_STATUS` casts one.
 fn exit_status_of(mrb: &beni::Mrb, exc: beni::Exception) -> Result<i32, beni::Error> {
     use beni::convert::FromValue;
-    use beni::{Integer, Object, TryConvert, Value};
+    use beni::{Integer, Object, Value};
 
     let status = if exc.is_exit() {
-        exc.exit_status(mrb)?
+        i64::from(exc.exit_status(mrb)?)
     } else {
         let held: Value = exc.ivar_get(mrb, c"@status")?;
-        Integer::from_value(held)
-            .map_or(Ok(0), |status| i32::try_convert(status.as_value(), mrb))?
+        Integer::from_value(held).map_or(0, |status| status.to_i64(mrb).unwrap_or(0))
     };
-    Ok(status & 0xff)
+    Ok((status & 0xff) as i32)
 }
 
 /// `ARGV`, and `$0` with `$PROGRAM_NAME` as the same String, as `ruby` sets

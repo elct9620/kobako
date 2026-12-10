@@ -246,6 +246,18 @@ class TestE2ESandboxOpenBounds < Minitest::Test
                  "with 3 and write nothing, as ruby reads the status its exit kept"
   end
 
+  # @behavior PS-023
+  def test_an_at_status_past_an_int_ends_with_its_low_byte
+    statuses = ["2**40", "2**33 + 5"].map do |held|
+      _, _, status = converse(["-e", "e = SystemExit.new; e.instance_variable_set(:@status, #{held}); raise e"])
+      status.exitstatus
+    end
+
+    assert_equal [0, 5], statuses,
+                 "Sandbox#open of a script raising a SystemExit whose @status is 2**40 or 2**33 + 5 must end " \
+                 "with its low byte, 0 and 5, as mruby casts the @status it keeps"
+  end
+
   # A script rescuing each way it may end, printing each one's status and
   # success? in turn.
   RESCUED_EXITS_SCRIPT = <<~RUBY

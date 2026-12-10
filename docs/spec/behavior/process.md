@@ -245,3 +245,16 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a sandbox |
 | When | the host app opens scripts calling `exit(3)` after redefining `SystemExit#status` to answer 9, or to raise |
 | Then | each ends with exit status 3 and writes nothing, as `ruby` reads the status its exit kept |
+
+## `PS-023` A SystemExit raised with an `@status` past an int ends with its low byte
+
+| Attribute | Value |
+| --- | --- |
+| refines | `PS-019` |
+| relates | `PS-022` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens scripts raising a `SystemExit` whose `@status` was set to `2**40` or `2**33 + 5` |
+| Then | each ends with exit status 0 or 5, its low byte, as mruby casts the `@status` it keeps |
