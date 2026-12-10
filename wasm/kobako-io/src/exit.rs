@@ -1,6 +1,7 @@
 //! `SystemExit.new(status)`, `#status`, and `#success?`, which CRuby
 //! defines and mruby 4.0's `mruby-exit` leaves out, and `Kernel#exit` and
-//! `#exit!` as CRuby's.
+//! `#exit!` as CRuby's. Upstream keeps these in `mruby-exit`, a core gem
+//! of its own apart from the VM; mruby 4.1's `mrblib` carries the same.
 //!
 //! A `SystemExit` keeps its status as `@status`, as mruby 4.1's `exit`
 //! does; one mruby's own `exit` raised keeps it where only
@@ -9,12 +10,27 @@
 use beni::convert::FromValue;
 use beni::scan_args::scan_args;
 use beni::{
-    Error, Exception, ExceptionClass, Integer, IntoValue, Mrb, Object, Qfalse, Qtrue, RString,
-    ReprValue, TryConvert, Value,
+    Error, Exception, ExceptionClass, Integer, IntoValue, Module, Mrb, Object, Qfalse, Qtrue,
+    RString, ReprValue, TryConvert, Value,
 };
 
+/// The gem-init step named after upstream's `mruby-exit`. A guest built
+/// without it has no `SystemExit` and no `exit` to patch.
+pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
+    let Ok(system_exit) = mrb.exc_get(c"SystemExit") else {
+        return Ok(());
+    };
+    system_exit.define_method(mrb, c"status", beni::method!(system_exit_status, 0))?;
+    system_exit.define_method(mrb, c"success?", beni::method!(system_exit_success_p, 0))?;
+    system_exit.define_singleton_method(mrb, c"new", beni::method!(system_exit_new, -1))?;
+    let kernel = mrb.define_module(c"Kernel")?;
+    kernel.define_private_method(mrb, c"exit", beni::method!(kernel_exit, -1))?;
+    kernel.define_private_method(mrb, c"exit!", beni::method!(kernel_exit_bang, -1))?;
+    Ok(())
+}
+
 /// The status a `SystemExit` ends a process with, 0 for one carrying none.
-pub(crate) fn status_of(mrb: &Mrb, exc: Exception) -> Result<i32, Error> {
+fn status_of(mrb: &Mrb, exc: Exception) -> Result<i32, Error> {
     if exc.is_exit() {
         return exc.exit_status(mrb);
     }
@@ -48,7 +64,7 @@ fn system_exit(
 /// `SystemExit.new(status = true, message = "SystemExit")`: a leading
 /// `true`, `false`, or Integer is the status, as CRuby's `exit_initialize`
 /// takes it.
-pub(super) fn system_exit_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
+fn system_exit_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>, Option<Value>), (), (), (), ()>(mrb)?;
     let class = ExceptionClass::try_convert(self_, mrb)?;
     let (status, message) = match args.optional {
@@ -72,7 +88,7 @@ pub(super) fn system_exit_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Resul
 
 /// `exit(status = true)`: raise a `SystemExit` ending with the status, as
 /// CRuby's does, an Integer past an `int` raising `RangeError` first.
-pub(super) fn kernel_exit(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
+fn kernel_exit(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>,), (), (), (), ()>(mrb)?;
     let status = args
         .optional
@@ -85,13 +101,13 @@ pub(super) fn kernel_exit(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Va
 
 /// The status a process ending with `status` reports, as Linux's
 /// `exit_group` keeps only its low byte.
-pub(crate) fn reported(status: i32) -> i32 {
+fn reported(status: i32) -> i32 {
     status & 0xff
 }
 
 /// `exit!(status = false)`: end the process at once, running no `ensure`,
 /// as CRuby's does.
-pub(super) fn kernel_exit_bang(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
+fn kernel_exit_bang(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>,), (), (), (), ()>(mrb)?;
     let status = args
         .optional
@@ -104,10 +120,10 @@ fn status(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     Exception::from_value(self_).map_or(Ok(0), |exc| status_of(mrb, exc))
 }
 
-pub(super) fn system_exit_status(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
+fn system_exit_status(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     Ok(i64::from(status(mrb, self_)?).into_value(mrb))
 }
 
-pub(super) fn system_exit_success_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
+fn system_exit_success_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     Ok((status(mrb, self_)? == 0).into_value(mrb))
 }

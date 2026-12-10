@@ -4,9 +4,9 @@
 //! assignable `$stdout` / `$stderr` globals, `::File < IO` and `::Dir` over
 //! the directories the host preopens, the errors a file operation raises,
 //! the private Kernel writers (`print` / `puts` / `printf` / `p` / `putc` /
-//! `warn`) that reach those globals at call time, the sockets and `IO.select`
-//! over the network the host gives, `Net::HTTP` over its outbound seam, and
-//! the `URI` it takes.
+//! `warn`) that reach those globals at call time, `exit` and `SystemExit` as
+//! CRuby's, the sockets and `IO.select` over the network the host gives,
+//! `Net::HTTP` over its outbound seam, and the `URI` it takes.
 //!
 //! Pure Rust over `beni`: the entire Ruby-level surface is defined
 //! through the typed wrapper — no mrblib, no mrbc / RITE pipeline.
@@ -18,6 +18,7 @@ mod convert;
 mod descriptors;
 mod dir;
 mod errno;
+mod exit;
 mod file;
 mod http;
 mod io;
@@ -51,6 +52,7 @@ impl Gem for KobakoIo {
         http::init(mrb)?;
         uri::init(mrb)?;
         kernel_ext::init(mrb)?;
+        exit::init(mrb)?;
         Ok(())
     }
 }

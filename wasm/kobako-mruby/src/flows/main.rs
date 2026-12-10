@@ -17,7 +17,7 @@ use beni::{IntoValue, ReprValue};
 use kobako_transport::envelope::{Outcome, Panic, Preamble};
 
 use super::{boot, panic};
-use crate::runtime::{system_exit, Kobako};
+use crate::runtime::Kobako;
 
 /// The status of a run that named no program.
 const NO_PROGRAM: i64 = 2;
@@ -148,8 +148,7 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     let status = match result {
         Ok(_) => 0,
         Err(err) => match exit_of(mrb, &err) {
-            Some(exc) => system_exit::status_of(mrb, exc)
-                .map(system_exit::reported)
+            Some(exc) => exit_status_of(mrb, exc)
                 .map_err(|err| panic::panic_from_error(&kobako, err))?
                 .into(),
             None => {
@@ -173,6 +172,17 @@ fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
         }
         _ => None,
     }
+}
+
+/// The status the process ends with for `exc`: its `#status`, as CRuby's
+/// `SystemExit` answers it, or the one mruby's own `exit` kept on a guest
+/// that defines none; Linux's `exit_group` keeps only its low byte.
+fn exit_status_of(mrb: &beni::Mrb, exc: beni::Exception) -> Result<i32, beni::Error> {
+    let status = match exc.as_value().respond_to(mrb, c"status") {
+        true => exc.as_value().funcall::<_, _, i32>(mrb, c"status", ())?,
+        false => exc.exit_status(mrb)?,
+    };
+    Ok(status & 0xff)
 }
 
 /// `ARGV`, and `$0` with `$PROGRAM_NAME` as the same String, as `ruby` sets
