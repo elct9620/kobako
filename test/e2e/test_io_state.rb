@@ -21,14 +21,15 @@ class TestE2EIoState < Minitest::Test
 
   # A guest that copies a file, closes the original, and opens a file under
   # the freed number before writing through the copy: whether the number
-  # was taken, whether the write was refused, and what the file holds.
+  # was taken, the message the write was refused with, and what the file
+  # holds.
   REOPENED_COPY_SCRIPT = <<~RUBY
     original = File.open("/data/note.txt", "w")
     number = original.fileno
     copy = original.dup
     original.close
     reopened = File.open("/data/other.txt", "w")
-    refused = begin; copy.write("escape"); false; rescue ArgumentError; true; end
+    refused = begin; copy.write("escape"); nil; rescue ArgumentError => e; e.message; end
     taken = reopened.fileno == number
     reopened.close
     [taken, refused, File.read("/data/other.txt")]
@@ -82,9 +83,12 @@ class TestE2EIoState < Minitest::Test
 
   # @behavior IO-077
   def test_a_copy_never_writes_into_a_file_opened_under_its_number
-    assert_equal [true, true, ""], sandbox.eval(REOPENED_COPY_SCRIPT).value,
-                 "a write through a copy of a closed File through Sandbox#eval must be refused " \
-                 "once a later File.open takes its number, leaving that file empty, as a dup'd descriptor never follows"
+    taken, refused, written = sandbox.eval(REOPENED_COPY_SCRIPT).value
+
+    assert_equal [true, true, ""], [taken, refused.to_s.include?("kobako IO writes only to fd"), written],
+                 "a write through a copy of a closed File through Sandbox#eval must be refused naming the " \
+                 "descriptor constraint once a later File.open takes its number, leaving that file empty, " \
+                 "as a dup'd descriptor never follows"
   end
 
   # @behavior IO-037

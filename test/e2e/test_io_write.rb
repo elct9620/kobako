@@ -11,9 +11,9 @@ class TestE2EIoWrite < Minitest::Test
   include E2eGuestHelper
 
   # @behavior IO-001
-  # Guest IO is scoped to the two captured descriptors; any other fd
-  # raises ArgumentError at construction so the failure is loud rather
-  # than a silent fwrite to a no-op stream.
+  # Guest IO is scoped to the standard descriptors and the guest's own
+  # files; any other fd raises ArgumentError at construction so the failure
+  # is loud rather than a silent fwrite to a no-op stream.
   def test_io_new_rejects_unsupported_fd
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
 
@@ -26,7 +26,7 @@ class TestE2EIoWrite < Minitest::Test
   end
 
   # @behavior IO-002 IO-035
-  # Only "w" is supported, since only the write path exists. A Symbol
+  # An output descriptor takes only "w", as nothing reads it. A Symbol
   # renders as "w" through #to_s, so only a mode read as a String tells it
   # apart from the write mode it names.
   def test_io_new_rejects_a_mode_other_than_write
