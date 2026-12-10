@@ -174,13 +174,21 @@ fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
     }
 }
 
-/// The status the process ends with for `exc`: its `#status`, as CRuby's
-/// `SystemExit` answers it, or the one mruby's own `exit` kept on a guest
-/// that defines none; Linux's `exit_group` keeps only its low byte.
+/// The status the process ends with for `exc`, read without dispatch, so a
+/// script redefining `#status` changes nothing, as `ruby` reads its own
+/// field: the one mruby 4.0's `exit` kept, or `@status`, where mruby 4.1's
+/// `exit` keeps it, 0 for none. Linux's `exit_group` keeps only its low
+/// byte.
 fn exit_status_of(mrb: &beni::Mrb, exc: beni::Exception) -> Result<i32, beni::Error> {
-    let status = match exc.as_value().respond_to(mrb, c"status") {
-        true => exc.as_value().funcall::<_, _, i32>(mrb, c"status", ())?,
-        false => exc.exit_status(mrb)?,
+    use beni::convert::FromValue;
+    use beni::{Integer, Object, TryConvert, Value};
+
+    let status = if exc.is_exit() {
+        exc.exit_status(mrb)?
+    } else {
+        let held: Value = exc.ivar_get(mrb, c"@status")?;
+        Integer::from_value(held)
+            .map_or(Ok(0), |status| i32::try_convert(status.as_value(), mrb))?
     };
     Ok(status & 0xff)
 }

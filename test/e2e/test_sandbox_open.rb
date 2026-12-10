@@ -234,6 +234,18 @@ class TestE2ESandboxOpenBounds < Minitest::Test
                  "end with 3, 0, 1, 0, and 1, writing nothing to the stderr but the last's RangeError, as ruby does"
   end
 
+  # @behavior PS-022
+  def test_a_redefined_status_leaves_the_exit_status_as_given
+    endings = ["def status = 9", "def status = raise('x')"].map do |redefinition|
+      _, err, status = converse(["-e", "class SystemExit; #{redefinition}; end; exit(3)"])
+      [status.exitstatus, err]
+    end
+
+    assert_equal [[3, ""], [3, ""]], endings,
+                 "Sandbox#open of exit(3) after SystemExit#status was redefined to answer 9 or to raise must end " \
+                 "with 3 and write nothing, as ruby reads the status its exit kept"
+  end
+
   # A script rescuing each way it may end, printing each one's status and
   # success? in turn.
   RESCUED_EXITS_SCRIPT = <<~RUBY

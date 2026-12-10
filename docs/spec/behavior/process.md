@@ -233,3 +233,15 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a sandbox |
 | When | the host app opens two `-e` switches, then `-e` with its code joined to it |
 | Then | the lines run as one program, as `ruby` joins them |
+
+## `PS-022` A script redefining SystemExit#status ends with the status its exit gave
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens scripts calling `exit(3)` after redefining `SystemExit#status` to answer 9, or to raise |
+| Then | each ends with exit status 3 and writes nothing, as `ruby` reads the status its exit kept |
