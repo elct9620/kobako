@@ -86,16 +86,16 @@ impl ServerCertVerifier for FirstTrustRecorder {
 pub(crate) fn load_platform_verifier() -> Option<&'static (Arc<CryptoProvider>, Arc<Verifier>)> {
     PLATFORM
         .get_or_init(|| {
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
             let verifier = Verifier::new(provider.clone()).ok()?;
             Some((provider, Arc::new(verifier)))
         })
         .as_ref()
 }
 
-/// A client configuration trusting the OS's store, over ring, with a session
-/// store of its own, so no session one Invocation opened resumes in another;
-/// `None` where the platform offers no store to verify against.
+/// A client configuration trusting the OS's store, over aws-lc-rs, with a
+/// session store of its own, so no session one Invocation opened resumes in
+/// another; `None` where the platform offers no store to verify against.
 fn platform_tls() -> Option<Arc<ClientConfig>> {
     let (provider, verifier) = load_platform_verifier()?;
     let config = ClientConfig::builder_with_provider(provider.clone())
@@ -124,7 +124,7 @@ pub(crate) fn tls_through(stack: &dyn Stack) -> Option<Arc<ClientConfig>> {
 /// touches no system service, so no fork is refused for it; a session store
 /// of its own, as `platform_tls`'s.
 fn rooted_tls(roots: Arc<RootCertStore>) -> Option<Arc<ClientConfig>> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .ok()?

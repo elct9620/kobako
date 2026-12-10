@@ -62,10 +62,11 @@ bytes = "1.11.1"
 # The I/O traits tokio-rustls reads and writes through; no feature, so no
 # runtime comes with them.
 tokio = { version = "1.54.1", default-features = false }
-tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
-# TLS ends on the host, over ring, trusting the OS's own store, so a revoked or
-# added root follows the host's patches rather than a kobako release.
-rustls = { version = "0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["aws_lc_rs", "tls12"] }
+# TLS ends on the host, trusting the OS's own store, so a revoked or added
+# root follows the host's patches rather than a kobako release. aws-lc-rs,
+# not ring, provides the crypto, for its post-quantum key exchange.
+rustls = { version = "0.23.48", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 # The reactor: one thread waits on every host socket without blocking on
 # any, on epoll, kqueue, or IOCP alike, and on the socket macOS answers a
