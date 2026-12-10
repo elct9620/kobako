@@ -267,6 +267,16 @@ class TestE2ESandboxOpenBounds < Minitest::Test
                  "with its low byte, 0 and 5, as mruby casts the @status it keeps"
   end
 
+  # @behavior PS-025
+  def test_abort_writes_its_message_and_ends_with_one
+    aborted = converse(["-e", "abort('bye')"]).then { |out, err, status| [out, err, status.exitstatus] }
+    rescued, = converse(["-e", "begin; abort('m'); rescue SystemExit => e; p [e.status, e.message]; end"])
+
+    assert_equal [["", "bye\n", 1], "[1, \"m\"]\n"], [aborted, rescued],
+                 "Sandbox#open of abort('bye') must write bye to the stderr and end with 1, and a rescued " \
+                 "abort('m') must carry status 1 and message m, as ruby's abort does"
+  end
+
   # A script rescuing each way it may end, printing each one's status and
   # success? in turn.
   RESCUED_EXITS_SCRIPT = <<~RUBY

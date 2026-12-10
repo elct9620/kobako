@@ -10,6 +10,8 @@ The guest takes its arguments as `ruby` does. A program comes from `-e` or a pat
 
 `$PROGRAM_NAME` starts as the same String as `$0`, but mruby has no global alias, so assigning one leaves the other.
 
+mruby never sets `$!`, so a bare `abort` writes nothing before it ends with status 1.
+
 A process ends with a status, as `Process::Status` reads it. A trap or a deadline still raises, as `eval` raises, so a status always means the script ended.
 
 ### Frontend parity
@@ -270,3 +272,15 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a sandbox |
 | When | the host app opens a script that binds `$stderr` to `$stdout`, then raises |
 | Then | the error reaches the standard output and the process ends with status 1, as `ruby` writes it there |
+
+## `PS-025` A script's abort writes its message and ends with status 1
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-015`, `PS-016` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens scripts calling `abort("bye")`, and rescuing `abort("m")` to print its status and message |
+| Then | the first writes `bye` to its stderr and ends with 1; the second prints `[1, "m"]`, as `ruby` does |

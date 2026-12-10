@@ -562,7 +562,7 @@ fn io_flush(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 /// Dispatches through `self.write`, so a subclass overriding `#write`
 /// redirects every composite method.
-fn write_one(mrb: &Mrb, self_: Value, val: Value) -> Result<(), Error> {
+pub(crate) fn write_one(mrb: &Mrb, self_: Value, val: Value) -> Result<(), Error> {
     self_.funcall::<_, _, Value>(mrb, c"write", [val])?;
     Ok(())
 }

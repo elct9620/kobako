@@ -1,6 +1,6 @@
 //! `SystemExit.new(status)`, `#status`, and `#success?`, which CRuby
-//! defines and mruby 4.0's `mruby-exit` leaves out, and `Kernel#exit` and
-//! `#exit!` as CRuby's. Upstream keeps these in `mruby-exit`, a core gem
+//! defines and mruby 4.0's `mruby-exit` leaves out, and `Kernel#exit`,
+//! `#exit!`, and `#abort` as CRuby's. Upstream keeps these in `mruby-exit`, a core gem
 //! of its own apart from the VM; mruby 4.1's `mrblib` carries the same.
 //!
 //! A `SystemExit` keeps its status as `@status`, as mruby 4.1's `exit`
@@ -14,7 +14,8 @@ use beni::{
     Qtrue, RString, ReprValue, TryConvert, Value,
 };
 
-use crate::convert::{check_funcall, num2int};
+use crate::convert::{check_funcall, num2int, string_value_of};
+use crate::io::{puts_lines, write_one};
 
 /// The gem-init step named after upstream's `mruby-exit`. A guest built
 /// without it has no `SystemExit` and no `exit` to patch.
@@ -28,6 +29,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     let kernel = mrb.define_module(c"Kernel")?;
     kernel.define_private_method(mrb, c"exit", beni::method!(kernel_exit, -1))?;
     kernel.define_private_method(mrb, c"exit!", beni::method!(kernel_exit_bang, -1))?;
+    kernel.define_private_method(mrb, c"abort", beni::method!(kernel_abort, -1))?;
     Ok(())
 }
 
@@ -122,6 +124,27 @@ fn kernel_exit(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     let class = mrb.exc_get(c"SystemExit")?;
     let exc = system_exit(mrb, class, status, mrb.str_new_static(b"exit"))?;
     Err(Error::Exception(exc))
+}
+
+/// `abort(message = nil)`: write the message to `$stderr` as `puts` lays
+/// it out and raise a `SystemExit` ending with 1 and saying it, as CRuby's
+/// `rb_f_abort`. Bare, it ends with 1 as `exit(false)` does; CRuby first
+/// prints `$!`, which mruby never sets.
+fn kernel_abort(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
+    let args = scan_args::<(), (Option<Value>,), (), (), (), ()>(mrb)?;
+    let class = mrb.exc_get(c"SystemExit")?;
+    let message = match args.optional.0 {
+        Some(message) => {
+            let message = string_value_of(mrb, message)?;
+            let out = mrb.gv_get(c"$stderr")?;
+            puts_lines(mrb, &[message.as_value()], &mut |line| {
+                write_one(mrb, out, line)
+            })?;
+            message
+        }
+        None => mrb.str_new_static(b"exit"),
+    };
+    Err(Error::Exception(system_exit(mrb, class, 1, message)?))
 }
 
 /// The status a process ending with `status` reports, as Linux's
