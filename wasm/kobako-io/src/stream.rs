@@ -499,16 +499,19 @@ unsafe extern "C" {
 /// Closing a file this guest opened releases its descriptor, raising what
 /// the Filesystem reported if releasing it failed; closing one already
 /// closed, or a copy whose descriptor another closed, only marks it
-/// closed, as CRuby's close answers `nil`. A standard output closes alike,
-/// but WASI holds its stream for the whole instance, so its reader sees
-/// the end once the process ends.
+/// closed, as CRuby's close answers `nil`. A standard stream only marks
+/// its IO closed and keeps its descriptor, as CRuby's
+/// `fptr_finalize_flush` keeps 0 to 2, so no later file takes its number.
 fn io_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     if is_closed(mrb, self_) {
         return Ok(qnil().as_value());
     }
-    let Ok(fd) = checked_fd(mrb, self_, REACH_REFUSAL) else {
-        release(mrb, self_);
-        return Ok(qnil().as_value());
+    let fd = match checked_fd(mrb, self_, REACH_REFUSAL) {
+        Ok(fd) if !descriptors::is_standard(fd) => fd,
+        _ => {
+            release(mrb, self_);
+            return Ok(qnil().as_value());
+        }
     };
     // SAFETY: this guest opened `fd` and has just stopped tracking it, so
     // nothing else closes it.

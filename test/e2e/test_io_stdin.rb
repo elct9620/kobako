@@ -58,14 +58,6 @@ class TestE2EIoStdin < Minitest::Test
            "STDIN.tty? through Sandbox#eval must answer false"
   end
 
-  # @behavior IO-064
-  def test_a_closed_standard_input_is_no_longer_reached
-    err = assert_raises(Kobako::SandboxError) { @sandbox.eval("STDIN.close; IO.new(0)") }
-
-    assert_includes err.message, "kobako IO only supports fd",
-                    "IO.new(0) after STDIN.close through Sandbox#eval must fail naming the descriptor constraint"
-  end
-
   # @behavior IO-076
   def test_a_closed_standard_output_writes_no_more
     result = @sandbox.eval("$stdout.close; [$stdout.closed?, (begin; puts 1; rescue IOError => e; e.message; end)]")

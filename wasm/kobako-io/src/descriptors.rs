@@ -1,5 +1,5 @@
-//! The descriptors an `IO` may stand for: the three standard streams and
-//! each file this guest opened, until it closes them.
+//! The descriptors an `IO` may stand for: the three standard streams, for
+//! the whole process, and each file this guest opened, until it closes it.
 //!
 //! The record lives in guest memory, which every invocation starts from
 //! the baked image, so no invocation inherits another's. A copy of an
@@ -8,7 +8,7 @@
 //! number a later file opens under is another opening, which the copy no
 //! longer reaches, as a `dup`'d descriptor never follows its number.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -17,18 +17,21 @@ static OPEN_DESCRIPTORS: Mutex<BTreeMap<i32, u64>> = Mutex::new(BTreeMap::new())
 
 static NEXT_OPENING: AtomicU64 = AtomicU64::new(1);
 
-/// The standard outputs this guest closed, so a file it opens later under
-/// the same number is judged as that file.
-static CLOSED_OUTPUTS: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
-
-fn lock<T>(set: &'static Mutex<T>) -> MutexGuard<'static, T> {
-    set.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Descriptor 1 or 2 while it is still the standard output or error, which
-/// the host captures or pipes to the Host App.
+/// Descriptor 0, 1, or 2, which the guest holds for the whole process, as
+/// CRuby never closes them.
+pub(crate) fn is_standard(fd: i32) -> bool {
+    (0..=2).contains(&fd)
+}
+
+/// Descriptor 1 or 2, which the host captures or pipes to the Host App.
 pub(crate) fn is_standard_output(fd: i32) -> bool {
-    (fd == 1 || fd == 2) && !lock(&CLOSED_OUTPUTS).contains(&fd)
+    fd == 1 || fd == 2
 }
 
 /// The opening `fd` stands for now, or `None` for one this guest does not
@@ -49,8 +52,5 @@ pub(crate) fn remember(fd: i32) {
 
 /// Whether `fd` was one this guest holds, forgetting it either way.
 pub(crate) fn forget(fd: i32) -> bool {
-    if is_standard_output(fd) {
-        lock(&CLOSED_OUTPUTS).insert(fd);
-    }
     lock(&OPEN_DESCRIPTORS).remove(&fd).is_some()
 }

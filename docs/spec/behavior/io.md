@@ -21,6 +21,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 - `test/e2e/test_io_wait.rb`
 - `test/e2e/test_io_position.rb`
 - `test/e2e/test_io_stdin.rb`
+- `test/e2e/test_io_closed_standard.rb`
 - `test/e2e/test_network_socket_nonblock.rb`
 
 ## `IO-001` Only the standard descriptors and the guest's own files may be opened
@@ -571,7 +572,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 
 A host app hands the standard input in through `Sandbox#open`; an invocation given none reads its end at once. The input is a pipe, so it answers as a pipe's read end does on Linux. A line read past its line keeps the rest for the next read, as CRuby's read buffer does.
 
-A script may close a standard output, as CRuby lets it. WASI holds its stream for the whole instance, so its reader sees the end once the process ends.
+A script may close a standard stream, as CRuby lets it. Its descriptor stays open, as CRuby keeps 0 to 2, so its reader sees the end once the process ends.
 
 ## `IO-058` The standard input stream reports descriptor 0
 
@@ -633,14 +634,18 @@ A script may close a standard output, as CRuby lets it. WASI holds its stream fo
 | When | guest code asks the standard input whether it is a terminal |
 | Then | it is not |
 
-## `IO-064` A closed standard input is no longer reached
+## `IO-064` A closed standard stream keeps its descriptor
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-076` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| Given | guest code that closed the standard input |
-| When | it constructs an IO over descriptor 0 |
-| Then | the invocation fails with a message naming the descriptor constraint |
+| Given | guest code that closed the standard input, output, and error |
+| When | it opens a file, constructs an IO over each standard descriptor, and raises past its end |
+| Then | the file takes none of the standard numbers and each IO reaches its stream, as CRuby keeps them open. The error reaches the standard error |
 
 ## `IO-069` The Kernel readers reach a rebound `$stdin`
 
@@ -728,6 +733,6 @@ A script may close a standard output, as CRuby lets it. WASI holds its stream fo
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| Given | guest code that copied a stream, closed the original, and opened a file under its number |
+| Given | guest code that copied a file's stream, closed the original, and opened a file under its number |
 | When | it writes through the copy |
 | Then | the invocation fails with the descriptor constraint, and the file stays empty |
