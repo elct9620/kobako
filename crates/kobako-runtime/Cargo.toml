@@ -101,6 +101,11 @@ rustix = { version = "1.1.4", features = ["event", "fs", "system"] }
 rustix = { version = "1.1.4", features = ["net"] }
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 
+# The host pipe tests open a named pipe overlapped, as Ruby opens its own, beside
+# std's anonymous one, since how a blocked read ends differs between the two.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Security", "Win32_System_Pipes"] }
+
 # simple-dns reads and writes the DNS messages the Linux stub resolver sends
 # to a name server, its compression loops refused; it pulls in only bitflags.
 # rustix draws each query ID from getrandom, so no state a fork copies

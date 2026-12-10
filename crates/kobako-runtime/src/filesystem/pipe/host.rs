@@ -765,15 +765,84 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_read_end_the_guest_closed_lets_the_host_pipe_go_though_nothing_came() {
-        let (reader, mut writer) = io::pipe().unwrap();
-        let file = host_pipe_reader(reader, &Arc::default()).unwrap();
-        drop(file);
-        assert_eq!(
-            writer.write(&[]).map_err(|err| err.kind()),
-            Err(io::ErrorKind::BrokenPipe),
-            "closing a host pipe's read end the Host App neither wrote nor closed must let the \
-             host pipe go, so the Host App's writer meets no reader"
+        for (kind, (reader, mut writer)) in [
+            ("std's anonymous", io::pipe().unwrap()),
+            ("Ruby's overlapped", overlapped_pipe()),
+        ] {
+            let file = host_pipe_reader(reader, &Arc::default()).unwrap();
+            assert!(
+                within(move || drop(file)).is_some(),
+                "closing a host pipe's read end over {kind} pipe the Host App neither wrote nor \
+                 closed must return, ending the host pipe's blocked read"
+            );
+            assert_eq!(
+                writer.write(&[]).map_err(|err| err.kind()),
+                Err(io::ErrorKind::BrokenPipe),
+                "closing a host pipe's read end over {kind} pipe must let the host pipe go, so \
+                 the Host App's writer meets no reader"
+            );
+        }
+    }
+
+    /// A pipe opened overlapped at both ends, as Ruby's `IO.pipe` opens one
+    /// on Windows: a named pipe's server end to read, its client to write.
+    #[cfg(windows)]
+    fn overlapped_pipe() -> (io::PipeReader, io::PipeWriter) {
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+            PIPE_ACCESS_DUPLEX,
+        };
+        use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS};
+
+        static SERIAL: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            r"\\.\pipe\kobako-test-{}-{}",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::Relaxed)
         );
+        let name: Vec<u16> = std::ffi::OsStr::new(&name)
+            .encode_wide()
+            .chain([0])
+            .collect();
+        // SAFETY: `name` is NUL-terminated and outlives both calls, and each
+        // handle returned valid is owned once.
+        unsafe {
+            let read = CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                65536,
+                65536,
+                0,
+                std::ptr::null(),
+            );
+            assert_ne!(read, INVALID_HANDLE_VALUE, "{}", io::Error::last_os_error());
+            let write = CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            );
+            assert_ne!(
+                write,
+                INVALID_HANDLE_VALUE,
+                "{}",
+                io::Error::last_os_error()
+            );
+            (
+                OwnedHandle::from_raw_handle(read).into(),
+                OwnedHandle::from_raw_handle(write).into(),
+            )
+        }
     }
 
     // Another test's forked child can hold the reader a moment longer, so
