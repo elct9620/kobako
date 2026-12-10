@@ -736,7 +736,7 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a sandbox |
 | Given | guest code that copied a file's stream, closed the original, and opened a file under its number |
 | When | it writes through the copy |
-| Then | the invocation fails with the descriptor constraint, and the file stays empty |
+| Then | the write raises naming the descriptor constraint, and the file stays empty |
 
 ## `IO-078` The Kernel readers read the files ARGV names, as ARGF does
 

@@ -185,8 +185,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| When | the host app opens scripts calling `exit!(4)`, `exit!(false)`, `exit!`, and `exit!(2**40)` |
-| Then | each ends with exit status 4, 1, 1, and 1; the last raises `RangeError` first, as CRuby's does |
+| When | the host app opens scripts calling `exit!(0)`, `exit!(4)`, `exit!(false)`, `exit!`, and `exit!(2**40)` |
+| Then | each ends with exit status 0, 4, 1, 1, and 1, as CRuby's does. Only the first succeeds, and the last raises `RangeError` first |
 
 ## `PS-018` A write to an output the host app stopped reading raises EPIPE
 

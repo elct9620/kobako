@@ -183,19 +183,21 @@ fn a_scripts_exit_bang_ends_with_the_status_it_gives() {
 
     assert_eq!(
         [
+            ended("exit!(0)"),
             ended("exit!(4)"),
             ended("exit!(false)"),
             ended("exit!"),
             ended("exit!(2**40)")
         ],
         [
+            (Some(0), true, false),
             (Some(4), false, false),
             (Some(1), false, false),
             (Some(1), false, false),
             (Some(1), false, true)
         ],
-        "Sandbox::open of exit!(4), exit!(false), exit!, and exit!(2**40) must end with 4, 1, 1, and 1, \
-         the last raising RangeError, as CRuby's exit! does; ExitStatus::code reads each"
+        "Sandbox::open of exit!(0), exit!(4), exit!(false), exit!, and exit!(2**40) must end with \
+         0, 4, 1, 1, and 1, only the first a success and the last raising RangeError, as CRuby's exit! does"
     );
 }
 

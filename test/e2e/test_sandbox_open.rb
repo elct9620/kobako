@@ -302,14 +302,14 @@ class TestE2ESandboxOpenBounds < Minitest::Test
 
   # @behavior PS-017
   def test_a_scripts_exit_bang_ends_with_the_status_it_gives
-    endings = ["exit!(4)", "exit!(false)", "exit!", "exit!(2**40)"].map do |script|
+    endings = ["exit!(0)", "exit!(4)", "exit!(false)", "exit!", "exit!(2**40)"].map do |script|
       _, err, status = converse(["-e", script])
-      [status.exitstatus, err[/RangeError/]]
+      [status.exitstatus, status.success?, err[/RangeError/]]
     end
 
-    assert_equal [[4, nil], [1, nil], [1, nil], [1, "RangeError"]], endings,
-                 "Sandbox#open of exit!(4), exit!(false), exit!, and exit!(2**40) must end with 4, 1, 1, and 1, " \
-                 "the last raising RangeError, as CRuby's exit! does"
+    assert_equal [[0, true, nil], [4, false, nil], [1, false, nil], [1, false, nil], [1, false, "RangeError"]], endings,
+                 "Sandbox#open of exit!(0), exit!(4), exit!(false), exit!, and exit!(2**40) must end with " \
+                 "0, 4, 1, 1, and 1, only the first a success and the last raising RangeError, as CRuby's exit! does"
   end
 
   # @behavior PS-019

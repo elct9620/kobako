@@ -68,7 +68,7 @@ class TestE2EInstall < Minitest::Test
 
   # @behavior EX-019
   # A process resolves its backends on the caller's Thread, as #eval does,
-  # so a raising provider fails #open itself and hands out no pipe.
+  # so a raising provider fails #open itself, handing the caller nothing.
   def test_raising_provider_fails_open_before_any_pipe
     sandbox = install_file(provider: raise_once_provider)
 
