@@ -751,7 +751,7 @@ mod tests {
         );
     }
 
-    // @behavior RT-446
+    // @behavior RT-447
     #[cfg(windows)]
     #[test]
     fn a_read_end_the_guest_closed_lets_the_host_pipe_go_though_nothing_came() {
@@ -768,6 +768,7 @@ mod tests {
 
     // Another test's forked child can hold the reader a moment longer, so
     // the poll is retried until no reader is left.
+    // @behavior RT-446
     #[test]
     fn a_write_end_polls_err_once_its_reader_closed_though_nothing_was_written() {
         let (reader, writer) = io::pipe().unwrap();

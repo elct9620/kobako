@@ -4928,3 +4928,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a host pipe's write end the guest has written nothing to |
 | When | the host app closes the reader, and the guest polls the write end |
 | Then | the poll answers OUT and ERR, as Linux's `pipe_poll` does once no reader is left |
+
+## `RT-447` A host pipe's read end lets the host pipe go once the guest closes it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-444` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host pipe's read end the host app has neither written to nor closed |
+| When | the guest closes it |
+| Then | the host app's writer meets no reader, as a Linux pipe's last reader closing leaves none |
