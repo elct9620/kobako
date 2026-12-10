@@ -658,7 +658,7 @@ mod tests {
         use crate::invocation::Invocation;
         use crate::preview2::bindings::wasi_io_streams_0_2_12::OutputStream;
         use crate::preview2::bindings::IoHost as _;
-        use crate::waits::MAX_WAIT;
+        use crate::waits::wait_until;
         use crate::wasi::Process;
 
         let config = crate::config::Config::for_profile(kobako_runtime::profile::Profile::Hermetic);
@@ -673,24 +673,29 @@ mod tests {
         let wasi = Wasi::for_invocation(&config, &[], Some(process))
             .unwrap_or_else(|_| panic!("the context must make"));
         let mut guest = Invocation::new(wasi);
-        // Drains the pipe after a while, so a write that waits ends, and the
-        // offers then run past one that is nothing, which fails the test.
-        let drainer = std::thread::spawn(move || {
-            std::thread::sleep(MAX_WAIT);
-            std::io::copy(&mut { reader }, &mut std::io::sink())
+        // A write that waits holds this thread until the test fails and its
+        // unread end drops, which ends the write with EPIPE.
+        let offering = std::thread::spawn(move || {
+            let mut offers = Vec::new();
+            while let Ok(offer) = guest.streams_output_stream_check_write(OutputStream(2)) {
+                offers.push(offer);
+                if offer == 0 || offers.len() > 1 << 10 {
+                    break;
+                }
+                let written =
+                    guest.streams_output_stream_write(OutputStream(2), vec![7; offer as usize]);
+                if written.is_err() {
+                    break;
+                }
+            }
+            offers
         });
-        let mut offers = Vec::new();
-        while let Ok(offer) = guest.streams_output_stream_check_write(OutputStream(2)) {
-            offers.push(offer);
-            if offer == 0 || offers.len() > 1 << 10 {
-                break;
-            }
-            let written =
-                guest.streams_output_stream_write(OutputStream(2), vec![7; offer as usize]);
-            if written.is_err() {
-                break;
-            }
-        }
+        wait_until(
+            "the writes check-write offered, each taken without waiting, until it offered nothing",
+            || offering.is_finished(),
+        );
+        let offers = offering.join().expect("the offering thread must not panic");
+        drop(reader);
         let (last, earlier) = offers.split_last().expect("check-write must answer");
         assert_eq!(
             (*last, earlier.iter().all(|&offer| offer > 0)),
@@ -699,7 +704,6 @@ mod tests {
              fits until the pipe is full, then nothing, and the writes it offered must never wait, \
              as io.wit makes a write non-blocking"
         );
-        drop(drainer);
     }
 
     // @behavior RT-177
