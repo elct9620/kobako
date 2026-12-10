@@ -99,7 +99,7 @@ pub(crate) fn with_file<R>(
 
 fn readable_fd(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     let fd = checked_fd(mrb, self_, READ_REFUSAL)?;
-    if descriptors::is_standard_output(fd) {
+    if descriptors::is_stdout_or_stderr(fd) {
         return Err(errno::io_error(mrb, "not opened for reading"));
     }
     Ok(fd)

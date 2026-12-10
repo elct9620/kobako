@@ -73,9 +73,9 @@ pub(crate) struct Reactor {
     registry: Registry,
     waker: mio::Waker,
     next: AtomicUsize,
-    /// The socket each token belongs to, held weakly so the reactor keeps no
-    /// socket alive past its release.
-    sockets: Mutex<HashMap<Token, Weak<dyn Ready>>>,
+    /// The owner each token belongs to, a socket or a host pipe, held weakly
+    /// so the reactor keeps none alive past its release.
+    owners: Mutex<HashMap<Token, Weak<dyn Ready>>>,
     /// The sockets whose last turn ended at its bound with more waiting, each
     /// once, run again after the next round of events, as NAPI puts a poll
     /// that spent its weight back at the tail of `poll_list`.
@@ -127,7 +127,7 @@ impl Reactor {
             registry: poll.registry().try_clone()?,
             waker: mio::Waker::new(poll.registry(), WAKE_TOKEN)?,
             next: AtomicUsize::new(1),
-            sockets: Mutex::default(),
+            owners: Mutex::default(),
             repoll: Mutex::default(),
             stopped: AtomicBool::new(false),
             timers: Mutex::default(),
@@ -156,22 +156,22 @@ impl Reactor {
             // waits on in place, as `poll_list` keeps its entries.
             let again = std::mem::take(&mut *self.repoll());
             let ready: Vec<(Arc<dyn Ready>, PollMask)> = {
-                let sockets = self.sockets.lock().unwrap_or_else(PoisonError::into_inner);
+                let owners = self.owners.lock().unwrap_or_else(PoisonError::into_inner);
                 events
                     .iter()
                     .filter_map(|event| {
-                        let socket = sockets.get(&event.token()).and_then(Weak::upgrade)?;
-                        Some((socket, poll_mask_of(event)))
+                        let owner = owners.get(&event.token()).and_then(Weak::upgrade)?;
+                        Some((owner, poll_mask_of(event)))
                     })
                     .collect()
             };
             ready
                 .iter()
-                .for_each(|(socket, events)| socket.on_event(*events));
+                .for_each(|(owner, events)| owner.on_event(*events));
             again
                 .iter()
                 .filter_map(Weak::upgrade)
-                .for_each(|socket| socket.on_event(PollMask::default()));
+                .for_each(|owner| owner.on_event(PollMask::default()));
             self.wake_due_timers();
         }
     }
@@ -243,7 +243,7 @@ impl Reactor {
         nospace: bool,
     ) -> io::Result<Registration> {
         let token = Token(self.next.fetch_add(1, Ordering::Relaxed));
-        self.sockets
+        self.owners
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(token, ready);
@@ -267,7 +267,7 @@ impl Reactor {
     }
 
     fn forget(&self, token: Token) {
-        self.sockets
+        self.owners
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&token);
@@ -284,14 +284,14 @@ impl Drop for StopGuard<'_> {
     fn drop(&mut self) {
         let reactor = self.0;
         reactor.stopped.store(true, Ordering::Release);
-        let sockets: Vec<Arc<dyn Ready>> = reactor
-            .sockets
+        let owners: Vec<Arc<dyn Ready>> = reactor
+            .owners
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
             .filter_map(Weak::upgrade)
             .collect();
-        sockets.iter().for_each(|socket| socket.abort());
+        owners.iter().for_each(|owner| owner.abort());
         let timers = std::mem::take(
             &mut *reactor
                 .timers

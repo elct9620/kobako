@@ -30,7 +30,7 @@ pub(crate) fn is_standard(fd: i32) -> bool {
 }
 
 /// Descriptor 1 or 2, which the host captures or pipes to the Host App.
-pub(crate) fn is_standard_output(fd: i32) -> bool {
+pub(crate) fn is_stdout_or_stderr(fd: i32) -> bool {
     fd == 1 || fd == 2
 }
 

@@ -293,11 +293,11 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<WaitTarget, E
     let fd = crate::io::checked_fd(mrb, io, crate::stream::REACH_REFUSAL)?;
     let (opened, refusal) = match events {
         POLLRDNORM => (
-            !descriptors::is_standard_output(fd) && crate::io::is_opened_to_read(fd),
+            !descriptors::is_stdout_or_stderr(fd) && crate::io::is_opened_to_read(fd),
             "not opened for reading",
         ),
         _ => (
-            descriptors::is_standard_output(fd) || crate::io::is_opened_to_write(fd),
+            descriptors::is_stdout_or_stderr(fd) || crate::io::is_opened_to_write(fd),
             "not opened for writing",
         ),
     };

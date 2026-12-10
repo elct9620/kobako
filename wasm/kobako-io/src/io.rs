@@ -252,7 +252,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
         point_at(mrb, self_, fd, None);
         return Ok(());
     };
-    if descriptors::is_standard_output(fd) {
+    if descriptors::is_stdout_or_stderr(fd) {
         let mode = RString::from_value(mode).ok_or_else(|| errno::type_error(mrb, mode))?;
         if crate::convert::bytes_of(mrb, mode) != b"w" {
             return Err(argument_error(mrb, "kobako IO only supports mode \"w\""));
@@ -321,7 +321,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             };
             if n < 0 {
                 let err = std::io::Error::last_os_error();
-                if descriptors::is_standard_output(fd) && err.raw_os_error() == Some(EIO) {
+                if descriptors::is_stdout_or_stderr(fd) && err.raw_os_error() == Some(EIO) {
                     break;
                 }
                 let label = crate::stream::label_of(mrb, self_);

@@ -105,14 +105,14 @@ struct State {
 
 impl State {
     /// Whether a read would take something or learn the pipe ended.
-    fn readable(&self) -> bool {
+    fn is_readable(&self) -> bool {
         !self.buffer.is_empty() || self.ended || self.failure.is_some()
     }
 
     /// Whether a write of `len` bytes would put something or learn the pipe
     /// ended. One of at most `PIPE_BUF` bytes waits for room for all of
     /// them, so it is never split, as `pipe_write` keeps it atomic.
-    fn writable(&self, len: usize) -> bool {
+    fn is_writable(&self, len: usize) -> bool {
         let needed = if len <= PIPE_BUF { len } else { 1 };
         PIPE_DEF_SIZE - self.buffer.len() >= needed || self.ended || self.failure.is_some()
     }
@@ -198,16 +198,17 @@ impl FileOperations for HostPipeFile {
         if buf.is_empty() {
             return Ok(0);
         }
-        self.0.wait_for(iocb.nonblock, State::readable, |state| {
-            if state.buffer.is_empty() {
-                return state.failure.clone().map_or(Ok(0), Err);
-            }
-            let take = state.buffer.len().min(buf.len());
-            for (to, from) in buf.iter_mut().zip(state.buffer.drain(..take)) {
-                *to = from;
-            }
-            Ok(take)
-        })?
+        self.0
+            .wait_for(iocb.nonblock, State::is_readable, |state| {
+                if state.buffer.is_empty() {
+                    return state.failure.clone().map_or(Ok(0), Err);
+                }
+                let take = state.buffer.len().min(buf.len());
+                for (to, from) in buf.iter_mut().zip(state.buffer.drain(..take)) {
+                    *to = from;
+                }
+                Ok(take)
+            })?
     }
 
     /// Put all of `buf`, waiting for room, as a blocking `pipe_write`; a
@@ -220,7 +221,7 @@ impl FileOperations for HostPipeFile {
             let rest = buf.len() - done;
             let put = self.0.wait_for(
                 iocb.nonblock,
-                |state| state.writable(rest),
+                |state| state.is_writable(rest),
                 |state| {
                     if let Some(failure) = &state.failure {
                         return Err(failure.clone());
