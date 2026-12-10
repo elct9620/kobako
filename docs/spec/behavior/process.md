@@ -195,8 +195,8 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| When | the host app opens a script printing in a loop, then closes the stdout it reads |
-| Then | the script's write raises `Errno::EPIPE`, as CRuby's does, so the run ends before its timeout |
+| When | the host app opens scripts printing in a loop, one rescuing and one not, then closes the stdout it reads |
+| Then | each write raises `Errno::EPIPE`, as CRuby's does, so each run ends before its timeout. The unrescued one ends with status 1 and names the error on the stderr. No signal reaches a WASI guest, where `ruby` dies of SIGPIPE |
 
 ## `PS-019` A status past one byte ends the process with its low byte
 

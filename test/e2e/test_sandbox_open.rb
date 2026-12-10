@@ -23,6 +23,16 @@ module ProcessConversation
     [stdin, stdout, stderr].each { |io| io&.close }
   end
 
+  # The status and the stderr class of +script+'s error once the host app
+  # closed its stdout after one line.
+  def ending_once_stdout_closes(script)
+    _, stdout, _, waiter = sandbox(timeout: 30).open("-e", script, in: :null, err: :capture)
+    status = within("the process ending once its stdout was closed") { stdout.tap(&:gets).close || waiter.value }
+    [status.exitstatus, status.execution.stderr[/Errno::EPIPE/]]
+  ensure
+    waiter&.kill
+  end
+
   # Write +input+ to +stdin+ and close it. A process that ends before reading
   # its stdin refuses the write, as a pipe with no reader does.
   def offer(stdin, input)
@@ -181,14 +191,13 @@ class TestE2ESandboxOpenBounds < Minitest::Test
 
   # @behavior PS-018
   def test_a_write_to_an_output_no_longer_read_raises_epipe
-    script = "begin; loop { puts 'x' * 100 }; rescue Errno::EPIPE => e; $stderr.print e.class; end"
-    _, stdout, _, waiter = sandbox(timeout: 30).open("-e", script, in: :null, err: :capture)
-    status = within("the process ending once its stdout was closed") { stdout.tap(&:gets).close || waiter.value }
+    loop_script = "loop { puts 'x' * 100 }"
+    endings = ["begin; #{loop_script}; rescue Errno::EPIPE => e; $stderr.print e.class; end", loop_script]
+              .map { |script| ending_once_stdout_closes(script) }
 
-    assert_equal [0, "Errno::EPIPE"], [status.exitstatus, status.execution.stderr],
-                 "Sandbox#open of a script printing to a stdout the host app closed must raise Errno::EPIPE in it"
-  ensure
-    waiter&.kill
+    assert_equal [[0, "Errno::EPIPE"], [1, "Errno::EPIPE"]], endings,
+                 "Sandbox#open of a script printing to a stdout the host app closed must raise Errno::EPIPE in it, " \
+                 "and one left unrescued must end with status 1 naming it, as no signal reaches the guest"
   end
 
   # @behavior PS-014
