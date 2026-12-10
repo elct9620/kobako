@@ -233,7 +233,38 @@ fn report_escape(kobako: &Kobako, filename: &core::ffi::CStr, err: beni::Error) 
             )
         }
     };
-    let _ = writeln!(std::io::stderr(), "{line}");
+    write_error(kobako.mrb(), &format!("{line}\n"));
+}
+
+/// Write `text` where `ruby` writes an escaping error, as
+/// `rb_write_error_str`: straight to descriptor 2 while `$stderr` is the
+/// original `STDERR`, or once that one is closed, or with no IO in the
+/// guest; otherwise through `$stderr`'s `write`. A failed write has
+/// nowhere left to report.
+fn write_error(mrb: &beni::Mrb, text: &str) {
+    use beni::{Module, Value};
+
+    let out = mrb
+        .gv_get(c"$stderr")
+        .unwrap_or_else(|_| beni::value::qnil().as_value());
+    let original = mrb
+        .class_object()
+        .const_get::<_, Value>(mrb, c"STDERR")
+        .ok();
+    let to_descriptor = out.is_nil()
+        || original.is_none_or(|original| {
+            out.is_equal(mrb, original)
+                || original
+                    .funcall::<_, [Value; 0], bool>(mrb, c"closed?", [])
+                    .unwrap_or(true)
+        });
+    if to_descriptor {
+        let _ = std::io::stderr().write_all(text.as_bytes());
+        return;
+    }
+    if let Ok(text) = mrb.str_new(text.as_bytes()) {
+        let _ = out.funcall::<_, _, Value>(mrb, c"write", [text.as_value()]);
+    }
 }
 
 fn status_outcome<G: crate::MrbGuest>(kobako: &Kobako, status: i64) -> Outcome {

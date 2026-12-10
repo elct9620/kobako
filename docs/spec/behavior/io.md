@@ -749,3 +749,16 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a sandbox mounting two files |
 | When | the host app opens a script calling `gets`, `readlines`, and `readline`, with the files and `-` after the program |
 | Then | the lines come from each file in turn and `-` reads the standard input. Each name leaves `ARGV` as its file opens, and `readline` raises `EOFError` at the end. A name a script adds after reading the standard input is read next |
+
+## `IO-079` warn reaches the standard error after `$stderr` closes
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-064` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| Given | guest code that closed `$stderr` |
+| When | it warns, then rebinds `$stderr` to an object answering `write` and warns again |
+| Then | both messages reach the standard error, as CRuby writes past its closed original to descriptor 2 |

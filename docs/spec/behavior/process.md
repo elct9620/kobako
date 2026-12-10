@@ -258,3 +258,15 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a sandbox |
 | When | the host app opens scripts raising a `SystemExit` whose `@status` was set to `2**40` or `2**33 + 5` |
 | Then | each ends with exit status 0 or 5, its low byte, as mruby casts the `@status` it keeps |
+
+## `PS-024` An escaping exception reaches a rebound `$stderr`
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-004`, `IO-049` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| When | the host app opens a script that binds `$stderr` to `$stdout`, then raises |
+| Then | the error reaches the standard output and the process ends with status 1, as `ruby` writes it there |

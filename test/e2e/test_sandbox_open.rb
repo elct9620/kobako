@@ -90,6 +90,15 @@ class TestE2ESandboxOpen < Minitest::Test
     assert_match(/boom \(ArgumentError\)/, err, "the stderr must carry the message and the class, as ruby's does")
   end
 
+  # @behavior PS-024
+  def test_an_escaping_exception_reaches_a_rebound_stderr
+    out, err, status = converse(["-e", "$stderr = $stdout; raise ArgumentError, 'boom'"])
+
+    assert_equal [1, true, ""], [status.exitstatus, out.include?("boom (ArgumentError)"), err],
+                 "Sandbox#open of a script binding $stderr to $stdout, then raising, must end with status 1 " \
+                 "and write the error to the standard output alone, as ruby writes it through a rebound $stderr"
+  end
+
   # @behavior PS-005
   def test_a_process_naming_no_program_ends_with_status_two
     statuses = [[], ["-"]].map { |argv| converse(argv, "print 1")[2].exitstatus }

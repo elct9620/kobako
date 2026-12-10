@@ -35,6 +35,21 @@ class TestE2EIoClosedStandard < Minitest::Test
                  "never a file opened later")
   end
 
+  # @behavior IO-079
+  def test_warn_reaches_the_standard_error_after_stderr_closes
+    out, err = ran(<<~RUBY)
+      $stderr.close
+      warn "late"
+      $stderr = Object.new.tap { |sink| def sink.write(*) = print("sink;") }
+      warn "rebound"
+      print :done
+    RUBY
+
+    assert_equal ["done", %w[late rebound]], [out, err.lines(chomp: true)],
+                 "warn after $stderr.close through Sandbox#open, then after $stderr is rebound, must reach the " \
+                 "standard error and go on, as CRuby writes past its closed original to descriptor 2"
+  end
+
   private
 
   # What +script+ writes to its standard output and error, run by

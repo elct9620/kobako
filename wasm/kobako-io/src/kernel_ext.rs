@@ -18,7 +18,7 @@ use beni::scan_args::{get_kwargs, scan_args};
 use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, RArray, RHash, RString, Value};
 
-use crate::io::{p_to, print_to, printf_to, puts_lines};
+use crate::io::{is_closed, p_to, print_to, printf_to, puts_lines};
 use crate::values::{ivar_get, ivar_set};
 
 /// The gem-init step named after mruby's own `mrb_init_kernel`.
@@ -205,7 +205,29 @@ fn kernel_warn(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         text.extend_from_slice(unsafe { line.as_slice(mrb) });
         Ok(())
     })?;
-    let text = mrb.str_new(&text)?.as_value();
-    global(mrb, c"$stderr")?.funcall::<_, _, Value>(mrb, c"write", [text])?;
+    write_error(mrb, &text)?;
     Ok(qnil().as_value())
+}
+
+/// Write `text` where CRuby's `rb_write_error_str` writes: straight to
+/// descriptor 2 while `$stderr` is the original `STDERR`, or once that one
+/// is closed, since descriptors 0 to 2 outlive their streams; otherwise
+/// through `$stderr`'s `write`. A script that removed `STDERR` leaves
+/// descriptor 2.
+fn write_error(mrb: &Mrb, text: &[u8]) -> Result<(), Error> {
+    use std::io::Write;
+
+    let out = global(mrb, c"$stderr")?;
+    let original = mrb
+        .class_object()
+        .const_get::<_, Value>(mrb, c"STDERR")
+        .ok();
+    if original.is_none_or(|original| out.is_equal(mrb, original) || is_closed(mrb, original)) {
+        // A failed write has nowhere left to report, as CRuby's `fwrite`.
+        let _ = std::io::stderr().write_all(text);
+        return Ok(());
+    }
+    let text = mrb.str_new(text)?.as_value();
+    out.funcall::<_, _, Value>(mrb, c"write", [text])?;
+    Ok(())
 }
