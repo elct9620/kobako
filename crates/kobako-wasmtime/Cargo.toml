@@ -87,7 +87,7 @@ libc = "0.2.191"
 # module from `wit/`, as wiggle generates preview1's from `witx/`.
 # wit-bindgen-core walks the Canonical ABI and re-exports the wit-parser
 # it was built against.
-wit-bindgen-core = "0.63.0"
+wit-bindgen-core = "0.64.0"
 # wit-parser reports a malformed `wit/` as `anyhow::Error`, which build.rs
 # hands back to cargo.
 anyhow = "1.0.102"
