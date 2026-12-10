@@ -153,8 +153,37 @@ mod tests {
     use std::task::Poll;
 
     use super::*;
+    use crate::reactor::testing::{own_reactor, timers_held};
     use crate::sched::testing::{count_waits, join, wait_until, within_max_wait};
     use crate::wait::{do_poll, poll_wait};
+
+    // A request cancelled while its timer is armed leaves no timer behind, so
+    // a guest dropping lookups never fills the reactor's timers.
+    #[test]
+    fn a_cancelled_request_leaves_no_timer() {
+        let reactor = own_reactor();
+        let timing = reactor.clone();
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let task = Task::new(
+            async move {
+                let mut timer = None;
+                std::future::poll_fn(|cx| {
+                    timer.get_or_insert_with(|| timing.wake_at(later, cx.waker().clone()));
+                    Poll::<()>::Pending
+                })
+                .await;
+            },
+            Arc::default(),
+        );
+        task.poll();
+        let held = timers_held(&reactor);
+        task.cancel();
+        assert_eq!(
+            (held, timers_held(&reactor)),
+            (1, 0),
+            "a cancelled lookup's timer must leave the reactor with the lookup, not stay until due"
+        );
+    }
 
     // A request woken from another thread moves on once its guest polls it
     // again, as its wake reaches the queue the guest waits on.

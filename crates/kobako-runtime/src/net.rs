@@ -14,7 +14,7 @@ mod resolv;
 mod skbuff;
 mod socket;
 mod stack;
-pub(crate) mod task;
+mod task;
 mod tcp;
 #[cfg(test)]
 pub(crate) mod testing;

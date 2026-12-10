@@ -373,7 +373,7 @@ impl Drop for Timer {
     }
 }
 
-/// Sockets the net tests hand the reactor.
+/// Sockets the net tests hand the reactor, and what they read of it.
 #[cfg(test)]
 pub(crate) mod testing {
     use std::sync::{mpsc, Mutex};
@@ -390,17 +390,26 @@ pub(crate) mod testing {
 
         fn abort(&self) {}
     }
+
+    /// A reactor of the test's own, so no other test's timers count.
+    pub(crate) fn own_reactor() -> std::sync::Arc<super::Reactor> {
+        super::Reactor::start().expect("a reactor starts")
+    }
+
+    /// How many timers `reactor` holds.
+    pub(crate) fn timers_held(reactor: &super::Reactor) -> usize {
+        reactor.timers.lock().unwrap().len()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
-    use std::task::{Poll, Wake};
+    use std::task::Wake;
     use std::time::Duration;
 
     use super::testing::Tells;
     use super::*;
-    use crate::net::task::Task;
 
     // A reactor started in another process, as a forked child inherits its
     // parent's, is never handed out: the child starts its own.
@@ -606,33 +615,5 @@ mod tests {
             .iter()
             .filter(|(_, armed)| armed.will_wake(waker))
             .count()
-    }
-
-    // A request cancelled while its timer is armed leaves no timer behind, so
-    // a guest dropping lookups never fills the reactor's timers.
-    #[test]
-    fn a_cancelled_request_leaves_no_timer() {
-        let reactor = Reactor::start().expect("a reactor starts");
-        let timing = reactor.clone();
-        let later = Instant::now() + Duration::from_secs(30);
-        let task = Task::new(
-            async move {
-                let mut timer = None;
-                std::future::poll_fn(|cx| {
-                    timer.get_or_insert_with(|| timing.wake_at(later, cx.waker().clone()));
-                    Poll::<()>::Pending
-                })
-                .await;
-            },
-            Arc::default(),
-        );
-        task.poll();
-        let held = reactor.timers.lock().unwrap().len();
-        task.cancel();
-        assert_eq!(
-            (held, reactor.timers.lock().unwrap().len()),
-            (1, 0),
-            "a cancelled lookup's timer must leave the reactor with the lookup, not stay until due"
-        );
     }
 }
