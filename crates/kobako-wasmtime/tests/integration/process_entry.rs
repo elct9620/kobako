@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 
 use crate::support;
 
-use kobako_runtime::{Completion, Entry, Runtime, Stdio};
+use kobako_runtime::{ChildPipes, Completion, Entry, Runtime};
 use kobako_transport::envelope::{Outcome, Preamble};
 
 #[test]
@@ -23,7 +23,7 @@ fn a_process_reads_its_arguments_and_its_input_and_writes_the_host_apps_pipe() {
                 argv: ["-e", "print ARGV.first, ' ', $stdin.gets", "hello"]
                     .map(String::from)
                     .to_vec(),
-                stdio: Stdio {
+                pipes: ChildPipes {
                     stdin: Some(stdin),
                     stdout: Some(stdout),
                     stderr: None,

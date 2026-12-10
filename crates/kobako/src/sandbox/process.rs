@@ -5,7 +5,7 @@ use std::io::{self, PipeReader, PipeWriter};
 use std::thread::{self, JoinHandle};
 
 use kobako_runtime::error::SetupError;
-use kobako_runtime::runtime::{Entry, Stdio};
+use kobako_runtime::runtime::{ChildPipes, Entry};
 use kobako_runtime::sched::Task;
 
 use super::context::collect_overrides;
@@ -13,12 +13,14 @@ use super::{Context, Sandbox};
 use crate::error::{ArgumentKind, Error};
 use crate::execution::Execution;
 
-/// Where one standard stream of a process goes.
+/// Where one standard stream of a process goes, as `std::process::Stdio`
+/// sets one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Redirection {
+#[non_exhaustive]
+pub enum Stdio {
     /// A pipe whose far end the `Child` holds.
     #[default]
-    Pipe,
+    Piped,
     /// The run's capture, read off the `Execution`; for an output only.
     Capture,
     /// Nothing: the input reads its end at once; for the input only.
@@ -34,9 +36,9 @@ type OverridesFn<'a> = Box<dyn FnOnce(&mut Context<'_>) -> Result<(), Error> + '
 pub struct Command<'a> {
     sandbox: &'a Sandbox,
     argv: Vec<String>,
-    stdin: Redirection,
-    stdout: Redirection,
-    stderr: Redirection,
+    stdin: Stdio,
+    stdout: Stdio,
+    stderr: Stdio,
     overrides: Option<OverridesFn<'a>>,
 }
 
@@ -52,30 +54,30 @@ impl Sandbox {
         Command {
             sandbox: self,
             argv: argv.into_iter().map(Into::into).collect(),
-            stdin: Redirection::Pipe,
-            stdout: Redirection::Pipe,
-            stderr: Redirection::Pipe,
+            stdin: Stdio::Piped,
+            stdout: Stdio::Piped,
+            stderr: Stdio::Piped,
             overrides: None,
         }
     }
 }
 
 impl<'a> Command<'a> {
-    /// Where the standard input comes from: `Pipe` or `Null`.
-    pub fn stdin(mut self, redirection: Redirection) -> Self {
-        self.stdin = redirection;
+    /// Where the standard input comes from: `Piped` or `Null`.
+    pub fn stdin(mut self, stdio: Stdio) -> Self {
+        self.stdin = stdio;
         self
     }
 
-    /// Where the standard output goes: `Pipe` or `Capture`.
-    pub fn stdout(mut self, redirection: Redirection) -> Self {
-        self.stdout = redirection;
+    /// Where the standard output goes: `Piped` or `Capture`.
+    pub fn stdout(mut self, stdio: Stdio) -> Self {
+        self.stdout = stdio;
         self
     }
 
-    /// Where the standard error goes: `Pipe` or `Capture`.
-    pub fn stderr(mut self, redirection: Redirection) -> Self {
-        self.stderr = redirection;
+    /// Where the standard error goes: `Piped` or `Capture`.
+    pub fn stderr(mut self, stdio: Stdio) -> Self {
+        self.stderr = stdio;
         self
     }
 
@@ -90,7 +92,7 @@ impl<'a> Command<'a> {
     }
 
     /// Start the process on a thread of its own. Fails with
-    /// `Error::Argument` for a stream given a redirection it cannot take or
+    /// `Error::Argument` for a stream given a setting it cannot take or
     /// an argument holding a NUL byte, and as `eval` fails for a run that
     /// cannot begin.
     pub fn spawn(self) -> Result<Child, Error> {
@@ -100,9 +102,9 @@ impl<'a> Command<'a> {
                 format!("argument {arg:?} contains a NUL byte"),
             ));
         }
-        check_redirection(self.stdin, Redirection::Null, "stdin")?;
-        check_redirection(self.stdout, Redirection::Capture, "stdout")?;
-        check_redirection(self.stderr, Redirection::Capture, "stderr")?;
+        check_stdio(self.stdin, Stdio::Null, "stdin")?;
+        check_stdio(self.stdout, Stdio::Capture, "stdout")?;
+        check_stdio(self.stderr, Stdio::Capture, "stderr")?;
         let (catalog, handles) = self.sandbox.begin_invocation()?;
         let overrides =
             collect_overrides(&catalog, self.overrides.unwrap_or(Box::new(|_| Ok(()))))?;
@@ -112,7 +114,7 @@ impl<'a> Command<'a> {
         let (stderr, guest_stderr) = open_pipe(self.stderr, |ends| ends)?;
         let entry = Entry::Main {
             argv: self.argv,
-            stdio: Stdio {
+            pipes: ChildPipes {
                 stdin: guest_stdin,
                 stdout: guest_stdout,
                 stderr: guest_stderr,
@@ -134,28 +136,24 @@ impl<'a> Command<'a> {
     }
 }
 
-/// Refuse `redirection` unless it is `Pipe` or the `other` this stream takes.
-fn check_redirection(
-    redirection: Redirection,
-    other: Redirection,
-    stream: &str,
-) -> Result<(), Error> {
-    if redirection == Redirection::Pipe || redirection == other {
+/// Refuse `stdio` unless it is `Piped` or the `other` this stream takes.
+fn check_stdio(stdio: Stdio, other: Stdio, stream: &str) -> Result<(), Error> {
+    if stdio == Stdio::Piped || stdio == other {
         return Ok(());
     }
     Err(Error::argument(
-        ArgumentKind::Redirection,
-        format!("{stream} must be Pipe or {other:?}, got {redirection:?}"),
+        ArgumentKind::Stdio,
+        format!("{stream} must be Piped or {other:?}, got {stdio:?}"),
     ))
 }
 
 /// The caller's end and the guest's end of a new pipe for a piped stream,
 /// which `ends` orders from the pipe's reader and writer; none otherwise.
 fn open_pipe<C, G>(
-    redirection: Redirection,
+    stdio: Stdio,
     ends: impl FnOnce((PipeReader, PipeWriter)) -> (C, G),
 ) -> Result<(Option<C>, Option<G>), Error> {
-    if redirection != Redirection::Pipe {
+    if stdio != Stdio::Piped {
         return Ok((None, None));
     }
     let (caller, guest) = ends(io::pipe().map_err(setup_error)?);

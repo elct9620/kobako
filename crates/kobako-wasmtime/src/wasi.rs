@@ -30,14 +30,14 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::security::{prepare_creds, restrict_self, WalkGuard};
 use kobako_runtime::vfs::{File, OpenFiles};
 use kobako_runtime::Errno;
-use kobako_runtime::{Stdio, PROGRAM_NAME};
+use kobako_runtime::{ChildPipes, PROGRAM_NAME};
 use std::net::SocketAddr;
 
 /// A run of the guest as a process: its arguments, and the streams it
 /// stands on.
 pub(crate) struct Process {
     pub(crate) argv: Vec<String>,
-    pub(crate) stdio: Stdio,
+    pub(crate) pipes: ChildPipes,
 }
 
 /// What an instance's standard streams and arguments start as.
@@ -209,12 +209,12 @@ impl Wasi {
         // asks for; the guest's Cred, with the hooks `restrict_self` adds,
         // decides what each walk reaches from there.
         let cred = restrict_self(&opener, grants)?;
-        let (stdin, argv, stdio) = match streams {
-            Streams::Captured(stdin) => (stdin, None, Stdio::default()),
-            Streams::Process(Process { argv, stdio }) => (Vec::new(), Some(argv), stdio),
+        let (stdin, argv, pipes) = match streams {
+            Streams::Captured(stdin) => (stdin, None, ChildPipes::default()),
+            Streams::Process(Process { argv, pipes }) => (Vec::new(), Some(argv), pipes),
         };
         let to_trap = |err: std::io::Error| Trap::Other(format!("a host pipe did not open: {err}"));
-        let stdin_file = match stdio.stdin {
+        let stdin_file = match pipes.stdin {
             Some(reader) => host_pipe_reader(reader, &opener).map_err(to_trap)?,
             None => create_pipe_files(&PipeInodeInfo::from_bytes(stdin), &opener).0,
         };
@@ -225,8 +225,8 @@ impl Wasi {
             };
         let descriptors = Descriptors::new(
             stdin_file,
-            output_file(stdio.stdout, &stdout)?,
-            output_file(stdio.stderr, &stderr)?,
+            output_file(pipes.stdout, &stdout)?,
+            output_file(pipes.stderr, &stderr)?,
             &mut table,
             (&opener, &cred),
         )

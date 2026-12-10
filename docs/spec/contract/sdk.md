@@ -823,7 +823,7 @@ Where the process's standard input comes from.
 
 ```rust
 impl<'a> Command<'a> {
-    pub fn stdin(self, redirection: Redirection) -> Self {}
+    pub fn stdin(self, stdio: Stdio) -> Self {}
 }
 ```
 
@@ -833,7 +833,7 @@ Where the process's standard output goes.
 
 ```rust
 impl<'a> Command<'a> {
-    pub fn stdout(self, redirection: Redirection) -> Self {}
+    pub fn stdout(self, stdio: Stdio) -> Self {}
 }
 ```
 
@@ -843,7 +843,7 @@ Where the process's standard error goes.
 
 ```rust
 impl<'a> Command<'a> {
-    pub fn stderr(self, redirection: Redirection) -> Self {}
+    pub fn stderr(self, stdio: Stdio) -> Self {}
 }
 ```
 
@@ -867,12 +867,12 @@ impl<'a> Command<'a> {
 }
 ```
 
-## `Redirection`
+## `Stdio`
 
-Where one standard stream of a process goes: a pipe, the capture, or nothing.
+Where one standard stream of a process goes, as `std::process::Stdio` sets one: a pipe, the capture, or nothing.
 
 ```rust
-pub enum Redirection {}
+pub enum Stdio {}
 ```
 
 ## `Child`

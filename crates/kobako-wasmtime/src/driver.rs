@@ -179,9 +179,9 @@ impl ContractRuntime for Driver {
         let preamble = endpoint::preamble_bytes(preamble)?;
         let mut entry = entry;
         let process = match &mut entry {
-            Entry::Main { argv, stdio } => Some(Process {
+            Entry::Main { argv, pipes } => Some(Process {
                 argv: std::mem::take(argv),
-                stdio: std::mem::take(stdio),
+                pipes: std::mem::take(pipes),
             }),
             Entry::Eval { .. } | Entry::Run { .. } => None,
         };

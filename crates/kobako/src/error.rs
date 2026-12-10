@@ -137,8 +137,8 @@ pub enum ArgumentKind {
     Path,
     /// An egress entry, endpoint, or rule the ruleset refuses.
     Entry,
-    /// A standard stream given a redirection it cannot take.
-    Redirection,
+    /// A standard stream given a setting it cannot take.
+    Stdio,
     /// A process argument holding a NUL byte, which WASI cannot hand over.
     Nul,
 }

@@ -629,7 +629,7 @@ mod tests {
         let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
         let process = Process {
             argv: Vec::new(),
-            stdio: kobako_runtime::Stdio {
+            pipes: kobako_runtime::ChildPipes {
                 stdin: Some(reader),
                 ..Default::default()
             },
@@ -665,7 +665,7 @@ mod tests {
         let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
         let process = Process {
             argv: Vec::new(),
-            stdio: kobako_runtime::Stdio {
+            pipes: kobako_runtime::ChildPipes {
                 stdout: Some(writer),
                 ..Default::default()
             },

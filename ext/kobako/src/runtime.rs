@@ -36,7 +36,7 @@ use std::time::Duration;
 use kobako_runtime::dispatch::{DispatchHandler, Exception};
 use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::profile::Profile;
-use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, Stdio};
+use kobako_runtime::runtime::{ChildPipes, Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
     Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
@@ -340,7 +340,7 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
 enum Verb {
     Eval(Vec<u8>),
     Run(String, Vec<u8>),
-    Main(Vec<String>, Stdio),
+    Main(Vec<String>, ChildPipes),
 }
 
 impl Verb {
@@ -352,7 +352,7 @@ impl Verb {
                 entrypoint: &entrypoint,
                 payload,
             }),
-            Self::Main(argv, stdio) => invoke(Entry::Main { argv, stdio }),
+            Self::Main(argv, pipes) => invoke(Entry::Main { argv, pipes }),
         }
     }
 }
@@ -360,7 +360,7 @@ impl Verb {
 /// The guest's ends of the host pipes whose descriptors `fds` holds, one per
 /// standard stream or `nil` for none, each duplicated so the caller closes
 /// its own once the call returns.
-fn to_stdio(ruby: &Ruby, fds: RArray) -> Result<Stdio, MagnusError> {
+fn to_child_pipes(ruby: &Ruby, fds: RArray) -> Result<ChildPipes, MagnusError> {
     let end = |index: isize| -> Result<Option<pipe_end::Owned>, MagnusError> {
         let Some(fd) = fds.entry::<Option<i32>>(index)? else {
             return Ok(None);
@@ -369,7 +369,7 @@ fn to_stdio(ruby: &Ruby, fds: RArray) -> Result<Stdio, MagnusError> {
             .map(Some)
             .map_err(|err| MagnusError::new(ruby.exception_io_error(), err.to_string()))
     };
-    Ok(Stdio {
+    Ok(ChildPipes {
         stdin: end(0)?.map(std::io::PipeReader::from),
         stdout: end(1)?.map(std::io::PipeWriter::from),
         stderr: end(2)?.map(std::io::PipeWriter::from),
@@ -555,7 +555,7 @@ impl Runtime {
         )
     }
 
-    /// Run the guest as a process from `argv`. `stdio` holds, for each
+    /// Run the guest as a process from `argv`. `fds` holds, for each
     /// standard stream, the descriptor of the guest's end of a host pipe, or
     /// `nil` for none.
     fn main(
@@ -565,16 +565,16 @@ impl Runtime {
         sampled: bool,
         setup: RArray,
         argv: Vec<String>,
-        stdio: RArray,
+        fds: RArray,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
-        let stdio = to_stdio(&ruby, stdio)?;
+        let pipes = to_child_pipes(&ruby, fds)?;
         self.invoke(
             on_dispatch,
             on_held,
             sampled,
             setup,
-            Verb::Main(argv, stdio),
+            Verb::Main(argv, pipes),
         )
     }
 

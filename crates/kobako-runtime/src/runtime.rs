@@ -46,7 +46,7 @@ pub enum Entry<'a> {
     /// `PROGRAM_NAME`, as `execve` hands a process its own.
     Main {
         argv: Vec<String>,
-        stdio: Stdio,
+        pipes: ChildPipes,
     },
 }
 
@@ -66,11 +66,12 @@ impl Entry<'_> {
 }
 
 /// The standard streams a process run stands on, as a parent hands a child
-/// the ends of its pipes. Each given end is a host pipe whose far end the
-/// Host App holds; standard input given none reads its end at once, and an
-/// output given none is captured, as `eval`'s is.
+/// the ends of its pipes and std's `ChildPipes` names the three. Each given
+/// end is a host pipe whose far end the Host App holds; standard input
+/// given none reads its end at once, and an output given none is captured,
+/// as `eval`'s is.
 #[derive(Debug, Default)]
-pub struct Stdio {
+pub struct ChildPipes {
     pub stdin: Option<std::io::PipeReader>,
     pub stdout: Option<std::io::PipeWriter>,
     pub stderr: Option<std::io::PipeWriter>,

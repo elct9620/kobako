@@ -75,11 +75,11 @@ input as the host writes it.
 
 ```rust
 use std::io::Write;
-use kobako::Redirection;
+use kobako::Stdio;
 
 let mut child = sandbox
     .open(["-e", "print $stdin.read.upcase"])
-    .stdout(Redirection::Capture)
+    .stdout(Stdio::Capture)
     .spawn()?;
 child.stdin.take().unwrap().write_all(b"hello").unwrap();
 let status = child.wait()?; // closes the stdin first

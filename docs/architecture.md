@@ -228,7 +228,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a Service's failure, as the host reports it for the trace | an `Exception` beside the Reply in an `Answer` |
 | a service's answer a frontend cannot write | `dispatch::unwritable_answer` |
 | the failure a Frontend's verb raises for an Outcome or an exit, and its root's exit | `Entry::verb`, `snapshot::completion_exit_of`, `snapshot::exit_failure`, `snapshot::exit_message`, `snapshot::unsupported_failure` |
-| a run a Frontend opens as a process, and the host pipes its standard streams stand on | `Entry::Main`, `Stdio` |
+| a run a Frontend opens as a process, and the host pipes its standard streams stand on | `Entry::Main`, `ChildPipes` |
 | a guest file an Engine opens over a host pipe | `filesystem::host_pipe_reader`, `filesystem::host_pipe_writer` |
 | the failure a Frontend's yield raises for a block the Guest Binary does not serve | `yielder::UNSUPPORTED_YIELD_MESSAGE` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |

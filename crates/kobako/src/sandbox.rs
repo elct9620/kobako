@@ -42,7 +42,7 @@ mod process;
 
 pub use context::Context;
 pub use options::Options;
-pub use process::{Child, Command, ExitStatus, Redirection};
+pub use process::{Child, Command, ExitStatus, Stdio};
 
 use context::{collect_overrides, Overrides};
 

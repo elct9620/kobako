@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use kobako::{ArgumentKind, Error, ExitStatus, Options, Redirection};
+use kobako::{ArgumentKind, Error, ExitStatus, Options, Stdio};
 
 // The status crosses in the guest's schema, so it is read as a host owning
 // that schema reads it rather than through a feature.
@@ -50,7 +50,7 @@ fn a_process_reads_what_the_host_app_writes() {
     };
     let mut child = sandbox
         .open(["-e", "while (line = $stdin.gets); print line.upcase; end"])
-        .stderr(Redirection::Capture)
+        .stderr(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let (line, status) = within("the echoed line and the process's end", move || {
@@ -78,8 +78,8 @@ fn a_captured_output_lands_on_the_execution() {
     };
     let child = sandbox
         .open(["-e", "print 'kept'"])
-        .stdin(Redirection::Null)
-        .stdout(Redirection::Capture)
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let piped = child.stdout.is_some();
@@ -102,8 +102,8 @@ fn an_escaping_exception_ends_with_status_one() {
     };
     let mut child = sandbox
         .open(["-e", "raise ArgumentError, 'boom'"])
-        .stdin(Redirection::Null)
-        .stdout(Redirection::Capture)
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let (stderr, status) = within("the stderr's end and the process's end", move || {
@@ -132,7 +132,7 @@ fn killing_a_process_ends_its_run() {
     };
     let mut child = sandbox
         .open(["-e", "$stdout.puts 'ready'; $stdout.flush; $stdin.read"])
-        .stderr(Redirection::Capture)
+        .stderr(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let status = within("the killed process's end", move || {
@@ -164,9 +164,9 @@ fn the_status_reads_through_the_default_codec() {
     let ended = |script: &str| {
         sandbox
             .open(["-e", script])
-            .stdin(Redirection::Null)
-            .stdout(Redirection::Capture)
-            .stderr(Redirection::Capture)
+            .stdin(Stdio::Null)
+            .stdout(Stdio::Capture)
+            .stderr(Stdio::Capture)
             .spawn()
             .map(|child| within("the process's end", move || child.wait()))
             .and_then(|status| status)
@@ -200,8 +200,8 @@ fn a_null_stdin_reads_its_end_at_once() {
     };
     let mut child = sandbox
         .open(["-e", "p $stdin.read"])
-        .stdin(Redirection::Null)
-        .stderr(Redirection::Capture)
+        .stdin(Stdio::Null)
+        .stderr(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let handed = child.stdin.is_some();
@@ -232,7 +232,7 @@ fn a_piped_output_is_absent_from_the_execution() {
     };
     let mut child = sandbox
         .open(["-e", "puts 'line'; warn 'note'"])
-        .stdin(Redirection::Null)
+        .stdin(Stdio::Null)
         .spawn()
         .expect("the process starts");
     let (read, status) = within("the outputs' ends and the process's end", move || {
@@ -274,8 +274,8 @@ fn a_process_past_its_timeout_fails_its_status() {
     };
     let mut child = sandbox
         .open(["-e", "$stdin.read"])
-        .stdout(Redirection::Capture)
-        .stderr(Redirection::Capture)
+        .stdout(Stdio::Capture)
+        .stderr(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let status = within("the process's end past its timeout", move || {
@@ -308,8 +308,8 @@ fn the_overrides_reach_the_process_before_it_starts() {
         .expect("a constant path binds");
     let mut child = sandbox
         .open(["-e", "print Store.get(1)"])
-        .stdin(Redirection::Null)
-        .stderr(Redirection::Capture)
+        .stdin(Stdio::Null)
+        .stderr(Stdio::Capture)
         .overrides(|ctx| ctx.bind("Store", AnswersFixed("filled").into_receiver()))
         .spawn()
         .expect("the process starts");
@@ -341,8 +341,8 @@ fn a_piped_output_is_not_held_to_the_output_cap() {
     };
     let mut child = sandbox
         .open(["-e", "print 'x' * 1000"])
-        .stdin(Redirection::Null)
-        .stderr(Redirection::Capture)
+        .stdin(Stdio::Null)
+        .stderr(Stdio::Capture)
         .spawn()
         .expect("the process starts");
     let read = within("the stdout's end and the process's end", move || {
@@ -365,13 +365,13 @@ fn a_piped_output_is_not_held_to_the_output_cap() {
 }
 
 #[test]
-fn a_stream_given_a_redirection_it_cannot_take_is_refused() {
+fn a_stream_given_a_setting_it_cannot_take_is_refused() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
     let refused = sandbox
         .open(["-e", "1"])
-        .stdin(Redirection::Capture)
+        .stdin(Stdio::Capture)
         .spawn()
         .err();
 
@@ -379,7 +379,7 @@ fn a_stream_given_a_redirection_it_cannot_take_is_refused() {
         matches!(
             refused,
             Some(Error::Argument {
-                kind: ArgumentKind::Redirection,
+                kind: ArgumentKind::Stdio,
                 ..
             })
         ),
