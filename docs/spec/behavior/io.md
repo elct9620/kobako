@@ -22,6 +22,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 - `test/e2e/test_io_position.rb`
 - `test/e2e/test_io_stdin.rb`
 - `test/e2e/test_io_closed_standard.rb`
+- `test/e2e/test_io_argf.rb`
 - `test/e2e/test_network_socket_nonblock.rb`
 
 ## `IO-001` Only the standard descriptors and the guest's own files may be opened
@@ -736,3 +737,15 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | guest code that copied a file's stream, closed the original, and opened a file under its number |
 | When | it writes through the copy |
 | Then | the invocation fails with the descriptor constraint, and the file stays empty |
+
+## `IO-078` The Kernel readers read the files ARGV names, as ARGF does
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-070`, `PS-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox mounting two files |
+| When | the host app opens a script calling `gets`, `readlines`, and `readline`, with the files and `-` after the program |
+| Then | the lines come from each file in turn and `-` reads the standard input. Each name leaves `ARGV` as its file opens, and `readline` raises `EOFError` at the end |

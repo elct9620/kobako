@@ -3,9 +3,11 @@
 //! the assignable `$stdout` / `$stderr` globals at call time, so a script can
 //! rebind either channel to any object answering `write`, as CRuby's do.
 //!
-//! The input half — `#gets` / `#readline` / `#readlines` — reads `$stdin`,
-//! which CRuby's `ARGF` reads when `ARGV` names no file. The guest has no
-//! `ARGF`, so these read `$stdin` whatever `ARGV` holds.
+//! The input half — `#gets` / `#readline` / `#readlines` — reads as CRuby's
+//! `ARGF` does: `$stdin` when `ARGV` names no file at the first read, and
+//! otherwise each file `ARGV` names in turn, shifted off as it opens. The
+//! guest has no `ARGF` object; `STDIN` carries where it reads in ivars no
+//! script lists.
 //!
 //! The writers register private, so `42.puts("x")` does not dispatch.
 //! `Mrb::define_module` returns the existing core module, so the `Kernel`
@@ -14,9 +16,10 @@
 use beni::prelude::*;
 use beni::scan_args::{get_kwargs, scan_args};
 use beni::value::qnil;
-use beni::{Error, Mrb, RArray, RHash, RString, Value};
+use beni::{Error, IntoValue, Mrb, RArray, RHash, RString, Value};
 
 use crate::io::{p_to, print_to, printf_to, puts_lines};
+use crate::values::{ivar_get, ivar_set};
 
 /// The gem-init step named after mruby's own `mrb_init_kernel`.
 pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
@@ -33,23 +36,112 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     Ok(())
 }
 
-/// The next line of `$stdin`, kept in `$_` too, as `rb_f_gets` keeps it.
+/// The next line Kernel's readers read, kept in `$_` too, as `rb_f_gets`
+/// keeps it.
 fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let line = global(mrb, c"$stdin")?.funcall(mrb, c"gets", args)?;
+    let line = match reads_files(mrb)? {
+        false => global(mrb, c"$stdin")?.funcall(mrb, c"gets", args)?,
+        true => next_file_line(mrb, args)?,
+    };
     mrb.gv_set(c"$_", line)?;
     Ok(line)
 }
 
 /// As `gets`, raising `EOFError` at the end.
 fn kernel_readline(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let line = global(mrb, c"$stdin")?.funcall(mrb, c"readline", args)?;
+    let line = match reads_files(mrb)? {
+        false => global(mrb, c"$stdin")?.funcall(mrb, c"readline", args)?,
+        true => next_file_line(mrb, args)?,
+    };
+    if line.is_nil() {
+        return Err(crate::errno::eof_error(mrb));
+    }
     mrb.gv_set(c"$_", line)?;
     Ok(line)
 }
 
-/// Every line left in `$stdin`.
+/// Every line left to read.
 fn kernel_readlines(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    global(mrb, c"$stdin")?.funcall(mrb, c"readlines", args)
+    if !reads_files(mrb)? {
+        return global(mrb, c"$stdin")?.funcall(mrb, c"readlines", args);
+    }
+    let lines = mrb.ary_new();
+    loop {
+        let line = next_file_line(mrb, args)?;
+        if line.is_nil() {
+            return Ok(lines.as_value());
+        }
+        lines.push(mrb, line)?;
+    }
+}
+
+/// Whether Kernel's readers read the files `ARGV` named, decided at the
+/// first read, as `ARGF` decides it: `$stdin` for an `ARGV` naming none.
+fn reads_files(mrb: &Mrb) -> Result<bool, Error> {
+    let carrier = argf_carrier(mrb)?;
+    let decided = ivar_get(mrb, carrier, c"argf_reads_files")?;
+    if !decided.is_nil() {
+        return Ok(decided.to_bool());
+    }
+    let reads_files = argv(mrb)?.is_some_and(|argv| !argv.is_empty());
+    ivar_set(
+        mrb,
+        carrier,
+        c"argf_reads_files",
+        reads_files.into_value(mrb),
+    )?;
+    Ok(reads_files)
+}
+
+/// Where Kernel keeps where it reads: `STDIN`, the source `ARGF` starts
+/// from, an IO whose ivars no script lists.
+fn argf_carrier(mrb: &Mrb) -> Result<Value, Error> {
+    mrb.class_object().const_get(mrb, c"STDIN")
+}
+
+/// The next line of the file being read, opening the next file `ARGV`
+/// names at the end of each, `-` for `$stdin`; `nil` once none is left.
+fn next_file_line(mrb: &Mrb, args: &[Value]) -> Result<Value, Error> {
+    let carrier = argf_carrier(mrb)?;
+    loop {
+        let mut file = ivar_get(mrb, carrier, c"argf_file")?;
+        if file.is_nil() {
+            let path: Value = match argv(mrb)? {
+                Some(argv) => argv.shift(mrb)?,
+                None => qnil().as_value(),
+            };
+            if path.is_nil() {
+                return Ok(qnil().as_value());
+            }
+            let is_stdin = RString::from_value(path)
+                .is_some_and(|path| crate::convert::bytes_of(mrb, path) == b"-");
+            file = if is_stdin {
+                global(mrb, c"$stdin")?
+            } else {
+                mrb.class_get(c"File")?.funcall(mrb, c"open", [path])?
+            };
+            ivar_set(mrb, carrier, c"argf_file", file)?;
+        }
+        let line: Value = file.funcall(mrb, c"gets", args)?;
+        if !line.is_nil() {
+            return Ok(line);
+        }
+        if !file.funcall::<_, _, bool>(mrb, c"equal?", [global(mrb, c"$stdin")?])? {
+            file.funcall::<_, _, Value>(mrb, c"close", ())?;
+        }
+        ivar_set(mrb, carrier, c"argf_file", qnil().as_value())?;
+    }
+}
+
+/// The `ARGV` the script was given, `None` for a run that set none.
+fn argv(mrb: &Mrb) -> Result<Option<RArray>, Error> {
+    let object = mrb.class_object();
+    if !object.const_defined(mrb, c"ARGV") {
+        return Ok(None);
+    }
+    Ok(RArray::from_value(
+        object.const_get::<_, Value>(mrb, c"ARGV")?,
+    ))
 }
 
 /// An unset global reads as `nil`, so the call that follows raises
