@@ -66,6 +66,17 @@ class TestE2EInstall < Minitest::Test
                  "per-invocation resolution must let the next invocation run once the provider succeeds"
   end
 
+  # @behavior EX-019
+  # A process resolves its backends on the caller's Thread, as #eval does,
+  # so a raising provider fails #open itself and hands out no pipe.
+  def test_raising_provider_fails_open_before_any_pipe
+    sandbox = install_file(provider: raise_once_provider)
+
+    assert_raises(RuntimeError, "a raising provider must propagate its own error class from #open itself") do
+      sandbox.open("-e", "1")
+    end
+  end
+
   # @behavior EX-047
   # Backends resolve before the guest starts, so a provider failure leaves
   # the guest's first statement unreached.

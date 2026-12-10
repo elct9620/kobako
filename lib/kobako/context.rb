@@ -85,24 +85,26 @@ module Kobako
     # +subscribers+ is who this sampled run's trace reaches, or +nil+ for a
     # run left out of the sample, which records nothing.
     def eval(code, subscribers, &block) # :nodoc:
-      collect_overrides(&block) if block
+      prepare(&block)
       invoke(:eval, subscribers) do |on_held|
         @runtime.eval(dispatch_handler, on_held, !subscribers.nil?, setup, code.b)
       end
     end
 
     def run(request, subscribers, &block) # :nodoc:
-      collect_overrides(&block) if block
+      prepare(&block)
       invoke(:run, subscribers, entrypoint: request.entrypoint) do |on_held|
         @runtime.run(dispatch_handler, on_held, !subscribers.nil?, setup, request.entrypoint.to_s,
                      request.encode_payload(@handles))
       end
     end
 
-    # Collect the block's overrides now, on the caller's Thread, before the
-    # process starts beside it.
+    # Collect the block's overrides and resolve the Extension backends on the
+    # caller's Thread, before the guest runs, beside it for a process. A
+    # provider that raises propagates unwrapped and leaves the guest unrun.
     def prepare(&block) # :nodoc:
       collect_overrides(&block) if block
+      @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
     end
 
     # Run the guest as a process from +argv+. +fds+ holds the descriptor of
@@ -157,12 +159,9 @@ module Kobako
       end
     end
 
-    # Extension backends are resolved before the guest runs, so a provider
-    # that raises propagates unwrapped and leaves the guest unrun. A
-    # could-not-start fault ran no invocation at all, so it carries no
+    # A could-not-start fault ran no invocation at all, so it carries no
     # Execution, reaches no subscriber, and gains only the verb prefix.
     def invoke(verb, subscribers, entrypoint: nil, piped_outputs: [])
-      @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
       begin
         snapshot, trace = yield(subscribers && held_emitter(subscribers))
       rescue Kobako::TrapError => e
