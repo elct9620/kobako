@@ -31,7 +31,7 @@ Groups == [
   \* The process's caches: the wasmtime ones, the directories Binds keep, and
   \* the descriptors a forked child closes.
   cache    |-> {"module_cache", "instance_pre_cache", "ticker", "fid_cache",
-                "closed_on_fork"},
+                "CLOSE_ON_FORK"},
   \* An initializer one thread runs while the rest wait for it, as a
   \* OnceLock or LazyLock is; one takes neither the GVL nor a sleeping lock.
   \* One that builds a plain value and takes no lock is left out.
@@ -134,12 +134,12 @@ Edges ==
   \cup E("udp_state", {"mock_state", "repoll", "sockets", "bindhash", "open_conn"})
   \* sock: a host pipe the guest closes leaves the reactor, and the
   \* descriptors a forked child closes, under its buffer
-  \cup E("host_pipe", {"sockets", "closed_on_fork"})
+  \cup E("host_pipe", {"sockets", "CLOSE_ON_FORK"})
   \* cache: a fork holds the descriptors a forked child closes from before it
   \* forks until each side goes on, under the GVL and the gate of a fork Ruby
   \* makes, and takes nothing more
-  \cup E("GVL", {"closed_on_fork"})
-  \cup E("fork_gate", {"closed_on_fork"})
+  \cup E("GVL", {"CLOSE_ON_FORK"})
+  \cup E("fork_gate", {"CLOSE_ON_FORK"})
   \* mock, resolv: a wake made under the lock reaches the request's wait queue
   \cup E("mock_state", {"wq_waiters", "wq_tasks"})
   \cup E("ready_waker", {"wq_waiters", "wq_tasks"})

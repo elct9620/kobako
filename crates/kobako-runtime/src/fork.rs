@@ -60,15 +60,15 @@ impl Pid {
 #[cfg(unix)]
 fn watch_forks() {
     static REGISTER: std::sync::Once = std::sync::Once::new();
-    extern "C" fn before_fork() {
-        FORKING.set(Some(closed_on_fork()));
+    extern "C" fn on_prepare() {
+        MARKS_ACROSS_FORK.set(Some(marks()));
     }
-    extern "C" fn in_parent() {
-        drop(FORKING.take());
+    extern "C" fn on_parent() {
+        drop(MARKS_ACROSS_FORK.take());
     }
-    extern "C" fn in_child() {
+    extern "C" fn on_child() {
         GENERATION.fetch_add(1, Ordering::Relaxed);
-        if let Some(mut fds) = FORKING.take() {
+        if let Some(mut fds) = MARKS_ACROSS_FORK.take() {
             for fd in fds.drain(..) {
                 // SAFETY: each descriptor is the parent's own, closed once
                 // here, as the child holds no `CloseOnFork` of its own.
@@ -80,7 +80,7 @@ fn watch_forks() {
         // SAFETY: each handler touches only an atomic, a lock its thread
         // holds, and `close`, as a fork's handlers may.
         let err =
-            unsafe { libc::pthread_atfork(Some(before_fork), Some(in_parent), Some(in_child)) };
+            unsafe { libc::pthread_atfork(Some(on_prepare), Some(on_parent), Some(on_child)) };
         assert_eq!(err, 0, "pthread_atfork must take the fork handlers");
     });
 }
@@ -89,23 +89,22 @@ fn watch_forks() {
 #[cfg(not(unix))]
 fn watch_forks() {}
 
-/// The descriptors a forked child closes.
+/// The descriptors `CloseOnFork` marks, which a forked child closes.
 #[cfg(unix)]
-static CLOSED_ON_FORK: Mutex<Vec<std::os::fd::RawFd>> = Mutex::new(Vec::new());
+static CLOSE_ON_FORK: Mutex<Vec<std::os::fd::RawFd>> = Mutex::new(Vec::new());
 
 #[cfg(unix)]
 thread_local! {
-    /// The list of `CLOSED_ON_FORK`, held by the thread that forks from
+    /// The marks of `CLOSE_ON_FORK`, held by the thread that forks from
     /// before the fork until the parent and the child each go on.
-    static FORKING: std::cell::Cell<Option<MutexGuard<'static, Vec<std::os::fd::RawFd>>>> =
+    static MARKS_ACROSS_FORK: std::cell::Cell<Option<MutexGuard<'static, Vec<std::os::fd::RawFd>>>> =
         const { std::cell::Cell::new(None) };
 }
 
+/// The marks of `CLOSE_ON_FORK`, locked.
 #[cfg(unix)]
-fn closed_on_fork() -> MutexGuard<'static, Vec<std::os::fd::RawFd>> {
-    CLOSED_ON_FORK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+fn marks() -> MutexGuard<'static, Vec<std::os::fd::RawFd>> {
+    CLOSE_ON_FORK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A descriptor the process holds for itself, which a forked child closes as
@@ -120,7 +119,7 @@ impl CloseOnFork {
     pub(crate) fn new(fd: &impl std::os::fd::AsRawFd) -> Self {
         watch_forks();
         let fd = fd.as_raw_fd();
-        closed_on_fork().push(fd);
+        marks().push(fd);
         Self(fd)
     }
 }
@@ -128,7 +127,7 @@ impl CloseOnFork {
 #[cfg(unix)]
 impl Drop for CloseOnFork {
     fn drop(&mut self) {
-        let mut fds = closed_on_fork();
+        let mut fds = marks();
         if let Some(at) = fds.iter().position(|&fd| fd == self.0) {
             fds.swap_remove(at);
         }
