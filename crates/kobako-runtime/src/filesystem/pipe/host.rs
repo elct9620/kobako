@@ -98,9 +98,8 @@ struct State {
     /// guest closes its end, so the reader still meets the end of file.
     #[cfg(windows)]
     probe: Option<std::io::PipeWriter>,
-    /// A read end's thread, whose blocking read the guest's close cancels.
     #[cfg(windows)]
-    filler: Option<std::thread::JoinHandle<()>>,
+    filler: Option<backend::Filler>,
 }
 
 impl State {
@@ -475,7 +474,7 @@ mod backend {
     use std::sync::Arc;
     use std::thread;
 
-    use windows_sys::Win32::System::IO::CancelSynchronousIo;
+    use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo};
 
     use super::{HostPipe, State, HOST_CHUNK, PIPE_DEF_SIZE};
     use crate::Errno;
@@ -488,27 +487,33 @@ mod backend {
     /// Move `end`'s bytes on a thread of the pipe's own, which blocks on the
     /// host pipe as the reactor cannot.
     pub(super) fn attach(pipe: &Arc<HostPipe>, end: HostEnd) -> io::Result<()> {
-        if let HostEnd::Write(writer) = &end {
-            pipe.state().probe = Some(writer.try_clone()?);
-        }
-        let is_read = matches!(end, HostEnd::Read(_));
         let thread = pipe.clone();
-        let handle =
-            thread::Builder::new()
-                .name("kobako-pipe".into())
-                .spawn(move || match end {
-                    HostEnd::Read(reader) => fill(&thread, reader),
-                    HostEnd::Write(writer) => drain(&thread, writer),
-                })?;
-        if is_read {
-            pipe.state().filler = Some(handle);
+        let spawn = thread::Builder::new().name("kobako-pipe".into());
+        match end {
+            HostEnd::Read(reader) => {
+                let reader = Arc::new(reader);
+                let read = reader.clone();
+                let thread = spawn.spawn(move || fill(&thread, &read))?;
+                pipe.state().filler = Some(Filler { thread, reader });
+            }
+            HostEnd::Write(writer) => {
+                pipe.state().probe = Some(writer.try_clone()?);
+                spawn.spawn(move || drain(&thread, writer))?;
+            }
         }
         Ok(())
     }
 
+    /// A read end's thread, and the host pipe it reads, whose blocking read
+    /// the guest's close cancels.
+    pub(super) struct Filler {
+        thread: thread::JoinHandle<()>,
+        reader: Arc<PipeReader>,
+    }
+
     /// Read the host pipe into the buffer as room allows, until it ends or
     /// the guest closes its end.
-    fn fill(pipe: &HostPipe, mut reader: PipeReader) {
+    fn fill(pipe: &HostPipe, mut reader: &PipeReader) {
         let mut chunk = [0; HOST_CHUNK];
         loop {
             let read = match reader.read(&mut chunk) {
@@ -613,7 +618,9 @@ mod backend {
     /// the buffer drained for a write end. A read end's thread may block
     /// on a host pipe the Host App neither writes nor closes, so its read
     /// is cancelled until the thread ends, since a cancel landing before
-    /// the read starts misses it.
+    /// the read starts misses it. `CancelIoEx` ends a read on a pipe opened
+    /// overlapped, as Ruby opens its own, and `CancelSynchronousIo` one on
+    /// a pipe opened without.
     pub(super) fn release(pipe: &Arc<HostPipe>) {
         let mut state = pipe.state();
         state.released = true;
@@ -624,10 +631,13 @@ mod backend {
         let Some(filler) = filler else {
             return;
         };
-        while !filler.is_finished() {
-            // SAFETY: the handle names a thread `filler` still owns, so it
-            // stays open across the call.
-            unsafe { CancelSynchronousIo(filler.as_raw_handle()) };
+        while !filler.thread.is_finished() {
+            // SAFETY: `filler` owns the thread and shares the reader, so
+            // both handles stay open across the calls.
+            unsafe {
+                CancelIoEx(filler.reader.as_raw_handle(), std::ptr::null());
+                CancelSynchronousIo(filler.thread.as_raw_handle());
+            }
             thread::yield_now();
         }
     }
