@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.35.0](https://github.com/elct9620/kobako/compare/v0.34.0...v0.35.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** name a process stream's setting Stdio, as std does
+
+### Features
+
+* **guest:** end a process with the status its exit gives ([33f870a](https://github.com/elct9620/kobako/commit/33f870ab7ebdd71f662c18473f30c09f2a856fa2))
+* **guest:** run the guest as a process through a main downcall ([832098b](https://github.com/elct9620/kobako/commit/832098bfbf668bef83064c3af8c4d4178ff592be))
+* **io:** end a process with abort, as ruby does ([30cf14f](https://github.com/elct9620/kobako/commit/30cf14f314f5b9949b3c153309a9f198b4e0a88c))
+* **io:** let the guest read its standard input ([1411e64](https://github.com/elct9620/kobako/commit/1411e64763ecaf8051e6a1ca0fd98c1dd3d5fd62))
+* **observability:** carry a process's exit status on its root span ([c865891](https://github.com/elct9620/kobako/commit/c8658911b7010ca065f3d80565a3d4009058b43b))
+* **runtime:** let a guest file stand on a host pipe ([37b616b](https://github.com/elct9620/kobako/commit/37b616bb028d0d9a1acb8bedab79d3b245998835))
+* **sandbox:** answer a guest's own exit as its status ([ba4bfe4](https://github.com/elct9620/kobako/commit/ba4bfe4a2ee3645f8d8d99f54cefd0922ca81bf7))
+* **sandbox:** name the verb that ran an invocation on its Execution ([93c90a1](https://github.com/elct9620/kobako/commit/93c90a1718ef7f321bbf8c6678e8f3ac7193d3b7))
+* **sandbox:** run the guest as a process through Sandbox#open ([c48acb5](https://github.com/elct9620/kobako/commit/c48acb521bfa638f1d603906a1a427e4bb2c9c2c))
+* **sdk:** run the guest as a process through Sandbox::open ([561941f](https://github.com/elct9620/kobako/commit/561941f726222823730d8bb5d813d293cb3697e6))
+
+
+### Bug Fixes
+
+* **ext:** raise the host's Errno when a process's pipe end cannot be copied ([18d0d9d](https://github.com/elct9620/kobako/commit/18d0d9d57b8114341c493a79f868fd623c21fb8d))
+* **guest:** end a process raising NoMemoryError itself with status 1 ([8703c4b](https://github.com/elct9620/kobako/commit/8703c4b277cb7c25c9d51d4ea3545753b34ab085))
+* **guest:** end a process with the status exit and exit! give, as ruby does ([b991dd4](https://github.com/elct9620/kobako/commit/b991dd4d0c88e66eec3ee18ec611b0d68fc76775))
+* **guest:** end with the low byte of an [@status](https://github.com/status) past an int ([f782af7](https://github.com/elct9620/kobako/commit/f782af762b705621720d51ae6da5b31d54ece117))
+* **guest:** end with the status SystemExit.new and exit give, as ruby does ([134811b](https://github.com/elct9620/kobako/commit/134811b7453d50631ac56c15869e26151d35ef22))
+* **guest:** fail a process the memory budget stops as eval fails ([250b7ef](https://github.com/elct9620/kobako/commit/250b7ef2823f25ec043a1e8ae6db75f2bd9a71ca))
+* **guest:** read a process's command line as ruby does ([107f6dd](https://github.com/elct9620/kobako/commit/107f6ddc2ce303e987d4ab0ea9b01c0af98b1999))
+* **guest:** read an escaping exit's status without asking the script ([4fd320c](https://github.com/elct9620/kobako/commit/4fd320c83dbafb8dc067d25a7d80367787ef2ff1))
+* **io:** keep a copy of an IO off a file later opened under its number ([6cf20a4](https://github.com/elct9620/kobako/commit/6cf20a4f687f14522eb253eccf20faa982d44e8b))
+* **io:** keep a standard descriptor open once its stream closes, as ruby does ([bc7edcb](https://github.com/elct9620/kobako/commit/bc7edcb471bfae14437bc5fe870a4f1447e66720))
+* **io:** let a script close its standard output, as ruby does ([a4343ed](https://github.com/elct9620/kobako/commit/a4343edb95a7e0aa64cd9dc82f64bb6d75eb178d))
+* **io:** let the Kernel readers read the files ARGV names, as ARGF does ([26cfa32](https://github.com/elct9620/kobako/commit/26cfa32719f02ed82392ea125cb93bc115c84fea))
+* **io:** raise EPIPE from a write to an output the host app stopped reading ([c4c111f](https://github.com/elct9620/kobako/commit/c4c111f4c6fab2f302ab4e2bbd39b68d2a327823))
+* **io:** read an exit status through to_int, as CRuby does ([3c15777](https://github.com/elct9620/kobako/commit/3c157776cda987ffe40daa329cad67fad166b686))
+* **io:** switch the Kernel readers to a file ARGV names after a stdin read ([9c81c05](https://github.com/elct9620/kobako/commit/9c81c0508ff6fe6a4ed6ffca4fc979d6cdd90d7f))
+* **io:** write an error where ruby does, past a closed or rebound $stderr ([99bbb2c](https://github.com/elct9620/kobako/commit/99bbb2c7d4b004788fd4721461b6c4f1df0d028d))
+* **observability:** reserve only the keys the host writes on a guest's span ([caab97c](https://github.com/elct9620/kobako/commit/caab97cfc6e8f70cd8d5f99c3c6854276e551773))
+* **runtime:** answer a host pipe's writes and polls as a Linux pipe does ([0995e0f](https://github.com/elct9620/kobako/commit/0995e0f221d54e766dc302ff423817b1a6b11edb))
+* **runtime:** close a guest's host pipes in a forked child ([bc6cf6f](https://github.com/elct9620/kobako/commit/bc6cf6fd86fc6a23d1b3dd37cd915461eade3530))
+* **runtime:** leave a forked child no unmarked end of a process's pipes ([013c103](https://github.com/elct9620/kobako/commit/013c1032e1641665491b2e829b2ed6898edf207b))
+* **runtime:** let a Windows host pipe go once the guest closes its read end ([078d28d](https://github.com/elct9620/kobako/commit/078d28de386c51b156778fdcff66316de17ce95b))
+* **runtime:** report a host pipe writable only with room for a PIPE_BUF write ([eebb835](https://github.com/elct9620/kobako/commit/eebb835f9662f20ed2a24565623f7d20e4ace962))
+* **runtime:** report a host pipe's write end failed once its reader closes ([8d33df2](https://github.com/elct9620/kobako/commit/8d33df2b08f38fd075c9db01c337bb9ae6b0901b))
+* **sandbox:** leave a piped stream nil on an ended open's Execution ([a1eaa0a](https://github.com/elct9620/kobako/commit/a1eaa0a0c67447a427eb910a6ec6a8842036ad0b))
+* **sandbox:** raise a process's failure from its waiter alone ([d4fc059](https://github.com/elct9620/kobako/commit/d4fc0592063f2c0553ec6c235dee2305e2b6af94))
+* **sandbox:** refuse a process argument holding a NUL byte ([c79c87f](https://github.com/elct9620/kobako/commit/c79c87f9c0d03ccb34f820852c7de74dba29bfa8))
+* **sandbox:** resolve an open's Extension providers on the caller's Thread ([ddd6f03](https://github.com/elct9620/kobako/commit/ddd6f0306b6dd1aaf56966e451232de601de9ae3))
+* **sig:** type each stream of Sandbox#open by the modes it takes ([5b3ca26](https://github.com/elct9620/kobako/commit/5b3ca264ae37b8065e7799ceb64de89c6af2f537))
+* **wasmtime:** offer a preview2 write to a pipe only what fits without waiting ([a44471b](https://github.com/elct9620/kobako/commit/a44471b1c978843248e6bac6ae97a37891df1e2d))
+* **wasmtime:** read a preview2 stream without waiting on a host pipe ([076dd94](https://github.com/elct9620/kobako/commit/076dd940f54ed1e52937f6561771893b26f4a980))
+* **wasmtime:** wait in poll_oneoff on a standard stream not ready yet ([c59fd85](https://github.com/elct9620/kobako/commit/c59fd857f7ef91ab2fab220f3008dec19d0536a4))
+
+
+### Code Refactoring
+
+* **sdk:** name a process stream's setting Stdio, as std does ([3e2584e](https://github.com/elct9620/kobako/commit/3e2584e6f9f8f65700b74e4048af4080f433e58a))
+
 ## [0.34.0](https://github.com/elct9620/kobako/compare/v0.33.1...v0.34.0) (2026-12-08)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.24.0...kobako-core-v0.25.0) (2026-12-11)
+
+
+### Features
+
+* **guest:** run the guest as a process through a main downcall ([832098b](https://github.com/elct9620/kobako/commit/832098bfbf668bef83064c3af8c4d4178ff592be))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.23.1...kobako-core-v0.24.0) (2026-12-08)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.24.0...kobako-transport-v0.25.0) (2026-12-11)
+
+
+### Features
+
+* **guest:** run the guest as a process through a main downcall ([832098b](https://github.com/elct9620/kobako/commit/832098bfbf668bef83064c3af8c4d4178ff592be))
+
+
+### Bug Fixes
+
+* **observability:** reserve only the keys the host writes on a guest's span ([caab97c](https://github.com/elct9620/kobako/commit/caab97cfc6e8f70cd8d5f99c3c6854276e551773))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.23.1...kobako-transport-v0.24.0) (2026-12-08)
 
 

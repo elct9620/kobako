@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.24.0...kobako-wasmtime-v0.25.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** name a process stream's setting Stdio, as std does
+
+### Features
+
+* **runtime:** run the guest as a process through Entry::Main ([8e42e94](https://github.com/elct9620/kobako/commit/8e42e947b482603134764fe52f34dc452dcdb357))
+* **sandbox:** answer a guest's own exit as its status ([ba4bfe4](https://github.com/elct9620/kobako/commit/ba4bfe4a2ee3645f8d8d99f54cefd0922ca81bf7))
+
+
+### Bug Fixes
+
+* **wasmtime:** offer a preview2 write to a pipe only what fits without waiting ([a44471b](https://github.com/elct9620/kobako/commit/a44471b1c978843248e6bac6ae97a37891df1e2d))
+* **wasmtime:** read a preview2 stream without waiting on a host pipe ([076dd94](https://github.com/elct9620/kobako/commit/076dd940f54ed1e52937f6561771893b26f4a980))
+* **wasmtime:** wait in poll_oneoff on a standard stream not ready yet ([c59fd85](https://github.com/elct9620/kobako/commit/c59fd857f7ef91ab2fab220f3008dec19d0536a4))
+
+
+### Code Refactoring
+
+* **sdk:** name a process stream's setting Stdio, as std does ([3e2584e](https://github.com/elct9620/kobako/commit/3e2584e6f9f8f65700b74e4048af4080f433e58a))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-wasmtime-v0.23.1...kobako-wasmtime-v0.24.0) (2026-12-08)
 
 
