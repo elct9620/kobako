@@ -18,13 +18,13 @@ class TestE2ESandboxOpenForked < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"))
     _, stdout, _, waiter = sandbox.open("-e", "$stdout.write('y' * 73_728)", in: :null, err: :capture)
     waiter.value
-    held, release = IO.pipe
+    hold, release = IO.pipe
     pid = fork do
       release.close
-      held.read
+      hold.read
       exit!(0)
     end
-    held.close
+    hold.close
     print stdout.read.bytesize
     release.close
     Process.wait(pid)
@@ -34,21 +34,21 @@ class TestE2ESandboxOpenForked < Minitest::Test
   # child it forks lives across the parent's read.
   FORKED_FROM_SUBSCRIBER = <<~RUBY
     require "kobako"
-    held, release = IO.pipe
-    forked = Queue.new
+    hold, release = IO.pipe
+    pids = Queue.new
     subscriber = Object.new
     subscriber.define_singleton_method(:emit) do |_execution, _error|
-      forked << fork do
+      pids << fork do
         release.close
-        held.read
+        hold.read
         exit!(0)
       end
     end
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), sample_rate: 1.0,
                                   subscribers: [subscriber])
     _, stdout, _, waiter = sandbox.open("-e", "print 'hi'", in: :null, err: :capture)
-    pid = forked.pop
-    held.close
+    pid = pids.pop
+    hold.close
     print stdout.read
     release.close
     waiter.value

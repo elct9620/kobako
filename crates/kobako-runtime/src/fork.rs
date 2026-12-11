@@ -403,10 +403,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_forked_child_closes_what_close_on_fork_marks_alone() {
-        let (marked, _marked_writer) = std::io::pipe().unwrap();
-        let (unmarked, _unmarked_writer) = std::io::pipe().unwrap();
-        let fds = [marked.as_raw_fd(), unmarked.as_raw_fd()];
-        let _marked = CloseOnFork::new(marked);
+        let (closed_end, _closed_writer) = std::io::pipe().unwrap();
+        let (kept_end, _kept_writer) = std::io::pipe().unwrap();
+        let fds = [closed_end.as_raw_fd(), kept_end.as_raw_fd()];
+        let _close_on_fork = CloseOnFork::new(closed_end);
         let mut ends = [0; 2];
         // SAFETY: a pipe into two descriptors this test owns.
         assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0, "a pipe opens");
@@ -444,15 +444,15 @@ mod tests {
 
         let (reader, _writer) = std::io::pipe().unwrap();
         let fd = reader.as_raw_fd();
-        let marked = CloseOnFork::new(reader);
+        let close_on_fork = CloseOnFork::new(reader);
         let (pause_tx, pauses) = mpsc::channel();
-        let (resume, on_resume) = mpsc::channel::<()>();
+        let (resume_tx, resumes) = mpsc::channel::<()>();
         let dropper = std::thread::spawn(move || {
             testing::on_closed_still_marked(move || {
                 pause_tx.send(()).unwrap();
-                on_resume.recv().unwrap();
+                resumes.recv().unwrap();
             });
-            drop(marked);
+            drop(close_on_fork);
         });
         pauses
             .recv_timeout(crate::sched::testing::MAX_WAIT)
@@ -464,7 +464,7 @@ mod tests {
             let open = unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1;
             (fds.contains(&fd), open)
         });
-        resume.send(()).unwrap();
+        resume_tx.send(()).unwrap();
         dropper.join().unwrap();
         assert!(
             !matches!(seen, Some((false, true))),
