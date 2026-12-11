@@ -39,7 +39,7 @@ An exit's payload says how its work ended.
 |---|---|
 | `exception` | `[class, message]` of the failure |
 | `forced` | `true`: the span closed before its call answered |
-| `aborted` | `"throw"` or `"fatal"`: a `throw` left the run, or its `Thread` was killed |
+| `aborted` | on the root only: `"throw"` or `"fatal"`, for a `throw` or a killed `Thread` |
 | `dropped_fields` | how many fields a guest span left out |
 
 ## Span Names
@@ -109,8 +109,8 @@ end
 | `String`, `Symbol` | its text |
 | anything else | its `inspect` |
 
-The block is required. A key kobako writes, as `exception`, raises
-`ArgumentError` when passed to `instrument`. Added by the block, it drops every
+The block is required. A key kobako writes on the span, as `exception`, or one
+under `kobako.` raises `ArgumentError` when passed to `instrument`. Added by the block, it drops every
 field of the exit, which counts them in `dropped_fields`. The guest never
 learns whether its run is recorded.
 

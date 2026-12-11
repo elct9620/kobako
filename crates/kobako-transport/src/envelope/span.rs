@@ -26,24 +26,16 @@ pub const FORCED_KEY: &str = "forced";
 /// The key an exit counts the fields it left out under.
 pub const DROPPED_FIELDS_KEY: &str = "dropped_fields";
 
-/// The key a run's root exit carries how a `throw` or a kill left the run
-/// under.
-pub const ABORTED_KEY: &str = "aborted";
-
-/// The keys kobako writes on a span itself.
-const RESERVED_KEYS: [&str; 5] = [
-    LABEL_KEY,
-    EXCEPTION_KEY,
-    FORCED_KEY,
-    DROPPED_FIELDS_KEY,
-    ABORTED_KEY,
-];
+/// The keys kobako writes on a span the guest opens.
+const RESERVED_KEYS: [&str; 4] = [LABEL_KEY, EXCEPTION_KEY, FORCED_KEY, DROPPED_FIELDS_KEY];
 
 /// The prefix kobako's own names stand under.
 const RESERVED_PREFIX: &str = "kobako.";
 
-/// Whether `key` is one kobako writes itself, which a guest's payload
-/// cannot carry, so a guest never passes for kobako.
+/// Whether `key` is one kobako writes on a span the guest opens, or stands
+/// under kobako's prefix, which a guest's payload cannot carry, so a guest
+/// never passes for kobako. A key only a span the host opens carries needs
+/// none: the span's name tells it apart.
 pub fn is_reserved(key: &str) -> bool {
     RESERVED_KEYS.contains(&key) || key.starts_with(RESERVED_PREFIX)
 }

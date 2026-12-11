@@ -22,7 +22,7 @@ A callback other than a Service is a span the frontend writes, as Linux traces a
 
 A guest marks its own spans with `Kobako.instrument`, as ActiveSupport marks them. The guest is untrusted, so it never learns whether its run is recorded. Its spans fill a room of their own, so they never crowd out kobako's.
 
-A guest can close only its own innermost span, at the frame that opened it. The words kobako writes itself stay reserved, so a guest cannot pass for kobako.
+A guest can close only its own innermost span, at the frame that opened it. A guest cannot write a key the host writes on its span, nor one under the `kobako.` prefix. So it cannot pass for kobako. A span only the host opens needs no such guard, as its name tells it apart.
 
 ### Ending a run
 
@@ -550,7 +550,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox |
-| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, `dropped_fields`, `aborted`, or `kobako.` key |
+| When | the guest calls `Kobako.instrument` with a `label`, `exception`, `forced`, `dropped_fields`, or `kobako.` key |
 | Then | the call raises `ArgumentError` before its block runs |
 
 ## `OB-050` A guest span's label keeps 64 bytes
@@ -788,7 +788,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | an open guest span |
-| When | the guest closes it with a `label`, `exception`, `forced`, `dropped_fields`, `aborted`, or `kobako.` key among its fields |
+| When | the guest closes it with a `label`, `exception`, `forced`, `dropped_fields`, or `kobako.` key among its fields |
 | Then | the span closes with none of its fields, counting each in `dropped_fields`. A later span thus never opens inside one its guest already left |
 
 ## `OB-070` A Service called while a response is held is recorded beside the request
