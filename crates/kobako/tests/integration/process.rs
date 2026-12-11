@@ -201,6 +201,72 @@ fn a_scripts_exit_bang_ends_with_the_status_it_gives() {
     );
 }
 
+// @behavior PS-015
+#[cfg(feature = "msgpack")]
+#[test]
+fn a_scripts_exit_ends_with_the_status_it_gives() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let ended = |script: &str| {
+        let child = sandbox
+            .open(["-e", script])
+            .stdin(Stdio::Null)
+            .stdout(Stdio::Capture)
+            .stderr(Stdio::Capture)
+            .spawn()
+            .expect("the process starts");
+        let status = within("the process's end", move || {
+            child.wait().expect("the run started")
+        });
+        (status.code(), status.success())
+    };
+
+    assert_eq!(
+        [
+            ended("exit(3)"),
+            ended("exit(true)"),
+            ended("exit(false)"),
+            ended("raise SystemExit"),
+            ended("exit(2**40)")
+        ],
+        [
+            (Some(3), false),
+            (Some(0), true),
+            (Some(1), false),
+            (Some(0), true),
+            (Some(1), false)
+        ],
+        "ExitStatus::code of Sandbox::open running exit(3), exit(true), exit(false), raise SystemExit, and \
+         exit(2**40) must answer 3, 0, 1, 0, and 1, as CRuby's exit does"
+    );
+}
+
+// @behavior PS-020
+#[cfg(feature = "msgpack")]
+#[test]
+fn an_exit_bang_status_the_engine_refuses_traps() {
+    let Some(sandbox) = real_sandbox() else {
+        return;
+    };
+    let child = sandbox
+        .open(["-e", "exit!(126)"])
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Capture)
+        .stderr(Stdio::Capture)
+        .spawn()
+        .expect("the process starts");
+    let status = within("the process's end", move || {
+        child.wait().expect("the run started")
+    });
+
+    assert!(
+        matches!(status.execution().payload(), Err(Error::Trap(_))) && status.code().is_none(),
+        "Sandbox::open of exit!(126) must fail its status with Trap and leave ExitStatus::code None, \
+         as wasmtime-wasi refuses a status past 125; got {status:?}"
+    );
+}
+
 // @behavior PS-006
 #[test]
 fn a_null_stdin_reads_its_end_at_once() {
