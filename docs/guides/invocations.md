@@ -195,3 +195,7 @@ let _ = (execution.stdout(), execution.usage());
 
 A `Failure` carries `name`, `message`, and `backtrace`. `Error` is
 non-exhaustive, so keep a wildcard arm.
+
+A process's `exit!` is a status on both sides, yet only a Codec writes a
+payload. So Rust's `ExitStatus::execution` carries it as `Err(Exit)`, where
+Ruby's waiter answers a status; read it through `ExitStatus::code`.

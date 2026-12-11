@@ -16,7 +16,7 @@ A process ends with a status, as `Process::Status` reads it. A trap, a deadline,
 
 ### Frontend parity
 
-A process runs beside its caller over live pipes, which the parity harness does not stage. Each frontend pins the scenarios its own surface shapes, such as its pipes, arguments, and status, in its own spelling. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap, a deadline, or a guest panic raises from Ruby's waiter and leaves Rust's `ExitStatus::code` `None`.
+Each frontend pins the scenarios its own surface shapes, as the parity harness stages no live pipes. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap, a deadline, or a guest panic raises from Ruby's waiter and leaves Rust's `ExitStatus::code` `None`. Only a Codec writes a payload, so Rust's `Execution` carries an `exit!` as `Error::Exit`, which `ExitStatus::code` reads.
 
 ## Includes
 
