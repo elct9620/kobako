@@ -4,7 +4,7 @@
 //! `MrbGuest` is the harness: a required `Codec` and one required
 //! `init_gems` hook naming the shell-chosen `beni::Gem` set, an
 //! `apply_flag` hook for the flags the shell recognises, plus provided `eval` / `run` /
-//! `yield_to_block` / `compile` flows implementing the `kobako_core::Guest`
+//! `main` / `yield_to_block` / `compile` flows implementing the `kobako_core::Guest`
 //! contract over mruby (canonical-boot-state acquisition per
 //! invocation, flag, binding, and snippet replay, codec
 //! conversion, block-yield re-entry, snippet compilation) and the build-time `bake_boot`

@@ -29,8 +29,8 @@ pub(super) fn flow_panic(message: impl Into<String>) -> Panic {
     sandbox_panic(SANDBOX_ERROR, message)
 }
 
-/// Shared by the eval and run entries, so the outcome attribution cannot
-/// drift between them.
+/// Shared by the eval, run, and main entries, so the outcome attribution
+/// cannot drift between them.
 pub(super) fn value_outcome<G: crate::MrbGuest>(
     kobako: &Kobako,
     result_val: beni::Value,

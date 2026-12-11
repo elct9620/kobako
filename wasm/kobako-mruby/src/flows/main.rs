@@ -9,7 +9,8 @@
 //! script ends, the status its `exit` gives when a `SystemExit` escapes, 1
 //! with the message on the standard error when another exception escapes
 //! it or an argument is wrong, and 2 when no program is named. A
-//! Preamble that fails to boot answers as the Panic `eval` would.
+//! Preamble that fails to boot, or a failed allocation's `NoMemoryError`,
+//! answers as the Panic `eval` would.
 
 use std::io::Write;
 

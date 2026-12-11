@@ -1,7 +1,7 @@
 //! The Guest ABI contract as a Rust trait.
 //!
-//! `Guest` turns the operations a downcall carries — eval, run, yield,
-//! compile — into a compiler-checked type;
+//! `Guest` turns the operations a downcall carries — eval, run, main,
+//! yield, compile — into a compiler-checked type;
 //! `export_guest!` emits every `#[no_mangle]` export in the invoking
 //! crate, so export signatures cannot drift per-guest and this crate
 //! itself defines no `#[no_mangle]` symbol (dependency-rlib exports are

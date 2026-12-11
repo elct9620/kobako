@@ -190,7 +190,7 @@ impl GuestYielder {
 }
 
 /// The Ruby-Proc bridge: a `DispatchHandler` backed by the per-invocation
-/// dispatch `Proc` handed to `Runtime#eval` / `#run` as a call argument.
+/// dispatch `Proc` handed to `Runtime#eval`, `#run`, or `#main` as a call argument.
 /// This is the one place the dispatch seam touches `magnus`; the wasm
 /// runtime sees only the trait. The Proc stays GC-rooted as a live argument
 /// on the Ruby stack for the synchronous call; this struct holds an
@@ -257,7 +257,7 @@ impl DispatchHandler for RubyDispatchHandler {
         yielder: &mut dyn Yielder,
     ) -> Result<Answer, Option<Exception>> {
         // The guest's thread hands the whole callback to the Fiber that called
-        // the invocation (#eval or #run), which holds the GVL, before any Ruby
+        // the invocation, which holds the GVL, before any Ruby
         // VALUE is touched; `None` once that caller is gone.
         crate::gvl::reenter(|| {
             // `Ruby::get()` is available here, on the run's caller.

@@ -3,9 +3,10 @@
 module Kobako
   # How a process Sandbox#open ran ended, as Process::Status tells how a
   # child ended: its exit status, and the Execution of its run, whose +value+
-  # is the same status. A run that trapped raises instead, so a status always
-  # means the script itself ended. It answers Process::Status's +exitstatus+
-  # and +success?+ alone: no signal ends a guest, and a guest has no pid.
+  # is the same status. A run that trapped or panicked raises instead, so a
+  # status always means the script itself ended. It answers Process::Status's
+  # +exitstatus+ and +success?+ alone: no signal ends a guest, and a guest has
+  # no pid.
   class ProcessStatus
     # The status the script ended with: 0 when it ran to its end, the status
     # its +exit+ or +exit!+ gave, 1 when an exception escaped it or an

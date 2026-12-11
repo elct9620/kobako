@@ -1,8 +1,8 @@
-//! The guest's WASI context for one instance: what stdin holds, a capture
-//! pipe for each of stdout and stderr, the ambient authority the instance's
-//! purpose grants, a preopen for each outermost Mount an invocation was
-//! handed, and the preview2 resources it holds, with the network its network
-//! Grants open.
+//! The guest's WASI context for one instance: an empty stdin and a
+//! capture for each output, or a process's host pipes, the ambient
+//! authority the instance's purpose grants, a preopen for each outermost
+//! Mount an invocation was handed, and the preview2 resources it holds, with
+//! the network its network Grants open.
 
 use wasmtime_wasi::p1::WasiP1Ctx;
 use wasmtime_wasi::WasiCtxBuilder;

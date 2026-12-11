@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Kobako
-  # Every Sandbox#eval or Sandbox#run that reaches the guest returns, or
+  # Every Sandbox#eval, #run, or #open that reaches the guest answers, or
   # raises exactly one of TrapError, SandboxError, or ServiceError. SetupError
   # arises outside any invocation. A mistake in a call
   # raises the TypeError, ArgumentError, RangeError, or FrozenError a CRuby

@@ -81,7 +81,7 @@ impl Registry {
 }
 
 /// One guest sandbox: construction loads the Guest Binary and each
-/// `eval` / `run` invokes it, returning that invocation's `Execution`.
+/// `eval`, `run`, or `open` invokes it, each settling into an `Execution`.
 /// The reused Sandbox holds only sealed config — no per-invocation
 /// state — so it is the config tier and the `Execution` is the result.
 pub struct Sandbox {
@@ -90,7 +90,7 @@ pub struct Sandbox {
     // nothing above this field names a wasm engine. Shared, so a process
     // `open` starts runs on a thread that outlives the borrow of `self`.
     runtime: Arc<dyn Runtime + Send + Sync>,
-    // Behind a `Mutex` so the first `eval` / `run` can seal it through
+    // Behind a `Mutex` so the first invocation can seal it through
     // `&self`: setup verbs reach it with `get_mut` (they hold `&mut self`,
     // before the Sandbox is shared), the seal locks it. `Send + Sync`, so
     // an `Arc<Sandbox>` drives concurrent `&self` invocations.

@@ -11,8 +11,8 @@
 //!    convert the parse failure or raised exception into a Panic
 //!    Outcome.
 //!
-//! This flow never traps or calls `exit` — every failure is an
-//! Outcome the host reads after this function returns.
+//! A failure is an Outcome the host reads after this function returns;
+//! only a script's `exit!` ends the run without one.
 
 use kobako_transport::envelope::{Outcome, Panic, Preamble};
 

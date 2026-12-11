@@ -8,9 +8,9 @@ require_relative "transport"
 require_relative "catalog"
 
 module Kobako
-  # One invocation, as the block given to Sandbox#eval or Sandbox#run sees it.
-  # The block runs before the guest does, so it can choose the objects this
-  # invocation alone reaches:
+  # One invocation, as the block given to Sandbox#eval, Sandbox#run, or
+  # Sandbox#open sees it. The block runs before the guest does, so it can
+  # choose the objects this invocation alone reaches:
   #
   #   sandbox.eval("Req::Current.user_id") { |ctx| ctx.bind("Req::Current", request) }
   class Context
@@ -32,7 +32,7 @@ module Kobako
     # ArgumentError when +path+ was never bound on the Sandbox, or when called
     # after the block has returned.
     def bind(path, object)
-      raise ArgumentError, "Kobako::Context is spent; ctx.bind is only valid inside the #eval / #run block" if @spent
+      refuse_once_spent(:bind)
 
       key = Kobako.to_name(path, "bind path")
       raise ArgumentError, "cannot override undeclared path #{key.inspect}" unless @services.bound?(key)
@@ -50,7 +50,7 @@ module Kobako
     # Sandbox, for a malformed path or an unknown access, or when called
     # after the block has returned.
     def mount(at, filesystem, access: :read, &policy)
-      raise ArgumentError, "Kobako::Context is spent; ctx.mount is only valid inside the #eval / #run block" if @spent
+      refuse_once_spent(:mount)
 
       @replacements.replace(Catalog::Mount.new(at: at, access: access, filesystem: filesystem, policy: policy),
                             "cannot override unmounted path #{at.inspect}")
@@ -65,7 +65,7 @@ module Kobako
     # ArgumentError when +name+ was never given on the Sandbox, or when called
     # after the block has returned.
     def egress(name, entry = nil, &builder)
-      raise ArgumentError, "Kobako::Context is spent; ctx.egress is only valid inside the #eval / #run block" if @spent
+      refuse_once_spent(:egress)
 
       @replacements.replace(Catalog::Egress.new(name: name, entry: entry, &builder),
                             "cannot override undeclared egress entry #{name.to_s.inspect}")
@@ -118,6 +118,13 @@ module Kobako
     end
 
     private
+
+    # Refuse the override +name+ once the block has returned.
+    def refuse_once_spent(name)
+      return unless @spent
+
+      raise ArgumentError, "Kobako::Context is spent; ctx.#{name} is only valid inside the #eval, #run, or #open block"
+    end
 
     # What the Runtime builds the invocation from: the Preamble's parts,
     # then this invocation's Mounts and egress entries.

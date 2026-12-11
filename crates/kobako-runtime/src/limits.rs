@@ -8,10 +8,10 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
-    /// Wall-clock cap for one guest `#eval` / `#run`; the invocation traps
-    /// once it passes.
+    /// Wall-clock cap for one guest invocation; it traps once it
+    /// passes.
     pub timeout: Option<Duration>,
-    /// Cap on the cpu time of one guest `#eval` / `#run`, the time it ran
+    /// Cap on the cpu time of one guest invocation, the time it ran
     /// with the host's work for it and none it paused for, as `RLIMIT_CPU`
     /// counts no sleep; the invocation traps once it passes.
     pub cpu_timeout: Option<Duration>,

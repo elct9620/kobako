@@ -8,7 +8,7 @@
 //!
 //! `Kobako::Runtime` is constructed via `Kobako::Runtime.from_path(path,
 //! **options)`, the options keyed by the `Kobako::SandboxOptions` members. Every
-//! invocation (`#eval` / `#run`) takes that run's dispatch handler as a call
+//! invocation (`#eval`, `#run`, `#main`) takes that run's dispatch handler as a call
 //! argument, instantiates a fresh instance, and returns a `Snapshot` — the
 //! whole per-invocation result — so the Runtime holds no per-invocation
 //! state and one Runtime is safe to drive concurrently. The run mechanics —
@@ -429,7 +429,7 @@ mod pipe_end {
 struct Runtime {
     // The runtime every invocation runs on, held behind the contract so the
     // driver is named only where it is built. The Runtime holds no
-    // per-invocation state — each `#eval` / `#run` takes its dispatch
+    // per-invocation state — each invocation takes its dispatch
     // handler as an argument and returns its whole result as a `Snapshot`
     // — so the contract's `Send + Sync` carries the type with no interior
     // mutability to guard. A run's guest holds it too, as a guest outlives a
@@ -728,7 +728,7 @@ fn to_profile_name(ruby: &Ruby, profile: Profile) -> StaticSymbol {
     ruby.sym_new(name_of(&PROFILE_NAMES, &profile).expect("every profile has a name"))
 }
 
-/// The Proc stays GC-rooted for the synchronous `#eval` / `#run` call as a
+/// The Proc stays GC-rooted for the synchronous invocation call as a
 /// live method argument on the Ruby stack, so the runtime only borrows it
 /// (the safety contract on `kobako_runtime::runtime::Runtime`).
 fn handler(on_dispatch: Value) -> Option<Arc<dyn DispatchHandler>> {

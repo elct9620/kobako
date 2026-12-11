@@ -31,7 +31,7 @@ built-in proxy does.
 | `Codec` | required type | the payload codec the flows speak |
 | `init_gems` | required hook | names the shell-chosen `beni::Gem` set |
 | `apply_flag` | provided hook | applies a flag the shell recognises; recognises none by default |
-| `eval` / `run` / `yield_to_block` | provided flows | one invocation each |
+| `eval` / `run` / `main` / `yield_to_block` | provided flows | one invocation each |
 | `compile` | provided flow | the source snippets as bytecode, run by nothing |
 | `bake_boot` | build-time hook | behind the wizer pre-initialization entry |
 

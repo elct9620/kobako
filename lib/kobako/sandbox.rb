@@ -14,9 +14,9 @@ require_relative "process_streams"
 
 module Kobako
   # Runs untrusted mruby scripts in an isolated Wasm instance. Configure it
-  # once, binding Services and preloading snippets, then call #eval or #run as
-  # often as needed: each call returns an Execution and leaves nothing behind
-  # for the next.
+  # once, binding Services and preloading snippets, then call #eval, #run, or
+  # #open as often as needed: each call settles into an Execution and leaves
+  # nothing behind for the next.
   class Sandbox
     extend Forwardable
 

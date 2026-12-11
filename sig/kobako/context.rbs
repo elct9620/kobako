@@ -32,6 +32,8 @@ module Kobako
 
     private
 
+    def refuse_once_spent: (:bind | :mount | :egress name) -> void
+
     def setup: () -> Kobako::Runtime::setup
 
     def collect_overrides: () { (Kobako::Context) -> void } -> void

@@ -35,8 +35,8 @@ where
     })
 }
 
-/// The per-invocation Context handed to an `eval_with` / `run_with` override closure — the
-/// Rust peer of the Ruby frontend's `Kobako::Context`. Here it carries only the
+/// The per-invocation Context handed to an `eval_with`, `run_with`, or
+/// `Command::overrides` closure — the Rust peer of the Ruby frontend's `Kobako::Context`. Here it carries only the
 /// `ctx.bind` and `ctx.mount` overrides; the run's Handle table and observables ride into its
 /// `Execution` instead. Each override takes priority over that path's
 /// per-invocation provider result and its static base for that one invocation,

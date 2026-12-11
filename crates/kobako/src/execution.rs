@@ -4,9 +4,9 @@
 //! invocation that reached the guest produces one, carrying the run's
 //! output captures, resource `usage`, and the guest-level `outcome` —
 //! the decoded value, or the taxonomy `Error` a guest failure or trap
-//! attributes to. `eval` / `run` return it whenever a run started; a run
-//! that never started (setup, seal, or a host pre-flight refusal) is the
-//! outer `Err` and has no Execution.
+//! attributes to. `eval` and `run` return it, and `ExitStatus` carries it,
+//! whenever a run started; a run that never started (setup, seal, or a host
+//! pre-flight refusal) is the outer `Err` and has no Execution.
 //!
 //! Two divergences from the Ruby frontend are deliberate, not
 //! oversights. Ruby raises on guest failure and hangs the same frozen
@@ -57,7 +57,7 @@ impl Verb {
     }
 }
 
-/// The frozen result of one `eval` / `run`: the guest-level `outcome`
+/// The frozen result of one `eval`, `run`, or `open`: the guest-level `outcome`
 /// plus the run's captures, `usage`, and the Handle table its result
 /// resolves against. Owned by the caller and independent of the
 /// `Sandbox`, so it survives concurrent invocations unchanged.
