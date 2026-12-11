@@ -28,7 +28,7 @@ long, and a longer `timeout` leaves room for a slow service or network.
 |---|---|---|
 | the guest computing, a block a service yields to included | counts | counts |
 | starting the guest, and a built-in filesystem's work | counts | counts |
-| a guest's sleep, and a wait on the network or a lock | counts | does not |
+| a guest's sleep, and a wait on the network, a pipe, or a lock | counts | does not |
 | a service, a Ruby filesystem, a mount block, a network policy | counts | does not |
 
 Only `timeout` ends a guest that waits, so a run with `cpu_timeout` alone can
@@ -82,6 +82,7 @@ times a fixed size. A host app adds them up for one run's worst case.
 | a header list, an unsent request | `open_file_limit` | 128 KiB |
 | a TLS session | `open_connection_limit` | rustls's bounded buffers |
 | a listing | `open_file_limit` | the directory's names |
+| a stream `#open` pipes | up to three | 64 KiB, an output's kept past the run until the host app reads it |
 | a name's virtual addresses | the run | 131070 addresses |
 | one host call's copy of guest data | one at a time | `memory_limit`, or 128 MiB with none |
 
@@ -93,11 +94,13 @@ to about 10 MiB per connection on Linux.
 
 Every run and the host app share one process's descriptors, so the default of
 16 keeps one run from taking them all. The cap counts descriptors, as Linux's
-`RLIMIT_NOFILE` does, so the host holds more than it counts in two places.
+`RLIMIT_NOFILE` does, so the host holds more than it counts in three
+places.
 
 | Held by the run | Counts | The host holds |
 |---|---|---|
 | the standard three and the root | 1 each | — |
+| a standard stream `#open` pipes | 1, as above | its pipe end, an output's past the run until the host app reads it |
 | a file, a socket, an HTTP request, a lookup | 1 each | — |
 | an overlay directory | 1 | a directory for each `Bind` layer holding it |
 | a connection closed with bytes unsent | 0 | its socket and its place in `open_connection_limit`, until the peer takes them |

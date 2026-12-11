@@ -166,7 +166,10 @@ filling while you write.
 |---|---|
 | the stdin never closed | the guest waits for its end until `timeout` |
 | a piped output never read | the guest's write waits until `timeout` |
-| a service reading the caller's thread locals | sees the waiter's, which are empty; pass state through `ctx.bind` |
+| a callback reading the caller's thread locals | sees the waiter's, which are empty; pass state through `ctx.bind` |
+
+A service, a mount block, and a network policy all run on the waiter.
+`Fiber[]` storage carries over, as `Thread.new` copies it.
 
 ## Rust SDK
 
