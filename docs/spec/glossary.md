@@ -128,7 +128,7 @@ An invocation run beside the host app, as `Open3.popen3` runs a command. Guest c
 
 ### Verb
 
-The Sandbox method that starts an Invocation: `eval`, `run`, or `open`. The Execution names it, so a reader knows what its value is, as a Process's exit status.
+The `Sandbox` method that starts an invocation: `eval`, `run`, or `open`. The execution names it, so a reader knows what its value is, as a process's exit status.
 
 ### Execution
 

@@ -100,7 +100,7 @@ impl Execution {
 
 ## `Verb`
 
-The Sandbox method that starts an invocation; a new one may join.
+The `Sandbox` method that starts an invocation; a new one may join.
 
 ```rust
 pub enum Verb {}

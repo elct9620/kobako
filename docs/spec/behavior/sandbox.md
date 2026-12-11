@@ -3138,7 +3138,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | an evaluation completes and its usage's delays are read |
 | Then | the delays, and the count and total each resource keeps, cannot be changed |
 
-## `S-314` An Execution names the verb that ran it
+## `S-314` An execution names the verb that ran it
 
 | Attribute | Value |
 | --- | --- |
@@ -3148,4 +3148,4 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a sandbox with an entrypoint loaded |
 | When | the host app evaluates a script, runs the entrypoint, opens a script, and evaluates one that raises |
-| Then | each Execution names its verb: `eval`, `run`, `open`, and `eval` on the raised error's Execution |
+| Then | each execution names its verb: `eval`, `run`, `open`, and `eval` on the raised error's execution |

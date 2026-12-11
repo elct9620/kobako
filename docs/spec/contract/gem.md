@@ -598,11 +598,13 @@ end
 
 ## `Kobako::Execution`
 
-The frozen record one invocation leaves, returned on success and carried on a failure.
+The frozen record one invocation leaves, returned on success and carried on a
+failure. It holds the `Sandbox` method that ran it, its value, and its usage.
 
 ```ruby
 module Kobako
   class Execution
+    attr_reader :verb, :value, :usage
   end
 end
 ```
