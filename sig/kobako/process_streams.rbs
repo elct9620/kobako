@@ -12,11 +12,11 @@ module Kobako
 
     def initialize: (modes modes) -> void
 
-    def spawn: () { (Array[IO?] guest_ends, Array[Symbol] piped_outputs) -> Kobako::ProcessStatus } -> [IO?, IO?, IO?, Thread]
+    def spawn: () { (Array[IO?] guest_ends, Array[Symbol] piped_outputs) -> Kobako::ProcessStatus } -> [IO?, IO?, IO?, Kobako::ProcessWaiter]
 
     private
 
-    def start: (Array[IO?] guest_ends) { (Array[IO?] guest_ends, Array[Symbol] piped_outputs) -> Kobako::ProcessStatus } -> Thread
+    def start: (Array[IO?] guest_ends) { (Array[IO?] guest_ends, Array[Symbol] piped_outputs) -> Kobako::ProcessStatus } -> Kobako::ProcessWaiter
 
     def open_pipe: (Symbol name) -> [IO, IO]
   end

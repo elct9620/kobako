@@ -322,3 +322,15 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a host process with room for a pipe's two ends and no more |
 | When | the host app opens a script with its stdin piped and waits on it |
 | Then | the wait raises `Errno::EMFILE`, which `Open3.popen3` raises from its call. The run takes its ends on the waiter |
+
+## `PS-029` A process's failure raises from its waiter alone
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-009` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host app aborting on any thread's exception, and a sandbox with a short timeout |
+| When | the host app opens a script waiting on its stdin, and never closes it |
+| Then | the caller's thread runs on, and the waiter's value raises `Kobako::TimeoutError`, as `Process.detach`'s waiter never takes the host app down |

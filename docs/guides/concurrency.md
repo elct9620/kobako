@@ -71,6 +71,7 @@ An interrupt ends the wait, and `Sandbox#stat(:waiting_runs)` counts it.
 |---|---|
 | run count | counts as any other run |
 | `waiter.raise` | interrupts it, as § Interrupts says |
+| a failure | raises from `waiter.join` and `waiter.value` alone, even under `Thread.abort_on_exception` |
 | a wait on a pipe | an `:io` delay, counted in `:waiting_runs`, as a socket's |
 
 ### Held Threads

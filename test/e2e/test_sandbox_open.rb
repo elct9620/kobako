@@ -225,6 +225,35 @@ class TestE2ESandboxOpenEnded < Minitest::Test
   end
 end
 
+# A process's failure under a Host App that aborts on any Thread's exception,
+# set in a child of its own so no other test aborts with it.
+class TestE2ESandboxOpenAborting < Minitest::Test
+  include ChildProcess
+
+  # The main Thread waits for the waiter to end, which CRuby's abort
+  # interrupts, then prints that it lived and what the waiter's value raised.
+  SCRIPT = <<~RUBY
+    require "kobako"
+    Thread.abort_on_exception = true
+    stdin, _, _, waiter = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), timeout: 0.2).open("-e", "$stdin.read")
+    sleep 0.01 while waiter.alive?
+    print "lived, "
+    begin
+      waiter.value
+    rescue Kobako::TimeoutError => e
+      print e.class
+    end
+    stdin.close
+  RUBY
+
+  # @behavior PS-029
+  def test_a_process_failure_raises_from_its_waiter_alone
+    assert_equal "lived, Kobako::TimeoutError", run_ruby(SCRIPT),
+                 "Sandbox#open past its timeout under Thread.abort_on_exception must leave the caller's Thread " \
+                 "running and raise Kobako::TimeoutError from the waiter's value, as Process.detach's waiter does"
+  end
+end
+
 # Sandbox#open's caps and arguments, as the guest meets them.
 class TestE2ESandboxOpenBounds < Minitest::Test
   include ProcessConversation

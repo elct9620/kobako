@@ -1,0 +1,11 @@
+module Kobako
+  class ProcessWaiter < Thread
+    @failure: Exception?
+
+    def initialize: () { () -> Kobako::ProcessStatus? } -> void
+
+    def join: (*Numeric? limit) -> Thread?
+
+    def value: () -> Kobako::ProcessStatus?
+  end
+end

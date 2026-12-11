@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "catalog"
+require_relative "process_waiter"
 
 module Kobako
   # The standard streams of one Sandbox#open: what each was asked to be, and
@@ -46,8 +47,7 @@ module Kobako
 
     def start(guest_ends)
       piped_outputs = %i[out err].select { |name| @modes[name] == :pipe }
-      Thread.new do
-        Thread.current.report_on_exception = false
+      ProcessWaiter.new do
         yield(guest_ends, piped_outputs)
       ensure
         guest_ends.each { |io| io&.close }

@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+module Kobako
+  # The Thread Sandbox#open answers as its waiter. A run's failure stays on
+  # the waiter and raises from #join and #value alone, so
+  # Thread.abort_on_exception never carries it to the Host App's main Thread,
+  # as Process.detach's Process::Waiter never takes it down.
+  class ProcessWaiter < Thread # :nodoc:
+    def initialize
+      super do
+        yield
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        @failure = e
+        nil
+      end
+    end
+
+    def join(*limit)
+      ended = super
+      failure = @failure
+      Kernel.raise(failure) if ended && failure
+
+      ended
+    end
+
+    def value
+      join
+      super
+    end
+  end
+end

@@ -212,8 +212,9 @@ module Kobako
     # +:pipe+ or +:null+, which reads its end at once, and +out:+ and +err:+
     # are +:pipe+ or +:capture+, which keeps the output on the Execution.
     # Either answers +nil+ in place of its IO. +waiter.value+ is the
-    # ProcessStatus, and raises as #eval does for a run that did not end on
-    # its own, a deadline included.
+    # ProcessStatus. A run that did not end on its own, a deadline included,
+    # raises as #eval does, from +waiter.value+ and +waiter.join+ alone, even
+    # under Thread.abort_on_exception.
     #
     # Raises TypeError when an argument is no String, and ArgumentError for a
     # stream given another value, or an argument that is not UTF-8 text or
