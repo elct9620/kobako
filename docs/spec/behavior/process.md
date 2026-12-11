@@ -105,12 +105,12 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | When | the host app opens a script waiting on its stdin, and never closes it |
 | Then | the waiter's value raises `Kobako::TimeoutError`, as `eval` raises it |
 
-## `PS-010` The block receives the Context before the process starts
+## `PS-010` The block receives the `Context` before the process starts
 
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox binding a fillable service |
-| When | the host app opens a script calling it, filling it through the block's Context |
+| When | the host app opens a script calling it, filling it through the block's `Context` |
 | Then | the script reaches the object the block bound |
 
 ## `PS-011` A wait on a pipe counts as an I/O delay

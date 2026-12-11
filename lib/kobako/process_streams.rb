@@ -5,7 +5,7 @@ require_relative "process_waiter"
 
 module Kobako
   # The standard streams of one Sandbox#open: what each was asked to be, and
-  # the pipes between the Host App and the guest once the run starts.
+  # the pipes between the host app and the guest once the run starts.
   class ProcessStreams # :nodoc:
     # What each stream may be; the first is its default.
     MODES = { in: %i[pipe null], out: %i[pipe capture], err: %i[pipe capture] }.freeze
@@ -33,7 +33,7 @@ module Kobako
 
     # Open a pipe for each piped stream and run +run+ on a Thread of its own,
     # handing it the guest's end of each stream, or +nil+, and the outputs
-    # piped. Answers the Host App's ends and the Thread. The run takes the
+    # piped. Answers the host app's ends and the Thread. The run takes the
     # guest's ends and closes them before the guest starts, so a piped output
     # reads its end once the run lets go of its own.
     def spawn(&run)
@@ -54,7 +54,7 @@ module Kobako
       end
     end
 
-    # The Host App's end and the guest's end of a new pipe for stream +name+.
+    # The host app's end and the guest's end of a new pipe for stream +name+.
     def open_pipe(name)
       reader, writer = IO.pipe
       name == :in ? [writer, reader] : [reader, writer]

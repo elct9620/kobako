@@ -14,7 +14,7 @@ require_relative "process_streams"
 
 module Kobako
   # Runs untrusted mruby scripts in an isolated Wasm instance. Configure it
-  # once, binding Services and preloading snippets, then call #eval, #run, or
+  # once, binding services and preloading snippets, then call #eval, #run, or
   # #open as often as needed: each call settles into an Execution and leaves
   # nothing behind for the next.
   class Sandbox
@@ -207,8 +207,8 @@ module Kobako
     # does. A given block receives the invocation's Context, on this Thread,
     # before the guest runs beside it.
     #
-    # Each stream the Host App pipes is an IO it holds the far end of; the
-    # guest reads its stdin's end once the Host App closes it. +in:+ is
+    # Each stream the host app pipes is an IO it holds the far end of; the
+    # guest reads its stdin's end once the host app closes it. +in:+ is
     # +:pipe+ or +:null+, which reads its end at once, and +out:+ and +err:+
     # are +:pipe+ or +:capture+, which keeps the output on the Execution.
     # Either answers +nil+ in place of its IO. +waiter.value+ is the

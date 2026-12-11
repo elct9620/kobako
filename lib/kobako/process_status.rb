@@ -14,7 +14,7 @@ module Kobako
     attr_reader :exitstatus
 
     # The Execution of the run, whose stdout and stderr are +nil+ for a
-    # stream the Host App piped.
+    # stream the host app piped.
     attr_reader :execution
 
     def initialize(execution) # :nodoc:

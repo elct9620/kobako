@@ -57,7 +57,7 @@ module Kobako
     # What the guest wrote to stdout, up to +stdout_limit+ bytes: a UTF-8
     # String, or a binary one when the bytes are not valid UTF-8. The text
     # carries no sign it was cut; #stdout_truncated? says so. +nil+ for a
-    # stdout Sandbox#open piped to the Host App, which captured nothing.
+    # stdout Sandbox#open piped to the host app, which captured nothing.
     def stdout = @stdout_capture&.bytes
 
     # What the guest wrote to stderr; see #stdout.

@@ -4941,7 +4941,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest closes it |
 | Then | the host app's writer meets no reader, as a Linux pipe's last reader closing leaves none |
 
-## `RT-448` A process shares a Sandbox the same way
+## `RT-448` A process shares a sandbox the same way
 
 | Attribute | Value |
 | --- | --- |
@@ -4950,6 +4950,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | several Threads opening a process on one shared Sandbox, each supplying its own identity for its invocation |
+| Given | several `Thread`s opening a process on one shared sandbox, each supplying its own identity for its invocation |
 | When | each process resolves the identity it was given |
 | Then | each resolves only its own |

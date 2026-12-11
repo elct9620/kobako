@@ -13,7 +13,7 @@ module Kobako
   # captures, trap or not, so they stay readable after a rescued trap.
   class Settlement # :nodoc:
     # +verb+ is the Sandbox method that ran it, as +:eval+. +piped_outputs+
-    # names the outputs the Host App read through a pipe, which hold no
+    # names the outputs the host app read through a pipe, which hold no
     # capture.
     def initialize(snapshot, trace, handles, verb, piped_outputs: [])
       @snapshot = snapshot
@@ -56,7 +56,7 @@ module Kobako
     private
 
     # The stdout and stderr Capture of the outputs in +captured+, +nil+ for
-    # each the Host App piped.
+    # each the host app piped.
     def captures_of(snapshot, captured)
       [
         (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) if captured.include?(:out)),

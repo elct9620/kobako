@@ -176,7 +176,7 @@ class TestE2ESandboxOpen < Minitest::Test
   end
 end
 
-# How a process ends once the Host App raises into its waiter.
+# How a process ends once the host app raises into its waiter.
 class TestE2ESandboxOpenEnded < Minitest::Test
   include ProcessConversation
 
@@ -208,13 +208,13 @@ class TestE2ESandboxOpenEnded < Minitest::Test
     execution, = records.emits.first
 
     assert_equal [nil, nil], [execution.stdout, execution.stderr],
-                 "a subscriber of a Sandbox#open the Host App ended must see piped stdout and stderr nil"
+                 "a subscriber of a Sandbox#open the host app ended must see piped stdout and stderr nil"
   ensure
     [stdin, stdout, stderr].each { |io| io&.close }
   end
 end
 
-# A process's failure under a Host App that aborts on any Thread's exception,
+# A process's failure under a host app that aborts on any Thread's exception,
 # set in a child of its own so no other test aborts with it.
 class TestE2ESandboxOpenAborting < Minitest::Test
   include ChildProcess
@@ -289,7 +289,7 @@ class TestE2ESandboxOpenBounds < Minitest::Test
     out, _, status = converse(["-e", "print 'x' * 100"], target: sandbox(stdout_limit: 16))
 
     assert_equal [100, 0], [out.bytesize, status.exitstatus],
-                 "Sandbox#open with a piped stdout must hand every byte past stdout_limit to the Host App"
+                 "Sandbox#open with a piped stdout must hand every byte past stdout_limit to the host app"
   end
 
   # @behavior PS-018

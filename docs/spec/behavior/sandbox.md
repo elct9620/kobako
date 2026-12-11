@@ -3159,6 +3159,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose guest threads each carry a run standing in a Service, and a run waiting for one |
+| Given | a sandbox whose guest threads each carry a run standing in a service, and a run waiting for one |
 | When | the host app opens a process on it, and then those runs end |
 | Then | `Sandbox#stat(:waiting_runs)` counts the process beside the run. The process ends with status 0 once a guest thread is free |
