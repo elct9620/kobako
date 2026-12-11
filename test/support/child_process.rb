@@ -37,21 +37,26 @@ module ChildProcess
   RUBY
 
   # What +script+ prints, run as a child with +args+ under +env+ and the
-  # source tree's +lib+ on its load path, or +:deadlocked+ when it outlives
-  # a +lifetime+ of seconds. A child that fails flunks with what it wrote to
-  # stderr, since nothing else tells a crash from a wrong answer.
+  # source tree's +lib+ on its load path. A child that fails, or outlives a
+  # +lifetime+ of seconds, flunks with what it wrote to stderr, since
+  # nothing else tells a crash or a hang from a wrong answer.
   def run_ruby(script, *, env: {}, lifetime: MAX_LIFETIME)
     reader, writer = IO.pipe
     Tempfile.create("kobako-child") do |errors|
       pid = spawn_ruby(script, *, env: env, out: writer, err: errors.path)
       writer.close
-      next :deadlocked unless finished_within?(pid, lifetime)
-
-      flunk "child failed (#{Process.last_status}):\n#{File.read(errors.path)}" unless Process.last_status.success?
+      check_ended(pid, lifetime, errors.path)
       reader.read
     end
   ensure
     reader&.close
+  end
+
+  # Flunk, with the stderr at +errors+, unless +pid+ ended within +lifetime+
+  # seconds and succeeded.
+  def check_ended(pid, lifetime, errors)
+    flunk "child never ended within #{lifetime} s:\n#{File.read(errors)}" unless finished_within?(pid, lifetime)
+    flunk "child failed (#{Process.last_status}):\n#{File.read(errors)}" unless Process.last_status.success?
   end
 
   # +script+ started as a child, its output going where +streams+ say. The

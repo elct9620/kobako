@@ -35,7 +35,7 @@ class TestE2EOverlayThreads < Minitest::Test
     print threads.map(&:value).inspect
   RUBY
 
-  # What the child prints, or +:deadlocked+ when it outlives MAX_LIFETIME.
+  # What the child prints.
   def run_child(*modes)
     run_ruby(CHILD, *modes.map(&:to_s))
   end

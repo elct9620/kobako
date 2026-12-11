@@ -37,6 +37,6 @@ module HeldMessageChild
     print [answers.include?(2), raised.is_a?(loud)].inspect
   RUBY
 
-  # What the child prints under +gvl+, or +:deadlocked+ past its lifetime.
+  # What the child prints under +gvl+.
   def run_held_message_child(gvl) = run_ruby(SCRIPT, gvl.to_s)
 end

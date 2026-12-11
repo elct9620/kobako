@@ -95,8 +95,7 @@ class TestE2EGvlTurns < Minitest::Test
 
   private
 
-  # What the main thread answers once the hog's guest started, or
-  # +:deadlocked+.
+  # What the main thread answers once the hog's guest started.
   def run_beside(hog, victim, hog_gvl: :hold, victim_gvl: :hold)
     run_ruby(CHILD, hog_gvl.to_s, hog.to_s, victim, victim_gvl.to_s, env: { "HOG" => HOGS.fetch(hog) })
   end
