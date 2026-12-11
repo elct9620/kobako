@@ -9,6 +9,7 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
   include ExportedSpans
+  include Handshake
 
   GET = 'Net::HTTP.new("127.0.0.1", %<port>d).get("%<path>s").code'
   NOT_FOUND = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n"
@@ -26,13 +27,19 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
     }, &block)
   end
 
+  # Open +script+ and wait for its process to end.
+  def open_to_its_end(sandbox, script)
+    waiter = sandbox.open("-e", script, in: :null, out: :capture, err: :capture).last
+    within("the end of the process running #{script.inspect}") { waiter.value }
+  end
+
   # A root span's exit code, status, and error type.
   def exit_of(root) = [root.attributes["process.exit.code"], root.status.code, root.attributes["error.type"]]
 
   # @behavior OB-115
   def test_a_process_root_span_carries_its_exit_status_and_fails_on_one_other_than_zero
     sandbox = Kobako::Sandbox.new(sample_rate: 1.0, subscribers: [@subscriber])
-    %w[0 3].each { |code| sandbox.open("-e", "exit #{code}", in: :null, out: :capture, err: :capture).last.value }
+    [0, 3].each { |code| open_to_its_end(sandbox, "exit #{code}") }
     sandbox.eval("3")
     roots = exporter.finished_spans.select { |span| span.name == "sandbox:invocation" }.map { |root| exit_of(root) }
 
