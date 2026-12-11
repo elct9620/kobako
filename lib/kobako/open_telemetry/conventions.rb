@@ -5,11 +5,13 @@ require "uri"
 module Kobako
   module OpenTelemetry
     # How each of kobako's spans reads in OpenTelemetry's semantic
-    # conventions. A span the conventions name stably takes their words:
+    # conventions. A name they hold at release candidate or stable is theirs:
     #
     #   net:http_request   an HTTP client span, named by its method
     #   net:connect        network.peer.address and network.peer.port of
     #                      the real address it dialed
+    #   sandbox:invocation process.exit.code of a Sandbox#open, failing on
+    #                      one other than 0, as a command's span does
     #
     # Every other span keeps kobako's words under the "kobako." prefix, and a
     # guest span keeps the guest's own.
@@ -17,6 +19,7 @@ module Kobako
       GUEST_SPAN = "guest:instrument"
       HTTP_REQUEST_SPAN = "net:http_request"
       CONNECT_SPAN = "net:connect"
+      ROOT_SPAN = "sandbox:invocation"
 
       # The keys kobako adds to a guest's exit, which the guest cannot write.
       KOBAKO_EXIT_KEYS = %i[forced dropped_fields].freeze
@@ -68,11 +71,21 @@ module Kobako
         end
       end
 
-      # The status an HTTP client span failed with, as its +error.type+.
-      def error_status_of(event)
-        status = event.payload[:status]
-        status.to_s if event.name == HTTP_REQUEST_SPAN && status.is_a?(Integer) && status >= 400
+      # The status a span failed with, as its +error.type+: an HTTP client
+      # span's from 400 up, or a process's exit status other than 0.
+      def error_status_of(event, execution)
+        case event.name
+        when HTTP_REQUEST_SPAN
+          status = event.payload[:status]
+          status.to_s if status.is_a?(Integer) && status >= 400
+        when ROOT_SPAN
+          code = exit_code_of(execution)
+          code.to_s if code&.nonzero?
+        end
       end
+
+      # A process's exit status, which its Execution holds as its value.
+      def exit_code_of(execution) = (execution.value if execution.verb == :open)
 
       def prefix(payload) = payload.compact.transform_keys { |key| "kobako.#{key}" }
 

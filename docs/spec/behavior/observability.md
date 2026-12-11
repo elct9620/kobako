@@ -38,7 +38,9 @@ A trace has a fixed room, so a long run can fill it. A full trace keeps its firs
 
 kobako ships one subscriber, which turns a trace into OpenTelemetry spans. A failure becomes an error status, as OpenTelemetry marks one. A `throw` is the host app's own flow, so its span stays unset, as OpenTelemetry's `in_span` leaves it.
 
-A span the semantic conventions name stably takes their words, as an HTTP request does. Any other keeps kobako's under the `kobako.` prefix. A span starts with what its entry carried, since a sampler reads only that.
+A name the semantic conventions hold at release candidate or stable is theirs, as an HTTP request's is. Any other keeps kobako's under the `kobako.` prefix. A span starts with what its entry carried, since a sampler reads only that.
+
+A process's root span carries its exit status as a command's span does, and fails on one other than 0.
 
 A guest span is the guest's own, so it keeps the guest's names under a tracer of its own.
 
@@ -1354,3 +1356,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a span the host app made current |
 | When | the host app opens a script inside that span |
 | Then | the `sandbox:invocation` span names no parent, since the process runs on a Thread of its own |
+
+## `OB-115` A process's root span carries its exit status
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-114`, `S-314` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber |
+| When | the host app opens scripts exiting with 0 and with 3, and evaluates a script answering 3 |
+| Then | each process's root span carries `process.exit.code`. The one of 3 has an error status and `error.type` `3`. The evaluation's root carries no code |

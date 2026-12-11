@@ -13,6 +13,7 @@ module Kobako
       GUEST_SPAN: String
       HTTP_REQUEST_SPAN: String
       CONNECT_SPAN: String
+      ROOT_SPAN: String
       KOBAKO_EXIT_KEYS: Array[Symbol]
       KNOWN_METHODS: Array[String]
       KNOWN_METHODS_VARIABLE: String
@@ -29,7 +30,9 @@ module Kobako
 
       def self?.exit_attributes_of: (Kobako::Event event) -> attributes
 
-      def self?.error_status_of: (Kobako::Event event) -> String?
+      def self?.error_status_of: (Kobako::Event event, Kobako::Execution execution) -> String?
+
+      def self?.exit_code_of: (Kobako::Execution execution) -> Integer?
 
       def self?.prefix: (Hash[Symbol, untyped] payload) -> attributes
 

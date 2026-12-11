@@ -172,12 +172,13 @@ An entry is kept only with room for its exit, so every span kept closes. A span 
 
 ## OpenTelemetry
 
-An event is kobako's own, so it follows no exporter's model. The subscriber kobako ships is the one place a trace takes OpenTelemetry's words. A span the semantic conventions name stably takes theirs, and any other keeps kobako's under `kobako.`.
+An event is kobako's own, so it follows no exporter's model. The subscriber kobako ships is the one place a trace takes OpenTelemetry's words. Most host apps read traces through OpenTelemetry, so a name its semantic conventions hold at release candidate or stable is theirs. Any other keeps kobako's under `kobako.`.
 
 | Span | Becomes | Why |
 |---|---|---|
 | `net:http_request` | a client span named by its method, with `http.request.method`, `server.address`, `server.port`, `url.full`, `http.response.status_code` | the HTTP conventions are stable, and a backend reads a dependency from them |
 | `net:connect` | `network.peer.address`, `network.peer.port` of the real address it dialed, and the guest's as `kobako.address` | the network conventions are stable, and name the socket the host holds |
+| a process's `sandbox:invocation` | `process.exit.code`, failing on one other than 0 with it as `error.type` | the attribute is a release candidate, and a command's span reads a status so |
 | a lookup, a filesystem call, the rest | `kobako.<key>` | their conventions are still in development |
 | a guest span | the guest's label and keys, under the tracer `kobako.guest` | the names are the guest's own |
 
@@ -193,5 +194,6 @@ A failure sets an error status, and `error.type` names what failed.
 |---|---|---|
 | an exception | its class | an `exception` event |
 | a response from 400 up | the status | nothing more |
+| a process's status other than 0 | the status | nothing more |
 
 The `exception` event carries no `exception.stacktrace`, since a trace's exception is a class and a message alone.

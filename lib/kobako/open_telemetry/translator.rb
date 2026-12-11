@@ -12,6 +12,8 @@ module Kobako
     #                                the class as "error.type"
     #   the run's usage              "kobako.usage.<field>" on the root span
     #   dropped_events               "kobako.dropped_events" on the root span
+    #   a process's exit status      "process.exit.code" on the root span, and a
+    #                                Status error when it is not 0
     #
     # A guest span is the guest's own, so it stands under the tracer
     # "kobako.guest" and no label passes for kobako's.
@@ -66,7 +68,7 @@ module Kobako
           span.add_event("exception", attributes: { "exception.type" => type, "exception.message" => message },
                                       timestamp: time_of(event))
         else
-          return unless (type = Conventions.error_status_of(event))
+          return unless (type = Conventions.error_status_of(event, @execution))
         end
         span.status = ::OpenTelemetry::Trace::Status.error(message.to_s)
         span.set_attribute("error.type", type)
@@ -75,6 +77,8 @@ module Kobako
       def annotate_root(span)
         attributes("kobako.usage", @execution.usage.to_h).each { |key, value| span.set_attribute(key, value) }
         span.set_attribute("kobako.dropped_events", @execution.dropped_events)
+        code = Conventions.exit_code_of(@execution)
+        span.set_attribute("process.exit.code", code) if code
       end
 
       # An attribute holds a scalar alone, so each nested Hash, as the usage's

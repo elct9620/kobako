@@ -26,6 +26,23 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
     }, &block)
   end
 
+  # A root span's exit code, status, and error type.
+  def exit_of(root) = [root.attributes["process.exit.code"], root.status.code, root.attributes["error.type"]]
+
+  # @behavior OB-115
+  def test_a_process_root_span_carries_its_exit_status_and_fails_on_one_other_than_zero
+    sandbox = Kobako::Sandbox.new(sample_rate: 1.0, subscribers: [@subscriber])
+    %w[0 3].each { |code| sandbox.open("-e", "exit #{code}", in: :null, out: :capture, err: :capture).last.value }
+    sandbox.eval("3")
+    roots = exporter.finished_spans.select { |span| span.name == "sandbox:invocation" }.map { |root| exit_of(root) }
+
+    assert_equal [[0, OpenTelemetry::Trace::Status::UNSET, nil], [3, OpenTelemetry::Trace::Status::ERROR, "3"],
+                  [nil, OpenTelemetry::Trace::Status::UNSET, nil]],
+                 roots,
+                 "a process exiting 0 or 3 must carry process.exit.code on its root span, the one of 3 failing with " \
+                 "error.type 3, while an evaluation answering 3 carries no exit code"
+  end
+
   # @behavior OB-073
   def test_a_response_of_404_marks_its_span_as_an_error_by_its_status
     with_answering_peers(NOT_FOUND) do |port, mock|
