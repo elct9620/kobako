@@ -12,11 +12,11 @@ The guest takes its arguments as `ruby` does. A program comes from `-e` or a pat
 
 mruby never sets `$!`, so a bare `abort` writes nothing before it ends with status 1.
 
-A process ends with a status, as `Process::Status` reads it. A trap or a deadline is no status of the script's own, so a status always means the script ended.
+A process ends with a status, as `Process::Status` reads it. A trap, a deadline, or a guest panic is no status of the script's own. So a status always means the script ended.
 
 ### Frontend parity
 
-A process runs beside its caller over live pipes, which the parity harness does not stage. Each frontend pins the scenarios its own surface shapes, such as its pipes, arguments, and status, in its own spelling. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap or a deadline raises from Ruby's waiter but rides Rust's `ExitStatus`, whose `code` is then `None`.
+A process runs beside its caller over live pipes, which the parity harness does not stage. Each frontend pins the scenarios its own surface shapes, such as its pipes, arguments, and status, in its own spelling. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap, a deadline, or a guest panic raises from Ruby's waiter and leaves Rust's `ExitStatus::code` `None`.
 
 ## Includes
 

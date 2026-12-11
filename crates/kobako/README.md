@@ -88,7 +88,7 @@ assert_eq!(status.execution().stdout(), b"HELLO");
 ```
 
 `Child::kill` stops a run the host gave up; `code()` is `None` for a run that
-trapped or was killed.
+trapped, panicked, or was killed.
 
 ## License
 

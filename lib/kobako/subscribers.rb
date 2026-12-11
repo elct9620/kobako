@@ -6,8 +6,9 @@ module Kobako
   # The subscribers a sampled run's trace reaches, and the share of runs a
   # Sandbox records, for every Sandbox that names none of its own. A
   # subscriber is any object answering <tt>emit(execution, error)</tt>,
-  # called in the caller's Ruby frame once each sampled run ends: +error+ is
-  # what the run raised, or +nil+.
+  # called once each sampled run ends, in the caller's Ruby frame, or on the
+  # waiter's Thread for a Sandbox#open: +error+ is what the run raised, or
+  # +nil+.
   class Subscribers # :nodoc:
     @list = [] # : Array[Kobako::Subscribers::subscriber]
     @list.freeze

@@ -927,7 +927,7 @@ impl ExitStatus {
 
 ## `ExitStatus::code`
 
-The status the script ended with, or none for a run that trapped.
+The status the script ended with, or none for a run that trapped, panicked, or was killed.
 
 ```rust
 impl ExitStatus {

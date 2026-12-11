@@ -156,10 +156,11 @@ filling while you write.
 | Ends with | `waiter.value` |
 |---|---|
 | the script's end | status 0 |
-| `exit` or `exit!` | the low byte of the status it gives: 0 for `true`, 1 for `false`; `exit!` past 125 traps |
+| `exit` or `exit!` | the low byte of its status; `true` is 0, `false` is 1 |
+| `exit!` whose low byte is past 125 | raises `TrapError` |
 | an exception escaping it, or a wrong argument | status 1, the message on the stderr |
 | no program named | status 2; the stdin is never the source |
-| a trap, a deadline, or what you raise into `waiter` | raises it, as `#eval` does |
+| a trap, a deadline, a memory budget, or what you raise into `waiter` | raises it, as `#eval` does |
 
 | Pitfall | What happens |
 |---|---|
