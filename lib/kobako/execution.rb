@@ -48,10 +48,10 @@ module Kobako
     # out of the sample.
     def started_at = @trace&.started_at
 
-    # Whether the run failed: +false+ on the Execution #eval, #run, or
-    # #open answered, +true+ on the one a raised error carries. A subscriber also
-    # reads +true+ for a run a callback ended by raising or throwing, though
-    # a throw hands it no error.
+    # Whether the run failed: +false+ on the Execution #eval or #run returned
+    # or a ProcessStatus carries, +true+ on the one a raised error carries. A
+    # subscriber also reads +true+ for a run a callback ended by raising or
+    # throwing, though a throw hands it no error.
     def failed? = @failed
 
     # What the guest wrote to stdout, up to +stdout_limit+ bytes: a UTF-8

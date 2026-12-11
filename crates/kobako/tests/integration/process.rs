@@ -219,7 +219,12 @@ fn a_scripts_exit_ends_with_the_status_it_gives() {
         let status = within("the process's end", move || {
             child.wait().expect("the run started")
         });
-        (status.code(), status.success())
+        let stderr = String::from_utf8_lossy(status.execution().stderr());
+        (
+            status.code(),
+            status.success(),
+            stderr.contains("RangeError"),
+        )
     };
 
     assert_eq!(
@@ -231,14 +236,14 @@ fn a_scripts_exit_ends_with_the_status_it_gives() {
             ended("exit(2**40)")
         ],
         [
-            (Some(3), false),
-            (Some(0), true),
-            (Some(1), false),
-            (Some(0), true),
-            (Some(1), false)
+            (Some(3), false, false),
+            (Some(0), true, false),
+            (Some(1), false, false),
+            (Some(0), true, false),
+            (Some(1), false, true)
         ],
         "ExitStatus::code of Sandbox::open running exit(3), exit(true), exit(false), raise SystemExit, and \
-         exit(2**40) must answer 3, 0, 1, 0, and 1, as CRuby's exit does"
+         exit(2**40) must answer 3, 0, 1, 0, and 1, only the last raising RangeError, as CRuby's exit does"
     );
 }
 

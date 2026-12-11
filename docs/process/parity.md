@@ -94,7 +94,7 @@ reified machinery carries the concept's own name.
 | Service | any object bound via `bind(path, object)`, duck-typed | a `Receiver` bound via `Sandbox::bind(path, object)` |
 | Yielder | `Kobako::Transport::Yielder`, internal, in the `&block` slot | `kobako::Yielder`, the `block` parameter of `Receiver::call` |
 | Block | never crosses; only the `block_given` flag travels | same; the wire contract is shared |
-| Execution | `Kobako::Execution`, from `#eval` / `#run` | `kobako::Execution`, from `eval` / `run` |
+| Execution | `Kobako::Execution`, from `#eval` / `#run`, or `ProcessStatus#execution` | `kobako::Execution`, from `eval` / `run`, or `ExitStatus::execution` |
 
 An SDK `Receiver` whose `responds_to_guest` denies every name is opaque.
 The Ruby Yielder stays internal so a Service method takes an ordinary

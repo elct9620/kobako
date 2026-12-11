@@ -154,7 +154,7 @@ class TestObservabilityOpenTelemetryProcess < Minitest::Test
       [span, @sandbox.open("-e", "1", in: :null, out: :capture, err: :capture).last]
     end
     assert waiter.join(Handshake::MAX_WAIT), "the process never ended within #{Handshake::MAX_WAIT} s"
-    root = exporter.finished_spans.find { |span| span.name == "sandbox:invocation" }
+    root = exporter.finished_spans.to_h { |span| [span.name, span] }.fetch("sandbox:invocation")
 
     assert_equal [false, OpenTelemetry::Trace::INVALID_SPAN_ID],
                  [root.trace_id == request.context.trace_id, root.parent_span_id],

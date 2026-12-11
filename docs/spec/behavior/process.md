@@ -321,4 +321,4 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | --- | --- |
 | Given | a host process with room for a pipe's two ends and no more |
 | When | the host app opens a script with its stdin piped and waits on it |
-| Then | the wait raises `Errno::EMFILE`, as `Open3.popen3` raises the host's refusal |
+| Then | the wait raises `Errno::EMFILE`, which `Open3.popen3` raises from its call. The run takes its ends on the waiter |

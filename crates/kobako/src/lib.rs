@@ -2,9 +2,9 @@
 //!
 //! The Rust counterpart of the Ruby gem's `Kobako::Sandbox`: one
 //! `Sandbox` per guest, Services bound under `MyService::KV` names,
-//! `eval` / `run` invocations returning an `Execution` — the record of
-//! one run, carrying the guest's answer (or a guest failure's `Error`),
-//! the output captures, and usage. Behavior parity with the Ruby
+//! `eval`, `run`, and `open` invocations settling into an `Execution` —
+//! the record of one run, carrying the guest's answer (or a guest
+//! failure's `Error`), the output captures, and usage. Behavior parity with the Ruby
 //! frontend is pinned by the differential harness in the repository's
 //! `test/parity/` suite; the API shape itself is deliberately idiomatic
 //! Rust, not a Ruby mirror.

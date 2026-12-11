@@ -2,8 +2,8 @@
 //!
 //! The Rust counterpart of `Kobako::Sandbox`: registrations and
 //! preloads fill the Catalog until the first invocation seals it, then
-//! `eval` / `run` execute on a fresh guest instance and return an
-//! `Execution` — the per-invocation record carrying the decoded value
+//! `eval`, `run`, and `open` execute on a fresh guest instance and settle
+//! into an `Execution` — the per-invocation record carrying the decoded value
 //! (or a guest failure's taxonomy `Error`), the output captures, and
 //! usage. Per-invocation state — the capability-Handle table and the
 //! observables — lives on that returned `Execution`, not on the reused

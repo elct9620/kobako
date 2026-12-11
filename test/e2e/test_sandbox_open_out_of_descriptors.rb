@@ -7,12 +7,13 @@ class TestE2ESandboxOpenOutOfDescriptors < Minitest::Test
   include DescriptorChild
 
   # Open a process with room for its stdin pipe's two ends and no more,
-  # printing the status it ended with or the class of what its wait raised.
+  # printing the status it ended with or the class of what its wait raised;
+  # #open itself raising fails the child.
   OPEN_WITH_ROOM_FOR_ONE_PIPE = <<~RUBY
     sandbox = Kobako::Sandbox.new(wasm_path: WASM)
     leave(2)
+    _, _, _, waiter = sandbox.open("-e", "1", out: :capture, err: :capture)
     begin
-      _, _, _, waiter = sandbox.open("-e", "1", out: :capture, err: :capture)
       print waiter.value.exitstatus
     rescue SystemCallError, IOError => e
       print e.class
