@@ -357,22 +357,32 @@ impl Verb {
     }
 }
 
-/// The guest's ends of the host pipes whose descriptors `fds` holds, one per
-/// standard stream or `nil` for none, each duplicated so the caller closes
-/// its own once the call returns.
-fn to_child_pipes(ruby: &Ruby, fds: RArray) -> Result<ChildPipes, MagnusError> {
-    let end = |index: isize| -> Result<Option<pipe_end::Owned>, MagnusError> {
-        let Some(fd) = fds.entry::<Option<i32>>(index)? else {
-            return Ok(None);
-        };
-        pipe_end::dup(fd)
-            .map(Some)
-            .map_err(|err| MagnusError::new(ruby.exception_io_error(), err.to_string()))
-    };
+/// The guest's ends of the host pipes `ios` holds, one IO per standard
+/// stream or `nil` for none, taken from the caller: each IO closes once its
+/// end is taken, before the run, as Open3 closes a child's ends once it has
+/// spawned, so no fork after the run inherits one.
+fn to_child_pipes(ruby: &Ruby, ios: RArray) -> Result<ChildPipes, MagnusError> {
+    let ios: Vec<Option<Value>> = (0..3)
+        .map(|index| ios.entry(index))
+        .collect::<Result<_, _>>()?;
+    let ends = ios
+        .iter()
+        .map(|io| {
+            io.map(|io| {
+                pipe_end::dup(io.funcall("fileno", ())?)
+                    .map_err(|err| MagnusError::new(ruby.exception_io_error(), err.to_string()))
+            })
+            .transpose()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for io in ios.into_iter().flatten() {
+        let _: Value = io.funcall("close", ())?;
+    }
+    let [stdin, stdout, stderr] = <[_; 3]>::try_from(ends).expect("three standard streams");
     Ok(ChildPipes {
-        stdin: end(0)?.map(std::io::PipeReader::from),
-        stdout: end(1)?.map(std::io::PipeWriter::from),
-        stderr: end(2)?.map(std::io::PipeWriter::from),
+        stdin: stdin.map(std::io::PipeReader::from),
+        stdout: stdout.map(std::io::PipeWriter::from),
+        stderr: stderr.map(std::io::PipeWriter::from),
     })
 }
 
@@ -555,9 +565,9 @@ impl Runtime {
         )
     }
 
-    /// Run the guest as a process from `argv`. `fds` holds, for each
-    /// standard stream, the descriptor of the guest's end of a host pipe, or
-    /// `nil` for none.
+    /// Run the guest as a process from `argv`. `ios` holds, for each standard
+    /// stream, the IO of the guest's end of a host pipe, which the run takes
+    /// and closes, or `nil` for none.
     fn main(
         &self,
         on_dispatch: Value,
@@ -565,10 +575,10 @@ impl Runtime {
         sampled: bool,
         setup: RArray,
         argv: Vec<String>,
-        fds: RArray,
+        ios: RArray,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
-        let pipes = to_child_pipes(&ruby, fds)?;
+        let pipes = to_child_pipes(&ruby, ios)?;
         self.invoke(
             on_dispatch,
             on_held,

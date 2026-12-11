@@ -30,6 +30,31 @@ class TestE2ESandboxOpenForked < Minitest::Test
     Process.wait(pid)
   RUBY
 
+  # A subscriber runs once the run ended, before the waiter returns, so the
+  # child it forks lives across the parent's read.
+  FORKED_FROM_SUBSCRIBER = <<~RUBY
+    require "kobako"
+    held, release = IO.pipe
+    forked = Queue.new
+    subscriber = Object.new
+    subscriber.define_singleton_method(:emit) do |_execution, _error|
+      forked << fork do
+        release.close
+        held.read
+        exit!(0)
+      end
+    end
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), sample_rate: 1.0,
+                                  subscribers: [subscriber])
+    _, stdout, _, waiter = sandbox.open("-e", "print 'hi'", in: :null, err: :capture)
+    pid = forked.pop
+    held.close
+    print stdout.read
+    release.close
+    waiter.value
+    Process.wait(pid)
+  RUBY
+
   def setup
     super
     require_fork
@@ -40,5 +65,12 @@ class TestE2ESandboxOpenForked < Minitest::Test
     assert_equal "73728", run_ruby(SCRIPT),
                  "Sandbox#open's stdout must read every byte and then the end while a child forked " \
                  "after the process ended still lives"
+  end
+
+  # @behavior PS-026
+  def test_a_child_forked_by_a_subscriber_holds_none_of_the_process_pipes
+    assert_equal "hi", run_ruby(FORKED_FROM_SUBSCRIBER),
+                 "Sandbox#open's stdout must read its output and then the end while a child a " \
+                 "subscriber forked once the process ended still lives"
   end
 end

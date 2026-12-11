@@ -84,7 +84,7 @@ module Kobako
       bool sampled,
       setup setup,
       Array[String] argv,
-      Array[Integer?] fds
+      Array[IO?] ios
     ) -> [Kobako::Snapshot, Kobako::Trace?]
 
     def profile: () -> Symbol

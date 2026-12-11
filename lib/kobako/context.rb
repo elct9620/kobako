@@ -107,13 +107,13 @@ module Kobako
       @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
     end
 
-    # Run the guest as a process from +argv+. +fds+ holds the descriptor of
-    # the guest's end of each standard stream's pipe, or +nil+ for none, and
-    # +piped_outputs+ names the outputs read through a pipe, which capture
-    # nothing.
-    def open(argv, fds, piped_outputs, subscribers) # :nodoc:
+    # Run the guest as a process from +argv+. +ends+ holds the guest's end of
+    # each standard stream's pipe, which the run takes and closes, or +nil+
+    # for none, and +piped_outputs+ names the outputs read through a pipe,
+    # which capture nothing.
+    def open(argv, ends, piped_outputs, subscribers) # :nodoc:
       invoke(:open, subscribers, piped_outputs: piped_outputs) do |on_held|
-        @runtime.main(dispatch_handler, on_held, !subscribers.nil?, setup, argv, fds)
+        @runtime.main(dispatch_handler, on_held, !subscribers.nil?, setup, argv, ends)
       end
     end
 

@@ -109,28 +109,76 @@ fn marks() -> MutexGuard<'static, Vec<std::os::fd::RawFd>> {
 
 /// A descriptor the process holds for itself, which a forked child closes as
 /// it starts, as POSIX's `FD_CLOFORK` marks one where Linux offers none. It
-/// drops before the descriptor closes, so no child closes a number the
-/// parent has since reused.
+/// closes and loses its mark under the marks' lock, as Linux closes and
+/// copies descriptors under one `file_lock`: a fork finds it marked or
+/// closed, and no child closes a number the parent has since reused.
 #[cfg(unix)]
-pub(crate) struct CloseOnFork(std::os::fd::RawFd);
+pub(crate) struct CloseOnFork<T: std::os::fd::AsRawFd> {
+    fd: std::os::fd::RawFd,
+    io: std::mem::ManuallyDrop<T>,
+}
 
 #[cfg(unix)]
-impl CloseOnFork {
-    pub(crate) fn new(fd: &impl std::os::fd::AsRawFd) -> Self {
+impl<T: std::os::fd::AsRawFd> CloseOnFork<T> {
+    pub(crate) fn new(io: T) -> Self {
         watch_forks();
-        let fd = fd.as_raw_fd();
+        let fd = io.as_raw_fd();
         marks().push(fd);
-        Self(fd)
+        Self {
+            fd,
+            io: std::mem::ManuallyDrop::new(io),
+        }
     }
 }
 
 #[cfg(unix)]
-impl Drop for CloseOnFork {
+impl<T: std::os::fd::AsRawFd> std::ops::Deref for CloseOnFork<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.io
+    }
+}
+
+#[cfg(unix)]
+impl<T: std::os::fd::AsRawFd> std::ops::DerefMut for CloseOnFork<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.io
+    }
+}
+
+#[cfg(unix)]
+impl<T: std::os::fd::AsRawFd> Drop for CloseOnFork<T> {
     fn drop(&mut self) {
         let mut fds = marks();
-        if let Some(at) = fds.iter().position(|&fd| fd == self.0) {
+        // SAFETY: dropped once, here, and never touched after.
+        unsafe { std::mem::ManuallyDrop::drop(&mut self.io) };
+        #[cfg(test)]
+        testing::closed_still_marked();
+        if let Some(at) = fds.iter().position(|&fd| fd == self.fd) {
             fds.swap_remove(at);
         }
+    }
+}
+
+#[cfg(all(unix, test))]
+pub(crate) mod testing {
+    use crate::sched::testing::PausePoint;
+
+    thread_local! {
+        static ON_CLOSED_STILL_MARKED: PausePoint = const { PausePoint::new() };
+    }
+
+    /// Runs `pause` the next time this thread has closed a `CloseOnFork`'s
+    /// descriptor and not yet dropped its mark, so a test holds it there.
+    pub(crate) fn on_closed_still_marked(pause: impl FnOnce() + 'static) {
+        ON_CLOSED_STILL_MARKED.with(|point| point.once(pause));
+    }
+
+    /// Where this thread has closed a `CloseOnFork`'s descriptor, its mark
+    /// not yet dropped.
+    pub(super) fn closed_still_marked() {
+        ON_CLOSED_STILL_MARKED.with(PausePoint::reach);
     }
 }
 
@@ -357,9 +405,8 @@ mod tests {
     fn a_forked_child_closes_what_close_on_fork_marks_alone() {
         let (marked, _marked_writer) = std::io::pipe().unwrap();
         let (unmarked, _unmarked_writer) = std::io::pipe().unwrap();
-        let _mark = CloseOnFork::new(&marked);
-        drop(CloseOnFork::new(&unmarked));
         let fds = [marked.as_raw_fd(), unmarked.as_raw_fd()];
+        let _marked = CloseOnFork::new(marked);
         let mut ends = [0; 2];
         // SAFETY: a pipe into two descriptors this test owns.
         assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0, "a pipe opens");
@@ -385,8 +432,44 @@ mod tests {
         assert_eq!(
             open,
             [0, 1],
-            "a forked child must start with a descriptor CloseOnFork marks closed, and one whose \
-             mark dropped still open"
+            "a forked child must start with a descriptor CloseOnFork marks closed, and one it \
+             does not mark still open"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fork_finds_a_dropping_close_on_fork_marked_or_closed() {
+        use std::sync::mpsc;
+
+        let (reader, _writer) = std::io::pipe().unwrap();
+        let fd = reader.as_raw_fd();
+        let marked = CloseOnFork::new(reader);
+        let (paused, at_pause) = mpsc::channel();
+        let (resume, on_resume) = mpsc::channel::<()>();
+        let dropping = std::thread::spawn(move || {
+            testing::on_closed_still_marked(move || {
+                paused.send(()).unwrap();
+                on_resume.recv().unwrap();
+            });
+            drop(marked);
+        });
+        at_pause
+            .recv_timeout(crate::sched::testing::MAX_WAIT)
+            .expect("the drop must reach the point between closing and unmarking");
+        // A fork takes the marks as `on_prepare` does; one taking them now
+        // must find the descriptor still marked, or already closed.
+        let seen = CLOSE_ON_FORK.try_lock().ok().map(|fds| {
+            // SAFETY: asking after a descriptor's flags changes nothing.
+            let open = unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1;
+            (fds.contains(&fd), open)
+        });
+        resume.send(()).unwrap();
+        dropping.join().unwrap();
+        assert!(
+            !matches!(seen, Some((false, true))),
+            "a fork while a host pipe's descriptor closes must find it marked or closed, never \
+             open and unmarked, or the child inherits the end"
         );
     }
 

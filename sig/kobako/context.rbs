@@ -26,7 +26,7 @@ module Kobako
 
     def prepare: () ?{ (Kobako::Context) -> void } -> void
 
-    def open: (Array[String] argv, Array[Integer?] fds, Array[Symbol] piped_outputs, Array[Kobako::Subscribers::subscriber]? subscribers) -> Kobako::Execution
+    def open: (Array[String] argv, Array[IO?] ends, Array[Symbol] piped_outputs, Array[Kobako::Subscribers::subscriber]? subscribers) -> Kobako::Execution
 
     type emitter = ^(Kobako::Snapshot snapshot, Kobako::Trace trace, Exception? exception) -> void
 

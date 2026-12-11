@@ -270,7 +270,7 @@ impl Drop for HostPipeFile {
 mod backend {
     use std::collections::VecDeque;
     use std::io::{self, PipeReader, PipeWriter, Read, Write};
-    use std::os::fd::OwnedFd;
+    use std::os::fd::{AsRawFd, OwnedFd, RawFd};
     use std::sync::{Arc, Weak};
 
     use mio::unix::pipe::{Receiver, Sender};
@@ -290,8 +290,7 @@ mod backend {
     /// The host pipe the reactor watches, which a forked child closes, as
     /// its parent's run alone writes or reads it.
     pub(super) struct Host {
-        _close_on_fork: CloseOnFork,
-        io: Io,
+        io: CloseOnFork<Io>,
         registration: Registration,
     }
 
@@ -300,15 +299,24 @@ mod backend {
         Write(Sender),
     }
 
+    impl AsRawFd for Io {
+        fn as_raw_fd(&self) -> RawFd {
+            match self {
+                Io::Read(receiver) => receiver.as_raw_fd(),
+                Io::Write(sender) => sender.as_raw_fd(),
+            }
+        }
+    }
+
     /// Have the reactor watch `end` for `pipe`, non-blocking from now on.
     pub(super) fn attach(pipe: &Arc<HostPipe>, end: HostEnd) -> io::Result<()> {
-        let mut io = match end {
+        let mut io = CloseOnFork::new(match end {
             HostEnd::Read(reader) => Io::Read(Receiver::from(OwnedFd::from(reader))),
             HostEnd::Write(writer) => Io::Write(Sender::from(OwnedFd::from(writer))),
-        };
+        });
         let reactor = Reactor::current()?;
         let ready = Arc::downgrade(pipe) as Weak<dyn Ready>;
-        let registration = match &mut io {
+        let registration = match &mut *io {
             Io::Read(receiver) => {
                 receiver.set_nonblocking(true)?;
                 reactor.register(receiver, ready, false)?
@@ -318,15 +326,7 @@ mod backend {
                 reactor.register(sender, ready, true)?
             }
         };
-        let close_on_fork = match &io {
-            Io::Read(receiver) => CloseOnFork::new(receiver),
-            Io::Write(sender) => CloseOnFork::new(sender),
-        };
-        pipe.state().host = Some(Host {
-            _close_on_fork: close_on_fork,
-            io,
-            registration,
-        });
+        pipe.state().host = Some(Host { io, registration });
         Ok(())
     }
 
@@ -344,7 +344,7 @@ mod backend {
         else {
             return;
         };
-        let moved = match &mut host.io {
+        let moved = match &mut *host.io {
             Io::Read(receiver) => fill(receiver, buffer, ended),
             Io::Write(sender) => drain(sender, buffer, ended),
         };
@@ -417,11 +417,7 @@ mod backend {
     /// `pipe_poll` sets EPOLLERR once no reader is left, where mio reports
     /// the reader's close apart from the write end's.
     fn hear_reader_gone(state: &mut State) {
-        let Some(Host {
-            io: Io::Write(sender),
-            ..
-        }) = &state.host
-        else {
+        let Some(Io::Write(sender)) = state.host.as_ref().map(|host| &*host.io) else {
             return;
         };
         if state.buffer.is_empty() && !state.ended && is_reader_gone(sender) {
@@ -441,7 +437,7 @@ mod backend {
 
     fn close(state: &mut State) {
         if let Some(mut host) = state.host.take() {
-            match &mut host.io {
+            match &mut *host.io {
                 Io::Read(receiver) => host.registration.deregister(receiver),
                 Io::Write(sender) => host.registration.deregister(sender),
             }
