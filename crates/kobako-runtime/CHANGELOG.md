@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.24.0...kobako-runtime-v0.25.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** name a process stream's setting Stdio, as std does
+
+### Features
+
+* **runtime:** let a guest file stand on a host pipe ([37b616b](https://github.com/elct9620/kobako/commit/37b616bb028d0d9a1acb8bedab79d3b245998835))
+* **runtime:** run the guest as a process through Entry::Main ([8e42e94](https://github.com/elct9620/kobako/commit/8e42e947b482603134764fe52f34dc452dcdb357))
+* **sandbox:** answer a guest's own exit as its status ([ba4bfe4](https://github.com/elct9620/kobako/commit/ba4bfe4a2ee3645f8d8d99f54cefd0922ca81bf7))
+
+
+### Bug Fixes
+
+* **io:** raise EPIPE from a write to an output the host app stopped reading ([c4c111f](https://github.com/elct9620/kobako/commit/c4c111f4c6fab2f302ab4e2bbd39b68d2a327823))
+* **observability:** reserve only the keys the host writes on a guest's span ([caab97c](https://github.com/elct9620/kobako/commit/caab97cfc6e8f70cd8d5f99c3c6854276e551773))
+* **runtime:** answer a host pipe's writes and polls as a Linux pipe does ([0995e0f](https://github.com/elct9620/kobako/commit/0995e0f221d54e766dc302ff423817b1a6b11edb))
+* **runtime:** answer a write past a capture's cap with EIO, as wasmtime-wasi does ([9e0fc79](https://github.com/elct9620/kobako/commit/9e0fc79a430f1622e10c97e7799263728cad90e5))
+* **runtime:** cancel a Windows host pipe's read on a pipe opened overlapped ([cf6db1c](https://github.com/elct9620/kobako/commit/cf6db1c4a313ffe3cc839764100b5804883d411f))
+* **runtime:** close a guest's host pipes in a forked child ([bc6cf6f](https://github.com/elct9620/kobako/commit/bc6cf6fd86fc6a23d1b3dd37cd915461eade3530))
+* **runtime:** leave a forked child no unmarked end of a process's pipes ([013c103](https://github.com/elct9620/kobako/commit/013c1032e1641665491b2e829b2ed6898edf207b))
+* **runtime:** let a ruleset bind a credential only to an https request ([1e82a54](https://github.com/elct9620/kobako/commit/1e82a540cf9fe65f573f4447017218b1e9c5f511))
+* **runtime:** let a Windows host pipe go once the guest closes its read end ([078d28d](https://github.com/elct9620/kobako/commit/078d28de386c51b156778fdcff66316de17ce95b))
+* **runtime:** let a Windows host pipe's write end learn its reader left ([f35ca42](https://github.com/elct9620/kobako/commit/f35ca426920be7dcb18b03509311dafc0007718f))
+* **runtime:** report a host pipe writable only with room for a PIPE_BUF write ([eebb835](https://github.com/elct9620/kobako/commit/eebb835f9662f20ed2a24565623f7d20e4ace962))
+* **runtime:** report a host pipe's write end failed once its reader closes ([8d33df2](https://github.com/elct9620/kobako/commit/8d33df2b08f38fd075c9db01c337bb9ae6b0901b))
+* **wasmtime:** offer a preview2 write to a pipe only what fits without waiting ([a44471b](https://github.com/elct9620/kobako/commit/a44471b1c978843248e6bac6ae97a37891df1e2d))
+* **wasmtime:** read a preview2 stream without waiting on a host pipe ([076dd94](https://github.com/elct9620/kobako/commit/076dd940f54ed1e52937f6561771893b26f4a980))
+
+
+### Code Refactoring
+
+* **sdk:** name a process stream's setting Stdio, as std does ([3e2584e](https://github.com/elct9620/kobako/commit/3e2584e6f9f8f65700b74e4048af4080f433e58a))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.23.1...kobako-runtime-v0.24.0) (2026-12-08)
 
 

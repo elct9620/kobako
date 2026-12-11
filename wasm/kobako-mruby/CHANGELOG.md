@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.24.0...kobako-mruby-v0.25.0) (2026-12-11)
+
+
+### Features
+
+* **guest:** end a process with the status its exit gives ([33f870a](https://github.com/elct9620/kobako/commit/33f870ab7ebdd71f662c18473f30c09f2a856fa2))
+* **guest:** run the guest as a process through a main downcall ([832098b](https://github.com/elct9620/kobako/commit/832098bfbf668bef83064c3af8c4d4178ff592be))
+
+
+### Bug Fixes
+
+* **guest:** end a process raising NoMemoryError itself with status 1 ([8703c4b](https://github.com/elct9620/kobako/commit/8703c4b277cb7c25c9d51d4ea3545753b34ab085))
+* **guest:** end a process with the status exit and exit! give, as ruby does ([b991dd4](https://github.com/elct9620/kobako/commit/b991dd4d0c88e66eec3ee18ec611b0d68fc76775))
+* **guest:** end with the low byte of an [@status](https://github.com/status) past an int ([f782af7](https://github.com/elct9620/kobako/commit/f782af762b705621720d51ae6da5b31d54ece117))
+* **guest:** end with the status SystemExit.new and exit give, as ruby does ([134811b](https://github.com/elct9620/kobako/commit/134811b7453d50631ac56c15869e26151d35ef22))
+* **guest:** fail a process the memory budget stops as eval fails ([250b7ef](https://github.com/elct9620/kobako/commit/250b7ef2823f25ec043a1e8ae6db75f2bd9a71ca))
+* **guest:** read a process's command line as ruby does ([107f6dd](https://github.com/elct9620/kobako/commit/107f6ddc2ce303e987d4ab0ea9b01c0af98b1999))
+* **guest:** read an escaping exit's status without asking the script ([4fd320c](https://github.com/elct9620/kobako/commit/4fd320c83dbafb8dc067d25a7d80367787ef2ff1))
+* **io:** write an error where ruby does, past a closed or rebound $stderr ([99bbb2c](https://github.com/elct9620/kobako/commit/99bbb2c7d4b004788fd4721461b6c4f1df0d028d))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.23.1...kobako-mruby-v0.24.0) (2026-12-08)
 
 

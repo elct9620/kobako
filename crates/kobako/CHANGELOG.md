@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.24.0...kobako-sdk-v0.25.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** name a process stream's setting Stdio, as std does
+
+### Features
+
+* **sandbox:** answer a guest's own exit as its status ([ba4bfe4](https://github.com/elct9620/kobako/commit/ba4bfe4a2ee3645f8d8d99f54cefd0922ca81bf7))
+* **sandbox:** name the verb that ran an invocation on its Execution ([93c90a1](https://github.com/elct9620/kobako/commit/93c90a1718ef7f321bbf8c6678e8f3ac7193d3b7))
+* **sdk:** run the guest as a process through Sandbox::open ([561941f](https://github.com/elct9620/kobako/commit/561941f726222823730d8bb5d813d293cb3697e6))
+
+
+### Bug Fixes
+
+* **guest:** fail a process the memory budget stops as eval fails ([250b7ef](https://github.com/elct9620/kobako/commit/250b7ef2823f25ec043a1e8ae6db75f2bd9a71ca))
+* **sandbox:** refuse a process argument holding a NUL byte ([c79c87f](https://github.com/elct9620/kobako/commit/c79c87f9c0d03ccb34f820852c7de74dba29bfa8))
+
+
+### Code Refactoring
+
+* **sdk:** name a process stream's setting Stdio, as std does ([3e2584e](https://github.com/elct9620/kobako/commit/3e2584e6f9f8f65700b74e4048af4080f433e58a))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.23.1...kobako-sdk-v0.24.0) (2026-12-08)
 
 

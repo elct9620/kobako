@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-json-v0.24.0...kobako-json-v0.25.0) (2026-12-11)
+
+
+### Miscellaneous Chores
+
+* **kobako-json:** Synchronize kobako crates versions
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-json-v0.23.1...kobako-json-v0.24.0) (2026-12-08)
 
 

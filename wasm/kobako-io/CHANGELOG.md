@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.24.0...kobako-io-v0.25.0) (2026-12-11)
+
+
+### Features
+
+* **io:** end a process with abort, as ruby does ([30cf14f](https://github.com/elct9620/kobako/commit/30cf14f314f5b9949b3c153309a9f198b4e0a88c))
+* **io:** let the guest read its standard input ([1411e64](https://github.com/elct9620/kobako/commit/1411e64763ecaf8051e6a1ca0fd98c1dd3d5fd62))
+
+
+### Bug Fixes
+
+* **io:** keep a copy of an IO off a file later opened under its number ([6cf20a4](https://github.com/elct9620/kobako/commit/6cf20a4f687f14522eb253eccf20faa982d44e8b))
+* **io:** keep a standard descriptor open once its stream closes, as ruby does ([bc7edcb](https://github.com/elct9620/kobako/commit/bc7edcb471bfae14437bc5fe870a4f1447e66720))
+* **io:** let a script close its standard output, as ruby does ([a4343ed](https://github.com/elct9620/kobako/commit/a4343edb95a7e0aa64cd9dc82f64bb6d75eb178d))
+* **io:** let the Kernel readers read the files ARGV names, as ARGF does ([26cfa32](https://github.com/elct9620/kobako/commit/26cfa32719f02ed82392ea125cb93bc115c84fea))
+* **io:** raise EPIPE from a write to an output the host app stopped reading ([c4c111f](https://github.com/elct9620/kobako/commit/c4c111f4c6fab2f302ab4e2bbd39b68d2a327823))
+* **io:** read an exit status through to_int, as CRuby does ([3c15777](https://github.com/elct9620/kobako/commit/3c157776cda987ffe40daa329cad67fad166b686))
+* **io:** switch the Kernel readers to a file ARGV names after a stdin read ([9c81c05](https://github.com/elct9620/kobako/commit/9c81c0508ff6fe6a4ed6ffca4fc979d6cdd90d7f))
+* **io:** write an error where ruby does, past a closed or rebound $stderr ([99bbb2c](https://github.com/elct9620/kobako/commit/99bbb2c7d4b004788fd4721461b6c4f1df0d028d))
+* **runtime:** answer a write past a capture's cap with EIO, as wasmtime-wasi does ([9e0fc79](https://github.com/elct9620/kobako/commit/9e0fc79a430f1622e10c97e7799263728cad90e5))
+
 ## [0.24.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.23.1...kobako-io-v0.24.0) (2026-12-08)
 
 
