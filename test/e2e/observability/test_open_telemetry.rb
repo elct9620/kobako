@@ -62,16 +62,6 @@ class TestObservabilityOpenTelemetry < Minitest::Test
                  "a run evaluated inside the Host App's current span must join its trace as that span's child"
   end
 
-  # @behavior OB-114
-  def test_a_process_root_span_starts_a_trace_of_its_own
-    captured = { in: :null, out: :capture, err: :capture }
-    request, waiter = @provider.tracer("host").in_span("request") { |span| [span, sandbox.open(**captured).last] }
-    assert waiter.join(Handshake::MAX_WAIT), "the process never ended within #{Handshake::MAX_WAIT} s"
-
-    refute_equal request.context.trace_id, spans.fetch("sandbox:invocation").trace_id,
-                 "a run Sandbox#open started inside the Host App's current span must start a trace of its own"
-  end
-
   # @behavior OB-031
   def test_a_failed_runs_root_span_carries_an_error_status_and_an_exception_event
     assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }
@@ -143,5 +133,32 @@ class TestObservabilityOpenTelemetry < Minitest::Test
     assert_includes run_ruby(WITHOUT_API), "opentelemetry-api",
                     "building Kobako::OpenTelemetry::Subscriber where opentelemetry-api cannot load must raise a " \
                     "LoadError naming that gem"
+  end
+end
+
+# E2E — the trace a run Sandbox#open starts: its own, since the process runs
+# on a Thread of its own, apart from the Host App's current span.
+class TestObservabilityOpenTelemetryProcess < Minitest::Test
+  include E2eGuestHelper
+  include ExportedSpans
+
+  def setup
+    @provider = exporting_provider
+    subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider)
+    @sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [subscriber])
+  end
+
+  # @behavior OB-114
+  def test_a_process_root_span_starts_a_trace_of_its_own
+    request, waiter = @provider.tracer("host").in_span("request") do |span|
+      [span, @sandbox.open("-e", "1", in: :null, out: :capture, err: :capture).last]
+    end
+    assert waiter.join(Handshake::MAX_WAIT), "the process never ended within #{Handshake::MAX_WAIT} s"
+    root = exporter.finished_spans.find { |span| span.name == "sandbox:invocation" }
+
+    assert_equal [false, OpenTelemetry::Trace::INVALID_SPAN_ID],
+                 [root.trace_id == request.context.trace_id, root.parent_span_id],
+                 "a run Sandbox#open started inside the Host App's current span must start a trace of its own, " \
+                 "its root span naming no parent"
   end
 end

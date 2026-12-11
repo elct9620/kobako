@@ -8,11 +8,13 @@ class TestE2EIoArgf < Minitest::Test
   include E2eGuestHelper
   include Handshake
 
-  # A guest reading through the Kernel readers: a line with what ARGV holds
-  # then, every line left, and what readline raises at the end.
+  # A guest reading through the Kernel readers, each read beside what ARGV
+  # holds after it, and what readline raises at the end.
   ARGF_SCRIPT = <<~RUBY
     p [gets, ARGV]
-    p readlines
+    p [gets, ARGV]
+    p [readline, ARGV]
+    p [readlines, ARGV]
     begin; readline; rescue EOFError => e; p e.class; end
   RUBY
 
@@ -23,7 +25,8 @@ class TestE2EIoArgf < Minitest::Test
 
   # @behavior IO-078
   def test_the_kernel_readers_read_the_files_argv_names
-    assert_equal %(["a1\\n", ["-", "/data/b"]]\n["a2\\n", "s1\\n", "b1\\n"]\nEOFError\n),
+    assert_equal %(["a1\\n", ["-", "/data/b"]]\n["a2\\n", ["-", "/data/b"]]\n["s1\\n", ["/data/b"]]\n) +
+                 %([["b1\\n"], []]\nEOFError\n),
                  output_of(ARGF_SCRIPT, "/data/a", "-", "/data/b", stdin: "s1\n"),
                  "Sandbox#open with files and - after the program must let gets, readlines, and readline read " \
                  "each file in turn and - from the standard input, shifting ARGV as each opens, as CRuby's ARGF"

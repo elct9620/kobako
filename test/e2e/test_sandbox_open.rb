@@ -164,14 +164,24 @@ class TestE2ESandboxOpen < Minitest::Test
 
   # @behavior PS-011
   def test_a_wait_on_a_pipe_counts_as_an_io_delay
+    waiting, status = waiting_and_status_of_a_stdin_reader
+
+    assert_equal [1, true], [waiting, status.execution.usage.delays[:io][:count] >= 1],
+                 "Sandbox#open of a script waiting on its stdin must count it in :waiting_runs while it waits, " \
+                 "and count the wait as an :io delay"
+  end
+
+  private
+
+  # The :waiting_runs a script reading its stdin leaves once it waits, and
+  # its status once the stdin closes.
+  def waiting_and_status_of_a_stdin_reader
     target = sandbox
     stdin, stdout, _, waiter = target.open("-e", "$stdin.read", err: :capture)
     wait_until_run_waits("the process neither waited on its stdin nor ended", target, waiter)
+    waiting = target.stat(:waiting_runs)
     stdin.close
-    status = within("the process's end once its stdin closed") { waiter.value }
-
-    assert_operator status.execution.usage.delays[:io][:count], :>=, 1,
-                    "Sandbox#open of a script waiting on its stdin must count the wait as an :io delay"
+    [waiting, within("the process's end once its stdin closed") { waiter.value }]
   ensure
     stdout&.close
   end

@@ -111,8 +111,10 @@ class TestE2EIoStdin < Minitest::Test
 
   # @behavior IO-075
   def test_select_waits_on_the_standard_input
-    assert_equal "hi", output_of("hi", "IO.select([STDIN]) && print(STDIN.read)", once_waiting: true),
-                 "IO.select on STDIN through Sandbox#open must wait until the Host App writes, then answer it ready"
+    script = "p IO.select([STDIN], nil, nil, 0); IO.select([STDIN]) && print(STDIN.read)"
+    assert_equal "nil\nhi", output_of("hi", script, once_waiting: true),
+                 "IO.select on STDIN through Sandbox#open must answer nil before the Host App writes, " \
+                 "then wait until it writes and answer it ready"
   end
 
   private
