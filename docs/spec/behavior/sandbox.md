@@ -3149,3 +3149,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a sandbox with an entrypoint loaded |
 | When | the host app evaluates a script, runs the entrypoint, opens a script, and evaluates one that raises |
 | Then | each execution names its verb: `eval`, `run`, `open`, and `eval` on the raised error's execution |
+
+## `S-315` A process waits for a guest thread as any run
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-287` |
+| relates | `PS-011` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose guest threads each carry a run standing in a Service, and a run waiting for one |
+| When | the host app opens a process on it, and then those runs end |
+| Then | `Sandbox#stat(:waiting_runs)` counts the process beside the run. The process ends with status 0 once a guest thread is free |

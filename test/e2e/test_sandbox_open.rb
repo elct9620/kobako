@@ -138,17 +138,6 @@ class TestE2ESandboxOpen < Minitest::Test
                  "Sandbox#open with every stream piped must leave the Execution's stdout and stderr nil"
   end
 
-  # @behavior PS-009
-  def test_a_process_past_its_timeout_raises_from_the_waiter
-    stdin, stdout, stderr, waiter = sandbox(timeout: 0.2).open("-e", "$stdin.read")
-
-    assert_raises(Kobako::TimeoutError, "Sandbox#open waiting on a stdin never closed must raise at its timeout") do
-      within("the process's end at its timeout") { waiter.value }
-    end
-  ensure
-    [stdin, stdout, stderr].each { |io| io&.close }
-  end
-
   # @behavior PS-010
   def test_the_block_receives_the_context_before_the_process_starts
     store = Struct.new(:answer).new("filled")
@@ -257,6 +246,29 @@ end
 # Sandbox#open's caps and arguments, as the guest meets them.
 class TestE2ESandboxOpenBounds < Minitest::Test
   include ProcessConversation
+
+  # @behavior PS-009
+  def test_a_process_past_its_timeout_raises_from_the_waiter
+    stdin, stdout, stderr, waiter = sandbox(timeout: 0.2).open("-e", "$stdin.read")
+
+    assert_raises(Kobako::TimeoutError, "Sandbox#open waiting on a stdin never closed must raise at its timeout") do
+      within("the process's end at its timeout") { waiter.value }
+    end
+  ensure
+    [stdin, stdout, stderr].each { |io| io&.close }
+  end
+
+  # @behavior PS-030
+  def test_a_process_writing_to_an_output_never_read_raises_at_its_timeout
+    stdin, stdout, stderr, waiter = sandbox(timeout: 0.2).open("-e", "$stdout.write('y' * 1_000_000)", in: :null)
+
+    assert_raises(Kobako::TimeoutError,
+                  "Sandbox#open writing more than a pipe holds to a stdout never read must raise at its timeout") do
+      within("the process's end at its timeout") { waiter.value }
+    end
+  ensure
+    [stdin, stdout, stderr].each { |io| io&.close }
+  end
 
   # @behavior PS-027
   def test_a_process_the_memory_budget_stops_raises_as_eval_does

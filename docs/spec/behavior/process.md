@@ -334,3 +334,15 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a host app aborting on any thread's exception, and a sandbox with a short timeout |
 | When | the host app opens a script waiting on its stdin, and never closes it |
 | Then | the caller's thread runs on, and the waiter's value raises `Kobako::TimeoutError`, as `Process.detach`'s waiter never takes the host app down |
+
+## `PS-030` A process writing to an output never read raises at its timeout
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-009`, `PS-013` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox with a short timeout |
+| When | the host app opens a script writing more than a pipe holds to its stdout, and never reads it |
+| Then | the guest's write waits, and the waiter's value raises `Kobako::TimeoutError`, as a Linux pipe's writer waits for room |

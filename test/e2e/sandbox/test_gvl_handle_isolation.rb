@@ -95,6 +95,22 @@ class TestE2EGvlHandleIsolation < Minitest::Test
       end
   end
 
+  # @behavior RT-448
+  # The same isolation over #open: each Thread's process prints the owners
+  # it resolved, under that invocation's ctx.bind identity.
+  def test_release_shared_sandbox_isolates_per_process_identity
+    shared = shared_sandbox
+
+    concurrent_rounds(->(_tid) { shared }) { |sandbox, tid| open_with_identity(sandbox, tid) }
+      .each do |tid, rounds|
+        rounds.each do |owners|
+          assert_equal [tid] * HANDLES, owners,
+                       "each Thread sharing one Sandbox must see only its own per-invocation ctx.bind " \
+                       "identity through #open — a foreign owner is a cross-invocation misdelivery"
+        end
+      end
+  end
+
   private
 
   # Run ROUNDS invocations on THREADS Threads; +provider+ yields the Sandbox
@@ -137,11 +153,18 @@ class TestE2EGvlHandleIsolation < Minitest::Test
     end
   end
 
-  def eval_with_identity(sandbox, program, tid)
-    sandbox.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
+  # The block filling Vault::Mint with Tokens +tid+ owns, for one invocation.
+  def identity(tid) = ->(ctx) { ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }
+
+  def eval_with_identity(sandbox, program, tid) = sandbox.eval(program, &identity(tid)).value
+
+  def open_with_identity(sandbox, tid)
+    program = "print (0...#{HANDLES}).map { Vault::Owner.call(Vault::Mint.call) }.join(',')"
+    _, stdout, _, waiter = sandbox.open("-e", program, in: :null, err: :capture, &identity(tid))
+    stdout.read.split(",").map(&:to_i).tap { waiter.value }
+  ensure
+    stdout&.close
   end
 
-  def run_with_identity(sandbox, tid)
-    sandbox.run(:Worker, HANDLES) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
-  end
+  def run_with_identity(sandbox, tid) = sandbox.run(:Worker, HANDLES, &identity(tid)).value
 end

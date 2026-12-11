@@ -372,6 +372,34 @@ fn a_process_past_its_timeout_fails_its_status() {
     );
 }
 
+// @behavior PS-030
+#[test]
+fn a_process_writing_to_an_output_never_read_fails_its_status() {
+    let mut options = Options::default();
+    options.limits.timeout = Some(Duration::from_millis(200));
+    let Some(sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    let mut child = sandbox
+        .open(["-e", "$stdout.write('y' * 1_000_000)"])
+        .stdin(Stdio::Null)
+        .stderr(Stdio::Capture)
+        .spawn()
+        .expect("the process starts");
+    let status = within("the process's end past its timeout", move || {
+        let unread = child.stdout.take();
+        let status = child.wait().expect("the run started");
+        drop(unread);
+        status
+    });
+
+    assert!(
+        matches!(status.execution().payload(), Err(Error::Timeout(_))),
+        "Sandbox::open of a script writing more than a pipe holds to a stdout never read must fail its status \
+         with Timeout past a 200 ms timeout; got {status:?}"
+    );
+}
+
 // @behavior PS-027
 #[test]
 fn a_process_the_memory_budget_stops_fails_its_status_as_eval_does() {

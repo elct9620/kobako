@@ -22,6 +22,18 @@ class TestE2EGuestThreads < Minitest::Test
     print [standing.threads.size >= 2, waiting, arrived, started, answers].inspect
   RUBY
 
+  # A process opened while a run already waits for a guest thread waits
+  # beside it, the child reaching the print only once the Sandbox counts both.
+  OPEN_WAITS_CHILD = <<~RUBY
+    sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: :release)
+    standing = HoldsRuns.new(sandbox)
+    waiter = standing.fill
+    _, stdout, _, process = sandbox.open("-e", "print Host::Stand.call", in: :null, err: :capture)
+    sleep 0.001 until sandbox.stat(:waiting_runs) == 2
+    standing.release_all(more: 2)
+    print [stdout.read, process.value.exitstatus, waiter.value].inspect
+  RUBY
+
   # The child keeps to the CPUs its first argument names before it runs
   # anything, so the process counts those as its own.
   CPUS_CHILD = <<~RUBY
@@ -58,6 +70,13 @@ class TestE2EGuestThreads < Minitest::Test
     assert_equal "[true, 1, true, 0, [1]]", run_guest_threads_child(WAITS_CHILD, "release"),
                  "Sandbox#stat(:waiting_runs) must answer 1 while a Sandbox#eval waits for a guest thread, and " \
                  "0 once that run reached its Service"
+  end
+
+  # @behavior S-315
+  def test_a_process_waits_for_a_guest_thread_as_any_run
+    assert_equal '["1", 0, 1]', run_guest_threads_child(OPEN_WAITS_CHILD, "release"),
+                 "Sandbox#open while every guest thread carries a run and a Sandbox#eval waits must count as a " \
+                 "second run waiting, then reach its Service and end with status 0 once guest threads are free"
   end
 
   private
