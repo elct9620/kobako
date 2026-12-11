@@ -152,9 +152,10 @@ module Kobako
     # A run the host app ended from a callback, by raising or throwing, never
     # returns its Snapshot, so the runtime hands it here, with its trace,
     # once the run has ended and before what ended it is raised again.
-    def held_emitter(subscribers)
+    def held_emitter(subscribers, piped_outputs)
       lambda do |snapshot, trace, exception|
-        execution = Settlement.new(snapshot, trace, @handles).execution(nil, failed: true)
+        settlement = Settlement.new(snapshot, trace, @handles, piped_outputs: piped_outputs)
+        execution = settlement.execution(nil, failed: true)
         Subscribers.emit_held(subscribers, execution, exception)
       end
     end
@@ -163,7 +164,7 @@ module Kobako
     # Execution, reaches no subscriber, and gains only the verb prefix.
     def invoke(verb, subscribers, entrypoint: nil, piped_outputs: [])
       begin
-        snapshot, trace = yield(subscribers && held_emitter(subscribers))
+        snapshot, trace = yield(subscribers && held_emitter(subscribers, piped_outputs))
       rescue Kobako::TrapError => e
         Settlement.raise_with_verb(e, verb)
       end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/sampled_subscribers"
 
 # A Sandbox of the bundled guest, and a whole conversation with a process.
 module ProcessConversation
@@ -170,17 +171,41 @@ class TestE2ESandboxOpen < Minitest::Test
   ensure
     stdout&.close
   end
+end
 
-  # @behavior PS-012
-  def test_raising_into_the_waiter_ends_the_process
-    target = sandbox(timeout: 30)
+# How a process ends once the Host App raises into its waiter.
+class TestE2ESandboxOpenEnded < Minitest::Test
+  include ProcessConversation
+
+  # Open a process waiting on its stdin on +target+, raise Interrupt into
+  # its waiter once it waits, and answer the streams and the waiter.
+  def interrupted(target)
     stdin, stdout, stderr, waiter = target.open("-e", "$stdin.read")
     wait_until_run_waits("the process neither waited on its stdin nor ended", target, waiter)
     waiter.raise(Interrupt)
+    [stdin, stdout, stderr, waiter]
+  end
+
+  # @behavior PS-012
+  def test_raising_into_the_waiter_ends_the_process
+    stdin, stdout, stderr, waiter = interrupted(sandbox(timeout: 30))
 
     assert_raises(Interrupt, "raising into Sandbox#open's waiter must end the process at once with what was raised") do
       waiter.join(MAX_WAIT)
     end
+  ensure
+    [stdin, stdout, stderr].each { |io| io&.close }
+  end
+
+  # @behavior PS-008
+  def test_a_piped_output_is_absent_from_an_ended_process_execution
+    records = SampledSubscribers::KeepsRecords.new
+    stdin, stdout, stderr, waiter = interrupted(sandbox(timeout: 30, sample_rate: 1.0, subscribers: [records]))
+    assert_raises(Interrupt) { waiter.join(MAX_WAIT) }
+    execution, = records.emits.first
+
+    assert_equal [nil, nil], [execution.stdout, execution.stderr],
+                 "a subscriber of a Sandbox#open the Host App ended must see piped stdout and stderr nil"
   ensure
     [stdin, stdout, stderr].each { |io| io&.close }
   end
