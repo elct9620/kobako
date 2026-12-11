@@ -82,7 +82,7 @@ times a fixed size. A host app adds them up for one run's worst case.
 | a header list, an unsent request | `open_file_limit` | 128 KiB |
 | a TLS session | `open_connection_limit` | rustls's bounded buffers |
 | a listing | `open_file_limit` | the directory's names |
-| a stream `#open` pipes | up to three | 64 KiB, an output's kept past the run until the host app reads it |
+| a stream `#open` pipes | up to three | 64 KiB, an output's past the run until the host app reads or closes it |
 | a name's virtual addresses | the run | 131070 addresses |
 | one host call's copy of guest data | one at a time | `memory_limit`, or 128 MiB with none |
 
@@ -100,7 +100,7 @@ places.
 | Held by the run | Counts | The host holds |
 |---|---|---|
 | the standard three and the root | 1 each | — |
-| a standard stream `#open` pipes | 1, as above | its pipe end, an output's past the run until the host app reads it |
+| a standard stream `#open` pipes | 1, as above | its pipe end, an output's until the host app reads or closes it |
 | a file, a socket, an HTTP request, a lookup | 1 each | — |
 | an overlay directory | 1 | a directory for each `Bind` layer holding it |
 | a connection closed with bytes unsent | 0 | its socket and its place in `open_connection_limit`, until the peer takes them |

@@ -168,7 +168,8 @@ filling while you write.
 | a piped output never read | the guest's write waits until `timeout` |
 | a callback reading the caller's thread locals | sees the waiter's, which are empty; pass state through `ctx.bind` |
 
-A service, a mount block, and a network policy all run on the waiter.
+A service, a mount's block, a Ruby filesystem, and an egress entry's policy
+or credential all run on the waiter.
 `Fiber[]` storage carries over, as `Thread.new` copies it.
 
 ## Rust SDK

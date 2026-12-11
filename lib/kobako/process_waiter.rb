@@ -4,7 +4,8 @@ module Kobako
   # The Thread Sandbox#open answers as its waiter. A run's failure stays on
   # the waiter and raises from #join and #value alone, so
   # Thread.abort_on_exception never carries it to the Host App's main Thread,
-  # as Process.detach's Process::Waiter never takes it down.
+  # as Process.detach's Process::Waiter never takes it down. So #status
+  # answers +false+ once the run ended, a failed one included.
   class ProcessWaiter < Thread # :nodoc:
     def initialize
       super do
