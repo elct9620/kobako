@@ -35,11 +35,34 @@ use crate::error::{Error, Failure};
 use crate::handles::{HandleTable, Handles};
 use crate::receiver::Receiver;
 
+/// The `Sandbox` method that ran an invocation, so a reader takes its value
+/// as what that method answers, as a process's exit status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Verb {
+    Eval,
+    Run,
+    Open,
+}
+
+impl Verb {
+    /// The verb `entry` is run by.
+    pub(crate) fn of(entry: &kobako_runtime::runtime::Entry<'_>) -> Self {
+        use kobako_runtime::runtime::Entry;
+        match entry {
+            Entry::Eval { .. } => Self::Eval,
+            Entry::Run { .. } => Self::Run,
+            Entry::Main { .. } => Self::Open,
+        }
+    }
+}
+
 /// The frozen result of one `eval` / `run`: the guest-level `outcome`
 /// plus the run's captures, `usage`, and the Handle table its result
 /// resolves against. Owned by the caller and independent of the
 /// `Sandbox`, so it survives concurrent invocations unchanged.
 pub struct Execution {
+    verb: Verb,
     outcome: Result<Vec<u8>, Error>,
     // Reached through `resolve`, which takes the id the outcome carried:
     // finding that id is the schema's job, reaching the object is not.
@@ -54,6 +77,7 @@ impl Execution {
     /// `captures` is the run's stdout and stderr, in that order; `trace` its
     /// trace, `None` for a run left out of the sample.
     pub(crate) fn new(
+        verb: Verb,
         outcome: Result<Vec<u8>, Error>,
         handles: Arc<Mutex<HandleTable>>,
         (stdout, stderr): (Capture, Capture),
@@ -61,6 +85,7 @@ impl Execution {
         trace: Option<Trace>,
     ) -> Self {
         Execution {
+            verb,
             outcome,
             handles,
             stdout,
@@ -68,6 +93,11 @@ impl Execution {
             usage,
             trace,
         }
+    }
+
+    /// The `Sandbox` method that ran it.
+    pub fn verb(&self) -> Verb {
+        self.verb
     }
 
     /// The run's events, oldest first; `None` for a run its Sandbox's
@@ -210,6 +240,7 @@ mod tests {
             .alloc(object)
             .expect("the first id is far below the cap");
         let execution = Execution::new(
+            Verb::Eval,
             Ok(Vec::new()),
             table,
             (Capture::default(), Capture::default()),

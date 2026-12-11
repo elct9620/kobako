@@ -24,7 +24,7 @@ use kobako_wasmtime::{Config, Driver};
 use crate::catalog::Catalog;
 use crate::dispatch::CatalogHandler;
 use crate::error::{exception_of_trap, ArgumentKind, Error, SetupError};
-use crate::execution::{classify, Execution};
+use crate::execution::{classify, Execution, Verb};
 use crate::extension::{unresolved, Extension, Extensions};
 use crate::handles::HandleTable;
 use crate::payload::RunPayload;
@@ -432,7 +432,8 @@ struct Invocation {
 impl Invocation {
     /// Run `entry`; a run that never started drops its trace.
     fn run(self, entry: Entry<'_>) -> Result<Execution, Error> {
-        let verb = entry.verb();
+        let verb = Verb::of(&entry);
+        let name = entry.verb();
         let buffer = self.sampled.then(|| Arc::new(TraceBuffer::new()));
         let root = buffer
             .as_ref()
@@ -447,11 +448,11 @@ impl Invocation {
         )?;
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&snapshot, verb));
+                buffer.exit(root, &root_exit_of(&snapshot, name));
             }
             buffer.finish()
         });
-        Ok(execution(snapshot, self.handles, verb, trace))
+        Ok(execution(snapshot, self.handles, verb, name, trace))
     }
 }
 
@@ -470,15 +471,17 @@ fn open_catalog(registry: &mut Mutex<Registry>) -> Result<&mut Catalog, Error> {
 fn execution(
     snapshot: Snapshot,
     handles: Arc<Mutex<HandleTable>>,
-    verb: &str,
+    verb: Verb,
+    name: &str,
     trace: Option<Trace>,
 ) -> Execution {
     let outcome = match snapshot.completion {
-        Completion::Outcome(outcome) => classify(outcome, verb),
+        Completion::Outcome(outcome) => classify(outcome, name),
         Completion::Exit(status) => Err(Error::Exit(status)),
         Completion::Trap(trap) => Err(trap.into()),
     };
     Execution::new(
+        verb,
         outcome,
         handles,
         (snapshot.stdout, snapshot.stderr),

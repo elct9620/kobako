@@ -1,13 +1,16 @@
 module Kobako
   class Execution
+    type verb = :eval | :run | :open
+
+    attr_reader verb: verb
     attr_reader value: untyped
     attr_reader usage: Kobako::Usage
 
     def initialize: (
-      value: untyped,
+      verb: verb,
+      outcome: [untyped, bool],
       usage: Kobako::Usage,
       captures: [Kobako::Capture?, Kobako::Capture?],
-      failed: bool,
       ?trace: Kobako::Trace?
     ) -> void
 

@@ -41,6 +41,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_sandbox_descriptors.rb`
 - `test/e2e/sandbox/test_run.rb`
 - `test/e2e/sandbox/test_run_as_eval.rb`
+- `test/e2e/sandbox/test_execution_verb.rb`
 - `test/e2e/sandbox/test_run_preflight.rb`
 - `test/e2e/sandbox/test_host_app_errors.rb`
 - `test/e2e/test_host_exception.rb`
@@ -103,6 +104,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `crates/kobako/src/catalog.rs`
 - `crates/kobako/tests/integration/flags.rs`
 - `crates/kobako/tests/integration/snippet_compile.rs`
+- `crates/kobako/tests/integration/process.rs`
 - `crates/kobako/tests/integration/value_budget.rs`
 - `ext/kobako/src/gvl.rs`
 - `ext/kobako/src/caller.rs`
@@ -3135,3 +3137,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox |
 | When | an evaluation completes and its usage's delays are read |
 | Then | the delays, and the count and total each resource keeps, cannot be changed |
+
+## `S-314` An Execution names the verb that ran it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-312`, `PS-001` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox with an entrypoint loaded |
+| When | the host app evaluates a script, runs the entrypoint, opens a script, and evaluates one that raises |
+| Then | each Execution names its verb: `eval`, `run`, `open`, and `eval` on the raised error's Execution |

@@ -12,18 +12,24 @@ module Kobako
   # #failed? tells the two apart when both #value are +nil+: a script whose
   # last expression was +nil+ versus one that failed.
   class Execution
+    # The Sandbox method that ran it: +:eval+, +:run+, or +:open+, so a
+    # subscriber reads #value as what that method answers, as a process's
+    # exit status.
+    attr_reader :verb
+
     # The guest value the run produced; +nil+ on a failed run.
     attr_reader :value
 
     # What the run spent against its caps, as a Usage.
     attr_reader :usage
 
-    # +captures+ is the run's stdout and stderr Capture, in that order.
-    def initialize(value:, usage:, captures:, failed:, trace: nil) # :nodoc:
-      @value = value
+    # +outcome+ is the run's value and whether it failed, and +captures+ its
+    # stdout and stderr Capture, each in that order.
+    def initialize(verb:, outcome:, usage:, captures:, trace: nil) # :nodoc:
+      @verb = verb
+      @value, @failed = outcome
       @usage = usage
       @stdout_capture, @stderr_capture = captures
-      @failed = failed
       @trace = trace
       freeze
     end

@@ -126,6 +126,10 @@ One run of guest code, from entry until it settles. It is the act; the Execution
 
 An invocation run beside the host app, as `Open3.popen3` runs a command. Guest code takes its arguments as `ruby` does, and the process ends with an exit status.
 
+### Verb
+
+The Sandbox method that starts an Invocation: `eval`, `run`, or `open`. The Execution names it, so a reader knows what its value is, as a Process's exit status.
+
 ### Execution
 
 The record one Invocation leaves — what it produced, what it wrote, and what it consumed. Frozen once the Invocation settles, and never revised.

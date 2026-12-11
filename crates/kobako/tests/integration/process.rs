@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use kobako::{ArgumentKind, Error, ExitStatus, Options, Stdio};
+use kobako::{ArgumentKind, Error, ExitStatus, Options, RunPayload, Stdio, Verb};
 
 // The status crosses in the guest's schema, so it is read as a host owning
 // that schema reads it rather than through a feature.
@@ -477,5 +477,46 @@ fn an_argument_holding_a_nul_is_refused() {
             })
         ),
         "Sandbox::open must refuse an argument holding a NUL, which WASI cannot hand over"
+    );
+}
+
+// @behavior S-314
+#[test]
+fn an_execution_names_the_verb_that_ran_it() {
+    let Some(mut sandbox) = real_sandbox() else {
+        return;
+    };
+    sandbox
+        .preload("Worker", "Worker = ->(*) { 1 }")
+        .expect("preload the entrypoint");
+    let child = sandbox
+        .open(["-e", "exit 0"])
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Capture)
+        .stderr(Stdio::Capture)
+        .spawn()
+        .expect("the process starts");
+    let opened = within("the process's end", move || {
+        child.wait().expect("the run started")
+    });
+    let evaluated = sandbox.eval("1").expect("the invocation runs");
+    let ran = sandbox
+        .run(
+            "Worker",
+            RunPayload::from_bytes(host_schema::arguments(&[])),
+        )
+        .expect("the invocation runs");
+    let failed = sandbox.eval("raise 'x'").expect("the invocation runs");
+
+    assert_eq!(
+        [
+            evaluated.verb(),
+            ran.verb(),
+            opened.execution().verb(),
+            failed.verb()
+        ],
+        [Verb::Eval, Verb::Run, Verb::Open, Verb::Eval],
+        "Sandbox::eval, run, and open must each leave an Execution naming its verb, \
+         and an eval that raised must still name eval"
     );
 }

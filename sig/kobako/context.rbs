@@ -38,8 +38,8 @@ module Kobako
 
     def dispatch_handler: () -> Kobako::Transport::dispatch_proc
 
-    def held_emitter: (Array[Kobako::Subscribers::subscriber]? subscribers, Array[Symbol] piped_outputs) -> emitter
+    def held_emitter: (Kobako::Execution::verb verb, Array[Kobako::Subscribers::subscriber]? subscribers, Array[Symbol] piped_outputs) -> emitter
 
-    def invoke: (Symbol verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?, ?piped_outputs: Array[Symbol]) { (emitter?) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
+    def invoke: (Kobako::Execution::verb verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?, ?piped_outputs: Array[Symbol]) { (emitter?) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
   end
 end

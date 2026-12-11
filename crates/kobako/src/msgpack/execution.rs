@@ -69,6 +69,7 @@ mod tests {
     #[test]
     fn a_value_naming_a_handle_never_issued_is_a_sandbox_failure() {
         let execution = Execution::new(
+            crate::execution::Verb::Eval,
             Ok(to_vec(&Value::Handle(5)).unwrap()),
             Arc::default(),
             (Capture::default(), Capture::default()),

@@ -5,18 +5,21 @@ module Kobako
     @usage: Kobako::Usage
     @captures: [Kobako::Capture?, Kobako::Capture?]
     @trace: Kobako::Trace?
+    @verb: Kobako::Execution::verb
 
-    def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles, ?piped_outputs: Array[Symbol]) -> void
+    def initialize: (Kobako::Snapshot snapshot, Kobako::Trace? trace, Kobako::Catalog::Handles handles, Kobako::Execution::verb verb, ?piped_outputs: Array[Symbol]) -> void
 
     def self.raise_with_verb: (Kobako::TrapError err, Symbol verb, ?Kobako::Execution? execution) -> bot
 
-    def settle: (Symbol verb, Symbol? entrypoint) -> Kobako::Execution
+    def settle: (Symbol? entrypoint) -> Kobako::Execution
 
     def execution: (untyped value, failed: bool) -> Kobako::Execution
 
     private
 
-    def settle_exit: (Symbol verb, Integer status) -> Kobako::Execution
+    def captures_of: (Kobako::Snapshot snapshot, Array[Symbol] captured) -> [Kobako::Capture?, Kobako::Capture?]
+
+    def settle_exit: (Integer status) -> Kobako::Execution
 
     def settle_outcome: (Symbol? entrypoint) -> Kobako::Execution
   end

@@ -88,6 +88,24 @@ impl Execution {
 }
 ```
 
+## `Execution::verb`
+
+The verb that ran the invocation.
+
+```rust
+impl Execution {
+    pub fn verb(&self) -> Verb {}
+}
+```
+
+## `Verb`
+
+The Sandbox method that starts an invocation; a new one may join.
+
+```rust
+pub enum Verb {}
+```
+
 ## `Handles`
 
 The invocation's Handle table as a Receiver sees it, handed to every dispatch

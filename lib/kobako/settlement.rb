@@ -12,18 +12,16 @@ module Kobako
   # trace make, or the error carrying it. Every Snapshot carries usage and
   # captures, trap or not, so they stay readable after a rescued trap.
   class Settlement # :nodoc:
-    # +piped_outputs+ names the outputs the Host App read through a pipe,
-    # which hold no capture.
-    def initialize(snapshot, trace, handles, piped_outputs: [])
+    # +verb+ is the Sandbox method that ran it, as +:eval+. +piped_outputs+
+    # names the outputs the Host App read through a pipe, which hold no
+    # capture.
+    def initialize(snapshot, trace, handles, verb, piped_outputs: [])
       @snapshot = snapshot
+      @verb = verb
       @handles = handles
       @usage = Usage.new(wall_time: snapshot.wall_time, memory_peak: snapshot.memory_peak,
                          cpu_time: snapshot.cpu_time, delays: snapshot.delays)
-      captured = %i[out err] - piped_outputs
-      @captures = [
-        (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) if captured.include?(:out)),
-        (Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?) if captured.include?(:err))
-      ]
+      @captures = captures_of(snapshot, %i[out err] - piped_outputs)
       @trace = trace
     end
 
@@ -39,31 +37,40 @@ module Kobako
     end
 
     # The Execution the run settles into, or the error raised carrying it.
-    def settle(verb, entrypoint)
+    def settle(entrypoint)
       status = @snapshot.exit_status
-      return settle_exit(verb, status) if status
+      return settle_exit(status) if status
 
       trap = @snapshot.trap_error
       return settle_outcome(entrypoint) unless trap
 
-      Settlement.raise_with_verb(trap, verb, execution(nil, failed: true))
+      Settlement.raise_with_verb(trap, @verb, execution(nil, failed: true))
     end
 
     # +failed+ keeps a +nil+ value from a successful run apart from a failed
     # run.
     def execution(value, failed:)
-      Execution.new(value: value, usage: @usage, captures: @captures, failed: failed, trace: @trace)
+      Execution.new(verb: @verb, outcome: [value, failed], usage: @usage, captures: @captures, trace: @trace)
     end
 
     private
 
+    # The stdout and stderr Capture of the outputs in +captured+, +nil+ for
+    # each the Host App piped.
+    def captures_of(snapshot, captured)
+      [
+        (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) if captured.include?(:out)),
+        (Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?) if captured.include?(:err))
+      ]
+    end
+
     # A guest that ended its own process ends the run with its status, unless
     # the runtime fails the verb for it, as it does one that answers a value.
-    def settle_exit(verb, status)
+    def settle_exit(status)
       failure = @snapshot.exit_failure
       return execution(status, failed: false) unless failure
 
-      raise ExitError.new("Sandbox##{verb} failed: #{failure}", status: status)
+      raise ExitError.new("Sandbox##{@verb} failed: #{failure}", status: status)
                      .with_execution(execution(nil, failed: true))
     end
 
