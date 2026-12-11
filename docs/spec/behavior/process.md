@@ -23,6 +23,7 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 - `test/e2e/test_sandbox_open.rb`
 - `crates/kobako/tests/integration/process.rs`
 - `test/e2e/test_sandbox_open_forked.rb`
+- `test/e2e/test_sandbox_open_out_of_descriptors.rb`
 
 ## `PS-001` A process reads what the host app writes and writes what it reads
 
@@ -309,3 +310,15 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a sandbox with a memory budget, and a script allocating past it without rescuing the `NoMemoryError` |
 | When | the host app opens the script and waits on it |
 | Then | the wait fails at the budget, as an `eval` of the script fails, and the process ends with no status |
+
+## `PS-028` A process the host is out of descriptors for raises the host's refusal
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-001`, `FS-229` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host process with room for a pipe's two ends and no more |
+| When | the host app opens a script with its stdin piped and waits on it |
+| Then | the wait raises `Errno::EMFILE`, as `Open3.popen3` raises the host's refusal |

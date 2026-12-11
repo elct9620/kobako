@@ -369,8 +369,7 @@ fn to_child_pipes(ruby: &Ruby, ios: RArray) -> Result<ChildPipes, MagnusError> {
         .iter()
         .map(|io| {
             io.map(|io| {
-                pipe_end::dup(io.funcall("fileno", ())?)
-                    .map_err(|err| MagnusError::new(ruby.exception_io_error(), err.to_string()))
+                pipe_end::dup(io.funcall("fileno", ())?).map_err(|err| dup_refusal(ruby, &err))
             })
             .transpose()
         })
@@ -384,6 +383,19 @@ fn to_child_pipes(ruby: &Ruby, ios: RArray) -> Result<ChildPipes, MagnusError> {
         stdout: stdout.map(std::io::PipeWriter::from),
         stderr: stderr.map(std::io::PipeWriter::from),
     })
+}
+
+/// Why the host refused to copy a pipe end: the `SystemCallError` its errno
+/// names, as `IO#dup` raises, or an `IOError` for a refusal carrying none.
+fn dup_refusal(ruby: &Ruby, err: &std::io::Error) -> MagnusError {
+    pipe_end::errno(err)
+        .and_then(|code| {
+            ruby.exception_system_call_error()
+                .new_instance(("dup", code))
+                .ok()
+        })
+        .map(MagnusError::from)
+        .unwrap_or_else(|| MagnusError::new(ruby.exception_io_error(), err.to_string()))
 }
 
 /// A pipe end as the host names it: a descriptor on Unix, a handle on
@@ -421,6 +433,25 @@ mod pipe_end {
             )
         }
         .try_clone_to_owned()
+    }
+
+    /// The errno Ruby names `err` by.
+    #[cfg(unix)]
+    pub(super) fn errno(err: &std::io::Error) -> Option<i32> {
+        err.raw_os_error()
+    }
+
+    /// The errno Ruby names `err` by, mapped from its Windows error code as
+    /// Ruby maps its own.
+    #[cfg(windows)]
+    pub(super) fn errno(err: &std::io::Error) -> Option<i32> {
+        unsafe extern "C" {
+            // Ruby's own, declared in `ruby/win32.h`.
+            fn rb_w32_map_errno(code: u32) -> std::ffi::c_int;
+        }
+        // SAFETY: Ruby maps any Windows error code, holding no state.
+        err.raw_os_error()
+            .map(|code| unsafe { rb_w32_map_errno(code as u32) })
     }
 }
 
