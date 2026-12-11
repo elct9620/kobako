@@ -689,13 +689,13 @@ mod tests {
         file.setfl(false, true);
         let before = file.read(&mut [0; 1]);
         file.setfl(false, false);
-        let (counted, waits) = mpsc::channel();
+        let (waits_tx, waits_rx) = mpsc::channel();
         let read = thread::spawn(move || {
-            let _ = counted.send(count_waits());
+            let _ = waits_tx.send(count_waits());
             let mut buf = [0; 1];
             file.read(&mut buf).map(|n| buf[..n].to_vec())
         });
-        let waits = waits
+        let waits = waits_rx
             .recv_timeout(MAX_WAIT)
             .expect("the reading thread never started");
         // The Host App writes only once the read sleeps on the empty pipe.

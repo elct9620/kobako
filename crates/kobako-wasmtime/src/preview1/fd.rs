@@ -675,7 +675,7 @@ mod tests {
         let mut guest = Invocation::new(wasi);
         // A write that waits holds this thread until the test fails and its
         // unread end drops, which ends the write with EPIPE.
-        let offering = std::thread::spawn(move || {
+        let offerer = std::thread::spawn(move || {
             let mut offers = Vec::new();
             while let Ok(offer) = guest.streams_output_stream_check_write(OutputStream(2)) {
                 offers.push(offer);
@@ -692,9 +692,9 @@ mod tests {
         });
         wait_until(
             "the writes check-write offered, each taken without waiting, until it offered nothing",
-            || offering.is_finished(),
+            || offerer.is_finished(),
         );
-        let offers = offering.join().expect("the offering thread must not panic");
+        let offers = offerer.join().expect("the offering thread must not panic");
         drop(reader);
         let (last, earlier) = offers.split_last().expect("check-write must answer");
         assert_eq!(

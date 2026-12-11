@@ -445,16 +445,16 @@ mod tests {
         let (reader, _writer) = std::io::pipe().unwrap();
         let fd = reader.as_raw_fd();
         let marked = CloseOnFork::new(reader);
-        let (paused, at_pause) = mpsc::channel();
+        let (pause_tx, pauses) = mpsc::channel();
         let (resume, on_resume) = mpsc::channel::<()>();
-        let dropping = std::thread::spawn(move || {
+        let dropper = std::thread::spawn(move || {
             testing::on_closed_still_marked(move || {
-                paused.send(()).unwrap();
+                pause_tx.send(()).unwrap();
                 on_resume.recv().unwrap();
             });
             drop(marked);
         });
-        at_pause
+        pauses
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the drop must reach the point between closing and unmarking");
         // A fork takes the marks as `on_prepare` does; one taking them now
@@ -465,7 +465,7 @@ mod tests {
             (fds.contains(&fd), open)
         });
         resume.send(()).unwrap();
-        dropping.join().unwrap();
+        dropper.join().unwrap();
         assert!(
             !matches!(seen, Some((false, true))),
             "a fork while a host pipe's descriptor closes must find it marked or closed, never \
