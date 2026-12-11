@@ -85,10 +85,14 @@ class TestE2ESandboxOpen < Minitest::Test
 
   # @behavior PS-004
   def test_an_escaping_exception_ends_with_status_one
-    _, err, status = converse(["-e", "raise ArgumentError, 'boom'"])
+    endings = %w[ArgumentError NoMemoryError].map do |class_name|
+      _, err, status = converse(["-e", "raise #{class_name}, 'boom'"])
+      [status.exitstatus, err[/boom \((\w+)\)/, 1]]
+    end
 
-    assert_equal 1, status.exitstatus, "Sandbox#open of a script raising unrescued must end with exit status 1"
-    assert_match(/boom \(ArgumentError\)/, err, "the stderr must carry the message and the class, as ruby's does")
+    assert_equal [[1, "ArgumentError"], [1, "NoMemoryError"]], endings,
+                 "Sandbox#open of a script raising unrescued, a NoMemoryError of its own included, must end with " \
+                 "exit status 1 and write the message and the class to the stderr, as ruby does"
   end
 
   # @behavior PS-024
@@ -179,7 +183,7 @@ class TestE2ESandboxOpenEnded < Minitest::Test
 
   # Open a process waiting on its stdin on +target+, raise Interrupt into
   # its waiter once it waits, and answer the streams and the waiter.
-  def interrupted(target)
+  def interrupted_process(target)
     stdin, stdout, stderr, waiter = target.open("-e", "$stdin.read")
     wait_until_run_waits("the process neither waited on its stdin nor ended", target, waiter)
     waiter.raise(Interrupt)
@@ -188,7 +192,7 @@ class TestE2ESandboxOpenEnded < Minitest::Test
 
   # @behavior PS-012
   def test_raising_into_the_waiter_ends_the_process
-    stdin, stdout, stderr, waiter = interrupted(sandbox(timeout: 30))
+    stdin, stdout, stderr, waiter = interrupted_process(sandbox(timeout: 30))
 
     assert_raises(Interrupt, "raising into Sandbox#open's waiter must end the process at once with what was raised") do
       waiter.join(MAX_WAIT)
@@ -200,7 +204,7 @@ class TestE2ESandboxOpenEnded < Minitest::Test
   # @behavior PS-008
   def test_a_piped_output_is_absent_from_an_ended_process_execution
     records = SampledSubscribers::KeepsRecords.new
-    stdin, stdout, stderr, waiter = interrupted(sandbox(timeout: 30, sample_rate: 1.0, subscribers: [records]))
+    stdin, stdout, stderr, waiter = interrupted_process(sandbox(timeout: 30, sample_rate: 1.0, subscribers: [records]))
     assert_raises(Interrupt) { waiter.join(MAX_WAIT) }
     execution, = records.emits.first
 

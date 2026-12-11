@@ -147,7 +147,7 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     };
     let status = match result {
         Ok(_) => 0,
-        Err(err) if is_no_memory(mrb, &err) => {
+        Err(err) if is_allocation_failure(mrb, &err) => {
             return Err(panic::load_panic(&kobako, &program.filename, err));
         }
         Err(err) => match exit_of(mrb, &err) {
@@ -163,12 +163,20 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     Ok(status_outcome::<G>(&kobako, status))
 }
 
-/// Whether a `NoMemoryError` escaped the program, which ends the run as a
-/// panic, as `eval` ends, so the host blames a memory budget that refused a
-/// growth, never the script's status.
-fn is_no_memory(mrb: &beni::Mrb, err: &beni::Error) -> bool {
-    mrb.exc_get(c"NoMemoryError")
-        .is_ok_and(|no_memory| err.is_kind_of(mrb, no_memory))
+/// Whether the program ended as mruby failed an allocation, raising the
+/// `NoMemoryError` it keeps for that: the run ends as a panic, as `eval`
+/// ends, so the host blames a memory budget that refused a growth. A
+/// `NoMemoryError` the script raised itself ends it with status 1, as
+/// `ruby` ends.
+fn is_allocation_failure(mrb: &beni::Mrb, err: &beni::Error) -> bool {
+    use beni::sys::AsRawValue;
+
+    let beni::Error::Exception(raised) = err else {
+        return false;
+    };
+    // SAFETY: a raised exception is an object, and `nomem_err` is the
+    // state's own, read while the state lives.
+    unsafe { beni::sys::mrb_obj_ptr_func(raised.as_raw()) == (*mrb.as_ptr()).nomem_err }
 }
 
 /// The `SystemExit` that escaped the program, which ends it with its status
