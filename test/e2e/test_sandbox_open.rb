@@ -190,6 +190,20 @@ end
 class TestE2ESandboxOpenBounds < Minitest::Test
   include ProcessConversation
 
+  # @behavior PS-027
+  def test_a_process_the_memory_budget_stops_raises_as_eval_does
+    script = 'a = []; loop { a << ("x" * 100_000) }'
+    stdin, stdout, stderr, waiter = sandbox(memory_limit: 2 << 20).open("-e", script, in: :null)
+
+    assert_raises(Kobako::MemoryLimitError,
+                  "Sandbox#open of a script allocating past its memory budget must raise from the waiter, " \
+                  "as #eval of it does") do
+      within("the process's end at its memory budget") { waiter.value }
+    end
+  ensure
+    [stdin, stdout, stderr].each { |io| io&.close }
+  end
+
   # @behavior PS-013
   def test_a_piped_output_is_not_held_to_the_output_cap
     out, _, status = converse(["-e", "print 'x' * 100"], target: sandbox(stdout_limit: 16))
@@ -230,6 +244,11 @@ class TestE2ESandboxOpenBounds < Minitest::Test
 
     assert_equal "2", out, "Sandbox#open of two -e switches and one joined to its code must run them as one program"
   end
+end
+
+# How a process's exit, exit!, abort, or SystemExit sets its status.
+class TestE2ESandboxOpenStatus < Minitest::Test
+  include ProcessConversation
 
   # @behavior PS-015
   def test_a_scripts_exit_ends_with_the_status_it_gives

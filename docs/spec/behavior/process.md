@@ -297,3 +297,15 @@ A process runs beside its caller over live pipes, which the parity harness does 
 | Given | a process that ended with output its host app has not read yet, and a child forked after it ended |
 | When | the host app reads that stdout while the child lives |
 | Then | it reads every byte and then the end, as a child's ended run leaves no writer behind |
+
+## `PS-027` A process the memory budget stops ends as the budget's, not with a status
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OC-027` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox with a memory budget, and a script allocating past it without rescuing the `NoMemoryError` |
+| When | the host app opens the script and waits on it |
+| Then | the wait fails at the budget, as an `eval` of the script fails, and the process ends with no status |

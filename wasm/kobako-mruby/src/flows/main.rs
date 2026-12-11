@@ -147,6 +147,9 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
     };
     let status = match result {
         Ok(_) => 0,
+        Err(err) if is_no_memory(mrb, &err) => {
+            return Err(panic::load_panic(&kobako, &program.filename, err));
+        }
         Err(err) => match exit_of(mrb, &err) {
             Some(exc) => exit_status_of(mrb, exc)
                 .map_err(|err| panic::panic_from_error(&kobako, err))?
@@ -158,6 +161,14 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic
         },
     };
     Ok(status_outcome::<G>(&kobako, status))
+}
+
+/// Whether a `NoMemoryError` escaped the program, which ends the run as a
+/// panic, as `eval` ends, so the host blames a memory budget that refused a
+/// growth, never the script's status.
+fn is_no_memory(mrb: &beni::Mrb, err: &beni::Error) -> bool {
+    mrb.exc_get(c"NoMemoryError")
+        .is_ok_and(|no_memory| err.is_kind_of(mrb, no_memory))
 }
 
 /// The `SystemExit` that escaped the program, which ends it with its status

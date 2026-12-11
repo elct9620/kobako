@@ -301,6 +301,32 @@ fn a_process_past_its_timeout_fails_its_status() {
     );
 }
 
+// @behavior PS-027
+#[test]
+fn a_process_the_memory_budget_stops_fails_its_status_as_eval_does() {
+    let mut options = Options::default();
+    options.limits.memory_limit = Some(2 << 20);
+    let Some(sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    let child = sandbox
+        .open(["-e", r#"a = []; loop { a << ("x" * 100_000) }"#])
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Capture)
+        .stderr(Stdio::Capture)
+        .spawn()
+        .expect("the process starts");
+    let status = within("the process's end at its memory budget", move || {
+        child.wait().expect("the run started")
+    });
+
+    assert!(
+        matches!(status.execution().payload(), Err(Error::MemoryLimit(_))),
+        "Sandbox::open of a script allocating past its memory budget must fail its status with MemoryLimit, \
+         as eval does, never end with a status; got {status:?}"
+    );
+}
+
 // @behavior PS-010
 #[cfg(feature = "msgpack")]
 #[test]
