@@ -770,6 +770,8 @@ mod tests {
     }
 
     // @behavior RT-447
+    // Another test's forked child can hold the reader for its short life, so
+    // the probe is retried until no reader is left.
     #[test]
     fn a_read_end_the_guest_closed_lets_the_host_pipe_go_though_nothing_came() {
         // Linux's `pipe_write` answers a write of no bytes before it looks for
@@ -791,8 +793,17 @@ mod tests {
                 ),
                 thread::spawn(move || drop(file)),
             );
+            let refused = join(
+                "a probe of the Host App's writer meeting no reader",
+                thread::spawn(move || loop {
+                    match writer.write(PROBE) {
+                        Ok(_) => thread::yield_now(),
+                        refused => break refused.map_err(|err| err.kind()),
+                    }
+                }),
+            );
             assert_eq!(
-                writer.write(PROBE).map_err(|err| err.kind()),
+                refused,
                 Err(io::ErrorKind::BrokenPipe),
                 "closing a host pipe's read end over {kind} pipe must let the host pipe go, so \
                  the Host App's writer meets no reader"
