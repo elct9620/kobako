@@ -124,11 +124,39 @@ Check these in the release PR before merging, since the merge cannot be undone.
 
 A wrong version usually means the gem jumped to `1.0.0` or one track inherited the other's `Release-As`.
 
-After the merge, each native gem is installed on its own host and runs one Invocation before publishing. A gem that fails there stops the release before RubyGems.
-
 `examples/` pin the latest released versions. The Ruby examples pin the gem to its patch series (`~> X.Y.0`); the Rust examples pin crates to their minor (`X.Y`). Switching them to a new idiom before that version publishes breaks them, so update `examples/` after the release and then bump their pins.
 
 The BREAKING CHANGES section is the last point at which a subject-only note can get its migration text. Rewriting it in the PR is safe while nothing else lands, since `release-please` regenerates the branch on every push.
+
+## Native Gems
+
+Each native platform ships two kinds of gem beside the plain one. A single-ABI gem saves its installer every other Ruby's copy of the ext, but only RubyGems 4.1 and later can install it.
+
+| Gem | Holds | Installed by |
+|---|---|---|
+| multi-ABI, `kobako-X.Y.Z-<platform>.gem` | one ext per Ruby the release covers | RubyGems before 4.1 |
+| single-ABI, `kobako-X.Y.Z-<hash>.gem` | the ext for one Ruby | RubyGems 4.1 and later |
+
+### Build Checks
+
+Each check stops a release that would otherwise publish a wrong set of gems while reporting success.
+
+| Check | Guards against |
+|---|---|
+| a pinned RubyGems packages the gems | a new RubyGems changing the gems on release day |
+| each platform builds one gem per Ruby plus one | a RubyGems before 4.1 building the multi-ABI gem alone |
+| each kind of gem runs one Invocation on its host | an ext that fails to load, or a missing Guest Binary |
+
+A platform no runner hosts, such as musl, is built but never installed.
+
+### Push Order
+
+The plain and multi-ABI gems push before any single-ABI gem. rubygems.org files a single-ABI gem under its Ruby only while it accepts content-addressable pushes from the publisher. Otherwise the gem takes its platform's multi-ABI slot, which no repush can win back.
+
+| Gem refused as a repush | Means | Release |
+|---|---|---|
+| plain or multi-ABI | already live from an earlier run | skips it |
+| single-ABI | its slot went to another gem | stops |
 
 ## Linked Group Seats
 

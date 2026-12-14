@@ -28,6 +28,9 @@ env:
   RUBY_VERSION: '3.4'
   # Precompiled native gem ABI coverage. Mirrors `.github/workflows/main.yml`.
   RUBY_VERSIONS: '3.3,3.4,4.0'
+  # Packages and installs the single-ABI gems, which need RubyGems 4.1 or
+  # later. Pinned so a release packages the same way it was tested.
+  RUBYGEMS_VERSION: '4.1.2'
 
 permissions:
   contents: read
@@ -166,10 +169,29 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
           ruby-versions: ${{ env.RUBY_VERSIONS }}
+          # The rb-sys image pins RubyGems 3.5, which cannot package a
+          # single-ABI gem; rake-compiler then only warns and builds the
+          # multi-ABI gem alone. The container user cannot write the Ruby
+          # install, and sudo resets PATH to one without the image's Ruby.
+          # Drop this and RUBYGEMS_VERSION once the image ships RubyGems 4.1.
+          pre-script: sudo env "PATH=$PATH" gem update --system ${{ env.RUBYGEMS_VERSION }} --no-document
+      # One multi-ABI gem plus one gem per Ruby ABI. The `gem-path` output only
+      # matches the multi-ABI gem's name, so collect the whole directory.
+      - name: Check every gem was built
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          ls -la pkg/
+          expected=$(( $(tr ',' '\n' <<<"$RUBY_VERSIONS" | wc -l) + 1 ))
+          actual=$(ls pkg/*.gem | wc -l)
+          if [ "$actual" -ne "$expected" ]; then
+            echo "::error::$PLATFORM built $actual gems, expected $expected"
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-gem-${{ matrix.platform }}
-          path: ${{ steps.cross-gem.outputs.gem-path }}
+          path: pkg/*.gem
           if-no-files-found: error
 
   # Each native gem installed on the host it ships for runs one guest, so a
@@ -209,12 +231,30 @@ jobs:
         with:
           name: native-gem-${{ matrix.platform }}
           path: pkg/
-      - name: Install the gem and run one guest
+      - name: Install the multi-ABI gem and run one guest
         if: env.BUILT == 'true'
         shell: bash
         run: |
-          gem install pkg/kobako-*.gem
+          gem install pkg/kobako-*-${{ matrix.platform }}.gem
           ruby -rkobako -e 'abort "the guest answered wrongly" unless Kobako::Sandbox.new.eval("1 + 2").value == 3'
+      # RubyGems 4.1 and later install the gem built for the running Ruby's
+      # ABI, which holds the ext for that ABI alone.
+      - name: Install the single-ABI gem and run one guest
+        if: env.BUILT == 'true'
+        shell: bash
+        run: |
+          gem uninstall kobako --all --executables
+          gem update --system "$RUBYGEMS_VERSION" --no-document
+          gem="$(ruby -rrubygems/package -e 'puts Dir["pkg/*.gem"].find { |f| s = Gem::Package.new(f).spec; f !~ /-${{ matrix.platform }}\.gem\z/ && s.required_ruby_version.satisfied_by?(Gem.ruby_version) }')"
+          if [ -z "$gem" ]; then
+            echo "::error::no single-ABI gem matches Ruby $(ruby -e 'print RUBY_VERSION')"
+            exit 1
+          fi
+          gem install "$gem"
+          ruby -rkobako -e '
+            exts = Dir[File.join(Gem.loaded_specs["kobako"].full_gem_path, "lib/kobako/**/kobako.#{RbConfig::CONFIG["DLEXT"]}")]
+            abort "the single-ABI gem holds #{exts.size} exts, expected 1: #{exts.inspect}" unless exts.size == 1
+            abort "the guest answered wrongly" unless Kobako::Sandbox.new.eval("1 + 2").value == 3'
 
   publish:
     name: Publish gems to RubyGems
@@ -239,12 +279,18 @@ jobs:
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
       - name: Push all gems
         run: |
-          # A version already live on rubygems.org is not a failure on a
-          # re-run after a partial push: skip it and keep going, while
-          # still failing loudly on any other push error. `gem push`
-          # targets the exact name-version-platform, so this stays
-          # per-gem precise across the plain and native builds.
+          # rubygems.org files a single-ABI gem under its ABI only while its
+          # content-addressable pushes are enabled for the pusher; otherwise
+          # the gem takes its platform's multi-ABI slot. Pushing every
+          # multi-ABI gem first keeps that slot theirs.
+          #
+          # A multi-ABI or plain gem refused as a repush is already live, so
+          # a re-run after a partial push skips it. A single-ABI gem already
+          # live is accepted again, so any refusal means rubygems.org filed
+          # its slot elsewhere, and the release stops.
+          single_abi='-[0-9a-f]{8}\.gem$'
           for gem in pkg/*.gem; do
+            [[ "$gem" =~ $single_abi ]] && continue
             echo "Pushing $gem"
             if output="$(gem push "$gem" 2>&1)"; then
               echo "$output"
@@ -255,6 +301,11 @@ jobs:
               echo "$output" >&2
               exit 1
             fi
+          done
+          for gem in pkg/*.gem; do
+            [[ "$gem" =~ $single_abi ]] || continue
+            echo "Pushing $gem"
+            gem push "$gem"
           done
 
   release-assets:

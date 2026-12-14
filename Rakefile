@@ -65,6 +65,9 @@ RbSys::ExtensionTask.new("kobako", GEMSPEC) do |ext|
   # Enable `rake gem:<platform>` tasks so oxidize-rb/actions/cross-gem can
   # cross-compile precompiled native gems via rb-sys-dock.
   ext.cross_compile = true
+  # Beside the multi-ABI gem, ship one gem per Ruby ABI, so RubyGems 4.1 and
+  # later download one copy of the ext instead of one per ABI.
+  ext.content_addressable = true
 end
 
 require "beni/tasks"
