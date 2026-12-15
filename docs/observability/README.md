@@ -178,13 +178,25 @@ An event is kobako's own, so it follows no exporter's model. The subscriber koba
 |---|---|---|
 | `net:http_request` | a client span named by its method, with `http.request.method`, `server.address`, `server.port`, `url.full`, `http.response.status_code` | the HTTP conventions are stable, and a backend reads a dependency from them |
 | `net:connect` | `network.peer.address`, `network.peer.port` of the real address it dialed, and the guest's as `kobako.address` | the network conventions are stable, and name the socket the host holds |
+| `service:call` | a client span named by its `rpc.method`, with `rpc.system.name` `kobako` | the RPC conventions are stable, and a Service answers as a server does |
 | a process's `sandbox:invocation` | `process.exit.code`, failing on one other than 0 with it as `error.type` | the attribute is a release candidate, and a command's span reads a status so |
 | a lookup, a filesystem call, the rest | `kobako.<key>` | their conventions are still in development |
 | a guest span | the guest's label and keys, under the tracer `kobako.guest` | the names are the guest's own |
 
-A request's span takes its method's name only when the method is known: the conventions' list, or the one `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` sets in its place. A span starts with what its entry carried, since a sampler reads only that. `url.full` keeps back a URL's credentials and the signatures in its query.
+A span starts with what its entry carried, since a sampler reads only that. `url.full` keeps back a URL's credentials and the signatures in its query.
 
 A request carries no `traceparent` header. The guest is untrusted and its peers are whatever it reaches, so a trace id is not theirs to learn.
+
+### Span Names
+
+A client span takes its method's name only when the conventions can name the method. Otherwise its method reads `_OTHER`, and the original stays beside it.
+
+| Span | Named | When the method is unnamed |
+|---|---|---|
+| `service:call` | `Service/method` | a call to a Handle, named `kobako` with `rpc.method_original` |
+| `net:http_request` | its method | one off the known list, named `HTTP` with `http.request.method_original` |
+
+A Handle names no Service, so its call has no `Service/method`. The known list is the conventions', or the one `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` sets in its place.
 
 ### Failed Spans
 

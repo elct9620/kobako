@@ -7,6 +7,7 @@ module Kobako
     # How each of kobako's spans reads in OpenTelemetry's semantic
     # conventions. A name they hold at release candidate or stable is theirs:
     #
+    #   service:call       an RPC client span, named by its Service/method
     #   net:http_request   an HTTP client span, named by its method
     #   net:connect        network.peer.address and network.peer.port of
     #                      the real address it dialed
@@ -17,6 +18,7 @@ module Kobako
     # guest span keeps the guest's own.
     module Conventions # :nodoc:
       GUEST_SPAN = "guest:instrument"
+      SERVICE_CALL_SPAN = "service:call"
       HTTP_REQUEST_SPAN = "net:http_request"
       CONNECT_SPAN = "net:connect"
       ROOT_SPAN = "sandbox:invocation"
@@ -38,23 +40,31 @@ module Kobako
 
       REDACTED = "REDACTED"
 
+      # The +rpc.system.name+ of a Service call, kobako's own wire.
+      RPC_SYSTEM = "kobako"
+
+      # The method of a call or a request the conventions cannot name.
+      OTHER_METHOD = "_OTHER"
+
       module_function
 
       def name_of(event)
         case event.name
         when GUEST_SPAN then event.payload[:label]
+        when SERVICE_CALL_SPAN then rpc_method_of(event.payload) || RPC_SYSTEM
         when HTTP_REQUEST_SPAN then canonical_method_of(event.payload[:method]) || "HTTP"
         else event.name
         end
       end
 
-      def kind_of(event) = event.name == HTTP_REQUEST_SPAN ? :client : :internal
+      def kind_of(event) = [SERVICE_CALL_SPAN, HTTP_REQUEST_SPAN].include?(event.name) ? :client : :internal
 
       # What a span carries from its entry, given as the span starts so a
       # sampler reads it.
       def entry_attributes_of(event)
         case event.name
         when GUEST_SPAN then {}
+        when SERVICE_CALL_SPAN then call_attributes_of(event.payload)
         when HTTP_REQUEST_SPAN then request_attributes_of(event.payload[:method], event.payload[:url])
         else prefix(event.payload)
         end
@@ -100,6 +110,17 @@ module Kobako
         fields.to_h { |key, value| [KOBAKO_EXIT_KEYS.include?(key) ? "kobako.#{key}" : key.to_s, value] }
       end
 
+      # A call names its Service by the path the guest called it through; a
+      # Handle's integer id names no Service.
+      def rpc_method_of(payload) = ("#{payload[:target]}/#{payload[:method]}" if payload[:target].is_a?(String))
+
+      def call_attributes_of(payload)
+        rpc_method = rpc_method_of(payload)
+        attributes = { "rpc.system.name" => RPC_SYSTEM, "rpc.method" => rpc_method || OTHER_METHOD }
+        attributes["rpc.method_original"] = payload[:method] unless rpc_method
+        attributes
+      end
+
       def canonical_method_of(method) = (method if known_methods.include?(method))
 
       def known_methods
@@ -109,7 +130,7 @@ module Kobako
 
       def request_attributes_of(method, url)
         canonical = canonical_method_of(method)
-        attributes = { "http.request.method" => canonical || "_OTHER" }
+        attributes = { "http.request.method" => canonical || OTHER_METHOD }
         attributes["http.request.method_original"] = method unless canonical
         attributes.merge(target_attributes_of(url))
       end

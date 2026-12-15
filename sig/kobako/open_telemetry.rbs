@@ -11,6 +11,7 @@ module Kobako
 
     module Conventions
       GUEST_SPAN: String
+      SERVICE_CALL_SPAN: String
       HTTP_REQUEST_SPAN: String
       CONNECT_SPAN: String
       ROOT_SPAN: String
@@ -19,6 +20,8 @@ module Kobako
       KNOWN_METHODS_VARIABLE: String
       SIGNATURE_KEYS: Array[String]
       REDACTED: String
+      RPC_SYSTEM: String
+      OTHER_METHOD: String
 
       type attributes = Hash[String, untyped]
 
@@ -37,6 +40,10 @@ module Kobako
       def self?.prefix: (Hash[Symbol, untyped] payload) -> attributes
 
       def self?.guest_attributes_of: (Hash[Symbol, untyped] payload) -> attributes
+
+      def self?.rpc_method_of: (Hash[Symbol, untyped] payload) -> String?
+
+      def self?.call_attributes_of: (Hash[Symbol, untyped] payload) -> attributes
 
       def self?.canonical_method_of: (String method) -> String?
 

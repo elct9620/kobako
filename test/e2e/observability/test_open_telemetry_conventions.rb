@@ -3,9 +3,9 @@
 require "test_helper"
 require "opentelemetry/sdk"
 
-# E2E — the words the OpenTelemetry subscriber gives a run's spans: an HTTP
-# request as the semantic conventions name a client span, a connect by its
-# peer, and each entry's payload as the span starts.
+# E2E — the words the OpenTelemetry subscriber gives a run's network spans:
+# an HTTP request as the semantic conventions name a client span, and a
+# connect by its peer.
 class TestObservabilityOpenTelemetryConventions < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
@@ -61,16 +61,6 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
     yield
   ensure
     ENV["OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS"] = original
-  end
-
-  # @behavior OB-071
-  def test_a_span_starts_with_what_its_entry_carried
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).bind("Host::Audit", -> { 1 })
-    export_span(sandbox.eval("Host::Audit.call"), "service:call")
-
-    assert_equal({ "kobako.target" => "Host::Audit", "kobako.method" => "call" }, @sampler.started["service:call"],
-                 "a guest's Host::Audit.call must start its service:call span with kobako.target and " \
-                 "kobako.method, so a sampler reads them")
   end
 
   # @behavior OB-072

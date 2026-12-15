@@ -817,7 +817,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an OpenTelemetry subscriber on a tracer provider whose sampler keeps what each span started with |
 | When | a sampled run that called a Service is handed to it |
-| Then | the `service:call` span started with `kobako.target` and `kobako.method` |
+| Then | the `Host::Audit/call` span started with `rpc.system.name` `kobako` and `rpc.method` `Host::Audit/call` |
 
 ## `OB-072` An HTTP request becomes a client span named by its method
 
@@ -1368,3 +1368,28 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber |
 | When | the host app opens scripts exiting with 0 and with 3, and evaluates a script answering 3 |
 | Then | each process's root span carries `process.exit.code`. The one of 3 has an error status and `error.type` `3`. The evaluation's root carries no code |
+
+## `OB-116` A Service call becomes an RPC client span named by its method
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-027` |
+| relates | `OB-035` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose guest called `Host::Audit.call` |
+| When | the run is handed to it |
+| Then | a client span named `Host::Audit/call` carries `rpc.system.name` `kobako` and `rpc.method` `Host::Audit/call`, and no `kobako.target` or `kobako.method` |
+
+## `OB-117` A call to a Handle becomes an RPC client span named by its system
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-116` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sampled run whose guest called `greet` on a Handle a Service answered |
+| When | the run is handed to it |
+| Then | the call's client span is named `kobako` and carries `rpc.method` `_OTHER` and `rpc.method_original` `greet`, since a Handle names no Service |
