@@ -12,6 +12,18 @@ module SampledSubscribers
     def emit(execution, error) = @emits << [execution, error]
   end
 
+  # A subscriber that captures the name of the Thread a run starts on, and
+  # keeps each context its records come back with.
+  class CapturesThreadName
+    attr_reader :contexts
+
+    def initialize = @contexts = []
+
+    def capture_context = Thread.current.name
+
+    def emit(_execution, _error, context:) = @contexts << context
+  end
+
   # A subscriber that raises on every record handed to it.
   class RaisesOnEmit
     def emit(*) = raise(ArgumentError, "subscriber failed")

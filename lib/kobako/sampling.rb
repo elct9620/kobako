@@ -12,11 +12,11 @@ module Kobako
     end
 
     # Who one run's trace reaches, or +nil+ for a run left out of the
-    # sample, decided once for the whole run.
+    # sample, decided once for the whole run as it starts.
     def draw
       return unless Random.rand < (@rate || Subscribers.sample_rate)
 
-      @subscribers || Subscribers.list
+      Subscribers.capture(@subscribers || Subscribers.list)
     end
   end
 end

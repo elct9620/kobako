@@ -10,6 +10,11 @@ module Kobako
   # waiter's Thread for a Sandbox#open: +error+ is what the run raised, or
   # +nil+.
   class Subscribers # :nodoc:
+    # A subscriber with the context it captured as a run started.
+    class Captured < Data.define(:subscriber, :context)
+      def emit(execution, error) = subscriber.emit(execution, error, context: context)
+    end
+
     @list = [] # : Array[Kobako::Subscribers::subscriber]
     @list.freeze
     @sample_rate = 1.0
@@ -39,6 +44,18 @@ module Kobako
         return subscriber if subscriber.respond_to?(:emit)
 
         raise ArgumentError, "a subscriber must answer emit, got #{subscriber.class}"
+      end
+
+      # +subscribers+ as one run hands them its record: each that answers
+      # +capture_context+ is asked for it here, in the caller's frame as the
+      # run starts, and gets it back as +emit+'s +context:+, wherever the run
+      # ends.
+      def capture(subscribers)
+        subscribers.map do |subscriber|
+          next subscriber unless subscriber.respond_to?(:capture_context)
+
+          Captured.new(subscriber, subscriber.capture_context)
+        end
       end
 
       def sample_rate=(rate)

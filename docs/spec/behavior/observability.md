@@ -1345,17 +1345,18 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the block answers past the 16 MiB message cap, and the service rescues what its yield raises |
 | Then | the `service:yield` exit carries `Kobako::SandboxError` and why the answer could not be read, not forced, as the block answered |
 
-## `OB-114` A process's root span starts a trace of its own
+## `OB-114` A process's root span is a child of the span current where it was opened
 
 | Attribute | Value |
 | --- | --- |
-| relates | `OB-029` |
+| refines | `OB-029` |
+| relates | `OB-119` |
 
 | Step | Statement |
 | --- | --- |
 | Given | an OpenTelemetry subscriber, and a span the host app made current |
-| When | the host app opens a script inside that span |
-| Then | the `sandbox:invocation` span names no parent, since the process runs on a Thread of its own |
+| When | the host app opens a script inside that span and waits for it |
+| Then | the `sandbox:invocation` span names that span as its parent, though the process ended on a Thread of its own |
 
 ## `OB-115` A process's root span carries its exit status
 
@@ -1405,3 +1406,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber whose sensitive query parameters are `token` alone |
 | When | a sampled run whose guest sent a GET with `token=secret&sig=plain` in its query is handed to it |
 | Then | the span's `url.full` reads `token=REDACTED&sig=plain`, since the list replaces the conventions' one whole |
+
+## `OB-119` A subscriber answering capture_context gets back what it captured as the run started
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-013` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber whose `capture_context` answers the name of the Thread it is called on |
+| When | the host app opens a script on a Thread named `caller` and waits for it |
+| Then | the subscriber's `emit` receives `caller` as its `context`, though the process ended on a Thread of its own |

@@ -57,10 +57,11 @@ A span's prefix names who did the work.
 
 ## Subscribers
 
-A subscriber is any object answering `emit(execution, error)`. It is called in
-the caller's Ruby frame once the run ends, with the error the run raises. The
-error is `nil` when the run raises none: after a success, and after a `throw`
-or a kill, which `execution.failed?` tells apart.
+A subscriber is any object answering `emit(execution, error)`. It is called
+once the run ends, with the error the run raises. That is in the caller's Ruby
+frame, or on the process's own Thread for `Sandbox#open`. The error is `nil` when the
+run raises none: after a success, and after a `throw` or a kill, which
+`execution.failed?` tells apart.
 
 ```ruby
 class LogsRuns
@@ -78,6 +79,19 @@ A subscriber raising a `StandardError` never stops the others. The first to
 fail becomes the cause of the run's error, or is raised after a success. Each
 later one is a warning.
 
+### Run Context
+
+A subscriber that also answers `capture_context` is asked for it as each run
+starts, in the caller's frame. Its `emit` gets the answer back as `context:`,
+wherever the run ends.
+
+```ruby
+class TagsRuns
+  def capture_context = Current.request_id
+  def emit(execution, error, context:) = Rails.logger.info("run for #{context}")
+end
+```
+
 ## OpenTelemetry
 
 kobako ships a subscriber turning each run into OpenTelemetry spans. It needs
@@ -87,8 +101,8 @@ the `opentelemetry-api` gem.
 Kobako.subscribe(Kobako::OpenTelemetry::Subscriber.new)
 ```
 
-The root span is a child of the span current where the run was called. A run
-inside a request thus joins that request's trace. kobako's spans come from
+The root span is a child of the span current where the run started. A run
+inside a request thus joins that request's trace, a `Sandbox#open` included. kobako's spans come from
 the tracer `kobako`, and the guest's from `kobako.guest`.
 
 ## Guest Spans

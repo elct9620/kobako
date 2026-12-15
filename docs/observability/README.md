@@ -22,7 +22,7 @@ kobako splits observation as Linux does. A tracepoint writes events through what
 - (a) A fixed point in the frontend, the Wasm Driver, or `kobako-runtime`; each writes one entry or one exit.
 - (b) The trait `kobako-runtime` defines and a frontend attaches; `TraceBuffer` is the one kobako attaches.
 - (c) The run's trace, read through `Execution#events`; usage stays apart and is always counted.
-- (d) An object answering `emit`, called in the caller's Ruby frame; kobako ships one for OpenTelemetry, and the Rust SDK has none.
+- (d) An object answering `emit` once the run ends, with the context it captured as the run started. kobako ships one for OpenTelemetry, and the Rust SDK has none.
 
 ## Span Tree
 

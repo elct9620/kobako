@@ -7,8 +7,8 @@ module Kobako
     #
     #   Kobako.subscribe(Kobako::OpenTelemetry::Subscriber.new)
     #
-    # The root span is a child of whatever span is current where the run was
-    # called, so a run inside a request's span joins that request's trace.
+    # The root span is a child of whatever span is current where the run
+    # started, so a run inside a request's span joins that request's trace.
     # An HTTP request's span is named by its method when the method is known,
     # and +OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS+, a comma-separated list,
     # replaces the methods the conventions know.
@@ -31,10 +31,17 @@ module Kobako
         @url_sanitizer = UrlSanitizer.new(sensitive_query_parameters)
       end
 
-      # Turn +execution+'s trace into spans. +error+ adds nothing, since the
-      # root exit already carries what ended the run.
-      def emit(execution, _error)
-        Translator.new(@tracer, @guest_tracer, execution, ::OpenTelemetry::Context.current, @url_sanitizer).translate
+      # The context current where a run starts, which kobako hands back to
+      # #emit wherever the run ends, as a Sandbox#open does on a Thread of its
+      # own.
+      def capture_context = ::OpenTelemetry::Context.current
+
+      # Turn +execution+'s trace into spans, its root under +context+, or
+      # under the current one when none is given. +error+ adds nothing, since
+      # the root exit already carries what ended the run.
+      def emit(execution, _error, context: nil)
+        context ||= ::OpenTelemetry::Context.current
+        Translator.new(@tracer, @guest_tracer, execution, context, @url_sanitizer).translate
       end
     end
   end

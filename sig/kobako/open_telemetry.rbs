@@ -7,7 +7,9 @@ module Kobako
 
       def initialize: (?tracer_provider: untyped, ?sensitive_query_parameters: Array[String]?) -> void
 
-      def emit: (Kobako::Execution execution, Exception? _error) -> void
+      def capture_context: () -> untyped
+
+      def emit: (Kobako::Execution execution, Exception? _error, ?context: untyped) -> void
     end
 
     class UrlSanitizer

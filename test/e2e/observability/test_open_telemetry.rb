@@ -148,17 +148,22 @@ class TestObservabilityOpenTelemetryProcess < Minitest::Test
     @sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [subscriber])
   end
 
-  # @behavior OB-114
-  def test_a_process_root_span_starts_a_trace_of_its_own
+  # The context of a Host App span a run Sandbox#open started inside, and the
+  # root span that run became once it ended.
+  def opened_inside_a_span
     request, waiter = @provider.tracer("host").in_span("request") do |span|
-      [span, @sandbox.open("-e", "1", in: :null, out: :capture, err: :capture).last]
+      [span.context, @sandbox.open("-e", "1", in: :null, out: :capture, err: :capture).last]
     end
     assert waiter.join(Handshake::MAX_WAIT), "the process never ended within #{Handshake::MAX_WAIT} s"
-    root = exporter.finished_spans.to_h { |span| [span.name, span] }.fetch("sandbox:invocation")
+    [request, exporter.finished_spans.find { |span| span.name == "sandbox:invocation" }]
+  end
 
-    assert_equal [false, OpenTelemetry::Trace::INVALID_SPAN_ID],
-                 [root.trace_id == request.context.trace_id, root.parent_span_id],
-                 "a run Sandbox#open started inside the Host App's current span must start a trace of its own, " \
-                 "its root span naming no parent"
+  # @behavior OB-114
+  def test_a_process_root_span_is_a_child_of_the_span_current_where_it_was_opened
+    request, root = opened_inside_a_span
+
+    assert_equal [request.trace_id, request.span_id], [root&.trace_id, root&.parent_span_id],
+                 "a run Sandbox#open started inside the Host App's current span must become a span whose parent " \
+                 "is that span, though the process ended on a Thread of its own"
   end
 end

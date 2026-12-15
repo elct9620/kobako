@@ -675,7 +675,9 @@ end
 ## `Kobako.subscribe`
 
 Add a subscriber that every Sandbox without its own list hands its records to.
-A subscriber answers `emit`, and any other object is refused.
+A subscriber answers `emit`, and any other object is refused. One that also
+answers `capture_context` is asked for it as each run starts, in the caller's
+frame. Its `emit` then receives that answer as `context:`.
 
 ```ruby
 module Kobako
@@ -727,13 +729,29 @@ end
 
 ## `Kobako::OpenTelemetry::Subscriber#emit`
 
-Turn one run's record into spans.
+Turn one run's record into spans. Its root stands under the context the run
+started in, or the current one when none is given.
 
 ```ruby
 module Kobako
   module OpenTelemetry
     class Subscriber
-      def emit(execution, _error)
+      def emit(execution, _error, context: nil)
+      end
+    end
+  end
+end
+```
+
+## `Kobako::OpenTelemetry::Subscriber#capture_context`
+
+The OpenTelemetry context current where a run starts.
+
+```ruby
+module Kobako
+  module OpenTelemetry
+    class Subscriber
+      def capture_context
       end
     end
   end

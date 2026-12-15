@@ -12,7 +12,22 @@ module Kobako
       def emit: (Kobako::Execution? execution, Exception? error) -> void
     end
 
+    interface _CapturingSubscriber
+      def capture_context: () -> untyped
+
+      def emit: (Kobako::Execution? execution, Exception? error, context: untyped) -> void
+    end
+
     type subscriber = _Subscriber
+
+    class Captured < Data
+      attr_reader subscriber: _CapturingSubscriber
+      attr_reader context: untyped
+
+      def self.new: (_CapturingSubscriber subscriber, untyped context) -> Captured
+
+      def emit: (Kobako::Execution? execution, Exception? error) -> void
+    end
 
     self.@list: Array[subscriber]
     self.@sample_rate: Float
@@ -28,6 +43,9 @@ module Kobako
     def self.named_by?: (untyped member, Object subscriber) -> bool
 
     def self.validate: (untyped subscriber) -> subscriber
+
+    # Untyped in: an interface cannot be narrowed by respond_to?.
+    def self.capture: (Array[untyped] subscribers) -> Array[subscriber]
 
     def self.sample_rate=: (Integer | Float rate) -> void
 

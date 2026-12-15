@@ -119,4 +119,19 @@ class TestObservabilitySubscribers < Minitest::Test
     assert_raises(RuntimeError) { sandbox.eval("1") }
     assert_empty keeper.emits, "a run whose Extension backend raised before the guest ran must reach no subscriber"
   end
+
+  # @behavior OB-119
+  def test_a_subscriber_answering_capture_context_gets_back_what_it_captured_as_the_run_started
+    keeper = CapturesThreadName.new
+    caller = Thread.new do
+      Thread.current.name = "caller"
+      sandbox(keeper).open("-e", "1", in: :null, out: :capture, err: :capture).last
+    end
+    waiter = caller.value
+    assert waiter.join(Handshake::MAX_WAIT), "the process never ended within #{Handshake::MAX_WAIT} s"
+
+    assert_equal ["caller"], keeper.contexts,
+                 "a subscriber whose capture_context answers its Thread's name must receive caller as emit's " \
+                 "context: for a Sandbox#open started on a Thread named caller, though the process ended elsewhere"
+  end
 end
