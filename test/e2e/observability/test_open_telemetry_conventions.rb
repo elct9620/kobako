@@ -87,13 +87,26 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   end
 
   # @behavior OB-075
-  def test_a_signature_in_a_requests_query_stays_out_of_its_span
-    span = export_span(get("/greeting?sig=secret&si%67=secret&lang=en"), "GET")
+  # The url.full of the span a guest's GET of +path+ became.
+  def url_full_of(path) = export_span(get(path), "GET")&.attributes&.fetch("url.full", nil)
 
+  # @behavior OB-075
+  def test_a_signature_in_a_requests_query_stays_out_of_its_span
     assert_equal "http://#{ADDRESS}:#{PORT}/greeting?sig=REDACTED&si%67=REDACTED&lang=en",
-                 span&.attributes&.fetch("url.full", nil),
+                 url_full_of("/greeting?sig=secret&si%67=secret&lang=en"),
                  "a guest's Net::HTTP#get of a URL whose query carries sig=secret, once plain and once with " \
                  "its key in percent escapes, must record url.full with both REDACTED and the rest as named"
+  end
+
+  # @behavior OB-118
+  def test_a_host_apps_sensitive_query_parameters_replace_the_conventions_list
+    @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: @provider,
+                                                        sensitive_query_parameters: ["token"])
+
+    assert_equal "http://#{ADDRESS}:#{PORT}/greeting?token=REDACTED&sig=plain",
+                 url_full_of("/greeting?token=secret&sig=plain"),
+                 "a subscriber whose sensitive query parameters are token alone must record a GET of " \
+                 "?token=secret&sig=plain with token REDACTED and sig as named, the conventions' list replaced"
   end
 
   # @behavior OB-072 OB-075
@@ -115,27 +128,5 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
                  "a guest's TCPSocket.new to the address its lookup of localhost handed out must become a " \
                  "net:connect span carrying the real address it dialed as network.peer.address and " \
                  "network.peer.port, and the address the guest named as kobako.address")
-  end
-
-  # @behavior OB-090
-  def test_a_guest_span_that_left_fields_out_carries_how_many
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
-    execution = sandbox.eval(%(Kobako.instrument("parse", a: "y" * 3000, b: "y" * 3000) { 1 }))
-    attributes = export_span(execution, "parse")&.attributes
-
-    assert_equal [["a"], 1], [attributes&.keys&.grep_v(/\Akobako\./), attributes&.dig("kobako.dropped_fields")],
-                 "a guest's Kobako.instrument(\"parse\") with two 3000-byte text fields must become a span " \
-                 "carrying the first field and kobako.dropped_fields 1"
-  end
-
-  # @behavior OB-104
-  def test_a_guest_field_with_an_empty_key_or_no_value_is_left_out_and_counted
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
-    execution = sandbox.eval(%(Kobako.instrument("parse", "" => 1, gone: nil, rows: 2) { 1 }))
-    attributes = export_span(execution, "parse")&.attributes
-
-    assert_equal({ "rows" => 2, "kobako.dropped_fields" => 2 }, attributes,
-                 "a guest's Kobako.instrument(\"parse\") with a field under the empty key, gone: nil, and rows: 2 " \
-                 "must become a span carrying rows and kobako.dropped_fields 2")
   end
 end

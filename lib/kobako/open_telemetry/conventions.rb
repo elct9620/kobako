@@ -33,13 +33,6 @@ module Kobako
       # methods that replaces KNOWN_METHODS whole; empty, it is unset.
       KNOWN_METHODS_VARIABLE = "OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS"
 
-      # The query keys whose values stay out of +url.full+, as the
-      # conventions name them.
-      SIGNATURE_KEYS = %w[X-Amz-Signature X-Amz-Credential X-Amz-Security-Token AWSAccessKeyId Signature sig
-                          X-Goog-Signature].freeze
-
-      REDACTED = "REDACTED"
-
       # The +rpc.system.name+ of a Service call, kobako's own wire.
       RPC_SYSTEM = "kobako"
 
@@ -60,12 +53,12 @@ module Kobako
       def kind_of(event) = [SERVICE_CALL_SPAN, HTTP_REQUEST_SPAN].include?(event.name) ? :client : :internal
 
       # What a span carries from its entry, given as the span starts so a
-      # sampler reads it.
-      def entry_attributes_of(event)
+      # sampler reads it. A request's URL passes through +url_sanitizer+.
+      def entry_attributes_of(event, url_sanitizer)
         case event.name
         when GUEST_SPAN then {}
         when SERVICE_CALL_SPAN then call_attributes_of(event.payload)
-        when HTTP_REQUEST_SPAN then request_attributes_of(event.payload[:method], event.payload[:url])
+        when HTTP_REQUEST_SPAN then request_attributes_of(event.payload[:method], event.payload[:url], url_sanitizer)
         else prefix(event.payload)
         end
       end
@@ -128,35 +121,20 @@ module Kobako
         names.empty? ? KNOWN_METHODS : names
       end
 
-      def request_attributes_of(method, url)
+      def request_attributes_of(method, url, url_sanitizer)
         canonical = canonical_method_of(method)
         attributes = { "http.request.method" => canonical || OTHER_METHOD }
         attributes["http.request.method_original"] = method unless canonical
-        attributes.merge(target_attributes_of(url))
+        attributes.merge(target_attributes_of(url, url_sanitizer))
       end
 
       # Where a request went. A URL that cannot be read is left out whole,
       # since nothing then tells what in it to keep back.
-      def target_attributes_of(url)
+      def target_attributes_of(url, url_sanitizer)
         uri = URI.parse(url)
-        { "server.address" => uri.hostname, "server.port" => uri.port, "url.full" => redact(uri).to_s }
+        { "server.address" => uri.hostname, "server.port" => uri.port, "url.full" => url_sanitizer.sanitize(uri).to_s }
       rescue URI::InvalidURIError
         {}
-      end
-
-      def redact(uri)
-        uri.userinfo = "#{REDACTED}:#{REDACTED}" if uri.userinfo
-        uri.query = uri.query&.split("&")&.map { |pair| redact_pair(pair) }&.join("&")
-        uri
-      end
-
-      # A key is read as the server reads it, so one written in percent
-      # escapes is kept back too.
-      def redact_pair(pair)
-        key, = pair.split("=", 2)
-        SIGNATURE_KEYS.include?(URI.decode_www_form_component(key.to_s)) ? "#{key}=#{REDACTED}" : pair
-      rescue ArgumentError
-        pair
       end
 
       def response_attributes_of(status) = status ? { "http.response.status_code" => status } : {}

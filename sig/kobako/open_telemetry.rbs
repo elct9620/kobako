@@ -3,10 +3,26 @@ module Kobako
     class Subscriber
       @tracer: untyped
       @guest_tracer: untyped
+      @url_sanitizer: UrlSanitizer
 
-      def initialize: (?tracer_provider: untyped) -> void
+      def initialize: (?tracer_provider: untyped, ?sensitive_query_parameters: Array[String]?) -> void
 
       def emit: (Kobako::Execution execution, Exception? _error) -> void
+    end
+
+    class UrlSanitizer
+      SENSITIVE_QUERY_PARAMETERS: Array[String]
+      REDACTED: String
+
+      @sensitive_query_parameters: Array[String]
+
+      def initialize: (?Array[String]? sensitive_query_parameters) -> void
+
+      def sanitize: (URI::Generic uri) -> URI::Generic
+
+      private
+
+      def redact_pair: (String pair) -> String
     end
 
     module Conventions
@@ -18,8 +34,6 @@ module Kobako
       KOBAKO_EXIT_KEYS: Array[Symbol]
       KNOWN_METHODS: Array[String]
       KNOWN_METHODS_VARIABLE: String
-      SIGNATURE_KEYS: Array[String]
-      REDACTED: String
       RPC_SYSTEM: String
       OTHER_METHOD: String
 
@@ -29,7 +43,7 @@ module Kobako
 
       def self?.kind_of: (Kobako::Event event) -> Symbol
 
-      def self?.entry_attributes_of: (Kobako::Event event) -> attributes
+      def self?.entry_attributes_of: (Kobako::Event event, UrlSanitizer url_sanitizer) -> attributes
 
       def self?.exit_attributes_of: (Kobako::Event event) -> attributes
 
@@ -49,13 +63,9 @@ module Kobako
 
       def self?.known_methods: () -> Array[String]
 
-      def self?.request_attributes_of: (String method, String url) -> attributes
+      def self?.request_attributes_of: (String method, String url, UrlSanitizer url_sanitizer) -> attributes
 
-      def self?.target_attributes_of: (String url) -> attributes
-
-      def self?.redact: (URI::Generic uri) -> URI::Generic
-
-      def self?.redact_pair: (String pair) -> String
+      def self?.target_attributes_of: (String url, UrlSanitizer url_sanitizer) -> attributes
 
       def self?.response_attributes_of: (Integer? status) -> attributes
 
@@ -69,9 +79,11 @@ module Kobako
       @events: Array[Kobako::Event]
       @origin: Time
       @context: untyped
+      @url_sanitizer: UrlSanitizer
       @spans: Hash[Integer, untyped]
 
-      def initialize: (untyped tracer, untyped guest_tracer, Kobako::Execution execution, untyped context) -> void
+      def initialize: (untyped tracer, untyped guest_tracer, Kobako::Execution execution, untyped context,
+                       UrlSanitizer url_sanitizer) -> void
 
       def translate: () -> void
 

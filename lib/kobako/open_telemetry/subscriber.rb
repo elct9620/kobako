@@ -14,9 +14,12 @@ module Kobako
     # replaces the methods the conventions know.
     class Subscriber
       # A subscriber on +tracer_provider+, or on the global
-      # <tt>OpenTelemetry.tracer_provider</tt> when none is given. Raises
-      # LoadError when the +opentelemetry-api+ gem cannot be loaded.
-      def initialize(tracer_provider: nil)
+      # <tt>OpenTelemetry.tracer_provider</tt> when none is given. A
+      # request's +url.full+ keeps back the values of
+      # +sensitive_query_parameters+, a list of query keys that replaces the
+      # conventions' own whole. Raises LoadError when the +opentelemetry-api+
+      # gem cannot be loaded.
+      def initialize(tracer_provider: nil, sensitive_query_parameters: nil)
         begin
           require "opentelemetry"
         rescue LoadError
@@ -25,12 +28,13 @@ module Kobako
         provider = tracer_provider || ::OpenTelemetry.tracer_provider
         @tracer = provider.tracer("kobako", Kobako::VERSION)
         @guest_tracer = provider.tracer("kobako.guest", Kobako::VERSION)
+        @url_sanitizer = UrlSanitizer.new(sensitive_query_parameters)
       end
 
       # Turn +execution+'s trace into spans. +error+ adds nothing, since the
       # root exit already carries what ended the run.
       def emit(execution, _error)
-        Translator.new(@tracer, @guest_tracer, execution, ::OpenTelemetry::Context.current).translate
+        Translator.new(@tracer, @guest_tracer, execution, ::OpenTelemetry::Context.current, @url_sanitizer).translate
       end
     end
   end

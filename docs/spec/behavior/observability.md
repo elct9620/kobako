@@ -1393,3 +1393,15 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a sampled run whose guest called `greet` on a Handle a Service answered |
 | When | the run is handed to it |
 | Then | the call's client span is named `kobako` and carries `rpc.method` `_OTHER` and `rpc.method_original` `greet`, since a Handle names no Service |
+
+## `OB-118` A host app's sensitive query parameters replace the conventions' list
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-075` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber whose sensitive query parameters are `token` alone |
+| When | a sampled run whose guest sent a GET with `token=secret&sig=plain` in its query is handed to it |
+| Then | the span's `url.full` reads `token=REDACTED&sig=plain`, since the list replaces the conventions' one whole |

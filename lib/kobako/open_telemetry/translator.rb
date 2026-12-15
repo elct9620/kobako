@@ -22,9 +22,10 @@ module Kobako
     # +aborted+ and its status unset, as OpenTelemetry's +in_span+ leaves a
     # span a throw or a kill passes through.
     class Translator # :nodoc:
-      def initialize(tracer, guest_tracer, execution, context)
+      def initialize(tracer, guest_tracer, execution, context, url_sanitizer)
         @tracer = tracer
         @guest_tracer = guest_tracer
+        @url_sanitizer = url_sanitizer
         @execution = execution
         @events = execution.events # : Array[Kobako::Event]
         @origin = execution.started_at # : Time
@@ -44,9 +45,9 @@ module Kobako
         parent = @spans[event.parent_id]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
         tracer = event.name == Conventions::GUEST_SPAN ? @guest_tracer : @tracer
+        attributes = Conventions.entry_attributes_of(event, @url_sanitizer)
         span = tracer.start_span(Conventions.name_of(event), with_parent: context, start_timestamp: time_of(event),
-                                                             kind: Conventions.kind_of(event),
-                                                             attributes: Conventions.entry_attributes_of(event))
+                                                             kind: Conventions.kind_of(event), attributes: attributes)
         annotate_root(span) unless event.parent_id
         @spans[event.id] = span
       end

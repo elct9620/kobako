@@ -710,13 +710,15 @@ end
 
 ## `Kobako::OpenTelemetry::Subscriber#initialize`
 
-A subscriber on a tracer provider, the global one unless one is given.
+A subscriber on a tracer provider, the global one unless one is given. Its
+sensitive query parameters are the keys whose values `url.full` keeps back. The
+conventions' list stands unless a list is given.
 
 ```ruby
 module Kobako
   module OpenTelemetry
     class Subscriber
-      def initialize(tracer_provider: nil)
+      def initialize(tracer_provider: nil, sensitive_query_parameters: nil)
       end
     end
   end

@@ -183,7 +183,7 @@ An event is kobako's own, so it follows no exporter's model. The subscriber koba
 | a lookup, a filesystem call, the rest | `kobako.<key>` | their conventions are still in development |
 | a guest span | the guest's label and keys, under the tracer `kobako.guest` | the names are the guest's own |
 
-A span starts with what its entry carried, since a sampler reads only that. `url.full` keeps back a URL's credentials and the signatures in its query.
+A span starts with what its entry carried, since a sampler reads only that. `url.full` keeps back a URL's credentials and its sensitive query parameters. A host app's list replaces the conventions' whole, as their own setting does.
 
 A request carries no `traceparent` header. The guest is untrusted and its peers are whatever it reaches, so a trace id is not theirs to learn.
 
