@@ -64,7 +64,7 @@ module Kobako
     def eval: (
       Kobako::Transport::dispatch_proc on_dispatch,
       Kobako::Context::emitter? on_held,
-      bool sampled,
+      [bool, bool] recording,
       setup setup,
       String source
     ) -> [Kobako::Snapshot, Kobako::Trace?]
@@ -72,7 +72,7 @@ module Kobako
     def run: (
       Kobako::Transport::dispatch_proc on_dispatch,
       Kobako::Context::emitter? on_held,
-      bool sampled,
+      [bool, bool] recording,
       setup setup,
       String entrypoint,
       String payload
@@ -81,7 +81,7 @@ module Kobako
     def main: (
       Kobako::Transport::dispatch_proc on_dispatch,
       Kobako::Context::emitter? on_held,
-      bool sampled,
+      [bool, bool] recording,
       setup setup,
       Array[String] argv,
       Array[IO?] ios

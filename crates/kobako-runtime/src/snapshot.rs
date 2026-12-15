@@ -17,7 +17,7 @@ use crate::error::Trap;
 use crate::memcg::MemoryBudget;
 use crate::runtime::PROCESS_VERB;
 use crate::sched::{Pauses, Resource};
-use crate::trace::{Key, Span, Value, EXCEPTION};
+use crate::trace::{self, Key, Span, Value, EXCEPTION, RESULT, STDERR, STDOUT};
 use kobako_transport::envelope::{Outcome, NO_MEMORY_ERROR, SANDBOX_ERROR};
 
 /// One captured output channel: the bytes the guest wrote (already clipped
@@ -263,6 +263,20 @@ impl Snapshot {
             stderr,
             usage,
         }
+    }
+
+    /// What a root exit recording content carries of the run: the value it
+    /// answered, in wire bytes, and what the guest wrote to each channel.
+    pub fn content(&self) -> Vec<(Key, Value)> {
+        let result = match &self.completion {
+            Completion::Outcome(Outcome::Ok(bytes)) => Some(trace::wire_field(RESULT, bytes)),
+            _ => None,
+        };
+        result
+            .into_iter()
+            .chain(trace::output_field(STDOUT, &self.stdout.bytes))
+            .chain(trace::output_field(STDERR, &self.stderr.bytes))
+            .collect()
     }
 }
 

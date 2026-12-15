@@ -143,6 +143,17 @@ A run is recorded whole or not at all. The decision is made once, before the run
 
 A run left out answers `nil` rather than an empty list, since it measured nothing. A Sandbox's own rate and subscribers replace the process defaults.
 
+## Run Content
+
+A recorded run keeps its shape alone unless its Sandbox records content, since content holds whatever the host app handed the guest. The setting is read as the run starts, as the rate is.
+
+| Span | Entry carries | Exit carries |
+|---|---|---|
+| `sandbox:invocation` | `source`, `arguments`, or `argv`, by verb | `result`, `stdout`, `stderr` |
+| `service:call`, `service:yield` | `arguments` | `result` |
+
+Arguments and results stay wire bytes, since `kobako-runtime` reads no codec; the subscriber that shows them decodes them. Bytes past 4096 leave their event and count in `dropped_fields`, since cut bytes no longer decode. A source or an output is text, cut as any text is. Output piped to the host app is the host app's to read, so only captured output is recorded.
+
 ## Run Endings
 
 Every way a started run ends reaches the subscribers once it is back in Ruby; a run that never started reaches none. What ended it is raised again afterwards, unchanged.

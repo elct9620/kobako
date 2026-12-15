@@ -2,9 +2,12 @@ module Kobako
   class Sampling
     @rate: Float?
     @subscribers: Array[Kobako::Subscribers::subscriber]?
+    @content: bool?
 
-    def initialize: (untyped rate, Array[Kobako::Subscribers::subscriber]? subscribers) -> void
+    def initialize: (untyped rate, Array[Kobako::Subscribers::subscriber]? subscribers, untyped content) -> void
 
     def draw: () -> Array[Kobako::Subscribers::subscriber]?
+
+    def content?: () -> bool
   end
 end

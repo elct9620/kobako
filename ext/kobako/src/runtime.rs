@@ -39,7 +39,8 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{ChildPipes, Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
-    Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
+    argv_field, source_field, wire_field, Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED,
+    ARGUMENTS, EXCEPTION, ROOT_SPAN,
 };
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
@@ -355,6 +356,16 @@ impl Verb {
             Self::Main(argv, pipes) => invoke(Entry::Main { argv, pipes }),
         }
     }
+
+    /// What the root entry of a run recording content carries, as
+    /// `Entry::content` gives it for the Entry this verb names.
+    fn content(&self) -> (Key, TraceValue) {
+        match self {
+            Self::Eval(source) => source_field(source),
+            Self::Run(_, payload) => wire_field(ARGUMENTS, payload),
+            Self::Main(argv, _) => argv_field(argv),
+        }
+    }
 }
 
 /// The guest's ends of the host pipes `ios` holds, one IO per standard
@@ -555,6 +566,9 @@ impl Runtime {
     // or a fault before the export call) raises directly, as the class
     // `errors::from_invoke` gives its cause, since it yields no `Snapshot`.
     //
+    // `recording` is the run's `[sampled, content]`: whether it is recorded,
+    // and whether a recorded run keeps its content.
+    //
     // `setup` is the invocation's `[paths, snippets, flags, mounts,
     // egresses]`: the Preamble's three parts, then the Mounts as
     // `filesystem::to_grants` reads them and the egress entries as
@@ -565,14 +579,14 @@ impl Runtime {
         &self,
         on_dispatch: Value,
         on_held: Value,
-        sampled: bool,
+        recording: (bool, bool),
         setup: RArray,
         source: RString,
     ) -> Result<RunOutput, MagnusError> {
         self.invoke(
             on_dispatch,
             on_held,
-            sampled,
+            recording,
             setup,
             Verb::Eval(to_bytes(source)),
         )
@@ -582,7 +596,7 @@ impl Runtime {
         &self,
         on_dispatch: Value,
         on_held: Value,
-        sampled: bool,
+        recording: (bool, bool),
         setup: RArray,
         entrypoint: String,
         payload: RString,
@@ -590,7 +604,7 @@ impl Runtime {
         self.invoke(
             on_dispatch,
             on_held,
-            sampled,
+            recording,
             setup,
             Verb::Run(entrypoint, to_bytes(payload)),
         )
@@ -603,7 +617,7 @@ impl Runtime {
         &self,
         on_dispatch: Value,
         on_held: Value,
-        sampled: bool,
+        recording: (bool, bool),
         setup: RArray,
         argv: Vec<String>,
         ios: RArray,
@@ -613,7 +627,7 @@ impl Runtime {
         self.invoke(
             on_dispatch,
             on_held,
-            sampled,
+            recording,
             setup,
             Verb::Main(argv, pipes),
         )
@@ -623,16 +637,17 @@ impl Runtime {
     /// or a handler change cannot drift between them.
     ///
     /// A `sampled` run records itself as `sandbox:invocation` and answers its
-    /// trace beside its `Snapshot`. A run the Host App ended by raising or
-    /// throwing from a callback is handed to `on_held` with its trace before
-    /// what ended it is raised again, since the caller never sees its
-    /// `Snapshot`; `on_held` runs once the run has ended, so a run it starts is
-    /// a run of its own, and a `throw` keeps its target across it.
+    /// trace beside its `Snapshot`, its content too when `content` holds. A
+    /// run the Host App ended by raising or throwing from a callback is
+    /// handed to `on_held` with its trace before what ended it is raised
+    /// again, since the caller never sees its `Snapshot`; `on_held` runs once
+    /// the run has ended, so a run it starts is a run of its own, and a
+    /// `throw` keeps its target across it.
     fn invoke(
         &self,
         on_dispatch: Value,
         on_held: Value,
-        sampled: bool,
+        (sampled, content): (bool, bool),
         setup: RArray,
         verb: Verb,
     ) -> Result<RunOutput, MagnusError> {
@@ -640,10 +655,11 @@ impl Runtime {
         let handler = handler(on_dispatch);
         let preamble = to_preamble(&ruby, setup)?;
         let runtime = self.runtime.clone();
-        let buffer = sampled.then(|| Arc::new(TraceBuffer::new()));
+        let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
+        let root_entry = content.then(|| verb.content());
         let root = buffer
             .as_ref()
-            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
+            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, root_entry.as_slice()));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let (answer, escape, gvl) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
@@ -678,10 +694,11 @@ impl Runtime {
         };
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(
-                    root,
-                    &root_exit_of(&ruby, &snapshot, verb_name, escape.as_ref()),
-                );
+                let mut exit = root_exit_of(&ruby, &snapshot, verb_name, escape.as_ref());
+                if content {
+                    exit.extend(snapshot.content());
+                }
+                buffer.exit(root, &exit);
             }
             Trace::new(buffer.finish())
         });

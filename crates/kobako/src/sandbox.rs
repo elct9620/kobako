@@ -98,6 +98,8 @@ pub struct Sandbox {
     extensions: Extensions,
     // The share of runs recorded, from 0 to 1.
     sample_rate: f64,
+    // Whether a recorded run keeps its content.
+    trace_content: bool,
 }
 
 impl Sandbox {
@@ -118,6 +120,7 @@ impl Sandbox {
             stack,
             resolver,
             sample_rate,
+            trace_content,
         } = options;
         limits
             .check()
@@ -136,6 +139,7 @@ impl Sandbox {
         let driver = Driver::from_file(wasm_path.as_ref(), config).map_err(Error::Setup)?;
         let mut sandbox = Sandbox::with_runtime(driver, profile)?;
         sandbox.sample_rate = sample_rate;
+        sandbox.trace_content = trace_content;
         Ok(sandbox)
     }
 
@@ -161,6 +165,7 @@ impl Sandbox {
             registry: Mutex::new(Registry::Open(Catalog::default())),
             extensions: Extensions::default(),
             sample_rate: 1.0,
+            trace_content: false,
         })
     }
 
@@ -396,6 +401,7 @@ impl Sandbox {
             // Decided once for the whole run, so a run is recorded whole or
             // not at all.
             sampled: draw_sample(self.sample_rate),
+            content: self.trace_content,
         }
     }
 
@@ -427,6 +433,7 @@ struct Invocation {
     handler: Arc<CatalogHandler>,
     handles: Arc<Mutex<HandleTable>>,
     sampled: bool,
+    content: bool,
 }
 
 impl Invocation {
@@ -434,10 +441,14 @@ impl Invocation {
     fn run(self, entry: Entry<'_>) -> Result<Execution, Error> {
         let verb = Verb::of(&entry);
         let name = entry.verb();
-        let buffer = self.sampled.then(|| Arc::new(TraceBuffer::new()));
+        let content = self.content;
+        let buffer = self
+            .sampled
+            .then(|| Arc::new(TraceBuffer::new().with_content(content)));
+        let root_entry = content.then(|| entry.content());
         let root = buffer
             .as_ref()
-            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, &[]));
+            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, root_entry.as_slice()));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let snapshot = self.runtime.invoke(
             entry,
@@ -448,7 +459,11 @@ impl Invocation {
         )?;
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                buffer.exit(root, &root_exit_of(&snapshot, name));
+                let mut exit = root_exit_of(&snapshot, name);
+                if content {
+                    exit.extend(snapshot.content());
+                }
+                buffer.exit(root, &exit);
             }
             buffer.finish()
         });

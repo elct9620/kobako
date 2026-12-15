@@ -69,6 +69,9 @@ pub enum Value {
     List(Vec<Value>),
     Float(f64),
     Nil,
+    /// A value as the wire carries it, codec-encoded; the subscriber that
+    /// shows it decodes it.
+    Bytes(Vec<u8>),
 }
 
 impl Value {
@@ -120,6 +123,48 @@ pub const EXCEPTION: Key = Key::Borrowed(span::EXCEPTION_KEY);
 /// The key a run's root exit carries how a `throw` or a kill left the run
 /// under.
 pub const ABORTED: Key = Key::Borrowed("aborted");
+
+/// The keys a run recording content carries it under: what a call, a yield,
+/// or a run was handed and what it answered, in wire bytes, an evaluation's
+/// source, a process's argv, and what the guest wrote.
+pub const ARGUMENTS: Key = Key::Borrowed("arguments");
+pub const RESULT: Key = Key::Borrowed("result");
+pub const SOURCE: Key = Key::Borrowed("source");
+pub const ARGV: Key = Key::Borrowed("argv");
+pub const STDOUT: Key = Key::Borrowed("stdout");
+pub const STDERR: Key = Key::Borrowed("stderr");
+
+/// `bytes`, a value in wire bytes, under `key`. Bytes past `MAX_TEXT_BYTES`
+/// would no longer decode once cut, so they are counted as a dropped field
+/// instead, as a guest span's field past it is.
+pub fn wire_field(key: Key, bytes: &[u8]) -> (Key, Value) {
+    if bytes.len() > MAX_TEXT_BYTES {
+        return (Key::Borrowed(span::DROPPED_FIELDS_KEY), Value::Integer(1));
+    }
+    (key, Value::Bytes(bytes.to_vec()))
+}
+
+/// An evaluation's source, as text cut to `MAX_TEXT_BYTES`.
+pub fn source_field(source: &[u8]) -> (Key, Value) {
+    (SOURCE, Value::text(String::from_utf8_lossy(source)))
+}
+
+/// A process's argv, each argument as text cut to `MAX_TEXT_BYTES`.
+pub fn argv_field(argv: &[String]) -> (Key, Value) {
+    (ARGV, Value::List(argv.iter().map(Value::text).collect()))
+}
+
+/// What a guest wrote to one channel, as text cut to `MAX_TEXT_BYTES`, or
+/// nothing when it wrote nothing.
+pub fn output_field(key: Key, bytes: &[u8]) -> Option<(Key, Value)> {
+    (!bytes.is_empty()).then(|| (key, Value::text(String::from_utf8_lossy(bytes))))
+}
+
+/// Whether the calling thread's run records content, which only a sampled
+/// run can.
+pub(crate) fn records_content() -> bool {
+    recorder().is_some_and(|recorder| recorder.records_content())
+}
 
 /// The first `max` bytes of `text`, cut on a character boundary.
 pub(crate) fn truncate(text: &str, max: usize) -> &str {
@@ -195,6 +240,14 @@ pub trait Recorder: Send + Sync {
     /// Count one event the run could not keep, though no entry was refused:
     /// a guest's exit the endpoint would not write.
     fn count_dropped(&self);
+
+    /// Whether the run's tracepoints write what the run carries, its
+    /// arguments, results, and output, beside its shape. None do unless the
+    /// recorder asks, since content holds whatever the host app handed the
+    /// guest.
+    fn records_content(&self) -> bool {
+        false
+    }
 }
 
 /// Where the calling thread's run writes its tracepoints, `None` for a run
@@ -271,6 +324,7 @@ pub struct TraceBuffer {
     started_at: SystemTime,
     capacity: usize,
     guest_capacity: usize,
+    content: bool,
     state: Mutex<State>,
 }
 
@@ -311,8 +365,14 @@ impl TraceBuffer {
             started_at: SystemTime::now(),
             capacity,
             guest_capacity: capacity,
+            content: false,
             state: Mutex::default(),
         }
+    }
+
+    /// The buffer, recording the run's content when `content` holds.
+    pub fn with_content(self, content: bool) -> Self {
+        Self { content, ..self }
     }
 
     /// Close every span still open as forced, innermost first, and hand the
@@ -461,6 +521,10 @@ impl Recorder for TraceBuffer {
 
     fn count_dropped(&self) {
         self.state().dropped_events += 1;
+    }
+
+    fn records_content(&self) -> bool {
+        self.content
     }
 }
 

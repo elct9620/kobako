@@ -20,13 +20,13 @@ module Kobako
 
     def lookup: (Symbol | String path) -> Kobako::Transport::Exposure
 
-    def eval: (String code, Array[Kobako::Subscribers::subscriber]? subscribers) ?{ (Kobako::Context) -> void } -> Kobako::Execution
+    def eval: (String code, Array[Kobako::Subscribers::subscriber]? subscribers, bool content) ?{ (Kobako::Context) -> void } -> Kobako::Execution
 
-    def run: (Kobako::Transport::Run request, Array[Kobako::Subscribers::subscriber]? subscribers) ?{ (Kobako::Context) -> void } -> Kobako::Execution
+    def run: (Kobako::Transport::Run request, Array[Kobako::Subscribers::subscriber]? subscribers, bool content) ?{ (Kobako::Context) -> void } -> Kobako::Execution
 
     def prepare: () ?{ (Kobako::Context) -> void } -> void
 
-    def open: (Array[String] argv, Array[IO?] ends, Array[Symbol] piped_outputs, Array[Kobako::Subscribers::subscriber]? subscribers) -> Kobako::Execution
+    def open: (Array[String] argv, Array[IO?] ends, Array[Symbol] piped_outputs, Array[Kobako::Subscribers::subscriber]? subscribers, bool content) -> Kobako::Execution
 
     type emitter = ^(Kobako::Snapshot snapshot, Kobako::Trace trace, Exception? exception) -> void
 

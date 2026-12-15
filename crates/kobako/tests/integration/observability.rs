@@ -413,3 +413,33 @@ fn a_trap_closes_the_sandbox_guest_span_as_forced() {
         "a sampled run past its 50 ms timeout must close sandbox:guest with forced: true and no exception"
     );
 }
+
+// @behavior OB-123
+#[test]
+fn a_sandbox_recording_content_keeps_an_evaluations_source_and_what_it_answered() {
+    let mut options = with_rate(1.0);
+    options.trace_content = true;
+    let Some(sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    let execution = sandbox.eval("print 'hi'; 3").expect("the guest ran");
+    let root = &execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded")[0];
+
+    assert_eq!(
+        (
+            root.payload.clone(),
+            exit_payload_of(&execution, "sandbox:invocation")
+        ),
+        (
+            vec![(Key::Borrowed("source"), Value::Text("print 'hi'; 3".into()))],
+            Some(vec![
+                (Key::Borrowed("result"), Value::Bytes(vec![3])),
+                (Key::Borrowed("stdout"), Value::Text("hi".into())),
+            ])
+        ),
+        "Sandbox::eval with Options::trace_content must record the script on its root entry, and its \
+         answer in wire bytes and what it printed on its root exit"
+    );
+}

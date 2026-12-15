@@ -18,9 +18,10 @@ module Kobako
     @list = [] # : Array[Kobako::Subscribers::subscriber]
     @list.freeze
     @sample_rate = 1.0
+    @trace_content = false
 
     class << self
-      attr_reader :list, :sample_rate
+      attr_reader :list, :sample_rate, :trace_content
 
       def add(subscriber)
         @list = [*@list, validate(subscriber)].freeze
@@ -60,6 +61,16 @@ module Kobako
 
       def sample_rate=(rate)
         @sample_rate = validate_rate(rate, "sample_rate")
+      end
+
+      def trace_content=(content)
+        @trace_content = validate_switch(content, "trace_content")
+      end
+
+      def validate_switch(value, name)
+        return value if [true, false].include?(value)
+
+        raise TypeError, "#{name} must be true or false, got #{value.class}"
       end
 
       def validate_rate(rate, name)
@@ -169,5 +180,19 @@ module Kobako
   # ArgumentError for one outside 0 to 1.
   def self.sample_rate=(rate)
     Subscribers.sample_rate = rate
+  end
+
+  # Whether a Sandbox built without its own +trace_content+ keeps a recorded
+  # run's content: each Service call's and yield's arguments and result, the
+  # run's source or argv, its result, and its output. +false+ unless set.
+  def self.trace_content
+    Subscribers.trace_content
+  end
+
+  # Set whether a Sandbox built without its own +trace_content+ keeps a
+  # recorded run's content. Raises TypeError for anything but +true+ or
+  # +false+.
+  def self.trace_content=(content)
+    Subscribers.trace_content = content
   end
 end

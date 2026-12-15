@@ -16,7 +16,7 @@ use crate::error::InvokeError;
 use crate::grant::{Grant, GrantKind};
 use crate::profile::Profile;
 use crate::snapshot::Snapshot;
-use crate::trace::Recorder;
+use crate::trace::{self, Key, Recorder, Value};
 
 /// The program name a process run hands the guest ahead of its arguments,
 /// as `execve` passes a process its own as `argv[0]`; the guest names its
@@ -61,6 +61,17 @@ impl Entry<'_> {
             Self::Eval { .. } => "eval",
             Self::Run { .. } => "run",
             Self::Main { .. } => PROCESS_VERB,
+        }
+    }
+
+    /// What a root entry recording content carries of this entry: an
+    /// evaluation's source, a run's arguments in wire bytes, or a process's
+    /// argv.
+    pub fn content(&self) -> (Key, Value) {
+        match self {
+            Self::Eval { source } => trace::source_field(source),
+            Self::Run { payload, .. } => trace::wire_field(trace::ARGUMENTS, payload),
+            Self::Main { argv, .. } => trace::argv_field(argv),
         }
     }
 }

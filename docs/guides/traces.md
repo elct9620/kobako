@@ -20,6 +20,23 @@ nothing, and its `events` is `nil`; its usage is still counted.
 | `Kobako.sample_rate = 0.1` | every sandbox built without its own rate; 1.0 unless set |
 | `Sandbox.new(sample_rate: 0.1)` | this sandbox alone |
 
+## Content
+
+A recorded run keeps its shape alone unless content is turned on. Content
+holds whatever you handed the guest, so it stays off by default.
+
+| Set it | For |
+|---|---|
+| `Kobako.trace_content = true` | every sandbox built without its own setting |
+| `Sandbox.new(trace_content: true)` | this sandbox alone |
+
+The root entry then carries the run's `source`, `arguments`, or `argv`, and
+its exit the `result`, `stdout`, and `stderr`. Each `service:call` and
+`service:yield` carries its `arguments` and `result`. Arguments and results
+are binary Strings of MessagePack, as the wire carries them. Bytes past 4096
+are left out and counted in `dropped_fields`. A process records only the
+output it captured; output piped to you is yours to read.
+
 ## Events
 
 `Execution#events` lists a run's `Kobako::Event`s, oldest first. An entry and
@@ -40,7 +57,7 @@ An exit's payload says how its work ended.
 | `exception` | `[class, message]` of the failure |
 | `forced` | `true`: the span closed before its call answered |
 | `aborted` | on the root only: `"throw"` or `"fatal"`, for a `throw` or a killed `Thread` |
-| `dropped_fields` | how many fields a guest span left out |
+| `dropped_fields` | how many fields a guest span or its content left out |
 
 ## Span Names
 

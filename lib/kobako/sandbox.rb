@@ -33,16 +33,18 @@ module Kobako
     # Build a Sandbox on the Guest Binary at +wasm_path+, the one bundled
     # with the gem by default. A run is recorded, whole, at the share
     # +sample_rate+ gives, from 0 to 1, and each recorded run is handed to
-    # +subscribers+ once it ends; each left out takes Kobako.sample_rate and
-    # the subscribers Kobako.subscribe added, as they stand at each run. The
-    # other keywords are the options SandboxOptions describes.
+    # +subscribers+ once it ends. +trace_content+ keeps what a recorded run
+    # carries beside its shape, as Kobako.trace_content describes. Each left
+    # out takes the process's, Kobako.sample_rate, the subscribers
+    # Kobako.subscribe added, and Kobako.trace_content, as they stand at each
+    # run. The other keywords are the options SandboxOptions describes.
     #
     # Raises TypeError for an option of another class, RangeError for a cap
     # past what the host counts, ArgumentError for any other invalid option,
     # a +sample_rate+ outside 0 to 1 included, and SetupError when the runtime
     # cannot be built or provides less isolation than +profile+ asks for.
-    def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, **)
-      @sampling = Sampling.new(sample_rate, subscribers)
+    def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, trace_content: nil, **)
+      @sampling = Sampling.new(sample_rate, subscribers, trace_content)
       @wasm_path = wasm_path || Kobako::Runtime.default_path
       @options = SandboxOptions.new(**Kobako::Runtime::DEFAULT_OPTIONS, **)
       @services = Kobako::Catalog::Services.new
@@ -182,7 +184,7 @@ module Kobako
     # wire carries. A failed run raises as #eval does.
     def run(target, *args, **kwargs, &block)
       request = Transport::Run.new(entrypoint: target, args: args, kwargs: kwargs)
-      begin_invocation.run(request, @sampling.draw, &block)
+      begin_invocation.run(request, @sampling.draw, @sampling.content?, &block)
     end
 
     # Evaluate +code+, mruby source as a String, and return the Execution,
@@ -199,7 +201,7 @@ module Kobako
     def eval(code, &block)
       raise TypeError, "code must be a String, got #{code.class}" unless code.is_a?(String)
 
-      begin_invocation.eval(Catalog.to_utf8(code, "code"), @sampling.draw, &block)
+      begin_invocation.eval(Catalog.to_utf8(code, "code"), @sampling.draw, @sampling.content?, &block)
     end
 
     # Run the guest as a process from +argv+, as +ruby+ takes its arguments,
@@ -225,7 +227,10 @@ module Kobako
       context = begin_invocation
       context.prepare(&block)
       subscribers = @sampling.draw
-      streams.spawn { |ends, piped_outputs| ProcessStatus.new(context.open(argv, ends, piped_outputs, subscribers)) }
+      content = @sampling.content?
+      streams.spawn do |ends, piped_outputs|
+        ProcessStatus.new(context.open(argv, ends, piped_outputs, subscribers, content))
+      end
     end
 
     # What this Sandbox's runs are doing now, as a Hash, or the one value

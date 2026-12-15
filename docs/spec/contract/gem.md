@@ -45,13 +45,13 @@ end
 ## `Kobako::Sandbox#initialize`
 
 A Sandbox on a Guest Binary, the bundled one unless a path names another. A
-sample rate and a list of subscribers replace the process defaults for its runs.
-The other keywords give its options.
+sample rate, a list of subscribers, and a content setting replace the process
+defaults for its runs. The other keywords give its options.
 
 ```ruby
 module Kobako
   class Sandbox
-    def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, **)
+    def initialize(wasm_path: nil, sample_rate: nil, subscribers: nil, trace_content: nil, **)
     end
   end
 end
@@ -776,6 +776,28 @@ Set the share of runs a Sandbox without its own rate records.
 ```ruby
 module Kobako
   def self.sample_rate=(rate)
+  end
+end
+```
+
+## `Kobako.trace_content`
+
+Whether a Sandbox without its own setting keeps a recorded run's content.
+
+```ruby
+module Kobako
+  def self.trace_content
+  end
+end
+```
+
+## `Kobako.trace_content=`
+
+Set whether a Sandbox without its own setting keeps a recorded run's content.
+
+```ruby
+module Kobako
+  def self.trace_content=(content)
   end
 end
 ```

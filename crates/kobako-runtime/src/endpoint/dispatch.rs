@@ -25,7 +25,7 @@ use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESS
 use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
 use crate::error::Trap;
 use crate::sched::FatalSignal;
-use crate::trace::{Key, Span, Value, EXCEPTION};
+use crate::trace::{self, Key, Span, Value, ARGUMENTS, EXCEPTION, RESULT};
 use crate::yielder::Yielder;
 use crate::{sched, snapshot};
 
@@ -101,7 +101,9 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
     fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
         // A yield opens under its frame's `service:call`, the innermost span
         // open as the service yields.
-        let span = Span::enter("service:yield", &[]);
+        let content = trace::records_content();
+        let arguments = content.then(|| trace::wire_field(ARGUMENTS, args));
+        let span = Span::enter("service:yield", arguments.as_slice());
         // The block is the guest's own code, so the run runs again for it
         // inside the service's pause.
         // A block the guest trapped in fails the yield as the trap that
@@ -124,6 +126,9 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
                 )]),
                 Ok(YieldReply::Unsupported(_)) => {
                     span.exit(&[(EXCEPTION, Value::exception("YieldError", "Unsupported"))])
+                }
+                Ok(YieldReply::Ok(value)) if content => {
+                    span.exit(&[trace::wire_field(RESULT, value)])
                 }
                 Ok(_) => span.exit(&[]),
                 Err(trap) if block_answered => {
@@ -155,16 +160,18 @@ impl<G: GuestInstance> FrameYielder<'_, G> {
 }
 
 /// What a `service:call` entry carries: the target, a Handle by its id, and
-/// the method.
-fn call_payload(call: &Call<'_>) -> [(Key, Value); 2] {
+/// the method, then the arguments for a run recording `content`.
+fn call_payload(call: &Call<'_>, content: bool) -> Vec<(Key, Value)> {
     let target = match call.target {
         Target::Path(path) => Value::text(path),
         Target::Handle(id) => Value::Integer(i64::from(id)),
     };
-    [
+    let mut payload = vec![
         (Key::Borrowed("target"), target),
         (Key::Borrowed("method"), Value::text(call.method)),
-    ]
+    ];
+    payload.extend(content.then(|| trace::wire_field(ARGUMENTS, call.payload)));
+    payload
 }
 
 /// Answer one `upcall` with the Reply, named in the return area at `ret`,
@@ -277,15 +284,22 @@ fn reply_to<G: GuestInstance>(
     // kept, as the run's root does, or as forced for what is no exception.
     // An answer the host cannot write closes it as the sandbox's failure,
     // with the reason the guest reads in the answer's place.
-    let span = Span::enter("service:call", &call_payload(&call));
+    let content = trace::records_content();
+    let span = Span::enter("service:call", &call_payload(&call, content));
     let answer = {
         let mut yielder = FrameYielder { guest, frame };
         sched::pause(|| handler.dispatch(call, &mut yielder))
     };
     guest.calls().open -= 1;
+    let mut result = None;
     let (answer, exception) = match answer {
         Ok(Answer { reply, exception }) => match reply_bytes(&reply) {
-            Ok(bytes) => (Ok(bytes), exception),
+            Ok(bytes) => {
+                if let (true, CallReply::Ok(value)) = (content, &reply) {
+                    result = Some(trace::wire_field(RESULT, value));
+                }
+                (Ok(bytes), exception)
+            }
             Err(fault) => {
                 let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
                 (Ok(CallReply::Fault(fault).encode()), Some(failure))
@@ -299,7 +313,7 @@ fn reply_to<G: GuestInstance>(
     if let Some(span) = span {
         match (&exception, &answer) {
             (Some(exception), _) => span.exit(&[(EXCEPTION, Value::from(exception))]),
-            (None, Ok(_)) => span.exit(&[]),
+            (None, Ok(_)) => span.exit(result.as_slice()),
             (None, Err(_)) => drop(span),
         }
     }

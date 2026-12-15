@@ -83,18 +83,19 @@ module Kobako
     end
 
     # +subscribers+ is who this sampled run's trace reaches, or +nil+ for a
-    # run left out of the sample, which records nothing.
-    def eval(code, subscribers, &block) # :nodoc:
+    # run left out of the sample, which records nothing. +content+ is
+    # whether a recorded run keeps what it carries.
+    def eval(code, subscribers, content, &block) # :nodoc:
       prepare(&block)
       invoke(:eval, subscribers) do |on_held|
-        @runtime.eval(dispatch_handler, on_held, !subscribers.nil?, setup, code.b)
+        @runtime.eval(dispatch_handler, on_held, [!subscribers.nil?, content], setup, code.b)
       end
     end
 
-    def run(request, subscribers, &block) # :nodoc:
+    def run(request, subscribers, content, &block) # :nodoc:
       prepare(&block)
       invoke(:run, subscribers, entrypoint: request.entrypoint) do |on_held|
-        @runtime.run(dispatch_handler, on_held, !subscribers.nil?, setup, request.entrypoint.to_s,
+        @runtime.run(dispatch_handler, on_held, [!subscribers.nil?, content], setup, request.entrypoint.to_s,
                      request.encode_payload(@handles))
       end
     end
@@ -111,9 +112,9 @@ module Kobako
     # each standard stream's pipe, which the run takes and closes, or +nil+
     # for none, and +piped_outputs+ names the outputs read through a pipe,
     # which capture nothing.
-    def open(argv, ends, piped_outputs, subscribers) # :nodoc:
+    def open(argv, ends, piped_outputs, subscribers, content) # :nodoc:
       invoke(:open, subscribers, piped_outputs: piped_outputs) do |on_held|
-        @runtime.main(dispatch_handler, on_held, !subscribers.nil?, setup, argv, ends)
+        @runtime.main(dispatch_handler, on_held, [!subscribers.nil?, content], setup, argv, ends)
       end
     end
 

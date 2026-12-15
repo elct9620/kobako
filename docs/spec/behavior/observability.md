@@ -1418,3 +1418,115 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a subscriber whose `capture_context` answers the name of the Thread it is called on |
 | When | the host app opens a script on a Thread named `caller` and waits for it |
 | Then | the subscriber's `emit` receives `caller` as its `context`, though the process ended on a Thread of its own |
+
+## `OB-120` A run's content stays out of its trace unless its sandbox records content
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-001` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, left to record no content |
+| When | the host app evaluates a script calling a Service with an argument |
+| Then | the `service:call` entry carries its target and method alone, and the root carries no source |
+
+## `OB-121` A sandbox recording content keeps a Service call's arguments and result
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-035` |
+| relates | `OB-120` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one and that records content |
+| When | the guest calls a Service with `"a"`, and the Service answers 1 |
+| Then | the `service:call` entry carries `arguments`, the call's payload in wire bytes. Its exit carries `result`, the answer's wire bytes |
+
+## `OB-122` A sandbox recording content keeps a yield's arguments and result
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-038` |
+| relates | `OB-121` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one and that records content |
+| When | a Service yields `"a"` to the guest's block, and the block answers 2 |
+| Then | the `service:yield` entry carries `arguments` in wire bytes, and its exit carries `result`, the block's answer in wire bytes |
+
+## `OB-123` A sandbox recording content keeps an evaluation's source and what it answered
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-001` |
+| relates | `OB-120` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one and that records content |
+| When | the host app evaluates a script that prints `hi` and answers 3 |
+| Then | the root entry carries the script as `source`. Its exit carries `result`, 3 in wire bytes, and `stdout` `hi` |
+
+## `OB-124` A sandbox recording content keeps a run's arguments and a process's argv
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-123` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one and that records content |
+| When | the host app runs an entrypoint with 1, and opens a script with `-e` and `1` |
+| Then | the run's root entry carries `arguments` in wire bytes, and the process's carries `argv` `-e` and `1` |
+
+## `OB-125` A content field past 4096 bytes is left out of its event and counted
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-121` |
+| relates | `OB-051` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one and that records content |
+| When | the guest calls a Service with a 5000-byte string |
+| Then | the `service:call` entry carries no `arguments` and `dropped_fields` 1, since cut wire bytes no longer decode |
+
+## `OB-126` A source or an output past 4096 bytes keeps its first 4096
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-123` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one and that records content |
+| When | the host app evaluates a 5000-byte script that prints 5000 bytes |
+| Then | the root's `source` and `stdout` each keep their first 4096 bytes, cut on a character boundary |
+
+## `OB-127` A sandbox's content setting replaces the process default
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-120` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process that records content, and a sandbox built to record none |
+| When | the host app evaluates a script |
+| Then | the root entry carries no source |
+
+## `OB-128` A content setting other than true or false is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-127` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process that records no content |
+| When | the host app sets the process's content setting to `"yes"` |
+| Then | a TypeError is raised, and the process still records no content |

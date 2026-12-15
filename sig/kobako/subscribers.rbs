@@ -7,6 +7,10 @@ module Kobako
 
   def self.sample_rate=: (Integer | Float rate) -> void
 
+  def self.trace_content: () -> bool
+
+  def self.trace_content=: (bool content) -> void
+
   class Subscribers
     interface _Subscriber
       def emit: (Kobako::Execution? execution, Exception? error) -> void
@@ -31,10 +35,13 @@ module Kobako
 
     self.@list: Array[subscriber]
     self.@sample_rate: Float
+    self.@trace_content: bool
 
     def self.list: () -> Array[subscriber]
 
     def self.sample_rate: () -> Float
+
+    def self.trace_content: () -> bool
 
     def self.add: (subscriber subscriber) -> void
 
@@ -50,6 +57,10 @@ module Kobako
     def self.sample_rate=: (Integer | Float rate) -> void
 
     def self.validate_rate: (untyped rate, String name) -> Float
+
+    def self.trace_content=: (bool content) -> void
+
+    def self.validate_switch: (untyped value, String name) -> bool
 
     def self.observe: (Array[subscriber]? subscribers) { () -> Kobako::Execution } -> Kobako::Execution
 

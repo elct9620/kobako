@@ -108,6 +108,11 @@ fn to_value(ruby: &Ruby, value: &TraceValue) -> Value {
             list.into_value_with(ruby)
         }
         TraceValue::Float(float) => float.into_value_with(ruby),
+        TraceValue::Bytes(bytes) => {
+            let bytes = ruby.str_from_slice(bytes);
+            bytes.freeze();
+            bytes.into_value_with(ruby)
+        }
         _ => ruby.qnil().into_value_with(ruby),
     }
 }
