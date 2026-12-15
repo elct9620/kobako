@@ -36,9 +36,8 @@ use super::error::{SocketError, StreamError};
 use super::io::{self, EndingStream, SharedFile, SocketFile, Stream};
 use super::sockets::{self, TcpState, UdpState};
 use super::sockets::{
-    from_socket_addr, is_valid_unicast_address, to_asked_size, to_buffer_size, to_error_code,
-    to_hop_limit, to_ip_address, to_keepalive_secs, to_lookup_error_code, to_remote_addr,
-    to_socket_addr,
+    is_valid_unicast_address, to_asked_size, to_buffer_size, to_hop_limit, to_keepalive_secs,
+    to_remote_addr, to_socket_addr,
 };
 use super::table;
 use super::to_nanos;
@@ -315,7 +314,7 @@ impl SocketsHost for Invocation {
     /// so the guest reads it without parsing `to-debug-string`.
     fn network_network_error_code(&mut self, err: Error) -> wasmtime::Result<Option<ErrorCode>> {
         let err = &self.table_mut().get(err)?.0;
-        Ok(Some(sockets::to_error_code(err)))
+        Ok(Some(err.into()))
     }
 
     /// A lookup of `name`, answered through the stream it hands out. Without an
@@ -332,7 +331,7 @@ impl SocketsHost for Invocation {
         let Some(room) = self.wasi().table().reserve_producer() else {
             return Err(ErrorCode::NewSocketLimit.into());
         };
-        let lookup = self.wasi().resolve(&name).map_err(to_lookup_error_code)?;
+        let lookup = self.wasi().resolve(&name).map_err(ErrorCode::from)?;
         let file = lookup.alloc_file(self.wasi().cred());
         Ok(self.table_mut().install(
             room,
@@ -360,13 +359,13 @@ impl SocketsHost for Invocation {
             .alloc_virtual_addresses(&lookup)
         {
             None => return Err(ErrorCode::WouldBlock.into()),
-            Some(answer) => answer.map_err(to_lookup_error_code)?,
+            Some(answer) => answer.map_err(ErrorCode::from)?,
         };
         let Some(at) = all.get(handed) else {
             return Ok(None);
         };
         self.table_mut().get_mut(this)?.handed = handed + 1;
-        Ok(Some(to_ip_address(*at)))
+        Ok(Some((*at).into()))
     }
 
     fn ip_name_lookup_resolve_address_stream_subscribe(
@@ -466,7 +465,7 @@ impl SocketsHost for Invocation {
                 self.tcp_mut(this)?.state = TcpState::Closed(ErrorCode::WouldBlock);
                 return Err(ErrorCode::WouldBlock.into());
             }
-            Err(err) => TcpState::ConnectFailed(to_error_code(&err)),
+            Err(err) => TcpState::ConnectFailed((&err).into()),
         };
         Ok(())
     }
@@ -503,7 +502,7 @@ impl SocketsHost for Invocation {
             }
             Err(Errno::WouldBlock) => Err(ErrorCode::WouldBlock.into()),
             Err(err) => {
-                let code = to_error_code(&err);
+                let code = ErrorCode::from(&err);
                 self.tcp_mut(this)?.state = TcpState::Closed(code);
                 Err(code.into())
             }
@@ -552,7 +551,7 @@ impl SocketsHost for Invocation {
         let socket = self.tcp_mut(this)?;
         match socket.state {
             TcpState::Connected | TcpState::Binding | TcpState::Bound => {
-                Ok(from_socket_addr(socket.socket.sock.getname(false)?))
+                Ok(socket.socket.sock.getname(false)?.into())
             }
             TcpState::Closed(code) => Err(code.into()),
             TcpState::Unbound | TcpState::Connecting | TcpState::ConnectFailed(_) => {
@@ -568,7 +567,7 @@ impl SocketsHost for Invocation {
     ) -> Result<IpSocketAddress, SocketError> {
         let socket = self.tcp_mut(this)?;
         match (socket.state, socket.socket.sock.getname(true)) {
-            (TcpState::Connected, Ok(peer)) => Ok(from_socket_addr(peer)),
+            (TcpState::Connected, Ok(peer)) => Ok(peer.into()),
             (TcpState::Closed(code), _) => Err(code.into()),
             _ => Err(ErrorCode::InvalidState.into()),
         }
@@ -734,7 +733,7 @@ impl SocketsHost for Invocation {
         if !socket.state.is_bound() {
             return Err(ErrorCode::InvalidState.into());
         }
-        Ok(from_socket_addr(socket.socket.sock.getname(false)?))
+        Ok(socket.socket.sock.getname(false)?.into())
     }
 
     /// The hop limit, from the socket's own setting; a UDP socket takes an
@@ -857,7 +856,7 @@ impl SocketsHost for Invocation {
                     sum += 1 + n;
                     datagrams.push(IncomingDatagram {
                         data: buf[..n].to_vec(),
-                        remote_address: from_socket_addr(from),
+                        remote_address: from.into(),
                     });
                 }
                 Ok((_, None)) => unreachable!("a UDP socket names each datagram's sender"),
@@ -938,7 +937,7 @@ impl SocketsHost for Invocation {
                 match socket_file.file().write(&datagram.data) {
                     Ok(_) => None,
                     Err(Errno::WouldBlock) => break,
-                    Err(err) => Some(to_error_code(&err)),
+                    Err(err) => Some((&err).into()),
                 }
             };
             match error {

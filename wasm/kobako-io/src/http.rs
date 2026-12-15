@@ -1784,15 +1784,16 @@ fn initialize_request(
     mrb: &Mrb,
     self_: Value,
     method: Value,
-    (request_has_body, response_has_body): (bool, bool),
+    permits: (bool, bool),
     uri_or_path: Value,
     header: Value,
 ) -> Result<Value, Error> {
     let (uri, path) = request_target(mrb, uri_or_path)?;
     ivar_set(mrb, self_, c"@method", method)?;
-    let permits = [request_has_body, response_has_body].map(|permit| permit.into_value(mrb));
-    ivar_set(mrb, self_, c"@request_has_body", permits[0])?;
-    ivar_set(mrb, self_, c"@response_has_body", permits[1])?;
+    let [request_has_body, response_has_body] =
+        <[bool; 2]>::from(permits).map(|permit| permit.into_value(mrb));
+    ivar_set(mrb, self_, c"@request_has_body", request_has_body)?;
+    ivar_set(mrb, self_, c"@response_has_body", response_has_body)?;
     ivar_set(mrb, self_, c"@uri", uri)?;
     ivar_set(mrb, self_, c"@path", path.try_into_value(mrb)?)?;
     let hash = mrb.hash_new();
@@ -2022,14 +2023,14 @@ fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
     let mut pairs = Vec::new();
     header.foreach(mrb, |name: Value, values: RArray| {
-        pairs.push((
+        pairs.push([
             name,
             values.funcall::<_, _, Value>(mrb, c"join", [mrb.str_new_static(b", ").as_value()])?,
-        ));
+        ]);
         Ok(ForEach::Continue)
     })?;
-    for (name, value) in pairs {
-        block.call::<_, Value>(mrb, [name, value])?;
+    for pair in pairs {
+        block.call::<_, Value>(mrb, pair)?;
     }
     Ok(header.as_value())
 }

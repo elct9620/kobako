@@ -7,7 +7,6 @@ use kobako_runtime::Errno;
 
 use super::bindings::wasi_http_types_0_2_12 as http;
 use super::bindings::wasi_sockets_network_0_2_12 as network;
-use super::sockets::to_error_code;
 
 /// The error `E` the guest reads, or a trap ending the run, as wasmtime-wasi's
 /// `TrappableError`.
@@ -47,7 +46,7 @@ impl From<network::ErrorCode> for SocketError {
 /// `SocketError` takes an `io::Error`.
 impl From<Errno> for SocketError {
     fn from(err: Errno) -> Self {
-        Self::Error(to_error_code(&err))
+        Self::Error((&err).into())
     }
 }
 

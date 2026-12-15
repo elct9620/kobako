@@ -113,38 +113,42 @@ pub(crate) mod resource {
 }
 
 /// The `header-error` a refused header answers.
-fn to_header_error(err: FieldError) -> HeaderError {
-    match err {
-        FieldError::Forbidden => HeaderError::Forbidden,
-        _ => HeaderError::InvalidSyntax,
+impl From<FieldError> for HeaderError {
+    fn from(err: FieldError) -> Self {
+        match err {
+            FieldError::Forbidden => Self::Forbidden,
+            _ => Self::InvalidSyntax,
+        }
     }
 }
 
 /// The error code a request's failure answers, carrying no host text.
-fn to_error_code(err: net::HttpError) -> ErrorCode {
-    match err {
-        net::HttpError::Denied => ErrorCode::HTTPRequestDenied,
-        // wasmtime-wasi-http answers a lookup that failed this way.
-        net::HttpError::DnsError => ErrorCode::DNSError(DNSErrorPayload {
-            rcode: Some("address not available".to_string()),
-            info_code: None,
-        }),
-        net::HttpError::DestinationUnavailable => ErrorCode::DestinationUnavailable,
-        net::HttpError::ConnectionRefused => ErrorCode::ConnectionRefused,
-        net::HttpError::ConnectionTimeout => ErrorCode::ConnectionTimeout,
-        net::HttpError::ConnectionReadTimeout => ErrorCode::ConnectionReadTimeout,
-        net::HttpError::ConnectionTerminated => ErrorCode::ConnectionTerminated,
-        net::HttpError::ProtocolError => ErrorCode::HTTPProtocolError,
-        net::HttpError::ConnectionLimitReached => ErrorCode::ConnectionLimitReached,
-        net::HttpError::TlsCertificate => ErrorCode::TLSCertificateError,
-        net::HttpError::TlsAlertReceived(alert_id) => {
-            ErrorCode::TLSAlertReceived(TLSAlertReceivedPayload {
-                alert_id: Some(alert_id),
-                alert_message: None,
-            })
+impl From<net::HttpError> for ErrorCode {
+    fn from(err: net::HttpError) -> Self {
+        match err {
+            net::HttpError::Denied => Self::HTTPRequestDenied,
+            // wasmtime-wasi-http answers a lookup that failed this way.
+            net::HttpError::DnsError => Self::DNSError(DNSErrorPayload {
+                rcode: Some("address not available".to_string()),
+                info_code: None,
+            }),
+            net::HttpError::DestinationUnavailable => Self::DestinationUnavailable,
+            net::HttpError::ConnectionRefused => Self::ConnectionRefused,
+            net::HttpError::ConnectionTimeout => Self::ConnectionTimeout,
+            net::HttpError::ConnectionReadTimeout => Self::ConnectionReadTimeout,
+            net::HttpError::ConnectionTerminated => Self::ConnectionTerminated,
+            net::HttpError::ProtocolError => Self::HTTPProtocolError,
+            net::HttpError::ConnectionLimitReached => Self::ConnectionLimitReached,
+            net::HttpError::TlsCertificate => Self::TLSCertificateError,
+            net::HttpError::TlsAlertReceived(alert_id) => {
+                Self::TLSAlertReceived(TLSAlertReceivedPayload {
+                    alert_id: Some(alert_id),
+                    alert_message: None,
+                })
+            }
+            net::HttpError::TlsProtocol => Self::TLSProtocolError,
+            _ => Self::InternalError(None),
         }
-        net::HttpError::TlsProtocol => ErrorCode::TLSProtocolError,
-        _ => ErrorCode::InternalError(None),
     }
 }
 
@@ -234,7 +238,7 @@ impl Invocation {
                 let file = Arc::new(Mutex::new(exchange.alloc_response_file(cred)));
                 FutureState::Sent(exchange, file)
             }
-            Err(err) => FutureState::Refused(to_error_code(err)),
+            Err(err) => FutureState::Refused(err.into()),
         }
     }
 }
@@ -276,7 +280,7 @@ impl HttpHost for Invocation {
             // wasmtime parses one before it asks whether it may change.
             let read = net::to_field_name(&name).and_then(|_| net::to_field_value(value));
             return Err(read
-                .map_or_else(to_header_error, |_| HeaderError::Immutable)
+                .map_or_else(HeaderError::from, |_| HeaderError::Immutable)
                 .into());
         }
         match fields.entries.append(&name, value) {
@@ -285,7 +289,7 @@ impl HttpHost for Invocation {
                 "the guest's headers outgrow the most one list may hold",
             )
             .into()),
-            Err(err) => Err(to_header_error(err).into()),
+            Err(err) => Err(HeaderError::from(err).into()),
         }
     }
 
@@ -470,7 +474,7 @@ impl HttpHost for Invocation {
             FutureState::Sent(exchange, _) => match exchange.response() {
                 None => return Ok(None),
                 Some(Ok(head)) => Ok((head.status, exchange.clone())),
-                Some(Err(err)) => Err(to_error_code(err)),
+                Some(Err(err)) => Err(ErrorCode::from(err)),
             },
         };
         *state = FutureState::Taken;
@@ -692,7 +696,7 @@ mod tests {
     fn a_lookup_that_failed_answers_dns_error_as_wasmtime_wasi_http_does() {
         assert!(
             matches!(
-                to_error_code(net::HttpError::DnsError),
+                ErrorCode::from(net::HttpError::DnsError),
                 ErrorCode::DNSError(DNSErrorPayload { rcode: Some(rcode), info_code: None })
                     if rcode == "address not available"
             ),
@@ -706,7 +710,7 @@ mod tests {
     fn a_tls_alert_answers_tls_alert_received_with_its_id() {
         assert!(
             matches!(
-                to_error_code(net::HttpError::TlsAlertReceived(40)),
+                ErrorCode::from(net::HttpError::TlsAlertReceived(40)),
                 ErrorCode::TLSAlertReceived(TLSAlertReceivedPayload {
                     alert_id: Some(40),
                     alert_message: None

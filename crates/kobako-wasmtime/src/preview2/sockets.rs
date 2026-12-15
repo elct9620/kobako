@@ -203,81 +203,77 @@ pub(crate) fn to_remote_addr(
 }
 
 /// `ip` as the guest reads it.
-pub(crate) fn to_ip_address(ip: IpAddr) -> IpAddress {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, c, d] = v4.octets();
-            IpAddress::Ipv4((a, b, c, d))
-        }
-        IpAddr::V6(v6) => {
-            let [a, b, c, d, e, f, g, h] = v6.segments();
-            IpAddress::Ipv6((a, b, c, d, e, f, g, h))
+impl From<IpAddr> for IpAddress {
+    fn from(ip: IpAddr) -> Self {
+        match ip {
+            IpAddr::V4(v4) => Self::Ipv4(v4.octets().into()),
+            IpAddr::V6(v6) => Self::Ipv6(v6.segments().into()),
         }
     }
 }
 
 /// `addr` as the guest reads it.
-pub(crate) fn from_socket_addr(addr: SocketAddr) -> IpSocketAddress {
-    match addr {
-        SocketAddr::V4(v4) => {
-            let [a, b, c, d] = v4.ip().octets();
-            IpSocketAddress::Ipv4(Ipv4SocketAddress {
+impl From<SocketAddr> for IpSocketAddress {
+    fn from(addr: SocketAddr) -> Self {
+        match addr {
+            SocketAddr::V4(v4) => Self::Ipv4(Ipv4SocketAddress {
                 port: v4.port(),
-                address: (a, b, c, d),
-            })
-        }
-        SocketAddr::V6(v6) => {
-            let [a, b, c, d, e, f, g, h] = v6.ip().segments();
-            IpSocketAddress::Ipv6(Ipv6SocketAddress {
+                address: v4.ip().octets().into(),
+            }),
+            SocketAddr::V6(v6) => Self::Ipv6(Ipv6SocketAddress {
                 port: v6.port(),
                 flow_info: v6.flowinfo(),
-                address: (a, b, c, d, e, f, g, h),
+                address: v6.ip().segments().into(),
                 scope_id: v6.scope_id(),
-            })
+            }),
         }
     }
 }
 
 /// The error code a lookup's failure answers, as `ip-name-lookup` names
 /// each `EAI_` code.
-pub(crate) fn to_lookup_error_code(err: LookupError) -> ErrorCode {
-    match err {
-        LookupError::InvalidName => ErrorCode::InvalidArgument,
-        LookupError::NoName => ErrorCode::NameUnresolvable,
-        LookupError::Again => ErrorCode::TemporaryResolverFailure,
-        _ => ErrorCode::PermanentResolverFailure,
+impl From<LookupError> for ErrorCode {
+    fn from(err: LookupError) -> Self {
+        match err {
+            LookupError::InvalidName => Self::InvalidArgument,
+            LookupError::NoName => Self::NameUnresolvable,
+            LookupError::Again => Self::TemporaryResolverFailure,
+            _ => Self::PermanentResolverFailure,
+        }
     }
 }
 
 /// The error code a failure's POSIX name maps to.
-pub(crate) fn to_error_code(err: &Errno) -> ErrorCode {
-    match err {
-        Errno::PermissionDenied | Errno::NotPermitted => ErrorCode::AccessDenied,
-        Errno::Unsupported | Errno::AddressFamilyNotSupported | Errno::ProtocolNotAvailable => {
-            ErrorCode::NotSupported
+impl From<&Errno> for ErrorCode {
+    fn from(err: &Errno) -> Self {
+        match err {
+            Errno::PermissionDenied | Errno::NotPermitted => Self::AccessDenied,
+            Errno::Unsupported | Errno::AddressFamilyNotSupported | Errno::ProtocolNotAvailable => {
+                Self::NotSupported
+            }
+            Errno::InvalidInput => Self::InvalidArgument,
+            Errno::OutOfMemory | Errno::NoBufferSpace => Self::OutOfMemory,
+            Errno::TimedOut => Self::Timeout,
+            Errno::WouldBlock => Self::WouldBlock,
+            Errno::TooManyOpenFiles | Errno::TooManyOpenFilesInSystem => Self::NewSocketLimit,
+            Errno::AddressNotAvailable => Self::AddressNotBindable,
+            Errno::AddressInUse => Self::AddressInUse,
+            Errno::HostUnreachable
+            | Errno::HostDown
+            | Errno::NetworkUnreachable
+            | Errno::NetworkDown
+            | Errno::MachineNotOnNetwork => Self::RemoteUnreachable,
+            Errno::ConnectionRefused => Self::ConnectionRefused,
+            Errno::ConnectionReset => Self::ConnectionReset,
+            Errno::ConnectionAborted => Self::ConnectionAborted,
+            Errno::NotConnected | Errno::AlreadyConnected | Errno::DestinationAddressRequired => {
+                Self::InvalidState
+            }
+            Errno::MessageTooLong => Self::DatagramTooLarge,
+            // WASI 0.2 names no broken pipe, so EPIPE answers `unknown`, as
+            // wasmtime-wasi's preview2 does.
+            _ => Self::Unknown,
         }
-        Errno::InvalidInput => ErrorCode::InvalidArgument,
-        Errno::OutOfMemory | Errno::NoBufferSpace => ErrorCode::OutOfMemory,
-        Errno::TimedOut => ErrorCode::Timeout,
-        Errno::WouldBlock => ErrorCode::WouldBlock,
-        Errno::TooManyOpenFiles | Errno::TooManyOpenFilesInSystem => ErrorCode::NewSocketLimit,
-        Errno::AddressNotAvailable => ErrorCode::AddressNotBindable,
-        Errno::AddressInUse => ErrorCode::AddressInUse,
-        Errno::HostUnreachable
-        | Errno::HostDown
-        | Errno::NetworkUnreachable
-        | Errno::NetworkDown
-        | Errno::MachineNotOnNetwork => ErrorCode::RemoteUnreachable,
-        Errno::ConnectionRefused => ErrorCode::ConnectionRefused,
-        Errno::ConnectionReset => ErrorCode::ConnectionReset,
-        Errno::ConnectionAborted => ErrorCode::ConnectionAborted,
-        Errno::NotConnected | Errno::AlreadyConnected | Errno::DestinationAddressRequired => {
-            ErrorCode::InvalidState
-        }
-        Errno::MessageTooLong => ErrorCode::DatagramTooLarge,
-        // WASI 0.2 names no broken pipe, so EPIPE answers `unknown`, as
-        // wasmtime-wasi's preview2 does.
-        _ => ErrorCode::Unknown,
     }
 }
 
@@ -320,7 +316,7 @@ mod tests {
     #[test]
     fn a_lookup_failure_answers_the_code_its_eai_kind_names() {
         assert_eq!(
-            [LookupError::NoName, LookupError::Again, LookupError::Fail].map(to_lookup_error_code),
+            [LookupError::NoName, LookupError::Again, LookupError::Fail].map(ErrorCode::from),
             [
                 ErrorCode::NameUnresolvable,
                 ErrorCode::TemporaryResolverFailure,
@@ -351,7 +347,7 @@ mod tests {
                 Errno::WouldBlock,
                 Errno::InvalidInput,
             ]
-            .map(|err| to_error_code(&err)),
+            .map(|err| ErrorCode::from(&err)),
             [
                 ErrorCode::Unknown,
                 ErrorCode::AddressInUse,

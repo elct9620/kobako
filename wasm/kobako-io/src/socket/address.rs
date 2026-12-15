@@ -413,9 +413,8 @@ pub(super) fn ipv4_end_of(address: &IpSocketAddress) -> Option<(Ipv4Addr, u16)> 
 
 /// `(ip, port)` as WASI names a socket address.
 pub(super) fn to_ip_socket_address((ip, port): (Ipv4Addr, u16)) -> IpSocketAddress {
-    let [a, b, c, d] = ip.octets();
     IpSocketAddress::Ipv4(Ipv4SocketAddress {
         port,
-        address: (a, b, c, d),
+        address: ip.octets().into(),
     })
 }

@@ -111,15 +111,17 @@ fn refuse_stream(wasi: &Wasi, fd: u32) -> Answer {
 
 /// `file_type` as a preview1 `filetype`, which has no code for a FIFO and two
 /// for the one kind `st_mode` names a socket.
-fn to_filetype(file_type: FileType) -> Filetype {
-    match file_type {
-        FileType::Dir => Filetype::Directory,
-        FileType::Symlink => Filetype::SymbolicLink,
-        FileType::RegFile => Filetype::RegularFile,
-        FileType::Sock => Filetype::SocketStream,
-        FileType::Blkdev => Filetype::BlockDevice,
-        FileType::Chrdev => Filetype::CharacterDevice,
-        _ => Filetype::Unknown,
+impl From<FileType> for Filetype {
+    fn from(file_type: FileType) -> Self {
+        match file_type {
+            FileType::Dir => Self::Directory,
+            FileType::Symlink => Self::SymbolicLink,
+            FileType::RegFile => Self::RegularFile,
+            FileType::Sock => Self::SocketStream,
+            FileType::Blkdev => Self::BlockDevice,
+            FileType::Chrdev => Self::CharacterDevice,
+            _ => Self::Unknown,
+        }
     }
 }
 
@@ -130,7 +132,7 @@ pub(crate) fn to_filestat(cred: &Cred, stat: Kstat) -> Answer<types::Filestat> {
     Ok(types::Filestat {
         dev: stat.dev,
         ino: stat.ino,
-        filetype: to_filetype(stat.file_type),
+        filetype: stat.file_type.into(),
         nlink: stat.nlink,
         size: stat.size,
         atim: to_timestamp(stat.atime)?,
@@ -239,7 +241,7 @@ fn to_fdstat(file: &File, preopen: bool) -> types::Fdstat {
         }
     };
     types::Fdstat {
-        fs_filetype: to_filetype(file.file_type()),
+        fs_filetype: file.file_type().into(),
         fs_flags,
         fs_rights_base,
         fs_rights_inheriting,
@@ -369,7 +371,7 @@ fn to_dirent_header(emit: &DirEmit<'_>, d_ino: u64) -> Answer<Vec<u8>> {
             d_next: 0,
             d_ino,
             d_namlen: emit.name.len() as u32,
-            d_type: to_filetype(emit.file_type),
+            d_type: emit.file_type.into(),
         },
     )?;
     Ok(header)
@@ -521,7 +523,7 @@ mod tests {
     //! does, so its Filesystem learns of the close and may refuse it.
     use std::sync::Arc;
 
-    use super::{to_filetype, Filetype};
+    use super::Filetype;
 
     // @behavior RT-195
     #[test]
@@ -534,7 +536,7 @@ mod tests {
                 FileType::Fifo,
                 FileType::Unknown,
             ]
-            .map(to_filetype),
+            .map(Filetype::from),
             [
                 Filetype::SocketStream,
                 Filetype::BlockDevice,
@@ -542,7 +544,7 @@ mod tests {
                 Filetype::Unknown,
                 Filetype::Unknown,
             ],
-            "to_filetype must name a socket as a stream, each device as itself, and a FIFO, which \
+            "a filestat must name a socket as a stream, each device as itself, and a FIFO, which \
              preview1 has no code for, as unknown"
         );
     }

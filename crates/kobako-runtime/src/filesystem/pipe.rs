@@ -211,8 +211,8 @@ mod tests {
 
     #[test]
     fn a_pipe_takes_no_position() {
-        let (reader, writer) = create_pipe_files(&PipeInodeInfo::new(1), &Arc::default());
-        for end in [reader, writer] {
+        let ends = create_pipe_files(&PipeInodeInfo::new(1), &Arc::default());
+        for end in <[_; 2]>::from(ends) {
             assert!(
                 end.is_stream() && !end.mode().contains(FMode::LSEEK),
                 "create_pipe_files must open each end as a stream with no position"
