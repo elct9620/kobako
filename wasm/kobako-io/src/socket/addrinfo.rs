@@ -204,7 +204,7 @@ fn socktype_of(mrb: &Mrb, value: Option<Value>) -> Result<i64, Error> {
         return Ok(0);
     };
     let Some(name) = name_of(mrb, value)? else {
-        return crate::convert::num2int(mrb, value);
+        return crate::convert::num2int(mrb, value).map(i64::from);
     };
     match name.strip_prefix("SOCK_").unwrap_or(&name) {
         "STREAM" => Ok(SOCK_STREAM),
@@ -354,7 +354,7 @@ fn parts_of(
     let family_number = Family::Named(bare_family_of(&family_name).to_string())
         .ip_number()
         .ok_or_else(|| socket_error(mrb, &format!("unknown address family: {family_name}")))?;
-    let number = crate::convert::num2int(mrb, parts.entry(mrb, 1)?)?;
+    let number = i64::from(crate::convert::num2int(mrb, parts.entry(mrb, 1)?)?);
     let host: Value = parts.entry(mrb, 2)?;
     let host = (!host.is_nil())
         .then(|| string_value_of(mrb, host)?.to_string(mrb))
@@ -429,8 +429,8 @@ fn hints_of(mrb: &Mrb, args: &[Value]) -> Result<Hints, Error> {
     Ok(Hints {
         family: lookup_family_of(mrb, at(0))?,
         socktype: socktype_of(mrb, at(1))?,
-        protocol: crate::convert::num2int_or_zero(mrb, at(2))?,
-        flags: crate::convert::num2int_or_zero(mrb, at(3))?,
+        protocol: i64::from(crate::convert::num2int_or_zero(mrb, at(2))?),
+        flags: i64::from(crate::convert::num2int_or_zero(mrb, at(3))?),
     })
 }
 
@@ -508,7 +508,7 @@ fn addrinfo_s_new(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Erro
     // protocol before the address.
     let family = lookup_family_of(mrb, at(0))?;
     let socktype = socktype_of(mrb, at(1))?;
-    let protocol = crate::convert::num2int_or_zero(mrb, at(2))?;
+    let protocol = i64::from(crate::convert::num2int_or_zero(mrb, at(2))?);
     let (ip, port, inspectname) = match RArray::from_value(sockaddr) {
         Some(parts) => parts_of(mrb, parts, family, socktype, protocol)?,
         None => {
@@ -679,7 +679,7 @@ fn addrinfo_ipv6_to_ipv4(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 fn addrinfo_getnameinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     mrb.check_arity(args.len(), 0..=1)?;
     if let Some(flags) = args.first() {
-        let flags = crate::convert::num2int_or_zero(mrb, Some(*flags))?;
+        let flags = i64::from(crate::convert::num2int_or_zero(mrb, Some(*flags))?);
         if flags & !NI_FLAGS != 0 {
             let (code, words) = EAI_BADFLAGS;
             return Err(to_resolution_error(

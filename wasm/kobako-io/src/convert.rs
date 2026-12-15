@@ -119,8 +119,8 @@ pub(crate) fn to_int(mrb: &Mrb, obj: Value) -> Result<Integer, Error> {
 
 /// `value` as CRuby's `NUM2INT` reads it: `rb_to_int`'s Integer, past C's
 /// `int` raising `RangeError` too big above and too small below. It answers
-/// the Integer mruby holds, inside `int`'s range.
-pub(crate) fn num2int(mrb: &Mrb, value: Value) -> Result<i64, Error> {
+/// the Integer mruby holds as a C `int`.
+pub(crate) fn num2int(mrb: &Mrb, value: Value) -> Result<i32, Error> {
     let number = to_int(mrb, value)?.to_i64(mrb)?;
     ensure_fits(
         mrb,
@@ -128,12 +128,12 @@ pub(crate) fn num2int(mrb: &Mrb, value: Value) -> Result<i64, Error> {
         i64::from(i32::MIN)..=i64::from(i32::MAX),
         "int",
     )?;
-    Ok(number)
+    Ok(i32::try_from(number).expect("ensure_fits keeps it within int"))
 }
 
 /// `value` as CRuby's `NIL_P(value) ? 0 : NUM2INT(value)` reads an optional
 /// int, `nil` or none being 0.
-pub(crate) fn num2int_or_zero(mrb: &Mrb, value: Option<Value>) -> Result<i64, Error> {
+pub(crate) fn num2int_or_zero(mrb: &Mrb, value: Option<Value>) -> Result<i32, Error> {
     match value.filter(|value| !value.is_nil()) {
         Some(value) => num2int(mrb, value),
         None => Ok(0),

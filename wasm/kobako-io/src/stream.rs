@@ -303,7 +303,7 @@ fn whence_of(mrb: &Mrb, whence: Value) -> Result<i64, Error> {
             _ => {}
         }
     }
-    num2int(mrb, whence)
+    num2int(mrb, whence).map(i64::from)
 }
 
 fn io_set_pos(mrb: &Mrb, self_: Value, offset: i64) -> Result<Value, Error> {

@@ -52,8 +52,7 @@ fn exit_status_code(mrb: &Mrb, status: Value) -> Result<i32, Error> {
     match () {
         _ if Qtrue::from_value(status).is_some() => Ok(0),
         _ if Qfalse::from_value(status).is_some() => Ok(1),
-        // `num2int` keeps the value inside `int`'s range.
-        _ => Ok(num2int(mrb, status)? as i32),
+        _ => num2int(mrb, status),
     }
 }
 

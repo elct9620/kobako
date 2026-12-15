@@ -413,7 +413,7 @@ pub(super) fn send_args_of<'a>(
         false => "send(2)",
     };
     let socket = open_socket_of(mrb, self_)?;
-    ensure_flags_carried(mrb, crate::convert::num2int(mrb, flags)?, call)?;
+    ensure_flags_carried(mrb, i64::from(crate::convert::num2int(mrb, flags)?), call)?;
     Ok(SendArgs {
         bytes,
         dest,
@@ -452,7 +452,7 @@ pub(super) struct DirectArgs {
 pub(super) fn direct_args_of(mrb: &Mrb, args: &[Value]) -> Result<DirectArgs, Error> {
     mrb.check_arity(args.len(), 1..=3)?;
     let (maxlen, flags, outbuf) = (args[0], args.get(1).copied(), args.get(2).copied());
-    let flags = crate::convert::num2int_or_zero(mrb, flags)?;
+    let flags = i64::from(crate::convert::num2int_or_zero(mrb, flags)?);
     let maxlen = strbuf_length_of(mrb, maxlen)?;
     Ok(DirectArgs {
         maxlen,
@@ -496,7 +496,7 @@ fn shutdown_of(mrb: &Mrb, how: Option<Value>) -> Result<Shutdown, Error> {
         };
     }
     // A number reads as `NUM2INT` reads it, past `int` a RangeError.
-    match crate::convert::num2int(mrb, how)? {
+    match i64::from(crate::convert::num2int(mrb, how)?) {
         SHUT_RD => Ok(Shutdown::Read),
         SHUT_WR => Ok(Shutdown::Write),
         SHUT_RDWR => Ok(Shutdown::Both),

@@ -248,7 +248,9 @@ fn bare_family_of(name: &str) -> &str {
 /// String, or an Integer; a name no family has raises `SocketError`.
 fn family_of(mrb: &Mrb, value: Value) -> Result<Family, Error> {
     let Some(name) = name_of(mrb, value)? else {
-        return Ok(Family::Number(crate::convert::num2int(mrb, value)?));
+        return Ok(Family::Number(i64::from(crate::convert::num2int(
+            mrb, value,
+        )?)));
     };
     let bare = bare_family_of(&name);
     if !FAMILIES.contains(&bare) {
