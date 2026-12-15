@@ -119,8 +119,18 @@ Kobako.subscribe(Kobako::OpenTelemetry::Subscriber.new)
 ```
 
 The root span is a child of the span current where the run started. A run
-inside a request thus joins that request's trace, a `Sandbox#open` included. kobako's spans come from
-the tracer `kobako`, and the guest's from `kobako.guest`.
+inside a request thus joins that request's trace, a `Sandbox#open` included.
+kobako's spans come from the tracer `kobako`, and the guest's from
+`kobako.guest`.
+
+A run recording content shows it under the names trace viewers such as
+Langfuse read off any span.
+
+| Content | Attribute |
+|---|---|
+| `source`, `arguments`, `argv` | `input.value`, as text or JSON |
+| `result`, or a process's `stdout` | `output.value`, as JSON or text |
+| `stdout`, `stderr` | `kobako.stdout`, `kobako.stderr` |
 
 ## Guest Spans
 

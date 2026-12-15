@@ -74,6 +74,30 @@ module Kobako
       def self?.peer_attributes_of: (String? address) -> attributes
     end
 
+    module Content
+      SPANS: Array[String]
+      ENTRY_KEYS: Array[Symbol]
+      EXIT_KEYS: Array[Symbol]
+      JSON_TYPE: String
+      TEXT_TYPE: String
+
+      type content = Hash[Symbol, untyped]
+
+      def self?.split: (Kobako::Event event, Array[Symbol] keys) -> [Kobako::Event, content]
+
+      def self?.input_of: (content content) -> Conventions::attributes
+
+      def self?.output_of: (content content) -> Conventions::attributes
+
+      def self?.value_of: (String direction, untyped value, String type) -> Conventions::attributes
+
+      def self?.wire_of: (String direction, String bytes) -> Conventions::attributes
+
+      def self?.jsonable: (untyped value) -> untyped
+
+      def self?.scalar_of: (untyped value) -> untyped
+    end
+
     class Translator
       @tracer: untyped
       @guest_tracer: untyped
@@ -94,6 +118,10 @@ module Kobako
       def start: (Kobako::Event event) -> void
 
       def finish: (Kobako::Event event) -> void
+
+      def entry_attributes_of: (Kobako::Event event) -> Conventions::attributes
+
+      def exit_attributes_of: (Kobako::Event event) -> Conventions::attributes
 
       def fail_with: (untyped span, Kobako::Event event) -> void
 

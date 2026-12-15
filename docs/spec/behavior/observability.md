@@ -1530,3 +1530,66 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a process that records no content |
 | When | the host app sets the process's content setting to `"yes"` |
 | Then | a TypeError is raised, and the process still records no content |
+
+## `OB-129` A recorded Service call shows its arguments and answer as its input and output
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-116` |
+| relates | `OB-121` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | the guest calls `Host::Audit.call` with `"a"`, and the Service answers 1 |
+| Then | the `Host::Audit/call` span carries `input.value` `[["a"],{}]` and `output.value` `1`, each of mime type `application/json` |
+
+## `OB-130` A recorded evaluation shows its source and answer as the root's input and output
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-123` |
+| relates | `OB-129` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | the host app evaluates a script that prints `hi` and answers 3 |
+| Then | the root span carries the script as `input.value` of `text/plain`, `output.value` `3` of `application/json`, and `kobako.stdout` `hi` |
+
+## `OB-131` A recorded process shows its argv as input and what it printed as output
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-124` |
+| relates | `OB-130` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | the host app opens a script with `-e` and `print 1`, captures its output, and waits for it |
+| Then | the root span carries `input.value` `["-e","print 1"]` of `application/json`, and `output.value` `1` of `text/plain`, as its exit status shows as `process.exit.code` |
+
+## `OB-132` A value JSON cannot hold reads as its inspection
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-129` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | the guest calls a Service with `0.0 / 0` |
+| Then | the call span's `input.value` reads `[["NaN"],{}]` |
+
+## `OB-133` A value nested as deep as the wire allows shows whole
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-129` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | the guest calls a Service with 1 wrapped in 101 Arrays |
+| Then | the run answers the Service's value, and the call span's `input.value` holds all 101 Arrays |

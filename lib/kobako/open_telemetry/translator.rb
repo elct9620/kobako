@@ -14,6 +14,8 @@ module Kobako
     #   dropped_events               "kobako.dropped_events" on the root span
     #   a process's exit status      "process.exit.code" on the root span, and a
     #                                Status error when it is not 0
+    #   a run's content              "input.value" and "output.value", as
+    #                                Content reads them
     #
     # A guest span is the guest's own, so it stands under the tracer
     # "kobako.guest" and no label passes for kobako's.
@@ -45,18 +47,33 @@ module Kobako
         parent = @spans[event.parent_id]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
         tracer = event.name == Conventions::GUEST_SPAN ? @guest_tracer : @tracer
-        attributes = Conventions.entry_attributes_of(event, @url_sanitizer)
         span = tracer.start_span(Conventions.name_of(event), with_parent: context, start_timestamp: time_of(event),
-                                                             kind: Conventions.kind_of(event), attributes: attributes)
+                                                             kind: Conventions.kind_of(event),
+                                                             attributes: entry_attributes_of(event))
         annotate_root(span) unless event.parent_id
         @spans[event.id] = span
       end
 
       def finish(event)
         span = @spans.delete(event.id)
-        span.add_attributes(Conventions.exit_attributes_of(event))
+        span.add_attributes(exit_attributes_of(event))
         fail_with(span, event)
         span.finish(end_timestamp: time_of(event))
+      end
+
+      # What a span starts with: its entry in the conventions' words, and the
+      # content it carried as its input.
+      def entry_attributes_of(event)
+        bare, content = Content.split(event, Content::ENTRY_KEYS)
+        Conventions.entry_attributes_of(bare, @url_sanitizer).merge(Content.input_of(content))
+      end
+
+      # A process answers its exit status, which "process.exit.code" already
+      # shows, so its output is what it printed.
+      def exit_attributes_of(event)
+        bare, content = Content.split(event, Content::EXIT_KEYS)
+        content.delete(:result) if bare.name == Conventions::ROOT_SPAN && Conventions.exit_code_of(@execution)
+        Conventions.exit_attributes_of(bare).merge(Content.output_of(content))
       end
 
       # A span failed by an exception, or by a status its conventions read

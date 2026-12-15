@@ -209,6 +209,19 @@ A client span takes its method's name only when the conventions can name the met
 
 A Handle names no Service, so its call has no `Service/method`. The known list is the conventions', or the one `OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS` sets in its place.
 
+### Content Attributes
+
+OpenTelemetry's conventions name no input or output of a span. OpenInference's `input.value` and `output.value` do, and trace viewers such as Langfuse and Phoenix read them off any span. The run records content in kobako's words alone; the subscriber gives it these.
+
+| Content | Becomes | Mime type |
+|---|---|---|
+| `arguments`, `result` | `input.value`, `output.value` | `application/json` |
+| `source` | `input.value` | `text/plain` |
+| `argv` | `input.value` | `application/json` |
+| `stdout`, `stderr` | `kobako.stdout`, `kobako.stderr` | none |
+
+A process answers its exit status, which `process.exit.code` shows, so its `output.value` is what it printed. Wire bytes come from the guest, so a value JSON cannot hold reads as its inspection. Bytes that do not decode leave the attribute out rather than fail the run.
+
 ### Failed Spans
 
 A failure sets an error status, and `error.type` names what failed.

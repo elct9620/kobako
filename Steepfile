@@ -13,4 +13,5 @@ target :lib do
   library "ipaddr"
   library "uri"
   library "socket"
+  library "json"
 end
