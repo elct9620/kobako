@@ -73,3 +73,7 @@ wasmtime = ["dep:kobako-wasmtime"]
 # A host that forks on macOS and runs Sandboxes in the child turns this on.
 # It reaches only the bundled engine, so it pulls no engine in by itself.
 posix-signals-on-macos = ["kobako-wasmtime?/posix-signals-on-macos"]
+
+[lints.clippy]
+cast_lossless = "warn"
+tuple_array_conversions = "warn"

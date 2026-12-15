@@ -240,6 +240,11 @@ mod pipe {
                 return Ok(true);
             }
             let timer = until.and_then(|at| timer::arm(at, self.write));
+            #[allow(
+                clippy::cast_lossless,
+                reason = "suseconds_t is i64 on 64-bit Linux and i32 on macOS, so only `as` \
+                          spells it on every platform"
+            )]
             let mut tv = until.filter(|_| timer.is_none()).map(|at| {
                 let wait = at.saturating_duration_since(Instant::now());
                 rb_sys::timeval {

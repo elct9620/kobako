@@ -43,3 +43,7 @@ pollster = "1.0"
 # The kobako ABI names the deterministic linker answers, spelled where the
 # host and the guest read them.
 kobako-transport = { version = "0.25.0", path = "../../crates/kobako-transport" }
+
+[lints.clippy]
+cast_lossless = "warn"
+tuple_array_conversions = "warn"

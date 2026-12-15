@@ -147,7 +147,7 @@ mod macos {
                 (&raw mut request).cast(),
                 (&raw mut reply).cast(),
                 size_of::<NameReply>(),
-                libc::FSOPT_NOFOLLOW as libc::c_ulong,
+                libc::c_ulong::from(libc::FSOPT_NOFOLLOW),
             )
         };
         if status != 0 {

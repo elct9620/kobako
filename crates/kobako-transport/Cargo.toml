@@ -25,3 +25,7 @@ categories = ["wasm", "encoding"]
 # depends on cannot carry a choice any of them might want to make
 # differently.
 [dependencies]
+
+[lints.clippy]
+cast_lossless = "warn"
+tuple_array_conversions = "warn"

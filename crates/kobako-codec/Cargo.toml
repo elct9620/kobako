@@ -46,3 +46,7 @@ kobako-transport = { path = "../kobako-transport", version = "0.25.0", optional 
 # the byte form aligned with the host. `default-features = false`
 # keeps the dependency footprint minimal on wasm32-wasip1.
 rmp = { version = "0.8", default-features = false, optional = true }
+
+[lints.clippy]
+cast_lossless = "warn"
+tuple_array_conversions = "warn"

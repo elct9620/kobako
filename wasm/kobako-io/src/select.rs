@@ -441,7 +441,9 @@ fn to_millis(mrb: &Mrb, timeout: Option<Value>) -> Result<c_int, Error> {
         return Ok(-1);
     };
     Ok(match time_interval_of(mrb, timeout)? {
-        Some(wait) => (wait.as_secs_f64() * 1000.0).ceil().min(c_int::MAX as f64) as c_int,
+        Some(wait) => (wait.as_secs_f64() * 1000.0)
+            .ceil()
+            .min(f64::from(c_int::MAX)) as c_int,
         None => -1,
     })
 }

@@ -37,7 +37,7 @@ pub(crate) fn to_nanos(duration: std::time::Duration) -> u64 {
     try_to_nanos(duration).unwrap_or(u64::MAX)
 }
 
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, clippy::pedantic, clippy::nursery, unused_parens)]
 pub(crate) mod bindings {
     include!(concat!(env!("OUT_DIR"), "/preview2_bindings.rs"));
 }

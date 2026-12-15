@@ -194,11 +194,11 @@ impl<'a> Decoder<'a> {
             Marker::True => visitor.visit_bool(true)?,
             Marker::False => visitor.visit_bool(false)?,
 
-            Marker::FixPos(n) => visitor.visit_i64(n as i64)?,
-            Marker::FixNeg(n) => visitor.visit_i64(n as i64)?,
-            Marker::U8 => visitor.visit_i64(self.cursor.read_data_u8()? as i64)?,
-            Marker::U16 => visitor.visit_i64(self.cursor.read_data_u16()? as i64)?,
-            Marker::U32 => visitor.visit_i64(self.cursor.read_data_u32()? as i64)?,
+            Marker::FixPos(n) => visitor.visit_i64(i64::from(n))?,
+            Marker::FixNeg(n) => visitor.visit_i64(i64::from(n))?,
+            Marker::U8 => visitor.visit_i64(i64::from(self.cursor.read_data_u8()?))?,
+            Marker::U16 => visitor.visit_i64(i64::from(self.cursor.read_data_u16()?))?,
+            Marker::U32 => visitor.visit_i64(i64::from(self.cursor.read_data_u32()?))?,
             Marker::U64 => {
                 let n = self.cursor.read_data_u64()?;
                 match i64::try_from(n) {
@@ -206,13 +206,13 @@ impl<'a> Decoder<'a> {
                     Err(_) => visitor.visit_u64(n)?,
                 }
             }
-            Marker::I8 => visitor.visit_i64(self.cursor.read_data_i8()? as i64)?,
-            Marker::I16 => visitor.visit_i64(self.cursor.read_data_i16()? as i64)?,
-            Marker::I32 => visitor.visit_i64(self.cursor.read_data_i32()? as i64)?,
+            Marker::I8 => visitor.visit_i64(i64::from(self.cursor.read_data_i8()?))?,
+            Marker::I16 => visitor.visit_i64(i64::from(self.cursor.read_data_i16()?))?,
+            Marker::I32 => visitor.visit_i64(i64::from(self.cursor.read_data_i32()?))?,
             Marker::I64 => visitor.visit_i64(self.cursor.read_data_i64()?)?,
 
             Marker::F32 => {
-                let f = self.cursor.read_data_f32()? as f64;
+                let f = f64::from(self.cursor.read_data_f32()?);
                 return Ok((visitor.visit_f64(f)?, f.is_nan()));
             }
             Marker::F64 => {
@@ -619,14 +619,14 @@ mod tests {
             128,
             -32,
             -33,
-            i8::MIN as i64,
-            i8::MIN as i64 - 1,
-            i16::MAX as i64,
-            i16::MIN as i64,
-            i16::MIN as i64 - 1,
-            i32::MAX as i64,
-            i32::MIN as i64,
-            i32::MIN as i64 - 1,
+            i64::from(i8::MIN),
+            i64::from(i8::MIN) - 1,
+            i64::from(i16::MAX),
+            i64::from(i16::MIN),
+            i64::from(i16::MIN) - 1,
+            i64::from(i32::MAX),
+            i64::from(i32::MIN),
+            i64::from(i32::MIN) - 1,
             i64::MAX,
             i64::MIN,
             255,

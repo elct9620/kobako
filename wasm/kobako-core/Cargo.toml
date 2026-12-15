@@ -28,3 +28,7 @@ categories = ["wasm"]
 # a guest that speaks another schema reaches MessagePack through neither
 # this crate nor its graph.
 kobako-transport = { version = "0.25.0", path = "../../crates/kobako-transport" }
+
+[lints.clippy]
+cast_lossless = "warn"
+tuple_array_conversions = "warn"

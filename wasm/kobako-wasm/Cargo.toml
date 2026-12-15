@@ -75,3 +75,7 @@ full = ["regexp", "json"]
 
 # `[profile.release]` lives at the workspace root (`wasm/Cargo.toml`)
 # so all members share the same wasm size hygiene tuning.
+
+[lints.clippy]
+cast_lossless = "warn"
+tuple_array_conversions = "warn"
