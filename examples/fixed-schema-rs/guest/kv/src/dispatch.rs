@@ -8,7 +8,7 @@
 //! written once here and the surfaces supply the target.
 
 use beni::value::qnil;
-use beni::{Error, FromValue, Mrb, Proc, RString, ReprValue, Value};
+use beni::{Error, Mrb, Proc, RString, ReprValue, Value};
 use kobako_mruby::{dispatch, DispatchError, Target};
 use prost::Message;
 
@@ -52,11 +52,13 @@ pub(crate) fn call(
 
 /// `get(key)` against `target` — the stored String, or `nil` on a miss.
 pub(crate) fn get(mrb: &Mrb, target: Target<'_>, key: RString) -> Result<Value, Error> {
-    let request = GetRequest { key: bytes(key) };
+    let request = GetRequest {
+        key: bytes(mrb, key),
+    };
     let body = call(mrb, target, "get", request.encode_to_vec(), None)?;
     let answer = GetResponse::decode(&body[..]).map_err(|err| wire_error(mrb, &err.to_string()))?;
     Ok(if answer.found {
-        mrb.str_new(&answer.value).as_value()
+        mrb.str_new(&answer.value)?.as_value()
     } else {
         qnil().as_value()
     })
@@ -71,8 +73,8 @@ pub(crate) fn put(
     value: RString,
 ) -> Result<bool, Error> {
     let request = PutRequest {
-        key: bytes(key),
-        value: bytes(value),
+        key: bytes(mrb, key),
+        value: bytes(mrb, value),
     };
     let body = call(mrb, target, "put", request.encode_to_vec(), None)?;
     PutResponse::decode(&body[..])
@@ -82,9 +84,9 @@ pub(crate) fn put(
 
 /// The bytes of a String argument, verbatim — the schema's fields are
 /// `bytes`, so nothing here asks them to be UTF-8.
-pub(crate) fn bytes(string: RString) -> Vec<u8> {
-    // Never the default: the typed parameter already checked the tag.
-    Vec::<u8>::from_value(string.as_value()).unwrap_or_default()
+pub(crate) fn bytes(mrb: &Mrb, string: RString) -> Vec<u8> {
+    // SAFETY: the slice is copied out before any other mruby call.
+    unsafe { string.as_slice(mrb) }.to_vec()
 }
 
 /// A schema-level failure: bytes this gem's schema cannot read.

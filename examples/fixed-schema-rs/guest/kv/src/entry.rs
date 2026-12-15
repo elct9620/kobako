@@ -26,7 +26,7 @@ use crate::session;
 /// than growing a second error the caller has no separate use for.
 pub fn decode(mrb: &Mrb, bytes: &[u8]) -> Option<Vec<Value>> {
     let request = EntryRequest::decode(bytes).ok()?;
-    let body = mrb.str_new(&request.body).as_value();
+    let body = mrb.str_new(&request.body).ok()?.as_value();
     let env = session::mint(mrb, request.env).ok()?;
     Some(vec![body, env])
 }

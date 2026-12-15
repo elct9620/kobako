@@ -257,8 +257,8 @@ fn fault(kind: FaultKind, message: impl Into<String>) -> CallReply {
 
 /// Print every observable of a completed invocation — captures, usage,
 /// then the decoded completion — and translate each completion / failure
-/// channel into an exit code, the way a frontend maps `Outcome`, `Trap`,
-/// and `SetupError` onto its own error surface.
+/// channel into an exit code, the way a frontend maps `Outcome`, `Exit`,
+/// `Trap`, and `SetupError` onto its own error surface.
 fn report_snapshot(snapshot: &Snapshot) -> ExitCode {
     report_capture("stdout", &snapshot.stdout);
     report_capture("stderr", &snapshot.stderr);
@@ -293,6 +293,12 @@ fn report_snapshot(snapshot: &Snapshot) -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        // The guest ended its own process, as `exit!` does; its status is
+        // the host's to pass on.
+        Completion::Exit(status) => {
+            println!("guest exited with status {status}");
+            ExitCode::from(*status as u8)
+        }
         Completion::Trap(trap) => {
             report_trap(trap);
             ExitCode::FAILURE

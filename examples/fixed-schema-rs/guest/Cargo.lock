@@ -19,9 +19,9 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "beni"
-version = "0.27.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aae6ad9148b460cfc8cdba9ca888d068e723c657795f15b5d3698c1abaeeb86e"
+checksum = "61e18c9f4d1a1b7a0b9f32289ca20c69a997ddf18867151dd493e6bd175b1a26"
 dependencies = [
  "beni-macros",
  "beni-sys",
@@ -30,9 +30,9 @@ dependencies = [
 
 [[package]]
 name = "beni-macros"
-version = "0.27.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bd2a85913de64f03289a9d6871bcbf842e18e1590630e8d5ae5c3bbe6b93634"
+checksum = "11bb769259c6fc06282b5a3124f38469bfd00f746ef41b517c1c2b73df398bad"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -41,9 +41,9 @@ dependencies = [
 
 [[package]]
 name = "beni-sys"
-version = "0.27.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abc1c6e39ace2e5eafc7134e68ca3aba34ae3edbb52cecdda006284b21aa0638"
+checksum = "712b5d473882ba60d7aeb283437eca21302be0be56f3d2a0755abe2de67c8ae9"
 dependencies = [
  "bindgen",
  "cc",
@@ -161,18 +161,18 @@ dependencies = [
 
 [[package]]
 name = "kobako-core"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "137bcc6b84d883296c7a8f8eefe284814c02c28c493d2ac5faf68e2c452e2690"
+checksum = "e322e807c8b9592a40789054adf4b690eaa947590ecdeb6752761719b5de82ac"
 dependencies = [
  "kobako-transport",
 ]
 
 [[package]]
 name = "kobako-mruby"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "023f0e5fd7757f57f258a036d280333df6e8342002af7fb5af53292a71d52c92"
+checksum = "e68959c914be2673347dfbb83b0a9f8b851f11b05c2e31b3b6287a6d43e750fb"
 dependencies = [
  "beni",
  "kobako-core",
@@ -181,9 +181,9 @@ dependencies = [
 
 [[package]]
 name = "kobako-transport"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cba0c00591262525fe0ca25b6b90d9f47d31bf13547d39007848bd2f0c15a4d"
+checksum = "2293e803d04c2b1535c123bb5671bbe37417ae99dacf9e41b1459443305b39df"
 
 [[package]]
 name = "kv"

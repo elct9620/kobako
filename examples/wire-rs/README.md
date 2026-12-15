@@ -44,11 +44,11 @@ The Ruby gem's `Transport::Dispatcher` pins the same first rule. The SDK layers 
 
 ## Guest Binary
 
-The 0.24 crates release together with kobako 0.34.0, so the host runs the default Guest Binary from that [GitHub Release](https://github.com/elct9620/kobako/releases/tag/v0.34.0).
+The 0.25 crates release together with kobako 0.35.0, so the host runs the default Guest Binary from that [GitHub Release](https://github.com/elct9620/kobako/releases/tag/v0.35.0).
 
 ```bash
 cd examples/wire-rs
-curl -LO https://github.com/elct9620/kobako/releases/download/v0.34.0/kobako-0.34.0.wasm
+curl -LO https://github.com/elct9620/kobako/releases/download/v0.35.0/kobako-0.35.0.wasm
 ```
 
 ## Running
@@ -57,14 +57,17 @@ The host takes the Guest Binary first and an optional mruby source second.
 
 ```bash
 # Default demo: a store round-trip, a rescued Service fault, and a miss
-cargo run -- kobako-0.34.0.wasm
+cargo run -- kobako-0.35.0.wasm
 
 # Your own mruby source as the second argument
-cargo run -- kobako-0.34.0.wasm 'MyService::KV.set("n", 41); MyService::KV.get("n") + 1'
+cargo run -- kobako-0.35.0.wasm 'MyService::KV.set("n", 41); MyService::KV.get("n") + 1'
 
 # A guest failure comes back as a decoded Panic; an engine fault as a trap
-cargo run -- kobako-0.34.0.wasm 'raise ArgumentError, "boom"'
-cargo run -- kobako-0.34.0.wasm 'loop { }'   # trips the 5s wall-clock cap
+cargo run -- kobako-0.35.0.wasm 'raise ArgumentError, "boom"'
+cargo run -- kobako-0.35.0.wasm 'loop { }'   # trips the 5s wall-clock cap
+
+# A guest ending its own process comes back as its status, the host's exit code
+cargo run -- kobako-0.35.0.wasm 'exit! 4'
 ```
 
 ## Options

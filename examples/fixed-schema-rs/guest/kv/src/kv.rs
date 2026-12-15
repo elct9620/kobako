@@ -29,7 +29,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     kv.define_singleton_method(mrb, c"put", beni::method!(kv_put, 2))?;
     kv.define_singleton_method(mrb, c"open", beni::method!(kv_open, 1))?;
     kv.define_singleton_method(mrb, c"count", beni::method!(kv_count, 1))?;
-    kv.define_singleton_method(mrb, c"each_key", beni::method!(blocks::each_key, 0, &))?;
+    kv.define_singleton_method(mrb, c"each_key", beni::method!(blocks::each_key, 0))?;
     session::init(mrb, service)
 }
 
@@ -47,7 +47,7 @@ fn kv_put(mrb: &Mrb, _self: Value, key: RString, value: RString) -> Result<bool,
 /// `MyService::KV.open(prefix)` — a Session scoped to `prefix`.
 fn kv_open(mrb: &Mrb, _self: Value, prefix: RString) -> Result<Value, Error> {
     let request = OpenRequest {
-        prefix: dispatch::bytes(prefix),
+        prefix: dispatch::bytes(mrb, prefix),
     };
     let body = call(
         mrb,

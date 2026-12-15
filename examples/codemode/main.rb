@@ -13,7 +13,7 @@ gemfile do
   source "https://rubygems.org"
   gem "ruby_llm", "~> 2.1"
   gem "reline"
-  gem "kobako", "~> 0.34.0"
+  gem "kobako", "~> 0.35.0"
 end
 
 require "kobako"

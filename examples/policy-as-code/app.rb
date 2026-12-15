@@ -32,7 +32,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.34.0"
+  gem "kobako", "~> 0.35.0"
   gem "cedar_policy", "~> 0.8.0"
 end
 

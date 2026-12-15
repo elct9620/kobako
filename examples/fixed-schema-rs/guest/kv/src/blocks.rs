@@ -22,15 +22,22 @@ use crate::schema::{EachResponse, YieldKey};
 
 /// `MyService::KV.each_key { |key| … }` — the host yields every stored
 /// key to the block and answers with how many it yielded.
-pub(crate) fn each_key(mrb: &Mrb, _self: Value, block: Option<Proc>) -> Result<i32, Error> {
-    if block.is_none() {
+pub(crate) fn each_key(mrb: &Mrb, _self: Value) -> Result<i32, Error> {
+    if !mrb.block_given() {
         return Err(type_error(mrb, "MyService::KV.each_key needs a block"));
     }
+    let block: Proc = mrb.block_proc()?;
 
     // The block is parked for the length of this call and no longer — it
     // outlives neither the dispatch that carried it nor the frame that
     // held it.
-    let body = call(mrb, Target::Path(KV_PATH), "each_key", Vec::new(), block)?;
+    let body = call(
+        mrb,
+        Target::Path(KV_PATH),
+        "each_key",
+        Vec::new(),
+        Some(block),
+    )?;
     EachResponse::decode(&body[..])
         .map(|answer| answer.keys as i32)
         .map_err(|err| wire_error(mrb, &err.to_string()))
@@ -40,5 +47,5 @@ pub(crate) fn each_key(mrb: &Mrb, _self: Value, block: Option<Proc>) -> Result<i
 /// here, since the schema is the gem's.
 pub fn decode_yield(mrb: &Mrb, bytes: &[u8]) -> Option<Vec<Value>> {
     let yielded = YieldKey::decode(bytes).ok()?;
-    Some(vec![mrb.str_new(&yielded.key).as_value()])
+    Some(vec![mrb.str_new(&yielded.key).ok()?.as_value()])
 }
