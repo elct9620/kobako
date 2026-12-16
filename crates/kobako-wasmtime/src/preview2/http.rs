@@ -1425,7 +1425,7 @@ mod tests {
         let mut guest = guest(Some(
             vec![egress::Endpoint::new("127.0.0.1", port).unwrap()],
         ));
-        let sent = (0..8 << 20).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        let sent = (0..=250u8).cycle().take(8 << 20).collect::<Vec<_>>();
         let deadline = Instant::now() + MAX_WAIT;
         let (most, unready, status) = run_task(Some(deadline), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
@@ -1449,7 +1449,8 @@ mod tests {
                 let permit = guest
                     .streams_output_stream_check_write(output)
                     .into_answer()?
-                    .expect("an open stream permits") as usize;
+                    .expect("an open stream permits");
+                let permit = usize::try_from(permit).expect("a permit fits memory");
                 most = most.max(permit);
                 if permit == 0 {
                     // The seam may still move what is queued into the

@@ -877,7 +877,7 @@ mod tests {
         }
 
         fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
-            buf[0] = iocb.pos as u8;
+            buf[0] = iocb.pos.to_le_bytes()[0];
             iocb.pos += buf.len() as u64;
             Ok(buf.len())
         }
@@ -1194,7 +1194,7 @@ mod tests {
             }
             took
         };
-        file.llseek(pos as i64, Whence::Set)
+        file.llseek(i64::try_from(pos).expect("an offset"), Whence::Set)
             .unwrap_or_else(|_| panic!("the directory must seek"));
         file.iterate_dir(&mut DirContext::new(0, &mut actor))
             .unwrap_or_else(|_| panic!("the directory must list"));
@@ -1900,8 +1900,11 @@ mod tests {
     fn an_open_file_refuses_a_call_ending_past_the_largest_offset() {
         let mut buf = [0; 2];
         let mut file = open(true, true);
-        file.llseek(OFFSET_MAX as i64 - 1, Whence::Set)
-            .unwrap_or_else(|_| panic!("the largest offset must be one a file can stand at"));
+        file.llseek(
+            i64::try_from(OFFSET_MAX - 1).expect("an offset"),
+            Whence::Set,
+        )
+        .unwrap_or_else(|_| panic!("the largest offset must be one a file can stand at"));
         assert_eq!(
             (
                 file.read(&mut buf),

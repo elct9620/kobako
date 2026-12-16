@@ -98,7 +98,10 @@ mod tests {
         let at = 65536 - 4096 - 16;
         let (ended, memory) = read_two_pages(at, false);
         assert!(
-            ended.is_err() && memory[at as usize..].iter().all(|&byte| byte == 0),
+            ended.is_err()
+                && memory[usize::try_from(at).expect("an address")..]
+                    .iter()
+                    .all(|&byte| byte == 0),
             "random_get into a buffer that ends past a permissive guest's memory must trap \
              before drawing any entropy into the part inside it; got {:?}",
             ended.map_err(|trap| trap.to_string())

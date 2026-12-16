@@ -38,7 +38,7 @@ fn memory_of<T>(caller: &mut Caller<'_, T>) -> wasmtime::Result<Memory> {
 /// Canonical ABI reads one; widened so the sum never wraps into memory the
 /// guest did not name.
 fn to_address(at: i32, offset: usize) -> usize {
-    at as u32 as usize + offset
+    at.cast_unsigned() as usize + offset
 }
 
 fn read<T>(caller: &mut Caller<'_, T>, at: usize, buf: &mut [u8]) -> wasmtime::Result<()> {
@@ -112,7 +112,7 @@ pub(crate) fn checked_list_len(
     size: usize,
     align: usize,
 ) -> wasmtime::Result<usize> {
-    let len = len as u32 as usize;
+    let len = len.cast_unsigned() as usize;
     let end = len
         .checked_mul(size)
         .and_then(|bytes| to_address(at, 0).checked_add(bytes));
@@ -200,7 +200,7 @@ pub(crate) fn realloc(
         .and_then(Extern::into_func)
         .ok_or_else(|| wasmtime::Error::msg("the guest exports no cabi_realloc"))?
         .typed::<(i32, i32, i32, i32), i32>(caller.as_context_mut())?;
-    let at = realloc.call(caller.as_context_mut(), (0, 0, align as i32, size))?;
+    let at = realloc.call(caller.as_context_mut(), (0, 0, i32::try_from(align)?, size))?;
     checked_list_len(caller, at, size, 1, align)?;
     Ok(at)
 }
@@ -214,9 +214,9 @@ pub(crate) fn store_list<S: Scalar>(
     for (i, value) in list.iter().enumerate() {
         value.to_le(&mut bytes[i * S::SIZE..][..S::SIZE]);
     }
-    let len = i32::try_from(list.len())
-        .map_err(|_| wasmtime::Error::msg("a list too long for the guest"))?;
-    let at = realloc(caller, bytes.len() as i32, align)?;
+    let too_long = |_| wasmtime::Error::msg("a list too long for the guest");
+    let len = i32::try_from(list.len()).map_err(too_long)?;
+    let at = realloc(caller, i32::try_from(bytes.len()).map_err(too_long)?, align)?;
     write(caller, to_address(at, 0), &bytes)?;
     Ok((at, len))
 }

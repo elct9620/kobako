@@ -124,7 +124,10 @@ pub fn get_anon_bdev() -> u64 {
 pub fn fileid_to_ino(fileid: u128) -> u64 {
     /// Linux's `GOLDEN_RATIO_64`, which `hash_64` multiplies by.
     const GOLDEN_RATIO_64: u64 = 0x61C8_8646_80B5_83EB;
-    let (high, low) = ((fileid >> 64) as u64, fileid as u64);
+    let (high, low) = (
+        (fileid >> 64) as u64,
+        (fileid & 0xffff_ffff_ffff_ffff) as u64,
+    );
     if high == 0 {
         return low;
     }

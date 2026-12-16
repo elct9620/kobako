@@ -476,7 +476,7 @@ fn open_in_once(
     {
         use cap_std::fs::OpenOptionsExt;
         use rustix::fs::OFlags;
-        open.custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
+        open.custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits().cast_signed());
     }
     let file = dir
         .open_with(name, &open)

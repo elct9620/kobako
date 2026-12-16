@@ -569,7 +569,7 @@ impl Guest {
         self.instance
             .get_typed_func::<i64, i32>(&mut self.store, name)
             .expect("probe export must resolve")
-            .call(&mut self.store, offset as i64)
+            .call(&mut self.store, offset.cast_signed())
             .ok()
     }
 
@@ -578,7 +578,7 @@ impl Guest {
         self.instance
             .get_typed_func::<i64, i32>(&mut self.store, name)
             .expect("probe export must resolve")
-            .call(&mut self.store, offset as i64)
+            .call(&mut self.store, offset.cast_signed())
             .expect("probe call must not trap")
     }
 
@@ -623,7 +623,7 @@ impl Guest {
         self.instance
             .get_typed_func::<(i64, i32), i32>(&mut self.store, "list")
             .expect("probe export must resolve")
-            .call(&mut self.store, (cookie as i64, len))
+            .call(&mut self.store, (cookie.cast_signed(), len))
             .expect("probe call must not trap")
     }
 
@@ -1900,7 +1900,8 @@ fn the_permissive_profile_sees_the_times_a_filesystem_keeps() {
     let before = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the host clock stands past the epoch")
-        .as_nanos() as u64;
+        .as_nanos();
+    let before = u64::try_from(before).expect("a timestamp in nanoseconds");
     assert_eq!(guest.call("write_file", FILE), 0, "the write must succeed");
     assert!(
         guest.times_of_path(FILE)[1] >= before,
@@ -2137,7 +2138,11 @@ fn an_allocation_grows_a_file_to_where_its_room_ends_and_shortens_none() {
         let len = vfs::vfs_fstatat(&prepare_creds(&[], None), &host(&tmpfs), "file.txt", false)
             .map(|stat| stat.size);
         let held = contents(&host(&tmpfs), "file.txt").map(|head| head[7]);
-        (answer, len.ok().map(|len| len as usize), held)
+        (
+            answer,
+            len.ok().and_then(|len| usize::try_from(len).ok()),
+            held,
+        )
     };
     let through_bind = |seed: &str| {
         let dir = HostDir::new("allocate");
@@ -3150,7 +3155,7 @@ fn a_directory_a_guest_opens_carries_no_right_to_write() {
 #[test]
 fn a_directory_a_guest_opens_hands_down_the_right_to_write() {
     let mut guest = Guest::new(&[grant(file_and_directory(), Access::ReadWrite, None)]);
-    let errno = guest.call_dir_with((RIGHTS_FD_READ | RIGHTS_FD_READDIR) as i64, 9);
+    let errno = guest.call_dir_with((RIGHTS_FD_READ | RIGHTS_FD_READDIR).cast_signed(), 9);
     let memory = guest
         .instance
         .get_memory(&mut guest.store, "memory")
@@ -3179,7 +3184,7 @@ fn a_directory_a_guest_opens_hands_down_the_right_to_write() {
 fn a_directory_opened_for_neither_reading_nor_writing_stands_only_for_its_path() {
     let mut guest = Guest::new(&[grant(file_and_directory(), Access::ReadWrite, None)]);
     assert_eq!(
-        guest.call_dir_with(RIGHTS_FD_READDIR as i64, 0),
+        guest.call_dir_with(RIGHTS_FD_READDIR.cast_signed(), 0),
         0,
         "fd_readdir of a directory opened with fd_readdir alone through preview1 must list it"
     );
@@ -3222,7 +3227,7 @@ fn a_socket_call_refuses_a_descriptor_standing_only_for_its_path() {
     assert_eq!(
         (
             guest.call_dir_with(0, 10),
-            guest.call_dir_with(RIGHTS_FD_READDIR as i64, 10)
+            guest.call_dir_with(RIGHTS_FD_READDIR.cast_signed(), 10)
         ),
         (ERRNO_BADF, ERRNO_NOTSOCK),
         "sock_shutdown through preview1 of a directory opened without fd_read or fd_write must \

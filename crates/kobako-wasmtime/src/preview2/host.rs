@@ -140,8 +140,10 @@ impl Invocation {
             .collect::<Vec<_>>();
         let due = || pollables.iter().filter_map(io::Pollable::due).min();
         self.wait_for(due, |mut table| {
-            let ready = (0..pollables.len() as u32)
-                .filter(|i| pollables[*i as usize].is_ready(table.as_deref_mut()))
+            let ready = (0u32..)
+                .zip(&pollables)
+                .filter(|(_, pollable)| pollable.is_ready(table.as_deref_mut()))
+                .map(|(index, _)| index)
                 .collect::<Vec<_>>();
             (!ready.is_empty()).then_some(ready)
         })
@@ -990,7 +992,9 @@ impl IoHost for Invocation {
     ) -> Result<Vec<u8>, StreamError> {
         self.within_open(this, |host| {
             let stream = host.table_mut().get(this)?.stream.clone();
-            let mut buf = vec![0; len.min(MAX_READ_SIZE_ALLOC as u64) as usize];
+            let len = usize::try_from(len)
+                .map_or(MAX_READ_SIZE_ALLOC, |len| len.min(MAX_READ_SIZE_ALLOC));
+            let mut buf = vec![0; len];
             match stream.read(&mut buf) {
                 Ok(0) if !buf.is_empty() => Err(StreamError::Closed),
                 Ok(n) => {
@@ -1431,7 +1435,7 @@ mod tests {
             let headers = guest.take_handle(headers)?;
             guest
                 .types_outgoing_request_new(headers)
-                .map(|r| r.0 as i32)
+                .map(|r| r.0.cast_signed())
         };
         let (named, unnamed) = (request().unwrap(), request().unwrap());
         let with_options =
@@ -1523,13 +1527,17 @@ mod tests {
                 .copy_from_slice(&60_000u32.to_le_bytes());
         }
         // No send was permitted, so a call the lift lets through traps there.
-        let stream = outgoing.0 as i32;
+        let stream = outgoing.0.cast_signed();
         let answer = |store: &mut Store<Invocation>, count: i32| {
             call::<(i32, i32, i32), ()>(
                 store,
                 &instance,
                 "send",
-                (stream, RECORDS_AT as i32, count),
+                (
+                    stream,
+                    i32::try_from(RECORDS_AT).expect("an address"),
+                    count,
+                ),
             )
             .map_err(|trap| trap.root_cause().to_string())
         };
@@ -1550,7 +1558,7 @@ mod tests {
             &mut store,
             &instance,
             "resolve_into",
-            (network, last as i32),
+            (network, i32::try_from(last).expect("an address")),
         );
         let untouched = memory.data(&store)[last..] == [0xAA; 4];
         let inside = call::<(i32, i32), ()>(&mut store, &instance, "resolve_into", (network, 32));
@@ -3343,7 +3351,10 @@ mod tests {
                 .into_answer()?
                 .expect("a connected socket takes a send buffer size");
             let written = guest
-                .streams_output_stream_write(output, vec![0; permit as usize])
+                .streams_output_stream_write(
+                    output,
+                    vec![0; usize::try_from(permit).expect("a permit fits memory")],
+                )
                 .into_answer()?;
             let after = guest
                 .streams_output_stream_check_write(output)
@@ -3372,7 +3383,7 @@ mod tests {
     /// Bytes a stream carries from offset `from`, each standing for its
     /// offset, so a gap or a reorder shows in what the peer reads.
     fn offset_pattern(from: usize, len: usize) -> Vec<u8> {
-        (from..from + len).map(|i| (i % 251) as u8).collect()
+        (0..=250u8).cycle().skip(from % 251).take(len).collect()
     }
 
     // @behavior S-209
@@ -3457,7 +3468,10 @@ mod tests {
                 .streams_output_stream_check_write(output)
                 .into_answer()?
                 .expect("a connected stream permits");
-            let more = offset_pattern(sent.len(), rest as usize);
+            let more = offset_pattern(
+                sent.len(),
+                usize::try_from(rest).expect("a permit fits memory"),
+            );
             sent.extend_from_slice(&more);
             guest
                 .streams_output_stream_write(output, more)
@@ -3502,7 +3516,8 @@ mod tests {
                 let permit = guest
                     .streams_output_stream_check_write(output)
                     .into_answer()?
-                    .expect("an open stream permits") as usize;
+                    .expect("an open stream permits");
+                let permit = usize::try_from(permit).expect("a permit fits memory");
                 if permit > 0 {
                     guest
                         .streams_output_stream_write(output, offset_pattern(written, permit))
@@ -3537,7 +3552,8 @@ mod tests {
                 let permit = guest
                     .streams_output_stream_check_write(output)
                     .into_answer()?
-                    .expect("an open stream permits") as usize;
+                    .expect("an open stream permits");
+                let permit = usize::try_from(permit).expect("a permit fits memory");
                 if permit == 0 {
                     guest.poll_pollable_block(writable)?;
                     continue;

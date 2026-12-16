@@ -1027,8 +1027,11 @@ mod tests {
                 took
             };
             let pos: u64 = pos;
-            dir.llseek(pos as i64, crate::vfs::Whence::Set)
-                .expect("the directory seeks");
+            dir.llseek(
+                i64::try_from(pos).expect("an offset"),
+                crate::vfs::Whence::Set,
+            )
+            .expect("the directory seeks");
             dir.iterate_dir(&mut DirContext::new(0, &mut actor))
                 .expect("the directory lists");
             (seen, dir.pos())

@@ -40,7 +40,7 @@ fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
         }
         let mut n = 0u32;
         for (i, byte) in chunk[..4 - padding].iter().enumerate() {
-            let value = BASE64.iter().position(|b| b == byte)? as u32;
+            let value = u32::try_from(BASE64.iter().position(|b| b == byte)?).ok()?;
             n |= value << (18 - 6 * i);
         }
         decoded.extend(n.to_be_bytes()[1..4 - padding].iter());

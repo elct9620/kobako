@@ -345,7 +345,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn read_ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
-        let ty = *self.take(1)?.first().ok_or(Error::Truncated)? as i8;
+        let ty = self.take(1)?.first().ok_or(Error::Truncated)?.cast_signed();
         match ty {
             EXT_SYMBOL => {
                 let name = core::str::from_utf8(self.take(len)?).map_err(|_| Error::Utf8)?;

@@ -2272,7 +2272,7 @@ mod tests {
             let _ = stream.read(&mut head);
             let header = format!("HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\r\n");
             stream.write_all(header.as_bytes()).unwrap();
-            let body = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+            let body = (0..=250u8).cycle().take(size).collect::<Vec<_>>();
             stream.write_all(&body).unwrap();
         });
         let net = network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
@@ -2293,7 +2293,7 @@ mod tests {
             }
         }
         server.join().unwrap();
-        let expected = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        let expected = (0..=250u8).cycle().take(size).collect::<Vec<_>>();
         assert!(
             body == expected && held <= MAX_SOCKET_BUFFER,
             "a response body four buffers long must reach the guest whole and in order, the body \
@@ -2822,7 +2822,7 @@ mod tests {
             let _ = stream.read(&mut head);
             let header = format!("HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\r\n");
             stream.write_all(header.as_bytes()).unwrap();
-            let body = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+            let body = (0..=250u8).cycle().take(size).collect::<Vec<_>>();
             let _ = stream.write_all(&body);
         });
         let net = network(vec![Endpoint::new("127.0.0.1", port).unwrap()]);
@@ -2852,7 +2852,7 @@ mod tests {
             }
         }
         server.join().unwrap();
-        let expected = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        let expected = (0..=250u8).cycle().take(size).collect::<Vec<_>>();
         assert!(
             held <= MAX_SOCKET_BUFFER + MAX_READ_BUFFER && body == expected,
             "a 1 MiB body the guest has not read, under a 16 KiB memory_limit, must hold no \

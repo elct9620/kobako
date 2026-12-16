@@ -306,7 +306,7 @@ fn observe<T>(
     memory.data_mut(&mut store)[PATH_AT..PATH_AT + first.len()].copy_from_slice(first.as_bytes());
     memory.data_mut(&mut store)[SECOND_PATH_AT..SECOND_PATH_AT + second.len()]
         .copy_from_slice(second.as_bytes());
-    let len = first.len() as i32;
+    let len = i32::try_from(first.len()).expect("a path length");
     let errno = match call {
         Call::Open {
             oflags,
@@ -317,7 +317,10 @@ fn observe<T>(
             .and_then(|f| f.call(&mut store, (len, oflags, rights, fdflags))),
         Call::RenameFrom | Call::RenameTo => instance
             .get_typed_func::<(i32, i32), i32>(&mut store, "rename")
-            .and_then(|f| f.call(&mut store, (len, second.len() as i32))),
+            .and_then(|f| {
+                let second_len = i32::try_from(second.len()).expect("a path length");
+                f.call(&mut store, (len, second_len))
+            }),
         Call::OpenNoFollow
         | Call::Stat
         | Call::StatNoFollow
@@ -347,7 +350,7 @@ fn observe<T>(
         errno,
         opened,
         fdstat,
-        rights: data[FDSTAT_AT + 8] & (RIGHTS_FD_READ | RIGHTS_FD_WRITE) as u8,
+        rights: data[FDSTAT_AT + 8] & (RIGHTS_FD_READ | RIGHTS_FD_WRITE).to_le_bytes()[0],
         filetype: data[FILETYPE_AT],
         tree: host.tree(),
     }
@@ -493,7 +496,7 @@ fn predict(call: Call, path: &str, mut oracle: Observation) -> Observation {
     // reports them, where wasmtime-wasi reports none on one.
     if let Call::Open { fdflags, .. } = call {
         if oracle.errno == Some(0) && oracle.fdstat[0] == FILETYPE_DIRECTORY {
-            oracle.fdstat[2] = fdflags as u8;
+            oracle.fdstat[2] = fdflags.to_le_bytes()[0];
         }
     }
     // A trailing `/` makes Linux's `lstat` follow the link at the end,

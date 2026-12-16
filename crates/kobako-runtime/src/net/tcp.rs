@@ -929,7 +929,7 @@ mod tests {
     #[test]
     fn a_stream_holds_its_receive_buffer_until_the_guest_reads() {
         let (sock, file, mut peer) = connected_socket();
-        let sent = (0..1 << 20).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        let sent = (0..=250u8).cycle().take(1 << 20).collect::<Vec<_>>();
         let expected = sent.clone();
         let writer = std::thread::spawn(move || peer.write_all(&sent));
         // Each poll moves what the host socket holds into the queue.
