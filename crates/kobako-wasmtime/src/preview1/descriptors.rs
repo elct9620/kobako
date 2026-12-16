@@ -110,10 +110,9 @@ impl Descriptors {
                 },
             );
         }
-        Ok(Self {
-            next_fd: used.len() as u32,
-            used,
-        })
+        let mut descriptors = Self { next_fd: 0, used };
+        descriptors.next_fd = descriptors.lowest_unused().unwrap_or(u32::MAX);
+        Ok(descriptors)
     }
 
     pub(crate) fn get(&self, fd: u32) -> Option<&Descriptor> {

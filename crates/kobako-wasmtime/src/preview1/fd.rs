@@ -303,13 +303,13 @@ pub(crate) fn pread(
     let buf = mem.read_first_non_empty_iovec(iovs)?;
     let mut file = get_file_mut(wasi, fd)?;
     file.may_pread(offset)?;
-    Ok(file.pread(mem.bytes_mut(buf)?, offset)? as u32)
+    Ok(file.pread(mem.bytes_mut(buf)?, offset)?.try_into()?)
 }
 
 pub(crate) fn prestat_get(wasi: &Wasi, fd: u32) -> Answer<types::Prestat> {
     match &get_descriptor(wasi, fd)?.preopen_path {
         Some(at) => Ok(types::Prestat::Dir(types::PrestatDir {
-            pr_name_len: at.len() as u32,
+            pr_name_len: at.len().try_into()?,
         })),
         None => Err(Errno::Badf.into()),
     }
@@ -345,7 +345,7 @@ pub(crate) fn pwrite(
     let buf = mem.read_first_non_empty_ciovec(ciovs)?;
     let mut file = get_file_mut(wasi, fd)?;
     file.may_pwrite(offset)?;
-    Ok(file.pwrite(mem.bytes(buf)?, offset)? as u32)
+    Ok(file.pwrite(mem.bytes(buf)?, offset)?.try_into()?)
 }
 
 pub(crate) fn read(
@@ -358,7 +358,7 @@ pub(crate) fn read(
     let mut file = get_file_mut(wasi, fd)?;
     file.may_read()?;
     // Bounded before the file is asked, as a trap takes no bytes from a pipe.
-    Ok(file.read(mem.bytes_mut(buf)?)? as u32)
+    Ok(file.read(mem.bytes_mut(buf)?)?.try_into()?)
 }
 
 /// The `dirent` header ahead of one entry's name, its `d_next` left for the
@@ -370,7 +370,7 @@ fn to_dirent_header(emit: &DirEmit<'_>, d_ino: u64) -> Answer<Vec<u8>> {
         types::Dirent {
             d_next: 0,
             d_ino,
-            d_namlen: emit.name.len() as u32,
+            d_namlen: emit.name.len().try_into()?,
             d_type: emit.file_type.into(),
         },
     )?;
@@ -396,7 +396,7 @@ fn write_dirent(
         if take > 0 {
             mem.write_bytes(start.add(*used)?, &part[..take])?;
         }
-        *used += take as u32;
+        *used += u32::try_from(take)?;
         whole &= take == part.len();
     }
     Ok(whole.then_some(at))
@@ -514,7 +514,7 @@ pub(crate) fn write(
     let buf = mem.read_first_non_empty_ciovec(ciovs)?;
     let mut file = get_file_mut(wasi, fd)?;
     file.may_write()?;
-    Ok(file.write(mem.bytes(buf)?)? as u32)
+    Ok(file.write(mem.bytes(buf)?)?.try_into()?)
 }
 
 #[cfg(test)]
@@ -684,8 +684,10 @@ mod tests {
                 if offer == 0 || offers.len() > 1 << 10 {
                     break;
                 }
-                let written =
-                    guest.streams_output_stream_write(OutputStream(2), vec![7; offer as usize]);
+                let written = guest.streams_output_stream_write(
+                    OutputStream(2),
+                    vec![7; usize::try_from(offer).expect("an offer fits memory")],
+                );
                 if written.is_err() {
                     break;
                 }
@@ -1068,12 +1070,12 @@ mod tests {
             rights_base: Rights::FD_READ,
             fdflags: Fdflags::empty(),
         };
-        let path = |len| GuestPtr::new((0, len));
+        let path = |len: usize| GuestPtr::new((0, u32::try_from(len).expect("a guest length")));
         assert_eq!(
             (
                 errno(path_open(&mut wasi, &mem, fd, path(1), &call)),
                 errno(create_directory(&wasi, &mem, fd, path(0))),
-                errno(create_directory(&wasi, &mem, fd, path(PATH_MAX as u32))),
+                errno(create_directory(&wasi, &mem, fd, path(PATH_MAX))),
                 errno(utimensat(0, 0, Fstflags::empty(), |times| path_set_times(
                     &wasi,
                     &mem,
@@ -1110,19 +1112,14 @@ mod tests {
             rights_base: Rights::FD_READ,
             fdflags: Fdflags::empty(),
         };
-        let path = |len| GuestPtr::new((0, len));
+        let path = |len: usize| GuestPtr::new((0, u32::try_from(len).expect("a guest length")));
         let unopened = 99;
         let create_dir = call(types::Oflags::CREAT | types::Oflags::DIRECTORY);
         assert_eq!(
             (
                 errno(path_open(&mut wasi, &mem, unopened, path(1), &create_dir)),
                 errno(create_directory(&wasi, &mem, unopened, path(0))),
-                errno(create_directory(
-                    &wasi,
-                    &mem,
-                    unopened,
-                    path(PATH_MAX as u32)
-                )),
+                errno(create_directory(&wasi, &mem, unopened, path(PATH_MAX))),
                 errno(create_directory(&wasi, &mem, unopened, path(1))),
             ),
             (
@@ -1146,7 +1143,7 @@ mod tests {
         let mut bytes = vec![b'a'; PATH_MAX];
         let mut memory = wiggle::GuestMemory::Unshared(&mut bytes);
         let mem = GuestMemory::new(&mut memory, 2 * PATH_MAX);
-        let path = |len| GuestPtr::new((0, len));
+        let path = |len: usize| GuestPtr::new((0, u32::try_from(len).expect("a guest length")));
         let (stdout, unopened) = (1, 99);
         assert_eq!(
             (
@@ -1154,7 +1151,7 @@ mod tests {
                     &wasi,
                     &mem,
                     (stdout, path(1)),
-                    (stdout, path(PATH_MAX as u32))
+                    (stdout, path(PATH_MAX))
                 )),
                 errno(rename(&wasi, &mem, (stdout, path(1)), (unopened, path(1)))),
             ),

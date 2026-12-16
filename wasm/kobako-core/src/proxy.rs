@@ -166,7 +166,7 @@ fn host_call(req_bytes: &[u8]) -> Result<Vec<u8>, DispatchError> {
     // stack until the host returns — no copy into a guest buffer is needed
     // on the request side.
     let req_ptr = req_bytes.as_ptr() as u32;
-    let req_len = req_bytes.len() as u32;
+    let req_len = u32::try_from(req_bytes.len()).expect("a wasm32 length is a u32");
     let mut area = [0u32; 2];
     // SAFETY: the import reads `[req_ptr, req_ptr + req_len)`, which
     // `req_bytes` keeps live and unmoved for the whole call, and writes

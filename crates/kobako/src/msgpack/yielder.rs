@@ -89,7 +89,8 @@ mod tests {
     #[test]
     fn an_answer_past_the_value_budget_never_reaches_the_receiver() {
         let mut wide = vec![0xdd];
-        wide.extend_from_slice(&(MAX_PAYLOAD_VALUES as u32).to_be_bytes());
+        let len = u32::try_from(MAX_PAYLOAD_VALUES).expect("an array32 length");
+        wide.extend_from_slice(&len.to_be_bytes());
         wide.resize(wide.len() + MAX_PAYLOAD_VALUES, 0x01);
         let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(wide)]);
 

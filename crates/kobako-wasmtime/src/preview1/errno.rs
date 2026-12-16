@@ -44,6 +44,14 @@ impl From<GuestError> for types::Error {
     }
 }
 
+/// A count the guest's 32-bit size cannot hold is `OVERFLOW`, as in
+/// wasmtime-wasi.
+impl From<std::num::TryFromIntError> for types::Error {
+    fn from(_: std::num::TryFromIntError) -> Self {
+        Errno::Overflow.into()
+    }
+}
+
 /// The code a call's failure reaches the guest as: the one the POSIX name
 /// it is answered as stands for, or `IO` where preview1 has none. A path
 /// escaping its descriptor is `NOTCAPABLE`, as preview1 names a capability

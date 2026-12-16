@@ -90,9 +90,9 @@ pub(crate) fn poll_oneoff(
             Kind::Clock(_) => 0,
             Kind::FdRead(_) | Kind::FdWrite(_) => u64::from(sub.error == Errno::Success),
         };
-        mem.write(events.add(written as u32)?, to_event(sub, nbytes))?;
+        mem.write(events.add(written.try_into()?)?, to_event(sub, nbytes))?;
     }
-    Ok(ready.len() as u32)
+    Ok(ready.len().try_into()?)
 }
 
 fn read_subscription(

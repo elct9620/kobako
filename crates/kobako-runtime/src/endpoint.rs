@@ -274,7 +274,13 @@ mod tests {
         let request = b"not a call";
         guest.memory[512..512 + request.len()].copy_from_slice(request);
         assert!(
-            handle(&mut guest, 512, request.len() as i32, 8).is_ok(),
+            handle(
+                &mut guest,
+                512,
+                i32::try_from(request.len()).expect("a request length"),
+                8
+            )
+            .is_ok(),
             "the upcall must answer"
         );
         let reply = CallReply::decode(named_by(&guest, 8));
@@ -346,7 +352,13 @@ mod tests {
             guest.memory[512..512 + request.len()].copy_from_slice(request);
             [
                 hand_preamble(&mut guest, b"setup", 8).err(),
-                handle(&mut guest, 512, request.len() as i32, 8).err(),
+                handle(
+                    &mut guest,
+                    512,
+                    i32::try_from(request.len()).expect("a request length"),
+                    8,
+                )
+                .err(),
             ]
         });
         assert!(

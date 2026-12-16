@@ -157,7 +157,7 @@ fn write_link(
 ) -> Answer<types::Size> {
     let take = target.len().min(buf_len as usize);
     mem.write_bytes(buf, &target.as_bytes()[..take])?;
-    Ok(take as u32)
+    Ok(take.try_into()?)
 }
 
 pub(crate) fn remove_directory(

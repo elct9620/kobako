@@ -236,7 +236,8 @@ mod tests {
     }
 
     fn preamble_with(records: &[Vec<u8>]) -> Vec<u8> {
-        let mut bytes = (records.len() as u32).to_be_bytes().to_vec();
+        let count = u32::try_from(records.len()).expect("a record count");
+        let mut bytes = count.to_be_bytes().to_vec();
         for record in records {
             bytes.extend_from_slice(record);
         }

@@ -44,7 +44,7 @@ impl<'a, 'm> GuestMemory<'a, 'm> {
     /// holds it, as wasmtime-wasi's `consume_fuel_for_array` spends it
     /// before it copies an array.
     pub(crate) fn consume_array<T>(&self, count: u32) -> Answer {
-        self.consume(count, size_of::<T>() as u32)
+        self.consume(count, size_of::<T>().try_into()?)
     }
 
     pub(crate) fn bytes(&self, ptr: GuestPtr<[u8]>) -> Answer<&[u8]> {
@@ -67,7 +67,7 @@ impl<'a, 'm> GuestMemory<'a, 'm> {
     pub(crate) fn write_bytes(&mut self, ptr: GuestPtr<u8>, bytes: &[u8]) -> Answer {
         Ok(self
             .memory
-            .copy_from_slice(bytes, ptr.as_array(bytes.len() as u32))?)
+            .copy_from_slice(bytes, ptr.as_array(bytes.len().try_into()?))?)
     }
 
     /// A guest path, which preview1 requires to be UTF-8, charged to the

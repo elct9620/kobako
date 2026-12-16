@@ -120,10 +120,10 @@ pub(super) fn read_buffer(data: &[u8], ptr: usize, len: usize) -> Result<Vec<u8>
 /// Every host write boundary routes its length through here, and takes it
 /// back as the ABI's width, which the cap keeps whole.
 pub(super) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
-    if len > MAX_MESSAGE_LEN {
-        return Err(OVERSIZED_PAYLOAD_MESSAGE);
-    }
-    Ok(len as u32)
+    u32::try_from(len)
+        .ok()
+        .filter(|_| len <= MAX_MESSAGE_LEN)
+        .ok_or(OVERSIZED_PAYLOAD_MESSAGE)
 }
 
 /// The bytes of guest memory a `(ptr, len)` names.
@@ -197,8 +197,11 @@ mod tests {
     #[test]
     fn a_transfer_of_nothing_or_at_the_cap_is_admitted() {
         assert_eq!(
-            (checked_payload_len(0), checked_payload_len(MAX_MESSAGE_LEN)),
-            (Ok(0), Ok(MAX_MESSAGE_LEN as u32)),
+            (
+                checked_payload_len(0),
+                checked_payload_len(MAX_MESSAGE_LEN).map(usize::try_from)
+            ),
+            (Ok(0), Ok(Ok(MAX_MESSAGE_LEN))),
             "0 bytes and MAX_MESSAGE_LEN bytes through checked_payload_len must be admitted"
         );
     }
@@ -259,7 +262,8 @@ mod tests {
     fn memory_naming(answer: &[u8]) -> Vec<u8> {
         let mut memory = vec![0; 64];
         memory[8..12].copy_from_slice(&32u32.to_le_bytes());
-        memory[12..16].copy_from_slice(&(answer.len() as u32).to_le_bytes());
+        let len = u32::try_from(answer.len()).expect("an answer fits the memory");
+        memory[12..16].copy_from_slice(&len.to_le_bytes());
         memory[32..32 + answer.len()].copy_from_slice(answer);
         memory
     }

@@ -43,12 +43,12 @@ pub fn realloc(old_ptr: u32, old_len: u32, align: u32, new_len: u32) -> u32 {
         if old_len == 0 && new_len == 0 {
             return align;
         }
-        let align = (align as usize).max(1);
+        let alignment = (align as usize).max(1);
         // `aligned_alloc` takes a size that is a multiple of its alignment.
-        let size = (new_len as usize).div_ceil(align) * align;
+        let size = (new_len as usize).div_ceil(alignment) * alignment;
         // SAFETY: wasi-libc `aligned_alloc` takes a power-of-two alignment,
         // which the Canonical ABI always passes, and a size it divides.
-        let ptr = unsafe { aligned_alloc(align, size) };
+        let ptr = unsafe { aligned_alloc(alignment, size) };
         if ptr.is_null() {
             core::arch::wasm32::unreachable();
         }
@@ -62,7 +62,7 @@ pub fn realloc(old_ptr: u32, old_len: u32, align: u32, new_len: u32) -> u32 {
                     ptr,
                     old_len.min(new_len) as usize,
                 );
-                dealloc(old_ptr, old_len, align as u32);
+                dealloc(old_ptr, old_len, align);
             }
         }
         ptr as u32
@@ -98,7 +98,8 @@ pub fn return_reply(bytes: &[u8]) -> u32 {
         // only after the export that wrote them returns.
         unsafe {
             *reply = bytes.to_vec();
-            *area = [(*reply).as_ptr() as u32, (*reply).len() as u32];
+            let len = u32::try_from((*reply).len()).expect("a wasm32 length is a u32");
+            *area = [(*reply).as_ptr() as u32, len];
         }
         area as u32
     }

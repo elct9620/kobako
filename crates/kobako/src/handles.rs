@@ -63,11 +63,12 @@ pub(crate) struct HandleTable {
 impl HandleTable {
     /// Bind `object` and return its fresh id, or refuse past `MAX_HANDLES`.
     pub(crate) fn alloc(&mut self, object: Arc<dyn Receiver>) -> Result<u32, HandleExhaustedError> {
-        if self.entries.len() as u32 >= MAX_HANDLES {
-            return Err(HandleExhaustedError);
-        }
+        let id = u32::try_from(self.entries.len() + 1)
+            .ok()
+            .filter(|&id| id <= MAX_HANDLES)
+            .ok_or(HandleExhaustedError)?;
         self.entries.push(object);
-        Ok(self.entries.len() as u32)
+        Ok(id)
     }
 
     pub(crate) fn get(&self, id: u32) -> Option<Arc<dyn Receiver>> {

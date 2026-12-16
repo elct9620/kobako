@@ -173,7 +173,11 @@ mod tests {
         let table = DetachedHandles::new();
         let nils = MAX_PAYLOAD_VALUES - 1;
         let mut wide = vec![0x92, 0xdd];
-        wide.extend_from_slice(&(nils as u32).to_be_bytes());
+        wide.extend_from_slice(
+            &u32::try_from(nils)
+                .expect("an array32 length")
+                .to_be_bytes(),
+        );
         wide.resize(wide.len() + nils, 0xc0);
         wide.push(0x80);
 
