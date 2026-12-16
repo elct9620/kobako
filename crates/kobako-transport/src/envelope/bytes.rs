@@ -23,34 +23,32 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn read_u8(&mut self) -> Result<u8, DecodeError> {
-        let byte = *self.bytes.get(self.pos).ok_or(TRUNCATED_ERROR)?;
-        self.pos += 1;
+        let [byte] = *self.take()?;
         Ok(byte)
     }
 
     pub(crate) fn read_u32(&mut self) -> Result<u32, DecodeError> {
-        let end = self.pos.checked_add(4).ok_or(TRUNCATED_ERROR)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(TRUNCATED_ERROR)?;
-        self.pos = end;
-        // The slice is exactly 4 bytes, so the conversion cannot fail.
-        Ok(u32::from_be_bytes(slice.try_into().unwrap()))
+        Ok(u32::from_be_bytes(*self.take()?))
     }
 
     pub(crate) fn read_u64(&mut self) -> Result<u64, DecodeError> {
-        let end = self.pos.checked_add(8).ok_or(TRUNCATED_ERROR)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(TRUNCATED_ERROR)?;
-        self.pos = end;
-        // The slice is exactly 8 bytes, so the conversion cannot fail.
-        Ok(u64::from_be_bytes(slice.try_into().unwrap()))
+        Ok(u64::from_be_bytes(*self.take()?))
     }
 
-    /// A `u32` length followed by that many bytes.
+    /// A `u32` length followed by that many bytes. A length no `usize`
+    /// holds is past every message, so it reads as one cut short.
     pub(crate) fn read_bytes(&mut self) -> Result<&'a [u8], DecodeError> {
-        let len = self.read_u32()? as usize;
-        let end = self.pos.checked_add(len).ok_or(TRUNCATED_ERROR)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(TRUNCATED_ERROR)?;
-        self.pos = end;
+        let len = usize::try_from(self.read_u32()?).map_err(|_| TRUNCATED_ERROR)?;
+        let slice = self.remaining().get(..len).ok_or(TRUNCATED_ERROR)?;
+        self.pos += len;
         Ok(slice)
+    }
+
+    /// The next `N` bytes, consumed whole or not at all.
+    fn take<const N: usize>(&mut self) -> Result<&'a [u8; N], DecodeError> {
+        let bytes = self.remaining().first_chunk().ok_or(TRUNCATED_ERROR)?;
+        self.pos += N;
+        Ok(bytes)
     }
 
     /// A byte string carrying UTF-8. Every text field in the envelope is
@@ -84,11 +82,10 @@ impl<'a> Reader<'a> {
         min_len: usize,
         too_many: DecodeError,
     ) -> Result<usize, DecodeError> {
-        let count = self.read_u32()? as usize;
-        if count > self.remaining().len() / min_len {
-            return Err(too_many);
-        }
-        Ok(count)
+        usize::try_from(self.read_u32()?)
+            .ok()
+            .filter(|&count| count <= self.remaining().len() / min_len)
+            .ok_or(too_many)
     }
 
     fn read_list<T>(

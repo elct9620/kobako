@@ -24,7 +24,7 @@ const OVERSIZED_PAYLOAD_MESSAGE: &str = "payload exceeds the 16 MiB limit";
 const RETURN_AREA_SIZE: usize = 8;
 
 /// The alignment a return area keeps, its u32's own.
-const RETURN_AREA_ALIGN: usize = 4;
+const RETURN_AREA_ALIGN: u32 = 4;
 
 /// Why a host write into guest memory failed.
 pub(super) enum WriteError<F> {
@@ -70,8 +70,8 @@ pub(super) fn alloc_and_write<G: GuestInstance>(
     let memory = guest
         .memory()
         .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?;
-    let range = guest_buffer_range(ptr as usize, bytes.len(), memory.len())
-        .map_err(|_| WriteError::OutOfBounds)?;
+    let range =
+        guest_buffer_range(ptr, bytes.len(), memory.len()).map_err(|_| WriteError::OutOfBounds)?;
     memory[range].copy_from_slice(bytes);
     Ok((ptr, len))
 }
@@ -88,7 +88,7 @@ pub(super) fn lower_list<G: GuestInstance>(
         .memory()
         .ok_or(WriteError::Refused(NOT_KOBAKO_RUNTIME_MESSAGE))?
         .len();
-    let area = return_area_range(ret as usize, mem_size).map_err(|_| WriteError::OutOfBounds)?;
+    let area = return_area_range(ret, mem_size).map_err(|_| WriteError::OutOfBounds)?;
     let (ptr, len) = alloc_and_write(guest, bytes)?;
     let memory = guest
         .memory()
@@ -101,19 +101,20 @@ pub(super) fn lower_list<G: GuestInstance>(
 /// Copy out the list the return area at `ret` names; a length past the
 /// 16 MiB cap is refused before the list is touched.
 pub(super) fn lift_list(memory: &[u8], ret: u32) -> Result<Vec<u8>, ReadError> {
-    let area = return_area_range(ret as usize, memory.len()).map_err(|_| ReadError::OutOfBounds)?;
+    let area = return_area_range(ret, memory.len()).map_err(|_| ReadError::OutOfBounds)?;
     let word =
         |at: usize| u32::from_le_bytes(memory[at..at + 4].try_into().expect("a u32's width"));
     let (ptr, len) = (word(area.start), word(area.start + 4));
-    read_buffer(memory, ptr as usize, len as usize)
+    read_buffer(memory, ptr, len)
 }
 
 /// Copy out the buffer the guest names; a length past the 16 MiB cap is
 /// refused before memory is touched.
-pub(super) fn read_buffer(data: &[u8], ptr: usize, len: usize) -> Result<Vec<u8>, ReadError> {
-    if len > MAX_MESSAGE_LEN {
-        return Err(ReadError::TooLarge);
-    }
+pub(super) fn read_buffer(data: &[u8], ptr: u32, len: u32) -> Result<Vec<u8>, ReadError> {
+    let len = usize::try_from(len)
+        .ok()
+        .filter(|&len| len <= MAX_MESSAGE_LEN)
+        .ok_or(ReadError::TooLarge)?;
     let range = guest_buffer_range(ptr, len, data.len()).map_err(|_| ReadError::OutOfBounds)?;
     Ok(data[range].to_vec())
 }
@@ -141,22 +142,25 @@ pub(super) fn within_cap(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
-/// The bytes of guest memory a `(ptr, len)` names.
+/// The bytes of guest memory a `(ptr, len)` names. A guest address stays
+/// the ABI's `u32` until here, where it indexes host memory.
 fn guest_buffer_range(
-    ptr: usize,
+    ptr: u32,
     len: usize,
     mem_size: usize,
 ) -> Result<core::ops::Range<usize>, &'static str> {
+    const PAST_MEMORY: &str = "range exceeds Sandbox memory size";
+    let ptr = usize::try_from(ptr).map_err(|_| PAST_MEMORY)?;
     let end = ptr.checked_add(len).ok_or("ptr + len overflow")?;
     if end > mem_size {
-        return Err("range exceeds Sandbox memory size");
+        return Err(PAST_MEMORY);
     }
     Ok(ptr..end)
 }
 
 /// The bytes of guest memory the return area at `ret` covers, refused off
 /// its alignment or reaching past memory.
-fn return_area_range(ret: usize, mem_size: usize) -> Result<core::ops::Range<usize>, &'static str> {
+fn return_area_range(ret: u32, mem_size: usize) -> Result<core::ops::Range<usize>, &'static str> {
     if !ret.is_multiple_of(RETURN_AREA_ALIGN) {
         return Err("the return area is not aligned");
     }
@@ -257,8 +261,8 @@ mod tests {
     #[test]
     fn a_pointer_and_length_that_overflow_are_refused() {
         assert!(
-            guest_buffer_range(usize::MAX, 1, usize::MAX).is_err(),
-            "1 byte at usize::MAX through guest_buffer_range must be refused"
+            guest_buffer_range(u32::MAX, usize::MAX, usize::MAX).is_err(),
+            "usize::MAX bytes at u32::MAX through guest_buffer_range must be refused"
         );
     }
 

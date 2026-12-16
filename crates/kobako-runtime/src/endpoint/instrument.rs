@@ -99,12 +99,14 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
             (kept_bytes <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
-    let dropped_fields = exit.fields.len() - payload.len() + exit.dropped_fields as usize;
+    let skipped = exit.fields.len() - payload.len();
+    let dropped_fields = i64::try_from(skipped)
+        .unwrap_or(i64::MAX)
+        .saturating_add(i64::from(exit.dropped_fields));
     if dropped_fields > 0 {
-        let count = i64::try_from(dropped_fields).unwrap_or(i64::MAX);
         payload.push((
             Key::Borrowed(span::DROPPED_FIELDS_KEY),
-            Value::Integer(count),
+            Value::Integer(dropped_fields),
         ));
     }
     if let Some(exception) = exception {

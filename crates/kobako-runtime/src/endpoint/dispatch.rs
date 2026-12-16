@@ -347,12 +347,8 @@ fn read_request<G: GuestInstance>(
     req_len: i32,
 ) -> Result<Vec<u8>, String> {
     let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
-    read_buffer(
-        memory,
-        req_ptr.cast_unsigned() as usize,
-        req_len.cast_unsigned() as usize,
-    )
-    .map_err(|err| err.reason("request"))
+    read_buffer(memory, req_ptr.cast_unsigned(), req_len.cast_unsigned())
+        .map_err(|err| err.reason("request"))
 }
 
 /// Keep a trap the guest raised during a callback into it for the upcall to
