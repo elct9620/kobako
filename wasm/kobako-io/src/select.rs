@@ -393,7 +393,8 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
                 return Ok(None);
             }
             let fd = w.io.funcall::<_, _, Value>(mrb, c"fileno", ())?;
-            Ok(Some(Integer::try_convert(fd, mrb)?.to_i64(mrb)? as c_int))
+            let fd = Integer::try_convert(fd, mrb)?;
+            crate::convert::num2int(mrb, fd.as_value()).map(Some)
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let targets = watched_ios

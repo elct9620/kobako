@@ -46,6 +46,24 @@ class TestE2EIoWait < Minitest::Test
     end + [refusal.call { IO.select([Object.new], nil, nil, -1) }]
   RUBY
 
+  WIDE_FILENO = <<~RUBY
+    $stdout.define_singleton_method(:fileno) { (2**32) + 1 }
+    begin
+      IO.select(nil, [$stdout], nil, 0)
+      :selected
+    rescue RangeError => e
+      [e.class.to_s, e.message]
+    end
+  RUBY
+
+  # @behavior IO-080
+  def test_a_select_refuses_an_io_whose_fileno_no_int_holds
+    assert_equal ["RangeError", "integer 4294967297 too big to convert to 'int'"],
+                 Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(WIDE_FILENO).value,
+                 "IO.select through Sandbox#eval of an IO whose own #fileno answers 2**32 + 1 must raise " \
+                 "RangeError as CRuby's NUM2INT does, not wait on the descriptor the number wraps to"
+  end
+
   # @behavior IO-047
   def test_a_timeout_crubys_refuses_raises_as_crubys_does
     expected = [["RangeError", "NaN out of Time range"], ["ArgumentError", "time interval must not be negative"],

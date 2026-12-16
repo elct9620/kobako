@@ -762,3 +762,16 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | guest code that closed `$stderr` |
 | When | it warns, then rebinds `$stderr` to an object answering `write` and warns again |
 | Then | both messages reach the standard error, as CRuby writes past its closed original to descriptor 2 |
+
+## `IO-080` IO.select refuses an IO whose fileno no int holds
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-075` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox |
+| Given | guest code whose `$stdout` answers a `fileno` of its own, past the largest `int` |
+| When | it selects `$stdout` to write |
+| Then | the select raises `RangeError`, as CRuby's `NUM2INT` refuses the number, and waits on no descriptor the number would wrap to |
