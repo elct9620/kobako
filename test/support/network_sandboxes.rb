@@ -52,11 +52,37 @@ module NetworkSandboxes
     net.endpoint "127.0.0.1", port: port, protocol: :tcp, addresses: [:local]
   end
 
-  # The addresses the host's resolver answers for `localhost`, in its order,
-  # asked as the runtime asks it, with a trailing dot. A lookup in the guest
-  # hands out one virtual address for each, from the bottom of 198.18.0.0/15.
+  # The addresses the host's resolver answers for `localhost`, asked as the
+  # runtime asks it, with a trailing dot, in the order the runtime hands them
+  # out. On a Unix host that is glibc's `getaddrinfo` rank: one no host
+  # address reaches last, then IPv6 before IPv4, whatever order the host's
+  # own resolver keeps. On Windows the runtime keeps the resolver's order. A
+  # lookup in the guest hands out one virtual address for each, from the
+  # bottom of 198.18.0.0/15.
   def localhost_answers
-    Addrinfo.getaddrinfo("localhost.", nil, nil, :STREAM).map(&:ip_address).uniq
+    answers = Addrinfo.getaddrinfo("localhost.", nil, nil, :STREAM).map(&:ip_address).uniq
+    return answers if Gem.win_platform?
+
+    local = Socket.ip_address_list
+    answers.each_with_index.sort_by do |address, at|
+      ip = Addrinfo.ip(address)
+      [reachable_from?(ip, local) ? 0 : 1, ip.ipv4? ? 1 : 0, at]
+    end.map(&:first)
+  end
+
+  # Whether the host holds an address +ip+ can be reached from, as glibc's
+  # destination rule reads it: an IPv4 one for IPv4, `::1` for `::1`, and a
+  # global IPv6 one for any other IPv6.
+  def reachable_from?(ip, local)
+    return local.any?(&:ipv4?) if ip.ipv4?
+    return local.any?(&:ipv6_loopback?) if ip.ipv6_loopback?
+
+    local.any? { |own| global_ipv6?(own) }
+  end
+
+  # Whether +own+ is an IPv6 address beyond the host's loopback and links.
+  def global_ipv6?(own)
+    own.ipv6? && !own.ipv6_loopback? && !own.ipv6_linklocal?
   end
 
   # A Sandbox whose one entry reaches `localhost` at +port+ over +protocol+,
