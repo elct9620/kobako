@@ -262,7 +262,7 @@ fn socket_readchar(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `getbyte` answers the next byte as an Integer, `nil` at the end.
 fn socket_getbyte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     Ok(match take_byte(mrb, reader_of(mrb, self_)?)? {
-        Some(byte) => i64::from(byte).into_value(mrb),
+        Some(byte) => byte.into_value(mrb),
         None => qnil().as_value(),
     })
 }
@@ -271,7 +271,7 @@ fn socket_getbyte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// end.
 fn socket_readbyte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     match take_byte(mrb, reader_of(mrb, self_)?)? {
-        Some(byte) => Ok(i64::from(byte).into_value(mrb)),
+        Some(byte) => Ok(byte.into_value(mrb)),
         None => Err(eof_error(mrb)),
     }
 }
@@ -292,7 +292,7 @@ fn socket_each_byte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let block = required_block(mrb, "each_byte")?;
     let source = reader_of(mrb, self_)?;
     while let Some(byte) = take_byte(mrb, source)? {
-        block.call::<_, Value>(mrb, [i64::from(byte).into_value(mrb)])?;
+        block.call::<_, Value>(mrb, [byte.into_value(mrb)])?;
     }
     Ok(self_)
 }

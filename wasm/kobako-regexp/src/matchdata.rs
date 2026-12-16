@@ -109,12 +109,13 @@ fn group_str(mrb: &Mrb, state: &MatchState, index: usize) -> Result<Value, Error
     })
 }
 
-/// An undefined capture name raises IndexError; an argument that is neither
-/// index nor name (e.g. a Range) yields `None`, so the caller delegates to
-/// `Array#[]` on the group list.
-fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<i64>, Error> {
-    if let Some(n) = Integer::from_value(arg).and_then(|n| n.to_i64(mrb).ok()) {
-        return Ok(Some(n));
+/// The Integer index `arg` names: an Integer as itself, a capture name as
+/// its group's number. An undefined capture name raises IndexError; an
+/// argument that is neither index nor name (e.g. a Range) yields `None`, so
+/// the caller delegates to `Array#[]` on the group list.
+fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<Value>, Error> {
+    if Integer::from_value(arg).is_some_and(|n| n.to_i64(mrb).is_ok()) {
+        return Ok(Some(arg));
     }
     if Symbol::from_value(arg).is_some() || RString::from_value(arg).is_some() {
         let name = regexp::string_or_symbol_text(mrb, arg)?;
@@ -126,7 +127,7 @@ fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<i64
         let Some(index) = index else {
             return Err(undefined_group_name(mrb, &name));
         };
-        return Ok(Some(index as i64));
+        return Ok(Some(index.into_value(mrb)));
     }
     Ok(None)
 }
@@ -136,7 +137,7 @@ fn md_aref(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Value, Error
     let array = to_a(mrb, state)?.as_value();
     if let [arg] = args {
         if let Some(index) = numeric_index(mrb, state, *arg)? {
-            return array.funcall(mrb, c"[]", [index.into_value(mrb)]);
+            return array.funcall(mrb, c"[]", [index]);
         }
     }
     array.funcall(mrb, c"[]", args)
@@ -146,26 +147,23 @@ fn md_aref(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Value, Error
 /// name raises IndexError, as MRI's bounds check does; any
 /// other value converts to an Integer as MRI converts it, or raises.
 fn group_at(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<(usize, usize)>, Error> {
-    let index = match numeric_index(mrb, state, arg)? {
-        Some(index) => index,
-        None => i64::try_convert(arg, mrb)?,
-    };
-    if index < 0 || index as usize >= state.groups.len() {
-        return Err(index_error(mrb, &format!("index {index} out of matches")));
-    }
-    Ok(state.groups[index as usize])
+    let index = i64::try_convert(numeric_index(mrb, state, arg)?.unwrap_or(arg), mrb)?;
+    usize::try_from(index)
+        .ok()
+        .and_then(|at| state.groups.get(at).copied())
+        .ok_or_else(|| index_error(mrb, &format!("index {index} out of matches")))
 }
 
 fn md_begin(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> {
     Ok(match group_at(mrb, state, arg)? {
-        Some((begin, _)) => (begin as i32).into_value(mrb),
+        Some((begin, _)) => begin.into_value(mrb),
         None => qnil().as_value(),
     })
 }
 
 fn md_end(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> {
     Ok(match group_at(mrb, state, arg)? {
-        Some((_, end)) => (end as i32).into_value(mrb),
+        Some((_, end)) => end.into_value(mrb),
         None => qnil().as_value(),
     })
 }
@@ -174,8 +172,8 @@ fn md_offset(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> 
     let pair = mrb.ary_new();
     match group_at(mrb, state, arg)? {
         Some((begin, end)) => {
-            pair.push(mrb, (begin as i32).into_value(mrb))?;
-            pair.push(mrb, (end as i32).into_value(mrb))?;
+            pair.push(mrb, begin.into_value(mrb))?;
+            pair.push(mrb, end.into_value(mrb))?;
         }
         None => {
             pair.push(mrb, qnil().as_value())?;
@@ -237,7 +235,7 @@ fn md_names(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
 }
 
 fn md_size(mrb: &Mrb, state: &MatchState) -> Value {
-    (state.groups.len() as i32).into_value(mrb)
+    state.groups.len().into_value(mrb)
 }
 
 fn md_pre_match(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {

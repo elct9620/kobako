@@ -315,7 +315,7 @@ fn rx_source(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
 }
 
 fn rx_options(mrb: &Mrb, state: &RegexpState) -> Value {
-    (state.options as i32).into_value(mrb)
+    state.options.into_value(mrb)
 }
 
 fn rx_casefold(_mrb: &Mrb, state: &RegexpState) -> bool {
@@ -327,7 +327,7 @@ fn rx_named_captures(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
     for (name, indexes) in named_groups(state) {
         let array = mrb.ary_new();
         for index in indexes {
-            array.push(mrb, (index as i32).into_value(mrb))?;
+            array.push(mrb, index.into_value(mrb))?;
         }
         map.aset(
             mrb,

@@ -168,7 +168,7 @@ fn kernel_exit_bang(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, E
 }
 
 fn system_exit_status(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok(i64::from(status_of(mrb, self_)?).into_value(mrb))
+    Ok(status_of(mrb, self_)?.into_value(mrb))
 }
 
 fn system_exit_success_p(mrb: &Mrb, self_: Value) -> Result<Value, Error> {

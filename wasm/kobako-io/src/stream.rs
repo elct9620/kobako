@@ -434,7 +434,7 @@ fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value,
             "writing",
         ));
     }
-    Ok((written as i64).into_value(mrb))
+    Ok(written.into_value(mrb))
 }
 
 fn sync(mrb: &Mrb, self_: Value, data_only: bool) -> Result<Value, Error> {

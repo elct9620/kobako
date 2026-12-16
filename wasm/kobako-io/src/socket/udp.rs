@@ -362,7 +362,7 @@ fn udp_socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
         Ok(streams) => send_datagram(mrb, streams, data, &call, Wait::Blocking).map(ready_of),
         Err(name) => Err(errno::error_by_name(mrb, name, &call)),
     })?;
-    Ok((len as i64).into_value(mrb))
+    Ok(len.into_value(mrb))
 }
 
 /// Send `data` to the peer `streams` reach, waiting for room unless `wait`

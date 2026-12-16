@@ -106,7 +106,7 @@ pub(super) fn to_addr_array(
     let host = mrb.str_new(ip.to_string().as_bytes())?.as_value();
     let addr = mrb.ary_new();
     addr.push(mrb, mrb.str_new(family)?.as_value())?;
-    addr.push(mrb, i64::from(port).into_value(mrb))?;
+    addr.push(mrb, port.into_value(mrb))?;
     addr.push(mrb, host)?;
     addr.push(mrb, host)?;
     Ok(addr)

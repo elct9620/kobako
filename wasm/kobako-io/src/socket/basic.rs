@@ -323,7 +323,7 @@ fn socket_write(mrb: &Mrb, self_: Value, objects: &[Value]) -> Result<Value, Err
         return Ok(0.into_value(mrb));
     }
     let sent = ready_of(writer_of(mrb, self_)?.send(mrb, &bytes, Wait::Blocking, None)?);
-    Ok((sent as i64).into_value(mrb))
+    Ok(sent.into_value(mrb))
 }
 
 /// `write_nonblock(string, exception: true)` sends what there is room for at
@@ -335,7 +335,7 @@ fn socket_write_nonblock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
     mrb.check_arity(args.len(), 1..=1)?;
     let bytes = crate::convert::obj_as_bytes(mrb, args[0])?;
     match writer_of(mrb, self_)?.send(mrb, &bytes, Wait::DontWait, None)? {
-        Poll::Ready(sent) => Ok((sent as i64).into_value(mrb)),
+        Poll::Ready(sent) => Ok(sent.into_value(mrb)),
         Poll::Pending => would_wait(mrb, Direction::Write, "write would block", exception),
     }
 }
@@ -345,7 +345,7 @@ fn socket_write_nonblock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
 fn socket_syswrite(mrb: &Mrb, self_: Value, string: Value) -> Result<Value, Error> {
     let bytes = crate::convert::obj_as_bytes(mrb, string)?;
     let sent = ready_of(writer_of(mrb, self_)?.send(mrb, &bytes, Wait::Blocking, None)?);
-    Ok((sent as i64).into_value(mrb))
+    Ok(sent.into_value(mrb))
 }
 
 /// The buffer a read is given, `nil` naming none, read as CRuby's
@@ -381,7 +381,7 @@ fn socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
         send.socket
             .send(mrb, &send.bytes, Wait::Blocking, Some(send.call))?,
     );
-    Ok((sent as i64).into_value(mrb))
+    Ok(sent.into_value(mrb))
 }
 
 /// What a send reads of its arguments, in CRuby's `rsock_bsock_send` order.

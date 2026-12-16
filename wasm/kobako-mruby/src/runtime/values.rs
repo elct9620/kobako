@@ -85,18 +85,12 @@ impl Kobako {
     /// `i32::MAX`.
     pub fn handle_id_of(&self, handle_val: Value) -> u32 {
         use beni::{FromValue, Integer, Object, RObject};
-        let Some(id) = RObject::from_value(handle_val)
+        RObject::from_value(handle_val)
             .and_then(|handle| handle.ivar_get::<_, Value>(self.mrb(), HANDLE_ID_IVAR).ok())
             .and_then(Integer::from_value)
             .and_then(|id| id.to_i32(self.mrb()).ok())
-        else {
-            return 0;
-        };
-        if id < 0 {
-            0
-        } else {
-            id as u32
-        }
+            .and_then(|id| u32::try_from(id).ok())
+            .unwrap_or(0)
     }
 
     /// Mint the `Kobako::Handle` naming `id`, frozen so the guest cannot
@@ -128,7 +122,7 @@ impl Kobako {
                 RObject::try_convert(handle, mrb)?.ivar_set(
                     mrb,
                     HANDLE_ID_IVAR,
-                    (id as i32).into_value(mrb),
+                    id.into_value(mrb),
                 )?;
                 handle.freeze(mrb);
                 Ok(handle)

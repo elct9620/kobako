@@ -281,8 +281,10 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         return Ok(qnil().as_value());
     };
     let tail = mrb.str_new(&subject.as_bytes()[start..])?.as_value();
-    Ok(match i32_of(mrb, args[0].funcall(mrb, c"=~", [tail])?) {
-        Some(offset) => ((i64::from(offset) + start as i64) as i32).into_value(mrb),
+    let offset = i32_of(mrb, args[0].funcall(mrb, c"=~", [tail])?)
+        .and_then(|offset| usize::try_from(offset).ok());
+    Ok(match offset {
+        Some(offset) => (start + offset).into_value(mrb),
         None => qnil().as_value(),
     })
 }
