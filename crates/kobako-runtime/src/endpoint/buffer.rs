@@ -102,10 +102,10 @@ pub(super) fn lower_list<G: GuestInstance>(
 /// 16 MiB cap is refused before the list is touched.
 pub(super) fn lift_list(memory: &[u8], ret: u32) -> Result<Vec<u8>, ReadError> {
     let area = return_area_range(ret, memory.len()).map_err(|_| ReadError::OutOfBounds)?;
-    let word =
-        |at: usize| u32::from_le_bytes(memory[at..at + 4].try_into().expect("a u32's width"));
-    let (ptr, len) = (word(area.start), word(area.start + 4));
-    read_buffer(memory, ptr, len)
+    let ([ptr, len], []) = memory[area].as_chunks::<4>() else {
+        return Err(ReadError::OutOfBounds);
+    };
+    read_buffer(memory, u32::from_le_bytes(*ptr), u32::from_le_bytes(*len))
 }
 
 /// Copy out the buffer the guest names; a length past the 16 MiB cap is
