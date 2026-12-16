@@ -462,7 +462,7 @@ mod pipe_end {
         }
         // SAFETY: Ruby maps any Windows error code, holding no state.
         err.raw_os_error()
-            .map(|code| unsafe { rb_w32_map_errno(code as u32) })
+            .map(|code| unsafe { rb_w32_map_errno(code.cast_unsigned()) })
     }
 }
 
