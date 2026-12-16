@@ -35,6 +35,10 @@ impl<'a> Reader<'a> {
         Ok(u64::from_be_bytes(*self.take()?))
     }
 
+    pub(crate) fn read_i64(&mut self) -> Result<i64, DecodeError> {
+        Ok(i64::from_be_bytes(*self.take()?))
+    }
+
     /// A `u32` length followed by that many bytes. A length no `usize`
     /// holds is past every message, so it reads as one cut short.
     pub(crate) fn read_bytes(&mut self) -> Result<&'a [u8], DecodeError> {
@@ -150,6 +154,11 @@ impl Writer {
     }
 
     pub(crate) fn u64(&mut self, value: u64) -> &mut Self {
+        self.out.extend_from_slice(&value.to_be_bytes());
+        self
+    }
+
+    pub(crate) fn i64(&mut self, value: i64) -> &mut Self {
         self.out.extend_from_slice(&value.to_be_bytes());
         self
     }

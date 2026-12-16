@@ -146,7 +146,7 @@ fn read_field_value<'a>(reader: &mut Reader<'a>) -> Result<FieldValue<'a>, Decod
             1 => FieldValue::Bool(true),
             _ => return Err(DecodeError::new("a span field's boolean must be 0 or 1")),
         },
-        KIND_INTEGER => FieldValue::Integer(reader.read_u64()?.cast_signed()),
+        KIND_INTEGER => FieldValue::Integer(reader.read_i64()?),
         KIND_FLOAT => FieldValue::Float(reader.read_u64()?),
         KIND_TEXT => FieldValue::Text(reader.read_text()?),
         _ => {
@@ -161,7 +161,7 @@ fn write_field_value(writer: &mut Writer, field: FieldValue<'_>) -> Result<(), E
     match field {
         FieldValue::Nil => writer.u8(KIND_NIL),
         FieldValue::Bool(value) => writer.u8(KIND_BOOL).u8(u8::from(value)),
-        FieldValue::Integer(value) => writer.u8(KIND_INTEGER).u64(value.cast_unsigned()),
+        FieldValue::Integer(value) => writer.u8(KIND_INTEGER).i64(value),
         FieldValue::Float(bits) => writer.u8(KIND_FLOAT).u64(bits),
         FieldValue::Text(text) => writer.u8(KIND_TEXT).bytes(text.as_bytes())?,
     };
