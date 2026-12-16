@@ -199,7 +199,7 @@ mod tests {
             Some(Ok(32))
         }
 
-        fn downcall(&mut self, _ptr: i32, _len: i32) -> Option<Result<u32, String>> {
+        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
             None
         }
 

@@ -178,9 +178,9 @@ fn call_payload(call: &Call<'_>, content: bool) -> Vec<(Key, Value)> {
 /// or what ends the invocation instead.
 pub fn handle<G: GuestInstance>(
     guest: &mut G,
-    req_ptr: i32,
-    req_len: i32,
-    ret: i32,
+    req_ptr: u32,
+    req_len: u32,
+    ret: u32,
 ) -> Result<(), ImportEnd<G::Fault>> {
     let reply = reply_to(guest, req_ptr, req_len)
         .or_else(|reason| {
@@ -198,7 +198,7 @@ pub fn handle<G: GuestInstance>(
 pub fn hand_preamble<G: GuestInstance>(
     guest: &mut G,
     preamble: &[u8],
-    ret: i32,
+    ret: u32,
 ) -> Result<(), ImportEnd<G::Fault>> {
     answer_import(guest, preamble, ret)
 }
@@ -209,9 +209,9 @@ pub fn hand_preamble<G: GuestInstance>(
 fn answer_import<G: GuestInstance>(
     guest: &mut G,
     answer: &[u8],
-    ret: i32,
+    ret: u32,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let outcome = lower_from_callback(guest, answer, ret.cast_unsigned());
+    let outcome = lower_from_callback(guest, answer, ret);
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
@@ -235,8 +235,8 @@ fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
 /// The encoded reply to the guest's request.
 fn reply_to<G: GuestInstance>(
     guest: &mut G,
-    req_ptr: i32,
-    req_len: i32,
+    req_ptr: u32,
+    req_len: u32,
 ) -> Result<Vec<u8>, String> {
     let req_bytes = read_request(guest, req_ptr, req_len)?;
     // The endpoint decodes the Envelope, here and in `FrameYielder`, so
@@ -339,16 +339,15 @@ fn reply_to<G: GuestInstance>(
     answer
 }
 
-/// The request the guest hands the upcall import. Its `(ptr, len)` are
-/// guest addresses, so they are read unsigned.
+/// The request the guest hands the upcall import, at the guest addresses
+/// `(ptr, len)` name.
 fn read_request<G: GuestInstance>(
     guest: &mut G,
-    req_ptr: i32,
-    req_len: i32,
+    req_ptr: u32,
+    req_len: u32,
 ) -> Result<Vec<u8>, String> {
     let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
-    read_buffer(memory, req_ptr.cast_unsigned(), req_len.cast_unsigned())
-        .map_err(|err| err.reason("request"))
+    read_buffer(memory, req_ptr, req_len).map_err(|err| err.reason("request"))
 }
 
 /// Keep a trap the guest raised during a callback into it for the upcall to
@@ -416,7 +415,7 @@ fn drive_yield<G: GuestInstance>(
         .map_err(oversized)?;
     let (req_ptr, req_len) = write_from_callback(guest, &request)?;
     guest
-        .downcall(req_ptr.cast_signed(), req_len.cast_signed())
+        .downcall(req_ptr, req_len)
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
         .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))
 }
@@ -464,7 +463,7 @@ mod tests {
             None
         }
 
-        fn downcall(&mut self, _ptr: i32, _len: i32) -> Option<Result<u32, String>> {
+        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
             None
         }
 

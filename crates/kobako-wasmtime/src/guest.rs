@@ -34,7 +34,7 @@ impl GuestInstance for Guest<'_> {
         Some(realloc.call(&mut self.0, (old_ptr, old_len, align, new_len)))
     }
 
-    fn downcall(&mut self, ptr: i32, len: i32) -> Option<wasmtime::Result<u32>> {
+    fn downcall(&mut self, ptr: u32, len: u32) -> Option<wasmtime::Result<u32>> {
         let downcall = self.0.data().exports()?.downcall?;
         Some(downcall.call(&mut self.0, (ptr, len)))
     }

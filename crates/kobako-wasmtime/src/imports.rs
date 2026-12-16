@@ -34,7 +34,9 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
     .map_err(|e| SetupError::Dead(format!("failed to set up the WASI runtime: {e}")))?;
 
     // `upcall`, `(ptr: i32, len: i32, ret: i32)` in the ABI, and `preamble`,
-    // `(ret: i32)`; the endpoint owns what each answers.
+    // `(ret: i32)`; each is a guest address or length, so the host takes it
+    // as the `u32` wasmtime reads an `i32` into. The endpoint owns what each
+    // answers.
     let bridge = |e: wasmtime::Error| {
         SetupError::Dead(format!("failed to set up the host callback bridge: {e}"))
     };
@@ -43,9 +45,9 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
             HOST_INTERFACE,
             UPCALL,
             |mut caller: Caller<'_, Invocation>,
-             req_ptr: i32,
-             req_len: i32,
-             ret: i32|
+             req_ptr: u32,
+             req_len: u32,
+             ret: u32|
              -> wasmtime::Result<()> {
                 let mut guest = Guest(caller.as_context_mut());
                 endpoint::handle(&mut guest, req_ptr, req_len, ret).map_err(to_import_error)
@@ -56,7 +58,7 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
         .func_wrap(
             HOST_INTERFACE,
             PREAMBLE,
-            |mut caller: Caller<'_, Invocation>, ret: i32| -> wasmtime::Result<()> {
+            |mut caller: Caller<'_, Invocation>, ret: u32| -> wasmtime::Result<()> {
                 let preamble = caller.data().preamble();
                 let mut guest = Guest(caller.as_context_mut());
                 endpoint::hand_preamble(&mut guest, &preamble, ret).map_err(to_import_error)

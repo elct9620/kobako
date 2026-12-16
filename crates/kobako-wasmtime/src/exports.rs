@@ -25,7 +25,7 @@ use kobako_transport::abi::DOWNCALL_EXPORT;
 /// own data for the host imports to reach.
 #[derive(Clone)]
 pub(crate) struct Exports {
-    pub(crate) downcall: Option<TypedFunc<(i32, i32), u32>>,
+    pub(crate) downcall: Option<TypedFunc<(u32, u32), u32>>,
     pub(crate) realloc: Option<TypedFunc<(u32, u32, u32, u32), u32>>,
     pub(crate) memory: Option<Memory>,
 }
@@ -36,7 +36,7 @@ impl Exports {
     pub(crate) fn resolve(instance: &WtInstance, mut ctx: impl AsContextMut) -> Self {
         Self {
             downcall: instance
-                .get_typed_func::<(i32, i32), u32>(&mut ctx, DOWNCALL_EXPORT)
+                .get_typed_func::<(u32, u32), u32>(&mut ctx, DOWNCALL_EXPORT)
                 .ok(),
             realloc: instance
                 .get_typed_func::<(u32, u32, u32, u32), u32>(&mut ctx, "cabi_realloc")

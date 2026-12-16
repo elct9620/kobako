@@ -56,9 +56,9 @@ fn unsendable(message: &str) -> Trap {
 pub fn write_request<G: GuestInstance>(
     guest: &mut G,
     envelope: &[u8],
-) -> Result<(i32, i32), InvokeError> {
+) -> Result<(u32, u32), InvokeError> {
     let trap = |message: String| -> InvokeError { Trap::Other(message).into() };
-    let (ptr, len) = alloc_and_write(guest, envelope).map_err(|err| match err {
+    alloc_and_write(guest, envelope).map_err(|err| match err {
         WriteError::Refused(message) => trap(message.to_string()),
         WriteError::Trapped(e) => guest
             .trap_of(&e)
@@ -67,8 +67,7 @@ pub fn write_request<G: GuestInstance>(
         WriteError::OutOfBounds => {
             trap("the input buffer lies outside the Sandbox's memory".to_string())
         }
-    })?;
-    Ok((ptr.cast_signed(), len.cast_signed()))
+    })
 }
 
 /// A guest that answered without an Outcome the envelope can frame — an

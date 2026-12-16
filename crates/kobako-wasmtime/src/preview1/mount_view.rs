@@ -567,25 +567,25 @@ impl Guest {
     /// Call an export that takes an offset, `None` when it traps.
     fn try_call_at(&mut self, name: &str, offset: u64) -> Option<i32> {
         self.instance
-            .get_typed_func::<i64, i32>(&mut self.store, name)
+            .get_typed_func::<u64, i32>(&mut self.store, name)
             .expect("probe export must resolve")
-            .call(&mut self.store, offset.cast_signed())
+            .call(&mut self.store, offset)
             .ok()
     }
 
     /// Call an export that takes an offset.
     fn call_at(&mut self, name: &str, offset: u64) -> i32 {
         self.instance
-            .get_typed_func::<i64, i32>(&mut self.store, name)
+            .get_typed_func::<u64, i32>(&mut self.store, name)
             .expect("probe export must resolve")
-            .call(&mut self.store, offset.cast_signed())
+            .call(&mut self.store, offset)
             .expect("probe call must not trap")
     }
 
     /// Open `dir` with `rights` and make call `call` of it.
-    fn call_dir_with(&mut self, rights: i64, call: i32) -> i32 {
+    fn call_dir_with(&mut self, rights: u64, call: i32) -> i32 {
         self.instance
-            .get_typed_func::<(i64, i32), i32>(&mut self.store, "dir_with")
+            .get_typed_func::<(u64, i32), i32>(&mut self.store, "dir_with")
             .expect("probe export must resolve")
             .call(&mut self.store, (rights, call))
             .expect("probe call must not trap")
@@ -621,9 +621,9 @@ impl Guest {
     /// The names a listing from `cookie` into `len` bytes holds whole.
     fn call_list(&mut self, cookie: u64, len: i32) -> i32 {
         self.instance
-            .get_typed_func::<(i64, i32), i32>(&mut self.store, "list")
+            .get_typed_func::<(u64, i32), i32>(&mut self.store, "list")
             .expect("probe export must resolve")
-            .call(&mut self.store, (cookie.cast_signed(), len))
+            .call(&mut self.store, (cookie, len))
             .expect("probe call must not trap")
     }
 
@@ -3156,7 +3156,7 @@ fn a_directory_a_guest_opens_carries_no_right_to_write() {
 #[test]
 fn a_directory_a_guest_opens_hands_down_the_right_to_write() {
     let mut guest = Guest::new(&[grant(file_and_directory(), Access::ReadWrite, None)]);
-    let errno = guest.call_dir_with((RIGHTS_FD_READ | RIGHTS_FD_READDIR).cast_signed(), 9);
+    let errno = guest.call_dir_with(RIGHTS_FD_READ | RIGHTS_FD_READDIR, 9);
     let memory = guest
         .instance
         .get_memory(&mut guest.store, "memory")
@@ -3185,7 +3185,7 @@ fn a_directory_a_guest_opens_hands_down_the_right_to_write() {
 fn a_directory_opened_for_neither_reading_nor_writing_stands_only_for_its_path() {
     let mut guest = Guest::new(&[grant(file_and_directory(), Access::ReadWrite, None)]);
     assert_eq!(
-        guest.call_dir_with(RIGHTS_FD_READDIR.cast_signed(), 0),
+        guest.call_dir_with(RIGHTS_FD_READDIR, 0),
         0,
         "fd_readdir of a directory opened with fd_readdir alone through preview1 must list it"
     );
@@ -3228,7 +3228,7 @@ fn a_socket_call_refuses_a_descriptor_standing_only_for_its_path() {
     assert_eq!(
         (
             guest.call_dir_with(0, 10),
-            guest.call_dir_with(RIGHTS_FD_READDIR.cast_signed(), 10)
+            guest.call_dir_with(RIGHTS_FD_READDIR, 10)
         ),
         (ERRNO_BADF, ERRNO_NOTSOCK),
         "sock_shutdown through preview1 of a directory opened without fd_read or fd_write must \

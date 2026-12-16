@@ -92,7 +92,7 @@ pub trait GuestInstance {
 
     /// Call the downcall with a request at `ptr`, answering the return area
     /// that names its answer.
-    fn downcall(&mut self, ptr: i32, len: i32) -> Option<Result<u32, Self::Fault>>;
+    fn downcall(&mut self, ptr: u32, len: u32) -> Option<Result<u32, Self::Fault>>;
 
     /// The kind of trap `fault` ends the invocation with, before the memory
     /// budget attributes it.
@@ -145,7 +145,7 @@ mod tests {
             Some(Ok(ptr))
         }
 
-        fn downcall(&mut self, _ptr: i32, _len: i32) -> Option<Result<u32, String>> {
+        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
             None
         }
 
@@ -223,7 +223,7 @@ mod tests {
             Some(Err(self.fault.to_string()))
         }
 
-        fn downcall(&mut self, _ptr: i32, _len: i32) -> Option<Result<u32, String>> {
+        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
             None
         }
 
@@ -277,7 +277,7 @@ mod tests {
             handle(
                 &mut guest,
                 512,
-                i32::try_from(request.len()).expect("a request length"),
+                u32::try_from(request.len()).expect("a request length"),
                 8
             )
             .is_ok(),
@@ -355,7 +355,7 @@ mod tests {
                 handle(
                     &mut guest,
                     512,
-                    i32::try_from(request.len()).expect("a request length"),
+                    u32::try_from(request.len()).expect("a request length"),
                     8,
                 )
                 .err(),
