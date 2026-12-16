@@ -824,7 +824,9 @@ fn write_convert_methods(
 
 fn to_core_type(ty: &WasmType) -> &'static str {
     match ty {
-        WasmType::I32 | WasmType::Pointer | WasmType::Length => "i32",
+        WasmType::I32 => "i32",
+        // A guest address or length, as wasmtime reads a Wasm `i32` into.
+        WasmType::Pointer | WasmType::Length => "u32",
         WasmType::I64 | WasmType::PointerOrI64 => "i64",
         other => unreachable!("no import kobako answers carries {other:?}"),
     }
@@ -890,8 +892,8 @@ fn write_linker(
             let _ = writeln!(
                 out,
                 "linker.func_wrap({module:?}, \"[resource-drop]{name}\", \
-                 |mut caller: wasmtime::Caller<'_, T>, handle: i32| -> wasmtime::Result<()> {{ \
-                 caller.data_mut().{interface}_{}_drop({}(handle as u32))?; \
+                 |mut caller: wasmtime::Caller<'_, T>, handle: u32| -> wasmtime::Result<()> {{ \
+                 caller.data_mut().{interface}_{}_drop({}(handle))?; \
                  caller.data().syscall_exit_to_user_mode().map_or(Ok(()), Err) }})?;",
                 to_snake(name),
                 type_path_of(resolve, ty)
@@ -979,11 +981,17 @@ impl Bindgen for FunctionBody<'_> {
         match inst {
             Instruction::GetArg { nth } => results.push(format!("arg{nth}")),
             Instruction::I32Const { val } => results.push(format!("{val}i32")),
-            Instruction::I32Load { offset: o }
-            | Instruction::PointerLoad { offset: o }
-            | Instruction::LengthLoad { offset: o } => {
+            Instruction::I32Load { offset: o } => {
                 let e = format!(
                     "{abi}::load::<i32>(&mut caller, {}, {})?",
+                    operands[0],
+                    to_offset(o)
+                );
+                results.push(self.bind(&e));
+            }
+            Instruction::PointerLoad { offset: o } | Instruction::LengthLoad { offset: o } => {
+                let e = format!(
+                    "{abi}::load::<u32>(&mut caller, {}, {})?",
                     operands[0],
                     to_offset(o)
                 );
@@ -1005,12 +1013,19 @@ impl Bindgen for FunctionBody<'_> {
                 );
                 results.push(self.bind(&e));
             }
-            Instruction::I32Store { offset: o }
-            | Instruction::PointerStore { offset: o }
-            | Instruction::LengthStore { offset: o } => {
+            Instruction::I32Store { offset: o } => {
                 let _ = writeln!(
                     self.src,
                     "{abi}::store::<i32>(&mut caller, {}, {}, {})?;",
+                    operands[1],
+                    to_offset(o),
+                    operands[0]
+                );
+            }
+            Instruction::PointerStore { offset: o } | Instruction::LengthStore { offset: o } => {
+                let _ = writeln!(
+                    self.src,
+                    "{abi}::store::<u32>(&mut caller, {}, {}, {})?;",
                     operands[1],
                     to_offset(o),
                     operands[0]
@@ -1100,7 +1115,7 @@ impl Bindgen for FunctionBody<'_> {
                     "let {len} = {abi}::checked_list_len(&mut caller, {ptr}, {given}, {size}, {align})?;\n\
                      fuel.spend({len}, {size})?;\n\
                      let mut {list} = Vec::with_capacity({len});\n\
-                     for i in 0..{len} {{ let base = {ptr}.wrapping_add((i * {size}) as i32); {list}.push({block}); }}",
+                     for i in 0..{given} {{ let base = {ptr}.wrapping_add(i * {size}); {list}.push({block}); }}",
                     ptr = operands[0],
                     given = operands[1],
                 );
@@ -1112,9 +1127,9 @@ impl Bindgen for FunctionBody<'_> {
                 let (ptr, len) = (self.tmp(), self.tmp());
                 let _ = writeln!(
                     self.src,
-                    "let {len} = {list}.len() as i32;\n\
-                     let {ptr} = {abi}::realloc(&mut caller, ({len} as usize * {size}) as i32, {align})?;\n\
-                     for (i, e) in {list}.into_iter().enumerate() {{ let base = {ptr}.wrapping_add((i * {size}) as i32); {block}; }}",
+                    "let {len} = {abi}::to_guest_len({list}.len())?;\n\
+                     let {ptr} = {abi}::realloc(&mut caller, {abi}::to_guest_len({list}.len() * {size})?, {align})?;\n\
+                     for (i, e) in (0..{len}).zip({list}) {{ let base = {ptr}.wrapping_add(i * {size}); {block}; }}",
                     list = operands[0],
                 );
                 results.push(ptr);
