@@ -21,10 +21,10 @@ use kobako_transport::envelope::{CompileReply, Outcome, Preamble, Run, Unsupport
 /// keeps the `compile` default; both answer as unsupported.
 pub trait Guest {
     /// The `eval` operation — runs one-shot user source.
-    fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome;
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome;
 
     /// The `run` operation — calls the entrypoint the host's Run names.
-    fn run(preamble: Preamble, run: Run) -> Outcome;
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome;
 
     /// The `yield` operation — host-initiated re-entry into the block of
     /// the open Call `frame` names. The host counts every Call the guest

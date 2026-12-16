@@ -18,7 +18,7 @@ pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {
     framed(match Downcall::decode(request) {
         Ok(Downcall::Eval(source)) => invoke(|preamble| G::eval(preamble, source)),
         Ok(Downcall::Run(run)) => invoke(|preamble| G::run(preamble, run)),
-        Ok(Downcall::Yield { frame, args }) => G::yield_to_block(frame, &args).encode(),
+        Ok(Downcall::Yield { frame, args }) => G::yield_to_block(frame, args).encode(),
         Ok(Downcall::Compile) => compile::<G>().encode(),
         Ok(Downcall::Main) => invoke(G::main),
         Ok(_) => Unsupported::new(format!(
@@ -61,10 +61,10 @@ mod tests {
     struct LacksBlocks;
 
     impl Guest for LacksBlocks {
-        fn eval(_preamble: Preamble, _source: Vec<u8>) -> Outcome {
+        fn eval(_preamble: Preamble, _source: &[u8]) -> Outcome {
             Outcome::Ok(Vec::new())
         }
-        fn run(_preamble: Preamble, _run: Run) -> Outcome {
+        fn run(_preamble: Preamble, _run: Run<'_>) -> Outcome {
             Outcome::Ok(Vec::new())
         }
     }

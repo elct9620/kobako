@@ -21,14 +21,14 @@ pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, Trap> {
 }
 
 /// The downcall `entry` is.
-pub fn request_of(entry: Entry<'_>) -> Result<Vec<u8>, Trap> {
+pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
     let request = match entry {
-        Entry::Eval { source } => Downcall::Eval(source.to_vec()),
+        Entry::Eval { source } => Downcall::Eval(source),
         Entry::Run {
             entrypoint,
             payload,
         } => Downcall::Run(Run {
-            entrypoint: entrypoint.to_owned(),
+            entrypoint,
             payload,
         }),
         // A process reads its arguments and its streams through WASI.

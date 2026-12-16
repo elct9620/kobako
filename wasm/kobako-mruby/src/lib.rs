@@ -69,20 +69,20 @@ pub trait MrbGuest {
 
     /// The `eval` operation — runs one-shot user source and answers with
     /// its Outcome.
-    fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome
     where
         Self: Sized,
     {
-        flows::eval::<Self>(&preamble, &source)
+        flows::eval::<Self>(&preamble, source)
     }
 
     /// The `run` operation — calls the entrypoint the host's Run names
     /// and answers with its Outcome.
-    fn run(preamble: Preamble, run: Run) -> Outcome
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome
     where
         Self: Sized,
     {
-        flows::run::<Self>(&preamble, &run)
+        flows::run::<Self>(&preamble, run)
     }
 
     /// The `yield` operation — host-initiated re-entry into the block of

@@ -13,14 +13,14 @@ use super::{tag, Call, DecodeError, EncodeError, Run, SpanEntry, SpanExit};
 /// A request the host sends the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Downcall {
+pub enum Downcall<'a> {
     /// Run the user source, UTF-8, as one invocation.
-    Eval(Vec<u8>),
+    Eval(&'a [u8]),
     /// Call the entrypoint the Run names.
-    Run(Run),
+    Run(Run<'a>),
     /// Re-enter the block of the open Call `frame` counts to, from `0`
     /// at the outermost; `args` are its arguments, codec-encoded.
-    Yield { frame: u32, args: Vec<u8> },
+    Yield { frame: u32, args: &'a [u8] },
     /// Compile the Preamble's source Snippets without running them. It
     /// carries no body: what it compiles is the Preamble an invocation
     /// would read.
@@ -30,20 +30,20 @@ pub enum Downcall {
     /// `ruby` does.
     Main,
     /// A tag the registry has not assigned, with the body it carried.
-    Unknown { tag: UnknownTag, body: Vec<u8> },
+    Unknown { tag: UnknownTag, body: &'a [u8] },
 }
 
-impl Downcall {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+impl<'a> Downcall<'a> {
+    pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         let tag = read_tag(&mut reader)?;
         let body = reader.remaining();
         Ok(match tag {
-            tag::EVAL => Downcall::Eval(body.to_vec()),
+            tag::EVAL => Downcall::Eval(body),
             tag::RUN => Downcall::Run(Run::decode(body)?),
             tag::YIELD => Downcall::Yield {
                 frame: reader.read_u32()?,
-                args: reader.remaining().to_vec(),
+                args: reader.remaining(),
             },
             tag::COMPILE if body.is_empty() => Downcall::Compile,
             tag::COMPILE => return Err(DecodeError::new("a compile request carries no body")),
@@ -51,7 +51,7 @@ impl Downcall {
             tag::MAIN => return Err(DecodeError::new("a main request carries no body")),
             tag => Downcall::Unknown {
                 tag: unknown(tag)?,
-                body: body.to_vec(),
+                body,
             },
         })
     }
@@ -151,8 +151,8 @@ mod tests {
     #[test]
     fn golden_layout_pins_each_request_tag() -> Result<(), EncodeError> {
         let run = Run {
-            entrypoint: "M".into(),
-            payload: vec![0x90],
+            entrypoint: "M",
+            payload: &[0x90],
         };
         let call = Call {
             target: Target::Path("K"),
@@ -162,11 +162,11 @@ mod tests {
         };
         assert_eq!(
             (
-                Downcall::Eval(b"1".to_vec()).encode()?,
+                Downcall::Eval(b"1").encode()?,
                 Downcall::Run(run).encode()?,
                 Downcall::Yield {
                     frame: 2,
-                    args: vec![0x90],
+                    args: &[0x90],
                 }
                 .encode()?,
                 Downcall::Compile.encode()?,
@@ -213,20 +213,20 @@ mod tests {
     #[test]
     fn every_downcall_round_trips() -> Result<(), EncodeError> {
         for request in [
-            Downcall::Eval(b"1 + 1".to_vec()),
+            Downcall::Eval(b"1 + 1"),
             Downcall::Run(Run {
-                entrypoint: "Main".into(),
-                payload: vec![0x90],
+                entrypoint: "Main",
+                payload: &[0x90],
             }),
             Downcall::Yield {
                 frame: 0,
-                args: vec![0x91, 0x01],
+                args: &[0x91, 0x01],
             },
             Downcall::Compile,
             Downcall::Main,
             Downcall::Unknown {
                 tag: UnknownTag::new(0xf0).unwrap(),
-                body: vec![0xaa, 0xbb],
+                body: &[0xaa, 0xbb],
             },
         ] {
             assert_eq!(
@@ -249,7 +249,7 @@ mod tests {
             (
                 Ok(Downcall::Unknown {
                     tag: UnknownTag::new(0x0C).unwrap(),
-                    body: vec![0xff]
+                    body: &[0xff]
                 }),
                 Ok(Upcall::Unknown {
                     tag: UnknownTag::new(0xf0).unwrap(),

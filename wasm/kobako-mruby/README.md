@@ -77,11 +77,11 @@ impl kobako_mruby::MrbGuest for MyGuest {
 }
 
 impl kobako_core::Guest for MyGuest {
-    fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome {
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome {
         <MyGuest as kobako_mruby::MrbGuest>::eval(preamble, source)
     }
 
-    fn run(preamble: Preamble, run: Run) -> Outcome {
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome {
         <MyGuest as kobako_mruby::MrbGuest>::run(preamble, run)
     }
 

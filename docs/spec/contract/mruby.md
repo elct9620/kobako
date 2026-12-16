@@ -247,7 +247,7 @@ The flow that runs one invocation of a script and answers with its Outcome.
 
 ```rust
 pub trait MrbGuest {
-    fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome;
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome;
 }
 ```
 
@@ -257,7 +257,7 @@ The flow that calls the Entrypoint the host's Run names and answers with its Out
 
 ```rust
 pub trait MrbGuest {
-    fn run(preamble: Preamble, run: Run) -> Outcome;
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome;
 }
 ```
 

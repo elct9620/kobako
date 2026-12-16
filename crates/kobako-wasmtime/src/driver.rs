@@ -192,7 +192,7 @@ impl ContractRuntime for Driver {
             store.data_mut().bind_on_dispatch(handler);
         }
         let verb = entry.verb();
-        let request = endpoint::request_of(entry)?;
+        let request = endpoint::request_of(&entry)?;
         let (outcome, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
             self.downcall(
                 store,

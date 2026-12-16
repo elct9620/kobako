@@ -74,15 +74,15 @@ class TestE2EMemoryBudget < Minitest::Test
                   "MemoryLimitError") { run_fixture("minimal_gc_global.wat") }
   end
 
-  # The request alone fits; the copy the guest reads it into does not fit
-  # beside it.
+  # The host writes the request into room the guest gives, so that growth is
+  # the run's; a comment asks nothing of the guest beyond it.
   # @behavior S-260
-  def test_a_source_and_its_copy_past_the_memory_cap_raise
+  def test_a_request_past_the_memory_cap_raises
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: CAP)
 
     assert_raises(Kobako::MemoryLimitError,
-                  "evaluating a 900 KB source under a 1 MiB memory_limit must raise MemoryLimitError") do
-      sandbox.eval("#{"#" * 900_000}\nnil")
+                  "evaluating a 1.5 MB source under a 1 MiB memory_limit must raise MemoryLimitError") do
+      sandbox.eval("#{"#" * 1_500_000}\nnil")
     end
   end
 

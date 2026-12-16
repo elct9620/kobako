@@ -264,10 +264,10 @@ mod tests {
         // Never entered: the run's body fails to frame before any entry.
         struct NeverRuns;
         impl kobako_core::Guest for NeverRuns {
-            fn eval(_: kobako_core::Preamble, _: Vec<u8>) -> Outcome {
+            fn eval(_: kobako_core::Preamble, _: &[u8]) -> Outcome {
                 unreachable!()
             }
-            fn run(_: kobako_core::Preamble, _: kobako_core::Run) -> Outcome {
+            fn run(_: kobako_core::Preamble, _: kobako_core::Run<'_>) -> Outcome {
                 unreachable!()
             }
         }

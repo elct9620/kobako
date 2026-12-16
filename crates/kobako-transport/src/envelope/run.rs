@@ -9,26 +9,26 @@ use super::bytes::{Reader, Writer};
 use super::{DecodeError, EncodeError};
 
 /// One `#run` invocation: which top-level constant, and its arguments.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Run {
-    pub entrypoint: String,
-    pub payload: Vec<u8>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run<'a> {
+    pub entrypoint: &'a str,
+    pub payload: &'a [u8],
 }
 
-impl Run {
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+impl<'a> Run<'a> {
+    pub(crate) fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
-        let entrypoint = reader.read_text()?.to_owned();
+        let entrypoint = reader.read_text()?;
         Ok(Run {
             entrypoint,
-            payload: reader.remaining().to_vec(),
+            payload: reader.remaining(),
         })
     }
 
     pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
         Ok(writer
             .bytes(self.entrypoint.as_bytes())?
-            .remainder(&self.payload))
+            .remainder(self.payload))
     }
 }
 
@@ -47,8 +47,8 @@ mod tests {
     #[test]
     fn a_run_round_trips() -> Result<(), EncodeError> {
         let run = Run {
-            entrypoint: "Entry".into(),
-            payload: vec![0x92, 0x90, 0x80],
+            entrypoint: "Entry",
+            payload: &[0x92, 0x90, 0x80],
         };
         let encoded = body(&run)?;
         assert_eq!(
@@ -63,8 +63,8 @@ mod tests {
     #[test]
     fn a_run_with_no_arguments_round_trips() -> Result<(), EncodeError> {
         let run = Run {
-            entrypoint: "Entry".into(),
-            payload: Vec::new(),
+            entrypoint: "Entry",
+            payload: &[],
         };
         let encoded = body(&run)?;
         assert_eq!(
@@ -79,8 +79,8 @@ mod tests {
     #[test]
     fn golden_layout_pins_the_run_field_order() -> Result<(), EncodeError> {
         let run = Run {
-            entrypoint: "E".into(),
-            payload: vec![0xc0],
+            entrypoint: "E",
+            payload: &[0xc0],
         };
         assert_eq!(
             body(&run)?,

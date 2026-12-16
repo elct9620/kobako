@@ -411,12 +411,9 @@ fn drive_yield<G: GuestInstance>(
     frame: u32,
     args: &[u8],
 ) -> Result<u32, &'static str> {
-    let request = Downcall::Yield {
-        frame,
-        args: args.to_vec(),
-    }
-    .encode()
-    .map_err(oversized)?;
+    let request = Downcall::Yield { frame, args }
+        .encode()
+        .map_err(oversized)?;
     let (req_ptr, req_len) = write_from_callback(guest, &request)?;
     guest
         .downcall(req_ptr.cast_signed(), req_len.cast_signed())

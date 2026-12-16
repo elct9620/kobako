@@ -2469,7 +2469,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox whose memory cap is 1 MiB |
-| When | a 900 KB source is evaluated, which the guest copies once more as it reads it |
+| When | a 1.5 MB source is evaluated, so its request alone outgrows the cap |
 | Then | it raises `Kobako::MemoryLimitError` |
 
 ## `S-261` A compile holds up no other invocation of its Sandbox

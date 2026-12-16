@@ -28,11 +28,14 @@
 
 use kobako_transport::envelope::{Outcome, Panic, Preamble, Run, UNDEFINED_ENTRYPOINT_ERROR};
 
-pub(crate) fn run<G: crate::MrbGuest>(preamble: &Preamble, run: &Run) -> Outcome {
+pub(crate) fn run<G: crate::MrbGuest>(preamble: &Preamble, run: Run<'_>) -> Outcome {
     call_entrypoint::<G>(preamble, run).unwrap_or_else(Outcome::Panic)
 }
 
-fn call_entrypoint<G: crate::MrbGuest>(preamble: &Preamble, run: &Run) -> Result<Outcome, Panic> {
+fn call_entrypoint<G: crate::MrbGuest>(
+    preamble: &Preamble,
+    run: Run<'_>,
+) -> Result<Outcome, Panic> {
     use super::{boot, panic};
     use crate::codec::PayloadCodec;
     use beni::{Module, ReprValue};
@@ -43,7 +46,7 @@ fn call_entrypoint<G: crate::MrbGuest>(preamble: &Preamble, run: &Run) -> Result
     // A payload the codec cannot read rejects here, before entrypoint
     // resolution: a request that is both unreadable and aimed at a
     // missing entrypoint reports the payload, not the entrypoint miss.
-    let arguments = G::Codec::decode_run_arguments(&kobako, &run.payload).map_err(|err| {
+    let arguments = G::Codec::decode_run_arguments(&kobako, run.payload).map_err(|err| {
         panic::to_panic(&crate::refusal::at(
             crate::refusal::Position::RunArguments,
             err,

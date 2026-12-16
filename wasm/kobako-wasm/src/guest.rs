@@ -52,11 +52,11 @@ impl kobako_mruby::MrbGuest for KobakoGuest {
 // overriding a flow would mean implementing it in place of the
 // forward.
 impl kobako_core::Guest for KobakoGuest {
-    fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome {
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome {
         <KobakoGuest as kobako_mruby::MrbGuest>::eval(preamble, source)
     }
 
-    fn run(preamble: Preamble, run: Run) -> Outcome {
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome {
         <KobakoGuest as kobako_mruby::MrbGuest>::run(preamble, run)
     }
 
