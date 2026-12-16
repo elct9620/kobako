@@ -294,16 +294,17 @@ mod tests {
     }
 
     impl Sent {
-        fn encode(&self) -> Vec<u8> {
-            let payload = to_vec(&Arguments::new(self.args.clone(), self.kwargs.clone())).unwrap();
+        fn payload(&self) -> Vec<u8> {
+            to_vec(&Arguments::new(self.args.clone(), self.kwargs.clone())).unwrap()
+        }
+
+        fn call<'a>(&'a self, payload: &'a [u8]) -> Call<'a> {
             Call {
                 target: self.target,
                 method: &self.method,
                 block_given: self.block_given,
-                payload: &payload,
+                payload,
             }
-            .encode()
-            .unwrap()
         }
     }
 
@@ -338,9 +339,9 @@ mod tests {
         request: &Sent,
         yielder: &mut dyn RawYielder,
     ) -> Answer {
-        let bytes = request.encode();
+        let payload = request.payload();
         let reply = handler
-            .dispatch(Call::decode(&bytes).unwrap(), yielder)
+            .dispatch(request.call(&payload), yielder)
             .expect("this handler never fails itself");
         answer(reply)
     }

@@ -83,7 +83,7 @@ impl<'a> SpanEntry<'a> {
         Ok(SpanEntry { label })
     }
 
-    pub(crate) fn encode<'w>(&self, writer: &'w mut Writer) -> &'w mut Writer {
+    pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> &'w mut Writer {
         writer.remainder(self.label.as_bytes())
     }
 }
@@ -117,7 +117,7 @@ impl<'a> SpanExit<'a> {
         })
     }
 
-    pub(crate) fn encode<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
+    pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
         writer.u32(self.id);
         match self.exception {
             None => {

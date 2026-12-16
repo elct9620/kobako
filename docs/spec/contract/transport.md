@@ -142,26 +142,6 @@ A Guest's request that the host invoke a method on a Service or a Handle.
 pub struct Call {}
 ```
 
-## `Call::decode`
-
-Read a Call from its Envelope.
-
-```rust
-impl Call {
-    pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {}
-}
-```
-
-## `Call::encode`
-
-Write a Call into its Envelope.
-
-```rust
-impl Call {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
-}
-```
-
 ## `Target`
 
 What a Call is addressed to: a Service path or a Handle.
@@ -606,26 +586,6 @@ The Entrypoint an invocation calls and the payload it is called with.
 
 ```rust
 pub struct Run {}
-```
-
-## `Run::decode`
-
-Read a Run from its Envelope.
-
-```rust
-impl Run {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
-}
-```
-
-## `Run::encode`
-
-Write a Run into its Envelope.
-
-```rust
-impl Run {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
-}
 ```
 
 ## `Preamble`

@@ -38,7 +38,7 @@ pub struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
+    pub(crate) fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         let target = match reader.read_u8()? {
             KIND_PATH => Target::Path(reader.read_text()?),
@@ -72,27 +72,28 @@ impl<'a> Call<'a> {
         })
     }
 
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut writer = Writer::new();
+    pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
         match self.target {
-            Target::Path(path) => {
-                writer.u8(KIND_PATH).bytes(path.as_bytes())?;
-            }
-            Target::Handle(id) => {
-                writer.u8(KIND_HANDLE).u32(id);
-            }
-        }
-        writer
+            Target::Path(path) => writer.u8(KIND_PATH).bytes(path.as_bytes())?,
+            Target::Handle(id) => writer.u8(KIND_HANDLE).u32(id),
+        };
+        Ok(writer
             .bytes(self.method.as_bytes())?
             .u8(u8::from(self.block_given))
-            .remainder(self.payload);
-        Ok(writer.into_bytes())
+            .remainder(self.payload))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bytes `call` writes as an upcall's body.
+    fn body(call: &Call<'_>) -> Result<Vec<u8>, EncodeError> {
+        let mut writer = Writer::new();
+        call.write(&mut writer)?;
+        Ok(writer.into_bytes())
+    }
 
     // @behavior WE-009
     #[test]
@@ -103,7 +104,7 @@ mod tests {
             block_given: false,
             payload: b"\x92\x90\x80",
         };
-        let encoded = call.encode()?;
+        let encoded = body(&call)?;
         assert_eq!(
             Call::decode(&encoded),
             Ok(call),
@@ -121,7 +122,7 @@ mod tests {
             block_given: true,
             payload: b"",
         };
-        let encoded = call.encode()?;
+        let encoded = body(&call)?;
         assert_eq!(
             Call::decode(&encoded),
             Ok(call),
@@ -142,7 +143,7 @@ mod tests {
             block_given: false,
             payload: &[0xc1, 0xff, 0x00],
         };
-        let encoded = call.encode()?;
+        let encoded = body(&call)?;
         assert_eq!(
             Call::decode(&encoded).map(|c| c.payload.to_vec()),
             Ok(vec![0xc1, 0xff, 0x00]),
@@ -161,7 +162,7 @@ mod tests {
             payload: b"\x01",
         };
         assert_eq!(
-            call.encode()?,
+            body(&call)?,
             vec![
                 0, // kind: path
                 0, 0, 0, 1, b'S', // target
@@ -185,7 +186,7 @@ mod tests {
             payload: b"",
         };
         assert_eq!(
-            call.encode()?,
+            body(&call)?,
             vec![
                 1, // kind: handle
                 1, 2, 3, 4, // target: the id alone, with no length prefix
@@ -234,8 +235,8 @@ mod tests {
         assert!(
             Call::decode(&call_of(0x7fff_ffff)?).is_ok()
                 && Call::decode(&call_of(0x8000_0000)?).is_err(),
-            "Call::decode must take a Handle id of 0x7fff_ffff in the target position and refuse \
-             0x8000_0000"
+            "a Call read off the wire must take a Handle id of 0x7fff_ffff in the target \
+             position and refuse 0x8000_0000"
         );
         Ok(())
     }

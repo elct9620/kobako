@@ -16,7 +16,7 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         let entrypoint = reader.read_text()?.to_owned();
         Ok(Run {
@@ -25,18 +25,23 @@ impl Run {
         })
     }
 
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut writer = Writer::new();
-        writer
+    pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
+        Ok(writer
             .bytes(self.entrypoint.as_bytes())?
-            .remainder(&self.payload);
-        Ok(writer.into_bytes())
+            .remainder(&self.payload))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bytes `run` writes as a run downcall's body.
+    fn body(run: &Run) -> Result<Vec<u8>, EncodeError> {
+        let mut writer = Writer::new();
+        run.write(&mut writer)?;
+        Ok(writer.into_bytes())
+    }
 
     // @behavior WE-044
     #[test]
@@ -45,7 +50,7 @@ mod tests {
             entrypoint: "Entry".into(),
             payload: vec![0x92, 0x90, 0x80],
         };
-        let encoded = run.encode()?;
+        let encoded = body(&run)?;
         assert_eq!(
             Run::decode(&encoded),
             Ok(run),
@@ -61,7 +66,7 @@ mod tests {
             entrypoint: "Entry".into(),
             payload: Vec::new(),
         };
-        let encoded = run.encode()?;
+        let encoded = body(&run)?;
         assert_eq!(
             Run::decode(&encoded),
             Ok(run),
@@ -78,7 +83,7 @@ mod tests {
             payload: vec![0xc0],
         };
         assert_eq!(
-            run.encode()?,
+            body(&run)?,
             vec![
                 0, 0, 0, 1, b'E', // entrypoint
                 0xc0, // payload remainder

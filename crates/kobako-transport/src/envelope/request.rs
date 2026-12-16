@@ -60,7 +60,7 @@ impl Downcall {
         let mut writer = Writer::new();
         match self {
             Downcall::Eval(source) => writer.u8(tag::EVAL).remainder(source),
-            Downcall::Run(run) => writer.u8(tag::RUN).remainder(&run.encode()?),
+            Downcall::Run(run) => run.write(writer.u8(tag::RUN))?,
             Downcall::Yield { frame, args } => writer.u8(tag::YIELD).u32(*frame).remainder(args),
             Downcall::Compile => writer.u8(tag::COMPILE),
             Downcall::Main => writer.u8(tag::MAIN),
@@ -103,9 +103,9 @@ impl<'a> Upcall<'a> {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
-            Upcall::Call(call) => writer.u8(tag::CALL).remainder(&call.encode()?),
-            Upcall::SpanEntry(entry) => entry.encode(writer.u8(tag::SPAN_ENTRY)),
-            Upcall::SpanExit(exit) => exit.encode(writer.u8(tag::SPAN_EXIT))?,
+            Upcall::Call(call) => call.write(writer.u8(tag::CALL))?,
+            Upcall::SpanEntry(entry) => entry.write(writer.u8(tag::SPAN_ENTRY)),
+            Upcall::SpanExit(exit) => exit.write(writer.u8(tag::SPAN_EXIT))?,
             Upcall::Unknown { tag, body } => writer.u8(tag.get()).remainder(body),
         };
         Ok(writer.into_bytes())
