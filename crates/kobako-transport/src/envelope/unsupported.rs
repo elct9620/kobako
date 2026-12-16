@@ -5,7 +5,7 @@
 //! give up. It names no operation: the caller knows what it sent.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError};
+use super::{tag, DecodeError, EncodeError};
 
 /// The only kind defined. A kind this reader predates reads as this one,
 /// so a later kind still delivers its message.
@@ -28,13 +28,13 @@ impl Unsupported {
     /// This refusal as a whole answer. Every operation's answer spells
     /// the arm the same way, so a receiver refusing a tag it cannot
     /// read needs no answer type to refuse it in.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         writer
             .u8(tag::UNSUPPORTED)
             .u8(KIND_UNSUPPORTED)
-            .bytes(self.message.as_bytes());
-        writer.into_bytes()
+            .bytes(self.message.as_bytes())?;
+        Ok(writer.into_bytes())
     }
 
     pub(crate) fn read(reader: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -54,19 +54,19 @@ mod tests {
 
     // @behavior WE-069
     #[test]
-    fn an_unsupported_answer_round_trips_on_every_operation() {
+    fn an_unsupported_answer_round_trips_on_every_operation() -> Result<(), EncodeError> {
         let refusal = Unsupported::new("not served");
         assert_eq!(
-            refusal.encode(),
-            CallReply::Unsupported(refusal.clone()).encode(),
+            refusal.encode()?,
+            CallReply::Unsupported(refusal.clone()).encode()?,
             "an Unsupported encoded on its own must be the same answer every operation carries"
         );
         assert_eq!(
             (
-                CallReply::decode(&CallReply::Unsupported(refusal.clone()).encode()),
-                YieldReply::decode(&YieldReply::Unsupported(refusal.clone()).encode()),
-                CompileReply::decode(&CompileReply::Unsupported(refusal.clone()).encode()),
-                Outcome::decode(&Outcome::Unsupported(refusal.clone()).encode()),
+                CallReply::decode(&CallReply::Unsupported(refusal.clone()).encode()?),
+                YieldReply::decode(&YieldReply::Unsupported(refusal.clone()).encode()?),
+                CompileReply::decode(&CompileReply::Unsupported(refusal.clone()).encode()?),
+                Outcome::decode(&Outcome::Unsupported(refusal.clone()).encode()?),
             ),
             (
                 Ok(CallReply::Unsupported(refusal.clone())),
@@ -77,6 +77,7 @@ mod tests {
             "an Unsupported through each answer's encode and decode must arrive as it was \
              given"
         );
+        Ok(())
     }
 
     // @behavior WE-070

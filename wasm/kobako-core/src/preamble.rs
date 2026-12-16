@@ -59,18 +59,20 @@ mod tests {
     }
 
     #[test]
-    fn the_hosts_bytes_yield_the_decoded_preamble() {
+    fn the_hosts_bytes_yield_the_decoded_preamble(
+    ) -> Result<(), kobako_transport::envelope::EncodeError> {
         let mut preamble = Preamble::default();
         preamble.bindings = Bindings {
             paths: vec!["A".into()],
         };
 
         assert_eq!(
-            decode_preamble(&preamble.encode()),
+            decode_preamble(&preamble.encode()?),
             Ok(preamble),
             "the host's preamble bytes through decode_preamble must yield the Preamble the \
              host encoded"
         );
+        Ok(())
     }
 
     // @behavior OC-043

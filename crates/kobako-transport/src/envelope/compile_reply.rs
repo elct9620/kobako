@@ -4,7 +4,7 @@
 //! bytecode, or why there is none, from this answer alone.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, ErrorRecord, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, Unsupported};
 
 /// How compiling the Preamble's source Snippets ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,19 +38,18 @@ impl CompileReply {
         }
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
             CompileReply::Ok(bytecodes) => {
-                writer.u8(tag::OK).list(bytecodes);
+                writer.u8(tag::OK).list(bytecodes)?;
             }
             CompileReply::Error(record) => {
-                writer.u8(tag::ERROR);
-                record.write(&mut writer);
+                record.write(writer.u8(tag::ERROR))?;
             }
             CompileReply::Unsupported(refusal) => return refusal.encode(),
         }
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -60,7 +59,7 @@ mod tests {
 
     // @behavior WE-085
     #[test]
-    fn every_compile_reply_arm_round_trips() {
+    fn every_compile_reply_arm_round_trips() -> Result<(), EncodeError> {
         for reply in [
             CompileReply::Ok(vec![vec![0x52, 0x49], Vec::new()]),
             CompileReply::Ok(Vec::new()),
@@ -72,19 +71,20 @@ mod tests {
             CompileReply::Unsupported(Unsupported::new("not compiled here")),
         ] {
             assert_eq!(
-                CompileReply::decode(&reply.encode()),
+                CompileReply::decode(&reply.encode()?),
                 Ok(reply),
                 "a Compile Reply through encode and decode must arrive as it was given on \
                  every arm"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-086
     #[test]
-    fn golden_layout_pins_the_compile_reply_tags() {
+    fn golden_layout_pins_the_compile_reply_tags() -> Result<(), EncodeError> {
         assert_eq!(
-            CompileReply::Ok(vec![vec![0xaa], vec![0xbb, 0xcc]]).encode(),
+            CompileReply::Ok(vec![vec![0xaa], vec![0xbb, 0xcc]]).encode()?,
             vec![
                 0x10, // tag: ok
                 0, 0, 0, 2, // bytecode count
@@ -100,7 +100,7 @@ mod tests {
                 message: "m".into(),
                 backtrace: Vec::new(),
             })
-            .encode(),
+            .encode()?,
             vec![
                 0x13, // tag: error
                 0, 0, 0, 1, b'E', // name
@@ -110,10 +110,11 @@ mod tests {
             "a failed compile must encode as tag byte 0x13 followed by an Error Record"
         );
         assert_eq!(
-            CompileReply::Unsupported(Unsupported::new("x")).encode(),
+            CompileReply::Unsupported(Unsupported::new("x")).encode()?,
             vec![0x15, 0, 0, 0, 0, 1, b'x'],
             "a guest that does not compile must answer on tag byte 0x15"
         );
+        Ok(())
     }
 
     // @behavior WE-087

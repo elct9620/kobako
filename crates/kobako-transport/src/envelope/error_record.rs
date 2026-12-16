@@ -6,7 +6,7 @@
 //! by a reserved category name the guest maps to a proxy-side error.
 
 use super::bytes::{Reader, Writer};
-use super::DecodeError;
+use super::{DecodeError, EncodeError};
 
 /// The name a wire violation carries: an exchange that did not complete.
 pub const TRANSPORT_ERROR: &str = "Kobako::Transport::Error";
@@ -51,11 +51,11 @@ impl ErrorRecord {
         })
     }
 
-    pub(crate) fn write(&self, writer: &mut Writer) {
+    pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
         writer
-            .bytes(self.name.as_bytes())
-            .bytes(self.message.as_bytes())
-            .list(&self.backtrace);
+            .bytes(self.name.as_bytes())?
+            .bytes(self.message.as_bytes())?
+            .list(&self.backtrace)
     }
 }
 
@@ -73,9 +73,9 @@ mod tests {
 
     // @behavior WE-047
     #[test]
-    fn round_trips_through_the_wire() {
+    fn round_trips_through_the_wire() -> Result<(), EncodeError> {
         let mut w = Writer::new();
-        sample().write(&mut w);
+        sample().write(&mut w)?;
         let encoded = w.into_bytes();
         let mut r = Reader::new(&encoded);
         assert_eq!(
@@ -83,17 +83,18 @@ mod tests {
             Ok(sample()),
             "an Error Record must survive a host encode and decode unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-048
     #[test]
-    fn an_empty_backtrace_is_legal() {
+    fn an_empty_backtrace_is_legal() -> Result<(), EncodeError> {
         let record = ErrorRecord {
             backtrace: Vec::new(),
             ..sample()
         };
         let mut w = Writer::new();
-        record.write(&mut w);
+        record.write(&mut w)?;
         let encoded = w.into_bytes();
         let mut r = Reader::new(&encoded);
         assert_eq!(
@@ -101,18 +102,19 @@ mod tests {
             Ok(record),
             "a guest failure with no backtrace must round-trip as an empty list, not a decode error"
         );
+        Ok(())
     }
 
     // @behavior WE-049
     #[test]
-    fn golden_layout_is_name_then_message_then_backtrace() {
+    fn golden_layout_is_name_then_message_then_backtrace() -> Result<(), EncodeError> {
         let record = ErrorRecord {
             name: "E".into(),
             message: "m".into(),
             backtrace: vec!["b".into()],
         };
         let mut w = Writer::new();
-        record.write(&mut w);
+        record.write(&mut w)?;
         assert_eq!(
             w.into_bytes(),
             vec![
@@ -123,5 +125,6 @@ mod tests {
             ],
             "the Error Record byte layout must stay fixed for both peers to agree"
         );
+        Ok(())
     }
 }

@@ -116,6 +116,24 @@ impl DecodeError {
 }
 ```
 
+## `EncodeError`
+
+Why a message could not be written: a field or a count longer than its prefix can name.
+
+```rust
+pub struct EncodeError;
+```
+
+## `EncodeError::from`
+
+A length or a count too wide for its `u32` prefix. An encoder of its own refuses the field as the Envelope does.
+
+```rust
+impl From<TryFromIntError> for EncodeError {
+    fn from(_: TryFromIntError) -> Self {}
+}
+```
+
 ## `Call`
 
 A Guest's request that the host invoke a method on a Service or a Handle.
@@ -140,7 +158,7 @@ Write a Call into its Envelope.
 
 ```rust
 impl Call {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -176,7 +194,7 @@ Write a request under its operation's tag.
 
 ```rust
 impl Downcall {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -204,7 +222,7 @@ Write a request under its operation's tag.
 
 ```rust
 impl Upcall {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -292,7 +310,7 @@ Write the refusal as a whole answer, the same for every operation.
 
 ```rust
 impl Unsupported {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -320,7 +338,7 @@ Write a Reply into its Envelope.
 
 ```rust
 impl CallReply {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -348,7 +366,7 @@ Write a yield's answer into its Envelope.
 
 ```rust
 impl YieldReply {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -377,7 +395,7 @@ Write a compile's answer into its Envelope.
 
 ```rust
 impl CompileReply {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -451,7 +469,7 @@ Write an Outcome into its Envelope.
 
 ```rust
 impl Outcome {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -606,7 +624,7 @@ Write a Run into its Envelope.
 
 ```rust
 impl Run {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -634,7 +652,7 @@ Write a Preamble as its record list.
 
 ```rust
 impl Preamble {
-    pub fn encode(&self) -> Vec<u8> {}
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 

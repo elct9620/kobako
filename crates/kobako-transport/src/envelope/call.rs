@@ -5,7 +5,7 @@
 //! as a view rather than a copy.
 
 use super::bytes::{Reader, Writer};
-use super::DecodeError;
+use super::{DecodeError, EncodeError};
 
 /// Whether `target` names a bound constant or a capability Handle. The tag
 /// is explicit so a side reads the routing fields without interpreting any
@@ -72,21 +72,21 @@ impl<'a> Call<'a> {
         })
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self.target {
             Target::Path(path) => {
-                writer.u8(KIND_PATH).bytes(path.as_bytes());
+                writer.u8(KIND_PATH).bytes(path.as_bytes())?;
             }
             Target::Handle(id) => {
                 writer.u8(KIND_HANDLE).u32(id);
             }
         }
         writer
-            .bytes(self.method.as_bytes())
+            .bytes(self.method.as_bytes())?
             .u8(u8::from(self.block_given))
             .remainder(self.payload);
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -96,41 +96,43 @@ mod tests {
 
     // @behavior WE-009
     #[test]
-    fn a_path_target_round_trips() {
+    fn a_path_target_round_trips() -> Result<(), EncodeError> {
         let call = Call {
             target: Target::Path("MyService::KV"),
             method: "get",
             block_given: false,
             payload: b"\x92\x90\x80",
         };
-        let encoded = call.encode();
+        let encoded = call.encode()?;
         assert_eq!(
             Call::decode(&encoded),
             Ok(call),
             "a constant-path Call must survive a host encode and decode unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-010
     #[test]
-    fn a_handle_target_round_trips() {
+    fn a_handle_target_round_trips() -> Result<(), EncodeError> {
         let call = Call {
             target: Target::Handle(7),
             method: "commit",
             block_given: true,
             payload: b"",
         };
-        let encoded = call.encode();
+        let encoded = call.encode()?;
         assert_eq!(
             Call::decode(&encoded),
             Ok(call),
             "a Handle-targeted Call must survive a host encode and decode unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-011
     #[test]
-    fn the_payload_is_borrowed_not_interpreted() {
+    fn the_payload_is_borrowed_not_interpreted() -> Result<(), EncodeError> {
         // Bytes that are not valid msgpack: the envelope layer must carry
         // them through untouched, since the payload's encoding is not its
         // concern.
@@ -140,17 +142,18 @@ mod tests {
             block_given: false,
             payload: &[0xc1, 0xff, 0x00],
         };
-        let encoded = call.encode();
+        let encoded = call.encode()?;
         assert_eq!(
             Call::decode(&encoded).map(|c| c.payload.to_vec()),
             Ok(vec![0xc1, 0xff, 0x00]),
             "a payload the envelope cannot parse must still cross unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-012
     #[test]
-    fn golden_layout_pins_the_path_kind_and_field_order() {
+    fn golden_layout_pins_the_path_kind_and_field_order() -> Result<(), EncodeError> {
         let call = Call {
             target: Target::Path("S"),
             method: "m",
@@ -158,7 +161,7 @@ mod tests {
             payload: b"\x01",
         };
         assert_eq!(
-            call.encode(),
+            call.encode()?,
             vec![
                 0, // kind: path
                 0, 0, 0, 1, b'S', // target
@@ -169,11 +172,12 @@ mod tests {
             "a constant-path Call must encode as kind byte 0 followed by target, method, \
              block flag, and payload in that order"
         );
+        Ok(())
     }
 
     // @behavior WE-013
     #[test]
-    fn golden_layout_pins_the_handle_kind_and_its_bare_id() {
+    fn golden_layout_pins_the_handle_kind_and_its_bare_id() -> Result<(), EncodeError> {
         let call = Call {
             target: Target::Handle(0x0102_0304),
             method: "m",
@@ -181,7 +185,7 @@ mod tests {
             payload: b"",
         };
         assert_eq!(
-            call.encode(),
+            call.encode()?,
             vec![
                 1, // kind: handle
                 1, 2, 3, 4, // target: the id alone, with no length prefix
@@ -191,6 +195,7 @@ mod tests {
             "a Handle-targeted Call must encode as kind byte 1 followed by the bare \
              big-endian id, not a length-prefixed byte string"
         );
+        Ok(())
     }
 
     // @behavior WE-014
@@ -205,46 +210,49 @@ mod tests {
 
     // @behavior WE-015
     #[test]
-    fn handle_id_zero_is_refused() {
+    fn handle_id_zero_is_refused() -> Result<(), EncodeError> {
         let call_bytes = {
             let mut w = Writer::new();
-            w.u8(KIND_HANDLE).u32(0).bytes(b"m").u8(0);
+            w.u8(KIND_HANDLE).u32(0).bytes(b"m")?.u8(0);
             w.into_bytes()
         };
         assert!(
             Call::decode(&call_bytes).is_err(),
             "the invalid-sentinel Handle id must be rejected in the target position"
         );
+        Ok(())
     }
 
     // @behavior WE-091
     #[test]
-    fn a_handle_id_past_the_wire_range_is_refused() {
-        let call_of = |id: u32| {
+    fn a_handle_id_past_the_wire_range_is_refused() -> Result<(), EncodeError> {
+        let call_of = |id: u32| -> Result<Vec<u8>, EncodeError> {
             let mut w = Writer::new();
-            w.u8(KIND_HANDLE).u32(id).bytes(b"m").u8(0);
-            w.into_bytes()
+            w.u8(KIND_HANDLE).u32(id).bytes(b"m")?.u8(0);
+            Ok(w.into_bytes())
         };
         assert!(
-            Call::decode(&call_of(0x7fff_ffff)).is_ok()
-                && Call::decode(&call_of(0x8000_0000)).is_err(),
+            Call::decode(&call_of(0x7fff_ffff)?).is_ok()
+                && Call::decode(&call_of(0x8000_0000)?).is_err(),
             "Call::decode must take a Handle id of 0x7fff_ffff in the target position and refuse \
              0x8000_0000"
         );
+        Ok(())
     }
 
     // @behavior WE-016
     #[test]
-    fn a_non_boolean_block_flag_is_refused() {
+    fn a_non_boolean_block_flag_is_refused() -> Result<(), EncodeError> {
         let bytes = {
             let mut w = Writer::new();
-            w.u8(KIND_PATH).bytes(b"S").bytes(b"m").u8(2);
+            w.u8(KIND_PATH).bytes(b"S")?.bytes(b"m")?.u8(2);
             w.into_bytes()
         };
         assert!(
             Call::decode(&bytes).is_err(),
             "a block_given byte that is neither 0 nor 1 must be rejected rather than coerced"
         );
+        Ok(())
     }
 
     // @behavior WE-017

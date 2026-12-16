@@ -8,7 +8,7 @@
 //! the invalid tag; each body's own layout refuses what it cannot frame.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, Call, DecodeError, Run, SpanEntry, SpanExit};
+use super::{tag, Call, DecodeError, EncodeError, Run, SpanEntry, SpanExit};
 
 /// A request the host sends the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,17 +56,17 @@ impl Downcall {
         })
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
             Downcall::Eval(source) => writer.u8(tag::EVAL).remainder(source),
-            Downcall::Run(run) => writer.u8(tag::RUN).remainder(&run.encode()),
+            Downcall::Run(run) => writer.u8(tag::RUN).remainder(&run.encode()?),
             Downcall::Yield { frame, args } => writer.u8(tag::YIELD).u32(*frame).remainder(args),
             Downcall::Compile => writer.u8(tag::COMPILE),
             Downcall::Main => writer.u8(tag::MAIN),
             Downcall::Unknown { tag, body } => writer.u8(tag.get()).remainder(body),
         };
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -100,15 +100,15 @@ impl<'a> Upcall<'a> {
         })
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
-            Upcall::Call(call) => writer.u8(tag::CALL).remainder(&call.encode()),
+            Upcall::Call(call) => writer.u8(tag::CALL).remainder(&call.encode()?),
             Upcall::SpanEntry(entry) => entry.encode(writer.u8(tag::SPAN_ENTRY)),
-            Upcall::SpanExit(exit) => exit.encode(writer.u8(tag::SPAN_EXIT)),
+            Upcall::SpanExit(exit) => exit.encode(writer.u8(tag::SPAN_EXIT))?,
             Upcall::Unknown { tag, body } => writer.u8(tag.get()).remainder(body),
         };
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -149,7 +149,7 @@ mod tests {
 
     // @behavior WE-071
     #[test]
-    fn golden_layout_pins_each_request_tag() {
+    fn golden_layout_pins_each_request_tag() -> Result<(), EncodeError> {
         let run = Run {
             entrypoint: "M".into(),
             payload: vec![0x90],
@@ -162,24 +162,24 @@ mod tests {
         };
         assert_eq!(
             (
-                Downcall::Eval(b"1".to_vec()).encode(),
-                Downcall::Run(run).encode(),
+                Downcall::Eval(b"1".to_vec()).encode()?,
+                Downcall::Run(run).encode()?,
                 Downcall::Yield {
                     frame: 2,
                     args: vec![0x90],
                 }
-                .encode(),
-                Downcall::Compile.encode(),
-                Downcall::Main.encode(),
-                Upcall::Call(call).encode(),
-                Upcall::SpanEntry(SpanEntry { label: "p" }).encode(),
+                .encode()?,
+                Downcall::Compile.encode()?,
+                Downcall::Main.encode()?,
+                Upcall::Call(call).encode()?,
+                Upcall::SpanEntry(SpanEntry { label: "p" }).encode()?,
                 Upcall::SpanExit(SpanExit {
                     id: 3,
                     exception: None,
                     fields: Vec::new(),
                     dropped_fields: 0,
                 })
-                .encode(),
+                .encode()?,
             ),
             (
                 vec![0x01, b'1'],
@@ -207,10 +207,11 @@ mod tests {
             "each request through Downcall and Upcall must open with its operation's tag \
              followed by its body alone"
         );
+        Ok(())
     }
 
     #[test]
-    fn every_downcall_round_trips() {
+    fn every_downcall_round_trips() -> Result<(), EncodeError> {
         for request in [
             Downcall::Eval(b"1 + 1".to_vec()),
             Downcall::Run(Run {
@@ -229,11 +230,12 @@ mod tests {
             },
         ] {
             assert_eq!(
-                Downcall::decode(&request.encode()),
+                Downcall::decode(&request.encode()?),
                 Ok(request),
                 "a downcall request must survive an encode and decode unchanged"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-072
@@ -325,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn every_upcall_round_trips() {
+    fn every_upcall_round_trips() -> Result<(), EncodeError> {
         let call = Call {
             target: Target::Handle(7),
             method: "m",
@@ -340,10 +342,11 @@ mod tests {
             },
         ] {
             assert_eq!(
-                Upcall::decode(&request.encode()),
+                Upcall::decode(&request.encode()?),
                 Ok(request),
                 "an upcall request must survive an encode and decode unchanged"
             );
         }
+        Ok(())
     }
 }

@@ -40,6 +40,8 @@ Every Envelope is built from five primitives. All integers are unsigned big-endi
 
 A `bytes` field of length `0` is a present, empty value. A field that can mean "absent" says so in its row.
 
+A length or a count the `u32` cannot name is refused when written, never cut short. That width is the wire's own limit; how large a message may grow is the message cap's to say (→ § Message Bounds).
+
 ### Framing Rule
 
 Every field except the last is self-delimiting; the last consumes the rest of the message. Its length is already known from the ABI's `len`, so repeating it would give one fact two sources.

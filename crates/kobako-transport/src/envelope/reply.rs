@@ -6,7 +6,7 @@
 //! registry, so the same byte means the same arm in every answer.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, ErrorRecord, Fault, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, Unsupported};
 
 /// The answer to one dispatch Call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,22 +43,21 @@ impl CallReply {
         }
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
             CallReply::Ok(body) => {
                 writer.u8(tag::OK).remainder(body);
             }
             CallReply::Fault(fault) => {
-                writer.u8(tag::FAULT);
-                fault.write(&mut writer);
+                fault.write(writer.u8(tag::FAULT))?;
             }
             CallReply::Break => {
                 writer.u8(tag::BREAK);
             }
             CallReply::Unsupported(refusal) => return refusal.encode(),
         }
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -96,7 +95,7 @@ impl YieldReply {
         }
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
             YieldReply::Ok(body) => {
@@ -106,12 +105,11 @@ impl YieldReply {
                 writer.u8(tag::BREAK);
             }
             YieldReply::Error(record) => {
-                writer.u8(tag::ERROR);
-                record.write(&mut writer);
+                record.write(writer.u8(tag::ERROR))?;
             }
             YieldReply::Unsupported(refusal) => return refusal.encode(),
         }
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -121,7 +119,7 @@ mod tests {
 
     // @behavior WE-018
     #[test]
-    fn every_reply_arm_round_trips() {
+    fn every_reply_arm_round_trips() -> Result<(), EncodeError> {
         for reply in [
             CallReply::Ok(vec![0x2a]),
             CallReply::Fault(Fault::new(
@@ -131,24 +129,26 @@ mod tests {
             CallReply::Break,
             CallReply::Unsupported(Unsupported::new("no such operation")),
         ] {
-            let encoded = reply.encode();
+            let encoded = reply.encode()?;
             assert_eq!(
                 CallReply::decode(&encoded),
                 Ok(reply),
                 "a Reply must survive a host encode and decode on every arm"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-019
     #[test]
-    fn an_empty_ok_body_round_trips() {
-        let encoded = CallReply::Ok(Vec::new()).encode();
+    fn an_empty_ok_body_round_trips() -> Result<(), EncodeError> {
+        let encoded = CallReply::Ok(Vec::new()).encode()?;
         assert_eq!(
             CallReply::decode(&encoded),
             Ok(CallReply::Ok(Vec::new())),
             "a Reply whose payload is empty must decode as an empty value, not a truncation"
         );
+        Ok(())
     }
 
     // @behavior WE-020
@@ -171,7 +171,7 @@ mod tests {
 
     // @behavior WE-022
     #[test]
-    fn every_live_yield_arm_round_trips() {
+    fn every_live_yield_arm_round_trips() -> Result<(), EncodeError> {
         let arms = [
             YieldReply::Ok(vec![0xa4]),
             YieldReply::Break,
@@ -183,13 +183,14 @@ mod tests {
             YieldReply::Unsupported(Unsupported::new("no block support")),
         ];
         for arm in arms {
-            let encoded = arm.encode();
+            let encoded = arm.encode()?;
             assert_eq!(
                 YieldReply::decode(&encoded),
                 Ok(arm),
                 "every live Yield Reply arm must survive a host encode and decode"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-024
@@ -206,66 +207,68 @@ mod tests {
 
     // @behavior WE-025
     #[test]
-    fn golden_layout_pins_the_reply_tags() {
+    fn golden_layout_pins_the_reply_tags() -> Result<(), EncodeError> {
         // The same body on both arms: what separates "the Service returned
         // this" from "the Service failed with this" is the tag alone, which
         // is what lets a side read the outcome without a payload codec.
         assert_eq!(
-            CallReply::Ok(vec![0x2a]).encode(),
+            CallReply::Ok(vec![0x2a]).encode()?,
             vec![0x10, 0x2a],
             "a successful Reply must encode as tag byte 0x10 followed by the body alone"
         );
         assert_eq!(
-            CallReply::Fault(Fault::new(super::super::FaultKind::Runtime, "x")).encode(),
+            CallReply::Fault(Fault::new(super::super::FaultKind::Runtime, "x")).encode()?,
             vec![0x11, 0, 0, 0, 0, 1, b'x'],
             "a fault Reply must encode as tag byte 0x11 followed by the Fault's own fixed \
              layout, so a guest reads a refusal without reaching a payload codec"
         );
         assert_eq!(
-            CallReply::Unsupported(Unsupported::new("x")).encode(),
+            CallReply::Unsupported(Unsupported::new("x")).encode()?,
             vec![0x15, 0, 0, 0, 0, 1, b'x'],
             "an unsupported Reply must encode as tag byte 0x15 followed by kind 0 and the \
              message"
         );
         assert_eq!(
-            CallReply::Break.encode(),
+            CallReply::Break.encode()?,
             vec![0x12],
             "a break Reply must encode as tag byte 0x12 alone, since the guest keeps the exit"
         );
+        Ok(())
     }
 
     // @behavior WE-068
     #[test]
-    fn every_answer_takes_its_ok_tag_from_one_registry() {
+    fn every_answer_takes_its_ok_tag_from_one_registry() -> Result<(), EncodeError> {
         let body = vec![0x2a];
         assert_eq!(
             [
-                CallReply::Ok(body.clone()).encode()[0],
-                YieldReply::Ok(body.clone()).encode()[0],
-                super::super::CompileReply::Ok(vec![body.clone()]).encode()[0],
-                super::super::Outcome::Ok(body).encode()[0],
+                CallReply::Ok(body.clone()).encode()?[0],
+                YieldReply::Ok(body.clone()).encode()?[0],
+                super::super::CompileReply::Ok(vec![body.clone()]).encode()?[0],
+                super::super::Outcome::Ok(body).encode()?[0],
             ],
             [0x10, 0x10, 0x10, 0x10],
             "a Reply, a Yield Reply, a Compile Reply and an Outcome on their ok arm must all \
              open with tag byte 0x10"
         );
+        Ok(())
     }
 
     // @behavior WE-026
     #[test]
-    fn golden_layout_pins_the_yield_tags() {
+    fn golden_layout_pins_the_yield_tags() -> Result<(), EncodeError> {
         assert_eq!(
-            YieldReply::Ok(vec![0xc0]).encode(),
+            YieldReply::Ok(vec![0xc0]).encode()?,
             vec![0x10, 0xc0],
             "a Yield Reply carrying the block's value must encode as tag byte 0x10"
         );
         assert_eq!(
-            YieldReply::Break.encode(),
+            YieldReply::Break.encode()?,
             vec![0x12],
             "a Yield Reply for a block exit must encode as tag byte 0x12 alone"
         );
         assert_eq!(
-            YieldReply::Unsupported(Unsupported::new("x")).encode(),
+            YieldReply::Unsupported(Unsupported::new("x")).encode()?,
             vec![0x15, 0, 0, 0, 0, 1, b'x'],
             "a Yield Reply from a guest supporting no block must encode as tag byte 0x15"
         );
@@ -275,7 +278,7 @@ mod tests {
                 message: "m".into(),
                 backtrace: Vec::new(),
             })
-            .encode(),
+            .encode()?,
             vec![
                 0x13, // tag: error
                 0, 0, 0, 1, b'E', // name
@@ -285,5 +288,6 @@ mod tests {
             "a Yield Reply carrying a guest failure must encode as tag byte 0x13 followed \
              by an Error Record rather than a codec-encoded body"
         );
+        Ok(())
     }
 }

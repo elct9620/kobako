@@ -14,6 +14,7 @@
 //! the `upcall` import so the demux logic tests without a real wasm
 //! runtime.
 
+use crate::abi::framed;
 #[cfg(target_arch = "wasm32")]
 use crate::abi::{take_list, upcall};
 use kobako_transport::envelope::{self, Call, CallReply, SpanEntry, SpanExit, Target, Upcall};
@@ -110,7 +111,7 @@ pub fn dispatch(
         block_given,
         payload,
     };
-    let reply_bytes = host_call(&Upcall::Call(call).encode())?;
+    let reply_bytes = host_call(&framed(Upcall::Call(call).encode()))?;
     match CallReply::decode(&reply_bytes)? {
         CallReply::Ok(body) => Ok(body),
         CallReply::Fault(fault) => Err(DispatchError::Fault(fault)),
@@ -133,7 +134,7 @@ pub fn enter_span(label: &str) -> Option<u32> {
     if !SERVES_SPANS.get() {
         return None;
     }
-    let reply = host_call(&Upcall::SpanEntry(SpanEntry { label }).encode()).ok()?;
+    let reply = host_call(&framed(Upcall::SpanEntry(SpanEntry { label }).encode())).ok()?;
     match CallReply::decode(&reply).ok()? {
         CallReply::Ok(body) => Some(u32::from_be_bytes(body.try_into().ok()?)),
         CallReply::Unsupported(_) => {
@@ -147,7 +148,7 @@ pub fn enter_span(label: &str) -> Option<u32> {
 /// Close the span `exit` names. Its answer carries nothing, so a span the
 /// host could not close leaves the guest as it was.
 pub fn exit_span(exit: SpanExit<'_>) {
-    let _ = host_call(&Upcall::SpanExit(exit).encode());
+    let _ = host_call(&framed(Upcall::SpanExit(exit).encode()));
 }
 
 // ---------------------------------------------------------------------
@@ -231,9 +232,9 @@ mod tests {
 
     // @behavior T-176
     #[test]
-    fn dispatch_returns_the_ok_body_uninterpreted() {
+    fn dispatch_returns_the_ok_body_uninterpreted() -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        install_canned(captured.clone(), CallReply::Ok(OPAQUE.to_vec()).encode());
+        install_canned(captured.clone(), CallReply::Ok(OPAQUE.to_vec()).encode()?);
 
         let out = dispatch(Target::Path("MyService::Counter"), "value", false, OPAQUE);
         clear_loopback();
@@ -250,19 +251,21 @@ mod tests {
             block_given: false,
             payload: OPAQUE,
         })
-        .encode();
+        .encode()?;
         assert_eq!(
             *captured.lock().unwrap(),
             expected,
             "the bytes dispatch writes must be a call upcall carrying the payload verbatim"
         );
+        Ok(())
     }
 
     // @behavior T-177
     #[test]
-    fn a_handle_target_rides_the_envelope_rather_than_the_payload() {
+    fn a_handle_target_rides_the_envelope_rather_than_the_payload(
+    ) -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        install_canned(captured.clone(), CallReply::Ok(Vec::new()).encode());
+        install_canned(captured.clone(), CallReply::Ok(Vec::new()).encode()?);
 
         let out = dispatch(Target::Handle(7), "commit", false, OPAQUE);
         clear_loopback();
@@ -275,14 +278,16 @@ mod tests {
             "a Handle target must ride the envelope's kind tag and bare id after the call \
              tag, reachable without decoding the payload"
         );
+        Ok(())
     }
 
     // @behavior T-178
     #[test]
-    fn the_fault_arm_hands_back_its_body_for_the_caller_to_read() {
+    fn the_fault_arm_hands_back_its_body_for_the_caller_to_read(
+    ) -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let fault = envelope::Fault::new(envelope::FaultKind::Undefined, "no such method");
-        install_canned(captured, CallReply::Fault(fault.clone()).encode());
+        install_canned(captured, CallReply::Fault(fault.clone()).encode()?);
 
         let out = dispatch(Target::Path("MyService::KV"), "get", false, &[]);
         clear_loopback();
@@ -293,6 +298,7 @@ mod tests {
             "a Reply on its fault arm must surface the Fault the envelope typed, so a guest \
              reads a refusal without reaching a payload codec"
         );
+        Ok(())
     }
 
     // @behavior T-179
@@ -314,11 +320,11 @@ mod tests {
 
     // @behavior OB-056
     #[test]
-    fn a_host_serving_no_spans_is_asked_once() {
+    fn a_host_serving_no_spans_is_asked_once() -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
             captured.clone(),
-            CallReply::Unsupported(envelope::Unsupported::new("no spans")).encode(),
+            CallReply::Unsupported(envelope::Unsupported::new("no spans")).encode()?,
         );
 
         let answers = [enter_span("a"), enter_span("b")];
@@ -332,18 +338,19 @@ mod tests {
         );
         assert_eq!(
             *captured.lock().unwrap(),
-            Upcall::SpanEntry(SpanEntry { label: "a" }).encode(),
+            Upcall::SpanEntry(SpanEntry { label: "a" }).encode()?,
             "enter_span must send one span request to a host that answered unsupported, and \
              none after"
         );
+        Ok(())
     }
 
     #[test]
-    fn a_span_entry_answers_the_id_the_host_gave() {
+    fn a_span_entry_answers_the_id_the_host_gave() -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
             captured,
-            CallReply::Ok(7u32.to_be_bytes().to_vec()).encode(),
+            CallReply::Ok(7u32.to_be_bytes().to_vec()).encode()?,
         );
 
         let id = enter_span("parse");
@@ -354,6 +361,7 @@ mod tests {
             Some(7),
             "enter_span must answer the id the host's ok arm carried"
         );
+        Ok(())
     }
 
     // @behavior T-180

@@ -827,3 +827,15 @@ These rules let every other undefined value be a refusal. The extension point is
 | Given | a main request with bytes after its tag |
 | When | it is read |
 | Then | it is refused |
+
+## `WE-097` A length past the width of its prefix is refused when written
+
+| Attribute | Value |
+| --- | --- |
+| relates | `WE-005`, `WE-060` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a field or a count longer than the four bytes that prefix it can name |
+| When | it is written |
+| Then | the write is refused rather than naming a shorter length |

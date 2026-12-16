@@ -5,7 +5,7 @@
 //! byte. Only the ok arm carries codec-encoded bytes.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, ErrorRecord, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, Unsupported};
 
 /// Who a failed invocation attributes to.
 ///
@@ -86,20 +86,22 @@ impl Outcome {
         }
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
             Outcome::Ok(value) => {
                 writer.u8(tag::OK).remainder(value);
             }
             Outcome::Panic(panic) => {
-                writer.u8(tag::PANIC).bytes(panic.origin.name().as_bytes());
-                panic.error.write(&mut writer);
-                writer.list(&panic.available);
+                writer
+                    .u8(tag::PANIC)
+                    .bytes(panic.origin.name().as_bytes())?;
+                panic.error.write(&mut writer)?;
+                writer.list(&panic.available)?;
             }
             Outcome::Unsupported(refusal) => return refusal.encode(),
         }
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -121,47 +123,50 @@ mod tests {
 
     // @behavior WE-027
     #[test]
-    fn an_ok_outcome_round_trips() {
+    fn an_ok_outcome_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Ok(vec![0x2a]);
-        let encoded = outcome.encode();
+        let encoded = outcome.encode()?;
         assert_eq!(
             Outcome::decode(&encoded),
             Ok(outcome),
             "an ok Outcome must survive a host encode and decode unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-028
     #[test]
-    fn a_panic_round_trips() {
+    fn a_panic_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Panic(panic_sample());
-        let encoded = outcome.encode();
+        let encoded = outcome.encode()?;
         assert_eq!(
             Outcome::decode(&encoded),
             Ok(outcome),
             "a Panic Outcome must survive a host encode and decode unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-029
     #[test]
-    fn a_panic_carrying_available_names_round_trips() {
+    fn a_panic_carrying_available_names_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Panic(Panic {
             available: vec!["Worker".into(), "Helper".into()],
             ..panic_sample()
         });
-        let encoded = outcome.encode();
+        let encoded = outcome.encode()?;
         assert_eq!(
             Outcome::decode(&encoded),
             Ok(outcome),
             "a Panic offering a correction must carry its names through in order"
         );
+        Ok(())
     }
 
     // @behavior WE-030
     #[test]
-    fn a_panic_offering_no_correction_decodes_as_an_empty_list() {
-        let encoded = Outcome::Panic(panic_sample()).encode();
+    fn a_panic_offering_no_correction_decodes_as_an_empty_list() -> Result<(), EncodeError> {
+        let encoded = Outcome::Panic(panic_sample()).encode()?;
         match Outcome::decode(&encoded) {
             Ok(Outcome::Panic(panic)) => assert!(
                 panic.available.is_empty(),
@@ -169,65 +174,70 @@ mod tests {
             ),
             other => panic!("expected a Panic, got {other:?}"),
         }
+        Ok(())
     }
 
     // @behavior WE-031
     #[test]
-    fn attribution_reads_origin_alone() {
+    fn attribution_reads_origin_alone() -> Result<(), EncodeError> {
         let service = Panic {
             origin: Origin::Service,
             ..panic_sample()
         };
         assert_eq!(
-            Outcome::decode(&Outcome::Panic(service.clone()).encode()),
+            Outcome::decode(&Outcome::Panic(service.clone()).encode()?),
             Ok(Outcome::Panic(service)),
             "a Panic written with Service attribution must decode back to it, since the \
              origin field is all a host reads to attribute"
         );
+        Ok(())
     }
 
     // @behavior WE-032
     #[test]
-    fn bytes_past_the_available_list_are_refused() {
-        let mut encoded = Outcome::Panic(panic_sample()).encode();
+    fn bytes_past_the_available_list_are_refused() -> Result<(), EncodeError> {
+        let mut encoded = Outcome::Panic(panic_sample()).encode()?;
         encoded.push(0x2a);
         assert!(
             Outcome::decode(&encoded).is_err(),
             "a Panic is self-delimiting to its last field, so trailing bytes must fail as a framing desync"
         );
+        Ok(())
     }
 
     // @behavior WE-033
     #[test]
-    fn an_unrecognised_origin_attributes_to_the_sandbox() {
+    fn an_unrecognised_origin_attributes_to_the_sandbox() -> Result<(), EncodeError> {
         // Written by hand: the origin field is an open set on the wire, so
         // this is the shape a third-party guest can legally produce and the
         // one the fallback rule exists for.
         let mut writer = Writer::new();
-        writer.u8(tag::PANIC).bytes(b"something-else");
-        panic_sample().error.write(&mut writer);
-        writer.list::<&[u8]>(&[]);
+        writer.u8(tag::PANIC).bytes(b"something-else")?;
+        panic_sample().error.write(&mut writer)?;
+        writer.list::<&[u8]>(&[])?;
         assert_eq!(
             Outcome::decode(&writer.into_bytes()),
             Ok(Outcome::Panic(panic_sample())),
             "an origin outside the reserved set must decode as sandbox attribution rather \
              than widening what a Service can claim"
         );
+        Ok(())
     }
 
     // @behavior WE-034
     #[test]
-    fn golden_layout_pins_the_ok_tag() {
+    fn golden_layout_pins_the_ok_tag() -> Result<(), EncodeError> {
         assert_eq!(
-            Outcome::Ok(vec![0x2a]).encode(),
+            Outcome::Ok(vec![0x2a]).encode()?,
             vec![0x10, 0x2a],
             "an ok Outcome must encode as tag byte 0x10 followed by the value alone"
         );
+        Ok(())
     }
 
     // @behavior WE-035
     #[test]
-    fn golden_layout_pins_the_panic_field_order() {
+    fn golden_layout_pins_the_panic_field_order() -> Result<(), EncodeError> {
         let panic = Panic {
             origin: Origin::Service,
             error: ErrorRecord {
@@ -238,7 +248,7 @@ mod tests {
             available: vec!["W".into()],
         };
         assert_eq!(
-            Outcome::Panic(panic).encode(),
+            Outcome::Panic(panic).encode()?,
             vec![
                 0x14, // tag: panic
                 0, 0, 0, 7, b's', b'e', b'r', b'v', b'i', b'c', b'e', // origin
@@ -251,6 +261,7 @@ mod tests {
             ],
             "attribution reads origin before the Error Record, so the field order must stay fixed"
         );
+        Ok(())
     }
 
     // @behavior WE-036

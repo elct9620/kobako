@@ -4,7 +4,7 @@
 
 use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
 
-use super::buffer::{alloc_and_write, checked_payload_len, lift_list, WriteError};
+use super::buffer::{alloc_and_write, lift_list, oversized, within_cap, WriteError};
 use super::{GuestInstance, NOT_KOBAKO_RUNTIME_MESSAGE};
 use crate::error::{InvokeError, Trap};
 use crate::runtime::Entry;
@@ -13,14 +13,16 @@ use crate::runtime::Entry;
 /// the 16 MiB cap every message carries, so an Invocation whose Preamble is
 /// past it fails before anything runs, as the request past it does.
 pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, Trap> {
-    let bytes = preamble.encode();
-    checked_payload_len(bytes.len()).map_err(|message| Trap::Other(message.to_string()))?;
-    Ok(bytes)
+    preamble
+        .encode()
+        .map_err(oversized)
+        .and_then(within_cap)
+        .map_err(unsendable)
 }
 
 /// The downcall `entry` is.
-pub fn request_of(entry: Entry<'_>) -> Vec<u8> {
-    match entry {
+pub fn request_of(entry: Entry<'_>) -> Result<Vec<u8>, Trap> {
+    let request = match entry {
         Entry::Eval { source } => Downcall::Eval(source.to_vec()),
         Entry::Run {
             entrypoint,
@@ -31,13 +33,22 @@ pub fn request_of(entry: Entry<'_>) -> Vec<u8> {
         }),
         // A process reads its arguments and its streams through WASI.
         Entry::Main { .. } => Downcall::Main,
-    }
-    .encode()
+    };
+    request.encode().map_err(oversized).map_err(unsendable)
 }
 
 /// The downcall that asks the guest to compile its Preamble.
-pub fn compile_request() -> Vec<u8> {
-    Downcall::Compile.encode()
+pub fn compile_request() -> Result<Vec<u8>, Trap> {
+    Downcall::Compile
+        .encode()
+        .map_err(oversized)
+        .map_err(unsendable)
+}
+
+/// A message the host cannot send fails the invocation before the guest
+/// is called.
+fn unsendable(message: &str) -> Trap {
+    Trap::Other(message.to_owned())
 }
 
 /// Write a request into room the guest gives, answering where. A missing
@@ -122,7 +133,11 @@ fn replay_fits(preamble: &Preamble, bytecodes: &[Vec<u8>]) -> bool {
     for (entry, body) in sources.zip(bytecodes) {
         *entry = Snippet::Bytecode { body: body.clone() };
     }
-    checked_payload_len(replay.encode().len()).is_ok()
+    replay
+        .encode()
+        .map_err(oversized)
+        .and_then(within_cap)
+        .is_ok()
 }
 
 /// A frontend replays each bytecode in place of one source snippet, in

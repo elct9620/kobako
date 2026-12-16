@@ -9,6 +9,7 @@
 //! guest receives. An oversized payload reads the same at either depth.
 
 use kobako_transport::abi::MAX_MESSAGE_LEN;
+use kobako_transport::envelope::EncodeError;
 
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
 
@@ -124,6 +125,20 @@ pub(super) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
         .ok()
         .filter(|_| len <= MAX_MESSAGE_LEN)
         .ok_or(OVERSIZED_PAYLOAD_MESSAGE)
+}
+
+/// A message the host could not encode, read as past the cap: a field
+/// outgrew its `u32` prefix, and the ABI names a message's length in a
+/// `u32` too, so no cap holds such a message.
+pub(super) fn oversized(_: EncodeError) -> &'static str {
+    OVERSIZED_PAYLOAD_MESSAGE
+}
+
+/// `bytes`, held to the cap before a write boundary is reached, for a
+/// caller that answers an oversized message differently from the write.
+pub(super) fn within_cap(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
+    checked_payload_len(bytes.len())?;
+    Ok(bytes)
 }
 
 /// The bytes of guest memory a `(ptr, len)` names.

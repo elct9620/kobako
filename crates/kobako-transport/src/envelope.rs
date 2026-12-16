@@ -56,10 +56,10 @@ pub use span::{FieldValue, SpanEntry, SpanExit};
 pub use unsupported::Unsupported;
 
 use std::fmt;
+use std::num::TryFromIntError;
 
-/// A message that does not conform to the Envelope layout. Only
-/// decoding produces one — every `encode` is infallible — so the name says
-/// which direction it comes from.
+/// A message that does not conform to the Envelope layout, as decoding
+/// finds it.
 ///
 /// The reason is a fixed string because every case is a wire violation the
 /// receiving side rejects rather than a condition a caller recovers from by
@@ -85,3 +85,25 @@ impl fmt::Display for DecodeError {
 }
 
 impl std::error::Error for DecodeError {}
+
+/// A message the Envelope layout cannot carry: a field or a count longer
+/// than the `u32` that prefixes it. Such a message is past every message
+/// cap as well, since the ABI names a message's length in a `u32` too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncodeError;
+
+impl fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a field is longer than the u32 that prefixes it")
+    }
+}
+
+impl std::error::Error for EncodeError {}
+
+/// A length or a count that does not fit its `u32` prefix, as narrowing it
+/// reports.
+impl From<TryFromIntError> for EncodeError {
+    fn from(_: TryFromIntError) -> Self {
+        EncodeError
+    }
+}

@@ -2,9 +2,10 @@
 //! the `Guest` entry, and whatever it answers is framed here.
 
 use kobako_transport::envelope::{
-    CompileReply, Downcall, Outcome, Preamble, Unsupported, TRANSPORT_ERROR,
+    CompileReply, Downcall, EncodeError, Outcome, Preamble, Unsupported, TRANSPORT_ERROR,
 };
 
+use super::framed;
 use crate::{preamble, sandbox_panic, Guest};
 
 /// Answer one downcall request as the encoded message the host reads.
@@ -14,7 +15,7 @@ use crate::{preamble, sandbox_panic, Guest};
 /// not frame answers with the Panic of a guest that could not read its
 /// invocation, in wording apart from every refusal of its arguments.
 pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {
-    match Downcall::decode(request) {
+    framed(match Downcall::decode(request) {
         Ok(Downcall::Eval(source)) => invoke(|preamble| G::eval(preamble, source)),
         Ok(Downcall::Run(run)) => invoke(|preamble| G::run(preamble, run)),
         Ok(Downcall::Yield { frame, args }) => G::yield_to_block(frame, &args).encode(),
@@ -30,12 +31,12 @@ pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {
             "failed to decode the invocation request",
         ))
         .encode(),
-    }
+    })
 }
 
 /// An invocation starts from its Preamble; one that cannot be read
 /// answers as the boot failure it is.
-fn invoke(entry: impl FnOnce(Preamble) -> Outcome) -> Vec<u8> {
+fn invoke(entry: impl FnOnce(Preamble) -> Outcome) -> Result<Vec<u8>, EncodeError> {
     preamble::read_preamble()
         .map(entry)
         .unwrap_or_else(Outcome::Panic)

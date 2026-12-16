@@ -18,7 +18,7 @@ use kobako_transport::envelope::{
     SANDBOX_ERROR,
 };
 
-use super::buffer::{alloc_and_write, checked_payload_len, lower_list, read_buffer, WriteError};
+use super::buffer::{alloc_and_write, lower_list, oversized, read_buffer, within_cap, WriteError};
 use super::instrument::Spans;
 use super::invoke::read_answer;
 use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
@@ -182,9 +182,13 @@ pub fn handle<G: GuestInstance>(
     req_len: i32,
     ret: i32,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let reply = reply_to(guest, req_ptr, req_len).unwrap_or_else(|reason| {
-        CallReply::Fault(Fault::new(FaultKind::Internal, reason)).encode()
-    });
+    let reply = reply_to(guest, req_ptr, req_len)
+        .or_else(|reason| {
+            CallReply::Fault(Fault::new(FaultKind::Internal, reason))
+                .encode()
+                .map_err(oversized)
+        })
+        .map_err(ImportEnd::Unwritable)?;
     answer_import(guest, &reply, ret)
 }
 
@@ -221,9 +225,11 @@ fn answer_import<G: GuestInstance>(
 /// it is the service's to change, as any other answer the host cannot write
 /// is: the service's call fails with why.
 fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
-    let bytes = reply.encode();
-    checked_payload_len(bytes.len()).map_err(unwritable_answer)?;
-    Ok(bytes)
+    reply
+        .encode()
+        .map_err(oversized)
+        .and_then(within_cap)
+        .map_err(unwritable_answer)
 }
 
 /// The encoded reply to the guest's request.
@@ -242,17 +248,25 @@ fn reply_to<G: GuestInstance>(
         Ok(Upcall::Call(call)) => call,
         Ok(Upcall::SpanEntry(entry)) => {
             let calls = guest.calls();
-            return Ok(calls.spans.enter(calls.open, entry).encode());
+            return Ok(calls
+                .spans
+                .enter(calls.open, entry)
+                .encode()
+                .map_err(oversized)?);
         }
         Ok(Upcall::SpanExit(exit)) => {
             let calls = guest.calls();
-            return Ok(calls.spans.exit(calls.open, &exit).encode());
+            return Ok(calls
+                .spans
+                .exit(calls.open, &exit)
+                .encode()
+                .map_err(oversized)?);
         }
         Ok(_) => {
-            return Ok(CallReply::Unsupported(Unsupported::new(
-                "the host does not serve this request",
-            ))
-            .encode())
+            let refusal = Unsupported::new("the host does not serve this request");
+            return Ok(CallReply::Unsupported(refusal)
+                .encode()
+                .map_err(oversized)?);
         }
         Err(_) => {
             return Err(
@@ -302,7 +316,12 @@ fn reply_to<G: GuestInstance>(
             }
             Err(fault) => {
                 let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
-                (Ok(CallReply::Fault(fault).encode()), Some(failure))
+                (
+                    CallReply::Fault(fault)
+                        .encode()
+                        .map_err(|err| oversized(err).to_owned()),
+                    Some(failure),
+                )
             }
         },
         Err(exception) => (
@@ -400,7 +419,8 @@ fn drive_yield<G: GuestInstance>(
         frame,
         args: args.to_vec(),
     }
-    .encode();
+    .encode()
+    .map_err(oversized)?;
     let (req_ptr, req_len) = write_from_callback(guest, &request)?;
     guest
         .downcall(req_ptr.cast_signed(), req_len.cast_signed())

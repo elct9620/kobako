@@ -6,7 +6,7 @@
 //! supplies no block. It is the body of a `run` downcall.
 
 use super::bytes::{Reader, Writer};
-use super::DecodeError;
+use super::{DecodeError, EncodeError};
 
 /// One `#run` invocation: which top-level constant, and its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,12 +25,12 @@ impl Run {
         })
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         writer
-            .bytes(self.entrypoint.as_bytes())
+            .bytes(self.entrypoint.as_bytes())?
             .remainder(&self.payload);
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -40,48 +40,51 @@ mod tests {
 
     // @behavior WE-044
     #[test]
-    fn a_run_round_trips() {
+    fn a_run_round_trips() -> Result<(), EncodeError> {
         let run = Run {
             entrypoint: "Entry".into(),
             payload: vec![0x92, 0x90, 0x80],
         };
-        let encoded = run.encode();
+        let encoded = run.encode()?;
         assert_eq!(
             Run::decode(&encoded),
             Ok(run),
             "a Run must survive a host encode and decode unchanged"
         );
+        Ok(())
     }
 
     // @behavior WE-045
     #[test]
-    fn a_run_with_no_arguments_round_trips() {
+    fn a_run_with_no_arguments_round_trips() -> Result<(), EncodeError> {
         let run = Run {
             entrypoint: "Entry".into(),
             payload: Vec::new(),
         };
-        let encoded = run.encode();
+        let encoded = run.encode()?;
         assert_eq!(
             Run::decode(&encoded),
             Ok(run),
             "a Run with an empty payload must decode as empty, not as a truncation"
         );
+        Ok(())
     }
 
     // @behavior WE-046
     #[test]
-    fn golden_layout_pins_the_run_field_order() {
+    fn golden_layout_pins_the_run_field_order() -> Result<(), EncodeError> {
         let run = Run {
             entrypoint: "E".into(),
             payload: vec![0xc0],
         };
         assert_eq!(
-            run.encode(),
+            run.encode()?,
             vec![
                 0, 0, 0, 1, b'E', // entrypoint
                 0xc0, // payload remainder
             ],
             "the Run byte layout must stay fixed for both peers to agree"
         );
+        Ok(())
     }
 }

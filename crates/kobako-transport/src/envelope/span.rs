@@ -6,7 +6,7 @@
 //! kind is a closed set: one this layout lacks is refused.
 
 use super::bytes::{Reader, Writer};
-use super::DecodeError;
+use super::{DecodeError, EncodeError};
 
 const KIND_NIL: u8 = 0;
 const KIND_BOOL: u8 = 1;
@@ -117,7 +117,7 @@ impl<'a> SpanExit<'a> {
         })
     }
 
-    pub(crate) fn encode<'w>(&self, writer: &'w mut Writer) -> &'w mut Writer {
+    pub(crate) fn encode<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
         writer.u32(self.id);
         match self.exception {
             None => {
@@ -126,16 +126,15 @@ impl<'a> SpanExit<'a> {
             Some((class, message)) => {
                 writer
                     .u8(1)
-                    .bytes(class.as_bytes())
-                    .bytes(message.as_bytes());
+                    .bytes(class.as_bytes())?
+                    .bytes(message.as_bytes())?;
             }
         }
-        writer.u32(self.fields.len() as u32);
+        writer.count(self.fields.len())?;
         for (key, field) in &self.fields {
-            writer.bytes(key.as_bytes());
-            write_field_value(writer, *field);
+            write_field_value(writer.bytes(key.as_bytes())?, *field)?;
         }
-        writer.u32(self.dropped_fields)
+        Ok(writer.u32(self.dropped_fields))
     }
 }
 
@@ -158,14 +157,15 @@ fn read_field_value<'a>(reader: &mut Reader<'a>) -> Result<FieldValue<'a>, Decod
     })
 }
 
-fn write_field_value(writer: &mut Writer, field: FieldValue<'_>) {
+fn write_field_value(writer: &mut Writer, field: FieldValue<'_>) -> Result<(), EncodeError> {
     match field {
         FieldValue::Nil => writer.u8(KIND_NIL),
         FieldValue::Bool(value) => writer.u8(KIND_BOOL).u8(u8::from(value)),
         FieldValue::Integer(value) => writer.u8(KIND_INTEGER).u64(value.cast_unsigned()),
         FieldValue::Float(bits) => writer.u8(KIND_FLOAT).u64(bits),
-        FieldValue::Text(text) => writer.u8(KIND_TEXT).bytes(text.as_bytes()),
+        FieldValue::Text(text) => writer.u8(KIND_TEXT).bytes(text.as_bytes())?,
     };
+    Ok(())
 }
 
 #[cfg(test)]
@@ -184,7 +184,7 @@ mod tests {
 
     // @behavior WE-094
     #[test]
-    fn golden_layout_pins_each_field_kind() {
+    fn golden_layout_pins_each_field_kind() -> Result<(), EncodeError> {
         let exit = exit_with(vec![
             ("n", FieldValue::Nil),
             ("b", FieldValue::Bool(true)),
@@ -210,7 +210,7 @@ mod tests {
         expected.extend_from_slice(&[0x3f, 0xf8, 0, 0, 0, 0, 0, 0]);
         expected.extend_from_slice(&[0, 0, 0, 1, b't', 4, 0, 0, 0, 1, b'x']);
         expected.extend_from_slice(&[0, 0, 0, 2]); // two fields left out
-        let encoded = Upcall::SpanExit(exit.clone()).encode();
+        let encoded = Upcall::SpanExit(exit.clone()).encode()?;
         assert_eq!(
             encoded, expected,
             "a span exit must write each field as its key, its kind byte, then its value"
@@ -220,6 +220,7 @@ mod tests {
             Ok(Upcall::SpanExit(exit)),
             "a span exit must read back as the exit that was written"
         );
+        Ok(())
     }
 
     #[test]
@@ -242,25 +243,26 @@ mod tests {
 
     // @behavior WE-095
     #[test]
-    fn a_field_kind_the_registry_lacks_is_refused() {
-        let mut bytes = Upcall::SpanExit(exit_with(vec![("k", FieldValue::Nil)])).encode();
+    fn a_field_kind_the_registry_lacks_is_refused() -> Result<(), EncodeError> {
+        let mut bytes = Upcall::SpanExit(exit_with(vec![("k", FieldValue::Nil)])).encode()?;
         let kind = bytes.len() - 5;
         bytes[kind] = 5;
         assert!(
             Upcall::decode(&bytes).is_err(),
             "a span exit holding a field of kind 5 must be refused"
         );
+        Ok(())
     }
 
     #[test]
-    fn a_field_count_past_the_bytes_left_is_refused() {
+    fn a_field_count_past_the_bytes_left_is_refused() -> Result<(), EncodeError> {
         let mut bytes = Upcall::SpanExit(SpanExit {
             id: 1,
             exception: None,
             fields: Vec::new(),
             dropped_fields: 0,
         })
-        .encode();
+        .encode()?;
         let count = bytes.len() - 8;
         bytes[count..count + 4].copy_from_slice(&u32::MAX.to_be_bytes());
         assert!(
@@ -268,5 +270,6 @@ mod tests {
             "a span exit counting more fields than its bytes hold must be refused before it \
              allocates"
         );
+        Ok(())
     }
 }

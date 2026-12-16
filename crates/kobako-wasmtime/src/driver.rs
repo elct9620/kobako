@@ -192,7 +192,7 @@ impl ContractRuntime for Driver {
             store.data_mut().bind_on_dispatch(handler);
         }
         let verb = entry.verb();
-        let request = endpoint::request_of(entry);
+        let request = endpoint::request_of(entry)?;
         let (outcome, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
             self.downcall(
                 store,
@@ -249,11 +249,12 @@ impl ContractRuntime for Driver {
     /// nothing a script could have written.
     fn compile(&self, preamble: &Preamble) -> Option<Vec<Vec<u8>>> {
         let bytes = endpoint::preamble_bytes(preamble).ok()?;
+        let request = endpoint::compile_request().ok()?;
         let wasi = Wasi::for_compile(&self.config).ok()?;
         let mut store = self.store(wasi).ok()?;
         store.data_mut().set_preamble(bytes);
         let (outcome, _) = self.run_under_caps(&mut store, None, |store| {
-            self.downcall(store, &endpoint::compile_request(), None)
+            self.downcall(store, &request, None)
         });
         let (ret, _) = outcome.ok()?;
         let ret = ret.ok()?;

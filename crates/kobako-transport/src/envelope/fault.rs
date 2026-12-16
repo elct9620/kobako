@@ -10,7 +10,7 @@
 //! untrusted code, so it structurally has none.
 
 use super::bytes::{Reader, Writer};
-use super::DecodeError;
+use super::{DecodeError, EncodeError};
 
 const KIND_RUNTIME: u8 = 0;
 const KIND_ARGUMENT: u8 = 1;
@@ -125,8 +125,8 @@ impl Fault {
         Ok(Fault { kind, message })
     }
 
-    pub(crate) fn write(&self, writer: &mut Writer) {
-        writer.u8(self.kind.tag()).bytes(self.message.as_bytes());
+    pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
+        writer.u8(self.kind.tag()).bytes(self.message.as_bytes())
     }
 }
 
@@ -136,7 +136,7 @@ mod tests {
 
     // @behavior WE-038
     #[test]
-    fn every_kind_round_trips_through_the_wire() {
+    fn every_kind_round_trips_through_the_wire() -> Result<(), EncodeError> {
         for kind in [
             FaultKind::Runtime,
             FaultKind::Argument,
@@ -146,7 +146,7 @@ mod tests {
         ] {
             let fault = Fault::new(kind, "boom");
             let mut w = Writer::new();
-            fault.write(&mut w);
+            fault.write(&mut w)?;
             let encoded = w.into_bytes();
             let mut r = Reader::new(&encoded);
             assert_eq!(
@@ -155,6 +155,7 @@ mod tests {
                 "every Fault kind must survive an encode and decode unchanged"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-039
@@ -172,10 +173,10 @@ mod tests {
 
     // @behavior WE-040
     #[test]
-    fn a_field_the_reader_does_not_know_is_skipped() {
+    fn a_field_the_reader_does_not_know_is_skipped() -> Result<(), EncodeError> {
         let mut w = Writer::new();
-        Fault::new(FaultKind::Undefined, "no such method").write(&mut w);
-        w.bytes(b"a field a later contract version appended");
+        Fault::new(FaultKind::Undefined, "no such method").write(&mut w)?;
+        w.bytes(b"a field a later contract version appended")?;
         let encoded = w.into_bytes();
         let mut r = Reader::new(&encoded);
         assert_eq!(
@@ -184,13 +185,14 @@ mod tests {
             "a Fault field added after this reader was built must be skipped, so the \
              fields it does know still arrive"
         );
+        Ok(())
     }
 
     // @behavior WE-041
     #[test]
-    fn golden_layout_is_kind_then_message() {
+    fn golden_layout_is_kind_then_message() -> Result<(), EncodeError> {
         let mut w = Writer::new();
-        Fault::new(FaultKind::Argument, "m").write(&mut w);
+        Fault::new(FaultKind::Argument, "m").write(&mut w)?;
         assert_eq!(
             w.into_bytes(),
             vec![
@@ -199,6 +201,7 @@ mod tests {
             ],
             "the Fault byte layout must stay fixed for both peers to agree"
         );
+        Ok(())
     }
 
     // @behavior WE-042 WE-043

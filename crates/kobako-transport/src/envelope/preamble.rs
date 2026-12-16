@@ -8,7 +8,7 @@
 //! older Guest Binary.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError};
+use super::{tag, DecodeError, EncodeError};
 
 const SNIPPET_SOURCE: u8 = 0;
 const SNIPPET_BYTECODE: u8 = 1;
@@ -109,26 +109,26 @@ impl Preamble {
 
     /// Empty bindings and snippets are left out, since an absent record
     /// already reads as empty.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut records: Vec<(bool, u8, Vec<u8>)> = Vec::new();
         if !self.bindings.paths.is_empty() {
-            records.push((true, tag::BINDINGS, encode_bindings(&self.bindings)));
+            records.push((true, tag::BINDINGS, encode_bindings(&self.bindings)?));
         }
         if !self.snippets.entries.is_empty() {
-            records.push((true, tag::SNIPPETS, encode_snippets(&self.snippets)));
+            records.push((true, tag::SNIPPETS, encode_snippets(&self.snippets)?));
         }
         for flag in &self.flags {
-            records.push((flag.critical, tag::FLAG, encode_flag(flag)));
+            records.push((flag.critical, tag::FLAG, encode_flag(flag)?));
         }
         let mut writer = Writer::new();
-        writer.u32(records.len() as u32);
+        writer.count(records.len())?;
         for (critical, kind, body) in &records {
             writer
                 .u8(if *critical { CRITICAL } else { ADVISORY })
                 .u8(*kind)
-                .bytes(body);
+                .bytes(body)?;
         }
-        writer.into_bytes()
+        Ok(writer.into_bytes())
     }
 }
 
@@ -148,10 +148,10 @@ fn decode_bindings(bytes: &[u8]) -> Result<Bindings, DecodeError> {
     Ok(Bindings { paths })
 }
 
-fn encode_bindings(bindings: &Bindings) -> Vec<u8> {
+fn encode_bindings(bindings: &Bindings) -> Result<Vec<u8>, EncodeError> {
     let mut writer = Writer::new();
-    writer.list(&bindings.paths);
-    writer.into_bytes()
+    writer.list(&bindings.paths)?;
+    Ok(writer.into_bytes())
 }
 
 fn decode_snippets(bytes: &[u8]) -> Result<Snippets, DecodeError> {
@@ -178,23 +178,23 @@ fn decode_snippets(bytes: &[u8]) -> Result<Snippets, DecodeError> {
     Ok(Snippets { entries })
 }
 
-fn encode_snippets(snippets: &Snippets) -> Vec<u8> {
+fn encode_snippets(snippets: &Snippets) -> Result<Vec<u8>, EncodeError> {
     let mut writer = Writer::new();
-    writer.u32(snippets.entries.len() as u32);
+    writer.count(snippets.entries.len())?;
     for entry in &snippets.entries {
         match entry {
             Snippet::Source { name, body } => {
                 writer
                     .u8(SNIPPET_SOURCE)
-                    .bytes(name.as_bytes())
-                    .bytes(body.as_bytes());
+                    .bytes(name.as_bytes())?
+                    .bytes(body.as_bytes())?;
             }
             Snippet::Bytecode { body } => {
-                writer.u8(SNIPPET_BYTECODE).bytes(body);
+                writer.u8(SNIPPET_BYTECODE).bytes(body)?;
             }
         }
     }
-    writer.into_bytes()
+    Ok(writer.into_bytes())
 }
 
 fn decode_flag(bytes: &[u8], critical: bool) -> Result<Flag, DecodeError> {
@@ -209,12 +209,12 @@ fn decode_flag(bytes: &[u8], critical: bool) -> Result<Flag, DecodeError> {
     })
 }
 
-fn encode_flag(flag: &Flag) -> Vec<u8> {
+fn encode_flag(flag: &Flag) -> Result<Vec<u8>, EncodeError> {
     let mut writer = Writer::new();
     writer
-        .bytes(flag.name.as_bytes())
-        .bytes(flag.value.as_bytes());
-    writer.into_bytes()
+        .bytes(flag.name.as_bytes())?
+        .bytes(flag.value.as_bytes())?;
+    Ok(writer.into_bytes())
 }
 
 #[cfg(test)]
@@ -229,10 +229,10 @@ mod tests {
         }
     }
 
-    fn record(critical: u8, kind: u8, body: &[u8]) -> Vec<u8> {
+    fn record(critical: u8, kind: u8, body: &[u8]) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
-        writer.u8(critical).u8(kind).bytes(body);
-        writer.into_bytes()
+        writer.u8(critical).u8(kind).bytes(body)?;
+        Ok(writer.into_bytes())
     }
 
     fn preamble_with(records: &[Vec<u8>]) -> Vec<u8> {
@@ -246,19 +246,20 @@ mod tests {
 
     // @behavior WE-050
     #[test]
-    fn an_empty_preamble_counts_no_records() {
-        let encoded = Preamble::default().encode();
+    fn an_empty_preamble_counts_no_records() -> Result<(), EncodeError> {
+        let encoded = Preamble::default().encode()?;
         assert_eq!(
             (encoded.as_slice(), Preamble::decode(&encoded)),
             (&[0u8, 0, 0, 0][..], Ok(Preamble::default())),
             "a Preamble with nothing set up through encode must write a zero count and read \
              back empty"
         );
+        Ok(())
     }
 
     // @behavior WE-051
     #[test]
-    fn bindings_round_trip_every_path() {
+    fn bindings_round_trip_every_path() -> Result<(), EncodeError> {
         let preamble = Preamble {
             bindings: Bindings {
                 paths: vec!["MyService::KV".into(), "File".into()],
@@ -266,15 +267,16 @@ mod tests {
             ..Preamble::default()
         };
         assert_eq!(
-            Preamble::decode(&preamble.encode()),
+            Preamble::decode(&preamble.encode()?),
             Ok(preamble),
             "every bound path through a Preamble's encode and decode must arrive in order"
         );
+        Ok(())
     }
 
     // @behavior WE-052
     #[test]
-    fn snippets_round_trip_both_kinds_in_order() {
+    fn snippets_round_trip_both_kinds_in_order() -> Result<(), EncodeError> {
         let preamble = Preamble {
             snippets: Snippets {
                 entries: vec![
@@ -290,17 +292,18 @@ mod tests {
             ..Preamble::default()
         };
         assert_eq!(
-            Preamble::decode(&preamble.encode()),
+            Preamble::decode(&preamble.encode()?),
             Ok(preamble),
             "source and bytecode snippets through a Preamble's encode and decode must arrive \
              in insertion order"
         );
+        Ok(())
     }
 
     // @behavior WE-053
     #[test]
-    fn an_absent_record_reads_as_empty() {
-        let bytes = preamble_with(&[record(0, 0x07, &encode_flag(&flag("f", "", false)))]);
+    fn an_absent_record_reads_as_empty() -> Result<(), EncodeError> {
+        let bytes = preamble_with(&[record(0, 0x07, &encode_flag(&flag("f", "", false))?)?]);
         let preamble = Preamble::decode(&bytes).expect("a flag-only Preamble must decode");
         assert_eq!(
             (preamble.bindings, preamble.snippets),
@@ -308,11 +311,12 @@ mod tests {
             "a Preamble carrying neither bindings nor snippets through decode must read both \
              as empty"
         );
+        Ok(())
     }
 
     // @behavior WE-054
     #[test]
-    fn golden_layout_pins_the_record_list() {
+    fn golden_layout_pins_the_record_list() -> Result<(), EncodeError> {
         let preamble = Preamble {
             bindings: Bindings {
                 paths: vec!["A".into()],
@@ -321,7 +325,7 @@ mod tests {
             ..Preamble::default()
         };
         assert_eq!(
-            preamble.encode(),
+            preamble.encode()?,
             vec![
                 0, 0, 0, 2, // record count
                 1, 0x05, // critical, kind: bindings
@@ -336,11 +340,12 @@ mod tests {
             "a Preamble through encode must write a count, then each record as its \
              criticality, its kind, and its length-prefixed body"
         );
+        Ok(())
     }
 
     // @behavior WE-055
     #[test]
-    fn golden_layout_pins_the_snippet_entry_shape() {
+    fn golden_layout_pins_the_snippet_entry_shape() -> Result<(), EncodeError> {
         let snippets = Snippets {
             entries: vec![
                 Snippet::Source {
@@ -351,7 +356,7 @@ mod tests {
             ],
         };
         assert_eq!(
-            encode_snippets(&snippets),
+            encode_snippets(&snippets)?,
             vec![
                 0, 0, 0, 2, // entry count
                 0, // kind: source
@@ -363,24 +368,26 @@ mod tests {
             "a source entry must encode as kind byte 0 with a name and a bytecode entry as \
              kind byte 1 with none, so the two stay distinguishable by their tag alone"
         );
+        Ok(())
     }
 
     // @behavior WE-056
     #[test]
-    fn an_unknown_snippet_kind_is_refused() {
-        let bytes = preamble_with(&[record(1, 0x06, &[0, 0, 0, 1, 9])]);
+    fn an_unknown_snippet_kind_is_refused() -> Result<(), EncodeError> {
+        let bytes = preamble_with(&[record(1, 0x06, &[0, 0, 0, 1, 9])?]);
         assert!(
             Preamble::decode(&bytes).is_err(),
             "a snippet kind that is neither source nor bytecode through Preamble::decode must \
              be refused"
         );
+        Ok(())
     }
 
     // @behavior WE-057
     #[test]
-    fn a_count_the_preamble_cannot_satisfy_is_refused() {
+    fn a_count_the_preamble_cannot_satisfy_is_refused() -> Result<(), EncodeError> {
         let records = [0xff, 0xff, 0xff, 0xff];
-        let snippets = preamble_with(&[record(1, 0x06, &[0xff, 0xff, 0xff, 0xff])]);
+        let snippets = preamble_with(&[record(1, 0x06, &[0xff, 0xff, 0xff, 0xff])?]);
         // The count's own refusal, not a later read running out of bytes,
         // is what shows nothing was taken for it.
         let refusal = |bytes: &[u8]| {
@@ -397,33 +404,35 @@ mod tests {
             "a record or snippet count larger than what follows through Preamble::decode must \
              be refused for its count, before anything is allocated for it"
         );
+        Ok(())
     }
 
     // @behavior WE-058
     #[test]
-    fn trailing_bytes_are_refused() {
-        let mut past_the_list = Preamble::default().encode();
+    fn trailing_bytes_are_refused() -> Result<(), EncodeError> {
+        let mut past_the_list = Preamble::default().encode()?;
         past_the_list.push(0);
-        let past_a_body = preamble_with(&[record(1, 0x05, &[0, 0, 0, 0, 0])]);
+        let past_a_body = preamble_with(&[record(1, 0x05, &[0, 0, 0, 0, 0])?]);
         assert!(
             Preamble::decode(&past_the_list).is_err() && Preamble::decode(&past_a_body).is_err(),
             "bytes past the last record or past a record body's last field through \
              Preamble::decode must fail loudly as a framing desync"
         );
+        Ok(())
     }
 
     // @behavior WE-077
     #[test]
-    fn an_advisory_record_of_an_unknown_kind_is_skipped() {
+    fn an_advisory_record_of_an_unknown_kind_is_skipped() -> Result<(), EncodeError> {
         let bytes = preamble_with(&[
-            record(0, 0x7e, b"anything"),
+            record(0, 0x7e, b"anything")?,
             record(
                 1,
                 0x05,
                 &encode_bindings(&Bindings {
                     paths: vec!["A".into()],
-                }),
-            ),
+                })?,
+            )?,
         ]);
         assert_eq!(
             Preamble::decode(&bytes).map(|preamble| preamble.bindings.paths),
@@ -431,87 +440,94 @@ mod tests {
             "an advisory record of a kind the registry has not assigned through \
              Preamble::decode must be skipped, leaving the records around it intact"
         );
+        Ok(())
     }
 
     // @behavior WE-078
     #[test]
-    fn a_critical_record_of_an_unknown_kind_is_refused() {
-        let bytes = preamble_with(&[record(1, 0x7e, b"anything")]);
+    fn a_critical_record_of_an_unknown_kind_is_refused() -> Result<(), EncodeError> {
+        let bytes = preamble_with(&[record(1, 0x7e, b"anything")?]);
         assert!(
             Preamble::decode(&bytes).is_err(),
             "a critical record of a kind the registry has not assigned through \
              Preamble::decode must be refused"
         );
+        Ok(())
     }
 
     // @behavior WE-079
     #[test]
-    fn a_record_kind_assigned_to_another_message_is_refused() {
+    fn a_record_kind_assigned_to_another_message_is_refused() -> Result<(), EncodeError> {
         for kind in [0x00, 0x01, 0x10] {
-            let bytes = preamble_with(&[record(0, kind, b"")]);
+            let bytes = preamble_with(&[record(0, kind, b"")?]);
             assert!(
                 Preamble::decode(&bytes).is_err(),
                 "an advisory record of kind {kind:#04x}, which the registry assigns elsewhere, \
                  through Preamble::decode must be refused rather than skipped"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-080
     #[test]
-    fn a_repeated_record_is_refused() {
-        let bindings = encode_bindings(&Bindings::default());
-        let snippets = encode_snippets(&Snippets::default());
+    fn a_repeated_record_is_refused() -> Result<(), EncodeError> {
+        let bindings = encode_bindings(&Bindings::default())?;
+        let snippets = encode_snippets(&Snippets::default())?;
         for (kind, body) in [(0x05, bindings), (0x06, snippets)] {
-            let bytes = preamble_with(&[record(1, kind, &body), record(1, kind, &body)]);
+            let bytes = preamble_with(&[record(1, kind, &body)?, record(1, kind, &body)?]);
             assert!(
                 Preamble::decode(&bytes).is_err(),
                 "a second record of kind {kind:#04x} through Preamble::decode must be refused"
             );
         }
+        Ok(())
     }
 
     // @behavior WE-081
     #[test]
-    fn flags_round_trip_with_their_criticality_in_order() {
+    fn flags_round_trip_with_their_criticality_in_order() -> Result<(), EncodeError> {
         let preamble = Preamble {
             flags: vec![flag("strict", "", true), flag("limit", "8", false)],
             ..Preamble::default()
         };
         assert_eq!(
-            Preamble::decode(&preamble.encode()),
+            Preamble::decode(&preamble.encode()?),
             Ok(preamble),
             "flags through a Preamble's encode and decode must arrive in order, each with its \
              value and criticality"
         );
+        Ok(())
     }
 
     // @behavior WE-082
     #[test]
-    fn a_criticality_that_is_neither_value_is_refused() {
-        let bytes = preamble_with(&[record(2, 0x07, &encode_flag(&flag("f", "", false)))]);
+    fn a_criticality_that_is_neither_value_is_refused() -> Result<(), EncodeError> {
+        let bytes = preamble_with(&[record(2, 0x07, &encode_flag(&flag("f", "", false))?)?]);
         assert!(
             Preamble::decode(&bytes).is_err(),
             "a criticality byte other than 0 or 1 through Preamble::decode must be refused"
         );
+        Ok(())
     }
 
     // @behavior WE-083
     #[test]
-    fn records_read_the_same_in_any_order() {
+    fn records_read_the_same_in_any_order() -> Result<(), EncodeError> {
         let bindings = record(
             1,
             0x05,
             &encode_bindings(&Bindings {
                 paths: vec!["A".into()],
-            }),
-        );
-        let flag = record(0, 0x07, &encode_flag(&flag("f", "", false)));
+            })?,
+        )?;
+        let flag = record(0, 0x07, &encode_flag(&flag("f", "", false))?)?;
         assert_eq!(
             Preamble::decode(&preamble_with(&[flag.clone(), bindings.clone()])),
             Preamble::decode(&preamble_with(&[bindings, flag])),
             "the same records in another order through Preamble::decode must read as the same \
              Preamble"
         );
+        Ok(())
     }
 }

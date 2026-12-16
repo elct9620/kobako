@@ -303,6 +303,7 @@ mod tests {
                 payload: &payload,
             }
             .encode()
+            .unwrap()
         }
     }
 

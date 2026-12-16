@@ -5,7 +5,7 @@
 //! a view into the caller's buffer and reaches a frontend without a second
 //! allocation.
 
-use super::DecodeError;
+use super::{DecodeError, EncodeError};
 
 const TRUNCATED_ERROR: DecodeError = DecodeError::new("Envelope ended before its declared length");
 
@@ -157,10 +157,15 @@ impl Writer {
         self
     }
 
-    pub(crate) fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
-        self.u32(bytes.len() as u32);
+    /// A length or a count, as the `u32` that prefixes what it measures.
+    pub(crate) fn count(&mut self, n: usize) -> Result<&mut Self, EncodeError> {
+        Ok(self.u32(u32::try_from(n)?))
+    }
+
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) -> Result<&mut Self, EncodeError> {
+        self.count(bytes.len())?;
         self.out.extend_from_slice(bytes);
-        self
+        Ok(self)
     }
 
     /// The trailing field: written without a length, since the transport
@@ -170,12 +175,12 @@ impl Writer {
         self
     }
 
-    pub(crate) fn list<S: AsRef<[u8]>>(&mut self, items: &[S]) -> &mut Self {
-        self.u32(items.len() as u32);
+    pub(crate) fn list<S: AsRef<[u8]>>(&mut self, items: &[S]) -> Result<&mut Self, EncodeError> {
+        self.count(items.len())?;
         for item in items {
-            self.bytes(item.as_ref());
+            self.bytes(item.as_ref())?;
         }
-        self
+        Ok(self)
     }
 
     pub(crate) fn into_bytes(self) -> Vec<u8> {
@@ -189,13 +194,13 @@ mod tests {
 
     // @behavior WE-003
     #[test]
-    fn round_trips_every_primitive() {
+    fn round_trips_every_primitive() -> Result<(), EncodeError> {
         let mut w = Writer::new();
         w.u8(7)
             .u32(0xdead_beef)
             .u64(0x0123_4567_89ab_cdef)
-            .bytes(b"kv")
-            .list(&[&b"a"[..], &b"bc"[..]]);
+            .bytes(b"kv")?
+            .list(&[&b"a"[..], &b"bc"[..]])?;
         w.remainder(b"tail");
         let encoded = w.into_bytes();
 
@@ -230,6 +235,7 @@ mod tests {
             b"tail",
             "the trailing field must be everything the prefixed fields left"
         );
+        Ok(())
     }
 
     // @behavior WE-004
@@ -270,28 +276,48 @@ mod tests {
 
     // @behavior WE-007
     #[test]
-    fn non_utf8_in_a_text_field_is_refused() {
+    fn non_utf8_in_a_text_field_is_refused() -> Result<(), EncodeError> {
         let mut w = Writer::new();
-        w.bytes(&[0xff, 0xfe]);
+        w.bytes(&[0xff, 0xfe])?;
         let encoded = w.into_bytes();
         let mut r = Reader::new(&encoded);
         assert!(
             r.read_text().is_err(),
             "a text field carrying non-UTF-8 bytes must be rejected at decode"
         );
+        Ok(())
     }
 
     // @behavior WE-008
     #[test]
-    fn trailing_bytes_after_a_self_delimiting_field_are_refused() {
+    fn trailing_bytes_after_a_self_delimiting_field_are_refused() -> Result<(), EncodeError> {
         let mut w = Writer::new();
-        w.bytes(b"ok").remainder(b"!");
+        w.bytes(b"ok")?.remainder(b"!");
         let encoded = w.into_bytes();
         let mut r = Reader::new(&encoded);
         r.read_bytes().unwrap();
         assert!(
             r.finish().is_err(),
             "bytes past an envelope's last field must fail loudly as a framing desync"
+        );
+        Ok(())
+    }
+
+    // @behavior WE-097
+    #[test]
+    fn a_length_past_its_u32_prefix_is_refused_when_written() {
+        let widest = usize::try_from(u32::MAX).expect("a 64-bit host's usize holds every u32");
+        let mut w = Writer::new();
+        assert_eq!(
+            (w.count(widest).is_ok(), w.count(widest + 1).err()),
+            (true, Some(EncodeError)),
+            "a length of u32::MAX must be written whole, and one past it refused rather than \
+             written short"
+        );
+        assert_eq!(
+            w.into_bytes(),
+            vec![0xff; 4],
+            "a refused length must leave nothing of itself in the message"
         );
     }
 }
