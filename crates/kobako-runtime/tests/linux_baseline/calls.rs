@@ -109,20 +109,23 @@ impl Rng {
         self.next() % bound
     }
 
+    fn random_index(&mut self, bound: usize) -> usize {
+        let bound = u64::try_from(bound).expect("a bound within u64");
+        usize::try_from(self.random_below(bound)).expect("an index below a usize bound")
+    }
+
     fn random_ratio(&mut self, numerator: u64, denominator: u64) -> bool {
         self.random_below(denominator) < numerator
     }
 
     fn choose_path(&mut self, paths: &[String]) -> String {
-        paths[self.random_below(paths.len() as u64) as usize].clone()
+        paths[self.random_index(paths.len())].clone()
     }
 
     /// The next call of a sequence over `paths`.
     pub fn call(&mut self, paths: &[String]) -> Call {
-        let slot = self.random_below(SLOTS as u64) as usize;
-        let base = self
-            .random_ratio(25, 100)
-            .then(|| self.random_below(SLOTS as u64) as usize);
+        let slot = self.random_index(SLOTS);
+        let base = self.random_ratio(25, 100).then(|| self.random_index(SLOTS));
         match self.random_below(100) {
             0..=27 => Call::Open(Open {
                 base,
@@ -138,14 +141,14 @@ impl Rng {
                 slot,
             }),
             28..=32 => Call::Close(slot),
-            33..=38 => Call::Read(slot, self.random_below(8) as usize),
-            39..=45 => Call::Write(slot, self.random_below(4) as usize),
-            46..=48 => Call::Pread(slot, self.random_below(8) as usize, self.random_below(10)),
-            49..=51 => Call::Pwrite(slot, self.random_below(4) as usize, self.random_below(10)),
+            33..=38 => Call::Read(slot, self.random_index(8)),
+            39..=45 => Call::Write(slot, self.random_index(4)),
+            46..=48 => Call::Pread(slot, self.random_index(8), self.random_below(10)),
+            49..=51 => Call::Pwrite(slot, self.random_index(4), self.random_below(10)),
             52..=54 => Call::Seek(
                 slot,
-                self.random_below(14) as i64 - 4,
-                self.random_below(3) as u8,
+                i64::try_from(self.random_below(14)).expect("below 14") - 4,
+                u8::try_from(self.random_below(3)).expect("below 3"),
             ),
             55..=58 => Call::Truncate(slot, self.random_below(12)),
             59..=62 => Call::Fstat(slot),

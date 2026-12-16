@@ -363,7 +363,7 @@ fn a_truncated_reply_is_asked_again_over_tcp() {
                 false,
             );
             stream
-                .write_all(&(reply.len() as u16).to_be_bytes())
+                .write_all(&u16::try_from(reply.len()).unwrap().to_be_bytes())
                 .unwrap();
             stream.write_all(&reply).unwrap();
         }
@@ -492,17 +492,18 @@ fn a_child_forked_on_the_drawing_thread_draws_query_ids_of_its_own() {
     // the harness.
     let child = unsafe { libc::fork() };
     if child == 0 {
-        let code =
-            match std::panic::catch_unwind(|| -> [u16; 4] { std::array::from_fn(|_| draw_id()) }) {
-                // SAFETY: writing IDs this child owns to its pipe.
-                Ok(ids) => unsafe {
-                    i32::from(
-                        libc::write(ends[1], ids.as_ptr().cast(), size_of_val(&ids))
-                            != size_of_val(&ids) as isize,
-                    )
-                },
-                Err(_) => 1,
-            };
+        let code = match std::panic::catch_unwind(|| -> [u16; 4] {
+            std::array::from_fn(|_| draw_id())
+        }) {
+            // SAFETY: writing IDs this child owns to its pipe.
+            Ok(ids) => unsafe {
+                i32::from(
+                    usize::try_from(libc::write(ends[1], ids.as_ptr().cast(), size_of_val(&ids)))
+                        != Ok(size_of_val(&ids)),
+                )
+            },
+            Err(_) => 1,
+        };
         // SAFETY: the child ends here.
         unsafe { libc::_exit(code) };
     }
@@ -519,10 +520,10 @@ fn a_child_forked_on_the_drawing_thread_draws_query_ids_of_its_own() {
     };
     assert_eq!(
         (
-            read,
+            usize::try_from(read).ok(),
             libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
         ),
-        (size_of_val(&drawn) as isize, true),
+        (Some(size_of_val(&drawn)), true),
         "a forked child must draw and send its query IDs"
     );
     assert_ne!(

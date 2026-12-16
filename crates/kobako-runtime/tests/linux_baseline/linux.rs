@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::mem;
@@ -54,7 +55,13 @@ fn ok_or_errno(result: i64) -> String {
 }
 
 fn bytes(buf: &[u8], read: i64) -> String {
-    format!("ok:{:?}", String::from_utf8_lossy(&buf[..read as usize]))
+    let read = usize::try_from(read).expect("a call that succeeded read a non-negative count");
+    format!("ok:{:?}", String::from_utf8_lossy(&buf[..read]))
+}
+
+/// A position or length a call draws, as the `off_t` the kernel takes.
+fn off(n: u64) -> libc::off_t {
+    libc::off_t::try_from(n).expect("a drawn offset fits off_t")
 }
 
 fn bytes_written(count: i64) -> String {
@@ -196,7 +203,7 @@ impl Linux {
     fn stat(&self, stat: &libc::stat) -> String {
         describe(
             kind_of(stat.st_mode),
-            stat.st_size as u64,
+            u64::try_from(stat.st_size).expect("a size is never negative"),
             nlink(stat.st_nlink),
             self.merged,
         )
@@ -215,13 +222,13 @@ impl Linux {
             let mut buf = vec![0u8; 8192];
             loop {
                 let read = libc::syscall(libc::SYS_getdents64, fd, buf.as_mut_ptr(), buf.len());
-                match read {
-                    failed if failed < 0 => return errno(),
-                    0 => break,
-                    _ => {}
-                }
+                let read = match usize::try_from(read) {
+                    Err(_) => return errno(),
+                    Ok(0) => break,
+                    Ok(read) => read,
+                };
                 let mut at = 0;
-                while at < read as usize {
+                while at < read {
                     let length = u16::from_ne_bytes([buf[at + 16], buf[at + 17]]) as usize;
                     let kind = match buf[at + 18] {
                         libc::DT_REG => "reg",
@@ -314,13 +321,13 @@ impl Linux {
                 }
                 Call::Pread(slot, len, pos) => {
                     let mut buf = vec![0u8; *len];
-                    let read = libc::pread(fd!(*slot), buf.as_mut_ptr().cast(), *len, *pos as i64);
+                    let read = libc::pread(fd!(*slot), buf.as_mut_ptr().cast(), *len, off(*pos));
                     answer(read as i64, |read| bytes(&buf, read))
                 }
                 Call::Pwrite(slot, len, pos) => {
                     let data = payload(*len);
                     let count =
-                        libc::pwrite(fd!(*slot), data.as_ptr().cast(), data.len(), *pos as i64);
+                        libc::pwrite(fd!(*slot), data.as_ptr().cast(), data.len(), off(*pos));
                     answer(count as i64, bytes_written)
                 }
                 Call::Seek(slot, offset, whence) => {
@@ -332,10 +339,10 @@ impl Linux {
                     answer(libc::lseek(fd, *offset, whence), |pos| format!("ok:{pos}"))
                 }
                 Call::Truncate(slot, len) => {
-                    ok_or_errno(libc::ftruncate(fd!(*slot), *len as i64).into())
+                    ok_or_errno(libc::ftruncate(fd!(*slot), off(*len)).into())
                 }
                 Call::Fallocate(slot, offset, len) => {
-                    ok_or_errno(libc::fallocate(fd!(*slot), 0, *offset as i64, *len as i64).into())
+                    ok_or_errno(libc::fallocate(fd!(*slot), 0, off(*offset), off(*len)).into())
                 }
                 Call::Utimes { base, path, follow } => {
                     let times = [
@@ -436,7 +443,7 @@ pub fn snapshot_into(dir: &Path, prefix: &str, merged: bool, out: &mut Snapshot)
         if metadata.is_file() {
             let content = fs::read(entry.path()).unwrap_or_default();
             let shown = &content[..content.len().min(64)];
-            seen += &format!(" {:?}", String::from_utf8_lossy(shown));
+            let _ = write!(seen, " {:?}", String::from_utf8_lossy(shown));
         }
         out.insert(full, seen);
     }

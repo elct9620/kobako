@@ -103,7 +103,7 @@ impl QueryContext {
         let result = unsafe { std::mem::replace(&mut *self.result.get(), null_mut()) };
         let answer = match error {
             0 => Ok(unsafe { addresses_of(result) }),
-            code => Err(to_lookup_error(code as i32)),
+            code => Err(to_lookup_error(code.cast_signed())),
         };
         if !result.is_null() {
             unsafe { FreeAddrInfoExW(result) };
@@ -120,14 +120,14 @@ impl QueryContext {
 unsafe fn addresses_of(mut result: *const ADDRINFOEXW) -> Vec<IpAddr> {
     let mut addresses = Vec::new();
     while let Some(info) = result.as_ref() {
-        let ip = match i32::from(info.ai_family as u16) {
-            family if family == i32::from(AF_INET) => {
+        let ip = match u16::try_from(info.ai_family) {
+            Ok(AF_INET) => {
                 let addr = &*info.ai_addr.cast::<SOCKADDR_IN>();
                 Some(IpAddr::from(Ipv4Addr::from(u32::from_be(
                     addr.sin_addr.S_un.S_addr,
                 ))))
             }
-            family if family == i32::from(AF_INET6) => {
+            Ok(AF_INET6) => {
                 let addr = &*info.ai_addr.cast::<SOCKADDR_IN6>();
                 Some(IpAddr::from(Ipv6Addr::from(addr.sin6_addr.u.Byte)))
             }
@@ -190,7 +190,7 @@ impl Query {
         if error != WSA_IO_PENDING {
             // Answered at once, so the routine never runs.
             drop(unsafe { Arc::from_raw(routine) });
-            context.finish(error as u32);
+            context.finish(error.cast_unsigned());
         }
         Ok(Self { context })
     }

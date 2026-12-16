@@ -93,7 +93,7 @@ fn restrict_as_writes_beneath_d(root: &str, unjudged: &str) {
             libc::close(parent_fd);
         }
         assert_eq!(libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0), 0);
-        libc::close(ruleset as i32);
+        libc::close(i32::try_from(ruleset).expect("a descriptor fits an int"));
     }
 }
 

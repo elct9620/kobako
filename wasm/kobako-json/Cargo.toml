@@ -36,4 +36,11 @@ serde_json = { version = "1", default-features = false, features = [
 
 [lints.clippy]
 cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+format_push_string = "warn"
+match_bool = "warn"
+needless_pass_by_value = "warn"
+redundant_clone = "warn"
 tuple_array_conversions = "warn"

@@ -240,6 +240,14 @@ mod pipe {
                 return Ok(true);
             }
             let timer = until.and_then(|at| timer::arm(at, self.write));
+            #[cfg_attr(
+                target_os = "linux",
+                expect(
+                    clippy::unnecessary_fallible_conversions,
+                    reason = "`tv_usec` is i64 on Linux, where a microsecond part always fits, \
+                              and i32 on macOS and Windows, where the conversion can fail"
+                )
+            )]
             let mut tv = until.filter(|_| timer.is_none()).map(|at| {
                 let wait = at.saturating_duration_since(Instant::now());
                 rb_sys::timeval {

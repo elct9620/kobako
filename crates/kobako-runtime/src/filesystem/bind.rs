@@ -2344,7 +2344,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_directory_answers_a_host_file_held_without_sharing_as_permission_denied() {
-        let held = windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32;
+        let held = windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION.cast_signed();
         assert_eq!(
             to_error(io::Error::from_raw_os_error(held)),
             Errno::PermissionDenied,

@@ -74,7 +74,8 @@ impl PrivateDir {
         );
         let descriptor = Descriptor::from_sddl(&sddl)?;
         let attributes = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
+                .expect("SECURITY_ATTRIBUTES is a few words long"),
             lpSecurityDescriptor: descriptor.0,
             bInheritHandle: 0,
         };
@@ -85,7 +86,7 @@ impl PrivateDir {
             return Ok(());
         }
         match io::Error::last_os_error() {
-            err if err.raw_os_error() == Some(ERROR_ALREADY_EXISTS as i32) => Ok(()),
+            err if err.raw_os_error() == Some(ERROR_ALREADY_EXISTS.cast_signed()) => Ok(()),
             err => Err(err),
         }
     }
@@ -186,7 +187,8 @@ fn resolved_path(file: &fs::File) -> Option<PathBuf> {
             GetFinalPathNameByHandleW(
                 handle,
                 buf.as_mut_ptr(),
-                buf.len() as u32,
+                // Offering fewer characters than `buf` holds keeps the call within it.
+                u32::try_from(buf.len()).unwrap_or(u32::MAX),
                 FILE_NAME_NORMALIZED,
             )
         } as usize;

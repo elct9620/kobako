@@ -272,7 +272,10 @@ async fn ask_over_tcp(
     deadline: Instant,
 ) -> io::Result<Option<Reply>> {
     let query = encode_query(id, name, rtype)?;
-    let mut frame = (query.len() as u16).to_be_bytes().to_vec();
+    let mut frame = u16::try_from(query.len())
+        .map_err(io::Error::other)?
+        .to_be_bytes()
+        .to_vec();
     frame.extend(query);
     let mut stream = WatchedSocket::connect_tcp(server)?;
     stream.write_all(&frame, deadline).await?;

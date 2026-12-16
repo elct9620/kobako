@@ -189,7 +189,9 @@ mod linux {
     /// cap-std holds `parent` for its path alone, which answers no flags,
     /// so they are asked of the same directory opened to read.
     pub(super) fn matches_exactly(parent: &Dir) -> bool {
-        let exact = fstatfs(parent).is_ok_and(|stats| EXACT.contains(&(stats.f_type as u32)));
+        let exact = fstatfs(parent).is_ok_and(|stats| {
+            u32::try_from(stats.f_type).is_ok_and(|f_type| EXACT.contains(&f_type))
+        });
         exact
             && openat(
                 parent,
@@ -266,7 +268,9 @@ mod linux {
             let path = HostDir::new("lookup-exact");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
-            let known = fstatfs(&dir).is_ok_and(|stats| EXACT.contains(&(stats.f_type as u32)));
+            let known = fstatfs(&dir).is_ok_and(|stats| {
+                u32::try_from(stats.f_type).is_ok_and(|f_type| EXACT.contains(&f_type))
+            });
             let exact = matches_exactly(&dir);
             if known {
                 assert!(

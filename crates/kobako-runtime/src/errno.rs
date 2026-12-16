@@ -236,7 +236,7 @@ impl Errno {
         // wasmtime-wasi answers as access denied.
         #[cfg(windows)]
         if err.raw_os_error()
-            == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32)
+            == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION.cast_signed())
         {
             return Self::PermissionDenied;
         }
