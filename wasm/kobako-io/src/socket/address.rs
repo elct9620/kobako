@@ -8,7 +8,7 @@ use beni::prelude::*;
 use beni::{Error, Integer, IntoValue, Mrb, RClass, TryConvert, Value};
 
 use super::{resolution_error, to_error, EAI_AGAIN, EAI_FAIL, EAI_NONAME, EAI_SERVICE};
-use crate::convert::{cstr_bytes_of, ensure_fits, string_bytes_of};
+use crate::convert::{cstr_bytes_of, out_of_range, string_bytes_of};
 use crate::errno;
 use crate::errno::argument_error;
 use crate::wasi::wait_within;
@@ -83,8 +83,10 @@ pub(super) fn host_text_of(mrb: &Mrb, host: Value) -> Result<Option<String>, Err
     }
     if Integer::from_value(host).is_some() {
         let number = i64::try_convert(host, mrb)?;
-        ensure_fits(mrb, number, INT_TO_UINT, "unsigned int")?;
-        return Ok(Some(Ipv4Addr::from(number as u32).to_string()));
+        let number = u32::try_from(number)
+            .or_else(|_| i32::try_from(number).map(i32::cast_unsigned))
+            .map_err(|_| out_of_range(mrb, number, "unsigned int"))?;
+        return Ok(Some(Ipv4Addr::from(number).to_string()));
     }
     let bytes = cstr_bytes_of(mrb, host)?;
     if bytes.len() >= NI_MAXHOST {
@@ -132,10 +134,6 @@ pub(super) fn host_and_service_of(
     Ok((host_text, service))
 }
 
-/// What CRuby's `NUM2UINT` takes, wrapping a negative one: an `int`'s least
-/// through an `unsigned int`'s most, as `check_uint` bounds it.
-const INT_TO_UINT: core::ops::RangeInclusive<i64> = i32::MIN as i64..=u32::MAX as i64;
-
 /// The bytes CRuby's `host_str` holds a host in, its NUL among them, as
 /// glibc's `NI_MAXHOST` sizes one.
 pub(super) const NI_MAXHOST: usize = 1025;
@@ -180,14 +178,14 @@ fn inet_aton_exact(text: &str) -> Option<Ipv4Addr> {
     if leading.iter().any(|n| *n > 0xff) {
         return None;
     }
-    let room = 32 - 8 * leading.len() as u32;
+    let room = 32 - 8 * u32::try_from(leading.len()).ok()?;
     if room < 32 && *last >= 1 << room {
         return None;
     }
     let high = leading
         .iter()
-        .enumerate()
-        .fold(0u32, |ip, (i, n)| ip | n << (24 - 8 * i as u32));
+        .zip([24, 16, 8])
+        .fold(0u32, |ip, (n, shift)| ip | n << shift);
     Some(Ipv4Addr::from(high | last))
 }
 
@@ -273,10 +271,10 @@ pub(super) fn port_of_service(mrb: &Mrb, service: Option<&str>) -> Result<u16, E
         return Ok(0);
     };
     let number = strtoul(text).ok_or_else(|| resolution_error(mrb, EAI_SERVICE))?;
-    if (number as u32 as i32) < 0 {
+    if ((number & 0xffff_ffff) as u32).cast_signed() < 0 {
         return Err(resolution_error(mrb, EAI_SERVICE));
     }
-    Ok(number as u16)
+    Ok((number & 0xffff) as u16)
 }
 
 /// The bytes CRuby's `port_str` holds a service in, its NUL among them, as

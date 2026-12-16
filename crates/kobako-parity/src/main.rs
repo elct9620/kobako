@@ -12,7 +12,7 @@
 mod frame;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use kobako_codec::msgpack::{from_slice, to_vec};
@@ -303,7 +303,7 @@ fn backend_stub(methods: &Json) -> Result<AnswersFromScenario, String> {
 
 fn parse_options(options: &Json) -> Result<Options, String> {
     let mut parsed = Options::default();
-    let size = |key: &str| options[key].as_u64().map(|n| n as usize);
+    let size = |key: &str| options[key].as_u64().and_then(|n| usize::try_from(n).ok());
     let limits = &mut parsed.limits;
     limits.timeout = options["timeout_ms"]
         .as_u64()
@@ -392,7 +392,7 @@ enum Behavior {
     /// A per-instance counter returning 1, 2, 3, ... on successive calls;
     /// stateful, so a `per_invocation` backend that rebuilds it resets to 1
     /// while a `fixed` backend keeps counting.
-    Counter(AtomicU64),
+    Counter(AtomicI64),
 }
 
 fn parse_behavior(behavior: &Json, opaques: &mut Opaques) -> Result<Behavior, String> {
@@ -416,7 +416,7 @@ fn parse_behavior(behavior: &Json, opaques: &mut Opaques) -> Result<Behavior, St
             Ok(Behavior::Opaque(register_opaque(opaques, label)))
         }
         Some("read_label") => Ok(Behavior::ReadLabel),
-        Some("counter") => Ok(Behavior::Counter(AtomicU64::new(0))),
+        Some("counter") => Ok(Behavior::Counter(AtomicI64::new(0))),
         other => Err(format!("unknown stub behavior {other:?}")),
     }
 }
@@ -498,7 +498,7 @@ impl ValueReceiver for AnswersFromScenario {
             Some(Behavior::Opaque(object)) => Ok(Value::Handle(handles.alloc(object.clone())?)),
             Some(Behavior::ReadLabel) => read_label(args, handles),
             Some(Behavior::Counter(count)) => {
-                Ok(Value::Int(count.fetch_add(1, Ordering::Relaxed) as i64 + 1))
+                Ok(Value::Int(count.fetch_add(1, Ordering::Relaxed) + 1))
             }
             None => Err(Fault::new(
                 FaultKind::Undefined,

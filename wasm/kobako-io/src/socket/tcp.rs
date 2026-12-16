@@ -91,7 +91,8 @@ impl SocketIo for Connection {
             if bytes.is_empty() {
                 return Ok(Poll::Ready(0));
             }
-            let room = open.output.check_write().map_err(failed)? as usize;
+            let room = open.output.check_write().map_err(failed)?;
+            let room = usize::try_from(room).unwrap_or(usize::MAX);
             if room == 0 {
                 return Ok(Poll::Pending);
             }

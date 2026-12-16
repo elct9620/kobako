@@ -319,19 +319,19 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
                     rest.len(),
                 )
             };
-            if n < 0 {
+            let Ok(n) = usize::try_from(n) else {
                 let err = std::io::Error::last_os_error();
                 if descriptors::is_stdout_or_stderr(fd) && err.raw_os_error() == Some(EIO) {
                     break;
                 }
                 let label = crate::stream::label_of(mrb, self_);
                 return Err(errno::from_transfer(mrb, &err, &label, "writing"));
-            }
+            };
             if n == 0 {
                 break;
             }
-            total = total.saturating_add(n as i64);
-            rest = &rest[n as usize..];
+            total = total.saturating_add(i64::try_from(n).unwrap_or(i64::MAX));
+            rest = &rest[n..];
         }
     }
     Ok(total.into_value(mrb))
@@ -496,7 +496,7 @@ fn to_putc_byte(mrb: &Mrb, obj: Value) -> Result<Option<u8>, Error> {
         // SAFETY: the first byte is copied out before the next mruby call.
         return Ok(unsafe { s.as_slice(mrb) }.first().copied());
     }
-    Ok(Some(num2int(mrb, obj)? as u8))
+    Ok(Some(num2int(mrb, obj)?.to_le_bytes()[0]))
 }
 
 /// The length `read` and `readpartial` are given, refusing a negative one as

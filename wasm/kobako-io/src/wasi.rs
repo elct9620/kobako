@@ -73,7 +73,7 @@ pub(crate) fn write_within(
 ) -> Result<bool, wasi::io::streams::StreamError> {
     let mut rest = bytes;
     while !rest.is_empty() {
-        let room = stream.check_write()? as usize;
+        let room = usize::try_from(stream.check_write()?).unwrap_or(usize::MAX);
         if room == 0 {
             if !wait_within(&stream.subscribe(), limit) {
                 return Ok(false);

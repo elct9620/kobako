@@ -83,7 +83,7 @@ pub(crate) fn without_gvl(
 
 /// `rb_nogvl` declines to run its function while Ruby holds anything for the
 /// `Thread`, rather than raising.
-const RB_NOGVL_INTR_FAIL: std::os::raw::c_int = rb_sys::RB_NOGVL_INTR_FAIL as std::os::raw::c_int;
+const RB_NOGVL_INTR_FAIL: std::os::raw::c_int = rb_sys::RB_NOGVL_INTR_FAIL.cast_signed();
 
 /// `rb_nogvl` may hand its function to the `Fiber` scheduler's
 /// `blocking_operation_wait`; a Ruby without the hook ignores it. Ruby 3.3's

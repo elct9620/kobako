@@ -38,9 +38,18 @@ pub fn read(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// Write `payload` as one frame, marked as an error message when
-/// `is_error`, and flush it so the peer reads it at once.
+/// `is_error`, and flush it so the peer reads it at once. A payload longer
+/// than `MAX_FRAME_LEN` is refused, as `read` refuses one.
 pub fn write(output: &mut impl Write, payload: &[u8], is_error: bool) -> io::Result<()> {
-    let len = payload.len() as u32;
+    let len = u32::try_from(payload.len())
+        .ok()
+        .filter(|_| payload.len() <= MAX_FRAME_LEN)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("frame length {} exceeds {MAX_FRAME_LEN}", payload.len()),
+            )
+        })?;
     let word = if is_error { len | ERROR_FLAG } else { len };
     output.write_all(&word.to_be_bytes())?;
     output.write_all(payload)?;

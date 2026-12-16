@@ -171,7 +171,7 @@ impl Parker for RubyThreads {
 
 #[cfg(unix)]
 mod pipe {
-    use std::os::raw::{c_int, c_void};
+    use std::os::raw::{c_int, c_long, c_void};
     use std::ptr;
     use std::time::Instant;
 
@@ -240,16 +240,14 @@ mod pipe {
                 return Ok(true);
             }
             let timer = until.and_then(|at| timer::arm(at, self.write));
-            #[allow(
-                clippy::cast_lossless,
-                reason = "suseconds_t is i64 on 64-bit Linux and i32 on macOS, so only `as` \
-                          spells it on every platform"
-            )]
             let mut tv = until.filter(|_| timer.is_none()).map(|at| {
                 let wait = at.saturating_duration_since(Instant::now());
                 rb_sys::timeval {
-                    tv_sec: wait.as_secs() as _,
-                    tv_usec: wait.subsec_micros() as _,
+                    tv_sec: wait.as_secs().try_into().unwrap_or(c_long::MAX),
+                    tv_usec: wait
+                        .subsec_micros()
+                        .try_into()
+                        .expect("a microsecond part under a million"),
                 }
             });
             let timeout = tv.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
@@ -259,7 +257,9 @@ mod pipe {
                     // SAFETY: the caller holds the GVL, `read` is open, and
                     // `timeout` is null or points at `tv`, alive across the
                     // call. What Ruby raises lands in this `protect`.
-                    unsafe { rb_wait_for_single_fd(read, rb_sys::RB_WAITFD_IN as c_int, timeout) };
+                    unsafe {
+                        rb_wait_for_single_fd(read, rb_sys::RB_WAITFD_IN.cast_signed(), timeout)
+                    };
                     rb_sys::Qnil as rb_sys::VALUE
                 })
             });

@@ -224,12 +224,9 @@ fn parse_options(mrb: &Mrb, flags: Option<Value>) -> Result<i64, Error> {
 /// range is no match. A valid offset snaps down to a char boundary so the
 /// engine never receives a mid-codepoint offset.
 pub(crate) fn resolve_pos(subject: &str, pos: i64) -> Option<usize> {
-    let len = subject.len() as i64;
+    let len = i64::try_from(subject.len()).ok()?;
     let pos = if pos < 0 { pos + len } else { pos };
-    if pos < 0 || pos > len {
-        return None;
-    }
-    let mut p = pos as usize;
+    let mut p = usize::try_from(pos).ok().filter(|&p| p <= subject.len())?;
     while p > 0 && !subject.is_char_boundary(p) {
         p -= 1;
     }

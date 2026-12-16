@@ -240,7 +240,7 @@ fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         if span.whole.0 == span.whole.1 && span.whole.0 == last {
             continue;
         }
-        if limit > 0 && splits >= (limit - 1) as usize {
+        if limit > 0 && usize::try_from(limit - 1).is_ok_and(|most| splits >= most) {
             break;
         }
         fields.push((last, span.whole.0));

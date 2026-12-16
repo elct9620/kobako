@@ -97,7 +97,13 @@ pub(crate) fn to_int(mrb: &Mrb, obj: Value) -> Result<Integer, Error> {
         // `i64::MIN as f64` is exactly -2⁶³, and `i64::MAX as f64` rounds up
         // to 2⁶³, the first value past it.
         if float >= i64::MIN as f64 && float < i64::MAX as f64 {
-            return Integer::try_convert((float.trunc() as i64).into_value(mrb), mrb);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "no conversion from a float is fallible in std; the range check above \
+                          keeps the whole part an i64"
+            )]
+            let whole = float.trunc() as i64;
+            return Integer::try_convert(whole.into_value(mrb), mrb);
         }
         let text = obj
             .funcall::<_, _, Value>(mrb, c"to_s", ())?
@@ -122,13 +128,7 @@ pub(crate) fn to_int(mrb: &Mrb, obj: Value) -> Result<Integer, Error> {
 /// the Integer mruby holds as a C `int`.
 pub(crate) fn num2int(mrb: &Mrb, value: Value) -> Result<i32, Error> {
     let number = to_int(mrb, value)?.to_i64(mrb)?;
-    ensure_fits(
-        mrb,
-        number,
-        i64::from(i32::MIN)..=i64::from(i32::MAX),
-        "int",
-    )?;
-    Ok(i32::try_from(number).expect("ensure_fits keeps it within int"))
+    i32::try_from(number).map_err(|_| out_of_range(mrb, number, "int"))
 }
 
 /// `value` as CRuby's `NIL_P(value) ? 0 : NUM2INT(value)` reads an optional
@@ -140,23 +140,14 @@ pub(crate) fn num2int_or_zero(mrb: &Mrb, value: Option<Value>) -> Result<i32, Er
     }
 }
 
-/// Raise `RangeError` for `number` outside what a C `c_type` holds, `range`,
-/// as CRuby's `check_int` and `rb_num2uint` word it: too big above, too
-/// small below.
-pub(crate) fn ensure_fits(
-    mrb: &Mrb,
-    number: i64,
-    range: core::ops::RangeInclusive<i64>,
-    c_type: &str,
-) -> Result<(), Error> {
-    let side = match number {
-        n if n > *range.end() => "big",
-        n if n < *range.start() => "small",
-        _ => return Ok(()),
-    };
-    Err(errno::to_error(
+/// The `RangeError` for `number`, which a C `c_type` does not hold, as
+/// CRuby's `check_int` and `rb_num2uint` word it. A C integer's range spans
+/// zero, so a number past it is too big when positive, too small when not.
+pub(crate) fn out_of_range(mrb: &Mrb, number: i64, c_type: &str) -> Error {
+    let side = if number > 0 { "big" } else { "small" };
+    errno::to_error(
         mrb,
         mrb.exception_range_error(),
         &format!("integer {number} too {side} to convert to '{c_type}'"),
-    ))
+    )
 }

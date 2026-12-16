@@ -338,7 +338,7 @@ fn socket_ungetbyte(mrb: &Mrb, self_: Value, pushed: Value) -> Result<Value, Err
         return Ok(qnil().as_value());
     }
     match Integer::from_value(pushed) {
-        Some(_) => push_back(source, &[i64::try_convert(pushed, mrb)? as u8]),
+        Some(_) => push_back(source, &[i64::try_convert(pushed, mrb)?.to_le_bytes()[0]]),
         None => push_back(source, &string_bytes_of(mrb, pushed)?),
     }
     Ok(qnil().as_value())

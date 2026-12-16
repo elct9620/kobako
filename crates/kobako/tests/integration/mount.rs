@@ -308,7 +308,10 @@ struct ReadsNote(&'static [u8]);
 
 impl FileOperations for ReadsNote {
     fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
-        let rest = self.0.get(iocb.pos as usize..).unwrap_or_default();
+        let rest = usize::try_from(iocb.pos)
+            .ok()
+            .and_then(|pos| self.0.get(pos..))
+            .unwrap_or_default();
         let read = rest.len().min(buf.len());
         buf[..read].copy_from_slice(&rest[..read]);
         iocb.pos += read as u64;

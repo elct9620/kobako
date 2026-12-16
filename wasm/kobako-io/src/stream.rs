@@ -208,7 +208,9 @@ fn give_back(mrb: &Mrb, fd: i32, stream: Value, rest: Vec<u8>) -> Result<(), Err
         return Ok(());
     }
     match with_file(fd, |file| {
-        file.seek(SeekFrom::Current(-(rest.len() as i64)))
+        file.seek(SeekFrom::Current(
+            -i64::try_from(rest.len()).map_err(io::Error::other)?,
+        ))
     }) {
         Ok(_) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotSeekable => {
@@ -394,16 +396,16 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let mut chunk = [0u8; MAX_FILE_READ];
     while bytes.len() < length {
         let want = (length - bytes.len()).min(MAX_FILE_READ);
-        let at = offset + bytes.len() as i64;
+        let at = offset + i64::try_from(bytes.len()).expect("a wasm32 length fits an i64");
         // SAFETY: `chunk` holds `want` writable bytes for the call.
         let read = unsafe { raw::pread(fd, chunk.as_mut_ptr().cast(), want, at) };
-        if read < 0 {
+        let Ok(read) = usize::try_from(read) else {
             return Err(read_error(mrb, self_, &io::Error::last_os_error()));
-        }
+        };
         if read == 0 {
             break;
         }
-        bytes.extend_from_slice(&chunk[..read as usize]);
+        bytes.extend_from_slice(&chunk[..read]);
     }
     if bytes.is_empty() && length > 0 {
         return Err(crate::errno::eof_error(mrb));
@@ -458,14 +460,15 @@ fn io_fdatasync(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// The `posix_fadvise` advice `advice` names, as CRuby checks it before any
 /// call: one that is no Symbol raises `TypeError`, and an unknown one
 /// `NotImplementedError`.
-pub(crate) fn advice_of(mrb: &Mrb, advice: Value) -> Result<usize, Error> {
+pub(crate) fn advice_of(mrb: &Mrb, advice: Value) -> Result<c_int, Error> {
     let symbol = Symbol::from_value(advice).ok_or_else(|| {
         crate::errno::to_error(mrb, mrb.exception_type_error(), "advice must be a Symbol")
     })?;
     let name = symbol.name(mrb)?;
     ADVICES
         .iter()
-        .position(|advice| *advice == name)
+        .zip(0..)
+        .find_map(|(advice, number)| (*advice == name).then_some(number))
         .ok_or_else(|| errno::not_implemented(mrb, &format!("Unsupported advice: :{name}")))
 }
 
@@ -481,8 +484,7 @@ fn io_advise(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
     // SAFETY: `fd` is a descriptor this guest may reach; the call only reads
     // its arguments.
-    let code =
-        unsafe { raw::posix_fadvise(fd, offset.unwrap_or(0), len.unwrap_or(0), advice as c_int) };
+    let code = unsafe { raw::posix_fadvise(fd, offset.unwrap_or(0), len.unwrap_or(0), advice) };
     if code != 0 {
         let err = io::Error::from_raw_os_error(code);
         return Err(errno::from_io(mrb, &err, &label_of(mrb, self_)));
