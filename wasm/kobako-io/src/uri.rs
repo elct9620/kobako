@@ -7,6 +7,8 @@
 mod generic;
 mod schemes;
 
+use std::fmt::Write as _;
+
 use beni::prelude::*;
 use beni::value::{qnil, Lazy};
 use beni::{
@@ -485,7 +487,9 @@ fn escape_component(bytes: &[u8], form: bool) -> String {
                 component.push(char::from(byte))
             }
             b' ' if form => component.push('+'),
-            _ => component.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(component, "%{byte:02X}");
+            }
         }
     }
     component
@@ -512,9 +516,10 @@ pub(crate) fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error>
         } else if let Some(values) = to_ary(mrb, value)? {
             let mut each = Vec::new();
             for value in values.entries(mrb) {
-                each.push(match value.is_nil() {
-                    true => String::new(),
-                    false => format!("{name}={}", to_www_form_component(mrb, value)?),
+                each.push(if value.is_nil() {
+                    String::new()
+                } else {
+                    format!("{name}={}", to_www_form_component(mrb, value)?)
                 });
             }
             parts.push(each.join("&"));

@@ -160,12 +160,13 @@ impl BindHash {
     /// `port` held for one socket, or `EADDRINUSE` while another holds it,
     /// as `inet_csk_get_port` and `udp_lib_get_port` find it taken.
     fn get_port(self: &Arc<Self>, port: u16) -> Result<BoundPort, Errno> {
-        match self.ports().held.insert(port) {
-            true => Ok(BoundPort {
+        if self.ports().held.insert(port) {
+            Ok(BoundPort {
                 hash: self.clone(),
                 port,
-            }),
-            false => Err(Errno::AddressInUse),
+            })
+        } else {
+            Err(Errno::AddressInUse)
         }
     }
 
@@ -178,9 +179,10 @@ impl BindHash {
         let start = ports.next;
         let mut port = start;
         loop {
-            let after = match port == *VIRTUAL_PORTS.end() {
-                true => *VIRTUAL_PORTS.start(),
-                false => port + 1,
+            let after = if port == *VIRTUAL_PORTS.end() {
+                *VIRTUAL_PORTS.start()
+            } else {
+                port + 1
             };
             if ports.held.insert(port) {
                 ports.next = after;
@@ -512,17 +514,19 @@ pub(crate) fn to_ttl(ttl: u32) -> Result<u8, Errno> {
 /// one and `IPV6_UNICAST_HOPS` on an IPv6 one, since the guest's IPv4 socket
 /// may reach the host over IPv6 and each family keeps its own.
 pub(crate) fn set_hop_limit(socket: SockRef<'_>, ttl: u8) -> io::Result<()> {
-    match socket.local_addr()?.is_ipv6() {
-        true => socket.set_unicast_hops_v6(ttl.into()),
-        false => socket.set_ttl_v4(ttl.into()),
+    if socket.local_addr()?.is_ipv6() {
+        socket.set_unicast_hops_v6(ttl.into())
+    } else {
+        socket.set_ttl_v4(ttl.into())
     }
 }
 
 /// `value` within 1 to `max`, else EINVAL, as Linux bounds a TCP option.
 pub(crate) fn ensure_within(value: u32, max: u32) -> Result<(), Errno> {
-    match (1..=max).contains(&value) {
-        true => Ok(()),
-        false => Err(Errno::InvalidInput),
+    if (1..=max).contains(&value) {
+        Ok(())
+    } else {
+        Err(Errno::InvalidInput)
     }
 }
 

@@ -232,9 +232,10 @@ impl FileOperations for HostPipeFile {
                     state.buffer.extend(&buf[done..done + take]);
                     // A reader found gone as these bytes leave fails this write.
                     backend::pump(state);
-                    match state.ended {
-                        true => Err(Errno::BrokenPipe),
-                        false => Ok(take),
+                    if state.ended {
+                        Err(Errno::BrokenPipe)
+                    } else {
+                        Ok(take)
                     }
                 },
             );

@@ -564,9 +564,10 @@ impl FileSystemType for Bind {
 
 impl DentryOperations for Bind {
     fn revalidate(&self, _dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
-        match self.exclusive {
-            true => Ok(true),
-            false => self.stands_as_recorded(dentry),
+        if self.exclusive {
+            Ok(true)
+        } else {
+            self.stands_as_recorded(dentry)
         }
     }
 
@@ -698,12 +699,13 @@ impl InodeOperations for Bind {
                         _ => Arc::new(BindRegular(self.clone())),
                     };
                     let inode = Inode::new(&stat, ops);
-                    match stored_name == name {
-                        true => Ok(Lookup::Found(inode)),
-                        false => Ok(Lookup::Spelled {
+                    if stored_name == name {
+                        Ok(Lookup::Found(inode))
+                    } else {
+                        Ok(Lookup::Spelled {
                             name: stored_name,
                             inode,
-                        }),
+                        })
                     }
                 }
                 Err(Errno::NotFound) => Ok(Lookup::Absent),
@@ -960,23 +962,23 @@ impl FileOperations for BindFile {
     }
 
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-        let written = match iocb.append {
-            true => self.append(iocb, buf)?,
-            false => {
-                let mut file = &*self.file;
-                file.seek(SeekFrom::Start(iocb.pos)).map_err(to_error)?;
-                let written = file.write(buf).map_err(to_error)?;
-                iocb.pos += written as u64;
-                written
-            }
+        let written = if iocb.append {
+            self.append(iocb, buf)?
+        } else {
+            let mut file = &*self.file;
+            file.seek(SeekFrom::Start(iocb.pos)).map_err(to_error)?;
+            let written = file.write(buf).map_err(to_error)?;
+            iocb.pos += written as u64;
+            written
         };
         crate::vfs::generic_write_sync(self, iocb, written)
     }
 
     fn fsync(&mut self, datasync: bool) -> Result<(), Errno> {
-        match datasync {
-            true => self.file.sync_data(),
-            false => self.file.sync_all(),
+        if datasync {
+            self.file.sync_data()
+        } else {
+            self.file.sync_all()
         }
         .map_err(to_error)
     }
@@ -1433,7 +1435,7 @@ mod tests {
         let root = VfsPath::root(mount.mnt());
         let cred = crate::security::restrict_self(
             &crate::security::prepare_creds(&[], None),
-            [&crate::grant::Grant::Mount(mount.clone())],
+            [&crate::grant::Grant::Mount(mount)],
         )
         .expect("every Mount stands");
         let read = OpenHow {
@@ -1674,7 +1676,7 @@ mod tests {
         let root = vfs::Path::root(mount.mnt());
         let cred = crate::security::restrict_self(
             &crate::security::prepare_creds(&[], None),
-            [&crate::grant::Grant::Mount(mount.clone())],
+            [&crate::grant::Grant::Mount(mount)],
         )
         .expect("every Mount stands");
         let directory = OpenHow {

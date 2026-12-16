@@ -127,9 +127,10 @@ impl OverlayFs {
     ) -> Result<Arc<Inode>, Errno> {
         let inode = real.inode().ok_or(Errno::NotFound)?;
         let breaks = self.has_upper() && index != UPPER && real.getattr()?.nlink > 1;
-        Ok(match breaks {
-            true => Inode::new(&Kstat::new(inode.file_type(), 0), ops),
-            false => inode.with_ops(ops),
+        Ok(if breaks {
+            Inode::new(&Kstat::new(inode.file_type(), 0), ops)
+        } else {
+            inode.with_ops(ops)
         })
     }
 }

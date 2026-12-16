@@ -34,12 +34,11 @@ impl OpenFiles {
     /// Hold one more, refused as EMFILE at the limit, as `get_unused_fd_flags`
     /// refuses one past `RLIMIT_NOFILE`.
     pub fn open(&self) -> Result<(), Errno> {
-        match self.is_full() {
-            true => Err(Errno::TooManyOpenFiles),
-            false => {
-                self.held.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            }
+        if self.is_full() {
+            Err(Errno::TooManyOpenFiles)
+        } else {
+            self.held.fetch_add(1, Ordering::SeqCst);
+            Ok(())
         }
     }
 

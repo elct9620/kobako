@@ -783,9 +783,10 @@ impl InodeOperations for StoresUpperCase {
         };
         let inode = Inode::new(&found, Arc::new(self.clone()));
         let name = dentry.name().to_uppercase();
-        Ok(match name == dentry.name() {
-            true => Lookup::Found(inode),
-            false => Lookup::Spelled { name, inode },
+        Ok(if name == dentry.name() {
+            Lookup::Found(inode)
+        } else {
+            Lookup::Spelled { name, inode }
         })
     }
 }
@@ -1270,8 +1271,7 @@ fn a_descriptor_moved_beneath_a_policy_still_lists_itself() {
 fn a_directory_moved_beneath_another_mount_of_its_instance_is_reached_beneath_a_policy() {
     let open_after_move = |policy: Arc<dyn for<'a> Policy<MountRequest<'a>>>| {
         let instance = Filesystem::new(file_and_directory()).expect("the instance must stand");
-        let mount =
-            Mount::new("/", instance.clone(), Access::ReadWrite).expect("/ is a guest path");
+        let mount = Mount::new("/", instance, Access::ReadWrite).expect("/ is a guest path");
         let mut guest = Guest::new(&[Grant::Mount(mount.clone().with_policy(policy))]);
         assert_eq!(guest.call_bare("open_dir"), 0, "dir must open");
         let other = Path::root(mount.mnt());
@@ -2153,12 +2153,13 @@ fn an_allocation_grows_a_file_to_where_its_room_ends_and_shortens_none() {
         let (len, held) = read(std::fs::read(dir.join("file.txt")).expect("the file stands"));
         (answer, Some(len), held)
     };
-    let bind_answers = match cfg!(target_os = "linux") {
-        true => [(0, Some(100), Some(0)), (0, Some(200), Some(b'x'))],
-        false => [
+    let bind_answers = if cfg!(target_os = "linux") {
+        [(0, Some(100), Some(0)), (0, Some(200), Some(b'x'))]
+    } else {
+        [
             (ERRNO_NOTSUP, Some(7), None),
             (ERRNO_NOTSUP, Some(200), Some(b'x')),
-        ],
+        ]
     };
     assert_eq!(
         (

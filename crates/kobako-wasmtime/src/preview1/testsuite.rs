@@ -45,11 +45,10 @@ fn copy_tree(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).expect("the suite's directory must list") {
         let entry = entry.expect("the suite's directory must list");
         let target = to.join(entry.file_name());
-        match entry.file_type().expect("an entry has a type").is_dir() {
-            true => copy_tree(&entry.path(), &target),
-            false => {
-                fs::copy(entry.path(), target).expect("the suite's file must copy");
-            }
+        if entry.file_type().expect("an entry has a type").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("the suite's file must copy");
         }
     }
 }

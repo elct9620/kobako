@@ -396,9 +396,10 @@ fn http_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
     if names_proxy {
         return Err(errno::not_implemented(mrb, "Net::HTTP reaches no proxy"));
     }
-    let port = match port.is_nil() {
-        true => HTTP_PORT.into_value(mrb),
-        false => port,
+    let port = if port.is_nil() {
+        HTTP_PORT.into_value(mrb)
+    } else {
+        port
     };
     ivar_set(
         mrb,
@@ -607,9 +608,10 @@ fn set_options(mrb: &Mrb, http: Value, options: RHash) -> Result<(), Error> {
         let key = Symbol::new(mrb, key)?;
         if options.funcall::<_, _, bool>(mrb, c"key?", [key.as_value()])? {
             let value = options.aref::<_, Value>(mrb, key)?;
-            match name == c"@use_ssl" {
-                true => ivar_set(mrb, http, name, value.to_bool().into_value(mrb))?,
-                false => ivar_set(mrb, http, name, value)?,
+            if name == c"@use_ssl" {
+                ivar_set(mrb, http, name, value.to_bool().into_value(mrb))?;
+            } else {
+                ivar_set(mrb, http, name, value)?;
             }
         }
     }
@@ -1076,9 +1078,10 @@ fn transport_request(
 /// A copy of `request`'s URI on `response`, as CRuby's `res.uri = req.uri`.
 fn answer_uri(mrb: &Mrb, response: Value, request: Value) -> Result<(), Error> {
     let uri = ivar_get(mrb, request, c"@uri")?;
-    let copy = match uri.is_nil() {
-        true => uri,
-        false => uri.funcall(mrb, c"dup", ())?,
+    let copy = if uri.is_nil() {
+        uri
+    } else {
+        uri.funcall(mrb, c"dup", ())?
     };
     ivar_set(mrb, response, c"@uri", copy)
 }
@@ -1852,9 +1855,10 @@ fn update_uri(mrb: &Mrb, request: Value, http: Value) -> Result<(), Error> {
     if uri.is_nil() {
         return Ok(());
     }
-    let (scheme, class) = match uses_ssl(mrb, http)? {
-        true => ("https", uri_class(mrb, c"HTTPS")?),
-        false => ("http", uri_class(mrb, c"HTTP")?),
+    let (scheme, class) = if uses_ssl(mrb, http)? {
+        ("https", uri_class(mrb, c"HTTPS")?)
+    } else {
+        ("http", uri_class(mrb, c"HTTP")?)
     };
     let mut host: Value = uri.funcall(mrb, c"host", ())?;
     if host.is_nil() {

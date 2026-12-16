@@ -4,6 +4,8 @@
 //! The Unicode sets are Onigmo's own, measured against MRI over every code
 //! point, so they differ from the engine's `\w` and POSIX classes.
 
+use std::fmt::Write as _;
+
 use super::fold;
 use super::pieces::Charset;
 
@@ -136,7 +138,7 @@ fn unshared_folds(member: impl Fn(char) -> bool, partner: impl Fn(char) -> bool)
             .iter()
             .any(|&(other, other_folded)| partner(other) && other_folded == folded);
         if member(source) && !shared {
-            out.push_str(&format!(r"\x{{{:X}}}", u32::from(source)));
+            let _ = write!(out, r"\x{{{:X}}}", u32::from(source));
         }
     }
     out

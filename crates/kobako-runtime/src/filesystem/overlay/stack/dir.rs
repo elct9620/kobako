@@ -129,9 +129,10 @@ impl OverlayFs {
     /// Make the file `name`, where the view shows nothing, in the upper.
     pub(in super::super) fn create(&self, dir: &ViewDir, name: &str) -> Result<(), Errno> {
         let upper_dir = self.upper_dir(dir)?;
-        match upper_dir.is_whiteout(name) {
-            true => self.exchange_in(&upper_dir, name, |work, temp| work.do_create(temp)),
-            false => upper_dir.do_create(name),
+        if upper_dir.is_whiteout(name) {
+            self.exchange_in(&upper_dir, name, |work, temp| work.do_create(temp))
+        } else {
+            upper_dir.do_create(name)
         }
     }
 
@@ -139,9 +140,10 @@ impl OverlayFs {
     /// lower Layers' entries never show in it.
     pub(in super::super) fn mkdir(&self, dir: &ViewDir, name: &str) -> Result<(), Errno> {
         let upper_dir = self.upper_dir(dir)?;
-        match upper_dir.is_whiteout(name) {
-            true => self.clear_empty(&upper_dir, name),
-            false => upper_dir.do_mkdir(name),
+        if upper_dir.is_whiteout(name) {
+            self.clear_empty(&upper_dir, name)
+        } else {
+            upper_dir.do_mkdir(name)
         }
     }
 
@@ -197,9 +199,10 @@ impl OverlayFs {
             return Err(Errno::CrossesDevices);
         }
         // Only an empty directory is replaced.
-        let upper_whiteouts = match new.file_type() == Ok(FileType::Dir) {
-            true => self.check_empty_dir(new)?.ok_or(Errno::DirectoryNotEmpty)?,
-            false => false,
+        let upper_whiteouts = if new.file_type() == Ok(FileType::Dir) {
+            self.check_empty_dir(new)?.ok_or(Errno::DirectoryNotEmpty)?
+        } else {
+            false
         };
         let shown_below = ovl_lower_positive(&old_level, old_name);
         if kind == FileType::RegFile {

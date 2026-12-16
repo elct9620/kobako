@@ -260,9 +260,10 @@ impl Run {
         };
         // Only this `Fiber` pushes, so the task is made between the two
         // guards, none of the run's locks held while it reads the owner.
-        let task = match state.is_running() {
-            false => state.owner.clone(),
-            true => Task::with_owner(&state.owner),
+        let task = if state.is_running() {
+            Task::with_owner(&state.owner)
+        } else {
+            state.owner.clone()
         };
         let activation = Arc::new(Activation::new(task));
         lock(&state.activations).push(activation.clone());
@@ -393,12 +394,13 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
             .guest_line()
             .is_some_and(|line| !line.is_answering())
     });
-    match beside {
-        true => Err(errors::trap_err(
+    if beside {
+        Err(errors::trap_err(
             ruby,
             "a run cannot start while its Fiber's run is running its guest",
-        )),
-        false => Ok(()),
+        ))
+    } else {
+        Ok(())
     }
 }
 

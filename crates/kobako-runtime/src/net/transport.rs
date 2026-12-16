@@ -135,9 +135,12 @@ impl Connector {
             sock.setsockopt(SockOpt::NoDelay, 1)
                 .map_err(|err| HttpError::from_errno(&err))?;
             let exhausted = Cell::new(false);
-            let spend = || match prepaid.replace(false) {
-                true => Ok(()),
-                false => self.budget.spend().inspect_err(|_| exhausted.set(true)),
+            let spend = || {
+                if prepaid.replace(false) {
+                    Ok(())
+                } else {
+                    self.budget.spend().inspect_err(|_| exhausted.set(true))
+                }
             };
             match sock.connect_upstream(&self.ports, &self.ruleset, dest, &self.place, spend) {
                 Err(_) if exhausted.get() => return Err(HttpError::ConnectionLimitReached),

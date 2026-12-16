@@ -4,6 +4,8 @@
 //! literal text is rewritten to every spelling whose folds join to the
 //! run's fold, and a class adds the folds of the characters it names.
 
+use std::fmt::Write as _;
+
 /// Each character CRuby 3.4 (Unicode 15.0) folds to more than one.
 const MULTI: [(char, &str); 104] = [
     ('\u{DF}', "\u{73}\u{73}"),
@@ -219,7 +221,7 @@ fn push_literal(out: &mut String, c: char) {
     if c.is_alphanumeric() {
         out.push(c);
     } else {
-        out.push_str(&format!(r"\x{{{:X}}}", u32::from(c)));
+        let _ = write!(out, r"\x{{{:X}}}", u32::from(c));
     }
 }
 

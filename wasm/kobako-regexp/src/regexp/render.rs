@@ -1,6 +1,8 @@
 //! Textual rendering of a pattern: the flag letters and source escaping
 //! behind `Regexp#inspect` / `#to_s` / `Regexp.escape`.
 
+use std::fmt::Write as _;
+
 use crate::translate;
 
 /// The letters of the options set in `options`, as `Regexp#inspect`
@@ -99,7 +101,9 @@ pub(super) fn inspect_source(source: &str) -> String {
         match c {
             '/' => out.push_str("\\/"),
             '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' => out.push(c),
-            c if c.is_control() => out.push_str(&format!("\\x{:02X}", u32::from(c))),
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02X}", u32::from(c));
+            }
             _ => out.push(c),
         }
     }

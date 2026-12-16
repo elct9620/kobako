@@ -376,9 +376,10 @@ pub(crate) fn is_opened_to_read(fd: i32) -> bool {
 /// A closed stream reports nothing of its descriptor, as CRuby's
 /// `GetOpenFile` refuses one.
 fn open_or_refuse(mrb: &Mrb, self_: Value) -> Result<(), Error> {
-    match is_closed(mrb, self_) {
-        true => Err(errno::io_error(mrb, "closed stream")),
-        false => Ok(()),
+    if is_closed(mrb, self_) {
+        Err(errno::io_error(mrb, "closed stream"))
+    } else {
+        Ok(())
     }
 }
 

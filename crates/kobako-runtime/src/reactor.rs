@@ -61,9 +61,10 @@ pub(crate) trait Ready: Send + Sync {
 /// otherwise be reported again each time a host re-arms its watch, as
 /// Windows' AFD does after every read that would block.
 fn interest(nospace: bool) -> Interest {
-    match nospace {
-        true => Interest::READABLE | Interest::WRITABLE,
-        false => Interest::READABLE,
+    if nospace {
+        Interest::READABLE | Interest::WRITABLE
+    } else {
+        Interest::READABLE
     }
 }
 
@@ -140,9 +141,10 @@ impl Reactor {
         let _stop_guard = StopGuard(self);
         let mut events = Events::with_capacity(256);
         loop {
-            let wait = match self.repoll().is_empty() {
-                true => self.poll_timeout(),
-                false => Some(Duration::ZERO),
+            let wait = if self.repoll().is_empty() {
+                self.poll_timeout()
+            } else {
+                Some(Duration::ZERO)
             };
             if let Err(err) = poll(&mut events, wait) {
                 if err.kind() == io::ErrorKind::Interrupted {

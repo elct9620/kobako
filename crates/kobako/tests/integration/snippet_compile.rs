@@ -197,10 +197,7 @@ fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
          look at what it returned before the compile",
     );
     let (done, finished) = mpsc::channel();
-    let second = thread::spawn({
-        let sandbox = sandbox.clone();
-        move || done.send(sandbox.eval("A").is_ok()).unwrap()
-    });
+    let second = thread::spawn(move || done.send(sandbox.eval("A").is_ok()).unwrap());
     let second_ok = finished.recv_timeout(MAX_WAIT).ok();
     release.send(()).unwrap();
     let first_ok = first.join().unwrap();

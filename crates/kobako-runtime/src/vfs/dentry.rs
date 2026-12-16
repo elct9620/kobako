@@ -444,17 +444,16 @@ impl Dentry {
                 return Err(Errno::FilesystemLoop);
             }
             let (old_parent, old_name) = alias.parent_and_name();
-            let _held = match Arc::ptr_eq(&old_parent, &parent) {
-                true => None,
-                false => {
-                    let stale = || Errno::StaleNetworkFileHandle;
-                    let rename = sb.rename_mutex().down_write_trylock().ok_or_else(stale)?;
-                    let dir = old_parent
-                        .inode()
-                        .expect("a directory holding a dentry names its inode")
-                        .trylock_shared();
-                    Some((rename, dir.ok_or_else(stale)?))
-                }
+            let _held = if Arc::ptr_eq(&old_parent, &parent) {
+                None
+            } else {
+                let stale = || Errno::StaleNetworkFileHandle;
+                let rename = sb.rename_mutex().down_write_trylock().ok_or_else(stale)?;
+                let dir = old_parent
+                    .inode()
+                    .expect("a directory holding a dentry names its inode")
+                    .trylock_shared();
+                Some((rename, dir.ok_or_else(stale)?))
             };
             let mut state = alias.state();
             if state.hashed {
@@ -1192,10 +1191,7 @@ mod tests {
                 .join()
                 .is_err()
         };
-        let reader = {
-            let lock = lock.clone();
-            thread::spawn(move || lock.read_seqbegin())
-        };
+        let reader = thread::spawn(move || lock.read_seqbegin());
         let begun = crate::sched::testing::join("the read", reader);
         assert_eq!(
             (panicked, begun),
@@ -1253,7 +1249,7 @@ mod tests {
                 )
                     .expect("the directory must open")
                     .iterate_dir(&mut vfs::DirContext::new(0, &mut |_| true)),
-                kern_path(tmpfs.clone()).vfs_lstat("dir/made").err()
+                kern_path(tmpfs).vfs_lstat("dir/made").err()
             ),
             (
                 Err(Errno::NotFound),
@@ -1407,10 +1403,7 @@ mod tests {
         let leaf = negative(&dentries, &b, "leaf");
         let held = Arc::strong_count(&mid);
         let reading = mid.state();
-        let asking = {
-            let leaf = leaf.clone();
-            thread::spawn(move || leaf.path_raw())
-        };
+        let asking = thread::spawn(move || leaf.path_raw());
         wait_until("the path's read reaching the directory above b", || {
             Arc::strong_count(&mid) > held
         });
@@ -1448,7 +1441,7 @@ mod tests {
             Arc::strong_count(&gate) > held
         });
         let keeping = {
-            let (dentries, kept) = (dentries.clone(), kept.clone());
+            let kept = kept.clone();
             thread::spawn(move || dentries.retain(&kept))
         };
         wait_until("the name kept, or held to be kept", || {

@@ -83,13 +83,13 @@ impl FidCache {
             _dentry: Arc::downgrade(&dentry.get()),
             dir: dir.clone(),
         };
-        let spare =
-            self.with(
-                |fids| match fids.yielding == 0 && fids.lru.len() < MAX_CACHED_FIDS.get() {
-                    true => fids.lru.put(key(dentry), fid),
-                    false => Some(fid),
-                },
-            );
+        let spare = self.with(|fids| {
+            if fids.yielding == 0 && fids.lru.len() < MAX_CACHED_FIDS.get() {
+                fids.lru.put(key(dentry), fid)
+            } else {
+                Some(fid)
+            }
+        });
         drop(spare);
     }
 
@@ -102,9 +102,12 @@ impl FidCache {
     /// Make room for one more, letting the oldest go when the bound is
     /// reached, so a walk's own keep never closes another's.
     pub(super) fn make_room(&self) {
-        let oldest = self.with(|fids| match fids.lru.len() < MAX_CACHED_FIDS.get() {
-            true => None,
-            false => fids.lru.pop_lru(),
+        let oldest = self.with(|fids| {
+            if fids.lru.len() < MAX_CACHED_FIDS.get() {
+                None
+            } else {
+                fids.lru.pop_lru()
+            }
         });
         drop(oldest);
     }
@@ -333,9 +336,12 @@ mod tests {
         cache.put(&owner, &held_dentry, &held);
         let _held = OpenDirFid::hold(&held_dentry, held);
         let mut refused = true;
-        let answer = cache.open(|| match std::mem::take(&mut refused) {
-            true => Err(Errno::TooManyOpenFiles),
-            false => Ok(()),
+        let answer = cache.open(|| {
+            if std::mem::take(&mut refused) {
+                Err(Errno::TooManyOpenFiles)
+            } else {
+                Ok(())
+            }
         });
         let listed = OpenDirFid::get(&held_dentry).map(|dir| dir.entries().is_ok());
         assert_eq!(
@@ -368,9 +374,10 @@ mod tests {
         let owner = FidOwner;
         let (cache, dentry) = keep_one_directory(&owner, &sb);
         let mut first = true;
-        let answer = cache.open(|| match std::mem::take(&mut first) {
-            true => Err(Errno::TooManyOpenFiles),
-            false => {
+        let answer = cache.open(|| {
+            if std::mem::take(&mut first) {
+                Err(Errno::TooManyOpenFiles)
+            } else {
                 cache.put(&owner, &dentry, &host_dir());
                 Ok(())
             }

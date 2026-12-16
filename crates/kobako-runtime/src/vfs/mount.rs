@@ -52,9 +52,10 @@ impl VfsMount {
     /// Refuse a change beneath it where it allows only reads, as
     /// `mnt_want_write` does before any security hook is asked.
     pub(crate) fn mnt_want_write(&self) -> Result<(), Errno> {
-        match self.is_readonly() {
-            true => Err(Errno::ReadOnlyFilesystem),
-            false => Ok(()),
+        if self.is_readonly() {
+            Err(Errno::ReadOnlyFilesystem)
+        } else {
+            Ok(())
         }
     }
 }

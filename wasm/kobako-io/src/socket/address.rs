@@ -168,9 +168,10 @@ fn inet_aton_exact(text: &str) -> Option<Ipv4Addr> {
             if (digits.is_empty() && radix != 16) || !digits.bytes().all(valid) {
                 return None;
             }
-            match digits.is_empty() {
-                true => Some(0),
-                false => u32::from_str_radix(digits, radix).ok(),
+            if digits.is_empty() {
+                Some(0)
+            } else {
+                u32::from_str_radix(digits, radix).ok()
             }
         })
         .collect::<Option<Vec<u32>>>()?;

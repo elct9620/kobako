@@ -14,6 +14,8 @@ mod fold;
 mod pieces;
 mod repeat;
 
+use std::fmt::Write as _;
+
 use pieces::{Charset, Piece, Pieces};
 use repeat::Quantity;
 
@@ -551,7 +553,7 @@ impl<'n, 's> Rewriter<'n, 's> {
             return Err(NUMBERED_REFERENCE.to_string());
         }
         if level == 0 {
-            self.out.push_str(&format!(r"\k<{name}>"));
+            let _ = write!(self.out, r"\k<{name}>");
         } else {
             self.out.push_str("(?!)");
         }
@@ -597,7 +599,7 @@ impl<'n, 's> Rewriter<'n, 's> {
     }
 
     fn push_code_point(&mut self, value: u32) {
-        self.out.push_str(&format!(r"\x{{{value:X}}}"));
+        let _ = write!(self.out, r"\x{{{value:X}}}");
     }
 
     /// Writes a quantifier that repeats the unit before it, folded with the
@@ -614,7 +616,7 @@ impl<'n, 's> Rewriter<'n, 's> {
         if self.unit_is_look_around {
             if quantity.lower == 0 {
                 let look_around = self.out.split_off(start);
-                self.out.push_str(&format!("(?:{look_around}|)"));
+                let _ = write!(self.out, "(?:{look_around}|)");
                 self.optional_look_around = Some(look_around);
                 self.unit_is_look_around = false;
             }
@@ -734,7 +736,7 @@ impl<'n, 's> Rewriter<'n, 's> {
         alternatives.extend(folds);
         let positive = format!("(?:{})", alternatives.join("|"));
         if negated && !class.unfolded_classes.is_empty() {
-            self.out.push_str(&format!("(?:(?!{positive})(?s:.))"));
+            let _ = write!(self.out, "(?:(?!{positive})(?s:.))");
         } else {
             self.out.push_str(&positive);
         }

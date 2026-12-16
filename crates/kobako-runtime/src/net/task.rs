@@ -213,20 +213,17 @@ mod tests {
         };
         task.poll();
         let waits = count_waits();
-        let opener = {
-            let (gate, waits) = (gate.clone(), waits.clone());
-            std::thread::spawn(move || {
-                wait_until("the guest waiting on the request's queue", || {
-                    waits.load(Ordering::SeqCst) > 0
-                });
-                let waker = {
-                    let mut gate = gate.lock().unwrap();
-                    gate.0 = true;
-                    gate.1.take()
-                };
-                waker.expect("the task waited").wake();
-            })
-        };
+        let opener = std::thread::spawn(move || {
+            wait_until("the guest waiting on the request's queue", || {
+                waits.load(Ordering::SeqCst) > 0
+            });
+            let waker = {
+                let mut gate = gate.lock().unwrap();
+                gate.0 = true;
+                gate.1.take()
+            };
+            waker.expect("the task waited").wake();
+        });
         let answer = within_max_wait(|| {
             do_poll(
                 || None,

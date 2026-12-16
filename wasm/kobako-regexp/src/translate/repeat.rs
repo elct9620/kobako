@@ -2,6 +2,8 @@
 //! over another into one, or into a fixed pair, before matching; the engine
 //! nests them as written, which can answer differently.
 
+use std::fmt::Write as _;
+
 /// One quantifier: how often it repeats, and how. `upper` is `None` without a
 /// bound.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -42,14 +44,14 @@ impl Quantity {
     }
 
     fn write(self, out: &mut String) {
-        match (self.lower, self.upper) {
-            (0, Some(1)) => out.push('?'),
-            (0, None) => out.push('*'),
-            (1, None) => out.push('+'),
-            (lower, None) => out.push_str(&format!("{{{lower},}}")),
-            (lower, Some(upper)) if lower == upper => out.push_str(&format!("{{{lower}}}")),
-            (lower, Some(upper)) => out.push_str(&format!("{{{lower},{upper}}}")),
-        }
+        let _ = match (self.lower, self.upper) {
+            (0, Some(1)) => out.write_char('?'),
+            (0, None) => out.write_char('*'),
+            (1, None) => out.write_char('+'),
+            (lower, None) => write!(out, "{{{lower},}}"),
+            (lower, Some(upper)) if lower == upper => write!(out, "{{{lower}}}"),
+            (lower, Some(upper)) => write!(out, "{{{lower},{upper}}}"),
+        };
         if !self.greedy {
             out.push('?');
         }

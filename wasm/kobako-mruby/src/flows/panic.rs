@@ -96,7 +96,7 @@ pub(super) fn exception_fields(
         if cn.is_empty() {
             "RuntimeError".to_string()
         } else {
-            cn.to_string()
+            cn
         }
     };
     let message = {

@@ -109,9 +109,10 @@ impl Nameidata {
             Some(below_start) => &below_start.dir,
             None => self.path.as_ref().unwrap_or(&self.dir),
         };
-        match dentry.is_subdir(&self.root) {
-            true => Ok(()),
-            false => Err(Errno::Escape),
+        if dentry.is_subdir(&self.root) {
+            Ok(())
+        } else {
+            Err(Errno::Escape)
         }
     }
 
@@ -352,9 +353,10 @@ impl Nameidata {
     /// The mount standing on `dentry` beneath the mount the walk stands on, as
     /// `__traverse_mounts` asks `DCACHE_MOUNTED` before `lookup_mnt`.
     fn lookup_mnt(&self, dentry: &Arc<Dentry>) -> Option<Arc<VfsMount>> {
-        match dentry.d_mountpoint() {
-            true => self.cred.mnt_ns().__lookup_mnt(&self.mnt, dentry),
-            false => None,
+        if dentry.d_mountpoint() {
+            self.cred.mnt_ns().__lookup_mnt(&self.mnt, dentry)
+        } else {
+            None
         }
     }
 
@@ -403,9 +405,10 @@ impl Nameidata {
         }
         // A link pointing nowhere leaves the walk where it stands, as Linux's
         // `pick_link` makes it a pure jump.
-        let target = match target.is_empty() {
-            true => ".".to_string(),
-            false => target,
+        let target = if target.is_empty() {
+            ".".to_string()
+        } else {
+            target
         };
         for part in parts_of(&target).into_iter().rev() {
             self.parts.push_front(part);
@@ -603,14 +606,16 @@ impl Nameidata {
         how: &OpenHow,
         mode: FMode,
     ) -> Result<(Arc<Dentry>, OpenOutcome), Errno> {
-        let got_write = match how.create || how.truncate || how.write {
-            true => self.mnt.mnt_want_write(),
-            false => Err(Errno::ReadOnlyFilesystem),
+        let got_write = if how.create || how.truncate || how.write {
+            self.mnt.mnt_want_write()
+        } else {
+            Err(Errno::ReadOnlyFilesystem)
         };
         let dir = self.dentry().clone();
-        let _held = match how.create {
-            true => dir.inode_lock()?,
-            false => dir.inode_lock_shared()?,
+        let _held = if how.create {
+            dir.inode_lock()?
+        } else {
+            dir.inode_lock_shared()?
         };
         if dir.is_deaddir() {
             return Err(Errno::NotFound);
@@ -656,9 +661,10 @@ impl Nameidata {
         if child.inode().is_none() {
             return Err(create_error.unwrap_or(Errno::NotFound));
         }
-        let mode = match created {
-            true => mode.with(FMode::CREATED),
-            false => mode,
+        let mode = if created {
+            mode.with(FMode::CREATED)
+        } else {
+            mode
         };
         let file = match file {
             Some(file) => {
@@ -935,9 +941,10 @@ fn do_open(
     if let Some(error) = refusal {
         return Err(error);
     }
-    let (acc_mode, truncate) = match created {
-        true => (Mask::NONE, false),
-        false => (op.acc_mode(), how.truncate && kind == FileType::RegFile),
+    let (acc_mode, truncate) = if created {
+        (Mask::NONE, false)
+    } else {
+        (op.acc_mode(), how.truncate && kind == FileType::RegFile)
     };
     if truncate {
         nd.mnt.mnt_want_write()?;
@@ -1196,9 +1203,10 @@ fn lock_rename(
         return Ok(vec![old_dir.inode_lock()?]);
     }
     let rename = sb.rename_mutex().down_write()?;
-    let (first, second) = match old_dir.is_subdir(new_dir) {
-        true => (new_dir, old_dir),
-        false => (old_dir, new_dir),
+    let (first, second) = if old_dir.is_subdir(new_dir) {
+        (new_dir, old_dir)
+    } else {
+        (old_dir, new_dir)
     };
     let first = first.inode_lock()?;
     Ok(vec![rename, first, second.inode_lock()?])
@@ -1590,9 +1598,10 @@ mod tests {
 
     impl InodeOperations for LinksFile {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0).with_nlink(self.names),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0).with_nlink(self.names)
             })
         }
 
@@ -1669,12 +1678,11 @@ mod tests {
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
             self.lookups.fetch_add(1, Ordering::SeqCst);
-            Ok(match self.stands {
-                true => {
-                    let file = Kstat::new(FileType::RegFile, 0);
-                    Lookup::Found(Inode::new(&file, Arc::new(self.clone())))
-                }
-                false => Lookup::Absent,
+            Ok(if self.stands {
+                let file = Kstat::new(FileType::RegFile, 0);
+                Lookup::Found(Inode::new(&file, Arc::new(self.clone())))
+            } else {
+                Lookup::Absent
             })
         }
     }
@@ -1827,9 +1835,10 @@ mod tests {
 
     impl SecurityOperations for MovesBeforeOpen {
         fn inode_permission(&self, dentry: &Dentry, _mask: Mask) -> Result<(), Errno> {
-            let root = match dentry.name() == "f" {
-                true => self.root.lock().expect("never poisoned").take(),
-                false => None,
+            let root = if dentry.name() == "f" {
+                self.root.lock().expect("never poisoned").take()
+            } else {
+                None
             };
             if let Some(root) = root {
                 vfs::filename_renameat2(&Arc::default(), &root, "f", &root, "g")?;
@@ -1890,9 +1899,10 @@ mod tests {
 
         impl crate::security::SecurityOperations for RefusesExec {
             fn inode_permission(&self, dentry: &Dentry, mask: Mask) -> Result<(), Errno> {
-                match dentry.name() == "d" && mask.contains(Mask::EXEC) {
-                    true => Err(Errno::PermissionDenied),
-                    false => Ok(()),
+                if dentry.name() == "d" && mask.contains(Mask::EXEC) {
+                    Err(Errno::PermissionDenied)
+                } else {
+                    Ok(())
                 }
             }
         }
@@ -2262,13 +2272,10 @@ mod tests {
             fs.asked.load(Ordering::SeqCst) == 1
         });
         let (counted, counts) = mpsc::channel();
-        let waiting = {
-            let root = root.clone();
-            thread::spawn(move || {
-                counted.send(count_waits()).ok();
-                crate::sched::testing::within_max_wait(|| second(&root, "b"))
-            })
-        };
+        let waiting = thread::spawn(move || {
+            counted.send(count_waits()).ok();
+            crate::sched::testing::within_max_wait(|| second(&root, "b"))
+        });
         let counts = counts
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the second walk must start");
@@ -2546,9 +2553,10 @@ mod tests {
 
     impl InodeOperations for CreatesOnly {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0)
             })
         }
 
@@ -2608,9 +2616,10 @@ mod tests {
             mode: FMode,
             _how: &OpenHow,
         ) -> Result<FileSecurity, Errno> {
-            match mode.contains(FMode::CREATED) {
-                true => Err(Errno::PermissionDenied),
-                false => Ok(None),
+            if mode.contains(FMode::CREATED) {
+                Err(Errno::PermissionDenied)
+            } else {
+                Ok(None)
             }
         }
     }
@@ -3078,9 +3087,10 @@ mod tests {
         ) -> Result<(), Errno> {
             let mut asked = self.asked.lock().expect("never poisoned");
             asked.push((dentry.name(), mask));
-            match self.refuse_writes.load(Ordering::SeqCst) && mask.contains(Mask::WRITE) {
-                true => Err(Errno::PermissionDenied),
-                false => Ok(()),
+            if self.refuse_writes.load(Ordering::SeqCst) && mask.contains(Mask::WRITE) {
+                Err(Errno::PermissionDenied)
+            } else {
+                Ok(())
             }
         }
     }
@@ -3256,9 +3266,10 @@ mod tests {
 
     impl InodeOperations for RefusesWrites {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0)
             })
         }
 
@@ -3268,9 +3279,10 @@ mod tests {
         }
 
         fn permission(&self, _dentry: &Dentry, mask: Mask) -> Result<(), Errno> {
-            match mask.contains(Mask::WRITE) {
-                true => Err(Errno::PermissionDenied),
-                false => Ok(()),
+            if mask.contains(Mask::WRITE) {
+                Err(Errno::PermissionDenied)
+            } else {
+                Ok(())
             }
         }
     }
@@ -4320,7 +4332,7 @@ mod tests {
         let root = Path::root(mount.mnt());
         let cred = crate::security::restrict_self(
             &crate::security::prepare_creds(&[], None),
-            [&crate::grant::Grant::Mount(mount.clone())],
+            [&crate::grant::Grant::Mount(mount)],
         )
         .expect("every mount stands");
         let opener = {
@@ -4473,27 +4485,20 @@ mod tests {
         let renamed = Mutex::new(renamed);
         let hooked = RunsHooks {
             tmpfs: [("a/keep", "x")].into_iter().collect(),
-            renaming: Some(Box::new({
-                let counts = counts.clone();
-                move || {
-                    renamed.lock().expect("unpoisoned").send(()).ok();
-                    // Bounded, so a make that never waits fails the assertion
-                    // rather than hanging the test.
-                    crate::sched::testing::holds_within_max_wait(|| {
-                        counts.load(Ordering::SeqCst) > 0
-                    });
-                    Ok(())
-                }
+            renaming: Some(Box::new(move || {
+                renamed.lock().expect("unpoisoned").send(()).ok();
+                // Bounded, so a make that never waits fails the assertion
+                // rather than hanging the test.
+                crate::sched::testing::holds_within_max_wait(|| counts.load(Ordering::SeqCst) > 0);
+                Ok(())
             })),
             ..RunsHooks::default()
         };
         let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "b").expect("the directory must be made");
         let replaced = dir_at(&root, "b");
-        let mover = {
-            let root = root.clone();
-            thread::spawn(move || vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"))
-        };
+        let mover =
+            thread::spawn(move || vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"));
         renaming
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the move must reach the Filesystem");
@@ -4776,9 +4781,10 @@ mod tests {
 
     impl InodeOperations for CountsLookups {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            let kind = match dentry.is_root() {
-                false => crate::filesystem::FileType::RegFile,
-                true => crate::filesystem::FileType::Dir,
+            let kind = if dentry.is_root() {
+                crate::filesystem::FileType::Dir
+            } else {
+                crate::filesystem::FileType::RegFile
             };
             Ok(Kstat::new(kind, 0))
         }
@@ -4977,9 +4983,10 @@ mod tests {
 
     impl InodeOperations for KeepsChanges {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0)
             })
         }
 
@@ -5116,9 +5123,10 @@ mod tests {
         }
 
         fn permission(&self, dentry: &Dentry, mask: Mask) -> Result<(), Errno> {
-            match !dentry.is_root() && mask.contains(self.refuses) {
-                true => Err(Errno::PermissionDenied),
-                false => Ok(()),
+            if !dentry.is_root() && mask.contains(self.refuses) {
+                Err(Errno::PermissionDenied)
+            } else {
+                Ok(())
             }
         }
 
@@ -5367,9 +5375,10 @@ mod tests {
 
     impl InodeOperations for AsksItsOwnName {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0)
             })
         }
 
@@ -5423,13 +5432,10 @@ mod tests {
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the first walk must ask");
         let (counted, counting) = mpsc::channel();
-        let second = {
-            let root = root.clone();
-            thread::spawn(move || {
-                counted.send(count_waits()).ok();
-                stat(&root)
-            })
-        };
+        let second = thread::spawn(move || {
+            counted.send(count_waits()).ok();
+            stat(&root)
+        });
         let waits = counting
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the second walk must start");
@@ -5485,7 +5491,7 @@ mod tests {
             reached: Mutex::new(reached),
             go_on: Mutex::new(going),
         }));
-        let root = root_of(Filesystem::new(filesystem.clone()).expect("the instance must stand"));
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         let stat = |root: &Path| vfs::vfs_fstatat(&Arc::default(), root, "x", false).err();
         let first = {
             let root = root.clone();
@@ -5495,13 +5501,10 @@ mod tests {
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the first walk must ask");
         let (counted, counting) = mpsc::channel();
-        let second = {
-            let root = root.clone();
-            thread::spawn(move || {
-                counted.send(count_waits()).ok();
-                crate::sched::testing::within_max_wait(|| stat(&root))
-            })
-        };
+        let second = thread::spawn(move || {
+            counted.send(count_waits()).ok();
+            crate::sched::testing::within_max_wait(|| stat(&root))
+        });
         let waits = counting
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the second walk must start");
@@ -5738,16 +5741,13 @@ mod tests {
             })
         };
         let (task, tasked) = mpsc::channel();
-        let interrupted = {
-            let root = root.clone();
-            thread::spawn(move || {
-                run_task(None, None, None, || {
-                    task.send(Task::current()).ok();
-                    vfs::filename_mkdirat(&Arc::default(), &root, "stopped")
-                })
-                .0
+        let interrupted = thread::spawn(move || {
+            run_task(None, None, None, || {
+                task.send(Task::current()).ok();
+                vfs::filename_mkdirat(&Arc::default(), &root, "stopped")
             })
-        };
+            .0
+        });
         tasked
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the run must start")
@@ -5776,17 +5776,14 @@ mod tests {
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
         let held = root.dentry().inode_lock().expect("the test holds the root");
         let (task, tasked) = mpsc::channel();
-        let waiting = {
-            let root = root.clone();
-            thread::spawn(move || {
-                let woken = count_signals();
-                run_task(None, None, None, || {
-                    task.send((Task::current(), woken)).ok();
-                    vfs::filename_mkdirat(&Arc::default(), &root, "late")
-                })
-                .0
+        let waiting = thread::spawn(move || {
+            let woken = count_signals();
+            run_task(None, None, None, || {
+                task.send((Task::current(), woken)).ok();
+                vfs::filename_mkdirat(&Arc::default(), &root, "late")
             })
-        };
+            .0
+        });
         let (task, woken) = tasked
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the run must start");

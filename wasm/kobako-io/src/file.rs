@@ -105,9 +105,10 @@ pub(crate) fn path_arg(mrb: &Mrb, value: Value) -> Result<String, Error> {
 /// as Linux's `getname` refuses one, since wasi-libc would take it for the
 /// working directory.
 pub(crate) fn reachable(path: &str) -> io::Result<&str> {
-    match path.is_empty() {
-        true => Err(io::ErrorKind::NotFound.into()),
-        false => Ok(path),
+    if path.is_empty() {
+        Err(io::ErrorKind::NotFound.into())
+    } else {
+        Ok(path)
     }
 }
 

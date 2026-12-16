@@ -85,9 +85,10 @@ impl Nameserver {
             return Ok(NameLookup::with_answer(name, Err(LookupError::NoName)));
         }
         let addresses = self.net.real_addresses_of(&name);
-        match addresses.is_empty() {
-            false => Ok(NameLookup::with_answer(name, Ok(addresses))),
-            true => NameLookup::start(self.resolver.clone(), name, open_connections, budget),
+        if addresses.is_empty() {
+            NameLookup::start(self.resolver.clone(), name, open_connections, budget)
+        } else {
+            Ok(NameLookup::with_answer(name, Ok(addresses)))
         }
     }
 

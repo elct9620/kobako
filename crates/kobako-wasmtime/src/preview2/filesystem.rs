@@ -77,9 +77,10 @@ pub(crate) fn symlink(
 ) -> Result<(), Errno> {
     let start = || -> Result<vfs::Path, Errno> {
         let start = start.path_init()?;
-        match target.starts_with('/') {
-            true => Err(Errno::NotPermitted),
-            false => Ok(start),
+        if target.starts_with('/') {
+            Err(Errno::NotPermitted)
+        } else {
+            Ok(start)
         }
     };
     retry_eagain(|| vfs::filename_symlinkat(cred, target, &start, path))
@@ -95,9 +96,10 @@ mod tests {
         let mut made = 0;
         let answer = retry_eagain(|| {
             made += 1;
-            match made <= moves {
-                true => Err(Errno::WouldBlock),
-                false => Ok(()),
+            if made <= moves {
+                Err(Errno::WouldBlock)
+            } else {
+                Ok(())
             }
         });
         (answer, made)

@@ -117,7 +117,7 @@ impl MntNamespace {
             return Err(Errno::NotADirectory);
         }
         Ok(PinnedMountpoint {
-            parent: nd.mnt.clone(),
+            parent: nd.mnt,
             mountpoint: dentry,
         })
     }

@@ -151,9 +151,10 @@ pub(crate) fn take_line(
     if paragraph {
         skip_newlines(mrb, source)?;
     }
-    let separator = match paragraph {
-        true => Some(&b"\n\n"[..]),
-        false => separator.as_deref(),
+    let separator = if paragraph {
+        Some(&b"\n\n"[..])
+    } else {
+        separator.as_deref()
     };
     let mut line = Vec::new();
     loop {

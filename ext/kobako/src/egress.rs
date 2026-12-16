@@ -430,9 +430,10 @@ fn to_entry(
     }
     let (base, endpoints, credentials, policies): (Value, RArray, RArray, RHash) =
         entry.funcall("to_native", ())?;
-    let mut builder = match base.is_nil() {
-        true => Builder::default(),
-        false => Builder::new(to_entry(ruby, base, pins)?),
+    let mut builder = if base.is_nil() {
+        Builder::default()
+    } else {
+        Builder::new(to_entry(ruby, base, pins)?)
     };
     for endpoint in each_of(endpoints, |endpoint| to_endpoint(ruby, endpoint))? {
         builder.endpoint(endpoint);
@@ -471,9 +472,10 @@ fn to_ruby_entry(
     pins: &mut Vec<PinnedValue>,
 ) -> Result<RubyEntry, MagnusError> {
     let answer_of = |role: &str| -> Result<RArray, MagnusError> {
-        match entry.respond_to(role, false)? {
-            true => RArray::try_convert(entry.funcall::<_, _, Value>(role, ())?),
-            false => Ok(ruby.ary_new()),
+        if entry.respond_to(role, false)? {
+            RArray::try_convert(entry.funcall::<_, _, Value>(role, ())?)
+        } else {
+            Ok(ruby.ary_new())
         }
     };
     let endpoints = each_of(answer_of("endpoints")?, |endpoint| {
@@ -509,9 +511,10 @@ fn to_ruby_entry(
 /// out takes the contract's default.
 fn to_endpoint(ruby: &Ruby, object: Value) -> Result<Endpoint, MagnusError> {
     let answer = |role: &str| -> Result<Option<Value>, MagnusError> {
-        match object.respond_to(role, false)? {
-            true => object.funcall(role, ()).map(Some),
-            false => Ok(None),
+        if object.respond_to(role, false)? {
+            object.funcall(role, ()).map(Some)
+        } else {
+            Ok(None)
         }
     };
     endpoint(

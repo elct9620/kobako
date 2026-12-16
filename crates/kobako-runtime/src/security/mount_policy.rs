@@ -58,12 +58,13 @@ impl MountPolicy {
         if path.len() >= PATH_MAX {
             return Err(Errno::InvalidFilename);
         }
-        match self.policy.allows(&MountRequest {
+        if self.policy.allows(&MountRequest {
             path: &path,
             access,
         }) {
-            true => Ok(()),
-            false => Err(Errno::PermissionDenied),
+            Ok(())
+        } else {
+            Err(Errno::PermissionDenied)
         }
     }
 }
@@ -108,9 +109,10 @@ impl SecurityOperations for MountPolicy {
             return Ok(None);
         }
         let created = mode.contains(FMode::CREATED);
-        let access = match created || mode.contains(FMode::WRITE) || how.truncate {
-            true => Access::ReadWrite,
-            false => Access::Read,
+        let access = if created || mode.contains(FMode::WRITE) || how.truncate {
+            Access::ReadWrite
+        } else {
+            Access::Read
         };
         if !created {
             self.path_perm(path, access)?;
@@ -150,9 +152,10 @@ impl SecurityOperations for MountPolicy {
         self.path_perm(new, Access::ReadWrite)?;
         let moves_dir =
             old_dentry.file_type() == Ok(FileType::Dir) && !Arc::ptr_eq(old_dentry, new_dentry);
-        match moves_dir && self.guards(old.mnt) {
-            true => Err(Errno::CrossesDevices),
-            false => Ok(()),
+        if moves_dir && self.guards(old.mnt) {
+            Err(Errno::CrossesDevices)
+        } else {
+            Ok(())
         }
     }
 }

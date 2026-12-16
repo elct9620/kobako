@@ -159,12 +159,15 @@ pub fn vfs_fstatat(
 /// itself, and anything but a link there is not found. The caller's buffer is
 /// the ABI's to judge, as only its syscall has one.
 pub fn do_readlinkat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Result<String, Errno> {
-    let walk = || match path.is_empty() {
-        true => Ok((start.path_init()?.dentry().clone(), Errno::NotFound)),
-        false => Ok((
-            filename_lookup(cred, start, path, false)?.path()?,
-            Errno::InvalidInput,
-        )),
+    let walk = || {
+        if path.is_empty() {
+            Ok((start.path_init()?.dentry().clone(), Errno::NotFound))
+        } else {
+            Ok((
+                filename_lookup(cred, start, path, false)?.path()?,
+                Errno::InvalidInput,
+            ))
+        }
     };
     retry_estale(walk, |(target, refusal)| {
         if target.file_type()? != FileType::Symlink {

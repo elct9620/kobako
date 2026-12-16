@@ -194,9 +194,10 @@ impl Connection {
         let timeout = wait.timeout();
         self.with(mrb, |open| {
             if max == 0 {
-                return Ok(match wait_within(&open.input.subscribe(), timeout) {
-                    true => Poll::Ready(None),
-                    false => Poll::Pending,
+                return Ok(if wait_within(&open.input.subscribe(), timeout) {
+                    Poll::Ready(None)
+                } else {
+                    Poll::Pending
                 });
             }
             match read_within(&open.input, max as u64, timeout) {
@@ -274,16 +275,15 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
         (Some(sec), Caller::SocketTcp) => deadline_of(mrb, sec),
     };
     let (ips, port, quoted) = ends_of(mrb, host, port, &resolv_timeout, "connect(2)")?;
-    let local = match local.iter().any(|end| !end.is_nil()) {
-        true => {
-            let none = qnil().as_value();
-            Some(local_of(
-                mrb,
-                local.first().copied().unwrap_or(none),
-                local.get(1).copied().unwrap_or(none),
-            )?)
-        }
-        false => None,
+    let local = if local.iter().any(|end| !end.is_nil()) {
+        let none = qnil().as_value();
+        Some(local_of(
+            mrb,
+            local.first().copied().unwrap_or(none),
+            local.get(1).copied().unwrap_or(none),
+        )?)
+    } else {
+        None
     };
     let named = |call: &str, quoted: &str, (ip, port): (Ipv4Addr, u16)| match caller {
         Caller::TcpSocketNew => quoted.to_string(),

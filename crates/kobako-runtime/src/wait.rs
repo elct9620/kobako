@@ -218,7 +218,7 @@ mod tests {
         let ready = Arc::new(AtomicBool::new(false));
         let waits = count_waits();
         let producer = {
-            let (queue, ready, waits) = (queue.clone(), ready.clone(), waits.clone());
+            let (queue, ready) = (queue.clone(), ready.clone());
             thread::spawn(move || {
                 // The poller has asked once and sleeps through the `Parker`, so
                 // only the wake makes it look again before its run's deadline.
@@ -283,7 +283,7 @@ mod tests {
         let waits = count_waits();
         let task = Task::current();
         let producer = {
-            let (queue, waits, slept_paused) = (queue.clone(), waits.clone(), slept_paused.clone());
+            let (queue, slept_paused) = (queue.clone(), slept_paused.clone());
             let task = task.clone();
             thread::spawn(move || {
                 wait_until("the poll waiting on its queue", || {
@@ -401,7 +401,7 @@ mod tests {
         let far = Instant::now() + Duration::from_secs(30);
         let waits = count_waits();
         let waker = {
-            let (queue, moved, waits) = (queue.clone(), moved.clone(), waits.clone());
+            let (queue, moved) = (queue.clone(), moved.clone());
             thread::spawn(move || {
                 wait_until("the poll waiting on its queue", || {
                     !queue.waiters().is_empty() && waits.load(Ordering::SeqCst) > 0

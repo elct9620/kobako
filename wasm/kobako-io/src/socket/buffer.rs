@@ -84,15 +84,13 @@ pub(super) fn fill(mrb: &Mrb, outbuf: Option<Value>, read: Value) -> Result<Valu
     let Some(outbuf) = outbuf else {
         return Ok(read);
     };
-    let filling = match read.is_nil() {
-        true => mrb.str_new_static(b"").as_value(),
-        false => read,
+    let filling = if read.is_nil() {
+        mrb.str_new_static(b"").as_value()
+    } else {
+        read
     };
     outbuf.funcall::<_, _, Value>(mrb, c"replace", [filling])?;
-    Ok(match read.is_nil() {
-        true => read,
-        false => outbuf,
-    })
+    Ok(if read.is_nil() { read } else { outbuf })
 }
 
 /// `read(length = nil, outbuf = nil)` reads `length` bytes, or to the end
@@ -122,9 +120,10 @@ fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
             None => break,
         }
     }
-    let answer = match read.is_empty() && length.is_some_and(|length| length > 0) {
-        true => qnil().as_value(),
-        false => mrb.str_new(&read)?.as_value(),
+    let answer = if read.is_empty() && length.is_some_and(|length| length > 0) {
+        qnil().as_value()
+    } else {
+        mrb.str_new(&read)?.as_value()
     };
     fill(mrb, outbuf, answer)
 }

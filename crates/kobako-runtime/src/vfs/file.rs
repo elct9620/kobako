@@ -417,9 +417,10 @@ impl File {
             .dentry()
             .inode()
             .expect("a file opens only on a dentry naming an inode");
-        let mode = match ops.is_stream() {
-            true => mode.stream_open(),
-            false => mode,
+        let mode = if ops.is_stream() {
+            mode.stream_open()
+        } else {
+            mode
         };
         Self {
             path,
@@ -547,9 +548,10 @@ impl File {
         if self.file_type() == FileType::Fifo {
             return Err(Errno::NotSeekable);
         }
-        match offset > OFFSET_MAX || len > OFFSET_MAX {
-            true => Err(Errno::InvalidInput),
-            false => Ok(()),
+        if offset > OFFSET_MAX || len > OFFSET_MAX {
+            Err(Errno::InvalidInput)
+        } else {
+            Ok(())
         }
     }
 
@@ -595,27 +597,30 @@ impl File {
             nonblock: self.nonblock,
             ..Kiocb::new(pos)
         };
-        match self.append {
-            true => iocb.with_append(),
-            false => iocb,
+        if self.append {
+            iocb.with_append()
+        } else {
+            iocb
         }
     }
 
     /// Whether a read may reach it, as `vfs_read` asks of `f_mode` before it
     /// touches the caller's buffer.
     pub fn may_read(&self) -> Result<(), Errno> {
-        match self.is_readable() {
-            true => Ok(()),
-            false => Err(Errno::BadDescriptor),
+        if self.is_readable() {
+            Ok(())
+        } else {
+            Err(Errno::BadDescriptor)
         }
     }
 
     /// Whether a write may reach it, as `vfs_write` asks of `f_mode` before
     /// it touches the caller's buffer.
     pub fn may_write(&self) -> Result<(), Errno> {
-        match self.is_writable() {
-            true => Ok(()),
-            false => Err(Errno::BadDescriptor),
+        if self.is_writable() {
+            Ok(())
+        } else {
+            Err(Errno::BadDescriptor)
         }
     }
 
@@ -637,9 +642,10 @@ impl File {
         if pos > OFFSET_MAX {
             return Err(Errno::InvalidInput);
         }
-        match self.mode.contains(mode) {
-            true => Ok(()),
-            false => Err(Errno::NotSeekable),
+        if self.mode.contains(mode) {
+            Ok(())
+        } else {
+            Err(Errno::NotSeekable)
         }
     }
 
@@ -1013,9 +1019,10 @@ mod tests {
 
     impl InodeOperations for OpensNothing {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0)
             })
         }
 
@@ -1607,9 +1614,10 @@ mod tests {
 
     impl InodeOperations for RecordsCalls {
         fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
-            Ok(match dentry.is_root() {
-                false => Kstat::new(FileType::RegFile, 0),
-                true => Kstat::new(FileType::Dir, 0),
+            Ok(if dentry.is_root() {
+                Kstat::new(FileType::Dir, 0)
+            } else {
+                Kstat::new(FileType::RegFile, 0)
             })
         }
 

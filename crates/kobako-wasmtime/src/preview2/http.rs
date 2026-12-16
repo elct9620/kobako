@@ -184,11 +184,12 @@ impl Invocation {
     ) -> wasmtime::Result<()> {
         let request = self.request_mut(request)?;
         change(request);
-        match request.room() > net::MAX_FIELD_SIZE {
-            true => Err(wasmtime::Error::msg(
+        if request.room() > net::MAX_FIELD_SIZE {
+            Err(wasmtime::Error::msg(
                 "the guest's request outgrows the most one request's head may hold",
-            )),
-            false => Ok(()),
+            ))
+        } else {
+            Ok(())
         }
     }
 

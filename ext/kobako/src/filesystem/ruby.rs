@@ -711,9 +711,10 @@ impl FileOperations for RubyFile {
     }
 
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-        let written = match iocb.append {
-            true => self.append(iocb, buf)?,
-            false => self.pwrite(iocb, buf)?,
+        let written = if iocb.append {
+            self.append(iocb, buf)?
+        } else {
+            self.pwrite(iocb, buf)?
         };
         generic_write_sync(self, iocb, written)
     }

@@ -674,7 +674,7 @@ mod tests {
     #[test]
     fn a_zero_byte_read_keeps_the_datagram() {
         let (sock, _peer) = readable_socket();
-        let mut file = crate::net::sock_alloc_file(sock.clone(), &Arc::default());
+        let mut file = crate::net::sock_alloc_file(sock, &Arc::default());
         let mut buf = [0; 8];
         let zero = file.read(&mut []);
         let next = file.read(&mut buf).map(|n| buf[..n].to_vec());
@@ -714,13 +714,13 @@ mod tests {
         let round = Arc::new(TellsOnEvent::default());
         let (tell, told) = std::sync::mpsc::channel();
         *round.0.lock().unwrap() = Some(tell);
+        let round: Arc<dyn Ready> = round;
         let local = {
             let mut state = sock.state();
             let (socket, registration) = state.host.as_mut().expect("a connected socket");
             registration.deregister(socket);
             // An event the reactor took before the deregister may still run,
             // but only within the round that ends before this one runs.
-            let round: Arc<dyn Ready> = round.clone();
             registration.repoll(Arc::downgrade(&round));
             socket.local_addr().unwrap()
         };

@@ -162,23 +162,23 @@ const IO_WRITABLE: i64 = 4;
 /// form. A timeout answers `nil`.
 fn io_wait(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let fast = args.len() == 2 && args.iter().all(|arg| Symbol::from_value(*arg).is_none());
-    let (events, timeout) = match fast {
-        true => {
-            let events = i64::from(crate::convert::num2int(mrb, args[0])?);
-            if events <= 0 {
-                return Err(crate::errno::argument_error(
-                    mrb,
-                    "Events must be positive integer!",
-                ));
-            }
-            (events, Some(args[1]).filter(|timeout| !timeout.is_nil()))
+    let (events, timeout) = if fast {
+        let events = i64::from(crate::convert::num2int(mrb, args[0])?);
+        if events <= 0 {
+            return Err(crate::errno::argument_error(
+                mrb,
+                "Events must be positive integer!",
+            ));
         }
-        false => events_and_timeout_of(mrb, args)?,
+        (events, Some(args[1]).filter(|timeout| !timeout.is_nil()))
+    } else {
+        events_and_timeout_of(mrb, args)?
     };
     if events & IO_READABLE != 0 && socket::holds_buffered(mrb, self_) {
-        return Ok(match fast {
-            true => IO_READABLE.into_value(mrb),
-            false => true.into_value(mrb),
+        return Ok(if fast {
+            IO_READABLE.into_value(mrb)
+        } else {
+            true.into_value(mrb)
         });
     }
     let targets = targets_of(mrb, self_, events)?;
@@ -301,9 +301,10 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<WaitTarget, E
             "not opened for writing",
         ),
     };
-    match opened {
-        true => Ok(WaitTarget::File(fd)),
-        false => Err(errno::io_error(mrb, refusal)),
+    if opened {
+        Ok(WaitTarget::File(fd))
+    } else {
+        Err(errno::io_error(mrb, refusal))
     }
 }
 
@@ -378,10 +379,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     let buffered = watched_ios
         .iter()
         .any(|w| w.events == POLLRDNORM && socket::holds_buffered(mrb, w.io));
-    let timeout = match buffered {
-        true => 0,
-        false => millis,
-    };
+    let timeout = if buffered { 0 } else { millis };
     // Every call into the script, a `fileno` it defined among them, runs
     // before any socket subscribes, so none can drop a stream whose pollable
     // is out, which the host would trap.

@@ -239,9 +239,10 @@ fn io_gets(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 /// raising `EOFError` at the end.
 fn io_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let line = io_gets(mrb, self_, args)?;
-    match line.is_nil() {
-        true => Err(errno::eof_error(mrb)),
-        false => Ok(line),
+    if line.is_nil() {
+        Err(errno::eof_error(mrb))
+    } else {
+        Ok(line)
     }
 }
 
@@ -441,9 +442,12 @@ fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value,
 
 fn sync(mrb: &Mrb, self_: Value, data_only: bool) -> Result<Value, Error> {
     let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
-    with_file(fd, |file| match data_only {
-        true => file.sync_data(),
-        false => file.sync_all(),
+    with_file(fd, |file| {
+        if data_only {
+            file.sync_data()
+        } else {
+            file.sync_all()
+        }
     })
     .map_err(|err| errno::from_io(mrb, &err, &label_of(mrb, self_)))?;
     Ok(0.into_value(mrb))

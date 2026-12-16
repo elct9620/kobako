@@ -272,9 +272,10 @@ impl Future for Queries {
             .iter()
             .flat_map(|query| query.replies().addresses.iter().copied())
             .collect();
-        match addresses.is_empty() && self.queries.iter().any(|query| query.replies().failed) {
-            true => Poll::Ready(Err(LookupError::Again)),
-            false => Poll::Ready(Ok(addresses)),
+        if addresses.is_empty() && self.queries.iter().any(|query| query.replies().failed) {
+            Poll::Ready(Err(LookupError::Again))
+        } else {
+            Poll::Ready(Ok(addresses))
         }
     }
 }

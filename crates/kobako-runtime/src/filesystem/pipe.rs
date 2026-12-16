@@ -120,9 +120,10 @@ impl FileOperations for AnonPipe {
     /// Each end is ready for what it was opened for, as `pipe_poll` reads
     /// `f_mode`; nothing here waits for the other end.
     fn poll(&self, mode: FMode, _table: Option<&mut PollTable>) -> PollMask {
-        match mode.contains(FMode::READ) {
-            true => PollMask::IN,
-            false => PollMask::OUT,
+        if mode.contains(FMode::READ) {
+            PollMask::IN
+        } else {
+            PollMask::OUT
         }
     }
 

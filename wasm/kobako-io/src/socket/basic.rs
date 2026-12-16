@@ -196,9 +196,10 @@ pub(super) trait SocketIo {
 /// The socket `value` stands for, open: a closed one raises `IOError`.
 pub(super) fn open_socket_of<'a>(mrb: &Mrb, value: Value) -> Result<&'a dyn SocketIo, Error> {
     let source = source_of(mrb, value)?;
-    match source.is_closed() {
-        true => Err(errno::io_error(mrb, "closed stream")),
-        false => Ok(source),
+    if source.is_closed() {
+        Err(errno::io_error(mrb, "closed stream"))
+    } else {
+        Ok(source)
     }
 }
 
@@ -207,9 +208,10 @@ pub(super) fn open_socket_of<'a>(mrb: &Mrb, value: Value) -> Result<&'a dyn Sock
 /// any read, the buffer's included.
 pub(super) fn reader_of<'a>(mrb: &Mrb, value: Value) -> Result<&'a dyn SocketIo, Error> {
     let source = open_socket_of(mrb, value)?;
-    match source.io().read_closed.get() {
-        true => Err(errno::io_error(mrb, "not opened for reading")),
-        false => Ok(source),
+    if source.io().read_closed.get() {
+        Err(errno::io_error(mrb, "not opened for reading"))
+    } else {
+        Ok(source)
     }
 }
 
@@ -217,9 +219,10 @@ pub(super) fn reader_of<'a>(mrb: &Mrb, value: Value) -> Result<&'a dyn SocketIo,
 /// writing side `close_write` closed, raises `IOError`.
 fn writer_of<'a>(mrb: &Mrb, value: Value) -> Result<&'a dyn SocketIo, Error> {
     let source = open_socket_of(mrb, value)?;
-    match source.io().write_closed.get() {
-        true => Err(errno::io_error(mrb, "not opened for writing")),
-        false => Ok(source),
+    if source.io().write_closed.get() {
+        Err(errno::io_error(mrb, "not opened for writing"))
+    } else {
+        Ok(source)
     }
 }
 
@@ -408,9 +411,10 @@ pub(super) fn send_args_of<'a>(
 ) -> Result<SendArgs<'a>, Error> {
     let bytes = string_bytes_of(mrb, mesg)?;
     let dest = dest.map(|dest| dest_sockaddr_of(mrb, dest)).transpose()?;
-    let call = match addressed || dest.is_some() {
-        true => "sendto(2)",
-        false => "send(2)",
+    let call = if addressed || dest.is_some() {
+        "sendto(2)"
+    } else {
+        "send(2)"
     };
     let socket = open_socket_of(mrb, self_)?;
     ensure_flags_carried(mrb, crate::convert::num2int(mrb, flags)?, call)?;

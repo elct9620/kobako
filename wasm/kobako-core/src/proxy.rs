@@ -218,9 +218,8 @@ mod tests {
     /// Helper: install a one-shot loopback that captures the request
     /// bytes and returns a canned Reply.
     fn install_canned(captured: std::sync::Arc<std::sync::Mutex<Vec<u8>>>, reply_bytes: Vec<u8>) {
-        let cb_captured = captured.clone();
         let hook: LoopbackFn = Box::new(move |req: &[u8]| {
-            cb_captured.lock().unwrap().extend_from_slice(req);
+            captured.lock().unwrap().extend_from_slice(req);
             reply_bytes.clone()
         });
         set_loopback(Some(hook));

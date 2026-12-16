@@ -280,9 +280,10 @@ impl Dir {
     fn getattr(&self, dev: u64) -> Kstat {
         let state = self.state();
         let size = (2 + state.entries.len() as u64) * BOGO_DIRENT_SIZE;
-        let nlink = match state.removed {
-            true => 0,
-            false => 2 + state.subdirectories,
+        let nlink = if state.removed {
+            0
+        } else {
+            2 + state.subdirectories
         };
         state.times.report(
             Kstat::new(FileType::Dir, size)
@@ -938,9 +939,10 @@ impl FileOperations for TmpfsFile {
     /// append lands before or after this one, never over it.
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let mut data = lock(&self.data);
-        let start = match iocb.append {
-            true => data.bytes.len(),
-            false => usize::try_from(iocb.pos).map_err(|_| Errno::InvalidInput)?,
+        let start = if iocb.append {
+            data.bytes.len()
+        } else {
+            usize::try_from(iocb.pos).map_err(|_| Errno::InvalidInput)?
         };
         let written = write(&mut data, buf, start)?;
         iocb.pos = (start + written) as u64;

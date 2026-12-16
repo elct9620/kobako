@@ -61,13 +61,10 @@ fn to_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let local_nat64 = Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0);
     let compatible = Ipv6Addr::UNSPECIFIED;
     let ipv4 = Ipv4Addr::from((u128::from(ip) & 0xffff_ffff) as u32);
-    match is_within_v6(ip, nat64, 96)
+    (is_within_v6(ip, nat64, 96)
         || is_within_v6(ip, local_nat64, 96)
-        || (is_within_v6(ip, compatible, 96) && u32::from(ipv4) > 1)
-    {
-        true => Some(ipv4),
-        false => None,
-    }
+        || (is_within_v6(ip, compatible, 96) && u32::from(ipv4) > 1))
+        .then_some(ipv4)
 }
 
 /// The set `ip` falls in, judging an IPv6 address carrying an IPv4 one as
@@ -526,9 +523,10 @@ impl Ruleset {
             .rules
             .iter()
             .any(|rule| rule.serves(addr.port(), protocol) && rule.holds_address(addr.ip()));
-        match matched {
-            true => Ok(()),
-            false => Err(Errno::PermissionDenied),
+        if matched {
+            Ok(())
+        } else {
+            Err(Errno::PermissionDenied)
         }
     }
 }

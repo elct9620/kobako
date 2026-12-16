@@ -3,6 +3,7 @@
 //! The guest makes no raw socket, so an `Addrinfo` defines no `connect`,
 //! `bind`, or `listen`.
 
+use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
 
 use beni::prelude::*;
@@ -289,9 +290,10 @@ fn lookup(mrb: &Mrb, node: Value, service: Value, hints: &Hints) -> Result<Vec<A
     let passive = hints.flags & AI_PASSIVE != 0;
     // The node as written, which `inspect` shows, as CRuby's
     // `make_inspectname` keeps what the script spelled.
-    let name = match node.is_nil() || Integer::from_value(node).is_some() {
-        true => None,
-        false => Some(string_value_of(mrb, node)?.to_string(mrb)?),
+    let name = if node.is_nil() || Integer::from_value(node).is_some() {
+        None
+    } else {
+        Some(string_value_of(mrb, node)?.to_string(mrb)?)
     };
     // The node as `host_str` and glibc read it, so `""`, `<any>`, and
     // `<broadcast>` are the literals CRuby makes of them.
@@ -613,10 +615,10 @@ fn addrinfo_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let info = Addrinfo::of(mrb, self_)?;
     let mut text = format!("#<Addrinfo: {}", sockaddr_text_of(info));
     if info.pfamily != 0 && info.pfamily != afamily_of(info.ip) {
-        text += &match info.pfamily {
-            AF_INET => " PF_INET".to_string(),
-            AF_INET6 => " PF_INET6".to_string(),
-            family => format!(" PF_???({family})"),
+        let _ = match info.pfamily {
+            AF_INET => write!(text, " PF_INET"),
+            AF_INET6 => write!(text, " PF_INET6"),
+            family => write!(text, " PF_???({family})"),
         };
     }
     let internet = info.pfamily == AF_INET || info.pfamily == AF_INET6;
@@ -624,30 +626,30 @@ fn addrinfo_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         (SOCK_STREAM, 0 | IPPROTO_TCP) if internet => text += " TCP",
         (SOCK_DGRAM, 0 | IPPROTO_UDP) if internet => text += " UDP",
         (socktype, protocol) => {
-            text += &match socktype {
-                0 => String::new(),
-                SOCK_STREAM => " SOCK_STREAM".to_string(),
-                SOCK_DGRAM => " SOCK_DGRAM".to_string(),
-                SOCK_RAW => " SOCK_RAW".to_string(),
-                SOCK_RDM => " SOCK_RDM".to_string(),
-                SOCK_SEQPACKET => " SOCK_SEQPACKET".to_string(),
-                SOCK_PACKET => " SOCK_PACKET".to_string(),
-                socktype => format!(" SOCK_???({socktype})"),
+            let _ = match socktype {
+                0 => Ok(()),
+                SOCK_STREAM => write!(text, " SOCK_STREAM"),
+                SOCK_DGRAM => write!(text, " SOCK_DGRAM"),
+                SOCK_RAW => write!(text, " SOCK_RAW"),
+                SOCK_RDM => write!(text, " SOCK_RDM"),
+                SOCK_SEQPACKET => write!(text, " SOCK_SEQPACKET"),
+                SOCK_PACKET => write!(text, " SOCK_PACKET"),
+                socktype => write!(text, " SOCK_???({socktype})"),
             };
-            text += &match protocol {
-                0 => String::new(),
+            let _ = match protocol {
+                0 => Ok(()),
                 protocol => match IP_PROTOCOLS.iter().find(|(number, _)| *number == protocol) {
-                    Some((_, name)) if internet => format!(" {name}"),
-                    _ => format!(" UNKNOWN_PROTOCOL({protocol})"),
+                    Some((_, name)) if internet => write!(text, " {name}"),
+                    _ => write!(text, " UNKNOWN_PROTOCOL({protocol})"),
                 },
             };
         }
     }
     if let Some(canonname) = &info.canonname {
-        text += &format!(" {canonname}");
+        let _ = write!(text, " {canonname}");
     }
     if let Some(name) = &info.inspectname {
-        text += &format!(" ({name})");
+        let _ = write!(text, " ({name})");
     }
     text.push('>');
     Ok(mrb.str_new(text.as_bytes())?.as_value())

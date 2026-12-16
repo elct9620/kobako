@@ -3,6 +3,8 @@
 //! given, and `merge` and `route_from` following CRuby's own algorithms. A
 //! method CRuby calls on `self` is sent, so a scheme class's own answers.
 
+use std::fmt::Write as _;
+
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{
@@ -209,9 +211,10 @@ pub(super) fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Er
         let mut components = Vec::with_capacity(COMPONENT.len());
         for name in COMPONENT {
             let key = Symbol::new(mrb, name)?.as_value();
-            components.push(match hash.has_key(mrb, key)? {
-                true => hash.aref(mrb, key)?,
-                false => qnil().as_value(),
+            components.push(if hash.has_key(mrb, key)? {
+                hash.aref(mrb, key)?
+            } else {
+                qnil().as_value()
             });
         }
         components
@@ -257,9 +260,10 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
         let escaped = mrb.hash_new();
         for key in hash.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
             let value: Value = hash.aref(mrb, key)?;
-            let value = match value.to_bool() {
-                true => escape_rfc2396(&string_bytes_of(mrb, value)?).try_into_value(mrb)?,
-                false => value,
+            let value = if value.to_bool() {
+                escape_rfc2396(&string_bytes_of(mrb, value)?).try_into_value(mrb)?
+            } else {
+                value
             };
             escaped.aset(mrb, key, value)?;
         }
@@ -298,7 +302,9 @@ fn escape_rfc2396(bytes: &[u8]) -> String {
             | b','
             | b'['
             | b']' => escaped.push(char::from(byte)),
-            _ => escaped.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(escaped, "%{byte:02X}");
+            }
         }
     }
     escaped
@@ -328,13 +334,14 @@ pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
     ] {
         ivar_set(mrb, self_, name, qnil().as_value())?;
     }
-    let parser = match same(mrb, parser, default)? {
-        true => qnil().as_value(),
-        false => parser,
+    let parser = if same(mrb, parser, default)? {
+        qnil().as_value()
+    } else {
+        parser
     };
     ivar_set(mrb, self_, c"@parser", parser)?;
-    let setters: [(&core::ffi::CStr, Value); 8] = match arg_check {
-        true => [
+    let setters: [(&core::ffi::CStr, Value); 8] = if arg_check {
+        [
             (c"scheme=", scheme),
             (c"hostname=", host),
             (c"port=", port),
@@ -343,8 +350,9 @@ pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
             (c"query=", query),
             (c"opaque=", opaque),
             (c"fragment=", fragment),
-        ],
-        false => [
+        ]
+    } else {
+        [
             (c"set_scheme", scheme),
             (c"set_host", host),
             (c"set_port", port),
@@ -353,7 +361,7 @@ pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
             (c"query=", query),
             (c"set_opaque", opaque),
             (c"fragment=", fragment),
-        ],
+        ]
     };
     for (setter, value) in setters {
         send(mrb, self_, setter, [value])?;
@@ -395,9 +403,10 @@ fn component(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 fn parser(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let parser = ivar_get(mrb, self_, c"@parser")?;
-    match parser.to_bool() {
-        true => Ok(parser),
-        false => default_parser(mrb),
+    if parser.to_bool() {
+        Ok(parser)
+    } else {
+        default_parser(mrb)
     }
 }
 
@@ -417,9 +426,10 @@ fn check_scheme(mrb: &Mrb, _self: Value, scheme: Value) -> Result<Value, Error> 
 
 /// `set_scheme(v)`: `v` downcased.
 fn set_scheme(mrb: &Mrb, self_: Value, scheme: Value) -> Result<Value, Error> {
-    let scheme = match scheme.is_nil() {
-        true => qnil().as_value(),
-        false => send(mrb, scheme, c"downcase", ())?,
+    let scheme = if scheme.is_nil() {
+        qnil().as_value()
+    } else {
+        send(mrb, scheme, c"downcase", ())?
     };
     ivar_set(mrb, self_, c"@scheme", scheme)?;
     Ok(scheme)
@@ -578,9 +588,10 @@ fn authority(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     for name in [c"@user", c"@password", c"@host", c"@port"] {
         parts.push(ivar_get(mrb, self_, name)?);
     }
-    match parts.iter().any(|part| part.to_bool()) {
-        true => Ok(mrb.ary_new_from_values(&parts)?.as_value()),
-        false => Ok(qnil().as_value()),
+    if parts.iter().any(|part| part.to_bool()) {
+        Ok(mrb.ary_new_from_values(&parts)?.as_value())
+    } else {
+        Ok(qnil().as_value())
     }
 }
 
@@ -593,9 +604,10 @@ fn decoded_password(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn decoded(mrb: &Mrb, component: Value) -> Result<Value, Error> {
-    match component.to_bool() {
-        true => super::decode_component(mrb, component, false),
-        false => Ok(qnil().as_value()),
+    if component.to_bool() {
+        super::decode_component(mrb, component, false)
+    } else {
+        Ok(qnil().as_value())
     }
 }
 
@@ -629,9 +641,10 @@ fn set_authority(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error
     mrb.check_arity(args.len(), 3..=4)?;
     let (user, password, host) = (args[0], args[1], args[2]);
     let port = args.get(3).copied().unwrap_or(qnil().as_value());
-    let port = match port.to_bool() {
-        true => port,
-        false => send(mrb, self_, c"default_port", ())?,
+    let port = if port.to_bool() {
+        port
+    } else {
+        send(mrb, self_, c"default_port", ())?
     };
     ivar_set(mrb, self_, c"@user", user)?;
     ivar_set(mrb, self_, c"@password", password)?;
@@ -856,9 +869,10 @@ fn escape_except(bytes: &[u8], keeps: impl Fn(u8) -> bool) -> String {
             at += 3;
             continue;
         }
-        match keeps(bytes[at]) {
-            true => escaped.push(char::from(bytes[at])),
-            false => escaped.push_str(&format!("%{:02X}", bytes[at])),
+        if keeps(bytes[at]) {
+            escaped.push(char::from(bytes[at]));
+        } else {
+            let _ = write!(escaped, "%{:02X}", bytes[at]);
         }
         at += 1;
     }

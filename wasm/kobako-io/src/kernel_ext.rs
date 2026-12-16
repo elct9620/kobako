@@ -39,9 +39,10 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
 /// The next line Kernel's readers read, kept in `$_` too, as `rb_f_gets`
 /// keeps it.
 fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let line = match reads_files(mrb)? {
-        false => global(mrb, c"$stdin")?.funcall(mrb, c"gets", args)?,
-        true => take_file_line(mrb, args)?,
+    let line = if reads_files(mrb)? {
+        take_file_line(mrb, args)?
+    } else {
+        global(mrb, c"$stdin")?.funcall(mrb, c"gets", args)?
     };
     mrb.gv_set(c"$_", line)?;
     Ok(line)
@@ -49,9 +50,10 @@ fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> 
 
 /// As `gets`, raising `EOFError` at the end.
 fn kernel_readline(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let line = match reads_files(mrb)? {
-        false => global(mrb, c"$stdin")?.funcall(mrb, c"readline", args)?,
-        true => take_file_line(mrb, args)?,
+    let line = if reads_files(mrb)? {
+        take_file_line(mrb, args)?
+    } else {
+        global(mrb, c"$stdin")?.funcall(mrb, c"readline", args)?
     };
     if line.is_nil() {
         return Err(crate::errno::eof_error(mrb));

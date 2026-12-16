@@ -140,9 +140,10 @@ fn poll_descriptor(
     if file.poll(None).contains(event) {
         return Ok((Errno::Success, None));
     }
-    let opened_for = match event.contains(PollMask::IN) {
-        true => file.is_readable(),
-        false => file.is_writable(),
+    let opened_for = if event.contains(PollMask::IN) {
+        file.is_readable()
+    } else {
+        file.is_writable()
     };
     match wasi.stream_file(fd) {
         Some(stream_file) if opened_for => Ok((Errno::Success, Some(stream_file))),

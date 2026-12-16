@@ -103,9 +103,10 @@ fn get_seekable(wasi: &mut Wasi, fd: u32) -> Answer<FileRefMut<'_>> {
 /// A call any file or directory answers, which preview1 refuses for
 /// stdio.
 fn refuse_stream(wasi: &Wasi, fd: u32) -> Answer {
-    match get_raw_file(wasi, fd)?.is_stream() {
-        true => Err(Errno::Badf.into()),
-        false => Ok(()),
+    if get_raw_file(wasi, fd)?.is_stream() {
+        Err(Errno::Badf.into())
+    } else {
+        Ok(())
     }
 }
 
@@ -235,9 +236,10 @@ fn to_fdstat(file: &File, preopen: bool) -> types::Fdstat {
         if !file.is_writable() {
             rights -= Rights::FD_WRITE;
         }
-        match file.is_directory() {
-            true => (rights, directory_rights_inheriting()),
-            false => (rights, rights),
+        if file.is_directory() {
+            (rights, directory_rights_inheriting())
+        } else {
+            (rights, rights)
         }
     };
     types::Fdstat {
@@ -271,9 +273,10 @@ pub(crate) fn filestat_get(wasi: &Wasi, fd: u32) -> Answer<types::Filestat> {
 /// the descriptor is looked for, as `ksys_ftruncate`, `ksys_pread64`, and
 /// `ksys_pwrite64` check it before `fdget`.
 fn ensure_offset(at: u64) -> Answer {
-    match at > vfs::OFFSET_MAX {
-        true => Err(Errno::Inval.into()),
-        false => Ok(()),
+    if at > vfs::OFFSET_MAX {
+        Err(Errno::Inval.into())
+    } else {
+        Ok(())
     }
 }
 
@@ -792,9 +795,10 @@ mod tests {
     /// The file `holds` holds, opened as `how` asks beneath a Mount that
     /// writes when `how` does.
     fn open_held(holds: Holds, how: &OpenHow) -> File {
-        let access = match how.write {
-            true => Access::ReadWrite,
-            false => Access::Read,
+        let access = if how.write {
+            Access::ReadWrite
+        } else {
+            Access::Read
         };
         let mount = Mount::new(
             "/",

@@ -75,9 +75,10 @@ impl SecurityOperations for KobakoSecurity {
     /// 0 alone, as Landlock's `hook_socket_bind` refuses a bind no
     /// `BIND_TCP` right allows.
     fn socket_bind(&self, address: SocketAddr) -> Result<(), Errno> {
-        match address.ip().is_unspecified() && address.port() == 0 {
-            true => Ok(()),
-            false => Err(Errno::PermissionDenied),
+        if address.ip().is_unspecified() && address.port() == 0 {
+            Ok(())
+        } else {
+            Err(Errno::PermissionDenied)
         }
     }
 }
@@ -368,9 +369,10 @@ mod tests {
             dentry: &Dentry,
         ) -> Result<bool, Errno> {
             use std::sync::atomic::Ordering;
-            let reached = match dentry.name() == "d" {
-                true => self.reached.lock().expect("the sender").take(),
-                false => None,
+            let reached = if dentry.name() == "d" {
+                self.reached.lock().expect("the sender").take()
+            } else {
+                None
             };
             if let Some(reached) = reached {
                 reached.send(()).expect("the test waits for the ask");

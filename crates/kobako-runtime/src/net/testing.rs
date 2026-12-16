@@ -142,9 +142,10 @@ impl Stack for ResolvesNames {
     }
 
     fn interface_addrs(&self) -> io::Result<Vec<IpAddr>> {
-        match self.local_unreadable {
-            true => Err(io::ErrorKind::PermissionDenied.into()),
-            false => Ok(self.local.clone()),
+        if self.local_unreadable {
+            Err(io::ErrorKind::PermissionDenied.into())
+        } else {
+            Ok(self.local.clone())
         }
     }
 }

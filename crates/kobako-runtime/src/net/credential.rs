@@ -18,9 +18,10 @@ fn encode_base64(bytes: &[u8]) -> Vec<u8> {
             .enumerate()
             .fold(0u32, |n, (i, byte)| n | u32::from(*byte) << (16 - 8 * i));
         for i in 0..4 {
-            encoded.push(match i <= chunk.len() {
-                true => BASE64[(n >> (18 - 6 * i) & 63) as usize],
-                false => b'=',
+            encoded.push(if i <= chunk.len() {
+                BASE64[(n >> (18 - 6 * i) & 63) as usize]
+            } else {
+                b'='
             });
         }
     }

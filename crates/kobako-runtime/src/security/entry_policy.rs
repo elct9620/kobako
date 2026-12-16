@@ -14,9 +14,10 @@ pub(super) struct EntryPolicy(pub(super) Arc<dyn for<'a> Policy<Connection<'a>>>
 
 impl SecurityOperations for EntryPolicy {
     fn socket_connect(&self, connection: &Connection<'_>) -> Result<(), Errno> {
-        match self.0.allows(connection) {
-            true => Ok(()),
-            false => Err(Errno::PermissionDenied),
+        if self.0.allows(connection) {
+            Ok(())
+        } else {
+            Err(Errno::PermissionDenied)
         }
     }
 }

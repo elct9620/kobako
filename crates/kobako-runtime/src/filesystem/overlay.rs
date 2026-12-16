@@ -297,12 +297,13 @@ impl InodeOperations for Overlay {
         let inode = self
             .fs
             .lookup(&level, &stored_name, entry, |kind| self.ops_of(kind))?;
-        match stored_name == name {
-            true => Ok(Lookup::Found(inode)),
-            false => Ok(Lookup::Spelled {
+        if stored_name == name {
+            Ok(Lookup::Found(inode))
+        } else {
+            Ok(Lookup::Spelled {
                 name: stored_name,
                 inode,
-            }),
+            })
         }
     }
 
@@ -1740,8 +1741,7 @@ mod tests {
 
     #[test]
     fn a_lower_file_renamed_through_an_overlay_moves_into_the_upper() {
-        let upper = Arc::new(Tmpfs::new());
-        let (overlay, lower) = overlay_on(upper.clone());
+        let (overlay, lower) = overlay_on(Arc::new(Tmpfs::new()));
         overlay
             .rename("dir/file", &overlay, "dir/moved")
             .expect("the file must move");
@@ -2003,8 +2003,7 @@ mod tests {
     // @behavior FS-044
     #[test]
     fn a_rename_onto_what_an_overlay_shows_is_checked_against_the_view() {
-        let upper = Arc::new(Tmpfs::new());
-        let (overlay, _) = overlay_on(upper.clone());
+        let (overlay, _) = overlay_on(Arc::new(Tmpfs::new()));
         overwrite(&overlay, "note", b"x");
         overlay
             .vfs_mkdir("empty")
@@ -2035,7 +2034,7 @@ mod tests {
         on(&lower)
             .vfs_unlink("dir/.keep")
             .expect("the seed must go");
-        let overlay = at(over(lower.clone(), upper.clone()));
+        let overlay = at(over(lower.clone(), upper));
         overlay
             .vfs_mkdir("made")
             .expect("the directory must be made");
@@ -2525,8 +2524,7 @@ mod tests {
     // @behavior FS-110
     #[test]
     fn a_directory_opened_from_an_overlay_follows_it_when_it_moves() {
-        let upper = Arc::new(Tmpfs::new());
-        let overlay = at(over(Arc::new(Tmpfs::new()), upper.clone()));
+        let overlay = at(over(Arc::new(Tmpfs::new()), Arc::new(Tmpfs::new())));
         overlay.vfs_mkdir("dir").expect("dir must be made");
         overlay.vfs_mkdir("dir/inner").expect("inner must be made");
         let dir = overlay.open_dir("dir").expect("dir must open");
@@ -2749,9 +2747,10 @@ mod tests {
 
     impl Hook for HoldsDirectory {
         fn getattr(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Kstat, Errno> {
-            let armed = match dentry.name() == "e" {
-                true => self.lock.lock().unwrap().take(),
-                false => None,
+            let armed = if dentry.name() == "e" {
+                self.lock.lock().unwrap().take()
+            } else {
+                None
             };
             if let Some(lock) = armed {
                 crate::sched::testing::wait_until(

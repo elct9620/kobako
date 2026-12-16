@@ -163,9 +163,10 @@ pub fn to_field_name(name: &str) -> Result<String, FieldError> {
         return Err(FieldError::InvalidSyntax);
     }
     let name = name.to_ascii_lowercase();
-    match FORBIDDEN_HEADERS.contains(&name.as_str()) {
-        true => Err(FieldError::Forbidden),
-        false => Ok(name),
+    if FORBIDDEN_HEADERS.contains(&name.as_str()) {
+        Err(FieldError::Forbidden)
+    } else {
+        Ok(name)
     }
 }
 
@@ -217,9 +218,10 @@ pub(crate) fn split_authority(authority: &str, scheme: Scheme) -> Option<(String
 /// it was judged for: the port only when it is not `scheme`'s default, as
 /// RFC 9110's `Host` field writes one.
 pub(crate) fn join_authority(host: &str, port: u16, scheme: Scheme) -> String {
-    match port == default_port(scheme) {
-        true => host.to_string(),
-        false => format!("{host}:{port}"),
+    if port == default_port(scheme) {
+        host.to_string()
+    } else {
+        format!("{host}:{port}")
     }
 }
 
@@ -570,9 +572,10 @@ impl FileOperations for RequestBodyFile {
         }
         poll_wait(&self.0.wait, table);
         let pipe = self.0.pipe();
-        match pipe.end != BodyEnd::Open || pipe.buffer.len() < MAX_SOCKET_BUFFER {
-            true => PollMask::OUT,
-            false => PollMask::default(),
+        if pipe.end != BodyEnd::Open || pipe.buffer.len() < MAX_SOCKET_BUFFER {
+            PollMask::OUT
+        } else {
+            PollMask::default()
         }
     }
 
@@ -995,9 +998,10 @@ impl FileOperations for BodyFile {
         poll_wait(&self.0.wait, table);
         let state = self.0.state();
         let settled = !matches!(state.phase, Phase::Sending);
-        match settled && !state.is_awaiting_body() {
-            true => PollMask::IN,
-            false => PollMask::default(),
+        if settled && !state.is_awaiting_body() {
+            PollMask::IN
+        } else {
+            PollMask::default()
         }
     }
 
@@ -1791,7 +1795,7 @@ mod tests {
         );
         let cred = crate::security::restrict_self(
             &prepare_creds(&[], None),
-            [&crate::grant::Grant::Egress(egress.clone())],
+            [&crate::grant::Grant::Egress(egress)],
         )
         .expect("every Mount stands");
         let exchange = net
