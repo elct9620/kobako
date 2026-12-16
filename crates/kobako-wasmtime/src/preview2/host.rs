@@ -1434,15 +1434,13 @@ mod tests {
             let guest = store.data_mut();
             let headers = guest.types_fields_new()?;
             let headers = guest.take_handle(headers)?;
-            guest
-                .types_outgoing_request_new(headers)
-                .map(|r| r.0.cast_signed())
+            guest.types_outgoing_request_new(headers).map(|r| r.0)
         };
         let (named, unnamed) = (request().unwrap(), request().unwrap());
         let with_options =
-            call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (named, 1, 7))
+            call::<(u32, u32, u32), ()>(&mut store, &instance, "handle", (named, 1, 7))
                 .map_err(|trap| trap.root_cause().to_string());
-        let without = call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (unnamed, 0, 0))
+        let without = call::<(u32, u32, u32), ()>(&mut store, &instance, "handle", (unnamed, 0, 0))
             .map_err(|trap| trap.root_cause().to_string());
         assert_eq!(
             (with_options, without),
@@ -1484,7 +1482,7 @@ mod tests {
     /// `memory_limit` for each count of datagrams naming the same 60000 bytes.
     fn sends_of_one_region(
         memory_limit: Option<usize>,
-        counts: [i32; 2],
+        counts: [u32; 2],
     ) -> [Result<(), String>; 2] {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
@@ -1528,15 +1526,15 @@ mod tests {
                 .copy_from_slice(&60_000u32.to_le_bytes());
         }
         // No send was permitted, so a call the lift lets through traps there.
-        let stream = outgoing.0.cast_signed();
-        let answer = |store: &mut Store<Invocation>, count: i32| {
-            call::<(i32, i32, i32), ()>(
+        let stream = outgoing.0;
+        let answer = |store: &mut Store<Invocation>, count: u32| {
+            call::<(u32, u32, u32), ()>(
                 store,
                 &instance,
                 "send",
                 (
                     stream,
-                    i32::try_from(RECORDS_AT).expect("an address"),
+                    u32::try_from(RECORDS_AT).expect("an address"),
                     count,
                 ),
             )
