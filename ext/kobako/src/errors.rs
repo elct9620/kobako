@@ -60,8 +60,8 @@ pub(super) fn trap_class(ruby: &Ruby, trap: &Trap) -> ExceptionClass {
 }
 
 /// The verb prefix is left to `Kobako::Context#invoke`.
-pub(super) fn from_trap(ruby: &Ruby, trap: Trap) -> MagnusError {
-    MagnusError::new(trap_class(ruby, &trap), trap.to_string())
+pub(super) fn from_trap(ruby: &Ruby, trap: &Trap) -> MagnusError {
+    MagnusError::new(trap_class(ruby, trap), trap.to_string())
 }
 
 pub(super) fn from_setup(ruby: &Ruby, err: SetupError) -> MagnusError {
@@ -86,7 +86,7 @@ pub(super) fn from_setup(ruby: &Ruby, err: SetupError) -> MagnusError {
 
 pub(super) fn from_invoke(ruby: &Ruby, err: InvokeError) -> MagnusError {
     match err {
-        InvokeError::Trap(trap) => from_trap(ruby, trap),
+        InvokeError::Trap(trap) => from_trap(ruby, &trap),
         InvokeError::Setup(err) => from_setup(ruby, err),
         InvokeError::Entry(err) => MagnusError::new(ruby.exception_arg_error(), err.to_string()),
         // A failure this frontend does not know is still a run that never

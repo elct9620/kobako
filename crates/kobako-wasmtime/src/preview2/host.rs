@@ -54,6 +54,7 @@ const MAX_BLOCKING_WRITE: usize = 4096;
 const MAX_DATAGRAMS: usize = 16;
 
 /// Where a socket stands for a bind, as each protocol reads its own state.
+#[derive(Clone, Copy)]
 enum BindStanding {
     Unbound,
     /// A bind or a connect is under way.
@@ -1301,12 +1302,12 @@ mod tests {
     fn guest(profile: Profile, open_file_limit: Option<usize>) -> (Store<Invocation>, Instance) {
         let mut config = Config::for_profile(profile);
         config.limits.open_file_limit = open_file_limit;
-        guest_of(config)
+        guest_of(&config)
     }
 
     /// The guest module, instantiated over an Invocation `config` builds.
-    fn guest_of(config: Config) -> (Store<Invocation>, Instance) {
-        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
+    fn guest_of(config: &Config) -> (Store<Invocation>, Instance) {
+        let wasi = Wasi::for_invocation(config, &[], None).expect("WASI context must build");
         instantiate(Invocation::new(wasi))
     }
 
@@ -4037,7 +4038,7 @@ mod tests {
         let mut config = Config::for_profile(Profile::Hermetic);
         config.limits.open_file_limit = Some(3);
         config.limits.memory_limit = None;
-        let (mut store, instance) = guest_of(config);
+        let (mut store, instance) = guest_of(&config);
         let first = call::<i64, i32>(&mut store, &instance, "subscribe", 0);
         let guest = store.data_mut();
         let held = (1..crate::preview2::table::MAX_TABLE_ENTRIES)

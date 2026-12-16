@@ -328,7 +328,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn start(&mut self, pattern: &[u8]) {
-        self.visit(root_of(pattern).to_vec(), vec![(0, Vec::new())], false);
+        self.visit(root_of(pattern), vec![(0, Vec::new())], false);
     }
 
     /// Where `path` stands on the host: as written when absolute, beneath
@@ -394,7 +394,7 @@ impl Walk<'_> {
     /// Meet each of `pending_nodes` at `path`, as `glob_helper` does: answer
     /// the ends it reaches, then the entries its segments match, each walked
     /// in turn. `known` says whether `path` is known to exist.
-    fn visit(&mut self, path: Vec<u8>, pending_nodes: Vec<PendingNode>, known: bool) {
+    fn visit(&mut self, path: &[u8], pending_nodes: Vec<PendingNode>, known: bool) {
         if self.error.is_some() {
             return;
         }
@@ -408,11 +408,11 @@ impl Walk<'_> {
         let (mut magical, mut recursive, mut plain) = (false, false, false);
         for (node, separators) in &here {
             match self.nodes[*node].0 {
-                Node::End if !path.is_empty() && (known || self.exists(&path)) => {
-                    self.paths.push(path.clone());
+                Node::End if !path.is_empty() && (known || self.exists(path)) => {
+                    self.paths.push(path.to_vec());
                 }
-                Node::DirEnd if !path.is_empty() && self.is_dir(&path) => {
-                    self.paths.push([&path, separators.as_slice()].concat());
+                Node::DirEnd if !path.is_empty() && self.is_dir(path) => {
+                    self.paths.push([path, separators.as_slice()].concat());
                 }
                 Node::Magic(_) => magical = true,
                 Node::Recursive => recursive = true,
@@ -421,15 +421,15 @@ impl Walk<'_> {
             }
         }
         if magical || recursive {
-            for (name, real_dir) in self.entries(&path, recursive) {
-                self.descend(&path, &here, &name, real_dir);
+            for (name, real_dir) in self.entries(path, recursive) {
+                self.descend(path, &here, &name, real_dir);
             }
         } else if plain {
             for (node, separators) in &here {
                 if let Node::Plain(name) = &self.nodes[*node].0 {
-                    let child = [&path, separators.as_slice(), name].concat();
+                    let child = [path, separators.as_slice(), name].concat();
                     let next = vec![(node + 1, self.nodes[*node].1.clone())];
-                    self.visit(child, next, false);
+                    self.visit(&child, next, false);
                 }
             }
         }
@@ -460,7 +460,7 @@ impl Walk<'_> {
             }
         }
         for (child, pending_nodes) in children {
-            self.visit(child, pending_nodes, true);
+            self.visit(&child, pending_nodes, true);
         }
     }
 }

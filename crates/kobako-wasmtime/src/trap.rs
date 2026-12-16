@@ -103,6 +103,10 @@ fn other_trap_message(err: &wasmtime::Error) -> String {
 /// fire: the memory budget is not yet armed, and the probe's own setup
 /// deadline is told apart where it fires. Every failure here is a setup
 /// fault, not a trap.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a converter `map_err` takes by name, shaped as `From` is"
+)]
 pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
     SetupError::Dead(format!("instantiate: {err}"))
 }

@@ -59,7 +59,7 @@ impl Spans {
 
     /// Answer `exit`, sent at dispatch `frame`, writing it when it closes
     /// the innermost span at the frame that opened it.
-    pub(super) fn exit(&mut self, frame: u32, exit: SpanExit<'_>) -> CallReply {
+    pub(super) fn exit(&mut self, frame: u32, exit: &SpanExit<'_>) -> CallReply {
         if let Some(recorder) = trace::recorder() {
             let innermost = self
                 .open_spans
@@ -68,7 +68,7 @@ impl Spans {
             if !innermost {
                 recorder.count_dropped();
             } else if let Some(span_id) = self.open_spans.pop().and_then(|span| span.span_id) {
-                recorder.exit(span_id, &payload_of(&exit));
+                recorder.exit(span_id, &payload_of(exit));
             }
         }
         CallReply::Ok(Vec::new())
@@ -211,7 +211,7 @@ mod tests {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(
                 0,
-                exit(
+                &exit(
                     id,
                     vec![
                         ("a", FieldValue::Text(&long)),
@@ -241,7 +241,7 @@ mod tests {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(
                 0,
-                SpanExit {
+                &SpanExit {
                     dropped_fields: 2,
                     ..exit(id, vec![("a", FieldValue::Integer(1))])
                 },
@@ -262,7 +262,7 @@ mod tests {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             buffer.enter("service:call", None, &[]);
             buffer.enter("service:yield", None, &[]);
-            spans.exit(1, exit(id, Vec::new()));
+            spans.exit(1, &exit(id, Vec::new()));
         });
         let exits: Vec<_> = trace
             .events
@@ -292,7 +292,7 @@ mod tests {
         let trace = recorded(|spans, _| {
             let outer = id_of(spans.enter(0, SpanEntry { label: "outer" }));
             spans.enter(0, SpanEntry { label: "inner" });
-            spans.exit(0, exit(outer, Vec::new()));
+            spans.exit(0, &exit(outer, Vec::new()));
         });
         assert!(
             trace
@@ -318,7 +318,7 @@ mod tests {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
                 spans.exit(
                     0,
-                    SpanExit {
+                    &SpanExit {
                         id,
                         exception: Some(("RuntimeError", message)),
                         fields: vec![("a", FieldValue::Text(&field))],
@@ -360,7 +360,7 @@ mod tests {
         let fields = vec![("", FieldValue::Nil); 10_000];
         let trace = recorded(|spans, _| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
-            spans.exit(0, exit(id, fields));
+            spans.exit(0, &exit(id, fields));
         });
         let kept = MAX_FIELD_BYTES / size_of::<(Key, Value)>();
         assert_eq!(
@@ -388,7 +388,7 @@ mod tests {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
                 spans.exit(
                     0,
-                    exit(
+                    &exit(
                         id,
                         vec![("rows", FieldValue::Integer(2)), (key, FieldValue::Nil)],
                     ),

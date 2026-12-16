@@ -145,6 +145,10 @@ fn to_protocol(protocol: Option<Value>) -> Result<IpProtocol, MagnusError> {
 
 /// `hold(name) { ... }`: the name answers no lookup until the block
 /// returns or raises.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "magnus converts a Ruby argument to an owned value, having no borrowed str to give"
+)]
 fn hold(ruby: &Ruby, rb_self: &MockNet, name: String) -> Result<Value, MagnusError> {
     if !ruby.block_given() {
         return Err(MagnusError::new(
@@ -158,6 +162,10 @@ fn hold(ruby: &Ruby, rb_self: &MockNet, name: String) -> Result<Value, MagnusErr
 
 /// `pair(address, port)`: the Host App's end of a pair as a TCPSocket, whose
 /// other end the next TCP dial to the address takes.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "magnus converts a Ruby argument to an owned value, having no borrowed str to give"
+)]
 fn pair(ruby: &Ruby, rb_self: &MockNet, address: String, port: u16) -> Result<Value, MagnusError> {
     let host = rb_self
         .0

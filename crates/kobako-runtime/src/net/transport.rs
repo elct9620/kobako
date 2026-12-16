@@ -75,7 +75,7 @@ impl Connector {
         let target = match host {
             Host::Address(ip) => Target::Address(ip),
             Host::Name(name) => Target::Named {
-                lookup: NameLookup::start_holding(resolver.clone(), name.clone(), place.clone()),
+                lookup: NameLookup::start_holding(&**resolver, name.clone(), place.clone()),
                 name,
             },
         };

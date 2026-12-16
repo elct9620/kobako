@@ -83,7 +83,7 @@ impl NameLookup {
     /// temporary failure, asking no resolver. A recorded run traces the
     /// guest's query as `net:name_lookup` until it answers.
     pub(crate) fn start(
-        resolver: Arc<dyn Resolver>,
+        resolver: &dyn Resolver,
         name: String,
         open_connections: &Arc<OpenConnections>,
         budget: &ConnectionBudget,
@@ -121,7 +121,7 @@ impl NameLookup {
     /// holds the place until it answers or the lookup drops and cancels it,
     /// so a lookup nobody waits for gives its place back at once.
     pub(crate) fn start_holding(
-        resolver: Arc<dyn Resolver>,
+        resolver: &dyn Resolver,
         name: String,
         place: Arc<Place>,
     ) -> Arc<Self> {
@@ -130,7 +130,7 @@ impl NameLookup {
 
     /// As `start_holding`, closing `span` with the answer as it arrives.
     fn query(
-        resolver: Arc<dyn Resolver>,
+        resolver: &dyn Resolver,
         name: String,
         place: Arc<Place>,
         span: Option<Span>,
@@ -306,8 +306,7 @@ mod tests {
         let invocation = OpenConnections::new(Some(1));
         let process = OpenConnections::new(Some(1));
         let place = try_charge_within(&invocation, &process).expect("both counts have room");
-        let lookup =
-            NameLookup::start_holding(resolver.clone(), "slow.test".into(), Arc::new(place));
+        let lookup = NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(place));
         drop(lookup);
         assert_eq!(
             (
@@ -330,7 +329,7 @@ mod tests {
         let recorder: Arc<dyn Recorder> = buffer.clone();
         crate::sched::run_task(None, None, Some(recorder), || {
             let lookup = NameLookup::start(
-                Arc::new(StallsLookups::new(started)),
+                &StallsLookups::new(started),
                 "slow.test".into(),
                 &OpenConnections::new(None),
                 &ConnectionBudget::new(None),
@@ -389,7 +388,7 @@ mod tests {
             release: Arc::new(Mutex::new(released)),
         });
         let asking = std::thread::spawn(move || {
-            let lookup = NameLookup::start_holding(resolver, "slow.test".into(), Arc::new(place));
+            let lookup = NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(place));
             while lookup.answer().is_none() {}
         });
         polled

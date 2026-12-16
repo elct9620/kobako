@@ -35,7 +35,7 @@ mod frame;
 use std::io;
 
 use kobako::msgpack::Arguments;
-use kobako_codec::msgpack::{from_slice, to_vec, Decode, Encode, Error};
+use kobako_codec::msgpack::{from_slice, to_vec, Decode, Encode};
 
 const LIST_KINDS: u8 = b'?';
 
@@ -88,7 +88,7 @@ fn answer(kind: u8, body: &[u8]) -> Result<Vec<u8>, String> {
 fn roundtrip_as<T: Decode + Encode>(body: &[u8]) -> Result<Vec<u8>, String> {
     from_slice::<T>(body)
         .and_then(|value| to_vec(&value))
-        .map_err(stringify)
+        .map_err(|e| e.to_string())
 }
 
 fn list_kinds() -> Vec<u8> {
@@ -98,8 +98,4 @@ fn list_kinds() -> Vec<u8> {
         .collect::<Vec<_>>()
         .join("\n")
         .into_bytes()
-}
-
-fn stringify(e: Error) -> String {
-    e.to_string()
 }

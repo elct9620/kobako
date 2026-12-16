@@ -587,6 +587,7 @@ fn socket_recv(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
 
 /// How a receive past the buffer reads: whether it waits, and whether it
 /// answers the sender too.
+#[derive(Clone, Copy)]
 pub(super) struct PastBuffer {
     wait: Wait,
     exception: bool,

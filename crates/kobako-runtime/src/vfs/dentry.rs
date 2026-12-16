@@ -303,8 +303,9 @@ impl Dentry {
     /// `d_instantiate` hangs a root or a pseudo dentry on `i_dentry` under
     /// `i_lock`.
     pub(crate) fn instantiate(&self, inode: Arc<Inode>) {
-        let mut held = inode.dentry();
-        self.__instantiate(inode.clone(), &mut held);
+        let locked = Arc::clone(&inode);
+        let mut held = locked.dentry();
+        self.__instantiate(inode, &mut held);
     }
 
     /// Record `inode` here unless the dentry already names something, a

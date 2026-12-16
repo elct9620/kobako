@@ -169,8 +169,8 @@ mod tests {
     }
 
     /// A value-carrying Yield Reply arm over a codec-encoded payload.
-    fn arm(make: fn(Vec<u8>) -> YieldReply, value: Value) -> YieldReply {
-        make(to_vec(&value).unwrap())
+    fn arm(make: fn(Vec<u8>) -> YieldReply, value: &Value) -> YieldReply {
+        make(to_vec(value).unwrap())
     }
 
     /// A Handle-table entry for the chaining tests: answers `label`
@@ -619,8 +619,8 @@ mod tests {
     fn yield_results_flow_back_through_the_receiver_value() {
         let req = block_request("yield_each", vec![Value::Int(1), Value::Int(2)]);
         let mut yielder = RepliesFromScript::from_replies(vec![
-            arm(YieldReply::Ok, Value::Int(10)),
-            arm(YieldReply::Ok, Value::Int(20)),
+            arm(YieldReply::Ok, &Value::Int(10)),
+            arm(YieldReply::Ok, &Value::Int(20)),
         ]);
         assert_eq!(
             roundtrip_with(&req, &mut yielder),
@@ -636,7 +636,7 @@ mod tests {
             vec![Value::Int(1), Value::Int(2), Value::Int(3)],
         );
         let mut yielder = RepliesFromScript::from_replies(vec![
-            arm(YieldReply::Ok, Value::Int(10)),
+            arm(YieldReply::Ok, &Value::Int(10)),
             YieldReply::Break,
         ]);
         assert_eq!(
@@ -668,7 +668,7 @@ mod tests {
         let req = block_request("yield_after_break", vec![]);
         let mut yielder = RepliesFromScript::from_replies(vec![
             YieldReply::Break,
-            arm(YieldReply::Ok, Value::Int(7)),
+            arm(YieldReply::Ok, &Value::Int(7)),
         ]);
         let answer = roundtrip_with(&req, &mut yielder);
         assert_eq!(

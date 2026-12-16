@@ -509,6 +509,10 @@ impl Runtime {
     /// The only Ruby-facing constructor, so Engine and Module are never
     /// visible to Ruby. Every option is a required keyword, as
     /// `DEFAULT_OPTIONS` holds each.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "magnus converts a Ruby argument to an owned value, having no borrowed str to give"
+    )]
     fn from_path(path: String, options: RHash) -> Result<Self, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let limits = to_limits(&ruby, options)?;

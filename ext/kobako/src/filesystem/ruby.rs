@@ -153,7 +153,7 @@ fn ask_or<T>(
             return fallback;
         }
         answer(&ruby, object).map_err(|err| match run::hold(&ruby, err) {
-            Err(err) => to_error(&ruby, err),
+            Err(err) => to_error(&ruby, &err),
             // The invocation ends before the guest reads this.
             Ok(()) => Errno::Other(String::new()),
         })
@@ -190,12 +190,12 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 /// What the nearest Ruby `Errno` class of `err` stands for; anything else is
 /// `Other`, which the runtime answers as `EIO`, keeping the exception, as the
 /// run's trace names one, for the host app alone.
-fn to_error(ruby: &Ruby, err: MagnusError) -> Errno {
+fn to_error(ruby: &Ruby, err: &MagnusError) -> Errno {
     err.value()
         .and_then(|exception| errno_of(exception.class()))
         .unwrap_or_else(|| {
             Errno::Other(
-                exception_of(ruby, &err)
+                exception_of(ruby, err)
                     .map(|exception| format!("{}: {}", exception.class, exception.message))
                     .unwrap_or_default(),
             )

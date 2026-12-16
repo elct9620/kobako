@@ -2,6 +2,7 @@
 //! or a comment never reads as a group or a reference.
 
 /// One meaningful stretch of a pattern's source.
+#[derive(Clone, Copy)]
 pub(super) enum Piece<'a> {
     Text(&'a str),
     /// A comment, which no later text may fall into.

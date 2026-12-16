@@ -244,7 +244,7 @@ impl OverlayFs {
         let mut work = None;
         let creator_cred = Cred::new(Vec::new());
         if let Some(upper) = upper {
-            let root = OverlayPath::root(&upper, &creator_cred);
+            let root = OverlayPath::root(upper, &creator_cred);
             roots[UPPER] = Some(ovl_workdir_create(&root, UPPERDIR)?);
             let workdir = ovl_workdir_create(&root, WORKDIR)?;
             for entry in workdir.entries()? {
@@ -254,7 +254,7 @@ impl OverlayFs {
         }
         roots.extend(
             lower
-                .iter()
+                .into_iter()
                 .map(|layer| Some(OverlayPath::root(layer, &creator_cred))),
         );
         Ok(Self {

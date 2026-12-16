@@ -69,7 +69,7 @@ impl Kobako {
                     let name = std::ffi::CString::new(path.as_str())
                         .map_err(|_| InstallError::NulInName)?;
                     mrb.define_class(name.as_c_str(), object_class)
-                        .map_err(|e| install_error(mrb, object_class, &name, e))?
+                        .map_err(|e| install_error(mrb, object_class, &name, &e))?
                 }
                 Some((prefix, leaf)) => {
                     let module = match namespaces.iter().find(|(other, _)| *other == prefix) {
@@ -84,7 +84,7 @@ impl Kobako {
                         std::ffi::CString::new(leaf).map_err(|_| InstallError::NulInName)?;
                     module
                         .define_class(mrb, leaf_cstr.as_c_str(), object_class)
-                        .map_err(|e| install_error(mrb, module, &leaf_cstr, e))?
+                        .map_err(|e| install_error(mrb, module, &leaf_cstr, &e))?
                 }
             };
             self.extend_proxy(mrb, class)?;
@@ -100,13 +100,13 @@ impl Kobako {
         let first_cstr = std::ffi::CString::new(first).map_err(|_| InstallError::NulInName)?;
         let mut module = mrb
             .define_module(first_cstr.as_c_str())
-            .map_err(|e| install_error(mrb, mrb.class_object(), &first_cstr, e))?;
+            .map_err(|e| install_error(mrb, mrb.class_object(), &first_cstr, &e))?;
         for segment in segments {
             let segment_cstr =
                 std::ffi::CString::new(segment).map_err(|_| InstallError::NulInName)?;
             module = module
                 .define_module(mrb, segment_cstr.as_c_str())
-                .map_err(|e| install_error(mrb, module, &segment_cstr, e))?;
+                .map_err(|e| install_error(mrb, module, &segment_cstr, &e))?;
         }
         Ok(module)
     }
@@ -129,7 +129,7 @@ fn install_error(
     mrb: &Mrb,
     parent: impl beni::Module,
     name: &std::ffi::CStr,
-    err: beni::Error,
+    err: &beni::Error,
 ) -> InstallError {
     if parent.const_defined_at(mrb, name) {
         InstallError::AlreadyDefined(name.to_string_lossy().into_owned())

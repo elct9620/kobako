@@ -138,7 +138,7 @@ impl Bind {
             identity.is_none()
                 || dir
                     .dir_metadata()
-                    .is_ok_and(|found| Identity::of(&to_kstat(found)) == identity)
+                    .is_ok_and(|found| Identity::of(&to_kstat(&found)) == identity)
         };
         FIDS.make_room();
         let dir = walk::walk(&above, &names)?;
@@ -172,7 +172,7 @@ impl Bind {
         create: bool,
     ) -> Result<Box<dyn FileOperations>, Errno> {
         let file = self.at(dentry, |dir, name| open_in(dir, name, how, create))?;
-        let kstat = to_kstat(cap_std::fs::Metadata::from_file(&file).map_err(to_error)?);
+        let kstat = to_kstat(&cap_std::fs::Metadata::from_file(&file).map_err(to_error)?);
         match dentry.inode().map(|inode| inode.identity()) {
             None => dentry.add(Some(Inode::new(
                 &kstat,
@@ -217,7 +217,7 @@ impl Bind {
         });
         match (outcome, inode) {
             (Ok(metadata), Some(inode)) => {
-                let stat = to_kstat(metadata);
+                let stat = to_kstat(&metadata);
                 Ok(Identity::of(&stat) == inode.identity() && stat.file_type == inode.file_type())
             }
             (Ok(_), None) => Ok(false),
@@ -296,6 +296,10 @@ fn file_index_to_ino(file_index: u64) -> u64 {
 /// no `..`, so that refusal only says a move carried the name out of the
 /// directory as it was opened, as `complete_walk` answers EXDEV, and nothing
 /// stands at it now.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a converter `map_err` takes by name, shaped as `From` is"
+)]
 fn to_error(err: io::Error) -> Errno {
     match err.kind() {
         io::ErrorKind::PermissionDenied if err.raw_os_error().is_none() => Errno::NotFound,
@@ -343,7 +347,7 @@ fn to_special_file_type(_host: cap_std::fs::FileType) -> FileType {
 /// its identity, link count, and times everywhere. Windows names the
 /// identity by volume and file index, which cap-std reads from the handle
 /// each of its stats opens, and keeps no time an entry's status changed.
-fn to_kstat(metadata: cap_std::fs::Metadata) -> Kstat {
+fn to_kstat(metadata: &cap_std::fs::Metadata) -> Kstat {
     let file_type = to_file_type(metadata.file_type());
     let size = metadata.len();
     #[cfg(unix)]
@@ -556,7 +560,7 @@ impl FileSystemType for Bind {
     /// the attached fid, and a host that cannot answer makes no instance.
     fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
         sb.set_default_d_op(self.clone());
-        let root = to_kstat(self.root.dir_metadata().map_err(to_error)?);
+        let root = to_kstat(&self.root.dir_metadata().map_err(to_error)?);
         sb.d_make_root(Inode::new(&root, self));
         Ok(())
     }
@@ -592,7 +596,7 @@ struct BindLink(Bind);
 /// What an entry standing at its name in the directory above reports.
 fn stat_at(bind: &Bind, dentry: &Dentry) -> Result<Kstat, Errno> {
     bind.at(dentry, |dir, name| {
-        Ok(to_kstat(dir.symlink_metadata(name).map_err(to_error)?))
+        Ok(to_kstat(&dir.symlink_metadata(name).map_err(to_error)?))
     })
 }
 
@@ -602,7 +606,7 @@ impl InodeOperations for BindRegular {
     fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
         match v9fs_fid_find_inode(dentry, false) {
             Some(file) => Ok(to_kstat(
-                cap_std::fs::Metadata::from_file(&file).map_err(to_error)?,
+                &cap_std::fs::Metadata::from_file(&file).map_err(to_error)?,
             )),
             None => stat_at(&self.0, dentry),
         }
@@ -670,7 +674,7 @@ impl InodeOperations for Bind {
     /// it moves and keeps its inode taken while it is open.
     fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
         Ok(to_kstat(
-            self.fid_lookup(dentry)?.dir_metadata().map_err(to_error)?,
+            &self.fid_lookup(dentry)?.dir_metadata().map_err(to_error)?,
         ))
     }
 
@@ -692,7 +696,7 @@ impl InodeOperations for Bind {
             let stored_name = lookup::lookup(dir, name)?;
             match dir.symlink_metadata(&stored_name).map_err(to_error) {
                 Ok(metadata) => {
-                    let stat = to_kstat(metadata);
+                    let stat = to_kstat(&metadata);
                     let ops: Arc<dyn InodeOperations> = match stat.file_type {
                         FileType::Dir => Arc::new(self.clone()),
                         FileType::Symlink => Arc::new(BindLink(self.clone())),
@@ -752,7 +756,7 @@ impl InodeOperations for Bind {
             dir.create_dir(name).map_err(to_error)?;
             dir.symlink_metadata(name).map_err(to_error)
         })?;
-        dentry.add(Some(Inode::new(&to_kstat(made), Arc::new(self.clone()))));
+        dentry.add(Some(Inode::new(&to_kstat(&made), Arc::new(self.clone()))));
         Ok(())
     }
 

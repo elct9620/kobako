@@ -168,7 +168,7 @@ impl GuestYielder {
             })
             .map_err(|t| {
                 self.block_run.take().map_or_else(
-                    || crate::errors::from_trap(&ruby, t),
+                    || crate::errors::from_trap(&ruby, &t),
                     |escape| escape.into_error(),
                 )
             })?;

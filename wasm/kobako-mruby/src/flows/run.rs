@@ -28,11 +28,11 @@
 
 use kobako_transport::envelope::{Outcome, Panic, Preamble, Run, UNDEFINED_ENTRYPOINT_ERROR};
 
-pub(crate) fn run<G: crate::MrbGuest>(preamble: Preamble, run: Run) -> Outcome {
-    call_entrypoint::<G>(&preamble, run).unwrap_or_else(Outcome::Panic)
+pub(crate) fn run<G: crate::MrbGuest>(preamble: &Preamble, run: &Run) -> Outcome {
+    call_entrypoint::<G>(preamble, run).unwrap_or_else(Outcome::Panic)
 }
 
-fn call_entrypoint<G: crate::MrbGuest>(preamble: &Preamble, run: Run) -> Result<Outcome, Panic> {
+fn call_entrypoint<G: crate::MrbGuest>(preamble: &Preamble, run: &Run) -> Result<Outcome, Panic> {
     use super::{boot, panic};
     use crate::codec::PayloadCodec;
     use beni::{Module, ReprValue};

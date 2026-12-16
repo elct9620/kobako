@@ -721,7 +721,7 @@ impl Exchange {
     /// released and its connection closed, and a full count answers
     /// `ConnectionLimitReached`.
     pub(crate) fn start(
-        seam: Arc<dyn Outbound>,
+        seam: &dyn Outbound,
         request: OutgoingRequest,
         connector_for: impl FnOnce(Arc<Place>) -> Result<Connector, HttpError>,
         open_connections: &Arc<OpenConnections>,

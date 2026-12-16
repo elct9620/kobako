@@ -107,9 +107,9 @@ impl MemoryBudget {
     /// allowed it, so what the run holds counts no memory it never had, as
     /// `page_counter_cancel` gives a charge back. The peak keeps it, as the
     /// watermark the charge raised stays.
-    pub fn cancel_growth(&self, charge: GrowthCharge) {
+    pub fn cancel_growth(&self, GrowthCharge { bytes }: GrowthCharge) {
         let mut state = self.state();
-        state.growth = state.growth.saturating_sub(charge.bytes);
+        state.growth = state.growth.saturating_sub(bytes);
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {

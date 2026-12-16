@@ -938,7 +938,7 @@ impl<'a> FunctionBody<'a> {
     }
 
     /// Bind `expr` to a fresh name, so each operand is read once.
-    fn bind(&mut self, expr: String) -> String {
+    fn bind(&mut self, expr: &str) -> String {
         let name = self.tmp();
         let _ = writeln!(self.src, "let {name} = {expr};");
         name
@@ -987,7 +987,7 @@ impl Bindgen for FunctionBody<'_> {
                     operands[0],
                     to_offset(o)
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::I32Load8U { offset: o } => {
                 let e = format!(
@@ -995,7 +995,7 @@ impl Bindgen for FunctionBody<'_> {
                     operands[0],
                     to_offset(o)
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::I32Load16U { offset: o } => {
                 let e = format!(
@@ -1003,7 +1003,7 @@ impl Bindgen for FunctionBody<'_> {
                     operands[0],
                     to_offset(o)
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::I32Store { offset: o }
             | Instruction::PointerStore { offset: o }
@@ -1060,14 +1060,14 @@ impl Bindgen for FunctionBody<'_> {
                     operands[0],
                     operands[1]
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::StringLift => {
                 let e = format!(
                     "{abi}::load_string(&mut caller, &mut fuel, {}, {})?",
                     operands[0], operands[1]
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::ListCanonLower { element, .. } => {
                 let (ptr, len) = (self.tmp(), self.tmp());
@@ -1131,7 +1131,7 @@ impl Bindgen for FunctionBody<'_> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 let e = format!("{} {{ {fields} }}", self.rust_type_of(*ty));
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::RecordLower { record, ty, .. } => {
                 let names = record.fields.iter().map(|_| self.tmp()).collect::<Vec<_>>();
@@ -1152,7 +1152,7 @@ impl Bindgen for FunctionBody<'_> {
             }
             Instruction::TupleLift { .. } => {
                 let e = format!("({},)", operands.join(", "));
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::TupleLower { tuple, .. } => {
                 let names = tuple.types.iter().map(|_| self.tmp()).collect::<Vec<_>>();
@@ -1165,7 +1165,7 @@ impl Bindgen for FunctionBody<'_> {
                     Handle::Borrow(r) => ("lift_handle", r),
                 };
                 let path = type_path_of(resolve, definition_of(resolve, *r));
-                let lifted = self.bind(format!(
+                let lifted = self.bind(&format!(
                     "caller.data_mut().{lift}({path}({} as u32))?",
                     operands[0]
                 ));
@@ -1184,7 +1184,7 @@ impl Bindgen for FunctionBody<'_> {
                     "match {} {{ {arms} _ => return Err({abi}::invalid(\"enum discriminant\")) }}",
                     operands[0]
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::EnumLower { enum_, ty, .. } => {
                 let name = self.rust_type_of(*ty);
@@ -1214,7 +1214,7 @@ impl Bindgen for FunctionBody<'_> {
                     "match {} {{ {arms} _ => return Err({abi}::invalid(\"variant discriminant\")) }}",
                     operands[0]
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::VariantLower {
                 variant,
@@ -1241,7 +1241,7 @@ impl Bindgen for FunctionBody<'_> {
                     "match {} {{ 0 => {{ {}; None }}, 1 => Some({}), _ => return Err({abi}::invalid(\"option discriminant\")) }}",
                     operands[0], blocks[0], blocks[1]
                 );
-                results.push(self.bind(e));
+                results.push(self.bind(&e));
             }
             Instruction::OptionLower { results: types, .. } => {
                 let blocks = self.take_blocks(2);
@@ -1264,7 +1264,7 @@ impl Bindgen for FunctionBody<'_> {
                     None => format!("caller.data_mut().{}({args})?", self.method),
                 };
                 let answered = match func.result {
-                    Some(_) => Some(self.bind(call)),
+                    Some(_) => Some(self.bind(&call)),
                     None => {
                         let _ = writeln!(self.src, "{call};");
                         None

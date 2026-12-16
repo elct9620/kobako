@@ -73,7 +73,7 @@ pub trait MrbGuest {
     where
         Self: Sized,
     {
-        flows::eval::<Self>(preamble, source)
+        flows::eval::<Self>(&preamble, &source)
     }
 
     /// The `run` operation — calls the entrypoint the host's Run names
@@ -82,7 +82,7 @@ pub trait MrbGuest {
     where
         Self: Sized,
     {
-        flows::run::<Self>(preamble, run)
+        flows::run::<Self>(&preamble, &run)
     }
 
     /// The `yield` operation — host-initiated re-entry into the block of
@@ -101,7 +101,7 @@ pub trait MrbGuest {
     where
         Self: Sized,
     {
-        flows::compile::<Self>(preamble)
+        flows::compile::<Self>(&preamble)
     }
 
     /// The `main` operation — runs the guest as a process from the
@@ -110,7 +110,7 @@ pub trait MrbGuest {
     where
         Self: Sized,
     {
-        flows::main::<Self>(preamble)
+        flows::main::<Self>(&preamble)
     }
 
     /// Bake the canonical boot state — the VM, the Kobako runtime, and the

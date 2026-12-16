@@ -13,7 +13,7 @@ use rmp::decode::{MarkerReadError, NumValueReadError, ValueReadError};
 /// Non-exhaustive: an embedder matches this to word its own report, and a
 /// later way these bytes can be wrong must not break the wordings already
 /// written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     Truncated,

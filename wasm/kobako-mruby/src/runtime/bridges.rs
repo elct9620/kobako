@@ -75,7 +75,7 @@ fn exception(
 /// The helper reads the call frame itself, so a caller must not have
 /// consumed the arglist before reaching it.
 fn forward_to_dispatch(
-    kobako: super::Kobako,
+    kobako: &super::Kobako,
     target: kobako_transport::envelope::Target<'_>,
 ) -> Result<Value, beni::Error> {
     use crate::refusal::Position;
@@ -105,9 +105,9 @@ fn forward_to_dispatch(
     // An argument (or kwargs value) with no representation in this guest's
     // schema is rejected at the dispatch call site rather than coerced to
     // an Object#to_s string, uniform with the return / yield rejection.
-    let payload = match codec_slot::get().encode_call_arguments(&kobako, &rest, kwargs_hash) {
+    let payload = match codec_slot::get().encode_call_arguments(kobako, &rest, kwargs_hash) {
         Ok(payload) => payload,
-        Err(err) => return Err(refusal(&kobako, Position::CallArguments, err)),
+        Err(err) => return Err(refusal(kobako, Position::CallArguments, err)),
     };
 
     // The block parks for the call's duration inside `dispatch`, so every
@@ -120,9 +120,9 @@ fn forward_to_dispatch(
     match answer {
         // A dispatch return value the guest's codec cannot read raises in
         // the calling guest code.
-        Ok(body) => match codec_slot::get().decode_reply_value(&kobako, &body) {
+        Ok(body) => match codec_slot::get().decode_reply_value(kobako, &body) {
             Ok(value) => Ok(value),
-            Err(err) => Err(refusal(&kobako, Position::ReplyValue, err)),
+            Err(err) => Err(refusal(kobako, Position::ReplyValue, err)),
         },
         // The fault arm is the normal path for a Service raising. The
         // envelope typed it, so there is nothing left to decode and no
@@ -212,7 +212,7 @@ pub(crate) fn proxy_method_missing(
         return Err(no_target(mrb, self_));
     };
 
-    forward_to_dispatch(kobako, target)
+    forward_to_dispatch(&kobako, target)
 }
 
 fn no_target(mrb: &Mrb, self_: Value) -> beni::Error {

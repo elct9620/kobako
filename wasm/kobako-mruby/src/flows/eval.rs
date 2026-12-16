@@ -16,8 +16,8 @@
 
 use kobako_transport::envelope::{Outcome, Panic, Preamble};
 
-pub(crate) fn eval<G: crate::MrbGuest>(preamble: Preamble, source: Vec<u8>) -> Outcome {
-    evaluate::<G>(&preamble, &source).unwrap_or_else(Outcome::Panic)
+pub(crate) fn eval<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Outcome {
+    evaluate::<G>(preamble, source).unwrap_or_else(Outcome::Panic)
 }
 
 fn evaluate<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Result<Outcome, Panic> {

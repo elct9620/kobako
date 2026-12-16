@@ -147,7 +147,7 @@ impl UdpSock {
         // The guest's own setsockopt already took the hop limit, so a host
         // socket refusing it as it dials is no part of the connect's
         // outcome, as a TCP dial leaves it out.
-        let _ = set_hop_limit(SockRef::from(&host), self.state().inet.uc_ttl);
+        let _ = set_hop_limit(&SockRef::from(&host), self.state().inet.uc_ttl);
         let mut socket = mio::net::UdpSocket::from_std(host);
         let ready: Weak<dyn Ready> = self.this.clone();
         let registration = reactor

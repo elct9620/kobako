@@ -23,8 +23,8 @@ use crate::runtime::Kobako;
 /// The status of a run that named no program.
 const NO_PROGRAM: i64 = 2;
 
-pub(crate) fn main<G: crate::MrbGuest>(preamble: Preamble) -> Outcome {
-    run_process::<G>(&preamble).unwrap_or_else(Outcome::Panic)
+pub(crate) fn main<G: crate::MrbGuest>(preamble: &Preamble) -> Outcome {
+    run_process::<G>(preamble).unwrap_or_else(Outcome::Panic)
 }
 
 /// What the arguments ask: the program and the name it runs under, and

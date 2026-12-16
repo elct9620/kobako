@@ -483,8 +483,8 @@ mod tests {
     // the encoder wrote, so the test value tree rides in as a fixture.
     use crate::msgpack::codec::value::{self, ReadValue, Value};
 
-    fn roundtrip(v: Value) -> Value {
-        let bytes = encode(&v);
+    fn roundtrip(v: &Value) -> Value {
+        let bytes = encode(v);
         let mut dec = Decoder::new(&bytes);
         let out = dec.read_value().expect("decode");
         assert!(dec.is_at_end(), "decoder must consume all bytes");
@@ -542,7 +542,7 @@ mod tests {
         for _ in 0..MAX_NESTING_DEPTH {
             v = Value::Array(vec![v]);
         }
-        assert_eq!(roundtrip(v.clone()), v);
+        assert_eq!(roundtrip(&v), v);
     }
 
     // @behavior WP-034
@@ -603,9 +603,9 @@ mod tests {
     // @behavior WP-009 WP-010 WP-011
     #[test]
     fn nil_and_both_bools_survive_a_round_trip() {
-        assert_eq!(roundtrip(Value::Nil), Value::Nil);
-        assert_eq!(roundtrip(Value::Bool(true)), Value::Bool(true));
-        assert_eq!(roundtrip(Value::Bool(false)), Value::Bool(false));
+        assert_eq!(roundtrip(&Value::Nil), Value::Nil);
+        assert_eq!(roundtrip(&Value::Bool(true)), Value::Bool(true));
+        assert_eq!(roundtrip(&Value::Bool(false)), Value::Bool(false));
     }
 
     // @behavior WP-012 WP-013 WP-014
@@ -637,16 +637,16 @@ mod tests {
             0x1_0000_0000,
         ];
         for &n in cases {
-            assert_eq!(roundtrip(Value::Int(n)), Value::Int(n), "Int({})", n);
+            assert_eq!(roundtrip(&Value::Int(n)), Value::Int(n), "Int({})", n);
         }
     }
 
     // @behavior WP-080 WP-081
     #[test]
     fn a_round_trip_keeps_a_uint_only_above_the_i64_range() {
-        assert_eq!(roundtrip(Value::UInt(u64::MAX)), Value::UInt(u64::MAX));
+        assert_eq!(roundtrip(&Value::UInt(u64::MAX)), Value::UInt(u64::MAX));
         assert_eq!(
-            roundtrip(Value::UInt(i64::MAX as u64)),
+            roundtrip(&Value::UInt(i64::MAX as u64)),
             Value::Int(i64::MAX)
         );
     }
@@ -654,27 +654,27 @@ mod tests {
     // @behavior WP-016
     #[test]
     fn zero_and_the_infinities_survive_a_round_trip() {
-        match roundtrip(Value::Float(0.0)) {
+        match roundtrip(&Value::Float(0.0)) {
             Value::Float(f) => {
                 assert_eq!(f, 0.0);
                 assert!(f.is_sign_positive());
             }
             other => panic!("unexpected: {:?}", other),
         }
-        match roundtrip(Value::Float(-0.0)) {
+        match roundtrip(&Value::Float(-0.0)) {
             Value::Float(f) => assert_eq!(f, 0.0),
             other => panic!("unexpected: {:?}", other),
         }
-        match roundtrip(Value::Float(f64::INFINITY)) {
+        match roundtrip(&Value::Float(f64::INFINITY)) {
             Value::Float(f) => assert!(f.is_infinite() && f.is_sign_positive()),
             other => panic!("unexpected: {:?}", other),
         }
-        match roundtrip(Value::Float(f64::NEG_INFINITY)) {
+        match roundtrip(&Value::Float(f64::NEG_INFINITY)) {
             Value::Float(f) => assert!(f.is_infinite() && f.is_sign_negative()),
             other => panic!("unexpected: {:?}", other),
         }
         assert_eq!(
-            roundtrip(Value::Float(std::f64::consts::PI)),
+            roundtrip(&Value::Float(std::f64::consts::PI)),
             Value::Float(std::f64::consts::PI)
         );
     }
@@ -682,7 +682,7 @@ mod tests {
     // @behavior WP-017
     #[test]
     fn nan_survives_a_round_trip() {
-        match roundtrip(Value::Float(f64::NAN)) {
+        match roundtrip(&Value::Float(f64::NAN)) {
             Value::Float(f) => assert!(f.is_nan()),
             other => panic!("unexpected: {:?}", other),
         }
@@ -691,7 +691,7 @@ mod tests {
     // @behavior WP-099
     #[test]
     fn negative_zero_keeps_its_sign_through_a_round_trip() {
-        match roundtrip(Value::Float(-0.0)) {
+        match roundtrip(&Value::Float(-0.0)) {
             Value::Float(f) => assert!(f.is_sign_negative()),
             other => panic!("unexpected: {:?}", other),
         }
@@ -713,7 +713,7 @@ mod tests {
             "🌸 cherry blossom".to_string(),
         ];
         for s in cases {
-            assert_eq!(roundtrip(Value::Str(s.clone())), Value::Str(s));
+            assert_eq!(roundtrip(&Value::Str(s.clone())), Value::Str(s));
         }
     }
 
@@ -728,28 +728,28 @@ mod tests {
             vec![0xcd; 65_536],
         ];
         for b in cases {
-            assert_eq!(roundtrip(Value::Bin(b.clone())), Value::Bin(b));
+            assert_eq!(roundtrip(&Value::Bin(b.clone())), Value::Bin(b));
         }
     }
 
     // @behavior WP-025 WP-027
     #[test]
     fn an_empty_or_nested_array_survives_a_round_trip() {
-        assert_eq!(roundtrip(Value::Array(vec![])), Value::Array(vec![]));
+        assert_eq!(roundtrip(&Value::Array(vec![])), Value::Array(vec![]));
         let nested = Value::Array(vec![
             Value::Int(1),
             Value::Array(vec![Value::Bool(true), Value::Nil]),
             Value::Str("x".into()),
         ]);
-        assert_eq!(roundtrip(nested.clone()), nested);
+        assert_eq!(roundtrip(&nested), nested);
         let big = Value::Array((0..16).map(Value::Int).collect());
-        assert_eq!(roundtrip(big.clone()), big);
+        assert_eq!(roundtrip(&big), big);
     }
 
     // @behavior WP-029 WP-030 WP-032
     #[test]
     fn an_empty_or_nested_map_survives_a_round_trip() {
-        assert_eq!(roundtrip(Value::Map(vec![])), Value::Map(vec![]));
+        assert_eq!(roundtrip(&Value::Map(vec![])), Value::Map(vec![]));
         let m = Value::Map(vec![
             (Value::Str("a".into()), Value::Int(1)),
             (
@@ -757,11 +757,11 @@ mod tests {
                 Value::Map(vec![(Value::Str("k".into()), Value::Bool(false))]),
             ),
         ]);
-        assert_eq!(roundtrip(m.clone()), m);
+        assert_eq!(roundtrip(&m), m);
         // 16 entries cross the fixmap ceiling into a map 16 frame, so the
         // decoder's wider length arm runs (mirrors the array 16 case above).
         let big = Value::Map((0..16).map(|i| (Value::Int(i), Value::Nil)).collect());
-        assert_eq!(roundtrip(big.clone()), big);
+        assert_eq!(roundtrip(&big), big);
     }
 
     // @behavior WP-038
@@ -783,7 +783,7 @@ mod tests {
             "a".repeat(65_536),
             "蒼時弦也".to_string(),
         ] {
-            assert_eq!(roundtrip(Value::Sym(name.clone())), Value::Sym(name));
+            assert_eq!(roundtrip(&Value::Sym(name.clone())), Value::Sym(name));
         }
     }
 
@@ -792,9 +792,9 @@ mod tests {
     fn the_lowest_and_highest_handles_survive_a_round_trip() {
         // Handle id 0 is a wire-violation at the codec layer (caller built
         // an invalid Value); narrow round-trip to legal ids only.
-        assert_eq!(roundtrip(Value::Handle(1)), Value::Handle(1));
+        assert_eq!(roundtrip(&Value::Handle(1)), Value::Handle(1));
         assert_eq!(
-            roundtrip(Value::Handle(MAX_HANDLE_ID)),
+            roundtrip(&Value::Handle(MAX_HANDLE_ID)),
             Value::Handle(MAX_HANDLE_ID)
         );
     }
@@ -813,7 +813,7 @@ mod tests {
                 (Value::Str("blob".into()), Value::Bin(vec![0, 1, 2, 3])),
             ]),
         ]);
-        assert_eq!(roundtrip(v.clone()), v);
+        assert_eq!(roundtrip(&v), v);
     }
 
     // @behavior WP-040

@@ -96,7 +96,7 @@ impl Wasi {
             config.limits.stdout_limit,
             config.limits.stderr_limit,
             config.limits.open_file_limit,
-            prepare_creds(&config.security, config.limits.memory_limit),
+            &prepare_creds(&config.security, config.limits.memory_limit),
             config.profile,
             grants,
         )?;
@@ -115,7 +115,7 @@ impl Wasi {
             config.limits.stdout_limit,
             config.limits.stderr_limit,
             config.limits.open_file_limit,
-            prepare_creds(&config.security, config.limits.memory_limit),
+            &prepare_creds(&config.security, config.limits.memory_limit),
             config.profile,
             &[],
         )
@@ -131,7 +131,7 @@ impl Wasi {
             config.limits.stdout_limit,
             config.limits.stderr_limit,
             config.limits.open_file_limit,
-            prepare_creds(&config.security, config.limits.memory_limit),
+            &prepare_creds(&config.security, config.limits.memory_limit),
             Profile::Hermetic,
             &[],
         )
@@ -147,7 +147,7 @@ impl Wasi {
             Some(0),
             Some(0),
             None,
-            prepare_creds(&[], None),
+            &prepare_creds(&[], None),
             Profile::Hermetic,
             &[],
         )
@@ -167,7 +167,7 @@ impl Wasi {
             None,
             None,
             open_file_limit,
-            prepare_creds(&[], None),
+            &prepare_creds(&[], None),
             Profile::Hermetic,
             &grants,
         )
@@ -180,7 +180,7 @@ impl Wasi {
         stdout_limit: Option<usize>,
         stderr_limit: Option<usize>,
         open_file_limit: Option<usize>,
-        opener: Arc<Cred>,
+        opener: &Cred,
         profile: Profile,
         grants: &[Grant],
     ) -> Result<Self, InvokeError> {

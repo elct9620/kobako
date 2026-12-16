@@ -113,6 +113,10 @@ fn tmpfs_new(args: &[Value]) -> Result<TmpfsFs, MagnusError> {
 
 /// A Filesystem whose instance cannot stand, an `ArgumentError` the Host App
 /// can rescue.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a converter `map_err` takes by name, shaped as `From` is"
+)]
 fn to_instance_error(error: Errno) -> MagnusError {
     let ruby = Ruby::get().expect("Ruby thread");
     MagnusError::new(

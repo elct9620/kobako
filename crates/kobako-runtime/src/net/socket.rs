@@ -7,7 +7,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use socket2::SockRef;
+use socket2::{SockRef, Socket};
 
 use crate::cred::Cred;
 use crate::vfs::{
@@ -418,7 +418,7 @@ impl InetSock {
             SockOpt::Ttl => {
                 let ttl = to_ttl(value)?;
                 if let Some(host) = host {
-                    set_hop_limit(host, ttl).map_err(|err| Errno::from_io_error(&err))?;
+                    set_hop_limit(&host, ttl).map_err(|err| Errno::from_io_error(&err))?;
                 }
                 self.uc_ttl = ttl;
             }
@@ -513,7 +513,7 @@ pub(crate) fn to_ttl(ttl: u32) -> Result<u8, Errno> {
 /// Give the host socket `socket` the hop limit `ttl`, as `IP_TTL` on an IPv4
 /// one and `IPV6_UNICAST_HOPS` on an IPv6 one, since the guest's IPv4 socket
 /// may reach the host over IPv6 and each family keeps its own.
-pub(crate) fn set_hop_limit(socket: SockRef<'_>, ttl: u8) -> io::Result<()> {
+pub(crate) fn set_hop_limit(socket: &Socket, ttl: u8) -> io::Result<()> {
     if socket.local_addr()?.is_ipv6() {
         socket.set_unicast_hops_v6(ttl.into())
     } else {

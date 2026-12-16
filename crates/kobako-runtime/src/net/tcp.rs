@@ -10,7 +10,7 @@ use std::net::{Shutdown, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use socket2::{SockRef, TcpKeepalive};
+use socket2::{SockRef, Socket, TcpKeepalive};
 
 use super::connections::{ConnectionBudget, OpenConnections, Place};
 use super::namespace::Namespace;
@@ -306,7 +306,7 @@ impl TcpSock {
             // The guest's own setsockopt already took each option, so one the
             // host socket refuses as it dials is no part of the connect's
             // outcome, which is what the guest reads.
-            let _ = Self::set_options(SockRef::from(&stream), state);
+            let _ = Self::set_options(&SockRef::from(&stream), state);
             let mut stream = mio::net::TcpStream::from_std(stream);
             let ready: Weak<dyn Ready> = self.this.clone();
             // A connect settles as the host socket turns writable.
@@ -320,7 +320,7 @@ impl TcpSock {
     }
 
     /// Give the host socket `socket` the options the guest set.
-    fn set_options(socket: SockRef<'_>, state: &State) -> io::Result<()> {
+    fn set_options(socket: &Socket, state: &State) -> io::Result<()> {
         socket.set_tcp_keepalive(&state.keepalive.to_params())?;
         socket.set_keepalive(state.keepalive.on)?;
         socket.set_tcp_nodelay(state.nodelay)?;
@@ -612,7 +612,7 @@ impl TcpSock {
         let Some((stream, _)) = &state.host else {
             return Ok(());
         };
-        let outcome = Self::set_options(SockRef::from(stream), &state);
+        let outcome = Self::set_options(&SockRef::from(stream), &state);
         outcome.map_err(|err| {
             (state.keepalive, state.nodelay, state.inet.uc_ttl) = old;
             Errno::from_io_error(&err)

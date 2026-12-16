@@ -1251,18 +1251,18 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
     let options = parts.timeouts.options();
     let (future, early_answer) = match body_stream {
         None => {
-            OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
+            OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, &code))?;
             let future =
-                handle(request, Some(options)).map_err(|code| to_error(mrb, parts, code))?;
+                handle(request, Some(options)).map_err(|code| to_error(mrb, parts, &code))?;
             (future, None)
         }
         Some((stream, body)) => {
             let future =
-                handle(request, Some(options)).map_err(|code| to_error(mrb, parts, code))?;
+                handle(request, Some(options)).map_err(|code| to_error(mrb, parts, &code))?;
             let early_answer = match write_within(&stream, body, parts.timeouts.write) {
                 Ok(true) => {
                     drop(stream);
-                    OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, code))?;
+                    OutgoingBody::finish(out, None).map_err(|code| to_error(mrb, parts, &code))?;
                     None
                 }
                 Ok(false) => return Err(net_error(mrb, c"WriteTimeout", "Net::WriteTimeout")),
@@ -1289,7 +1289,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
     };
     let response = response
         .map_err(|()| io_error("response taken"))?
-        .map_err(|code| to_error(mrb, parts, code))?;
+        .map_err(|code| to_error(mrb, parts, &code))?;
     let status = response.status();
     let carried = parts.response_body && carries_body(status);
     let headers = response.headers().entries();
@@ -1337,7 +1337,7 @@ fn header_error(mrb: &Mrb, name: &str, error: HeaderError) -> Error {
 
 /// What CRuby raises for a request that found no response, wrapped as its
 /// `Net::HTTP#connect` wraps a failed open.
-fn to_error(mrb: &Mrb, parts: &RequestParts<'_>, code: ErrorCode) -> Error {
+fn to_error(mrb: &Mrb, parts: &RequestParts<'_>, code: &ErrorCode) -> Error {
     let (host, port) = (parts.host, parts.port);
     let open_message =
         |detail: &str| format!("Failed to open TCP connection to {host}:{port} ({detail})");

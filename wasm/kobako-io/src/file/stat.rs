@@ -162,13 +162,15 @@ mod raw {
 
     use super::Stat;
 
-    fn report_of(metadata: fs::Metadata) -> Stat {
-        Stat {
-            dev: metadata.dev(),
-            ino: metadata.ino(),
-            nlink: metadata.nlink(),
-            size: metadata.size(),
-            mode: metadata.mode(),
+    impl From<fs::Metadata> for Stat {
+        fn from(metadata: fs::Metadata) -> Self {
+            Self {
+                dev: metadata.dev(),
+                ino: metadata.ino(),
+                nlink: metadata.nlink(),
+                size: metadata.size(),
+                mode: metadata.mode(),
+            }
         }
     }
 
@@ -177,15 +179,15 @@ mod raw {
     }
 
     pub(super) fn stat(path: &CStr) -> io::Result<Stat> {
-        fs::metadata(as_path(path)).map(report_of)
+        fs::metadata(as_path(path)).map(Stat::from)
     }
 
     pub(super) fn lstat(path: &CStr) -> io::Result<Stat> {
-        fs::symlink_metadata(as_path(path)).map(report_of)
+        fs::symlink_metadata(as_path(path)).map(Stat::from)
     }
 
     pub(super) fn fstat(fd: i32) -> io::Result<Stat> {
-        crate::stream::with_file(fd, |file| file.metadata().map(report_of))
+        crate::stream::with_file(fd, |file| file.metadata().map(Stat::from))
     }
 }
 

@@ -160,6 +160,10 @@ fn open_pipe<C, G>(
     Ok((Some(caller), Some(guest)))
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a converter `map_err` takes by name, shaped as `From` is"
+)]
 fn setup_error(err: io::Error) -> Error {
     Error::Setup(SetupError::Intact(format!(
         "the process could not start: {err}"

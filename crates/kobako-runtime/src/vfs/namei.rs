@@ -363,8 +363,8 @@ impl Nameidata {
     /// Step onto the root of `mnt`, or of the topmost mount stacked over it,
     /// keeping where the walk stood, as `__traverse_mounts` follows a mount
     /// point down to what is mounted there, however many stand on it.
-    fn traverse_mounts(&mut self, mnt: Arc<VfsMount>) {
-        let mnt = self.cred.mnt_ns().topmost_overmount(&mnt);
+    fn traverse_mounts(&mut self, mnt: &Arc<VfsMount>) {
+        let mnt = self.cred.mnt_ns().topmost_overmount(mnt);
         let r_seq = mnt.root().rename_lock().read_seqbegin();
         self.crossings.push(Crossing {
             dir: std::mem::replace(&mut self.dir, mnt.root().clone()),
@@ -378,7 +378,7 @@ impl Nameidata {
     fn walk_component(&mut self, name: &str) -> Result<(), Errno> {
         let dentry = lookup_dentry(self.mnt.sb(), self.dentry(), name)?;
         if let Some(mnt) = self.lookup_mnt(&dentry) {
-            self.traverse_mounts(mnt);
+            self.traverse_mounts(&mnt);
             return Ok(());
         }
         let inode = dentry.inode().ok_or(Errno::NotFound)?;
@@ -486,7 +486,7 @@ impl Nameidata {
         let Some(mnt) = self.lookup_mnt_by_name(&self.last)? else {
             return Ok(false);
         };
-        self.traverse_mounts(mnt);
+        self.traverse_mounts(&mnt);
         self.path = Some(self.dir.clone());
         Ok(true)
     }

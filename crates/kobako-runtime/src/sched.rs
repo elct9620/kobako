@@ -507,7 +507,7 @@ pub fn run_task<T>(
         /// Set `deadline`, `cpu_timeout`, and `recorder` for a run of
         /// `current`, keeping what the run around it had.
         fn enter(
-            current: Task,
+            current: &Task,
             deadline: Option<Instant>,
             cpu_timeout: Option<Duration>,
             recorder: Option<Arc<dyn Recorder>>,
@@ -561,7 +561,7 @@ pub fn run_task<T>(
     }
 
     run_syscall(|| {
-        let outer = OuterRun::enter(Task::current(), deadline, cpu_timeout, recorder);
+        let outer = OuterRun::enter(&Task::current(), deadline, cpu_timeout, recorder);
         let answer = run();
         (answer, outer.pauses())
     })

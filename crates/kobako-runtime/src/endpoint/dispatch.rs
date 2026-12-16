@@ -246,7 +246,7 @@ fn reply_to<G: GuestInstance>(
         }
         Ok(Upcall::SpanExit(exit)) => {
             let calls = guest.calls();
-            return Ok(calls.spans.exit(calls.open, exit).encode());
+            return Ok(calls.spans.exit(calls.open, &exit).encode());
         }
         Ok(_) => {
             return Ok(CallReply::Unsupported(Unsupported::new(

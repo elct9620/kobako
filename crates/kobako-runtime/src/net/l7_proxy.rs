@@ -225,7 +225,7 @@ impl L7Proxy {
         }
 
         Exchange::start(
-            self.outbound.clone(),
+            &*self.outbound,
             request,
             |place| Connector::new(&self.net, &self.resolver, budget, destination, port, place),
             open_connections,
