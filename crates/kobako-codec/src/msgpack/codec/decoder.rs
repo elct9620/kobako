@@ -345,7 +345,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn read_ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
-        let ty = self.take(1)?.first().ok_or(Error::Truncated)?.cast_signed();
+        let ty = self.cursor.read_data_i8()?;
         match ty {
             EXT_SYMBOL => {
                 let name = core::str::from_utf8(self.take(len)?).map_err(|_| Error::Utf8)?;
@@ -355,7 +355,7 @@ impl<'a> Decoder<'a> {
                 if len != 4 {
                     return Err(Error::InvalidHandle);
                 }
-                let id = u32::from_be_bytes(self.take(4)?.try_into().unwrap());
+                let id = self.cursor.read_data_u32()?;
                 if id == 0 || id > MAX_HANDLE_ID {
                     return Err(Error::InvalidHandle);
                 }
