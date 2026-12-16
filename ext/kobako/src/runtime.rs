@@ -131,8 +131,8 @@ fn to_snippets(ruby: &Ruby, entries: RArray) -> Result<Snippets, MagnusError> {
     let mut snippets = Snippets {
         entries: Vec::with_capacity(entries.len()),
     };
-    for index in 0..entries.len() as isize {
-        let entry: RArray = entries.entry(index)?;
+    for entry in entries {
+        let entry = RArray::try_convert(entry)?;
         let kind: Symbol = entry.entry(0)?;
         snippets.entries.push(match kind.name()?.as_ref() {
             "source" => Snippet::Source {

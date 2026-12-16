@@ -88,8 +88,8 @@ impl Policy<MountRequest<'_>> for RubyPolicy {
 pub(crate) fn to_grants(mounts: RArray) -> Result<(Vec<Grant>, Vec<PinnedValue>), MagnusError> {
     let mut grants = Vec::with_capacity(mounts.len());
     let mut pins = Vec::with_capacity(mounts.len() * 2);
-    for index in 0..mounts.len() as isize {
-        let entry: RArray = mounts.entry(index)?;
+    for entry in mounts {
+        let entry = RArray::try_convert(entry)?;
         let filesystem: Value = entry.entry(2)?;
         pins.push(PinnedValue::new(filesystem));
         let mount = to_mount(entry.entry(0)?, entry.entry(1)?, filesystem)?;

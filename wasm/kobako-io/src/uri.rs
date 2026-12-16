@@ -503,16 +503,15 @@ fn uri_encode_www_form(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value,
 pub(crate) fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error> {
     let pairs: RArray = params.funcall(mrb, c"to_a", ())?;
     let mut parts = Vec::new();
-    for i in 0..pairs.len() {
-        let pair = RArray::try_convert(pairs.entry(mrb, i as isize)?, mrb)?;
+    for pair in pairs.entries(mrb) {
+        let pair = RArray::try_convert(pair, mrb)?;
         let name = to_www_form_component(mrb, pair.entry(mrb, 0)?)?;
         let value: Value = pair.entry(mrb, 1)?;
         if value.is_nil() {
             parts.push(name);
         } else if let Some(values) = to_ary(mrb, value)? {
             let mut each = Vec::new();
-            for j in 0..values.len() {
-                let value: Value = values.entry(mrb, j as isize)?;
+            for value in values.entries(mrb) {
                 each.push(match value.is_nil() {
                     true => String::new(),
                     false => format!("{name}={}", to_www_form_component(mrb, value)?),

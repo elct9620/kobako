@@ -350,11 +350,9 @@ fn to_credential(
 /// Each element of the Ruby Array `values`, as `convert` reads it.
 fn each_of<T>(
     values: RArray,
-    mut convert: impl FnMut(Value) -> Result<T, MagnusError>,
+    convert: impl FnMut(Value) -> Result<T, MagnusError>,
 ) -> Result<Vec<T>, MagnusError> {
-    (0..values.len() as isize)
-        .map(|index| convert(values.entry(index)?))
-        .collect()
+    values.into_iter().map(convert).collect()
 }
 
 /// `request` as the `Kobako::Egress::Request` a Ruby policy reads.
@@ -406,8 +404,8 @@ pub(super) fn to_grants(
         |err: EntryError| MagnusError::new(ruby.exception_arg_error(), err.to_string());
     let mut grants = Vec::with_capacity(entries.len());
     let mut pins = Vec::new();
-    for index in 0..entries.len() as isize {
-        let pair: RArray = entries.entry(index)?;
+    for pair in entries {
+        let pair = RArray::try_convert(pair)?;
         let name = RString::try_convert(pair.entry(0)?)?.to_string()?;
         let entry = to_entry(ruby, pair.entry(1)?, &mut pins)?;
         grants.push(Grant::Egress(

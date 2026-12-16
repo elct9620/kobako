@@ -361,8 +361,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
             continue;
         };
         let set = RArray::try_convert(set, mrb)?;
-        for i in 0..set.len() {
-            let object = set.entry(mrb, i as isize)?;
+        for object in set.entries(mrb) {
             watched_ios.push(WatchedIo {
                 object,
                 io: to_io(mrb, object)?,
@@ -372,8 +371,8 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     }
     if let Some(error) = error.filter(|set| !set.is_nil()) {
         let error = RArray::try_convert(error, mrb)?;
-        for i in 0..error.len() {
-            to_io(mrb, error.entry(mrb, i as isize)?)?;
+        for object in error.entries(mrb) {
+            to_io(mrb, object)?;
         }
     }
     let buffered = watched_ios

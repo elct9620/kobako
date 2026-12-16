@@ -1091,11 +1091,8 @@ fn headers_of(mrb: &Mrb, header: Value) -> Result<Vec<(String, Vec<u8>)>, Error>
     let mut headers = Vec::new();
     hash.foreach(mrb, |name: Value, values: RArray| {
         let name = to_text(mrb, name)?;
-        for index in 0..values.len() {
-            headers.push((
-                name.clone(),
-                obj_as_bytes(mrb, values.entry(mrb, index as isize)?)?,
-            ));
+        for value in values.entries(mrb) {
+            headers.push((name.clone(), obj_as_bytes(mrb, value)?));
         }
         Ok(ForEach::Continue)
     })?;
@@ -1981,8 +1978,8 @@ fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Err
     let enumerable = mrb.module_get(c"Enumerable")?.as_value();
     if value.funcall::<_, _, bool>(mrb, c"is_a?", [enumerable])? {
         let each: RArray = value.funcall(mrb, c"to_a", ())?;
-        for i in 0..each.len() {
-            append_field_value(mrb, values, each.entry(mrb, i as isize)?)?;
+        for value in each.entries(mrb) {
+            append_field_value(mrb, values, value)?;
         }
         return Ok(());
     }

@@ -193,9 +193,7 @@ fn overlay_new(args: &[Value]) -> Result<OverlayFs, MagnusError> {
     let args = scan_args::<(), (), (), (), RHash, ()>(args)?;
     let kwargs =
         get_kwargs::<_, (RArray,), (Option<Value>,), ()>(args.keywords, &["lower"], &["upper"])?;
-    let lower = (0..kwargs.required.0.len())
-        .map(|index| kwargs.required.0.entry::<Value>(index as isize))
-        .collect::<Result<Vec<_>, _>>()?;
+    let lower: Vec<Value> = kwargs.required.0.into_iter().collect();
     let upper = kwargs.optional.0.filter(|upper| !upper.is_nil());
     let upper_fs = match upper {
         Some(upper) => match <&TmpfsFs>::try_convert(upper) {
