@@ -156,7 +156,7 @@ impl SocketIo for Datagrams {
         self.with(mrb, |open| Ok(set_udp_option(&open.socket, option, int)))
     }
 
-    fn kind(&self) -> (i64, i64) {
+    fn kind(&self) -> (i32, i32) {
         (SOCK_DGRAM, IPPROTO_UDP)
     }
 

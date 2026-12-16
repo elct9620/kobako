@@ -26,18 +26,18 @@ use crate::errno::argument_error;
 use crate::io::split_options;
 
 /// Linux's socket kinds, and the protocols each IP kind carries.
-pub(super) const SOCK_STREAM: i64 = 1;
-pub(super) const SOCK_DGRAM: i64 = 2;
-const SOCK_RAW: i64 = 3;
-const SOCK_RDM: i64 = 4;
-const SOCK_SEQPACKET: i64 = 5;
-const SOCK_PACKET: i64 = 10;
-pub(super) const IPPROTO_TCP: i64 = 6;
-pub(super) const IPPROTO_UDP: i64 = 17;
+pub(super) const SOCK_STREAM: i32 = 1;
+pub(super) const SOCK_DGRAM: i32 = 2;
+const SOCK_RAW: i32 = 3;
+const SOCK_RDM: i32 = 4;
+const SOCK_SEQPACKET: i32 = 5;
+const SOCK_PACKET: i32 = 10;
+pub(super) const IPPROTO_TCP: i32 = 6;
+pub(super) const IPPROTO_UDP: i32 = 17;
 
 /// The IP protocols CRuby names on Linux, as `inspect` shows a protocol
 /// beside a kind it does not imply.
-const IP_PROTOCOLS: &[(i64, &str)] = &[
+const IP_PROTOCOLS: &[(i32, &str)] = &[
     (1, "IPPROTO_ICMP"),
     (2, "IPPROTO_IGMP"),
     (IPPROTO_TCP, "IPPROTO_TCP"),
@@ -58,17 +58,17 @@ const IP_PROTOCOLS: &[(i64, &str)] = &[
 ];
 
 /// glibc's `getaddrinfo` and `getnameinfo` flags the guest's lookup reads.
-const AI_PASSIVE: i64 = 1;
-const AI_CANONNAME: i64 = 2;
-const AI_NUMERICHOST: i64 = 4;
-const AI_NUMERICSERV: i64 = 0x400;
+const AI_PASSIVE: i32 = 1;
+const AI_CANONNAME: i32 = 2;
+const AI_NUMERICHOST: i32 = 4;
+const AI_NUMERICSERV: i32 = 0x400;
 /// Every flag glibc's `getaddrinfo` takes: `AI_PASSIVE` through `AI_ALL`,
 /// `AI_ADDRCONFIG`, `AI_NUMERICSERV`, and the IDN ones.
-const AI_FLAGS: i64 = 0x7ff;
-const NI_NUMERICHOST: i64 = 1;
-const NI_NUMERICSERV: i64 = 2;
+const AI_FLAGS: i32 = 0x7ff;
+const NI_NUMERICHOST: i32 = 1;
+const NI_NUMERICSERV: i32 = 2;
 /// Every flag glibc's `getnameinfo` takes, its `NI_IDN` ones among them.
-const NI_FLAGS: i64 = 0xff;
+const NI_FLAGS: i32 = 0xff;
 
 /// One address and the kind of socket it is for, kept in its payload so a
 /// script's instance variables cannot rewrite it.
@@ -76,9 +76,9 @@ const NI_FLAGS: i64 = 0xff;
 pub(super) struct Addrinfo {
     ip: IpAddr,
     port: u16,
-    pfamily: i64,
-    socktype: i64,
-    protocol: i64,
+    pfamily: i32,
+    socktype: i32,
+    protocol: i32,
     /// The name the address was looked up by, as `inspect` shows it.
     inspectname: Option<String>,
     canonname: Option<String>,
@@ -89,7 +89,7 @@ impl Addrinfo {
         <&Addrinfo>::try_convert(value, mrb)
     }
 
-    fn new(ip: IpAddr, port: u16, (socktype, protocol): (i64, i64)) -> Addrinfo {
+    fn new(ip: IpAddr, port: u16, (socktype, protocol): (i32, i32)) -> Addrinfo {
         Addrinfo {
             ip,
             port,
@@ -107,7 +107,7 @@ impl Addrinfo {
     }
 }
 
-fn afamily_of(ip: IpAddr) -> i64 {
+fn afamily_of(ip: IpAddr) -> i32 {
     match ip {
         IpAddr::V4(_) => AF_INET,
         IpAddr::V6(_) => AF_INET6,
@@ -116,7 +116,7 @@ fn afamily_of(ip: IpAddr) -> i64 {
 
 /// The `Addrinfo` of the end `(ip, port)` a socket of `kind` holds, as
 /// `local_address` and `remote_address` answer.
-fn from_end(mrb: &Mrb, (ip, port): (Ipv4Addr, u16), kind: (i64, i64)) -> Result<Value, Error> {
+fn from_end(mrb: &Mrb, (ip, port): (Ipv4Addr, u16), kind: (i32, i32)) -> Result<Value, Error> {
     Addrinfo::new(ip.into(), port, kind).wrap(mrb)
 }
 
@@ -199,12 +199,12 @@ pub(super) fn init(mrb: &Mrb, constants: &Constants, basic: RClass) -> Result<()
 
 /// The kind `value` names, as CRuby's `rsock_socktype_arg` reads a number or
 /// a name with or without `SOCK_`; `nil` names none.
-fn socktype_of(mrb: &Mrb, value: Option<Value>) -> Result<i64, Error> {
+fn socktype_of(mrb: &Mrb, value: Option<Value>) -> Result<i32, Error> {
     let Some(value) = value.filter(|value| !value.is_nil()) else {
         return Ok(0);
     };
     let Some(name) = name_of(mrb, value)? else {
-        return crate::convert::num2int(mrb, value).map(i64::from);
+        return crate::convert::num2int(mrb, value);
     };
     match name.strip_prefix("SOCK_").unwrap_or(&name) {
         "STREAM" => Ok(SOCK_STREAM),
@@ -220,7 +220,7 @@ fn socktype_of(mrb: &Mrb, value: Option<Value>) -> Result<i64, Error> {
 /// The family a lookup is limited to, `None` for either, as CRuby's
 /// `rsock_family_arg` reads it: an IP family by its number, and any other
 /// as `OTHER_FAMILY`, which glibc refuses in its own turn.
-fn lookup_family_of(mrb: &Mrb, value: Option<Value>) -> Result<Option<i64>, Error> {
+fn lookup_family_of(mrb: &Mrb, value: Option<Value>) -> Result<Option<i32>, Error> {
     let Some(value) = value.filter(|value| !value.is_nil()) else {
         return Ok(None);
     };
@@ -233,11 +233,11 @@ fn lookup_family_of(mrb: &Mrb, value: Option<Value>) -> Result<Option<i64>, Erro
 
 /// A family no IP lookup takes, standing for every one CRuby names but glibc
 /// refuses.
-const OTHER_FAMILY: i64 = -1;
+const OTHER_FAMILY: i32 = -1;
 
 /// `family` once glibc's `getaddrinfo` judged it: one other than IPv4's and
 /// IPv6's raises `EAI_FAMILY`.
-fn ip_family(mrb: &Mrb, family: Option<i64>) -> Result<Option<i64>, Error> {
+fn ip_family(mrb: &Mrb, family: Option<i32>) -> Result<Option<i32>, Error> {
     match family {
         Some(family) if ![AF_INET, AF_INET6].contains(&family) => {
             Err(resolution_error(mrb, EAI_FAMILY))
@@ -249,10 +249,10 @@ fn ip_family(mrb: &Mrb, family: Option<i64>) -> Result<Option<i64>, Error> {
 /// What a lookup asks: the family, kind, and protocol to limit it to, and its
 /// flags.
 struct Hints {
-    family: Option<i64>,
-    socktype: i64,
-    protocol: i64,
-    flags: i64,
+    family: Option<i32>,
+    socktype: i32,
+    protocol: i32,
+    flags: i32,
 }
 
 /// The `Addrinfo`s `node` and `service` lead to, as glibc's `getaddrinfo`
@@ -344,9 +344,9 @@ fn lookup(mrb: &Mrb, node: Value, service: Value, hints: &Hints) -> Result<Vec<A
 fn parts_of(
     mrb: &Mrb,
     parts: RArray,
-    family: Option<i64>,
-    socktype: i64,
-    protocol: i64,
+    family: Option<i32>,
+    socktype: i32,
+    protocol: i32,
 ) -> Result<(IpAddr, u16, Option<String>), Error> {
     // CRuby reads each part before glibc's numeric lookup judges the kind,
     // the service, and the address in turn.
@@ -354,7 +354,7 @@ fn parts_of(
     let family_number = Family::Named(bare_family_of(&family_name).to_string())
         .ip_number()
         .ok_or_else(|| socket_error(mrb, &format!("unknown address family: {family_name}")))?;
-    let number = i64::from(crate::convert::num2int(mrb, parts.entry(mrb, 1)?)?);
+    let number = crate::convert::num2int(mrb, parts.entry(mrb, 1)?)?;
     let host: Value = parts.entry(mrb, 2)?;
     let host = (!host.is_nil())
         .then(|| string_value_of(mrb, host)?.to_string(mrb))
@@ -374,7 +374,7 @@ fn parts_of(
         return Err(resolution_error(mrb, EAI_ADDRFAMILY));
     }
     let mut inspectname = host.filter(|host| *host != ip.to_string());
-    if number != i64::from(port) {
+    if number != i32::from(port) {
         inspectname = Some(format!("{}:{number}", inspectname.unwrap_or_default()));
     }
     Ok((ip, port, inspectname))
@@ -401,7 +401,7 @@ fn addrinfos_of(
 /// `EAI_SOCKTYPE` before the service or the node is looked up, as
 /// `gaih_inet` checks its table first. WASI has no SCTP, UDP-Lite, or DCCP
 /// socket, so the kinds glibc answers with one are refused too.
-fn kinds_of(mrb: &Mrb, hints: &Hints) -> Result<Vec<(i64, i64)>, Error> {
+fn kinds_of(mrb: &Mrb, hints: &Hints) -> Result<Vec<(i32, i32)>, Error> {
     let table = [
         (SOCK_STREAM, Some(IPPROTO_TCP)),
         (SOCK_DGRAM, Some(IPPROTO_UDP)),
@@ -429,8 +429,8 @@ fn hints_of(mrb: &Mrb, args: &[Value]) -> Result<Hints, Error> {
     Ok(Hints {
         family: lookup_family_of(mrb, at(0))?,
         socktype: socktype_of(mrb, at(1))?,
-        protocol: i64::from(crate::convert::num2int_or_zero(mrb, at(2))?),
-        flags: i64::from(crate::convert::num2int_or_zero(mrb, at(3))?),
+        protocol: crate::convert::num2int_or_zero(mrb, at(2))?,
+        flags: crate::convert::num2int_or_zero(mrb, at(3))?,
     })
 }
 
@@ -459,7 +459,7 @@ fn first_of(
     mrb: &Mrb,
     host: Value,
     port: Value,
-    (socktype, protocol): (i64, i64),
+    (socktype, protocol): (i32, i32),
 ) -> Result<Value, Error> {
     let hints = Hints {
         family: None,
@@ -508,7 +508,7 @@ fn addrinfo_s_new(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Erro
     // protocol before the address.
     let family = lookup_family_of(mrb, at(0))?;
     let socktype = socktype_of(mrb, at(1))?;
-    let protocol = i64::from(crate::convert::num2int_or_zero(mrb, at(2))?);
+    let protocol = crate::convert::num2int_or_zero(mrb, at(2))?;
     let (ip, port, inspectname) = match RArray::from_value(sockaddr) {
         Some(parts) => parts_of(mrb, parts, family, socktype, protocol)?,
         None => {
@@ -528,19 +528,19 @@ fn addrinfo_s_new(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Erro
     info.wrap(mrb)
 }
 
-fn addrinfo_afamily(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
+fn addrinfo_afamily(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     Ok(afamily_of(Addrinfo::of(mrb, self_)?.ip))
 }
 
-fn addrinfo_pfamily(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
+fn addrinfo_pfamily(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     Ok(Addrinfo::of(mrb, self_)?.pfamily)
 }
 
-fn addrinfo_socktype(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
+fn addrinfo_socktype(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     Ok(Addrinfo::of(mrb, self_)?.socktype)
 }
 
-fn addrinfo_protocol(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
+fn addrinfo_protocol(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     Ok(Addrinfo::of(mrb, self_)?.protocol)
 }
 
@@ -573,8 +573,8 @@ fn addrinfo_ip_address(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     Ok(mrb.str_new(ip.as_bytes())?.as_value())
 }
 
-fn addrinfo_ip_port(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
-    Ok(i64::from(Addrinfo::of(mrb, self_)?.port))
+fn addrinfo_ip_port(mrb: &Mrb, self_: Value) -> Result<u16, Error> {
+    Ok(Addrinfo::of(mrb, self_)?.port)
 }
 
 /// `ip_unpack` answers `[ip_address, ip_port]`.
@@ -582,7 +582,7 @@ fn addrinfo_ip_unpack(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let info = Addrinfo::of(mrb, self_)?;
     let answer = mrb.ary_new();
     answer.push(mrb, mrb.str_new(info.ip.to_string().as_bytes())?.as_value())?;
-    answer.push(mrb, i64::from(info.port).into_value(mrb))?;
+    answer.push(mrb, info.port.into_value(mrb))?;
     Ok(answer.as_value())
 }
 
@@ -679,7 +679,7 @@ fn addrinfo_ipv6_to_ipv4(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 fn addrinfo_getnameinfo(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     mrb.check_arity(args.len(), 0..=1)?;
     if let Some(flags) = args.first() {
-        let flags = i64::from(crate::convert::num2int_or_zero(mrb, Some(*flags))?);
+        let flags = crate::convert::num2int_or_zero(mrb, Some(*flags))?;
         if flags & !NI_FLAGS != 0 {
             let (code, words) = EAI_BADFLAGS;
             return Err(to_resolution_error(

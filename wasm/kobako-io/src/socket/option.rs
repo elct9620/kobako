@@ -23,7 +23,7 @@ const SOL_SOCKET: i32 = 1;
 const SO_SNDBUF: i32 = 7;
 const SO_RCVBUF: i32 = 8;
 const SO_KEEPALIVE: i32 = 9;
-const IPPROTO_TCP: i32 = super::addrinfo::IPPROTO_TCP as i32;
+const IPPROTO_TCP: i32 = super::addrinfo::IPPROTO_TCP;
 const TCP_NODELAY: i32 = 1;
 const TCP_KEEPIDLE: i32 = 4;
 const TCP_KEEPINTVL: i32 = 5;
@@ -103,7 +103,7 @@ const INTEGER_OPTIONS: [(i32, i32); 4] = [
 #[derive(Clone)]
 #[beni::wrap(class = "Socket::Option", name = "Kobako::Socket::Option")]
 struct SockOption {
-    family: i64,
+    family: i32,
     level: i32,
     optname: i32,
     data: Vec<u8>,
@@ -207,7 +207,7 @@ fn optname_of(mrb: &Mrb, level: i32, value: Value) -> Result<i32, Error> {
 
 /// The number of the family `value` names. The guest numbers only IPv4 and
 /// IPv6, so another family CRuby knows raises `NotImplementedError`.
-fn family_number_of(mrb: &Mrb, value: Value) -> Result<i64, Error> {
+fn family_number_of(mrb: &Mrb, value: Value) -> Result<i32, Error> {
     let family = family_of(mrb, value)?;
     match (family.ip_number(), family) {
         (Some(number), _) | (None, Family::Number(number)) => Ok(number),
@@ -263,7 +263,7 @@ fn socket_setsockopt(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, E
         let optname = optname_of(mrb, level, args[1])?;
         (level, optname, data_of(mrb, args[2])?)
     };
-    let int = int_of(mrb, (level, socket.kind().1 as i32), &data)?;
+    let int = int_of(mrb, (level, socket.kind().1), &data)?;
     let option = (level, optname);
     socket
         .set_option(mrb, option, int)?

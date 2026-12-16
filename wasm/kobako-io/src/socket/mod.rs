@@ -51,6 +51,11 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
         module: socket_class.define_module(mrb, c"Constants")?,
     };
     constants.set_all(mrb, SOCKET_CONSTANTS)?;
+    constants.set_all(mrb, INADDR_CONSTANTS)?;
+    constants.set_all(
+        mrb,
+        &[("NI_MAXHOST", NI_MAXHOST), ("NI_MAXSERV", NI_MAXSERV)],
+    )?;
     let resolution = socket_class.define_error(mrb, c"ResolutionError", socket_error)?;
     resolution.define_method(mrb, c"error_code", beni::method!(resolution_error_code, 0))?;
     io.define_error(mrb, c"TimeoutError", mrb.exc_get(c"IOError")?)?;
@@ -74,9 +79,10 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     Ok(())
 }
 
-/// Linux's address families, the numbers CRuby's `Socket` names them by.
-const AF_INET: i64 = 2;
-const AF_INET6: i64 = 10;
+/// Linux's address families, the numbers CRuby's `Socket` names them by,
+/// as the `int` a socket call takes; a `sockaddr` holds them narrower.
+const AF_INET: i32 = address::AF_INET as i32;
+const AF_INET6: i32 = address::AF_INET6 as i32;
 
 /// Where a `Socket` constant is defined: on `Socket` and on
 /// `Socket::Constants` alike, as CRuby's `rsock_init_socket_constants`
@@ -97,18 +103,21 @@ impl Constants {
         self.module.const_set(mrb, name, value)
     }
 
-    pub(super) fn set_all(&self, mrb: &Mrb, constants: &[(&str, i64)]) -> Result<(), Error> {
+    pub(super) fn set_all(
+        &self,
+        mrb: &Mrb,
+        constants: &[(&str, impl IntoValue + Copy)],
+    ) -> Result<(), Error> {
         constants
             .iter()
             .try_for_each(|(name, value)| self.set(mrb, name, *value))
     }
 }
 
-/// The constants every socket class shares, at Linux's numbers: the IP
-/// families, `shutdown(2)`'s sides, the one message flag the guest takes,
-/// the IPv4 addresses CRuby names, and `getaddrinfo`'s and
-/// `getnameinfo`'s codes and sizes.
-const SOCKET_CONSTANTS: &[(&str, i64)] = &[
+/// The `int` constants every socket class shares, at Linux's numbers: the
+/// IP families, `shutdown(2)`'s sides, the one message flag the guest
+/// takes, and `getaddrinfo`'s codes.
+const SOCKET_CONSTANTS: &[(&str, i32)] = &[
     ("AF_UNSPEC", 0),
     ("PF_UNSPEC", 0),
     ("AF_INET", AF_INET),
@@ -119,23 +128,25 @@ const SOCKET_CONSTANTS: &[(&str, i64)] = &[
     ("SHUT_WR", basic::SHUT_WR),
     ("SHUT_RDWR", basic::SHUT_RDWR),
     ("MSG_DONTWAIT", basic::MSG_DONTWAIT),
+    ("EAI_BADFLAGS", EAI_BADFLAGS.0),
+    ("EAI_NONAME", EAI_NONAME.0),
+    ("EAI_AGAIN", EAI_AGAIN.0),
+    ("EAI_FAIL", EAI_FAIL.0),
+    ("EAI_FAMILY", EAI_FAMILY.0),
+    ("EAI_SOCKTYPE", EAI_SOCKTYPE.0),
+    ("EAI_SERVICE", EAI_SERVICE.0),
+    ("EAI_ADDRFAMILY", EAI_ADDRFAMILY.0),
+    ("EAI_MEMORY", -10),
+    ("EAI_SYSTEM", -11),
+    ("EAI_OVERFLOW", -12),
+];
+
+/// The IPv4 addresses CRuby names, as the `in_addr_t` an address is.
+const INADDR_CONSTANTS: &[(&str, u32)] = &[
     ("INADDR_ANY", 0),
     ("INADDR_LOOPBACK", 0x7f00_0001),
     ("INADDR_BROADCAST", 0xffff_ffff),
     ("INADDR_NONE", 0xffff_ffff),
-    ("EAI_BADFLAGS", EAI_BADFLAGS.0 as i64),
-    ("EAI_NONAME", EAI_NONAME.0 as i64),
-    ("EAI_AGAIN", EAI_AGAIN.0 as i64),
-    ("EAI_FAIL", EAI_FAIL.0 as i64),
-    ("EAI_FAMILY", EAI_FAMILY.0 as i64),
-    ("EAI_SOCKTYPE", EAI_SOCKTYPE.0 as i64),
-    ("EAI_SERVICE", EAI_SERVICE.0 as i64),
-    ("EAI_ADDRFAMILY", EAI_ADDRFAMILY.0 as i64),
-    ("EAI_MEMORY", -10),
-    ("EAI_SYSTEM", -11),
-    ("EAI_OVERFLOW", -12),
-    ("NI_MAXHOST", NI_MAXHOST as i64),
-    ("NI_MAXSERV", NI_MAXSERV as i64),
 ];
 
 /// The address families CRuby's `Socket` names, each also spelled with `AF_`
@@ -198,14 +209,14 @@ const FAMILIES: &[&str] = &[
 /// An address family a script names: a number, or a family CRuby names,
 /// without its `AF_` or `PF_`.
 enum Family {
-    Number(i64),
+    Number(i32),
     Named(String),
 }
 
 impl Family {
     /// The number of the IP family it names, `AF_INET` or `AF_INET6`, the
     /// two the guest numbers; `None` for any other.
-    fn ip_number(&self) -> Option<i64> {
+    fn ip_number(&self) -> Option<i32> {
         match self {
             Family::Number(number) => Some(*number),
             Family::Named(name) => match name.as_str() {
@@ -248,9 +259,7 @@ fn bare_family_of(name: &str) -> &str {
 /// String, or an Integer; a name no family has raises `SocketError`.
 fn family_of(mrb: &Mrb, value: Value) -> Result<Family, Error> {
     let Some(name) = name_of(mrb, value)? else {
-        return Ok(Family::Number(i64::from(crate::convert::num2int(
-            mrb, value,
-        )?)));
+        return Ok(Family::Number(crate::convert::num2int(mrb, value)?));
     };
     let bare = bare_family_of(&name);
     if !FAMILIES.contains(&bare) {

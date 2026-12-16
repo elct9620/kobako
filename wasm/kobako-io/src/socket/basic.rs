@@ -167,7 +167,7 @@ pub(super) trait SocketIo {
 
     /// The socket's kind and protocol, as an `Addrinfo` of one of its ends
     /// carries them.
-    fn kind(&self) -> (i64, i64);
+    fn kind(&self) -> (i32, i32);
 
     /// The socket's preview2 handle.
     fn handle(&self, mrb: &Mrb) -> Result<u32, Error>;
@@ -413,7 +413,7 @@ pub(super) fn send_args_of<'a>(
         false => "send(2)",
     };
     let socket = open_socket_of(mrb, self_)?;
-    ensure_flags_carried(mrb, i64::from(crate::convert::num2int(mrb, flags)?), call)?;
+    ensure_flags_carried(mrb, crate::convert::num2int(mrb, flags)?, call)?;
     Ok(SendArgs {
         bytes,
         dest,
@@ -424,16 +424,16 @@ pub(super) fn send_args_of<'a>(
 
 /// Linux's `MSG_DONTWAIT`, the one flag a guest's receive or send takes; it
 /// waits all the same, as CRuby's `recv` waits again on `EAGAIN`.
-pub(super) const MSG_DONTWAIT: i64 = 0x40;
+pub(super) const MSG_DONTWAIT: i32 = 0x40;
 
 /// `shutdown(2)`'s sides, at Linux's numbers.
-pub(super) const SHUT_RD: i64 = 0;
-pub(super) const SHUT_WR: i64 = 1;
-pub(super) const SHUT_RDWR: i64 = 2;
+pub(super) const SHUT_RD: i32 = 0;
+pub(super) const SHUT_WR: i32 = 1;
+pub(super) const SHUT_RDWR: i32 = 2;
 
 /// Refuse a `flags` WASI carries none of with `Errno::ENOTSUP`, naming
 /// `call`, as a receive and a send both take only `MSG_DONTWAIT`.
-pub(super) fn ensure_flags_carried(mrb: &Mrb, flags: i64, call: &str) -> Result<(), Error> {
+pub(super) fn ensure_flags_carried(mrb: &Mrb, flags: i32, call: &str) -> Result<(), Error> {
     match flags & !MSG_DONTWAIT {
         0 => Ok(()),
         _ => Err(errno::error_by_name(mrb, c"ENOTSUP", call)),
@@ -445,14 +445,14 @@ pub(super) fn ensure_flags_carried(mrb: &Mrb, flags: i64, call: &str) -> Result<
 /// `NUM2INT`, then `maxlen`, and an `outbuf` as `StringValue`.
 pub(super) struct DirectArgs {
     pub(super) maxlen: usize,
-    flags: i64,
+    flags: i32,
     pub(super) outbuf: Option<Value>,
 }
 
 pub(super) fn direct_args_of(mrb: &Mrb, args: &[Value]) -> Result<DirectArgs, Error> {
     mrb.check_arity(args.len(), 1..=3)?;
     let (maxlen, flags, outbuf) = (args[0], args.get(1).copied(), args.get(2).copied());
-    let flags = i64::from(crate::convert::num2int_or_zero(mrb, flags)?);
+    let flags = crate::convert::num2int_or_zero(mrb, flags)?;
     let maxlen = strbuf_length_of(mrb, maxlen)?;
     Ok(DirectArgs {
         maxlen,
@@ -496,7 +496,7 @@ fn shutdown_of(mrb: &Mrb, how: Option<Value>) -> Result<Shutdown, Error> {
         };
     }
     // A number reads as `NUM2INT` reads it, past `int` a RangeError.
-    match i64::from(crate::convert::num2int(mrb, how)?) {
+    match crate::convert::num2int(mrb, how)? {
         SHUT_RD => Ok(Shutdown::Read),
         SHUT_WR => Ok(Shutdown::Write),
         SHUT_RDWR => Ok(Shutdown::Both),

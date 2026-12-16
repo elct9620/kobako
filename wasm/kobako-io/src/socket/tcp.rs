@@ -141,7 +141,7 @@ impl SocketIo for Connection {
         self.with(mrb, |open| Ok(set_tcp_option(&open.socket, option, int)))
     }
 
-    fn kind(&self) -> (i64, i64) {
+    fn kind(&self) -> (i32, i32) {
         (SOCK_STREAM, IPPROTO_TCP)
     }
 

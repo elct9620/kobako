@@ -334,9 +334,10 @@ pub(super) fn addresses_of(mrb: &Mrb, host: &str) -> Result<Vec<IpAddr>, Error> 
     })
 }
 
-/// Linux's address families as a `sockaddr` begins with them.
-const AF_INET: u16 = super::AF_INET as u16;
-const AF_INET6: u16 = super::AF_INET6 as u16;
+/// Linux's address families as a `sockaddr` begins with them, the
+/// `sa_family_t` it holds.
+pub(super) const AF_INET: u16 = 2;
+pub(super) const AF_INET6: u16 = 10;
 
 /// `(ip, port)` as Linux lays out a `sockaddr_in`, or a `sockaddr_in6` for an
 /// IPv6 address: the family in host order, the port in network order.
