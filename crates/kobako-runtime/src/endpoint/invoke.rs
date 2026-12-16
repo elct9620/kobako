@@ -57,7 +57,7 @@ pub fn write_request<G: GuestInstance>(
             trap("the input buffer lies outside the Sandbox's memory".to_string())
         }
     })?;
-    Ok((ptr as i32, len as i32))
+    Ok((ptr.cast_signed(), len.cast_signed()))
 }
 
 /// A guest that answered without an Outcome the envelope can frame — an

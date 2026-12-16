@@ -207,7 +207,7 @@ fn answer_import<G: GuestInstance>(
     answer: &[u8],
     ret: i32,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let outcome = lower_from_callback(guest, answer, ret as u32);
+    let outcome = lower_from_callback(guest, answer, ret.cast_unsigned());
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
@@ -328,8 +328,12 @@ fn read_request<G: GuestInstance>(
     req_len: i32,
 ) -> Result<Vec<u8>, String> {
     let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
-    read_buffer(memory, req_ptr as u32 as usize, req_len as u32 as usize)
-        .map_err(|err| err.reason("request"))
+    read_buffer(
+        memory,
+        req_ptr.cast_unsigned() as usize,
+        req_len.cast_unsigned() as usize,
+    )
+    .map_err(|err| err.reason("request"))
 }
 
 /// Keep a trap the guest raised during a callback into it for the upcall to
@@ -399,7 +403,7 @@ fn drive_yield<G: GuestInstance>(
     .encode();
     let (req_ptr, req_len) = write_from_callback(guest, &request)?;
     guest
-        .downcall(req_ptr as i32, req_len as i32)
+        .downcall(req_ptr.cast_signed(), req_len.cast_signed())
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
         .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))
 }
