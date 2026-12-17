@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.26.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.25.0...kobako-runtime-v0.26.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **egress:** `CredentialSource` and `Credential::new` are gone; `Credential` is a trait and `egress::replace` builds the placeholder credential. `Entry::credentials` answers `Vec<Arc<dyn Credential>>`. `Request::header_names` is replaced by `Request::headers`, which holds each value. In Ruby, `Kobako::Egress::Credential` is a template whose own `call` raises `NotImplementedError`; the placeholder credential is `Credential::Replace`, which `Builder#credential` builds, and the `placement`, `placeholder` and `value` readers are gone. A credential answers `call` with a Hash of headers or nil. `Request#header_names` is replaced by `Request#headers` as `[name, value]` pairs, and the
+* in kobako-runtime, GuestInstance::downcall takes `ptr: u32, len: u32`, endpoint::handle and endpoint::hand_preamble take their addresses as u32, and endpoint::write_request answers `(u32, u32)`. An engine of its own types its downcall export and its upcall and preamble imports with u32 parameters.
+* Downcall and Run carry a lifetime and hold `&[u8]` and `&str` in place of `Vec<u8>` and `String`. Guest::eval and MrbGuest::eval take `source: &[u8]`, and Guest::run and MrbGuest::run take `run: Run<'_>`; a Guest of its own changes those signatures and reads the same fields.
+* **transport:** Call, Downcall, Upcall, CallReply, YieldReply, CompileReply, Outcome, Run, Unsupported, and Preamble `encode` now return `Result<Vec<u8>, EncodeError>` instead of `Vec<u8>`. A Frontend or Guest of its own propagates the error, or maps it to the failure it gives a message past the message cap.
+
+### Features
+
+* **egress:** rewrite a bound request's headers and let a credential set them ([#167](https://github.com/elct9620/kobako/issues/167)) ([d93b6ac](https://github.com/elct9620/kobako/commit/d93b6ac468abb0d27617178a40f0fae90470f436))
+* **trace:** keep a run's content when a sandbox asks for it ([be82a84](https://github.com/elct9620/kobako/commit/be82a84ff01b61c33f13f5edae67d132473ac14f))
+
+
+### Bug Fixes
+
+* **transport:** refuse a length its u32 prefix cannot name, rather than cut it short ([a292517](https://github.com/elct9620/kobako/commit/a292517f79277ab39c6050d65afe25eb563c9bcb))
+
+
+### Code Refactoring
+
+* let a downcall borrow its body, as an upcall does ([beee380](https://github.com/elct9620/kobako/commit/beee38004f2a9f9de9a8a513e228219879645bca))
+* take a guest address as the u32 wasmtime reads a Wasm i32 into ([a70fbca](https://github.com/elct9620/kobako/commit/a70fbca99f716303684a61b6cf5dd8bc8fa281e5))
+
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-runtime-v0.24.0...kobako-runtime-v0.25.0) (2026-12-11)
 
 

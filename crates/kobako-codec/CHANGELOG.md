@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/elct9620/kobako/compare/kobako-codec-v0.25.0...kobako-codec-v0.26.0) (2026-12-17)
+
+
+### Miscellaneous Chores
+
+* **kobako-codec:** Synchronize kobako crates versions
+
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-codec-v0.24.0...kobako-codec-v0.25.0) (2026-12-11)
 
 
