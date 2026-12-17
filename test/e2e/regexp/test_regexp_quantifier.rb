@@ -125,4 +125,17 @@ class TestRegexpQuantifier < Minitest::Test
                    "#{code} must match each quantified unit for its own count, as CRuby's does"
     end
   end
+
+  # A lazy unit tries its fewest repetitions first, so the first success leaves
+  # it short even when a greedy run of the same unit follows.
+  # @behavior RX-327
+  def test_a_lazy_unit_between_two_runs_of_one_unit_still_prefers_fewer
+    {
+      '/a*b*?a*/.match("ab")' => %w[a], '/b*a??b*/.match("a")' => [""], '/a+b??a*/.match("aba")' => %w[a],
+      '/a*b*?a/.match("aba")' => %w[aba]
+    }.each do |code, expected|
+      assert_equal expected, eval_regexp("#{code}.to_a"),
+                   "#{code} must leave the lazy unit as short as the match allows, as CRuby's does"
+    end
+  end
 end

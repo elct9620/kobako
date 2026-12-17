@@ -2126,3 +2126,15 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code matches a pattern that quantifies units on either side of an optional one, as `a+b?a+` or `^.?a?.?$` |
 | Then | each unit matches its own count, as CRuby's does. `a+b?a+` does not match `"a"`, and `^.?a?.?$` does not match `"aba"` |
+
+## `RX-327` A lazy unit between two runs of one unit still prefers fewer
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-326` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches a pattern with a lazy unit between two greedy runs of one unit, as `a*b*?a*` or `b*a??b*` |
+| Then | the lazy unit takes as little as the match allows, as CRuby's does. `a*b*?a*` matches `"a"` in `"ab"`, and `b*a??b*` matches the empty string in `"a"` |

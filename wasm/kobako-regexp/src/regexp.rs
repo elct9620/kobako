@@ -166,6 +166,9 @@ fn compile(mrb: &Mrb, source: String, options: i64) -> Result<Value, Error> {
         .map_err(|reason| regexp_error(mrb, &source, &reason))?;
     match fancy_regex::RegexBuilder::new(&pattern)
         .backtrack_limit(BACKTRACK_LIMIT)
+        // fancy-regex's tree rewrites reorder a lazy unit's preference, as in
+        // `a*b*?a*`, so the pattern compiles as written.
+        .optimize(false)
         .build()
     {
         Ok(regex) => {
