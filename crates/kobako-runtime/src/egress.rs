@@ -52,9 +52,15 @@ impl Egress {
         self.entry.policies()
     }
 
-    /// The credentials this entry swaps into requests bound to its own
+    /// The header rewrites this entry applies to requests bound to its own
     /// endpoints, as it answers for this Invocation.
-    pub fn credentials(&self) -> Vec<Credential> {
+    pub fn headers(&self) -> Vec<Arc<dyn HeaderRewrite>> {
+        self.entry.headers()
+    }
+
+    /// The credentials that set headers on requests bound to this entry's
+    /// own endpoints, as it answers for this Invocation.
+    pub fn credentials(&self) -> Vec<Arc<dyn Credential>> {
         self.entry.credentials()
     }
 }
@@ -73,9 +79,15 @@ pub trait Entry: Send + Sync {
         Policies::default()
     }
 
-    /// The credentials swapped into a request bound to this entry's own
+    /// The header rewrites applied to a request bound to this entry's own
     /// endpoints.
-    fn credentials(&self) -> Vec<Credential> {
+    fn headers(&self) -> Vec<Arc<dyn HeaderRewrite>> {
+        Vec::new()
+    }
+
+    /// The credentials that set headers on a request bound to this entry's
+    /// own endpoints.
+    fn credentials(&self) -> Vec<Arc<dyn Credential>> {
         Vec::new()
     }
 }
@@ -90,7 +102,7 @@ impl Secret {
         Self(value.into())
     }
 
-    /// The bytes, for the one header they are swapped into.
+    /// The bytes, for the one header they are set in.
     pub fn expose(&self) -> &[u8] {
         &self.0
     }
@@ -108,8 +120,9 @@ impl Drop for Secret {
     }
 }
 
-/// Where a credential's value goes: the `authorization` header as a bearer
-/// token or a basic pair, or one named header, as OpenShell's `auth_style`.
+/// Where `replace` finds its placeholder: the `authorization` header as a
+/// bearer token or a basic pair, or one named header, as OpenShell's
+/// `auth_style`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Placement {
@@ -120,7 +133,7 @@ pub enum Placement {
 }
 
 impl Placement {
-    /// The header the value is swapped into.
+    /// The header the placeholder sits in.
     pub fn header(&self) -> &str {
         match self {
             Placement::Bearer | Placement::Basic => "authorization",
@@ -129,51 +142,87 @@ impl Placement {
     }
 }
 
-/// What resolves a credential's value as a bound request leaves: the value,
-/// `None` to send nothing, or `CredentialUnavailable` when it cannot say,
-/// which refuses the request. Caching and refresh are its own.
-pub trait CredentialSource: Send + Sync {
-    fn value_of(&self, request: &Request<'_>) -> Result<Option<Secret>, CredentialUnavailable>;
+/// What rewrites the headers of a request bound to its entry's own endpoints,
+/// over HTTP or HTTPS, as Envoy's header mutation does. Its values are no
+/// secret, so it rewrites a TRACE too.
+pub trait HeaderRewrite: Send + Sync {
+    /// The edits for `request`, each a header name and what to do with it,
+    /// or `Refused` to refuse the request.
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused>;
 }
 
-impl<F> CredentialSource for F
+impl<F> HeaderRewrite for F
 where
-    F: Fn(&Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> + Send + Sync,
+    F: Fn(&Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused> + Send + Sync,
 {
-    fn value_of(&self, request: &Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> {
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused> {
         self(request)
     }
 }
 
-/// A credential's source that failed to answer, so its request leaves
-/// nowhere rather than unauthenticated, as Envoy's credential injector and
-/// OpenShell refuse a request whose credential they could not resolve.
+/// What a rewrite does with one header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeaderEdit {
+    /// The value sent in place of every value the guest sent.
+    Set(String),
+    /// Send none of the guest's values.
+    Remove,
+}
+
+/// A rewrite that refuses its request, which leaves nowhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused;
+
+/// What sets secret headers on a request bound to its entry's own endpoints
+/// over HTTPS as the request leaves, as Envoy's credential injector does. It
+/// is never asked for a TRACE, whose server echoes what it reads. Caching and
+/// refresh are its own.
+pub trait Credential: Send + Sync {
+    /// The headers to set for `request`, as the rewrites left it, each in
+    /// place of every value the guest sent; `None` to set none; or
+    /// `CredentialUnavailable` to refuse the request.
+    fn call(
+        &self,
+        request: &Request<'_>,
+    ) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable>;
+}
+
+impl<F> Credential for F
+where
+    F: Fn(&Request<'_>) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable>
+        + Send
+        + Sync,
+{
+    fn call(
+        &self,
+        request: &Request<'_>,
+    ) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable> {
+        self(request)
+    }
+}
+
+/// A credential that failed to answer, so its request leaves nowhere rather
+/// than unauthenticated, as Envoy's credential injector and OpenShell refuse
+/// a request whose credential they could not resolve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CredentialUnavailable;
 
-/// A placement and a placeholder paired with the source of the value that
-/// replaces the placeholder there.
-#[derive(Clone)]
-#[non_exhaustive]
-pub struct Credential {
-    pub placement: Placement,
-    /// The string the Host App hands the guest in the value's place.
-    pub placeholder: String,
-    pub source: Arc<dyn CredentialSource>,
-}
-
-impl Credential {
-    pub fn new(
-        placement: Placement,
-        placeholder: impl Into<String>,
-        source: Arc<dyn CredentialSource>,
-    ) -> Self {
-        Self {
-            placement,
-            placeholder: placeholder.into(),
-            source,
-        }
-    }
+/// The credential replacing `placeholder` in the header `placement` names
+/// with the value `source` answers, as OpenShell's egress proxy does. It asks
+/// `source` only when the header carries the placeholder once: it sets
+/// nothing for a request carrying none, and refuses one carrying more, as
+/// OpenShell leaves no second placeholder resolved, so a request grows by one
+/// secret at most. A basic pair is decoded to find the placeholder and
+/// encoded again.
+pub fn replace<F>(
+    placement: Placement,
+    placeholder: impl Into<String>,
+    source: F,
+) -> impl Credential
+where
+    F: Fn(&Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> + Send + Sync + 'static,
+{
+    crate::net::credential::Replace::new(placement, placeholder.into(), source)
 }
 
 /// An entry's policies, one hook per decision point, as an LSM registers a
@@ -189,9 +238,10 @@ pub struct Policies {
     pub request: Option<Arc<dyn for<'a> Policy<Request<'a>>>>,
 }
 
-/// One HTTP request the guest sends, as the `request?` hook judges it: the
-/// authority, method, scheme, and path it named, and its header names, never
-/// a header's value.
+/// One HTTP request the guest sends, as the `request?` hook, a header
+/// rewrite, and a credential read it: the authority, method, scheme, path,
+/// and query it named, its headers, and its body when the guest finished it
+/// before the request left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Request<'a> {
@@ -203,25 +253,44 @@ pub struct Request<'a> {
     pub scheme: &'a str,
     /// The path, with no query.
     pub path: &'a str,
-    /// Lowercase.
-    pub header_names: &'a [&'a str],
+    /// The query, without its `?`.
+    pub query: Option<&'a str>,
+    /// Each header as its name, lowercase, and its value, in the order sent;
+    /// a name the guest sent twice stands twice.
+    pub headers: &'a [(&'a str, &'a [u8])],
+    /// The body, only when the guest finished it within one socket buffer,
+    /// 64 KiB, before the request left.
+    pub body: Option<&'a [u8]>,
 }
 
 impl<'a> Request<'a> {
+    /// The request with no query and no body.
     pub fn new(
         authority: (&'a str, u16),
         method: &'a str,
         scheme: &'a str,
         path: &'a str,
-        header_names: &'a [&'a str],
+        headers: &'a [(&'a str, &'a [u8])],
     ) -> Self {
         Self {
             authority,
             method,
             scheme,
             path,
-            header_names,
+            query: None,
+            headers,
+            body: None,
         }
+    }
+
+    /// This request with `query`, written without its `?`.
+    pub fn with_query(self, query: Option<&'a str>) -> Self {
+        Self { query, ..self }
+    }
+
+    /// This request with the body the guest finished.
+    pub fn with_body(self, body: Option<&'a [u8]>) -> Self {
+        Self { body, ..self }
     }
 }
 

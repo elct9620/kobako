@@ -29,13 +29,24 @@ pub trait Entry {
 }
 ```
 
-## `Entry::credentials`
+## `Entry::headers`
 
-The credentials swapped into a request bound to the entry's own endpoints.
+The header rewrites applied to a request bound to the entry's own endpoints.
 
 ```rust
 pub trait Entry {
-    fn credentials(&self) -> Vec<Credential>;
+    fn headers(&self) -> Vec<Arc<dyn HeaderRewrite>>;
+}
+```
+
+## `Entry::credentials`
+
+The credentials that set headers on a request bound to the entry's own
+endpoints.
+
+```rust
+pub trait Entry {
+    fn credentials(&self) -> Vec<Arc<dyn Credential>>;
 }
 ```
 
@@ -64,8 +75,9 @@ impl Policies {
 
 ## `Request`
 
-One HTTP request the Guest sends: the authority, method, scheme, path with no
-query, and header names. It never holds a header's value.
+One HTTP request the Guest sends, with its authority, method, scheme, path with
+no query, and query. Its headers are ordered name and value pairs. The body is
+there only when the Guest finished it within 64 KiB before the request left.
 
 ```rust
 pub struct Request<'a> {
@@ -73,17 +85,40 @@ pub struct Request<'a> {
     pub method: &'a str,
     pub scheme: &'a str,
     pub path: &'a str,
-    pub header_names: &'a [&'a str],
+    pub query: Option<&'a str>,
+    pub headers: &'a [(&'a str, &'a [u8])],
+    pub body: Option<&'a [u8]>,
 }
 ```
 
 ## `Request::new`
 
-The request to an authority by a method, scheme, path, and header names.
+The request to an authority by a method, scheme, path, and headers, with no
+query and no body.
 
 ```rust
 impl<'a> Request<'a> {
-    pub fn new(authority: (&'a str, u16), method: &'a str, scheme: &'a str, path: &'a str, header_names: &'a [&'a str]) -> Self {}
+    pub fn new(authority: (&'a str, u16), method: &'a str, scheme: &'a str, path: &'a str, headers: &'a [(&'a str, &'a [u8])]) -> Self {}
+}
+```
+
+## `Request::with_query`
+
+This request with a query, written without its `?`.
+
+```rust
+impl<'a> Request<'a> {
+    pub fn with_query(self, query: Option<&'a str>) -> Self {}
+}
+```
+
+## `Request::with_body`
+
+This request with the body the Guest finished.
+
+```rust
+impl<'a> Request<'a> {
+    pub fn with_body(self, body: Option<&'a [u8]>) -> Self {}
 }
 ```
 
@@ -140,8 +175,8 @@ impl Policies {
 
 ## `Builder`
 
-An entry built in code, as Ruby's DSL block builds one. Its endpoints,
-credentials, and policies add to those of an entry given beside it.
+An entry built in code, as Ruby's DSL block builds one. Its endpoints, header
+rewrites, credentials, and policies add to those of an entry given beside it.
 `Builder::default()` adds to none, as a block given alone does.
 
 ```rust
@@ -346,8 +381,8 @@ impl Secret {
 
 ## `Placement`
 
-Where a credential's value goes: the `authorization` header as a bearer token
-or a basic pair, or one named header.
+Where `replace` finds its placeholder: the `authorization` header as a bearer
+token or a basic pair, or one named header.
 
 ```rust
 pub enum Placement {
@@ -357,63 +392,104 @@ pub enum Placement {
 }
 ```
 
-## `CredentialSource`
+## `HeaderRewrite`
 
-What resolves a credential's value as a bound request leaves. A closure fits.
+What rewrites the headers of a request bound to its entry's own endpoints,
+over HTTP or HTTPS. Its values are no secret. A closure fits.
 
 ```rust
-pub trait CredentialSource: Send + Sync {}
+pub trait HeaderRewrite: Send + Sync {}
 ```
 
-## `CredentialSource::value_of`
+## `HeaderRewrite::call`
 
-The value for a request, `None` to send nothing, or `CredentialUnavailable` to
-refuse the request.
+The edits for a request, each a header name and what to do with it. `Refused`
+refuses the request.
 
 ```rust
-pub trait CredentialSource {
-    fn value_of(&self, request: &Request<'_>) -> Result<Option<Secret>, CredentialUnavailable>;
+pub trait HeaderRewrite {
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused>;
+}
+```
+
+## `HeaderEdit`
+
+What a rewrite does with one header. It sets the header to a value in place of
+every value the Guest sent, or removes it.
+
+```rust
+pub enum HeaderEdit {
+    Set(String),
+    Remove,
+}
+```
+
+## `Refused`
+
+A rewrite that refuses its request.
+
+```rust
+pub struct Refused;
+```
+
+## `Builder::rewrite`
+
+Rewrite the headers of requests bound to this entry's endpoints with one more
+rewrite.
+
+```rust
+impl Builder {
+    pub fn rewrite(&mut self, rewrite: Arc<dyn HeaderRewrite>) -> &mut Self {}
+}
+```
+
+## `Credential`
+
+What sets secret headers on a request bound to its entry's own endpoints over
+HTTPS, as the request leaves. A closure fits.
+
+```rust
+pub trait Credential: Send + Sync {}
+```
+
+## `Credential::call`
+
+The headers to set for a request, `None` to set none, or
+`CredentialUnavailable` to refuse the request. It is handed the request as the
+rewrites left it.
+
+```rust
+pub trait Credential {
+    fn call(&self, request: &Request<'_>) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable>;
 }
 ```
 
 ## `CredentialUnavailable`
 
-A source that could not answer, so its request is refused.
+A credential that could not answer, so its request is refused.
 
 ```rust
 pub struct CredentialUnavailable;
 ```
 
-## `Credential`
+## `replace`
 
-A placement and a placeholder paired with the source of the value that
-replaces the placeholder there.
-
-```rust
-pub struct Credential {
-    pub placement: Placement,
-    pub placeholder: String,
-    pub source: Arc<dyn CredentialSource>,
-}
-```
-
-## `Credential::new`
-
-The credential of a placement, a placeholder, and a source.
+The credential that replaces a placeholder in the header a placement names
+with the value a source answers. It asks the source only when the header
+carries the placeholder once.
 
 ```rust
-impl Credential {
-    pub fn new(placement: Placement, placeholder: impl Into<String>, source: Arc<dyn CredentialSource>) -> Self {}
-}
+pub fn replace<F>(placement: Placement, placeholder: impl Into<String>, source: F) -> impl Credential
+where
+    F: Fn(&Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> + Send + Sync + 'static {}
 ```
 
 ## `Builder::credential`
 
-Swap one more credential into requests bound to this entry's endpoints.
+Set one more credential's headers on requests bound to this entry's endpoints.
 
 ```rust
 impl Builder {
-    pub fn credential(&mut self, credential: Credential) -> &mut Self {}
+    pub fn credential(&mut self, credential: Arc<dyn Credential>) -> &mut Self {}
 }
 ```
-

@@ -1,8 +1,8 @@
-//! A credential's swap into a request on its way out: the placeholder the
-//! guest wrote replaced by the secret, in the one header its binding names, as
-//! OpenShell's egress proxy swaps one.
+//! The credential `replace` makes: the placeholder the guest wrote replaced by
+//! the secret, in the one header its placement names, as OpenShell's egress
+//! proxy swaps one.
 
-use crate::egress::Secret;
+use crate::egress::{Credential, CredentialUnavailable, Placement, Request, Secret};
 
 /// The scheme an `authorization` header names a basic pair by.
 const BASIC: &[u8] = b"Basic ";
@@ -49,50 +49,89 @@ fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
     Some(decoded)
 }
 
-/// One placeholder to replace with a secret in one named header's value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Swap {
-    pub(crate) header: String,
-    pub(crate) placeholder: Vec<u8>,
-    pub(crate) secret: Secret,
+/// A placement and a placeholder paired with the source of the value that
+/// replaces the placeholder there.
+pub(crate) struct Replace<F> {
+    placement: Placement,
+    placeholder: String,
+    source: F,
 }
 
-impl Swap {
-    /// `value`, the named header's, with the placeholder replaced. A `Basic`
-    /// credential carries its pair encoded, so the placeholder is replaced in
-    /// the decoded pair, which is encoded again, as OpenShell's does.
-    pub(crate) fn apply(&self, name: &str, value: &[u8]) -> Vec<u8> {
-        if !name.eq_ignore_ascii_case(&self.header) || self.placeholder.is_empty() {
-            return value.to_vec();
+impl<F> Replace<F> {
+    pub(crate) fn new(placement: Placement, placeholder: String, source: F) -> Self {
+        Self {
+            placement,
+            placeholder,
+            source,
         }
-        if let Some(pair) =
-            basic_pair_of(value).filter(|pair| position_of(&self.placeholder, pair).is_some())
-        {
-            let mut swapped = BASIC.to_vec();
-            swapped.extend(encode_base64(&self.replace(&pair)));
-            return swapped;
-        }
-        self.replace(value)
     }
+}
 
-    /// `value` with its first placeholder replaced by the secret, so a swap
-    /// grows a value by one secret at most.
-    fn replace(&self, value: &[u8]) -> Vec<u8> {
-        match position_of(&self.placeholder, value) {
-            Some(at) => [
-                &value[..at],
-                self.secret.expose(),
-                &value[at + self.placeholder.len()..],
-            ]
-            .concat(),
-            None => value.to_vec(),
-        }
+impl<F> Credential for Replace<F>
+where
+    F: Fn(&Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> + Send + Sync,
+{
+    /// The placement's header, its one value carrying the placeholder with
+    /// the source's secret in its place. A request carrying no placeholder
+    /// sets nothing and one carrying it more than once is refused, the
+    /// source asked for neither.
+    fn call(
+        &self,
+        request: &Request<'_>,
+    ) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable> {
+        let header = self.placement.header();
+        let placeholder = self.placeholder.as_bytes();
+        let mut carrying = request
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case(header))
+            .map(|(_, value)| (occurrences_of(placeholder, value), *value))
+            .filter(|(found, _)| *found > 0);
+        let value = match (carrying.next(), carrying.next()) {
+            (None, _) => return Ok(None),
+            (Some((1, value)), None) => value,
+            _ => return Err(CredentialUnavailable),
+        };
+        let Some(secret) = (self.source)(request)? else {
+            return Ok(None);
+        };
+        let replaced = replace_in(value, placeholder, &secret);
+        Ok(Some(vec![(
+            header.to_ascii_lowercase(),
+            Secret::new(replaced),
+        )]))
+    }
+}
+
+/// `value` with its placeholder replaced by `secret`. A `Basic` value carries
+/// its pair encoded, so the placeholder is replaced in the decoded pair,
+/// which is encoded again, as OpenShell's does.
+fn replace_in(value: &[u8], placeholder: &[u8], secret: &Secret) -> Vec<u8> {
+    if let Some(pair) = basic_pair_of(value).filter(|pair| position_of(placeholder, pair).is_some())
+    {
+        let mut replaced = BASIC.to_vec();
+        replaced.extend(encode_base64(&replace_first(&pair, placeholder, secret)));
+        return replaced;
+    }
+    replace_first(value, placeholder, secret)
+}
+
+/// `value` with its first `placeholder` replaced by `secret`.
+fn replace_first(value: &[u8], placeholder: &[u8], secret: &Secret) -> Vec<u8> {
+    match position_of(placeholder, value) {
+        Some(at) => [
+            &value[..at],
+            secret.expose(),
+            &value[at + placeholder.len()..],
+        ]
+        .concat(),
+        None => value.to_vec(),
     }
 }
 
 /// How many times a header's `value` carries `placeholder`, as sent or inside
 /// the pair a `Basic` value encodes, as OpenShell finds one.
-pub(crate) fn occurrences_of(placeholder: &[u8], value: &[u8]) -> usize {
+fn occurrences_of(placeholder: &[u8], value: &[u8]) -> usize {
     if placeholder.is_empty() {
         return 0;
     }

@@ -63,14 +63,14 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   end
 
   # @behavior NW-052
-  def test_a_credential_is_never_swapped_into_a_request_in_clear
+  def test_a_credential_is_never_set_on_a_request_in_clear
     asked = 0
     with_http_peer do |port, seen, mock|
       bearer_sandbox(port, mock) { (asked += 1) && "s3cret" }.eval(format(BEARER, port: port))
       sent = seen.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
 
       assert_equal ["Bearer kobako-token", 0], [sent, asked],
-                   "a credential must never be swapped into a request over http, nor asked for its value"
+                   "a credential must never be set on a request over http, nor asked for its value"
     end
   end
 
@@ -108,10 +108,19 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   def test_a_request_policy_is_handed_the_request_and_refuses_it
     value, request = handed_post
 
-    assert_equal [:refused, Kobako::Egress::Request, "POST", "http", "/items",
-                  %w[x-probe accept user-agent content-type]],
-                 [value, request.class, request&.method, request&.scheme, request&.path, request&.header_names],
+    assert_equal [:refused, Kobako::Egress::Request, "POST", "http", "/items", "x=1"],
+                 [value, request.class, request&.method, request&.scheme, request&.path, request&.query],
                  "a policy(:request) block must be handed a Kobako::Egress::Request with the method, scheme, " \
-                 "path with no query, and header names, and its refusal must raise Errno::EACCES"
+                 "path with no query, and the query, and its refusal must raise Errno::EACCES"
+  end
+
+  # @behavior NW-047
+  def test_a_request_policy_is_handed_the_headers_and_the_finished_body
+    request = handed_post.last
+
+    assert_equal [%w[x-probe accept user-agent content-type], %w[x-probe yes], "secret", true],
+                 [request&.headers&.map(&:first), request&.headers&.first, request&.body, request&.body&.frozen?],
+                 "a policy(:request) block must be handed the headers as name and value pairs in the order sent, " \
+                 "and a short body the script finished as a frozen String"
   end
 end

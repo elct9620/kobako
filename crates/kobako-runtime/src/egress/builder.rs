@@ -1,13 +1,14 @@
-//! An entry built in code, adding its own endpoints, credentials, and
-//! policies to one given beside it.
+//! An entry built in code, adding its own endpoints, header rewrites,
+//! credentials, and policies to one given beside it.
 
 use std::sync::Arc;
 
-use super::{Connection, Credential, Endpoint, Entry, Name, Policies, Request};
+use super::{Connection, Credential, Endpoint, Entry, HeaderRewrite, Name, Policies, Request};
 use crate::policy::Policy;
 
-/// An entry whose endpoints, credentials, and policies are the given entry's,
-/// then its own; `Builder::default()` is given none, as a Ruby block alone.
+/// An entry whose endpoints, header rewrites, credentials, and policies are
+/// the given entry's, then its own; `Builder::default()` is given none, as a
+/// Ruby block alone.
 #[derive(Default)]
 pub struct Builder {
     entry: Option<Arc<dyn Entry>>,
@@ -15,7 +16,8 @@ pub struct Builder {
     resolve: Vec<Arc<dyn for<'a> Policy<Name<'a>>>>,
     connect: Vec<Arc<dyn for<'a> Policy<Connection<'a>>>>,
     request: Vec<Arc<dyn for<'a> Policy<Request<'a>>>>,
-    credentials: Vec<Credential>,
+    headers: Vec<Arc<dyn HeaderRewrite>>,
+    credentials: Vec<Arc<dyn Credential>>,
 }
 
 impl Builder {
@@ -39,8 +41,16 @@ impl Builder {
         self
     }
 
-    /// Swap `credential` into requests bound to this entry's endpoints too.
-    pub fn credential(&mut self, credential: Credential) -> &mut Self {
+    /// Rewrite the headers of requests bound to this entry's endpoints with
+    /// `rewrite` too.
+    pub fn rewrite(&mut self, rewrite: Arc<dyn HeaderRewrite>) -> &mut Self {
+        self.headers.push(rewrite);
+        self
+    }
+
+    /// Set `credential`'s headers on requests bound to this entry's
+    /// endpoints too.
+    pub fn credential(&mut self, credential: Arc<dyn Credential>) -> &mut Self {
         self.credentials.push(credential);
         self
     }
@@ -65,7 +75,16 @@ impl Builder {
 }
 
 impl Entry for Builder {
-    fn credentials(&self) -> Vec<Credential> {
+    fn headers(&self) -> Vec<Arc<dyn HeaderRewrite>> {
+        let mut headers = self
+            .entry
+            .as_ref()
+            .map_or_else(Vec::new, |entry| entry.headers());
+        headers.extend(self.headers.iter().cloned());
+        headers
+    }
+
+    fn credentials(&self) -> Vec<Arc<dyn Credential>> {
         let mut credentials = self
             .entry
             .as_ref()

@@ -3,7 +3,7 @@
 //! wait queue. What may be reached is the egress Grant's to say.
 
 mod connections;
-mod credential;
+pub(crate) mod credential;
 mod http;
 mod l7_proxy;
 mod lookup;
@@ -53,7 +53,7 @@ use crate::egress::{Egress, EntryError};
 /// L7 proxy that run in it, as Linux's `setup_net` brings up each pernet
 /// subsystem of a new namespace; refused for an endpoint a ruleset cannot
 /// compile. Its sockets dial through `stack`, and both proxies ask `resolver`
-/// upstream. Each entry is read once, so its credentials bind to the very
+/// upstream. Each entry is read once, so its header rewrites and credentials bind to the very
 /// endpoints that judge reach, and its `resolve` and request policies come
 /// from one answer.
 pub fn setup_net<'a>(
@@ -71,7 +71,11 @@ pub fn setup_net<'a>(
         endpoints.extend(own.iter().cloned());
         resolve.extend(policies.resolve);
         request.extend(policies.request);
-        bindings.push((own, egress.credentials()));
+        bindings.push(l7_proxy::Binding {
+            endpoints: own,
+            headers: egress.headers(),
+            credentials: egress.credentials(),
+        });
     }
     let net = Arc::new(Namespace::new(endpoints, stack)?);
     let nameserver = Nameserver::new(net.clone(), resolver.clone(), resolve.clone());

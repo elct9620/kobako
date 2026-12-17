@@ -9,8 +9,6 @@ module Kobako
 
     def self.normalize_rule: (bool allow, untyped method, untyped path) -> [bool, String?, String]
 
-    def self.normalize_credential: (Symbol | String placement, untyped placeholder) -> String
-
     def self.validate_name: (String name) -> nil
 
     class Endpoint < Data
@@ -56,14 +54,11 @@ module Kobako
     end
 
     class Credential
-      @source: ^(Request) -> String?
+      def call: (Request request) -> Hash[String, String]?
 
-      attr_reader placement: Symbol | String
-      attr_reader placeholder: String
-
-      def initialize: (Symbol | String placement, placeholder: untyped) ?{ (Request) -> String? } -> void
-
-      def value: (Request request) -> String?
+      class Replace < Credential
+        def initialize: (Symbol | String placement, placeholder: untyped) ?{ (Request) -> String? } -> void
+      end
     end
 
     class Request
@@ -72,9 +67,11 @@ module Kobako
       attr_reader method: String
       attr_reader scheme: String
       attr_reader path: String
-      attr_reader header_names: Array[String]
+      attr_reader query: String?
+      attr_reader headers: Array[[String, String]]
+      attr_reader body: String?
 
-      def initialize: ([String, Integer] authority, String method, String scheme, String path, Array[String] header_names) -> void
+      def initialize: ([String, Integer] authority, [String, String, String, String?] line, Array[[String, String]] headers, String? body) -> void
     end
 
     class Builder
@@ -83,9 +80,12 @@ module Kobako
       @entry: untyped
       @endpoints: Array[Endpoint]
       @policies: Hash[Symbol, Array[^(untyped) -> boolish]]
+      @headers: Array[^(Request) -> Hash[String | Symbol, String?]]
       @credentials: Array[Credential]
 
       def initialize: (?untyped entry) -> void
+
+      def headers: () ?{ (Request) -> Hash[String | Symbol, String?] } -> self
 
       def credential: (Symbol | String placement, placeholder: untyped) ?{ (Request) -> String? } -> self
 
@@ -93,7 +93,7 @@ module Kobako
 
       def policy: (Symbol hook) ?{ (untyped) -> boolish } -> self
 
-      def to_native: () -> [untyped, Array[Endpoint], Array[Credential], Hash[Symbol, Array[^(untyped) -> boolish]]]
+      def to_native: () -> [untyped, Array[Endpoint], Array[^(Request) -> Hash[String | Symbol, String?]], Array[Credential], Hash[Symbol, Array[^(untyped) -> boolish]]]
     end
   end
 end

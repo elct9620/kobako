@@ -104,7 +104,7 @@ Host App code a run calls while its guest waits. It runs on the run's caller, ho
 | a Service a Call reaches | a Subscriber, run once the run ends |
 | a mount's Policy block | a Yield, which runs the other way |
 | a Ruby Filesystem's operation | |
-| an egress Policy or credential block | |
+| an egress Policy, header rewrite, or credential block | |
 
 ### Proxy
 
@@ -473,10 +473,10 @@ Path = Mount + Dentry ─▶ Inode ─▶ lookup ─▶ the next Path
 
 ### Entry
 
-One named set of egress rules a Host App hands a Sandbox, each one Grant. The rules cover only what the guest reaches out to, since the guest never accepts a connection. The Sandbox holds each name once, and a Context may replace one by its name for an invocation. An entry plays any of three roles: its endpoints, its credentials, and its policies.
+One named set of egress rules a Host App hands a Sandbox, each one Grant. The rules cover only what the guest reaches out to, since the guest never accepts a connection. The Sandbox holds each name once, and a Context may replace one by its name for an invocation. An entry plays any of four roles: its endpoints, its header rewrites, its credentials, and its policies.
 
 ```
-sandbox.egress(name, entry) -> one Grant -> endpoints, credentials, policies
+sandbox.egress(name, entry) -> one Grant -> endpoints, header rewrites, credentials, policies
 ```
 
 ### Endpoint
@@ -504,9 +504,17 @@ The rule data compiled each invocation from every entry's endpoints and the addr
 endpoints of every entry + address sets -> Ruleset
 ```
 
+### Header Rewrite
+
+What sets or removes headers on a request bound to its entry's own endpoints, as Envoy's header mutation. It works over HTTP and HTTPS, a TRACE too, and its values are no secret. It never writes a header the guest may not set.
+
+```
+guest: X-Request-Id: 1 -> rewrite -> wire: X-Request-Id: 2
+```
+
 ### Credential
 
-A secret an entry binds to its own endpoints. The guest holds only a placeholder, and the secret is swapped in as a request leaves over HTTPS. A TRACE takes none, since the server echoes it.
+What sets secret headers on a request bound to its entry's own endpoints, as Envoy's credential injector. It runs after the header rewrites, only over HTTPS and never on a TRACE, since the server echoes it. Its value replaces the guest's in that header, where the guest may hold only a placeholder for the secret. A response header carrying a value a credential set never reaches the guest.
 
 ```
 guest: Authorization: Bearer <placeholder> -> wire: Bearer <secret>
@@ -563,10 +571,10 @@ lookup -> nameserver -> policies, ruleset -> Resolver -> virtual addresses
 
 ### L7 Proxy
 
-What a guest's HTTP request passes, as an egress proxy such as Envoy. It judges the authority and each entry's request policy, swaps in bound credentials, and sends through the outbound seam.
+What a guest's HTTP request passes, as an egress proxy such as Envoy. It judges the authority and each entry's request policy, then applies the bound header rewrites. It sets the bound credentials and sends through the outbound seam. It removes from the response each header carrying a value a credential set.
 
 ```
-request -> L7 proxy -> policies, credentials -> outbound seam
+request -> L7 proxy -> policies, header rewrites, credentials -> outbound seam
 ```
 
 ### Socket Hooks

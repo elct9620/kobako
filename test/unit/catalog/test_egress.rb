@@ -79,7 +79,7 @@ module Kobako
       "Endpoint.new(host: 123)" => -> { Egress::Endpoint.new(host: 123, port: 443) },
       "HttpRule.new(method: 42)" => -> { Egress::HttpRule.new(allow: true, method: 42, path: "/") },
       "HttpRule.new(path: 42)" => -> { Egress::HttpRule.new(allow: true, method: :get, path: 42) },
-      "Credential.new(placeholder: 42)" => -> { Egress::Credential.new(:bearer, placeholder: 42) { "v" } }
+      "Credential::Replace.new(placeholder: 42)" => -> { Egress::Credential::Replace.new(:bearer, placeholder: 42) { "v" } }
     }.freeze
 
     # @behavior NW-216
@@ -91,13 +91,24 @@ module Kobako
       end
     end
 
-    def test_a_rule_or_placeholder_named_by_a_symbol_reads_back_as_its_text
-      rule = Egress::HttpRule.new(allow: true, method: :get, path: :"/a")
-      credential = Egress::Credential.new(:bearer, placeholder: :token) { "v" }
+    # A request carrying +headers+, each a [name, value] pair, as the guest
+    # sends it to api.test over HTTPS.
+    def request_with(*headers)
+      Egress::Request.new(["api.test", 443], ["GET", "https", "/", nil], headers.map(&:freeze).freeze, nil)
+    end
 
-      assert_equal ["GET", "/a", "token"], [rule.method, rule.path, credential.placeholder],
-                   "a Symbol given as a rule's method or path, or a credential's placeholder, must read back as " \
-                   "its text"
+    def test_a_rule_named_by_a_symbol_reads_back_as_its_text
+      rule = Egress::HttpRule.new(allow: true, method: :get, path: :"/a")
+
+      assert_equal %w[GET /a], [rule.method, rule.path],
+                   "a Symbol given as a rule's method or path must read back as its text"
+    end
+
+    def test_a_placeholder_named_by_a_symbol_is_found_as_its_text
+      credential = Egress::Credential::Replace.new(:bearer, placeholder: :token) { "v" }
+
+      assert_equal({ "authorization" => "Bearer v" }, credential.call(request_with(["authorization", "Bearer token"])),
+                   "Kobako::Egress::Credential::Replace given a Symbol placeholder must replace its text in the header")
     end
 
     def test_a_rule_names_its_method_in_uppercase_or_nil_for_any
@@ -108,17 +119,17 @@ module Kobako
                    "Rules#allow :get must read back as GET, and Rules#deny :any as nil, the rule for any method"
     end
 
-    def test_a_credential_reads_back_its_header_as_written
-      credential = Kobako::Egress::Credential.new("X-Api-Key", placeholder: "k") { "v" }
+    def test_a_credentials_header_is_matched_in_any_case
+      credential = Egress::Credential::Replace.new("X-Api-Key", placeholder: "k") { "v" }
 
-      assert_equal "X-Api-Key", credential.placement,
-                   "Kobako::Egress::Credential#placement must answer the header name as written, as the Rust " \
-                   "SDK's does, the header being matched in any case"
+      assert_equal({ "x-api-key" => "v" }, credential.call(request_with(%w[x-api-key k])),
+                   "Kobako::Egress::Credential::Replace naming a header must find it in any case, as the Rust " \
+                   "SDK's does")
     end
 
     def test_a_credential_with_another_placement_is_refused
-      assert_raises(ArgumentError, "Kobako::Egress::Credential with another placement must be refused") do
-        Kobako::Egress::Credential.new(:digest, placeholder: "x") { "y" }
+      assert_raises(ArgumentError, "Kobako::Egress::Credential::Replace with another placement must be refused") do
+        Egress::Credential::Replace.new(:digest, placeholder: "x") { "y" }
       end
     end
 
