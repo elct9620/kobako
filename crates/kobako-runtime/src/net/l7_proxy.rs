@@ -1,13 +1,13 @@
 //! The L7 proxy the guest's HTTP requests pass, as an egress proxy such as
 //! Envoy judges a request beside the kernel's rules: the socket hooks and
 //! its own ruleset on the authority, each entry's request policies, and the
-//! credentials bound to its own endpoints. It runs in the Invocation's
+//! header rewrites and credentials bound to its own endpoints, as Envoy's
+//! header mutation and credential injector. It runs in the Invocation's
 //! namespace, and its upstream passes that namespace's socket layer again.
 
 use std::sync::Arc;
 
 use super::connections::{ConnectionBudget, OpenConnections};
-use super::credential::{occurrences_of, Swap};
 use super::http::{
     is_token, join_authority, split_authority, to_field_name, to_field_value, to_origin_form,
     Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest,
@@ -19,7 +19,8 @@ use super::transport::Connector;
 use super::Namespace;
 use crate::cred::Cred;
 use crate::egress::{
-    Connection, Credential, Endpoint, EntryError, Host, Protocol, Request, Ruleset, Scheme,
+    Connection, Credential, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host, Protocol,
+    Request, Ruleset, Scheme, Secret,
 };
 use crate::policy::Policy;
 use crate::trace::{Key, Span, Value, EXCEPTION};
@@ -27,37 +28,58 @@ use crate::trace::{Key, Span, Value, EXCEPTION};
 /// One entry's request policy.
 pub(crate) type RequestPolicy = Arc<dyn for<'a> Policy<Request<'a>>>;
 
+/// One entry's own endpoints, and the header rewrites and credentials bound
+/// to them.
+pub(crate) struct Binding {
+    pub(crate) endpoints: Vec<Endpoint>,
+    pub(crate) headers: Vec<Arc<dyn HeaderRewrite>>,
+    pub(crate) credentials: Vec<Arc<dyn Credential>>,
+}
+
+/// A binding with its endpoints compiled.
+struct Bound {
+    rules: Ruleset,
+    headers: Vec<Arc<dyn HeaderRewrite>>,
+    credentials: Vec<Arc<dyn Credential>>,
+}
+
 /// What judges a request at layer 7 and sends it: the namespace whose rules
 /// judge reach and whose socket layer it dials through, the Resolver it asks
 /// upstream, the entries' `resolve` policies on a named authority and their
-/// request policies, the credentials bound to each entry's own endpoints,
-/// and the seam that sends.
+/// request policies, the header rewrites and credentials bound to each
+/// entry's own endpoints, and the seam that sends.
 pub struct L7Proxy {
     net: Arc<Namespace>,
     resolver: Arc<dyn Resolver>,
     resolve: Vec<ResolvePolicy>,
     request: Vec<RequestPolicy>,
-    /// Each entry's own endpoints and the credentials bound to them.
-    bindings: Vec<(Ruleset, Vec<Credential>)>,
+    /// Each entry's own endpoints and what is bound to them.
+    bindings: Vec<Bound>,
     outbound: Arc<dyn Outbound>,
 }
 
 impl L7Proxy {
     /// The proxy running in `net`, asking `resolver` upstream, judging by
-    /// `resolve` and `request`, binding each entry's credentials to its own
-    /// endpoints, and sending through kobako's own seam; refused for an
-    /// endpoint a binding's ruleset cannot compile.
+    /// `resolve` and `request`, binding each entry's header rewrites and
+    /// credentials to its own endpoints, and sending through kobako's own
+    /// seam; refused for an endpoint a binding's ruleset cannot compile.
     pub(crate) fn new(
         net: Arc<Namespace>,
         resolver: Arc<dyn Resolver>,
         resolve: Vec<ResolvePolicy>,
         request: Vec<RequestPolicy>,
-        bindings: impl IntoIterator<Item = (Vec<Endpoint>, Vec<Credential>)>,
+        bindings: impl IntoIterator<Item = Binding>,
     ) -> Result<Self, EntryError> {
         let bindings = bindings
             .into_iter()
-            .filter(|(_, credentials)| !credentials.is_empty())
-            .map(|(endpoints, credentials)| Ok((Ruleset::new(endpoints)?, credentials)))
+            .filter(|binding| !binding.headers.is_empty() || !binding.credentials.is_empty())
+            .map(|binding| {
+                Ok(Bound {
+                    rules: Ruleset::new(binding.endpoints)?,
+                    headers: binding.headers,
+                    credentials: binding.credentials,
+                })
+            })
             .collect::<Result<Vec<_>, EntryError>>()?;
         let outbound = Arc::new(HyperOutbound::through(&**net.stack()));
         Ok(Self {
@@ -85,10 +107,15 @@ impl L7Proxy {
     ///   judges;
     /// - a TRACE with content, which RFC 9110 § 9.3.8 bars; content written
     ///   once it is sent is refused as `EPIPE`;
-    /// - a bound credential's header carrying its placeholder more than once.
+    /// - one a bound header rewrite or credential refuses, or whose edits
+    ///   `edit` refuses.
     ///
-    /// A TRACE takes no credential, as a request in clear takes none, since
-    /// the server echoes what it reads. Any refusal answers `Denied`, and
+    /// Once the policies admit it, each bound header rewrite reads the
+    /// request as the guest sent it, and each bound credential reads it as
+    /// the rewrites left it. A TRACE takes no credential, as a request in
+    /// clear takes none, since the server echoes what it reads. Each answers
+    /// here, on the guest thread, so its time counts against the deadline.
+    /// Any refusal answers `Denied`, and
     /// nothing is sent. The request holds one of `open_connections`' places
     /// while open and spends one of `budget` before it first leaves.
     ///
@@ -188,38 +215,70 @@ impl L7Proxy {
             Host::Address(ip) => check_family(AddressFamily::of(ip)).is_ok(),
             Host::Name(ref name) => resolve_allows(&self.resolve, name),
         };
-        let path = request
-            .path_with_query
-            .split_once('?')
-            .map_or(request.path_with_query.as_str(), |(path, _)| path);
-        let method = request.method.as_str();
-        let names = request
-            .headers
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect::<Vec<_>>();
+        let (path, query) = match request.path_with_query.split_once('?') {
+            Some((path, query)) => (path.to_string(), Some(query.to_string())),
+            None => (request.path_with_query.clone(), None),
+        };
+        let method = request.method.clone();
         let scheme = match request.scheme {
             Scheme::Http => "http",
             Scheme::Https => "https",
         };
-        let policy_request = Request::new((&host, port), method, scheme, path, &names);
+        let body = request.body.finished_bytes();
+        let base = Request::new((&host, port), &method, scheme, &path, &[])
+            .with_query(query.as_deref())
+            .with_body(body.as_deref());
+        let sent = view_of(&request.headers);
         let admitted = reachable
             && self
                 .net
                 .ruleset()
-                .admits_request(&destination, port, method, path)
-            && self.admits(&policy_request);
+                .admits_request(&destination, port, &method, &path)
+            && self.admits(&Request {
+                headers: &sent,
+                ..base
+            });
         if !admitted {
             return Err(HttpError::Denied);
         }
-        let swaps = if is_trace {
-            Vec::new()
-        } else {
-            self.swaps_of(request.scheme, &policy_request, &request.headers)
-                .ok_or(HttpError::Denied)?
-        };
+        let mut edits = Edits::default();
+        for bound in &self.bindings {
+            if !bound.rules.rewrites(&destination, port, &method, &path) {
+                continue;
+            }
+            for rewrite in &bound.headers {
+                let answer = rewrite
+                    .call(&Request {
+                        headers: &sent,
+                        ..base
+                    })
+                    .map_err(|_| HttpError::Denied)?;
+                edits.rewrite(answer)?;
+            }
+        }
+        request.headers = edits.applied_to(std::mem::take(&mut request.headers));
+        if request.scheme == Scheme::Https && !is_trace {
+            let rewritten = view_of(&request.headers);
+            for bound in &self.bindings {
+                if !bound
+                    .rules
+                    .binds(request.scheme, &host, port, &method, &path)
+                {
+                    continue;
+                }
+                for credential in &bound.credentials {
+                    let answer = credential
+                        .call(&Request {
+                            headers: &rewritten,
+                            ..base
+                        })
+                        .map_err(|_| HttpError::Denied)?;
+                    edits.credential(answer.unwrap_or_default())?;
+                }
+            }
+        }
         request.authority = join_authority(&host, port, request.scheme);
-        request.swaps = swaps;
+        request.credentials = edits.credentials;
         if is_trace {
             request.body.refuse_content();
         }
@@ -236,51 +295,98 @@ impl L7Proxy {
     fn admits(&self, request: &Request<'_>) -> bool {
         self.request.iter().all(|policy| policy.allows(request))
     }
+}
 
-    /// The credentials bound to `request` over `scheme`, never a TRACE: an
-    /// entry's own endpoint binds it, and the placement's header carries the
-    /// placeholder once. `None` is a request to
-    /// refuse: one whose header carries a placeholder more than once, as
-    /// OpenShell's leaves no second placeholder resolved, so a swap grows a
-    /// request by one secret at most; or one whose credential's source could
-    /// not answer. Each source answers here, on the guest thread, so its time
-    /// counts against the deadline.
-    fn swaps_of(
-        &self,
-        scheme: Scheme,
-        request: &Request<'_>,
-        headers: &[(String, Vec<u8>)],
-    ) -> Option<Vec<Swap>> {
-        let (host, port) = request.authority;
-        let mut swaps = Vec::new();
-        for (rules, credentials) in &self.bindings {
-            if !rules.binds(scheme, host, port, request.method, request.path) {
-                continue;
-            }
-            for credential in credentials {
-                let header = credential.placement.header();
-                let placeholder = credential.placeholder.as_bytes();
-                let occurrences = headers
-                    .iter()
-                    .filter(|(name, _)| name.eq_ignore_ascii_case(header))
-                    .map(|(_, value)| occurrences_of(placeholder, value))
-                    .sum::<usize>();
-                match occurrences {
-                    0 => continue,
-                    1 => {}
-                    _ => return None,
-                }
-                if let Some(secret) = credential.source.value_of(request).ok()? {
-                    swaps.push(Swap {
-                        header: header.to_string(),
-                        placeholder: placeholder.to_vec(),
-                        secret,
-                    });
-                }
+/// `headers` as a `Request` holds them.
+fn view_of(headers: &[(String, Vec<u8>)]) -> Vec<(&str, &[u8])> {
+    headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_slice()))
+        .collect()
+}
+
+/// What the bound header rewrites and credentials write on one request: each
+/// header by one writer only, so no order between writers decides what the
+/// server reads.
+#[derive(Default)]
+struct Edits {
+    /// Each name written, lowercase.
+    written: Vec<String>,
+    /// What the rewrites set or remove, in place of the guest's values.
+    rewrites: Vec<(String, Option<Vec<u8>>)>,
+    credentials: Vec<(String, Secret)>,
+}
+
+impl Edits {
+    /// Take one rewrite's edits.
+    fn rewrite(&mut self, edits: Vec<(String, HeaderEdit)>) -> Result<(), HttpError> {
+        for (name, edit) in edits {
+            let name = self.claim(&name)?;
+            let value = match edit {
+                HeaderEdit::Set(value) => match to_written_value(value.into_bytes())? {
+                    Some(value) => Some(value),
+                    None => continue,
+                },
+                HeaderEdit::Remove => None,
+            };
+            self.rewrites.push((name, value));
+        }
+        Ok(())
+    }
+
+    /// Take one credential's headers.
+    fn credential(&mut self, headers: Vec<(String, Secret)>) -> Result<(), HttpError> {
+        for (name, secret) in headers {
+            let name = self.claim(&name)?;
+            if let Some(value) = to_written_value(secret.expose().to_vec())? {
+                self.credentials.push((name, Secret::new(value)));
             }
         }
-        Some(swaps)
+        Ok(())
     }
+
+    /// `name`, lowercase, as one more writer's: refused for a header the
+    /// guest may not set, which the seam frames itself, or one another
+    /// writer took.
+    fn claim(&mut self, name: &str) -> Result<String, HttpError> {
+        let name = to_field_name(name).map_err(|_| HttpError::Denied)?;
+        if self.written.contains(&name) {
+            return Err(HttpError::Denied);
+        }
+        self.written.push(name.clone());
+        Ok(name)
+    }
+
+    /// `headers` with every value under a name a rewrite wrote taken out, and
+    /// each value it set after them.
+    fn applied_to(&self, headers: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+        let mut headers = headers
+            .into_iter()
+            .filter(|(name, _)| !self.rewrites.iter().any(|(written, _)| written == name))
+            .collect::<Vec<_>>();
+        headers.extend(
+            self.rewrites
+                .iter()
+                .filter_map(|(name, value)| Some((name.clone(), value.clone()?))),
+        );
+        headers
+    }
+}
+
+/// A value a rewrite or credential wrote, as sent: line breaks at its end
+/// taken off, as a value read from a file often ends in one, and `None` for
+/// one left empty. One holding a line break before other bytes would split
+/// the header, and is refused with any other value no field holds.
+fn to_written_value(mut value: Vec<u8>) -> Result<Option<Vec<u8>>, HttpError> {
+    while matches!(value.last(), Some(b'\r' | b'\n')) {
+        value.pop();
+    }
+    if value.is_empty() {
+        return Ok(None);
+    }
+    to_field_value(value)
+        .map(Some)
+        .map_err(|_| HttpError::Denied)
 }
 
 #[cfg(test)]
@@ -331,12 +437,12 @@ mod tests {
                 }))
         }
 
-        fn credentials(&self) -> Vec<Credential> {
-            vec![Credential::new(
+        fn credentials(&self) -> Vec<Arc<dyn Credential>> {
+            vec![Arc::new(crate::egress::replace(
                 Placement::Bearer,
                 "kobako-token",
-                Arc::new(|_: &Request<'_>| Ok(None)),
-            )]
+                |_: &Request<'_>| Ok(None),
+            ))]
         }
     }
 

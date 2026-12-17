@@ -4,36 +4,15 @@ require "test_helper"
 
 # E2E — a script's HTTPS ending at a peer the test holds, through a Mock
 # trusting the test's own CA: the peer reads what the host sent once TLS
-# ended, so a credential's swap and TLS coming first are seen on the wire.
+# ended, so a credential's headers and TLS coming first are seen on the wire.
 class TestE2ENetworkHttpsCredentials < Minitest::Test
   include E2eGuestHelper
-  include NetworkPairs
-
-  # The script's HTTPS GET of +path+ to SERVER_NAME with +headers+, as the
-  # status code, or the class of what it raised.
-  REQUEST = <<~RUBY
-    begin
-      Net::HTTP.start(%<name>p, 443, use_ssl: true) { |http| http.get(%<path>p, %<headers>p).code }
-    rescue StandardError => e
-      e.class.to_s
-    end
-  RUBY
+  include HttpsHeaders
 
   # The headers the peer read from the script's HTTPS request of +path+ with
   # +headers+, through an entry the block adds a credential to.
   def headers_sent(path, headers, &credential)
-    seen = nil
-    script = format(REQUEST, name: SERVER_NAME, path: path, headers: headers)
-    code = with_tls_peer do |_, peer_saw, mock|
-      seen = peer_saw
-      credential_sandbox(mock, &credential).eval(script).value
-    end
-    [code, header_values(seen.pop(timeout: 0) || [])]
-  end
-
-  # Each header line of +head+ by its lowercase name.
-  def header_values(head)
-    head.drop(1).to_h { |line| line.split(": ", 2).then { |name, value| [name.downcase, value] } }
+    sent_through(path, headers) { |mock| credential_sandbox(mock, &credential) }
   end
 
   # A Sandbox through +mock+ reaching SERVER_NAME at 443 on paths under
@@ -57,12 +36,12 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
   end
 
   # @behavior NW-051
-  def test_a_swap_leaves_every_other_header_as_the_script_set_it
+  def test_a_credentials_header_leaves_every_other_header_as_the_script_set_it
     headers = { "Authorization" => "Bearer kobako-token", "X-Echo" => "kobako-token" }
     sent = headers_sent("/api/repos", headers) { |net| bearer(net) }.last
 
     assert_equal ["Bearer s3cret", "kobako-token"], [sent["authorization"], sent["x-echo"]],
-                 "a bearer credential's value must replace its placeholder in the authorization header only, " \
+                 "a bearer credential must set the authorization header only, " \
                  "every other header reaching the server as the script set it"
   end
 
@@ -75,7 +54,7 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
 
     assert_equal basic.call("s3cret"), sent.last["authorization"],
                  "a credential bound to the authorization header must reach the server with a Basic pair " \
-                 "encoding its placeholder decoded, the value swapped in, and encoded again"
+                 "encoding its placeholder decoded, the value put in its place, and encoded again"
   end
 
   CLEAR = <<~RUBY

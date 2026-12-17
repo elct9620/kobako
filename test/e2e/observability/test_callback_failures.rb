@@ -75,7 +75,8 @@ class TestObservabilityCallbackFailures < Minitest::Test
 
     value, _, exit = eval_rescuing(sandbox, BOUND_HTTPS, "egress:credential")
 
-    assert_equal ["Errno::EACCES", { exception: ["RuntimeError", "vault down"] }], [value, exit&.payload],
+    assert_equal ["Errno::EACCES", { result: "failed", exception: ["RuntimeError", "vault down"] }],
+                 [value, exit&.payload],
                  "a guest's bound HTTPS request whose credential raises RuntimeError 'vault down' must be refused, " \
                  "and close egress:credential with the RuntimeError's class and message"
   end

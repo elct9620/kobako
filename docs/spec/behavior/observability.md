@@ -16,7 +16,7 @@ A Service call and an HTTP request are spans the guest opens. A failure closes i
 
 A name lookup spans one query, and a TCP connect its handshake, as Linux traces a socket leaving `SYN_SENT`. Each ends as it settles, before the guest reads what came back.
 
-A callback other than a Service is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's value. The run pauses for the whole of each, so the trace shows where a pause went. A credential's span never carries its value.
+A callback other than a Service is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's `call` or block. The run pauses for the whole of each, so the trace shows where a pause went. A credential's span never carries its value.
 
 ### Guest spans
 
@@ -756,7 +756,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | When | the guest opens a TCPSocket the endpoints allow and rescues the failure |
 | Then | an `egress:policy` entry carries the hook `connect`, and its exit carries `allowed: false` |
 
-## `OB-067` A credential's value is recorded without the value
+## `OB-067` A credential's outcome is recorded without the value
 
 | Attribute | Value |
 | --- | --- |
@@ -765,9 +765,9 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a sandbox whose sample rate is one, with a bearer credential whose block answers a value |
-| When | the guest sends a bound HTTPS request |
-| Then | an `egress:credential` exit carries `sent: true`, and no event carries the value |
+| Given | a sandbox whose sample rate is one, with a bearer credential |
+| When | the guest sends a bound HTTPS request carrying the placeholder, and the block answers a value, answers `nil`, or raises |
+| Then | an `egress:credential` exit carries `result` as `injected`, `none`, or `failed`, and no event carries the value |
 
 ## `OB-068` A guest span's exit keeps no more fields than its room holds
 
@@ -1593,3 +1593,29 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a sandbox that records content |
 | When | the guest calls a Service with 1 wrapped in 101 Arrays |
 | Then | the run answers the Service's value, and the call span's `input.value` holds all 101 Arrays |
+
+## `OB-134` A header rewrite is recorded by the names it wrote
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-280` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, with a Ruby header rewrite setting one header and removing another |
+| When | the guest sends a request the rewrite binds |
+| Then | an `egress:headers` exit carries the names it set and removed, and no event carries a value |
+
+## `OB-135` A credential whose placeholder is absent records no span
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-067` |
+| relates | `NW-220` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, with a bearer credential |
+| When | the guest sends a bound HTTPS request whose `authorization` header carries no placeholder |
+| Then | the block is not asked, and no `egress:credential` entry is recorded, as no Ruby object was asked |

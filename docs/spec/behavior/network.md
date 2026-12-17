@@ -71,11 +71,13 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_session.rb`
 - `test/e2e/test_network_http_timeout.rb`
 - `test/e2e/test_network_http_policy.rb`
+- `test/e2e/test_network_header_rewrites.rb`
 - `test/e2e/test_network_http_denial.rb`
 - `test/e2e/test_network_http_request.rb`
 - `test/e2e/test_network_http_uri.rb`
 - `test/e2e/test_network_https.rb`
 - `test/e2e/test_network_https_credentials.rb`
+- `test/e2e/test_network_credential_objects.rb`
 - `test/e2e/test_network_udp.rb`
 - `test/e2e/test_network_mock.rb`
 - `test/e2e/test_network_mock_names.rb`
@@ -629,7 +631,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an entry's request policy beside an `http` endpoint |
 | When | the guest sends a request with a header |
-| Then | the policy sees the authority, method, scheme, path with no query, and header names in lower case, never a value. Its refusal answers `Denied`, and nothing is sent |
+| Then | the policy sees the authority, method, scheme, path with no query, and the query. It sees each header in the order sent, its name in lower case beside its value. It sees the body only when the guest finished it within 64 KiB before the request left. Its refusal answers `Denied`, and nothing is sent |
 
 ## `NW-046` A Ruby endpoint's rules refuse a request they do not allow
 
@@ -652,8 +654,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a `policy(:request)` block beside an `http` endpoint |
-| When | the script sends a POST with a query and a header through `Net::HTTP` |
-| Then | the block is handed a `Kobako::Egress::Request` with the method, scheme, path, and header names. A falsy answer raises `Errno::EACCES` |
+| When | the script sends a POST with a query, a header, and a short body through `Net::HTTP` |
+| Then | the block is handed a `Kobako::Egress::Request`. It holds the method, scheme, path, query, headers as name and value pairs, and the body as a frozen String. A falsy answer raises `Errno::EACCES` |
 
 ## `NW-048` An HTTPS request opens TLS before any HTTP
 
@@ -691,7 +693,7 @@ endpoint "api.example.com", port: 443
 | When | the guest sends requests carrying the placeholder in several ways |
 | Then | only HTTPS to the exact host on an allowed, unambiguous path carries the secret. The placeholder must sit in the credential's header |
 
-## `NW-051` A swap replaces the placeholder in its header only
+## `NW-051` A credential's header replaces every value the guest sent in it
 
 | Attribute | Value |
 | --- | --- |
@@ -699,11 +701,11 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a credential's secret bound to a request |
-| When | the outbound seam builds the request's headers |
-| Then | the placeholder is replaced in the credential's header only, never in another header, and the secret prints as a mask |
+| Given | a credential's header bound to a request |
+| When | the outbound seam builds the request's headers, the guest having sent that header twice beside another header |
+| Then | the credential's value goes once in place of both values the guest sent. The other header goes as sent, and the secret prints as a mask |
 
-## `NW-052` A credential is never swapped into a request in clear
+## `NW-052` A credential is never set on a request in clear
 
 | Attribute | Value |
 | --- | --- |
@@ -991,7 +993,7 @@ endpoint "api.example.com", port: 443
 | When | the guest looks up the A-label of a name each covers |
 | Then | each endpoint names it, since an endpoint is judged in the form the guest's lookup is. Both drop the root's one trailing dot, and both refuse a name left ending in an empty label |
 
-## `NW-076` A credential's placeholder is swapped inside a Basic pair
+## `NW-076` A credential's placeholder is replaced inside a Basic pair
 
 | Attribute | Value |
 | --- | --- |
@@ -2785,7 +2787,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an entry binding a credential to an exact host over HTTPS |
 | When | a bound request's credential header carries the placeholder twice: in one value, across two, or inside a `Basic` pair |
-| Then | it answers `Denied` and nothing is sent, as OpenShell leaves no second placeholder resolved. A swap therefore grows a request by one secret at most, whatever the guest repeats |
+| Then | it answers `Denied`, nothing is sent, and the credential's source is never asked, as OpenShell leaves no second placeholder resolved. A replacement therefore grows a request by one secret at most, whatever the guest repeats |
 
 ## `NW-221` A datagram stream hands out only its own peer's datagrams
 
@@ -2860,8 +2862,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | an entry binding a credential to an exact host over HTTPS |
-| When | a bound request leaves and the credential's source cannot answer, as a Ruby block raising a `StandardError` |
-| Then | it answers `Denied` and nothing is dialed, so the script raises `Errno::EACCES` and goes on. A source answering `nil` sends the request with no value. Envoy's credential injector and OpenShell refuse a request whose credential they could not resolve |
+| When | a bound request leaves and the credential cannot answer, as a Ruby block raising a `StandardError` |
+| Then | it answers `Denied` and nothing is dialed, so the script raises `Errno::EACCES` and goes on. A credential answering `nil` sends the request with none of its headers. Envoy's credential injector and OpenShell refuse a request whose credential they could not resolve |
 
 ## `NW-227` A Mock routes a UDP socket by protocol, and its peer answers
 
@@ -3066,7 +3068,7 @@ endpoint "api.example.com", port: 443
 | When | the guest sends a request whose method is CONNECT, in any case |
 | Then | it answers `Denied`, dialing nothing and asking no credential. CONNECT takes only authority-form, and a tunnel would carry bytes no rule judged. CRuby sends it |
 
-## `NW-243` A credential is never swapped into a TRACE request
+## `NW-243` A credential is never set on a TRACE request
 
 | Attribute | Value |
 | --- | --- |
@@ -3430,3 +3432,130 @@ endpoint "api.example.com", port: 443
 | Given | an entry denying `/admin` at an `http` endpoint, and another entry with no rules at that host and port |
 | When | the guest sends requests to `/admin`, to `/%61dmin`, and to another path there |
 | Then | the first two are refused and the third passes. A denial reaches every endpoint at that host and port. A path servers may spell apart is refused with it |
+
+## `NW-273` A header rewrite sets and removes a bound request's headers
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-044` |
+| relates | `NW-051` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry whose header rewrite sets `x-request-id` and removes `x-forwarded-for`, beside an `http` endpoint |
+| When | the guest sends both headers twice and another header, over HTTP and over HTTPS |
+| Then | the server reads the rewrite's `x-request-id` once in place of the guest's values, and no `x-forwarded-for`. The other header reaches it as sent. A request to another entry's endpoint goes as the guest sent it |
+
+## `NW-274` A TRACE request takes the header rewrites but no credential
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-273` |
+| relates | `NW-243` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry with a header rewrite and a credential bound to an exact host over HTTPS |
+| When | the guest sends a TRACE carrying the placeholder there |
+| Then | the server reads the rewrite's header and the placeholder unchanged, and the credential is never asked. A rewrite's values are no secret, so a server echoing them reveals nothing |
+
+## `NW-275` A rewrite or a credential writing a header the guest may not set refuses the request
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-273` |
+| relates | `NW-041` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry whose header rewrite or credential writes `host`, `content-length`, `transfer-encoding`, or `connection` |
+| When | the guest sends a request the entry binds |
+| Then | it answers `Denied` and nothing is dialed. The seam frames every request itself, so a header the guest may not set is no rewrite's or credential's either |
+
+## `NW-276` Two writers of one header refuse the request
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-273` |
+| relates | `NW-051` |
+
+| Step | Statement |
+| --- | --- |
+| Given | two header rewrites, two credentials, or a rewrite and a credential writing one header in any case |
+| When | the guest sends a request they bind |
+| Then | it answers `Denied` and nothing is dialed, since no order between them says which value the server should read |
+
+## `NW-277` A written value ending in a line break goes without it, and one holding a line break refuses the request
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-273` |
+| relates | `NW-051` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a header rewrite or a credential answering a value |
+| When | the value ends in CR or LF, is only line breaks, or holds CR or LF before other bytes |
+| Then | a value ending in line breaks goes without them, as a secret read from a file often ends in one. A value left empty sets nothing. A value holding a line break inside answers `Denied` and nothing is dialed, since it would split the header |
+
+## `NW-278` A credential is handed the request as the rewrites left it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-273` |
+| relates | `NW-050` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry whose header rewrite sets `x-tenant`, and its credential choosing its secret by that header |
+| When | the guest sends the request with its own `x-tenant` values |
+| Then | the credential reads the rewrite's value, never the guest's, so the server reads the secret the rewrite's value chose |
+
+## `NW-279` A response header carrying a credential's value never reaches the guest
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-050` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a credential bound to a request, and a server echoing the request's headers in its response's |
+| When | the guest reads the response |
+| Then | each response header whose value holds a value the credential set is removed, and every other header reaches the guest. The body is the server's, and goes as sent |
+
+## `NW-280` A Ruby header rewrite sets and removes a request's headers
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-273` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a `#network` block whose `headers` block answers a Hash setting one header and mapping another to `nil` |
+| When | the script sends a request carrying both through `Net::HTTP` |
+| Then | the server reads the set header and not the removed one. The block is handed a `Kobako::Egress::Request`. A block that raises a `StandardError` refuses the request, which raises `Errno::EACCES` |
+
+## `NW-281` Any object answering call is a Ruby credential
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-226` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry whose `credentials` answer an object of the Host App's own answering `call` with a Hash of headers |
+| When | the script sends a bound request over HTTPS through `Net::HTTP` |
+| Then | the server reads the object's headers. The object is asked for each bound request, and `nil` sends none of its headers |
+
+## `NW-282` A credential's subclass answers call its own way
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-281` |
+| relates | `NW-050` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry whose credential subclasses `Kobako::Egress::Credential::Replace`, its `call` adding a header to what `super` answers |
+| When | the script sends a bound HTTPS request carrying the placeholder through `Net::HTTP` |
+| Then | the server reads the secret and the added header, as the subclass's own `call` is asked. A subclass leaving `call` alone sets only the secret. One of `Kobako::Egress::Credential` without its own `call` raises `NotImplementedError` to the Host App |

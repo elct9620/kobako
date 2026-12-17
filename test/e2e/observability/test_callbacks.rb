@@ -4,8 +4,8 @@ require "test_helper"
 
 # E2E — each call a sampled run makes into the Host App's Ruby, recorded as a
 # span from what it asked to what Ruby answered: a Ruby Filesystem's method, a
-# Mount's block, a network policy, and a credential's value, whose span never
-# carries the value.
+# Mount's block, a network policy, a credential, and a header rewrite, whose
+# spans never carry a value.
 class TestObservabilityCallbacks < Minitest::Test
   include E2eGuestHelper
   include NetworkSandboxes
@@ -59,18 +59,54 @@ class TestObservabilityCallbacks < Minitest::Test
                  "naming the connect hook, closed with allowed: false"
   end
 
-  # @behavior OB-067
-  def test_a_credentials_value_is_recorded_without_the_value
-    mock = mock_resolving({ "api.test" => "93.184.216.34" })
-    sandbox = mock_sandbox(mock) do |net|
+  # The events of a guest's bound HTTPS request to api.test, through the entry
+  # the block adds to.
+  def bound_events(&build)
+    sandbox = mock_sandbox(mock_resolving({ "api.test" => "93.184.216.34" })) do |net|
       net.endpoint "api.test", port: 443
-      net.credential(:bearer, placeholder: "kobako-token") { "s3cret" }
+      build.call(net)
     end
-    execution = sandbox.eval(format(RESCUING_SCRIPT, script: BOUND_HTTPS))
-    _, exit = span(execution.events, "egress:credential")
+    sandbox.eval(format(RESCUING_SCRIPT, script: BOUND_HTTPS)).events
+  end
 
-    assert_equal [{ sent: true }, false], [exit&.payload, execution.events.inspect.include?("s3cret")],
-                 "a bound HTTPS request whose credential answers a value must record a egress:credential span " \
-                 "closed with sent: true, and no event may carry the value"
+  # The result an egress:credential exit records when the credential's block
+  # answers with +value+, and whether any event carries the secret.
+  def credential_exit(&value)
+    events = bound_events { |net| net.credential(:bearer, placeholder: "kobako-token", &value) }
+    [span(events, "egress:credential").last&.payload&.slice(:result), events.inspect.include?("s3cret")]
+  end
+
+  # @behavior OB-067
+  def test_a_credentials_outcome_is_recorded_without_the_value
+    exits = [credential_exit { "s3cret" }, credential_exit { nil }, credential_exit { raise "vault down" }]
+
+    assert_equal [[{ result: "injected" }, false], [{ result: "none" }, false], [{ result: "failed" }, false]], exits,
+                 "a bound HTTPS request must close egress:credential with result injected, none, or failed as " \
+                 "the block answers a value, nil, or raises, and no event may carry the value"
+  end
+
+  # @behavior OB-135
+  def test_a_credential_whose_placeholder_is_absent_records_no_span
+    asked = false
+    sandbox = mock_sandbox(mock_resolving({ "api.test" => "93.184.216.34" })) do |net|
+      net.endpoint "api.test", port: 443
+      net.credential(:bearer, placeholder: "kobako-token") { asked = true }
+    end
+    script = BOUND_HTTPS.sub("Bearer kobako-token", "Bearer guest-own")
+    events = sandbox.eval(format(RESCUING_SCRIPT, script: script)).events
+
+    assert_equal [false, nil], [asked, span(events, "egress:credential").first],
+                 "a bound HTTPS request whose authorization header carries no placeholder must not ask the " \
+                 "credential's block, and must record no egress:credential entry"
+  end
+
+  # @behavior OB-134
+  def test_a_header_rewrite_is_recorded_by_the_names_it_wrote
+    events = bound_events { |net| net.headers { { "x-tenant" => "acme-private", "x-drop" => nil } } }
+
+    assert_equal [{ set: ["x-tenant"], removed: ["x-drop"] }, false],
+                 [span(events, "egress:headers").last&.payload, events.inspect.include?("acme-private")],
+                 "a bound request whose headers block sets x-tenant and removes x-drop must close egress:headers " \
+                 "with the names it set and removed, and no event may carry a value"
   end
 end

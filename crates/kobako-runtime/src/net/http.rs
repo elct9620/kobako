@@ -20,14 +20,13 @@ use http_body_util::BodyExt;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::connections::{try_charge, OpenConnections, Place};
-use super::credential::Swap;
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::tls::tls_through;
 use super::transport::Connector;
 use super::{Stack, MAX_SOCKET_BUFFER};
 use crate::cred::Cred;
-use crate::egress::Scheme;
+use crate::egress::{Scheme, Secret};
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
 use crate::trace::{Key, Span, Value as TraceValue, EXCEPTION};
@@ -261,9 +260,11 @@ pub struct OutgoingRequest {
     pub headers: Vec<(String, Vec<u8>)>,
     pub body: Arc<RequestBody>,
     pub timeouts: Timeouts,
-    /// The credentials bound to this request, swapped in only by the default
-    /// outbound seam and only on the way out, so no other seam reads a secret.
-    pub(crate) swaps: Vec<Swap>,
+    /// The headers the credentials bound to this request set, each lowercase
+    /// and in place of every value the guest sent under its name. Only the
+    /// default outbound seam sets them, and only on the way out, so no other
+    /// seam reads a secret.
+    pub(crate) credentials: Vec<(String, Secret)>,
 }
 
 /// How long a request waits at each step, as `wasi:http`'s `request-options`
@@ -303,7 +304,7 @@ impl OutgoingRequest {
             headers: Vec::new(),
             body: RequestBody::from_bytes(&[]),
             timeouts: Timeouts::default(),
-            swaps: Vec::new(),
+            credentials: Vec::new(),
         }
     }
 }
@@ -449,6 +450,13 @@ impl RequestBody {
     /// Whether the guest finished the body before it was sent.
     fn is_finished(&self) -> bool {
         self.pipe().end == BodyEnd::Finished
+    }
+
+    /// The whole body, when the guest finished it and the seam took none of
+    /// it yet, so it is at most one socket buffer.
+    pub(crate) fn finished_bytes(&self) -> Option<Vec<u8>> {
+        let pipe = self.pipe();
+        (pipe.end == BodyEnd::Finished).then(|| pipe.buffer.to_vec())
     }
 
     /// Whether the guest wrote content the seam has not taken, as a request
@@ -1085,10 +1093,15 @@ impl Outbound for HyperOutbound {
                 None => return Box::pin(async { Err(HttpError::TlsProtocol) }),
             },
         };
+        let secrets = request
+            .credentials
+            .iter()
+            .map(|(_, secret)| secret.clone())
+            .collect::<Vec<_>>();
         Box::pin(async move {
             let http = to_hyper_request(request)?;
             let connection = connector.dial().await?;
-            match tls {
+            let response = match tls {
                 None => send_over(Wire(connection), http).await,
                 Some(config) => {
                     let name = rustls::pki_types::ServerName::try_from(connector.authority().0)
@@ -1099,28 +1112,50 @@ impl Outbound for HyperOutbound {
                         .map_err(|err| HttpError::from_tls(&err))?;
                     send_over(Wire(session), http).await
                 }
-            }
+            };
+            response.map(|response| without_secrets(response, &secrets))
         })
     }
 }
 
+/// `response` with every header whose value holds one of `secrets` removed,
+/// so a server echoing a credential hands the guest none. The body is the
+/// server's, and goes as sent.
+fn without_secrets(mut response: Response, secrets: &[Secret]) -> Response {
+    let holds = |value: &[u8], secret: &[u8]| {
+        !secret.is_empty() && value.windows(secret.len()).any(|window| window == secret)
+    };
+    response
+        .head
+        .headers
+        .retain(|(_, value)| !secrets.iter().any(|secret| holds(value, secret.expose())));
+    response
+}
+
 /// `request` as hyper sends it: the path with its query as the target, a
-/// `host` header naming the authority, the `close` option, and each header
-/// with its credentials swapped in. The seam reuses no connection, and says
-/// so as RFC 9112 § 9.3 asks, so a server runs nothing a body hid behind the
-/// request the rules judged.
+/// `host` header naming the authority, the `close` option, each header the
+/// guest sent under a name no credential sets, and each credential's header.
+/// The seam reuses no connection, and says so as RFC 9112 § 9.3 asks, so a
+/// server runs nothing a body hid behind the request the rules judged.
 fn to_hyper_request(request: OutgoingRequest) -> Result<hyper::Request<StreamedBody>, HttpError> {
     let mut builder = hyper::Request::builder()
         .method(request.method.as_str())
         .uri(request.path_with_query.as_str())
         .header("host", request.authority.as_str())
         .header("connection", "close");
-    for (name, value) in &request.headers {
-        let value = request
-            .swaps
+    let set_by_credential = |name: &str| {
+        request
+            .credentials
             .iter()
-            .fold(value.clone(), |value, swap| swap.apply(name, &value));
-        builder = builder.header(name.as_str(), value);
+            .any(|(set, _)| set.eq_ignore_ascii_case(name))
+    };
+    for (name, value) in &request.headers {
+        if !set_by_credential(name) {
+            builder = builder.header(name.as_str(), value.as_slice());
+        }
+    }
+    for (name, secret) in &request.credentials {
+        builder = builder.header(name.as_str(), secret.expose());
     }
     // A body still streaming is chunked whatever the method, so hyper never
     // takes a GET's for empty and leaves what the guest writes unsent.
@@ -2394,27 +2429,58 @@ mod tests {
         );
     }
 
-    /// A bearer credential swapping `kobako-token` for `s3cret`, its source
+    /// A bearer credential replacing `kobako-token` with `s3cret`, its source
     /// counting into `asked` each time it is asked.
-    fn bearer_credential(asked: &Arc<AtomicUsize>) -> crate::egress::Credential {
+    fn bearer_credential(asked: &Arc<AtomicUsize>) -> Arc<dyn crate::egress::Credential> {
         let asked = asked.clone();
-        crate::egress::Credential::new(
+        Arc::new(crate::egress::replace(
             crate::egress::Placement::Bearer,
             "kobako-token",
-            Arc::new(move |_: &crate::egress::Request<'_>| {
+            move |_: &crate::egress::Request<'_>| {
                 asked.fetch_add(1, Ordering::SeqCst);
                 Ok(Some(crate::egress::Secret::new("s3cret")))
-            }),
-        )
+            },
+        ))
+    }
+
+    /// A header rewrite answering `edits` whatever the request.
+    fn rewrite(edits: &[(&str, Option<&str>)]) -> Arc<dyn crate::egress::HeaderRewrite> {
+        let edits = edits
+            .iter()
+            .map(|(name, value)| {
+                let edit = value.map_or(crate::egress::HeaderEdit::Remove, |value| {
+                    crate::egress::HeaderEdit::Set(value.to_string())
+                });
+                (name.to_string(), edit)
+            })
+            .collect::<Vec<_>>();
+        Arc::new(move |_: &crate::egress::Request<'_>| Ok(edits.clone()))
+    }
+
+    /// A credential setting `headers` whatever the request.
+    fn sets(headers: &[(&str, &str)]) -> Arc<dyn crate::egress::Credential> {
+        let headers = headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect::<Vec<_>>();
+        Arc::new(move |_: &crate::egress::Request<'_>| {
+            Ok(Some(
+                headers
+                    .iter()
+                    .map(|(name, value)| (name.clone(), crate::egress::Secret::new(value.clone())))
+                    .collect(),
+            ))
+        })
     }
 
     /// A network whose one endpoint, `api.example.com` at 443 with no
-    /// rules, binds a bearer credential, beside how often its source was
-    /// asked, the swaps its seam was handed, and the dials its host saw.
+    /// rules, binds a bearer credential and a rewrite setting `x-trace`,
+    /// beside how often its source was asked, the requests its seam was
+    /// handed, and the dials its host saw.
     struct BoundEndpoint {
         net: Invocation,
         asked: Arc<AtomicUsize>,
-        seam: Arc<RecordsSwaps>,
+        seam: Arc<RecordsSent>,
         stack: Arc<CountsDials>,
     }
 
@@ -2424,9 +2490,10 @@ mod tests {
             let mut entry = Builder::default();
             entry
                 .endpoint(Endpoint::new("api.example.com", 443).unwrap())
+                .rewrite(rewrite(&[("x-trace", Some("1"))]))
                 .credential(bearer_credential(&asked));
             let egress = Egress::new("api", Arc::new(entry)).unwrap();
-            let seam = Arc::new(RecordsSwaps::default());
+            let seam = Arc::new(RecordsSent::default());
             let stack = Arc::new(CountsDials::default());
             let net = Invocation::for_egress(&egress, stack.clone(), seam.clone());
             Self {
@@ -2451,12 +2518,18 @@ mod tests {
             }
         }
 
-        /// How often the source was asked, how many swaps each request the
-        /// seam was handed carried, and the dials the host saw.
+        /// How often the source was asked, how many credential headers each
+        /// request the seam was handed carried, and the dials the host saw.
         fn seen(&self) -> (usize, Vec<usize>, usize) {
             (
                 self.asked.load(Ordering::SeqCst),
-                self.seam.0.lock().unwrap().iter().map(Vec::len).collect(),
+                self.seam
+                    .0
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|sent| sent.credentials.len())
+                    .collect(),
                 self.stack.dials(),
             )
         }
@@ -2476,16 +2549,35 @@ mod tests {
     }
 
     // @behavior NW-243
+    // @behavior NW-274
     #[test]
-    fn a_credential_is_never_swapped_into_a_trace_request() {
+    fn a_trace_request_takes_the_rewrites_but_no_credential() {
         let endpoint = BoundEndpoint::new();
         let answers = ["TRACE", "trace", "GET"].map(|method| endpoint.send(method, b""));
-        let (asked, swaps, _) = endpoint.seen();
+        let (asked, credentials, _) = endpoint.seen();
+        let traced = endpoint
+            .seam
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|sent| sent.headers.clone())
+            .collect::<Vec<_>>();
+        let trace = vec![
+            ("authorization".to_string(), b"Bearer kobako-token".to_vec()),
+            ("x-trace".to_string(), b"1".to_vec()),
+        ];
         assert_eq!(
-            (answers, asked, swaps),
-            ([None; 3], 1, vec![0, 0, 1]),
-            "a TRACE request over HTTPS, in any case, must go with the placeholder unchanged \
-             and never ask the credential its value, where a GET beside it carries the secret"
+            (answers, asked, credentials, traced),
+            (
+                [None; 3],
+                1,
+                vec![0, 0, 1],
+                vec![trace.clone(), trace.clone(), trace]
+            ),
+            "a TRACE request over HTTPS, in any case, must go with its rewrites and the \
+             placeholder unchanged and never ask the credential its value, where a GET beside it \
+             carries the secret"
         );
     }
 
@@ -2543,7 +2635,16 @@ mod tests {
     #[test]
     fn a_request_policy_sees_the_request_and_refuses_it_unsent() {
         let port = 8080;
-        let seen = Arc::new(Mutex::new(Vec::new()));
+        type Seen = (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Vec<(String, Vec<u8>)>,
+            Option<Vec<u8>>,
+        );
+        let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
         let recorded = seen.clone();
         let mut entry = Builder::default();
         entry
@@ -2554,10 +2655,12 @@ mod tests {
                     sent.method.to_string(),
                     sent.scheme.to_string(),
                     sent.path.to_string(),
-                    sent.header_names
+                    sent.query.map(str::to_string),
+                    sent.headers
                         .iter()
-                        .map(|n| n.to_string())
-                        .collect::<Vec<_>>(),
+                        .map(|(name, value)| (name.to_string(), value.to_vec()))
+                        .collect(),
+                    sent.body.map(<[u8]>::to_vec),
                 ));
                 false
             });
@@ -2568,61 +2671,98 @@ mod tests {
             stack.clone(),
             Arc::new(HyperOutbound::through(&HostInet)),
         );
-        let mut request = greeting_request(&format!("127.0.0.1:{port}"));
-        request
-            .headers
-            .push(("X-Probe".to_string(), b"secret".to_vec()));
         let cred = prepare_creds(&[], None);
-        let answer = net.send(&cred, request).err();
+        let send = |body: Arc<RequestBody>| {
+            let mut request = greeting_request(&format!("127.0.0.1:{port}"));
+            request.method = "POST".to_string();
+            request.headers = vec![
+                ("X-Probe".to_string(), b"one".to_vec()),
+                ("x-probe".to_string(), b"two".to_vec()),
+            ];
+            request.body = body;
+            net.send(&cred, request).err()
+        };
+        let finished = send(RequestBody::from_bytes(b"{}"));
+        let streaming = send(RequestBody::new());
+        let probe = vec![
+            ("x-probe".to_string(), b"one".to_vec()),
+            ("x-probe".to_string(), b"two".to_vec()),
+        ];
+        let expected = |body: Option<&[u8]>| {
+            (
+                "127.0.0.1".to_string(),
+                "POST".to_string(),
+                "http".to_string(),
+                "/greeting".to_string(),
+                Some("lang=en".to_string()),
+                probe.clone(),
+                body.map(<[u8]>::to_vec),
+            )
+        };
         assert_eq!(
-            (answer, seen.lock().unwrap().clone(), stack.dials() == 0),
+            (
+                finished,
+                streaming,
+                seen.lock().unwrap().clone(),
+                stack.dials()
+            ),
             (
                 Some(HttpError::Denied),
-                vec![(
-                    "127.0.0.1".to_string(),
-                    "GET".to_string(),
-                    "http".to_string(),
-                    "/greeting".to_string(),
-                    vec!["x-probe".to_string()]
-                )],
-                true
+                Some(HttpError::Denied),
+                vec![expected(Some(b"{}")), expected(None)],
+                0
             ),
-            "a request policy must see the authority, method, scheme, path with no query, and \
-             header names in lower case however the request spelled them, and its refusal must \
-             answer Denied, sending nothing"
+            "a request policy must see the authority, method, scheme, path with no query, the \
+             query, each header in lower case with its value in order, and the body only once \
+             the guest finished it, and its refusal must answer Denied, sending nothing"
         );
     }
 
-    /// A seam recording the credentials each request it is handed carries, and
-    /// answering none.
+    /// A seam recording each request it is handed, and answering none.
     #[derive(Default)]
-    struct RecordsSwaps(Mutex<Vec<Vec<Swap>>>);
+    struct RecordsSent(Mutex<Vec<OutgoingRequest>>);
 
-    impl Outbound for RecordsSwaps {
+    impl Outbound for RecordsSent {
         fn send_request(&self, request: OutgoingRequest, _connector: Connector) -> ResponseFuture {
-            self.0.lock().unwrap().push(request.swaps);
+            self.0.lock().unwrap().push(request);
             Box::pin(async { Err(HttpError::Internal) })
         }
     }
 
-    /// The swaps a request with `header: value` carries once its entry binds a
-    /// credential to `exact.example.com` and `*.example.com` on 443, allowing
-    /// GET on `/api/**`.
-    fn swaps_of(scheme: Scheme, host: &str, path: &str, header: &str, value: &[u8]) -> Vec<Swap> {
+    /// The credential headers a request with `header: value` carries once
+    /// its entry binds a credential to `exact.example.com` and
+    /// `*.example.com` on 443, allowing GET on `/api/**`, each with its
+    /// value exposed.
+    fn credentials_of(
+        scheme: Scheme,
+        host: &str,
+        path: &str,
+        header: &str,
+        value: &[u8],
+    ) -> Vec<(String, Vec<u8>)> {
         send_bound(scheme, host, path, &[(header, value)])
             .expect("an endpoint names the authority")
+            .map(|sent| exposed(&sent))
             .unwrap_or_default()
     }
 
-    /// What `send` answers a request with `headers` under the entry `swaps_of`
-    /// describes: the swaps the seam was handed, `None` when it was handed no
-    /// request.
+    /// The credential headers `sent` carries, each with its value exposed.
+    fn exposed(sent: &OutgoingRequest) -> Vec<(String, Vec<u8>)> {
+        sent.credentials
+            .iter()
+            .map(|(name, secret)| (name.clone(), secret.expose().to_vec()))
+            .collect()
+    }
+
+    /// What `send` answers a request with `headers` under the entry
+    /// `credentials_of` describes: the request the seam was handed, `None`
+    /// when it was handed none.
     fn send_bound(
         scheme: Scheme,
         host: &str,
         path: &str,
         headers: &[(&str, &[u8])],
-    ) -> Result<Option<Vec<Swap>>, HttpError> {
+    ) -> Result<Option<OutgoingRequest>, HttpError> {
         let mut entry = Builder::default();
         entry
             .endpoint(
@@ -2636,10 +2776,35 @@ mod tests {
             )
             .endpoint(Endpoint::new("*.example.com", 443).unwrap())
             .credential(bearer_credential(&Arc::default()));
-        let egress = Egress::new("api", Arc::new(entry)).unwrap();
-        let seam = Arc::new(RecordsSwaps::default());
+        send_through(vec![entry], scheme, host, path, headers)
+    }
+
+    /// What `send` answers a GET with `headers` to `host` at 443 on `path`
+    /// under `entries`: the request the seam was handed, `None` when it was
+    /// handed none.
+    fn send_through(
+        entries: Vec<Builder>,
+        scheme: Scheme,
+        host: &str,
+        path: &str,
+        headers: &[(&str, &[u8])],
+    ) -> Result<Option<OutgoingRequest>, HttpError> {
+        let egresses = entries
+            .into_iter()
+            .enumerate()
+            .map(|(at, entry)| Egress::new(format!("entry-{at}"), Arc::new(entry)).unwrap())
+            .collect::<Vec<_>>();
+        let seam = Arc::new(RecordsSent::default());
         let stack = Arc::new(CountsDials::default());
-        let net = Invocation::for_egress(&egress, stack, seam.clone());
+        let net = Invocation::new(
+            &egresses.iter().collect::<Vec<_>>(),
+            stack.clone(),
+            stack,
+            None,
+            None,
+        )
+        .expect("the endpoints compile")
+        .with_outbound(seam.clone());
         let mut request = OutgoingRequest::new("GET", scheme, format!("{host}:443"));
         request.path_with_query = path.to_string();
         request.headers = headers
@@ -2659,7 +2824,7 @@ mod tests {
     fn a_request_carrying_a_credentials_placeholder_more_than_once_is_refused_unsent() {
         let answer = |scheme, headers: &[(&str, &[u8])]| {
             send_bound(scheme, "exact.example.com", "/api/repos", headers)
-                .map(|handed| handed.map(|swaps| swaps.len()))
+                .map(|handed| handed.map(|sent| sent.credentials.len()))
         };
         assert_eq!(
             [
@@ -2698,7 +2863,8 @@ mod tests {
             ],
             "a request whose credential header carries the placeholder more than once, in one \
              value, across two, or inside a Basic pair, must answer Denied with nothing sent, \
-             and one carrying it once must go with its one swap whatever another header holds"
+             and one carrying it once must go with its one credential whatever another header \
+             holds"
         );
     }
 
@@ -2706,7 +2872,8 @@ mod tests {
     #[test]
     fn a_credential_binds_only_to_https_its_exact_host_and_an_allowed_path() {
         let bound = |scheme, host, path, header| {
-            !swaps_of(scheme, host, path, header, b"Bearer kobako-token").is_empty()
+            credentials_of(scheme, host, path, header, b"Bearer kobako-token")
+                == vec![("authorization".to_string(), b"Bearer s3cret".to_vec())]
         };
         assert_eq!(
             [
@@ -2751,25 +2918,24 @@ mod tests {
 
     // @behavior NW-051
     #[test]
-    fn a_swap_replaces_the_placeholder_in_its_header_only() {
-        let swap = Swap {
-            header: "authorization".to_string(),
-            placeholder: b"kobako-token".to_vec(),
-            secret: crate::egress::Secret::new("s3cret"),
-        };
-        let masked = format!("{:?}", swap.secret);
+    fn a_credentials_header_replaces_every_value_the_guest_sent_in_it() {
+        let secret = crate::egress::Secret::new("Bearer s3cret");
+        let masked = format!("{secret:?}");
         let mut request = OutgoingRequest::new("GET", Scheme::Https, "api.example.com:443");
         request.path_with_query = "/".to_string();
         request.headers = vec![
-            ("Authorization".to_string(), b"Bearer kobako-token".to_vec()),
+            ("authorization".to_string(), b"Bearer kobako-token".to_vec()),
             ("x-echo".to_string(), b"kobako-token".to_vec()),
+            ("authorization".to_string(), b"Bearer other".to_vec()),
         ];
-        request.swaps = vec![swap];
+        request.credentials = vec![("authorization".to_string(), secret)];
         let sent = to_hyper_request(request).expect("the request's headers are valid");
         let header = |name| {
             sent.headers()
-                .get(name)
+                .get_all(name)
+                .iter()
                 .map(|value| value.as_bytes().to_vec())
+                .collect::<Vec<_>>()
         };
         assert_eq!(
             (
@@ -2779,14 +2945,14 @@ mod tests {
                 masked
             ),
             (
-                Some(b"Bearer s3cret".to_vec()),
-                Some(b"kobako-token".to_vec()),
+                vec![b"Bearer s3cret".to_vec()],
+                vec![b"kobako-token".to_vec()],
                 4,
                 "Secret(**)".to_string()
             ),
-            "the outbound seam must send a request with its credential's placeholder \
-             replaced in the header the credential names only, every other header as the guest \
-             set it, and the secret must print as a mask"
+            "the outbound seam must send a credential's header once in place of every value the \
+             guest sent in it, every other header as the guest set it, and the secret must print \
+             as a mask"
         );
     }
 
@@ -2794,23 +2960,299 @@ mod tests {
     #[test]
     fn a_request_sends_its_secret_inside_a_basic_pair_carrying_the_placeholder() {
         let sent = |value: &[u8]| {
-            swaps_of(
+            credentials_of(
                 Scheme::Https,
                 "exact.example.com",
                 "/api/repos",
                 "authorization",
                 value,
             )
-            .iter()
-            .fold(value.to_vec(), |value, swap| {
-                swap.apply("authorization", &value)
-            })
         };
         assert_eq!(
-            [sent(b"Basic dXNlcjprb2Jha28tdG9rZW4="), sent(b"Basic YQ=="),],
-            [b"Basic dXNlcjpzM2NyZXQ=".to_vec(), b"Basic YQ==".to_vec()],
+            [sent(b"Basic dXNlcjprb2Jha28tdG9rZW4="), sent(b"Basic YQ==")],
+            [
+                vec![(
+                    "authorization".to_string(),
+                    b"Basic dXNlcjpzM2NyZXQ=".to_vec()
+                )],
+                Vec::new()
+            ],
             "a request whose Basic pair encodes the placeholder must go with the secret in the \
-             pair, encoded again, as OpenShell's does, and a pair without it must go as sent"
+             pair, encoded again, as OpenShell's does, and a pair without it must take no \
+             credential"
+        );
+    }
+
+    /// An entry for `exact.example.com` on 443 and 80, allowing GET on
+    /// `/api/**`, with `rewrites` and `credentials` bound to it, beside an
+    /// entry for `other.example.com` on 443.
+    fn rewriting(
+        rewrites: Vec<Arc<dyn crate::egress::HeaderRewrite>>,
+        credentials: Vec<Arc<dyn crate::egress::Credential>>,
+    ) -> Builder {
+        let mut entry = Builder::default();
+        for port in [443, 80] {
+            entry.endpoint(
+                Endpoint::new("exact.example.com", port)
+                    .unwrap()
+                    .with_rules(vec![crate::egress::HttpRule::new(
+                        crate::egress::Action::Allow,
+                        Some("GET"),
+                        "/api/**",
+                    )]),
+            );
+        }
+        for rewrite in rewrites {
+            entry.rewrite(rewrite);
+        }
+        for credential in credentials {
+            entry.credential(credential);
+        }
+        entry
+    }
+
+    /// Headers as a test compares them: each name and value.
+    type Headers = Vec<(String, Vec<u8>)>;
+
+    /// The headers the seam was handed for a GET with `headers` to `host` on
+    /// `/api/repos` under `entries`, and the credential headers it carries.
+    fn sent_under(
+        entries: Vec<Builder>,
+        scheme: Scheme,
+        host: &str,
+        headers: &[(&str, &[u8])],
+    ) -> Result<(Headers, Headers), HttpError> {
+        let sent = send_through(entries, scheme, host, "/api/repos", headers)?
+            .expect("the seam is handed an admitted request");
+        Ok((sent.headers.clone(), exposed(&sent)))
+    }
+
+    // @behavior NW-273
+    #[test]
+    fn a_header_rewrite_sets_and_removes_a_bound_requests_headers() {
+        let guest: &[(&str, &[u8])] = &[
+            ("X-Request-Id", b"1"),
+            ("x-forwarded-for", b"10.0.0.1"),
+            ("x-request-id", b"2"),
+            ("x-forwarded-for", b"10.0.0.2"),
+            ("accept", b"*/*"),
+        ];
+        let under = |scheme, host| {
+            let entry = rewriting(
+                vec![rewrite(&[
+                    ("X-Request-Id", Some("42")),
+                    ("x-forwarded-for", None),
+                ])],
+                Vec::new(),
+            );
+            let mut other = Builder::default();
+            other.endpoint(Endpoint::new("other.example.com", 443).unwrap());
+            sent_under(vec![entry, other], scheme, host, guest).map(|(headers, _)| headers)
+        };
+        let rewritten = vec![
+            ("accept".to_string(), b"*/*".to_vec()),
+            ("x-request-id".to_string(), b"42".to_vec()),
+        ];
+        let untouched = guest
+            .iter()
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.to_vec()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            [
+                under(Scheme::Https, "exact.example.com"),
+                under(Scheme::Http, "exact.example.com"),
+                under(Scheme::Https, "other.example.com"),
+            ],
+            [Ok(rewritten.clone()), Ok(rewritten), Ok(untouched)],
+            "a header rewrite must set its header once in place of every value the guest sent \
+             and remove the one it removes, over HTTP and HTTPS alike, and leave a request to \
+             an endpoint its entry does not hold as the guest sent it"
+        );
+    }
+
+    // @behavior NW-275
+    #[test]
+    fn a_rewrite_or_credential_writing_a_header_the_guest_may_not_set_refuses_the_request() {
+        let answer = |entry| {
+            sent_under(
+                vec![entry],
+                Scheme::Https,
+                "exact.example.com",
+                &[("authorization", b"Bearer kobako-token")],
+            )
+            .err()
+        };
+        let refused = ["host", "Content-Length", "transfer-encoding", "connection"]
+            .iter()
+            .flat_map(|name| {
+                [
+                    answer(rewriting(vec![rewrite(&[(name, Some("x"))])], Vec::new())),
+                    answer(rewriting(vec![rewrite(&[(name, None)])], Vec::new())),
+                    answer(rewriting(Vec::new(), vec![sets(&[(name, "x")])])),
+                ]
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            refused,
+            vec![Some(HttpError::Denied); 12],
+            "a header rewrite or credential writing a header the guest may not set must answer \
+             Denied with nothing sent"
+        );
+    }
+
+    // @behavior NW-276
+    #[test]
+    fn two_writers_of_one_header_refuse_the_request() {
+        let answer = |rewrites, credentials| {
+            sent_under(
+                vec![rewriting(rewrites, credentials)],
+                Scheme::Https,
+                "exact.example.com",
+                &[("authorization", b"Bearer kobako-token")],
+            )
+            .err()
+        };
+        assert_eq!(
+            [
+                answer(
+                    vec![
+                        rewrite(&[("x-team", Some("a"))]),
+                        rewrite(&[("X-Team", Some("b"))])
+                    ],
+                    Vec::new()
+                ),
+                answer(
+                    vec![rewrite(&[("Authorization", None)])],
+                    vec![sets(&[("authorization", "Bearer s3cret")])]
+                ),
+                answer(
+                    Vec::new(),
+                    vec![
+                        bearer_credential(&Arc::default()),
+                        sets(&[("AUTHORIZATION", "Bearer s3cret")])
+                    ]
+                ),
+                answer(
+                    vec![rewrite(&[("x-team", Some("a"))])],
+                    vec![sets(&[("x-key", "k")])]
+                ),
+            ],
+            [
+                Some(HttpError::Denied),
+                Some(HttpError::Denied),
+                Some(HttpError::Denied),
+                None
+            ],
+            "two header rewrites, a rewrite and a credential, or two credentials writing one \
+             header in any case must answer Denied, and writers of different headers must let \
+             the request go"
+        );
+    }
+
+    // @behavior NW-277
+    #[test]
+    fn a_written_value_ending_in_a_line_break_goes_without_it() {
+        let under = |value: &str| {
+            sent_under(
+                vec![rewriting(
+                    vec![rewrite(&[("x-team", Some(value))])],
+                    vec![sets(&[("x-key", value)])],
+                )],
+                Scheme::Https,
+                "exact.example.com",
+                &[("x-team", b"guest")],
+            )
+        };
+        let set = |value: &[u8]| {
+            Ok((
+                vec![("x-team".to_string(), value.to_vec())],
+                vec![("x-key".to_string(), value.to_vec())],
+            ))
+        };
+        assert_eq!(
+            [
+                under("k3y\r\n"),
+                under("k3y\n\n"),
+                under("\r\n"),
+                under("k\r\ney"),
+                under("k\ney"),
+            ],
+            [
+                set(b"k3y"),
+                set(b"k3y"),
+                Ok((vec![("x-team".to_string(), b"guest".to_vec())], Vec::new())),
+                Err(HttpError::Denied),
+                Err(HttpError::Denied),
+            ],
+            "a rewrite's or credential's value must go without the line breaks it ends in, set \
+             nothing when only line breaks, and refuse the request when it holds one inside"
+        );
+    }
+
+    // @behavior NW-278
+    #[test]
+    fn a_credential_is_handed_the_request_as_the_rewrites_left_it() {
+        let credential: Arc<dyn crate::egress::Credential> =
+            Arc::new(|request: &crate::egress::Request<'_>| {
+                let tenant = request
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| *name == "x-tenant")
+                    .map(|(_, value)| value.to_vec())
+                    .collect::<Vec<_>>();
+                Ok(Some(vec![(
+                    "authorization".to_string(),
+                    crate::egress::Secret::new([b"Bearer ".as_slice(), &tenant.concat()].concat()),
+                )]))
+            });
+        let sent = sent_under(
+            vec![rewriting(
+                vec![rewrite(&[("x-tenant", Some("acme"))])],
+                vec![credential],
+            )],
+            Scheme::Https,
+            "exact.example.com",
+            &[("x-tenant", b"guest"), ("x-tenant", b"other")],
+        );
+        assert_eq!(
+            sent.map(|(_, credentials)| credentials),
+            Ok(vec![("authorization".to_string(), b"Bearer acme".to_vec())]),
+            "a credential must read the request as the header rewrites left it, not as the              guest sent it"
+        );
+    }
+
+    // @behavior NW-279
+    #[test]
+    fn a_response_header_carrying_a_credentials_value_never_reaches_the_guest() {
+        let response = Response {
+            head: ResponseHead {
+                status: 200,
+                headers: vec![
+                    ("x-echo".to_string(), b"seen Bearer s3cret here".to_vec()),
+                    ("x-echo".to_string(), b"kobako-token".to_vec()),
+                    ("content-type".to_string(), b"text/plain".to_vec()),
+                    ("x-part".to_string(), b"s3cret".to_vec()),
+                ],
+            },
+            body: http_body_util::Empty::new()
+                .map_err(|never| match never {})
+                .boxed_unsync(),
+        };
+        let filtered = without_secrets(
+            response,
+            &[
+                crate::egress::Secret::new("Bearer s3cret"),
+                crate::egress::Secret::new(""),
+            ],
+        );
+        assert_eq!(
+            filtered.head.headers,
+            vec![
+                ("x-echo".to_string(), b"kobako-token".to_vec()),
+                ("content-type".to_string(), b"text/plain".to_vec()),
+                ("x-part".to_string(), b"s3cret".to_vec()),
+            ],
+            "a response header whose value holds a value a credential set must be removed, and              every other header must reach the guest"
         );
     }
 

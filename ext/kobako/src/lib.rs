@@ -42,7 +42,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     fork::register(kobako)?;
     runtime::register(ruby, kobako)?;
     filesystem::register(ruby, kobako)?;
-    egress::register(kobako)?;
+    egress::register(ruby, kobako)?;
     network::register(kobako)?;
     wire::register(kobako)?;
     Ok(())
@@ -62,7 +62,18 @@ fn to_bytes(s: RString) -> Vec<u8> {
 /// so an interrupt still pending at that moment would panic; every wrapped
 /// class is defined here so no first wrap is left to look one up.
 fn define_wrapped<T: TypedData>(ruby: &Ruby, under: RModule, name: &str) -> Result<RClass, Error> {
-    let class = under.define_class(name, ruby.class_object())?;
+    define_wrapped_subclass::<T>(ruby, under, name, ruby.class_object())
+}
+
+/// Defines the class `name` beneath `under`, a subclass of `superclass`,
+/// that the wrapped type `T` names, as `define_wrapped` does.
+fn define_wrapped_subclass<T: TypedData>(
+    ruby: &Ruby,
+    under: impl magnus::Module,
+    name: &str,
+    superclass: RClass,
+) -> Result<RClass, Error> {
+    let class = under.define_class(name, superclass)?;
     if T::class(ruby).as_raw() != class.as_raw() {
         return Err(Error::new(
             ruby.exception_runtime_error(),

@@ -5,20 +5,27 @@
 //! GVL, so the runtime judges them as data on any thread; its policies are
 //! asked on the guest thread, re-entering Ruby as a mount's block does. A
 //! `Kobako::Egress::Builder` only collects what its block declares; the
-//! runtime's `Builder` composes it with the object given beside it.
+//! runtime's `Builder` composes it with the object given beside it. An
+//! entry's header rewrites and credentials are asked as a bound request
+//! leaves, re-entering Ruby the same way.
 
 use std::sync::Arc;
 
+use std::sync::OnceLock;
+
+use magnus::scan_args::{get_kwargs, scan_args};
+use magnus::typed_data::DataTypeFunctions;
 use magnus::value::{Lazy, Opaque, ReprValue};
 use magnus::{
-    function, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby,
-    StaticSymbol, Value,
+    function, gc, method, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule,
+    RString, Ruby, StaticSymbol, TypedData, Value,
 };
 
+use kobako_runtime::dispatch::Exception;
 use kobako_runtime::egress::{
-    Action, Addresses, Builder, Connection, Credential, CredentialSource, CredentialUnavailable,
-    Egress, Endpoint, Entry, EntryError, HttpRule, Name, Placement, Policies, Protocol, Request,
-    Secret,
+    replace, Action, Addresses, Builder, Connection, Credential, CredentialUnavailable, Egress,
+    Endpoint, Entry, EntryError, HeaderEdit, HeaderRewrite, HttpRule, Name, Placement, Policies,
+    Protocol, Refused, Request, Secret,
 };
 use kobako_runtime::grant::Grant;
 use kobako_runtime::policy::Policy;
@@ -28,14 +35,15 @@ use super::pinned_value::PinnedValue;
 use super::{gvl, name_of, symbol_name_of, value_by_name};
 
 /// A Ruby entry as one invocation reads it: its endpoints, its own
-/// `resolve?`, `connect?`, and `request?` for each it plays, and its
-/// credentials.
+/// `resolve?`, `connect?`, and `request?` for each it plays, its header
+/// rewrites, and its credentials.
 struct RubyEntry {
     endpoints: Vec<Endpoint>,
     resolve: Option<Arc<RubyPolicy>>,
     connect: Option<Arc<RubyPolicy>>,
     request: Option<Arc<RubyPolicy>>,
-    credentials: Vec<Credential>,
+    headers: Vec<Arc<dyn HeaderRewrite>>,
+    credentials: Vec<Arc<dyn Credential>>,
 }
 
 impl Entry for RubyEntry {
@@ -43,7 +51,11 @@ impl Entry for RubyEntry {
         self.endpoints.clone()
     }
 
-    fn credentials(&self) -> Vec<Credential> {
+    fn headers(&self) -> Vec<Arc<dyn HeaderRewrite>> {
+        self.headers.clone()
+    }
+
+    fn credentials(&self) -> Vec<Arc<dyn Credential>> {
         self.credentials.clone()
     }
 
@@ -117,48 +129,164 @@ impl Policy<Request<'_>> for RubyPolicy {
     }
 }
 
-/// A Ruby credential's `value(request)`, asked as a bound request leaves. A
-/// String answers the value and `nil` sends nothing. A raised StandardError
-/// refuses the request, so the guest's call fails and its script goes on;
-/// anything else it raises is held for the host and refuses it too.
-struct RubyCredential {
-    credential: Opaque<Value>,
+/// A Ruby header rewrite's `call(request)`, asked as a bound request
+/// leaves. It answers a Hash of header names to a String to set or `nil` to
+/// remove. A raised StandardError or another answer refuses the request, so
+/// the guest's call fails and its script goes on; anything else it raises is
+/// held for the host and refuses it too.
+struct RubyHeaders {
+    rewrite: Opaque<Value>,
 }
 
-impl CredentialSource for RubyCredential {
-    fn value_of(&self, request: &Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> {
+impl HeaderRewrite for RubyHeaders {
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused> {
         let ask = || {
-            let ruby = Ruby::get().expect("Ruby handle unavailable in a credential's value");
-            let credential: Value = ruby.get_inner(self.credential);
-            let answer = to_request(&ruby, request).and_then(|request| {
-                credential.funcall::<_, _, Option<RString>>("value", (request,))
-            });
-            answer
-                .map(|value| value.map(|value| Secret::new(crate::to_bytes(value))))
+            let ruby = Ruby::get().expect("Ruby handle unavailable in a header rewrite");
+            let rewrite: Value = ruby.get_inner(self.rewrite);
+            to_request(&ruby, request)
+                .and_then(|request| rewrite.funcall::<_, _, RHash>("call", (request,)))
+                .and_then(|edits| to_edits(&ruby, edits))
                 .map_err(|error| gvl::hold_raised(&ruby, error))
         };
-        // The exit never carries the value, only whether one came.
-        gvl::reenter_as_span("egress:credential", &[], ask, |answer| match answer {
-            Ok(value) => vec![(Key::Borrowed("sent"), TraceValue::Bool(value.is_some()))],
+        // The exit names what was written, never a value.
+        gvl::reenter_as_span("egress:headers", &[], ask, |answer| match answer {
+            Ok(edits) => {
+                let names_of = |removed: bool| {
+                    let names = edits
+                        .iter()
+                        .filter(|(_, edit)| (*edit == HeaderEdit::Remove) == removed)
+                        .map(|(name, _)| TraceValue::text(name.as_str()))
+                        .collect();
+                    TraceValue::List(names)
+                };
+                vec![
+                    (Key::Borrowed("set"), names_of(false)),
+                    (Key::Borrowed("removed"), names_of(true)),
+                ]
+            }
             Err(exception) => exception
                 .iter()
                 .map(|exception| (EXCEPTION, TraceValue::from(exception)))
                 .collect(),
         })
         .unwrap_or(Err(None))
-        .map_err(|_| CredentialUnavailable)
+        .map_err(|_| Refused)
     }
+}
+
+/// The edits a header rewrite's Hash answers: a String sets its header, and
+/// `nil` removes it.
+fn to_edits(ruby: &Ruby, edits: RHash) -> Result<Vec<(String, HeaderEdit)>, MagnusError> {
+    let mut written = Vec::with_capacity(edits.len());
+    edits.foreach(|name: Value, value: Option<RString>| {
+        let name = to_text(ruby, name, "a header's name")?;
+        let edit = match value {
+            Some(value) => HeaderEdit::Set(value.to_string()?),
+            None => HeaderEdit::Remove,
+        };
+        written.push((name, edit));
+        Ok(magnus::r_hash::ForEach::Continue)
+    })?;
+    Ok(written)
+}
+
+/// A Ruby credential's `call(request)`, asked as a request bound over HTTPS
+/// leaves. It answers a Hash of header names to the secret String each is
+/// set to, or `nil` to set none. A raised StandardError or another answer
+/// refuses the request, so the guest's call fails and its script goes on;
+/// anything else it raises is held for the host and refuses it too.
+struct RubyCredential {
+    credential: Opaque<Value>,
+}
+
+impl Credential for RubyCredential {
+    fn call(
+        &self,
+        request: &Request<'_>,
+    ) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable> {
+        let ask = || {
+            let ruby = Ruby::get().expect("Ruby handle unavailable in a credential");
+            let credential: Value = ruby.get_inner(self.credential);
+            to_request(&ruby, request)
+                .and_then(|request| credential.funcall::<_, _, Option<RHash>>("call", (request,)))
+                .and_then(|headers| {
+                    headers
+                        .map(|headers| to_secrets(&ruby, headers))
+                        .transpose()
+                })
+                .map_err(|error| gvl::hold_raised(&ruby, error))
+        };
+        gvl::reenter_as_span("egress:credential", &[], ask, credential_exit)
+            .unwrap_or(Err(None))
+            .map_err(|_| CredentialUnavailable)
+    }
+}
+
+/// What a `Kobako::Egress::Credential::Replace`'s block answers for `request`, asked
+/// only once the runtime's own `replace` has found the placeholder once, so a
+/// request carrying none never re-enters Ruby. A raised StandardError or
+/// another answer refuses the request; anything else it raises is held for
+/// the host and refuses it too.
+fn ask_source(
+    source: Opaque<Value>,
+    request: &Request<'_>,
+) -> Result<Option<Secret>, CredentialUnavailable> {
+    let ask = || {
+        let ruby = Ruby::get().expect("Ruby handle unavailable in a credential");
+        let source: Value = ruby.get_inner(source);
+        to_request(&ruby, request)
+            .and_then(|request| source.funcall::<_, _, Option<RString>>("call", (request,)))
+            .map(|value| value.map(|value| Secret::new(crate::to_bytes(value))))
+            .map_err(|error| gvl::hold_raised(&ruby, error))
+    };
+    gvl::reenter_as_span("egress:credential", &[], ask, credential_exit)
+        .unwrap_or(Err(None))
+        .map_err(|_| CredentialUnavailable)
+}
+
+/// An `egress:credential` exit: what came of the ask, and what it raised,
+/// never a value.
+fn credential_exit<T>(answer: &Result<Option<T>, Option<Exception>>) -> Vec<(Key, TraceValue)> {
+    let result = match answer {
+        Ok(Some(_)) => "injected",
+        Ok(None) => "none",
+        Err(_) => "failed",
+    };
+    let mut exit = vec![(Key::Borrowed("result"), TraceValue::text(result))];
+    if let Err(Some(exception)) = answer {
+        exit.push((EXCEPTION, TraceValue::from(exception)));
+    }
+    exit
+}
+
+/// The headers a credential's Hash answers, each set to its secret.
+fn to_secrets(ruby: &Ruby, headers: RHash) -> Result<Vec<(String, Secret)>, MagnusError> {
+    let mut secrets = Vec::with_capacity(headers.len());
+    headers.foreach(|name: Value, value: RString| {
+        secrets.push((
+            to_text(ruby, name, "a header's name")?,
+            Secret::new(crate::to_bytes(value)),
+        ));
+        Ok(magnus::r_hash::ForEach::Continue)
+    })?;
+    Ok(secrets)
 }
 
 /// Defines `Kobako::Egress`, whose values ask these functions where they
 /// are written, so a mistake raises there by the rules an invocation reads
 /// the value with, and a value holds what those rules make of it.
-pub(super) fn register(kobako: RModule) -> Result<(), MagnusError> {
+pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let egress = kobako.define_module("Egress")?;
     egress.define_singleton_method("normalize_endpoint", function!(normalize_endpoint, 3))?;
     egress.define_singleton_method("normalize_rule", function!(normalize_rule, 3))?;
-    egress.define_singleton_method("normalize_credential", function!(normalize_credential, 2))?;
     egress.define_singleton_method("validate_name", function!(validate_name, 1))?;
+    let credential = egress.define_class("Credential", ruby.class_object())?;
+    let replace = crate::define_wrapped_subclass::<ReplaceCredential>(
+        ruby, credential, "Replace", credential,
+    )?;
+    replace.define_alloc_func::<ReplaceCredential>();
+    replace.define_method("initialize", method!(ReplaceCredential::initialize, -1))?;
+    replace.define_method("call", method!(ReplaceCredential::call, 1))?;
     Ok(())
 }
 
@@ -232,16 +360,147 @@ fn rule(
     Ok(HttpRule::new(action, method.as_deref(), path))
 }
 
-/// The placeholder text of a credential at `placement`, as
-/// `Kobako::Egress::Credential.new` takes them, by the rules an invocation
-/// reads them with.
-fn normalize_credential(
-    ruby: &Ruby,
-    placement: Value,
-    placeholder: Value,
-) -> Result<String, MagnusError> {
-    to_placement(ruby, placement)?;
-    to_placeholder(ruby, placeholder)
+/// `Kobako::Egress::Credential::Replace`: the runtime's own `replace`, built
+/// once as the Ruby object is made, and the block it asks. An entry holding
+/// one whose `call` is the class's own hands the runtime this `replace`, so a
+/// request is looked at without re-entering Ruby. It marks the block, which
+/// nothing else keeps alive.
+#[derive(Default, TypedData)]
+#[magnus(
+    class = "Kobako::Egress::Credential::Replace",
+    free_immediately,
+    size,
+    mark
+)]
+struct ReplaceCredential {
+    built: OnceLock<Built>,
+}
+
+/// What `Replace.new` makes of its arguments.
+struct Built {
+    placement: Placement,
+    placeholder: String,
+    source: Opaque<Value>,
+    credential: Arc<dyn Credential>,
+}
+
+impl DataTypeFunctions for ReplaceCredential {
+    fn mark(&self, marker: &gc::Marker) {
+        if let Some(built) = self.built.get() {
+            marker.mark(built.source);
+        }
+    }
+}
+
+impl ReplaceCredential {
+    /// `initialize(placement, placeholder:, &source)`, by the rules an
+    /// invocation reads a credential with.
+    fn initialize(ruby: &Ruby, rb_self: &Self, args: &[Value]) -> Result<(), MagnusError> {
+        let args = scan_args::<(Value,), (), (), (), RHash, ()>(args)?;
+        let kwargs = get_kwargs::<_, (Value,), (), ()>(args.keywords, &["placeholder"], &[])?;
+        let source = ruby.block_proc().map_err(|_| {
+            MagnusError::new(
+                ruby.exception_arg_error(),
+                "a credential needs a block answering its value",
+            )
+        })?;
+        let placement = to_placement(ruby, args.required.0)?;
+        let placeholder = to_placeholder(ruby, kwargs.required.0)?;
+        let source = Opaque::from(source.as_value());
+        let credential = Arc::new(replace(
+            placement.clone(),
+            placeholder.clone(),
+            move |request: &Request<'_>| ask_source(source, request),
+        ));
+        rb_self
+            .built
+            .set(Built {
+                placement,
+                placeholder,
+                source,
+                credential,
+            })
+            .map_err(|_| {
+                MagnusError::new(
+                    ruby.exception_runtime_error(),
+                    "a credential is initialized once",
+                )
+            })
+    }
+
+    /// What `new` built, or a `RuntimeError` for an object it never set up.
+    fn built(&self, ruby: &Ruby) -> Result<&Built, MagnusError> {
+        self.built.get().ok_or_else(|| {
+            MagnusError::new(
+                ruby.exception_runtime_error(),
+                "an uninitialized Kobako::Egress::Credential::Replace",
+            )
+        })
+    }
+
+    /// `call(request)`: the header the placement names, its placeholder
+    /// replaced with what the block answers, or `nil` when the header
+    /// carries no placeholder or the block answers `nil`. The block is
+    /// asked only when the header carries the placeholder once; a header
+    /// carrying it more raises `ArgumentError`, which refuses the request.
+    /// What the block raises reaches the caller as raised, so a subclass's
+    /// `super` is asked as any of its own calls.
+    fn call(ruby: &Ruby, rb_self: &Self, request: Value) -> Result<Option<RHash>, MagnusError> {
+        let built = rb_self.built(ruby)?;
+        let authority: (String, u16) = (request.funcall("host", ())?, request.funcall("port", ())?);
+        let [method, scheme, path] =
+            ["method", "scheme", "path"].map(|name| request.funcall::<_, _, String>(name, ()));
+        let (method, scheme, path) = (method?, scheme?, path?);
+        let sent = each_of(request.funcall("headers", ())?, |pair| {
+            let pair = RArray::try_convert(pair)?;
+            Ok((
+                RString::try_convert(pair.entry(0)?)?.to_string()?,
+                crate::to_bytes(RString::try_convert(pair.entry(1)?)?),
+            ))
+        })?;
+        let headers: Vec<(&str, &[u8])> = sent
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_slice()))
+            .collect();
+        let native = Request::new(
+            (&authority.0, authority.1),
+            &method,
+            &scheme,
+            &path,
+            &headers,
+        );
+        let headers_with = |value: Vec<u8>| {
+            replace(
+                built.placement.clone(),
+                built.placeholder.clone(),
+                move |_: &Request<'_>| Ok(Some(Secret::new(value.clone()))),
+            )
+            .call(&native)
+        };
+        let refused = || {
+            MagnusError::new(
+                ruby.exception_arg_error(),
+                "a credential's header carries its placeholder more than once",
+            )
+        };
+        // The placeholder is found before the block is asked, so a request
+        // carrying none, or more than one, never reaches it.
+        if headers_with(Vec::new()).map_err(|_| refused())?.is_none() {
+            return Ok(None);
+        }
+        let source: Value = ruby.get_inner(built.source);
+        let Some(value) = source.funcall::<_, _, Option<RString>>("call", (request,))? else {
+            return Ok(None);
+        };
+        let Some(set) = headers_with(crate::to_bytes(value)).map_err(|_| refused())? else {
+            return Ok(None);
+        };
+        let answer = ruby.hash_new();
+        for (name, secret) in set {
+            answer.aset(ruby.str_new(&name), ruby.str_from_slice(secret.expose()))?;
+        }
+        Ok(Some(answer))
+    }
 }
 
 /// The text a credential's `placeholder` names.
@@ -331,20 +590,38 @@ fn to_placement(ruby: &Ruby, placement: Value) -> Result<Placement, MagnusError>
     }
 }
 
-/// The credential a Ruby object answering `placement`, `placeholder`, and
-/// `value` stands for, pinned while the guest may ask it for a value.
+/// The credential a Ruby object answering `call` stands for, pinned while the
+/// guest may ask it. A `Kobako::Egress::Credential::Replace` whose `call` is
+/// the class's own is read as the runtime's own `replace`: its placeholder is
+/// looked for without re-entering Ruby, and only its block is asked, for a
+/// request carrying the placeholder once. Any other object, a subclass
+/// answering `call` its own way among them, is asked its `call`.
 fn to_credential(
     ruby: &Ruby,
     credential: Value,
     pins: &mut Vec<PinnedValue>,
-) -> Result<Credential, MagnusError> {
-    let placement = to_placement(ruby, credential.funcall("placement", ())?)?;
-    let placeholder = to_placeholder(ruby, credential.funcall("placeholder", ())?)?;
+) -> Result<Arc<dyn Credential>, MagnusError> {
     pins.push(PinnedValue::new(credential));
-    let source = Arc::new(RubyCredential {
+    if let Ok(replace) = <&ReplaceCredential>::try_convert(credential) {
+        let owner: Value = credential
+            .funcall::<_, _, Value>("method", (ruby.to_symbol("call"),))?
+            .funcall("owner", ())?;
+        if owner.equal(ReplaceCredential::class(ruby))? {
+            return Ok(replace.built(ruby)?.credential.clone());
+        }
+    }
+    Ok(Arc::new(RubyCredential {
         credential: Opaque::from(credential),
-    });
-    Ok(Credential::new(placement, placeholder, source))
+    }))
+}
+
+/// The header rewrite a Ruby object answering `call` stands for, pinned while
+/// the guest may ask it.
+fn to_rewrite(rewrite: Value, pins: &mut Vec<PinnedValue>) -> Arc<dyn HeaderRewrite> {
+    pins.push(PinnedValue::new(rewrite));
+    Arc::new(RubyHeaders {
+        rewrite: Opaque::from(rewrite),
+    })
 }
 
 /// Each element of the Ruby Array `values`, as `convert` reads it.
@@ -355,10 +632,25 @@ fn each_of<T>(
     values.into_iter().map(convert).collect()
 }
 
-/// `request` as the `Kobako::Egress::Request` a Ruby policy reads.
+/// `request` as the `Kobako::Egress::Request` a Ruby policy, header
+/// rewrite, or credential reads: each header a frozen `[name, value]` pair,
+/// its value binary as sent, and the body a frozen binary String.
 fn to_request(ruby: &Ruby, request: &Request<'_>) -> Result<Value, MagnusError> {
     let (host, port) = request.authority;
-    let names = ruby.ary_from_iter(request.header_names.iter().map(|name| ruby.str_new(name)));
+    let headers = ruby.ary_new_capa(request.headers.len());
+    for (name, value) in request.headers {
+        let value = ruby.str_from_slice(value);
+        value.freeze();
+        let pair = ruby.ary_from_iter([ruby.str_new(name).as_value(), value.as_value()]);
+        pair.freeze();
+        headers.push(pair)?;
+    }
+    headers.freeze();
+    let body = request.body.map(|body| {
+        let body = ruby.str_from_slice(body);
+        body.freeze();
+        body
+    });
     ruby.get_inner(&REQUEST).funcall(
         "new",
         (
@@ -366,10 +658,17 @@ fn to_request(ruby: &Ruby, request: &Request<'_>) -> Result<Value, MagnusError> 
                 ruby.str_new(host).as_value(),
                 ruby.integer_from_i64(i64::from(port)).as_value(),
             ]),
-            ruby.str_new(request.method),
-            ruby.str_new(request.scheme),
-            ruby.str_new(request.path),
-            names,
+            ruby.ary_from_iter([
+                ruby.str_new(request.method).as_value(),
+                ruby.str_new(request.scheme).as_value(),
+                ruby.str_new(request.path).as_value(),
+                request.query.map_or_else(
+                    || ruby.qnil().as_value(),
+                    |query| ruby.str_new(query).as_value(),
+                ),
+            ]),
+            headers,
+            body,
         ),
     )
 }
@@ -416,8 +715,8 @@ pub(super) fn to_grants(
 }
 
 /// The entry a Ruby object stands for. A `Kobako::Egress::Builder` is the
-/// object given beside it, then its own endpoints, credentials, and policy
-/// blocks, composed by the runtime's `Builder`; any other object plays the
+/// object given beside it, then its own endpoints, header rewrites,
+/// credentials, and policy blocks, composed by the runtime's `Builder`; any other object plays the
 /// roles it answers, and one it does not answer has no opinion, so an entry
 /// without endpoints reaches nothing.
 fn to_entry(
@@ -428,7 +727,7 @@ fn to_entry(
     if !entry.is_kind_of(ruby.get_inner(&BUILDER)) {
         return to_ruby_entry(ruby, entry, pins).map(|entry| Arc::new(entry) as Arc<dyn Entry>);
     }
-    let (base, endpoints, credentials, policies): (Value, RArray, RArray, RHash) =
+    let (base, endpoints, headers, credentials, policies): (Value, RArray, RArray, RArray, RHash) =
         entry.funcall("to_native", ())?;
     let mut builder = if base.is_nil() {
         Builder::default()
@@ -437,6 +736,9 @@ fn to_entry(
     };
     for endpoint in each_of(endpoints, |endpoint| to_endpoint(ruby, endpoint))? {
         builder.endpoint(endpoint);
+    }
+    for rewrite in each_of(headers, |rewrite| Ok(to_rewrite(rewrite, pins)))? {
+        builder.rewrite(rewrite);
     }
     for credential in each_of(credentials, |credential| {
         to_credential(ruby, credential, pins)
@@ -481,6 +783,9 @@ fn to_ruby_entry(
     let endpoints = each_of(answer_of("endpoints")?, |endpoint| {
         to_endpoint(ruby, endpoint)
     })?;
+    let headers = each_of(answer_of("headers")?, |rewrite| {
+        Ok(to_rewrite(rewrite, pins))
+    })?;
     let credentials = each_of(answer_of("credentials")?, |credential| {
         to_credential(ruby, credential, pins)
     })?;
@@ -502,6 +807,7 @@ fn to_ruby_entry(
         resolve,
         connect,
         request,
+        headers,
         credentials,
     })
 }

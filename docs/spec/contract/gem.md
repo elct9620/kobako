@@ -85,8 +85,8 @@ end
 
 ## `Kobako::Sandbox#egress`
 
-Give the guest a named egress entry, a given block adding endpoints, policies,
-and credentials to it.
+Give the guest a named egress entry, a given block adding endpoints, header
+rewrites, policies, and credentials to it.
 
 ```ruby
 module Kobako
@@ -193,14 +193,16 @@ end
 
 ## `Kobako::Egress::Request`
 
-One HTTP request the guest sends: the host, port, method, scheme, path with no
-query, and header names. It never holds a header's value.
+One HTTP request the guest sends, with its host, port, method, scheme, and path
+with no query. Its query has no `?`, or is `nil`, and its headers are ordered
+`[name, value]` pairs. Its body is a frozen binary String if the guest finished
+it within 64 KiB before sending, else `nil`.
 
 ```ruby
 module Kobako
   module Egress
     class Request
-      attr_reader :host, :port, :method, :scheme, :path, :header_names
+      attr_reader :host, :port, :method, :scheme, :path, :query, :headers, :body
     end
   end
 end
@@ -1253,44 +1255,89 @@ end
 
 ## `Kobako::Egress::Credential`
 
-A value the Host App hands no guest, swapped for its placeholder in one header.
-Its placement is `:bearer`, `:basic`, or a header's name.
+What sets secret headers on a request bound to its entry's own endpoints over
+HTTPS. A subclass answers `call`, as `Replace` does; any object answering
+`call` plays it too.
 
 ```ruby
 module Kobako
   module Egress
     class Credential
-      attr_reader :placement, :placeholder
     end
   end
 end
 ```
 
-## `Kobako::Egress::Credential#initialize`
+## `Kobako::Egress::Credential#call`
 
-A credential of a placement and a placeholder, its block answering the value
-for a Request.
+The headers to set for a Request as a Hash, or `nil` to set none. A subclass
+answers it; the class's own raises `NotImplementedError`.
 
 ```ruby
 module Kobako
   module Egress
     class Credential
-      def initialize(placement, placeholder:, &source)
+      def call(request)
       end
     end
   end
 end
 ```
 
-## `Kobako::Egress::Credential#value`
+## `Kobako::Egress::Credential::Replace`
 
-The value for a Request, or `nil` to send nothing.
+The credential replacing its placeholder in one header with the value its block
+answers. Its placement is `:bearer`, `:basic`, or a header's name.
 
 ```ruby
 module Kobako
   module Egress
     class Credential
-      def value(request)
+      class Replace < Credential
+      end
+    end
+  end
+end
+```
+
+## `Kobako::Egress::Credential::Replace#initialize`
+
+A credential of a placement and a placeholder, its block answering the value
+for a Request.
+
+| Attribute | Value |
+| --- | --- |
+| unverifiable | the native extension defines it through magnus, beyond the Ruby reading |
+
+```ruby
+module Kobako
+  module Egress
+    class Credential
+      class Replace < Credential
+        def initialize(placement, placeholder:, &source)
+        end
+      end
+    end
+  end
+end
+```
+
+## `Kobako::Egress::Credential::Replace#call`
+
+The headers to set for a Request as a Hash, or `nil` to set none. The block is
+asked only when the placement's header carries the placeholder once.
+
+| Attribute | Value |
+| --- | --- |
+| unverifiable | the native extension defines it through magnus, beyond the Ruby reading |
+
+```ruby
+module Kobako
+  module Egress
+    class Credential
+      class Replace < Credential
+        def call(request)
+        end
       end
     end
   end
@@ -1299,8 +1346,8 @@ end
 
 ## `Kobako::Egress::Builder#credential`
 
-Swap a credential's value for its placeholder in requests bound to this entry's
-endpoints.
+Set a `Replace` credential's headers on requests bound to this entry's
+endpoints over HTTPS. It replaces its placeholder with the block's value.
 
 ```ruby
 module Kobako
@@ -1313,3 +1360,19 @@ module Kobako
 end
 ```
 
+## `Kobako::Egress::Builder#headers`
+
+Rewrite the headers of requests bound to this entry's endpoints with the
+block. It is handed a Request. It answers a Hash of header names to a value,
+or to `nil` to remove the header.
+
+```ruby
+module Kobako
+  module Egress
+    class Builder
+      def headers(&rewrite)
+      end
+    end
+  end
+end
+```

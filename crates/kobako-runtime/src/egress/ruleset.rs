@@ -465,6 +465,18 @@ impl Ruleset {
             })
     }
 
+    /// Whether a header rewrite of these endpoints' entry is bound to a
+    /// request to `host` at `port` by `method` on `path`: one an `http`
+    /// endpoint of the entry holds and allows, over either scheme, since a
+    /// rewrite's values are no secret.
+    pub(crate) fn rewrites(&self, host: &Host, port: u16, method: &str, path: &str) -> bool {
+        self.rules.iter().any(|rule| {
+            rule.serves(port, Protocol::Http)
+                && rule.holds(host)
+                && rule.allows_request(method, path)
+        })
+    }
+
     /// Whether the `http` endpoints holding `host` at `port` admit `method` on
     /// `path`, the path with no query: a denial by any of them refuses it,
     /// whatever entry gave it, and otherwise any one allowing it admits it.

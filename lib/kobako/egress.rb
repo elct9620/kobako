@@ -3,8 +3,9 @@
 module Kobako
   # What the guest may reach out to, one named entry at a time; the guest
   # only connects out, never accepts. An entry is any object answering one or
-  # more of +endpoints+, +resolve?+, +connect?+, +request?+, and
-  # +credentials+, or one Sandbox#egress builds from its block:
+  # more of +endpoints+, +resolve?+, +connect?+, +request?+, +headers+, and
+  # +credentials+, or one Sandbox#egress builds from its block. Each of
+  # +headers+ and +credentials+ is an object answering +call+:
   #
   #   sandbox.egress(:github) do |egress|
   #     egress.endpoint "api.github.com", port: 443
@@ -84,40 +85,50 @@ module Kobako
       def to_a = @rules.dup # :nodoc:
     end
 
-    # A value the Host App hands no guest, swapped in place of +placeholder+ in
-    # one header of a request bound to its entry's own endpoints. The
-    # +placement+ is +:bearer+ or +:basic+ for the +authorization+ header, or a
-    # header's name. The block answers the value for a Request, or +nil+ to
-    # send nothing, as the request leaves; a block that raises refuses the
-    # request. A +placeholder+ neither a Symbol nor a String raises TypeError.
+    # What sets secret headers on a request bound to its entry's own
+    # endpoints over HTTPS, as the request leaves. A subclass answers +call+,
+    # as Replace does; any object answering +call+ plays it too.
     class Credential
-      attr_reader :placement, :placeholder
-
-      def initialize(placement, placeholder:, &source)
-        raise ArgumentError, "a credential needs a block answering its value" unless source
-
-        @placement = placement.is_a?(String) ? placement.dup.freeze : placement
-        @placeholder = Egress.normalize_credential(@placement, placeholder).freeze
-        @source = source
+      # The headers to set for +request+ as a Hash of names to values, or
+      # +nil+ to set none. A StandardError it raises refuses the request.
+      def call(request)
+        raise NotImplementedError, "#{self.class} must answer call for #{request.class}"
       end
 
-      # The value for +request+, or +nil+ to send nothing; raising refuses it.
-      def value(request) = @source.call(request)
+      # The credential replacing +placeholder+ in one header with the value
+      # its block answers for a Request, or +nil+ to send nothing; a block
+      # that raises refuses the request. The +placement+ is +:bearer+ or
+      # +:basic+ for the +authorization+ header, or a header's name. The
+      # native extension defines +initialize+ and +call+:
+      #
+      # [<tt>new(placement, placeholder:, &source)</tt>]
+      #   A +placeholder+ neither a Symbol nor a String raises TypeError,
+      #   and another +placement+ or no block raises ArgumentError.
+      # [<tt>call(request)</tt>]
+      #   The headers to set for +request+, asking the block only when the
+      #   placement's header carries the placeholder once; a header carrying
+      #   it more raises ArgumentError, which refuses the request. A subclass
+      #   may answer +call+ its own way, and +super+ replaces as Replace does.
+      class Replace < Credential
+      end
     end
 
-    # One HTTP request the guest sends, as a +request?+ policy is handed it:
-    # the +host+ lowercase and the +port+, the +method+ as sent, since a
-    # method is case-sensitive, the +scheme+, the +path+ with no query, and
-    # the +header_names+ lowercase, never a header's value.
+    # One HTTP request the guest sends, as a +request?+ policy, a header
+    # rewrite, and a credential are handed it: the +host+ lowercase and the
+    # +port+, the +method+ as sent, since a method is case-sensitive, the
+    # +scheme+, the +path+ with no query, the +query+ without its <tt>?</tt>
+    # or +nil+, and the +headers+ as ordered <tt>[name, value]</tt> pairs, each
+    # name lowercase and each value binary as sent. The +body+ is a frozen
+    # binary String only when the guest finished it within 64 KiB before the
+    # request left, and +nil+ otherwise.
     class Request
-      attr_reader :host, :port, :method, :scheme, :path, :header_names
+      attr_reader :host, :port, :method, :scheme, :path, :query, :headers, :body
 
-      def initialize(authority, method, scheme, path, header_names) # :nodoc:
+      def initialize(authority, line, headers, body) # :nodoc:
         @host, @port = authority
-        @method = method
-        @scheme = scheme
-        @path = path
-        @header_names = header_names
+        @method, @scheme, @path, @query = line
+        @headers = headers
+        @body = body
         freeze
       end
     end
@@ -125,8 +136,8 @@ module Kobako
     # The entry a block given to Sandbox#egress builds, adding to the object
     # given beside it, as Faraday.new yields its builder. It collects what the
     # block declares; each invocation composes it with the given object, the
-    # object's endpoints, credentials, and policies first, any refusal
-    # winning.
+    # object's endpoints, header rewrites, credentials, and policies first,
+    # any refusal winning.
     class Builder
       HOOKS = %i[resolve connect request].freeze # :nodoc:
 
@@ -134,6 +145,7 @@ module Kobako
         @entry = entry
         @endpoints = [] # : Array[Endpoint]
         @policies = HOOKS.to_h { |hook| [hook, []] } # : Hash[Symbol, Array[^(untyped) -> boolish]]
+        @headers = [] # : Array[^(Request) -> Hash[String | Symbol, String?]]
         @credentials = [] # : Array[Credential]
       end
 
@@ -165,14 +177,27 @@ module Kobako
         self
       end
 
-      # Swap a Credential's value in place of +placeholder+ in requests bound
-      # to this entry's endpoints. Returns +self+.
-      def credential(placement, placeholder:, &source)
-        @credentials << Credential.new(placement, placeholder: placeholder, &source)
+      # Rewrite the headers of requests bound to this entry's endpoints, over
+      # HTTP or HTTPS, with the block. It is handed a Request and answers a
+      # Hash of header names to a value, or to +nil+ to remove the header; a
+      # block that raises refuses the request. Its values are no secret, so a
+      # TRACE takes them too. Returns +self+.
+      def headers(&rewrite)
+        raise ArgumentError, "a header rewrite needs a block" unless rewrite
+
+        @headers << rewrite
         self
       end
 
-      def to_native = [@entry, @endpoints, @credentials, @policies] # :nodoc:
+      # Set a Credential::Replace's headers on requests bound to this
+      # entry's endpoints over HTTPS, as Credential::Replace.new takes them:
+      # it replaces +placeholder+ with the block's value. Returns +self+.
+      def credential(placement, placeholder:, &source)
+        @credentials << Credential::Replace.new(placement, placeholder: placeholder, &source)
+        self
+      end
+
+      def to_native = [@entry, @endpoints, @headers, @credentials, @policies] # :nodoc:
     end
   end
 end
