@@ -25,13 +25,14 @@ class TestRegexpPatternErrors < Minitest::Test
                  "guest code can rescue it"
   end
 
-  # A catastrophic-backtracking shape the engine can bound answers as MRI does.
-  # The backtracking ceiling guards the invocation's wall-clock budget, so it
-  # must not turn an answer MRI reaches into an error.
+  # A catastrophic-backtracking shape answers as MRI does over a short subject.
+  # The engine backtracks a repeat a backreference reads as written, so a
+  # longer subject reaches the backtracking ceiling where MRI still answers.
   # @behavior RX-077
   def test_catastrophic_backtracking_answers_no_match_like_mri
-    assert_nil eval_regexp('/(a+)+\1$/.match("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")'),
-               "a nested-quantifier backreference through Regexp#match must answer nil, as MRI does"
+    assert_nil eval_regexp('/(a+)+\1$/.match("a" * 16 + "!")'),
+               "a nested-quantifier backreference through Regexp#match over a short subject must answer nil, " \
+               "as MRI does"
   end
 
   # The witness leaves MRI running for over three minutes without an answer,

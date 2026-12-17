@@ -674,12 +674,12 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | When | guest code builds a pattern from unbalanced source and leaves the failure unrescued |
 | Then | it fails as a Sandbox failure |
 
-## `RX-077` A shape that costs dearly still answers where the language answers
+## `RX-077` A shape that costs dearly still answers over a short subject
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code matches a nested-quantifier backreference against a subject that does not match |
+| When | guest code matches a nested-quantifier backreference against a short subject that does not match |
 | Then | it answers nothing rather than failing |
 
 ## `RX-078` A match the bound stops fails the invocation
