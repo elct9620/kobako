@@ -31,7 +31,7 @@ group :development do
   gem "rubocop", "~> 1.93", require: false
 
   # Static type checker. Signatures live in sig/.
-  gem "steep", "~> 2.1", require: false
+  gem "steep", "~> 2.2", require: false
 
   # Reads the process's retired-instruction count for the benchmark gate in
   # benchmark/. A default gem only through Ruby 3.4.
@@ -44,5 +44,5 @@ group :development do
   # The tracer provider and in-memory exporter the OpenTelemetry subscriber's
   # tests hand their spans to. A Host App brings its own; the gem loads the
   # API only once a subscriber is built.
-  gem "opentelemetry-sdk", "~> 1.13", require: false
+  gem "opentelemetry-sdk", "~> 1.14", require: false
 end
