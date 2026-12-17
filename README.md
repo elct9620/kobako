@@ -102,8 +102,8 @@ sandbox.eval('File.read("/config/app.yml")').value
 
 `egress` gives the guest's `TCPSocket`, `UDPSocket`, and `Net::HTTP` only the
 endpoints you name; the guest connects out and never accepts. A credential's
-secret never enters the guest: the host swaps it in for its placeholder on the
-way out.
+secret never enters the guest: the host puts it in place of its placeholder on
+the way out.
 
 ```ruby
 sandbox.egress(:api) do |egress|
