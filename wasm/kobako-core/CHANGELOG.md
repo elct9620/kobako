@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.26.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.25.0...kobako-core-v0.26.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* Downcall and Run carry a lifetime and hold `&[u8]` and `&str` in place of `Vec<u8>` and `String`. Guest::eval and MrbGuest::eval take `source: &[u8]`, and Guest::run and MrbGuest::run take `run: Run<'_>`; a Guest of its own changes those signatures and reads the same fields.
+* **transport:** Call, Downcall, Upcall, CallReply, YieldReply, CompileReply, Outcome, Run, Unsupported, and Preamble `encode` now return `Result<Vec<u8>, EncodeError>` instead of `Vec<u8>`. A Frontend or Guest of its own propagates the error, or maps it to the failure it gives a message past the message cap.
+
+### Bug Fixes
+
+* **transport:** refuse a length its u32 prefix cannot name, rather than cut it short ([a292517](https://github.com/elct9620/kobako/commit/a292517f79277ab39c6050d65afe25eb563c9bcb))
+
+
+### Code Refactoring
+
+* let a downcall borrow its body, as an upcall does ([beee380](https://github.com/elct9620/kobako/commit/beee38004f2a9f9de9a8a513e228219879645bca))
+
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-core-v0.24.0...kobako-core-v0.25.0) (2026-12-11)
 
 

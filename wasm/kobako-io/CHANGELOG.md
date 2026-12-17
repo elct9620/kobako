@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.25.0...kobako-io-v0.26.0) (2026-12-17)
+
+
+### Bug Fixes
+
+* **io:** refuse an IO.select fileno no int holds ([dd33ea0](https://github.com/elct9620/kobako/commit/dd33ea0262091a3eb8e46884ba2d369a1b2c2827))
+
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.24.0...kobako-io-v0.25.0) (2026-12-11)
 
 

@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.36.0](https://github.com/elct9620/kobako/compare/v0.35.0...v0.36.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **egress:** `CredentialSource` and `Credential::new` are gone; `Credential` is a trait and `egress::replace` builds the placeholder credential. `Entry::credentials` answers `Vec<Arc<dyn Credential>>`. `Request::header_names` is replaced by `Request::headers`, which holds each value. In Ruby, `Kobako::Egress::Credential` is a template whose own `call` raises `NotImplementedError`; the placeholder credential is `Credential::Replace`, which `Builder#credential` builds, and the `placement`, `placeholder` and `value` readers are gone. A credential answers `call` with a Hash of headers or nil. `Request#header_names` is replaced by `Request#headers` as `[name, value]` pairs, and the
+* Downcall and Run carry a lifetime and hold `&[u8]` and `&str` in place of `Vec<u8>` and `String`. Guest::eval and MrbGuest::eval take `source: &[u8]`, and Guest::run and MrbGuest::run take `run: Run<'_>`; a Guest of its own changes those signatures and reads the same fields.
+* **transport:** Call::encode, Call::decode, Run::encode, and Run::decode are no longer public. Encode an `Upcall::Call(call)` or a
+* **transport:** Call, Downcall, Upcall, CallReply, YieldReply, CompileReply, Outcome, Run, Unsupported, and Preamble `encode` now return `Result<Vec<u8>, EncodeError>` instead of `Vec<u8>`. A Frontend or Guest of its own propagates the error, or maps it to the failure it gives a message past the message cap.
+* **otel:** the OpenTelemetry subscriber no longer names a Service call's span `service:call` with `kobako.target` and `kobako.method`. The span is now a CLIENT span named `<Service>/<method>` (for example `Host::Audit/call`) carrying `rpc.system.name` `kobako` and `rpc.method` `<Service>/<method>`; a call to a Handle is named `kobako` with `rpc.method` `_OTHER` and `rpc.method_original` `<method>`. Move queries, dashboards, and alerts from `kobako.target`/`kobako.method` to `rpc.method`, and select Service calls by `rpc.system.name = kobako` instead of the span name. Execution#events is unchanged: its
+
+### Features
+
+* **egress:** rewrite a bound request's headers and let a credential set them ([#167](https://github.com/elct9620/kobako/issues/167)) ([d93b6ac](https://github.com/elct9620/kobako/commit/d93b6ac468abb0d27617178a40f0fae90470f436))
+* **otel:** keep a run under the span current where it started ([76a82ae](https://github.com/elct9620/kobako/commit/76a82aee0f22220f84d28dbc68923efaec6d23a1))
+* **otel:** let a host app name the query keys url.full keeps back ([4f977e0](https://github.com/elct9620/kobako/commit/4f977e07fc6eb440058935ebfc9104a353a1eaaf))
+* **otel:** show a recorded run's content as its spans' input and output ([62679ec](https://github.com/elct9620/kobako/commit/62679ecfdd4bcad94d5e7ae44699242395489729))
+* **otel:** turn a Service call into an RPC client span ([f9f6523](https://github.com/elct9620/kobako/commit/f9f65234295d9c672e2026f6fefb2090429640e5))
+* **trace:** keep a run's content when a sandbox asks for it ([be82a84](https://github.com/elct9620/kobako/commit/be82a84ff01b61c33f13f5edae67d132473ac14f))
+
+
+### Bug Fixes
+
+* **deps:** move the wasmtime runtime to 51.0.1 for its security fixes ([a8944c0](https://github.com/elct9620/kobako/commit/a8944c0c16881c53b3e8d7f74495c5d242e7960b))
+* **io:** refuse an IO.select fileno no int holds ([dd33ea0](https://github.com/elct9620/kobako/commit/dd33ea0262091a3eb8e46884ba2d369a1b2c2827))
+* **regexp:** keep a lazy unit's preference between two runs of one unit ([858439a](https://github.com/elct9620/kobako/commit/858439a348d6845e5a503a76a838abd21f5c23cf))
+* **transport:** refuse a length its u32 prefix cannot name, rather than cut it short ([a292517](https://github.com/elct9620/kobako/commit/a292517f79277ab39c6050d65afe25eb563c9bcb))
+
+
+### Code Refactoring
+
+* let a downcall borrow its body, as an upcall does ([beee380](https://github.com/elct9620/kobako/commit/beee38004f2a9f9de9a8a513e228219879645bca))
+* **transport:** write a Call and a Run into the message that carries them ([7e6f9c0](https://github.com/elct9620/kobako/commit/7e6f9c0464844ad3d38d217e0ff293b7e775f83b))
+
 ## [0.35.0](https://github.com/elct9620/kobako/compare/v0.34.0...v0.35.0) (2026-12-11)
 
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.26.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.25.0...kobako-sdk-v0.26.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **transport:** Call::encode, Call::decode, Run::encode, and Run::decode are no longer public. Encode an `Upcall::Call(call)` or a
+* **transport:** Call, Downcall, Upcall, CallReply, YieldReply, CompileReply, Outcome, Run, Unsupported, and Preamble `encode` now return `Result<Vec<u8>, EncodeError>` instead of `Vec<u8>`. A Frontend or Guest of its own propagates the error, or maps it to the failure it gives a message past the message cap.
+
+### Features
+
+* **trace:** keep a run's content when a sandbox asks for it ([be82a84](https://github.com/elct9620/kobako/commit/be82a84ff01b61c33f13f5edae67d132473ac14f))
+
+
+### Bug Fixes
+
+* **transport:** refuse a length its u32 prefix cannot name, rather than cut it short ([a292517](https://github.com/elct9620/kobako/commit/a292517f79277ab39c6050d65afe25eb563c9bcb))
+
+
+### Code Refactoring
+
+* **transport:** write a Call and a Run into the message that carries them ([7e6f9c0](https://github.com/elct9620/kobako/commit/7e6f9c0464844ad3d38d217e0ff293b7e775f83b))
+
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.24.0...kobako-sdk-v0.25.0) (2026-12-11)
 
 

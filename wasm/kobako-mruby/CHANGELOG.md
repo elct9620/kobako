@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.25.0...kobako-mruby-v0.26.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* Downcall and Run carry a lifetime and hold `&[u8]` and `&str` in place of `Vec<u8>` and `String`. Guest::eval and MrbGuest::eval take `source: &[u8]`, and Guest::run and MrbGuest::run take `run: Run<'_>`; a Guest of its own changes those signatures and reads the same fields.
+
+### Code Refactoring
+
+* let a downcall borrow its body, as an upcall does ([beee380](https://github.com/elct9620/kobako/commit/beee38004f2a9f9de9a8a513e228219879645bca))
+
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.24.0...kobako-mruby-v0.25.0) (2026-12-11)
 
 
