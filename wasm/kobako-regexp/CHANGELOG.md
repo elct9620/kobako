@@ -5,6 +5,7 @@
 
 ### Bug Fixes
 
+* **regexp:** answer a backreference into a nested repeat as MRI does ([bca622b](https://github.com/elct9620/kobako/commit/bca622bbc863a2927da2f075f561249bf95618c3))
 * **regexp:** keep a lazy unit's preference between two runs of one unit ([858439a](https://github.com/elct9620/kobako/commit/858439a348d6845e5a503a76a838abd21f5c23cf))
 
 ## [0.25.0](https://github.com/elct9620/kobako/compare/kobako-regexp-v0.24.0...kobako-regexp-v0.25.0) (2026-12-11)

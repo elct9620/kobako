@@ -25,6 +25,7 @@
 
 * **deps:** move the wasmtime runtime to 51.0.1 for its security fixes ([a8944c0](https://github.com/elct9620/kobako/commit/a8944c0c16881c53b3e8d7f74495c5d242e7960b))
 * **io:** refuse an IO.select fileno no int holds ([dd33ea0](https://github.com/elct9620/kobako/commit/dd33ea0262091a3eb8e46884ba2d369a1b2c2827))
+* **regexp:** answer a backreference into a nested repeat as MRI does ([bca622b](https://github.com/elct9620/kobako/commit/bca622bbc863a2927da2f075f561249bf95618c3))
 * **regexp:** keep a lazy unit's preference between two runs of one unit ([858439a](https://github.com/elct9620/kobako/commit/858439a348d6845e5a503a76a838abd21f5c23cf))
 * **transport:** refuse a length its u32 prefix cannot name, rather than cut it short ([a292517](https://github.com/elct9620/kobako/commit/a292517f79277ab39c6050d65afe25eb563c9bcb))
 
