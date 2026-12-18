@@ -10,6 +10,7 @@ use wasmtime::{AsContextMut, Caller, Linker};
 use wasmtime_wasi::p1;
 
 use crate::cache::load_engine;
+use crate::canonical;
 use crate::guest::Guest;
 use crate::invocation::Invocation;
 use crate::preview1;
@@ -50,7 +51,12 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
              ret: u32|
              -> wasmtime::Result<()> {
                 let mut guest = Guest(caller.as_context_mut());
-                endpoint::handle(&mut guest, req_ptr, req_len, ret).map_err(to_import_error)
+                let request = canonical::read_list(&mut guest, req_ptr, req_len)
+                    .map_err(|err| err.reason("request"));
+                endpoint::handle(&mut guest, request, |guest, reply| {
+                    canonical::lower_list(guest, reply, ret)
+                })
+                .map_err(to_import_error)
             },
         )
         .map_err(bridge)?;
@@ -61,7 +67,10 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
             |mut caller: Caller<'_, Invocation>, ret: u32| -> wasmtime::Result<()> {
                 let preamble = caller.data().preamble();
                 let mut guest = Guest(caller.as_context_mut());
-                endpoint::hand_preamble(&mut guest, &preamble, ret).map_err(to_import_error)
+                endpoint::hand_preamble(&mut guest, &preamble, |guest, bytes| {
+                    canonical::lower_list(guest, bytes, ret)
+                })
+                .map_err(to_import_error)
             },
         )
         .map_err(bridge)?;

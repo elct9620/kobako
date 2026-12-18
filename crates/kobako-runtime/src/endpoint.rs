@@ -1,12 +1,13 @@
 //! The host ABI endpoint: everything the kobako ABI asks of a host that no
 //! Engine decides, so a Wasm Driver for any Engine implements `GuestInstance`
-//! over its own memory and exports, and links the `upcall` and `preamble`
-//! imports to `handle` and `hand_preamble`.
+//! over its own exports, and links the `upcall` and `preamble` imports to
+//! `handle` and `hand_preamble`. Each list the ABI carries crosses this seam
+//! as bytes; how they reach the guest's memory is the Wasm Driver's.
 //!
 //! Only this endpoint and its guest counterpart read or write an envelope's
 //! bytes.
 
-mod buffer;
+mod cap;
 mod dispatch;
 mod instrument;
 mod invoke;
@@ -18,10 +19,11 @@ use kobako_transport::abi::{ABI_VERSION, DOWNCALL_EXPORT, GUEST_INTERFACE};
 use crate::error::{SetupError, Trap};
 use crate::memcg::MemoryBudget;
 
+pub use cap::{checked_payload_len, ReadError, WriteError};
 pub use dispatch::{hand_preamble, handle, Calls, ImportEnd};
 pub use invoke::{
     compile_request, compiled_bytecodes, preamble_bytes, read_compile_reply, read_outcome,
-    request_of, write_request,
+    request_of,
 };
 
 /// For a required guest export that is absent or mistyped, wherever it is
@@ -62,12 +64,22 @@ pub fn verify_abi_version<'a>(
 
 /// For the "the loaded Wasm module is not a Kobako-shaped runtime at all"
 /// failure mode, such as an instance with no `memory` export.
-const NOT_KOBAKO_RUNTIME_MESSAGE: &str =
+pub const NOT_KOBAKO_RUNTIME_MESSAGE: &str =
     "the loaded Wasm module is not a Kobako-compatible runtime";
+
+/// Why a downcall from inside a callback answered no list.
+pub enum DowncallError<F> {
+    /// The request could not be handed to the guest.
+    Unsent(WriteError<F>),
+    /// The guest trapped in the downcall.
+    Trapped(F),
+    /// The list the guest answered could not be read.
+    Unread(ReadError),
+}
 
 /// One guest instance as the endpoint drives it: what a Wasm Driver gives it
 /// of an Engine, from the invocation body and from inside a host import alike.
-/// A method answering `None` names an export the module does not have.
+/// A method answering `None` names an export the guest does not have.
 pub trait GuestInstance {
     /// What a call into the guest raises, kept as it is so an invocation ends
     /// with its own kind.
@@ -76,23 +88,8 @@ pub trait GuestInstance {
     /// The state of the Calls open on this instance.
     fn calls(&mut self) -> &mut Calls<Self::Fault>;
 
-    /// The guest's linear memory.
-    fn memory(&mut self) -> Option<&mut [u8]>;
-
-    /// Call the guest's `cabi_realloc` with `old_ptr`, `old_len`, `align`,
-    /// and `new_len`, as the Canonical ABI calls it, answering the room's
-    /// address. A guest with no room left traps.
-    fn realloc(
-        &mut self,
-        old_ptr: u32,
-        old_len: u32,
-        align: u32,
-        new_len: u32,
-    ) -> Option<Result<u32, Self::Fault>>;
-
-    /// Call the downcall with a request at `ptr`, answering the return area
-    /// that names its answer.
-    fn downcall(&mut self, ptr: u32, len: u32) -> Option<Result<u32, Self::Fault>>;
+    /// Call the downcall with `request`, answering the list it returns.
+    fn downcall(&mut self, request: &[u8]) -> Option<Result<Vec<u8>, DowncallError<Self::Fault>>>;
 
     /// The kind of trap `fault` ends the invocation with, before the memory
     /// budget attributes it.
@@ -106,7 +103,7 @@ pub trait GuestInstance {
 #[cfg(test)]
 mod tests {
     //! Witness that the endpoint needs nothing of an Engine: an instance made
-    //! of a plain buffer drives a whole request and upcall through it.
+    //! of no more than its Calls answers an upcall and the Preamble as bytes.
     use std::sync::{Arc, LazyLock};
 
     use kobako_transport::envelope::CallReply;
@@ -121,31 +118,21 @@ mod tests {
         &BUDGET
     }
 
-    /// An instance holding a buffer and a bump allocator.
-    struct BumpAllocates {
-        memory: Vec<u8>,
-        next: u32,
+    /// An instance with no guest code behind it: it holds its Calls and
+    /// serves no downcall.
+    #[derive(Default)]
+    struct Plain {
         calls: Calls<String>,
     }
 
-    impl GuestInstance for BumpAllocates {
+    impl GuestInstance for Plain {
         type Fault = String;
 
         fn calls(&mut self) -> &mut Calls<String> {
             &mut self.calls
         }
 
-        fn memory(&mut self) -> Option<&mut [u8]> {
-            Some(&mut self.memory)
-        }
-
-        fn realloc(&mut self, _: u32, _: u32, _: u32, len: u32) -> Option<Result<u32, String>> {
-            let ptr = self.next;
-            self.next += len;
-            Some(Ok(ptr))
-        }
-
-        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
+        fn downcall(&mut self, _request: &[u8]) -> Option<Result<Vec<u8>, DowncallError<String>>> {
             None
         }
 
@@ -158,147 +145,50 @@ mod tests {
         }
     }
 
-    fn instance() -> BumpAllocates {
-        BumpAllocates {
-            memory: vec![0; 1024],
-            next: 16,
-            calls: Calls::default(),
+    /// Where an answer the endpoint hands over lands, as a Wasm Driver would
+    /// hand it to the guest.
+    fn kept(
+        answer: &mut Option<Vec<u8>>,
+    ) -> impl FnOnce(&mut Plain, &[u8]) -> Result<(), WriteError<String>> + '_ {
+        |_, bytes| {
+            *answer = Some(bytes.to_vec());
+            Ok(())
         }
-    }
-
-    /// The list the return area at `ret` names in `guest`.
-    fn named_by(guest: &BumpAllocates, ret: usize) -> &[u8] {
-        let word = |at: usize| u32::from_le_bytes(guest.memory[at..at + 4].try_into().unwrap());
-        let (ptr, len) = (word(ret) as usize, word(ret + 4) as usize);
-        &guest.memory[ptr..ptr + len]
-    }
-
-    // @behavior RT-191
-    #[test]
-    fn a_request_lands_in_guest_memory_through_any_instance() {
-        let mut guest = instance();
-        let answered = write_request(&mut guest, b"request").ok();
-        assert_eq!(
-            (answered, &guest.memory[16..23]),
-            (Some((16, 7)), &b"request"[..]),
-            "endpoint::write_request through an instance of a plain buffer must write the \
-             request at the address its allocator answers"
-        );
-    }
-
-    #[test]
-    fn a_request_past_the_payload_cap_traps_naming_the_cap() {
-        let mut guest = instance();
-        let trap = match write_request(&mut guest, &vec![0; (16 << 20) + 1]) {
-            Err(crate::InvokeError::Trap(trap)) => trap.to_string(),
-            _ => String::new(),
-        };
-        assert_eq!(
-            trap, "payload exceeds the 16 MiB limit",
-            "endpoint::write_request of a request past the 16 MiB cap must trap with the cap's \
-             own reason before the guest allocates"
-        );
-    }
-
-    /// An instance whose allocator fails with `fault`, which the host ended
-    /// the run with when it names the host.
-    struct FailsToAllocate {
-        fault: &'static str,
-        memory: Vec<u8>,
-        calls: Calls<String>,
-    }
-
-    impl GuestInstance for FailsToAllocate {
-        type Fault = String;
-
-        fn calls(&mut self) -> &mut Calls<String> {
-            &mut self.calls
-        }
-
-        fn memory(&mut self) -> Option<&mut [u8]> {
-            Some(&mut self.memory)
-        }
-
-        fn realloc(&mut self, _: u32, _: u32, _: u32, _: u32) -> Option<Result<u32, String>> {
-            Some(Err(self.fault.to_string()))
-        }
-
-        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
-            None
-        }
-
-        fn trap_of(&mut self, fault: &String) -> Trap {
-            match fault.strip_prefix("host: ") {
-                Some(reason) => Trap::Host(reason.to_string()),
-                None => Trap::Other(fault.clone()),
-            }
-        }
-
-        fn memory_budget(&mut self) -> &MemoryBudget {
-            unbounded_budget()
-        }
-    }
-
-    // An interrupt or an abandonment landing as the request is written is the
-    // allocator failing with the host's trap.
-    // @behavior S-311
-    #[test]
-    fn a_failed_allocation_keeps_the_hosts_trap_and_names_any_other() {
-        let written = ["host: interrupted", "unreachable"].map(|fault| {
-            let mut guest = FailsToAllocate {
-                fault,
-                memory: vec![0; 64],
-                calls: Calls::default(),
-            };
-            match write_request(&mut guest, b"request") {
-                Err(crate::error::InvokeError::Trap(trap)) => format!("{trap:?}"),
-                other => format!("{other:?}"),
-            }
-        });
-        assert_eq!(
-            written,
-            [
-                r#"Host("interrupted")"#.to_string(),
-                r#"Other("could not allocate input buffer: unreachable")"#.to_string(),
-            ],
-            "a request whose buffer the host ended the run while allocating must fail with the \
-             host's trap alone, and one whose allocation faulted otherwise must name the step"
-        );
     }
 
     // A tag the host does not serve needs no handler bound to be answered.
     // @behavior RT-191
     #[test]
     fn an_upcall_answers_through_any_instance() {
-        let mut guest = instance();
-        let request = b"not a call";
-        guest.memory[512..512 + request.len()].copy_from_slice(request);
+        let mut answer = None;
         assert!(
             handle(
-                &mut guest,
-                512,
-                u32::try_from(request.len()).expect("a request length"),
-                8
+                &mut Plain::default(),
+                Ok(b"not a call".to_vec()),
+                kept(&mut answer)
             )
             .is_ok(),
             "the upcall must answer"
         );
-        let reply = CallReply::decode(named_by(&guest, 8));
         assert!(
-            matches!(reply, Ok(CallReply::Unsupported(_))),
-            "endpoint::handle through an instance of a plain buffer must write the answer to a \
-             request under an unserved tag back into guest memory"
+            matches!(
+                answer.as_deref().map(CallReply::decode),
+                Some(Ok(CallReply::Unsupported(_)))
+            ),
+            "endpoint::handle through an instance of no more than its Calls must hand back the \
+             answer to a request under an unserved tag as bytes"
         );
     }
 
     // @behavior RT-396
     #[test]
     fn the_preamble_is_the_same_however_often_the_guest_asks() {
-        let mut guest = instance();
+        let mut guest = Plain::default();
         let answers: Vec<Vec<u8>> = (0..2)
             .map(|_| {
-                assert!(hand_preamble(&mut guest, b"setup", 8).is_ok());
-                named_by(&guest, 8).to_vec()
+                let mut answer = None;
+                assert!(hand_preamble(&mut guest, b"setup", kept(&mut answer)).is_ok());
+                answer.unwrap_or_default()
             })
             .collect();
         assert_eq!(
@@ -329,11 +219,12 @@ mod tests {
     // @behavior RT-398
     #[test]
     fn the_preamble_asked_for_after_the_host_gave_up_ends_the_invocation() {
-        let mut guest = instance();
+        let mut guest = Plain::default();
         guest.calls.bind(std::sync::Arc::new(AbandonsCalls));
+        let mut answer = None;
         assert!(
             matches!(
-                hand_preamble(&mut guest, b"setup", 8),
+                hand_preamble(&mut guest, b"setup", kept(&mut answer)),
                 Err(ImportEnd::Stopped(FatalSignal::Interrupt))
             ),
             "endpoint::hand_preamble for an invocation its host gave up must end the invocation \
@@ -346,19 +237,12 @@ mod tests {
     fn a_run_its_host_gave_up_past_its_deadline_ends_as_timed_out_at_each_import() {
         let past = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
         let ends = crate::sched::testing::run_task(past, || {
-            let mut guest = instance();
+            let mut guest = Plain::default();
             guest.calls.bind(std::sync::Arc::new(AbandonsCalls));
-            let request = b"not a call";
-            guest.memory[512..512 + request.len()].copy_from_slice(request);
+            let (mut preamble, mut reply) = (None, None);
             [
-                hand_preamble(&mut guest, b"setup", 8).err(),
-                handle(
-                    &mut guest,
-                    512,
-                    u32::try_from(request.len()).expect("a request length"),
-                    8,
-                )
-                .err(),
+                hand_preamble(&mut guest, b"setup", kept(&mut preamble)).err(),
+                handle(&mut guest, Ok(b"not a call".to_vec()), kept(&mut reply)).err(),
             ]
         });
         assert!(

@@ -14,6 +14,7 @@ use wasmtime::{AsContextMut, InstancePre as WtInstancePre, ResourceLimiter, Stor
 use wasmtime_wasi::I32Exit;
 
 use crate::cache::load_engine;
+use crate::canonical;
 use crate::config::Config;
 use crate::exports::{self, Exports};
 use crate::guest::Guest;
@@ -128,7 +129,7 @@ impl Driver {
     ) -> Result<(wasmtime::Result<u32>, Option<Span>), InvokeError> {
         let exports = self.instantiate(store)?;
         let downcall = exports::require(exports.downcall.as_ref())?;
-        let (ptr, len) = endpoint::write_request(&mut guest_of(store), request)?;
+        let (ptr, len) = canonical::write_request(&mut guest_of(store), request)?;
         let guest = recorder.and_then(|(recorder, instantiate)| {
             if let Some(instantiate) = instantiate {
                 recorder.exit(instantiate, &[]);
@@ -214,7 +215,8 @@ impl ContractRuntime for Driver {
             .and_then(|e| e.downcast_ref::<I32Exit>())
             .map(|exit| exit.0);
         let read = match result {
-            Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
+            Ok(ret) => canonical::read_result(&mut guest_of(&mut store), ret)
+                .and_then(|bytes| endpoint::read_outcome(&bytes)),
             Err(e) => Err(trap::to_trap(&e)),
         };
         let budget = store.data().memory_budget();
@@ -258,7 +260,8 @@ impl ContractRuntime for Driver {
         });
         let (ret, _) = outcome.ok()?;
         let ret = ret.ok()?;
-        let reply = endpoint::read_compile_reply(&mut guest_of(&mut store), ret).ok()?;
+        let bytes = canonical::read_result(&mut guest_of(&mut store), ret).ok()?;
+        let reply = endpoint::read_compile_reply(&bytes).ok()?;
         endpoint::compiled_bytecodes(preamble, reply)
     }
 }

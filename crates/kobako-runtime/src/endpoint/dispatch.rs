@@ -1,15 +1,15 @@
 //! Host side of the `upcall` and `preamble` imports: hand the guest's Call
-//! to the bound `DispatchHandler` and write its Reply back into guest
-//! memory, or write the Invocation's Preamble there. A request under a tag
-//! the host does not serve is answered as unsupported, so a guest asking
-//! for a later operation can fall back.
+//! to the bound `DispatchHandler` and hand its Reply back to the guest, or
+//! hand it the Invocation's Preamble. A request under a tag the host does
+//! not serve is answered as unsupported, so a guest asking for a later
+//! operation can fall back.
 //!
 //! A failure lands on whoever is answerable for it, and always says why.
 //! A trap the guest raises during a callback into it ends the invocation
 //! as that trap. A Call the host could not answer is answered as an
 //! internal failure naming why, and an answer too large for a message as
-//! the service's own failure. Only an answer that cannot be written into
-//! guest memory at all ends the invocation, as a trap naming why.
+//! the service's own failure. Only an answer that cannot be handed to the
+//! guest at all ends the invocation, as a trap naming why.
 
 use std::sync::Arc;
 
@@ -18,10 +18,9 @@ use kobako_transport::envelope::{
     SANDBOX_ERROR,
 };
 
-use super::buffer::{alloc_and_write, lower_list, oversized, read_buffer, within_cap, WriteError};
+use super::cap::{oversized, within_cap, ReadError, WriteError};
 use super::instrument::Spans;
-use super::invoke::read_answer;
-use super::{GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE, NOT_KOBAKO_RUNTIME_MESSAGE};
+use super::{DowncallError, GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE};
 use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
 use crate::error::Trap;
 use crate::sched::FatalSignal;
@@ -81,7 +80,7 @@ pub enum ImportEnd<F> {
     /// The run is to stop as the import returns: past a cap, or given up by
     /// its host.
     Stopped(FatalSignal),
-    /// The answer could not be written into guest memory, naming why.
+    /// The answer could not be handed to the guest, naming why.
     Unwritable(&'static str),
 }
 
@@ -111,7 +110,7 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         let answered = sched::resume(|| drive_yield(self.guest, frame, args))
             .map_err(|msg| self.ending_trap(msg));
         let block_answered = answered.is_ok();
-        let reply = answered.and_then(|ret| block_answer(self.guest, ret));
+        let reply = answered.and_then(block_answer);
         // A block that raised closes its span with the exception, as does a
         // yield the guest does not serve, and one whose answer the host
         // cannot read closes with the sandbox's failure. A yield that failed
@@ -174,44 +173,45 @@ fn call_payload(call: &Call<'_>, content: bool) -> Vec<(Key, Value)> {
     payload
 }
 
-/// Answer one `upcall` with the Reply, named in the return area at `ret`,
-/// or what ends the invocation instead.
+/// Answer one `upcall`, whose `request` the Wasm Driver read from the guest
+/// or names why it could not, with the Reply `answer` hands the guest, or
+/// what ends the invocation instead.
 pub fn handle<G: GuestInstance>(
     guest: &mut G,
-    req_ptr: u32,
-    req_len: u32,
-    ret: u32,
+    request: Result<Vec<u8>, String>,
+    answer: impl FnOnce(&mut G, &[u8]) -> Result<(), WriteError<G::Fault>>,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let reply = reply_to(guest, req_ptr, req_len)
+    let reply = reply_to(guest, request)
         .or_else(|reason| {
             CallReply::Fault(Fault::new(FaultKind::Internal, reason))
                 .encode()
                 .map_err(oversized)
         })
         .map_err(ImportEnd::Unwritable)?;
-    answer_import(guest, &reply, ret)
+    answer_import(guest, &reply, answer)
 }
 
 /// Answer one `preamble` call with `preamble`, the Invocation's Preamble
-/// bytes, named in the return area at `ret`. Each call writes the same
-/// bytes afresh, so the guest may ask as often as it likes.
+/// bytes, which `answer` hands the guest. Each call hands the same bytes
+/// afresh, so the guest may ask as often as it likes.
 pub fn hand_preamble<G: GuestInstance>(
     guest: &mut G,
     preamble: &[u8],
-    ret: u32,
+    answer: impl FnOnce(&mut G, &[u8]) -> Result<(), WriteError<G::Fault>>,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    answer_import(guest, preamble, ret)
+    answer_import(guest, preamble, answer)
 }
 
-/// Name `answer` in the return area at `ret`, or end the invocation: a trap
+/// Hand `bytes` to the guest through `answer`, or end the invocation: a trap
 /// a callback raised comes first, then a run that is to stop, then an answer
-/// that could not be written.
+/// that could not be handed over.
 fn answer_import<G: GuestInstance>(
     guest: &mut G,
-    answer: &[u8],
-    ret: u32,
+    bytes: &[u8],
+    answer: impl FnOnce(&mut G, &[u8]) -> Result<(), WriteError<G::Fault>>,
 ) -> Result<(), ImportEnd<G::Fault>> {
-    let outcome = lower_from_callback(guest, answer, ret);
+    let outcome = refuse_after_trap(guest)
+        .and_then(|()| answer(guest, bytes).map_err(|err| keep_write_failure(guest, err)));
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
@@ -235,10 +235,9 @@ fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
 /// The encoded reply to the guest's request.
 fn reply_to<G: GuestInstance>(
     guest: &mut G,
-    req_ptr: u32,
-    req_len: u32,
+    request: Result<Vec<u8>, String>,
 ) -> Result<Vec<u8>, String> {
-    let req_bytes = read_request(guest, req_ptr, req_len)?;
+    let req_bytes = request?;
     // The endpoint decodes the Envelope, here and in `FrameYielder`, so
     // the frontend never sees a frame; the payload inside it stays bytes
     // the whole way through.
@@ -339,17 +338,6 @@ fn reply_to<G: GuestInstance>(
     answer
 }
 
-/// The request the guest hands the upcall import, at the guest addresses
-/// `(ptr, len)` name.
-fn read_request<G: GuestInstance>(
-    guest: &mut G,
-    req_ptr: u32,
-    req_len: u32,
-) -> Result<Vec<u8>, String> {
-    let memory = guest.memory().ok_or(NOT_KOBAKO_RUNTIME_MESSAGE)?;
-    read_buffer(memory, req_ptr, req_len).map_err(|err| err.reason("request"))
-}
-
 /// Keep a trap the guest raised during a callback into it for the upcall to
 /// end the invocation with, and answer the callback's own reason.
 fn keep_trap<G: GuestInstance>(
@@ -361,27 +349,7 @@ fn keep_trap<G: GuestInstance>(
     reason
 }
 
-/// Write `bytes` into the guest from inside a callback, answering where and
-/// how long. A guest that has already trapped is not called again.
-fn write_from_callback<G: GuestInstance>(
-    guest: &mut G,
-    bytes: &[u8],
-) -> Result<(u32, u32), &'static str> {
-    refuse_after_trap(guest)?;
-    alloc_and_write(guest, bytes).map_err(|err| keep_write_failure(guest, err))
-}
-
-/// Write `bytes` into the guest from inside a callback and name them in the
-/// return area at `ret`, as a host import answers a list.
-fn lower_from_callback<G: GuestInstance>(
-    guest: &mut G,
-    bytes: &[u8],
-    ret: u32,
-) -> Result<(), &'static str> {
-    refuse_after_trap(guest)?;
-    lower_list(guest, bytes, ret).map_err(|err| keep_write_failure(guest, err))
-}
-
+/// A guest that has already trapped is not called again.
 fn refuse_after_trap<G: GuestInstance>(guest: &mut G) -> Result<(), &'static str> {
     match guest.calls().reentry_trap {
         Some(_) => Err("the Sandbox already trapped during this invocation"),
@@ -403,27 +371,36 @@ fn keep_write_failure<G: GuestInstance>(guest: &mut G, err: WriteError<G::Fault>
     }
 }
 
-/// Run the guest's block for the yield of `frame`, answering where its
-/// answer lies.
+/// Run the guest's block for the yield of `frame`, answering the list it
+/// answered with, or why the host could not read it.
 fn drive_yield<G: GuestInstance>(
     guest: &mut G,
     frame: u32,
     args: &[u8],
-) -> Result<u32, &'static str> {
+) -> Result<Result<Vec<u8>, ReadError>, &'static str> {
     let request = Downcall::Yield { frame, args }
         .encode()
         .map_err(oversized)?;
-    let (req_ptr, req_len) = write_from_callback(guest, &request)?;
-    guest
-        .downcall(req_ptr, req_len)
+    refuse_after_trap(guest)?;
+    match guest
+        .downcall(&request)
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
-        .map_err(|trap| keep_trap(guest, trap, "the Sandbox trapped while invoking a block"))
+    {
+        Ok(answer) => Ok(Ok(answer)),
+        Err(DowncallError::Unsent(err)) => Err(keep_write_failure(guest, err)),
+        Err(DowncallError::Trapped(trap)) => Err(keep_trap(
+            guest,
+            trap,
+            "the Sandbox trapped while invoking a block",
+        )),
+        Err(DowncallError::Unread(err)) => Ok(Err(err)),
+    }
 }
 
-/// The answer the guest's block left at `ret`, or the trap of an answer the
+/// The answer the guest's block handed back, or the trap of an answer the
 /// host cannot read.
-fn block_answer<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<YieldReply, Trap> {
-    let reply = read_answer(guest, ret, "block result")?;
+fn block_answer(answer: Result<Vec<u8>, ReadError>) -> Result<YieldReply, Trap> {
+    let reply = answer.map_err(|err| Trap::Other(err.reason("block result")))?;
     if reply.is_empty() {
         return Err(Trap::Other(
             "the Sandbox returned an empty block result".to_string(),
@@ -437,9 +414,10 @@ mod tests {
     use std::sync::Arc;
 
     use super::{Calls, FrameYielder};
-    use crate::endpoint::GuestInstance;
+    use crate::endpoint::{DowncallError, GuestInstance, ReadError, WriteError};
     use crate::error::Trap;
     use crate::memcg::MemoryBudget;
+    use crate::yielder::Yielder;
 
     /// An instance whose guest trapped in a block after its budget refused a
     /// growth.
@@ -455,15 +433,7 @@ mod tests {
             &mut self.calls
         }
 
-        fn memory(&mut self) -> Option<&mut [u8]> {
-            None
-        }
-
-        fn realloc(&mut self, _: u32, _: u32, _: u32, _: u32) -> Option<Result<u32, String>> {
-            None
-        }
-
-        fn downcall(&mut self, _ptr: u32, _len: u32) -> Option<Result<u32, String>> {
+        fn downcall(&mut self, _request: &[u8]) -> Option<Result<Vec<u8>, DowncallError<String>>> {
             None
         }
 
@@ -500,6 +470,130 @@ mod tests {
             matches!(trap, Trap::MemoryLimit(_)),
             "a yield whose block trapped after memory_limit refused a growth must fail as \
              the memory cap's trap, got {trap:?}"
+        );
+    }
+
+    /// An instance whose downcall answers `answer` once, or serves no downcall
+    /// when there is none.
+    struct Answers {
+        calls: Calls<String>,
+        answer: Option<Result<Vec<u8>, DowncallError<String>>>,
+    }
+
+    impl GuestInstance for Answers {
+        type Fault = String;
+
+        fn calls(&mut self) -> &mut Calls<String> {
+            &mut self.calls
+        }
+
+        fn downcall(&mut self, _request: &[u8]) -> Option<Result<Vec<u8>, DowncallError<String>>> {
+            self.answer.take()
+        }
+
+        fn trap_of(&mut self, fault: &String) -> Trap {
+            Trap::Other(fault.clone())
+        }
+
+        fn memory_budget(&mut self) -> &MemoryBudget {
+            crate::endpoint::tests::unbounded_budget()
+        }
+    }
+
+    /// The trap a yield to a block fails with when the downcall answers
+    /// `answer`, and whether the guest's own trap was kept for the run.
+    fn yield_failing_with(
+        answer: Option<Result<Vec<u8>, DowncallError<String>>>,
+    ) -> (String, bool) {
+        crate::sched::testing::run_task(None, || {
+            let mut guest = Answers {
+                calls: Calls::default(),
+                answer,
+            };
+            let reply = FrameYielder {
+                guest: &mut guest,
+                frame: 0,
+            }
+            .yield_to_block(0, b"");
+            let trap = match reply {
+                Err(trap) => trap.to_string(),
+                Ok(_) => "answered".to_string(),
+            };
+            (trap, guest.calls.reentry_trap.is_some())
+        })
+    }
+
+    #[test]
+    fn a_guest_that_already_trapped_is_handed_nothing_more() {
+        crate::sched::testing::run_task(None, || {
+            let trapped = || Some("unreachable".to_string());
+            let mut guest = Answers {
+                calls: Calls::default(),
+                answer: Some(Ok(b"block answer".to_vec())),
+            };
+            guest.calls.reentry_trap = trapped();
+            let mut handed = false;
+            let ended = super::hand_preamble(&mut guest, b"setup", |_, _| {
+                handed = true;
+                Ok(())
+            });
+
+            guest.calls.reentry_trap = trapped();
+            let yielded = FrameYielder {
+                guest: &mut guest,
+                frame: 0,
+            }
+            .yield_to_block(0, b"")
+            .map_err(|trap| trap.to_string());
+
+            assert_eq!(
+                (
+                    handed,
+                    matches!(ended, Err(super::ImportEnd::Fault(_))),
+                    yielded.err(),
+                    guest.answer.is_some(),
+                ),
+                (false, true, Some("unreachable".to_string()), true),
+                "a guest that trapped during a callback must not be handed an import's answer or \
+                 run for a block, and the invocation must end with its trap"
+            );
+        });
+    }
+
+    #[test]
+    fn a_yield_whose_block_answers_nothing_readable_fails_naming_the_step() {
+        let trapped = || "unreachable".to_string();
+        let failures = [
+            yield_failing_with(None),
+            yield_failing_with(Some(Err(DowncallError::Unsent(WriteError::Refused(
+                "payload exceeds the 16 MiB limit",
+            ))))),
+            yield_failing_with(Some(Err(DowncallError::Unsent(WriteError::OutOfBounds)))),
+            yield_failing_with(Some(Err(DowncallError::Unsent(WriteError::Trapped(
+                trapped(),
+            ))))),
+            yield_failing_with(Some(Err(DowncallError::Trapped(trapped())))),
+            yield_failing_with(Some(Err(DowncallError::Unread(ReadError::OutOfBounds)))),
+            yield_failing_with(Some(Ok(Vec::new()))),
+        ];
+        let expected = [
+            (super::INCOMPATIBLE_RUNTIME_MESSAGE, false),
+            ("payload exceeds the 16 MiB limit", false),
+            (
+                "could not write the request into the Sandbox's memory",
+                false,
+            ),
+            ("unreachable", true),
+            ("unreachable", true),
+            ("the Sandbox produced an out-of-bounds block result", false),
+            ("the Sandbox returned an empty block result", false),
+        ]
+        .map(|(trap, kept)| (trap.to_string(), kept));
+        assert_eq!(
+            failures, expected,
+            "a yield to a block whose downcall is missing, could not be handed its request, \
+             trapped while given room or while running, or answered what the host cannot read \
+             must fail naming that step, keeping the guest's own trap for the run"
         );
     }
 }
