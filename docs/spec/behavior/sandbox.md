@@ -94,8 +94,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/parity/test_flags.rb`
 - `test/unit/values/test_capture.rb`
 - `crates/kobako-runtime/src/snapshot.rs`
-- `crates/kobako-runtime/src/endpoint.rs`
 - `crates/kobako-runtime/src/memcg.rs`
+- `crates/kobako-wasmtime/src/canonical.rs`
 - `crates/kobako-wasmtime/src/trap.rs`
 - `crates/kobako-wasmtime/src/limiter.rs`
 - `crates/kobako-wasmtime/src/preview2/host.rs`

@@ -2067,9 +2067,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest instance made of a plain buffer, with no Engine behind it |
-| When | the endpoint writes a request and answers an upcall through it |
-| Then | the request lands in its memory, and the Reply is written back there |
+| Given | a guest instance made of no more than its Calls, with no Engine behind it |
+| When | the endpoint answers an upcall through it |
+| Then | the Reply comes back as bytes, for the Wasm Driver to hand the guest |
 
 ## `RT-192` Only what kobako refuses fails wasi-testsuite
 

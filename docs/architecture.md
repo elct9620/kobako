@@ -240,7 +240,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a sampled run's trace, back to its Frontend | the `Trace` a `TraceBuffer` finishes into, and its `trace::Phase` |
 | the spans an Engine writes for a run, and how the `sandbox:guest` span ends | `trace::INSTANTIATE_SPAN`, `trace::SANDBOX_GUEST_SPAN`, `snapshot::exit_sandbox_guest_span` |
 | an Engine's growth, charged to `memory_limit`, and how a run failing after a refusal ends | `MemoryBudget`, `snapshot::attributed_trap`, `snapshot::completion_of` |
-| an Engine's memory and exports | a `GuestInstance` |
+| an Engine's downcall, carrying each list as bytes | a `GuestInstance` |
+| a list an Engine could not hand across, by kind | `endpoint::WriteError`, `endpoint::ReadError`, `endpoint::DowncallError` |
 
 ## Thin Core
 
