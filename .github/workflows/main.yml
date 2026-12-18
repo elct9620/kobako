@@ -7,6 +7,12 @@ on:
 
   pull_request:
 
+# Supersede an in-flight run when a PR is pushed again, so only its latest
+# push holds runners; each push to main still runs to the end.
+concurrency:
+  group: ruby-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # The specification check needs neither Ruby nor Rust, so it stands apart
   # from the build matrix rather than repeating itself once per Ruby version.
