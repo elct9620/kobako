@@ -209,6 +209,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: echo "RUSTUP_TOOLCHAIN=${{ steps.rust.outputs.channel }}-x86_64-pc-windows-gnu" >> "$GITHUB_ENV"
+      # rb-sys ships a Rust stable API only for a released Ruby; a preview
+      # builds the C one instead, as rb-sys advises for an unreleased Ruby.
+      # rb-sys reads the variable as set at all, so no other job may carry it.
+      - name: Build rb-sys's C stable API on a Ruby preview
+        if: contains(matrix.ruby, '-preview')
+        shell: bash
+        run: echo "RB_SYS_STABLE_API_COMPILED_FALLBACK=1" >> "$GITHUB_ENV"
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
