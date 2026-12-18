@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/elct9620/kobako/compare/v0.36.0...v0.36.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **test:** keep bundle exec's RUBYOPT in the suite's processes ([0311407](https://github.com/elct9620/kobako/commit/0311407f2febd14b1652b8fe8fdf4f9a25f42df8))
+
 ## [0.36.0](https://github.com/elct9620/kobako/compare/v0.35.0...v0.36.0) (2026-12-17)
 
 
