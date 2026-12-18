@@ -126,7 +126,7 @@ matching variant.
 | Guest Binary | Ships as |
 |---|---|
 | `data/kobako.wasm` | bundled in the gem, and a Release asset |
-| capability variants | Release assets, or a local build |
+| capability variants | [Release](https://github.com/elct9620/kobako/releases) assets, or a local build |
 
 ## Variant Selection
 
