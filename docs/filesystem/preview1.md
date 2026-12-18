@@ -14,7 +14,7 @@ The WASI call starts the syscall, so `kobako-runtime` holds a judgment only when
 
 ## Three ABIs
 
-The Guest Binary crosses three ABIs. `wasm-tools print` shows the same 122 imports in all five variants.
+The Guest Binary crosses three ABIs. `wasm-tools print` shows the same 126 imports in all five variants.
 
 | ABI | Imports | Answered by |
 |---|---|---|
@@ -22,7 +22,7 @@ The Guest Binary crosses three ABIs. `wasm-tools print` shows the same 122 impor
 | WASI file calls | 21 `fd_*` and `path_*`, and `poll_oneoff` | kobako |
 | WASI entropy | `random_get` | kobako, from wasmtime-wasi's source |
 | WASI rest | `args_*`, `environ_*`, `proc_exit` | wasmtime-wasi |
-| WASI 0.2 | 94 `wasi:*`, for sockets, HTTP, and their waits | kobako |
+| WASI 0.2 | 96 `wasi:*`, for sockets, HTTP, and their waits | kobako |
 
 The Wasm Driver only wires the kobako ABI's import to `endpoint`.
 
