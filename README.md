@@ -2,7 +2,6 @@
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/elct9620/kobako)
 
-<!-- TODO(Aotoki): the first sentence, in the Agent Sandbox direction. The paragraph below is the current text. -->
 Kobako is a Ruby gem that runs untrusted mruby scripts in an in-process Wasm
 sandbox: LLM-generated code, user formulas, student submissions, plugins. A
 script reaches no host memory, file, network, or credential you did not hand it.
@@ -16,6 +15,20 @@ A Rust SDK offers the same sandbox to hosts in other languages.
 │ Execution           │◀ result ─│ last expression     │
 └─────────────────────┘          └─────────────────────┘
 ```
+
+## Intended Use
+
+Kobako and a microVM solve different problems.
+
+| | Kobako | microVM |
+|---|---|---|
+| Runs | mruby scripts in your process | any program in a separate VM |
+| Can reach | only the services, files, and endpoints you give it | a full OS: shell, packages, and network |
+| Use for | tool calls, formulas, and plugins | agents that install software or use a shell |
+
+Use Kobako when the agent only needs to run a script that calls your
+application. Use a microVM when the agent needs a full operating system.
+[Performance](#performance) shows how long each script takes.
 
 ## Installation
 
