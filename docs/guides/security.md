@@ -3,7 +3,8 @@
 kobako isolates untrusted guest code; it does not decide what that code may reach.
 The first job is the gem's, the second is yours, and this guide draws the line.
 The behavior itself is specified in [`spec/behavior/`](../spec/behavior/).
-Mounts have their own guide in [mounts](mounts.md).
+Mounts have their own guide in [mounts](mounts.md), and egress in
+[network](network.md).
 
 ```
 +-- kobako owns --------+     +-- you own ------------+

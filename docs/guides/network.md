@@ -1,0 +1,78 @@
+# Network
+
+An egress entry hands the guest a set of endpoints. kobako keeps the guest's
+sockets to those endpoints and keeps each credential's secret on the host.
+Which endpoints, which requests, and which secrets is the host app's choice.
+
+| kobako keeps | The host app chooses |
+|---|---|
+| each socket to an endpoint you named | which endpoints to name |
+| outbound connections only | which requests the rules allow |
+| a credential's secret on the host | which credential to set |
+
+The isolation boundary around egress is in [Security Model](security.md#network).
+
+## Egress Entries
+
+`egress` gives the guest's `TCPSocket`, `UDPSocket`, and `Net::HTTP` only the
+endpoints you name; the guest connects out and never accepts. A credential's
+secret never enters the guest: the host puts it in place of its placeholder on
+the way out.
+
+```ruby
+sandbox.egress(:api) do |egress|
+  egress.endpoint("api.example.com", port: 443) { |rules| rules.allow("GET", "/v1/**") }
+  egress.credential(:bearer, placeholder: "API_TOKEN") { ENV.fetch("API_TOKEN") }
+end
+sandbox.eval(<<~RUBY).value
+  http = Net::HTTP.new("api.example.com", 443)
+  http.use_ssl = true
+  http.get("/v1/status", "Authorization" => "Bearer API_TOKEN").code
+RUBY
+```
+
+| Endpoint part | Default |
+|---|---|
+| `protocol:` | `:http`; `:tcp` or `:udp` only when written |
+| `addresses:` | `[:public]`; `:private`, `:local`, or a CIDR only when written |
+
+## Test Networks
+
+A test hands `Sandbox.new` a `Kobako::Network::Mock` as `network:`, so names
+resolve from a table and dials reach a server the test runs. The rules judge
+the mock as they judge the host network.
+
+```ruby
+mock = Kobako::Network::Mock.new
+mock.resolve("api.example.com", to: "93.184.216.34")
+mock.route("93.184.216.34", 80, to: ["127.0.0.1", server.addr[1]])
+sandbox = Kobako::Sandbox.new(network: mock)
+sandbox.egress(:api) { |egress| egress.endpoint("api.example.com", port: 80, protocol: :tcp) }
+mock.hold("slow.example") { sandbox.eval(script) }   # lookups of the name wait for the block
+mock.lookups; mock.dialed_addresses                  # what the guest asked, in order
+```
+
+## Rust SDK
+
+The Rust SDK builds an entry with `egress::Builder`, or takes any type that
+implements `egress::Entry`.
+
+| Ruby | Rust |
+|---|---|
+| `egress(name) { \|egress\| ... }` | `egress_with(name, \|egress\| ...)` |
+| `egress.endpoint(host, port:)` | `Endpoint::new(host, port)` |
+| `protocol:`, `addresses:` | `with_protocol`, `with_addresses` |
+| `rules.allow(method, path)` | `HttpRule::new(Action::Allow, Some(method), path)` |
+| `egress.credential(:bearer, placeholder:)` | `replace(Placement::Bearer, placeholder, source)` |
+| `Sandbox.new(network: mock)` | `Mock` as `Options::stack` and `Options::resolver` |
+
+```rust
+sandbox.egress_with("api", |egress| {
+    let rules = vec![HttpRule::new(Action::Allow, Some("GET"), "/v1/**")];
+    let endpoint = Endpoint::new("api.example.com", 443).expect("a host and a port stand");
+    egress.endpoint(endpoint.with_rules(rules));
+    egress.credential(Arc::new(replace(Placement::Bearer, "API_TOKEN", |_| {
+        Ok(std::env::var("API_TOKEN").ok().map(Secret::new))
+    })));
+})?;
+```
