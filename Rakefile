@@ -9,12 +9,14 @@ require "bundler/gem_tasks"
 # holding none of the characters cmd.exe reads as its own, as `^`. A run
 # that selected no file fails, as passing it would report a suite that
 # checked nothing. The benchmark runs on macOS and Linux alone, so Windows
-# leaves its tests out.
+# leaves its tests out. Each process keeps the RUBYOPT `bundle exec` set, so
+# the Gemfile's bundle still decides which gems it loads.
 desc "Run the Ruby suite"
 task test: "test:oracles" do
   command = ["parallel_test", "test", "--type", "test", "--suffix", '/test_\w+\.rb$']
   command += ["--exclude-pattern", "test/benchmark/"] if Gem.win_platform?
-  selected = IO.popen({ "RUBYOPT" => "-w -Ilib -Itest -I." }, command, err: %i[child out]) do |output|
+  rubyopt = [ENV.fetch("RUBYOPT", nil), "-w -Ilib -Itest -I."].compact.join(" ")
+  selected = IO.popen({ "RUBYOPT" => rubyopt }, command, err: %i[child out]) do |output|
     output.each_line.filter_map do |line|
       print line
       line[/\A\d+ process(?:es)? for (\d+) tests?,/, 1]&.to_i
