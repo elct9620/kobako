@@ -10,7 +10,7 @@ module Kobako
     # spent on it.
     #
     # The README, for an agent framework's author choosing a sandbox, opens
-    # with Sentences quoting the figures that decide it, then sets kobako
+    # with a Glance at the figures that decide it, then sets kobako
     # beside process isolation, and the guest's VM alone beside CRuby, as a
     # run with no isolation is no choice of sandbox; a value with no
     # counterpart is set beside the previous release. Its text follows
@@ -34,6 +34,9 @@ module Kobako
       # described before their table and explained after it.
       Comparison = Data.define(:heading, :text, :corner, :entries, :notes)
       Group = Data.define(:heading, :text, :tables)
+      # The summary: a line per measure, a Figure per column or +nil+ where
+      # that setup has no such measure, and Sentences after the table.
+      Glance = Data.define(:corner, :columns, :lines, :notes)
       # A sentence of the summary, its +figures+ filling its +text+ by name.
       Sentence = Data.define(:text, :figures)
       # One value a sentence quotes: kobako's own when +source+ is +nil+.

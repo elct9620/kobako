@@ -18,12 +18,20 @@ class KobakoBenchReportTest < Minitest::Test
   REPORT = Kobako::Bench::Report
   SECTIONS = Kobako::Bench::Sections
 
-  def test_the_summary_quotes_each_figure_beside_what_it_is_set_against
+  def test_the_summary_sets_each_figure_beside_the_other_setups
     summary = part(REPORT.render(result([code_mode_step])), "Summary")
 
-    assert_includes summary, "takes 400 µs. 99% of these steps take at most 900 µs.",
-                    "a summary sentence must quote kobako's step time and its 99th percentile"
-    refute_includes summary, "A cold start", "a sentence whose figures did not run must be left out"
+    assert_includes summary, "| Next script in a running sandbox | 400 µs | n/a | n/a |\n",
+                    "a line must quote kobako's figure, and n/a where a setup has no such measure"
+    refute_includes summary, "First script", "a line whose figures did not run must be left out"
+  end
+
+  def test_the_summary_notes_what_its_table_leaves_out
+    summary = part(REPORT.render(result([code_mode_step])), "Summary")
+
+    assert_includes summary, "|\n\n99% of next scripts take at most 900 µs.",
+                    "a note must follow the table and quote the step's 99th percentile"
+    refute_includes summary, "first sandbox", "a note whose figures did not run must be left out"
   end
 
   def test_the_step_every_comparison_runs_is_shown_as_its_script
@@ -126,7 +134,7 @@ class KobakoBenchReportTest < Minitest::Test
       REPORT.quote(result([code_mode_step]), path)
       page = File.read(path)
 
-      assert_includes page, "takes 400 µs.", "the summary must be quoted between the marks"
+      assert_includes page, "| 400 µs |", "the summary must be quoted between the marks"
       refute_includes page, "stale", "what the marks held before must be replaced"
       assert_match(/\ABefore\n.*After\n\z/m, page, "what lies outside the marks must be kept")
     end

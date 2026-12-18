@@ -63,11 +63,23 @@ module Kobako
         cell.source ? found.show(found.value(cell.source)) : found.measured
       end
 
-      # The Sections::Sentences whose figures the result holds, as a list.
-      def summary(sentences, rows)
+      # A Sections::Glance: a line per measure whose figures the result
+      # holds, "n/a" where a setup has no such measure, then its notes.
+      def summary(glance, rows)
+        lines = glance.lines.filter_map do |label, figures|
+          cells = figures.map { |figure| figure ? quote(figure, rows) : "n/a" }
+          [label, *cells] unless cells.include?(nil)
+        end
+        parts = [(table([glance.corner, *glance.columns], lines) unless lines.empty?),
+                 sentences(glance.notes, rows)].compact
+        parts.join("\n\n") unless parts.empty?
+      end
+
+      # The Sections::Sentences whose figures the result holds, a line each.
+      def sentences(sentences, rows)
         lines = sentences.filter_map do |sentence|
           values = sentence.figures.transform_values { |figure| quote(figure, rows) }
-          "- #{format(sentence.text, values)}" unless values.value?(nil)
+          format(sentence.text, values) unless values.value?(nil)
         end
         lines.join("\n") unless lines.empty?
       end
