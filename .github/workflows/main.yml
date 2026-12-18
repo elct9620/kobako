@@ -164,15 +164,20 @@ jobs:
           - '3.3'
           - '3.4'
           - '4.0'
+          - '4.1.0-preview2'
         exclude:
           - os: macos-26
             ruby: '3.3'
           - os: macos-26
             ruby: '3.4'
+          - os: macos-26
+            ruby: '4.1.0-preview2'
           - os: windows-latest
             ruby: '3.3'
           - os: windows-latest
             ruby: '3.4'
+          - os: windows-latest
+            ruby: '4.1.0-preview2'
         include:
           - os: macos-26
             suffix: ' (macOS)'
