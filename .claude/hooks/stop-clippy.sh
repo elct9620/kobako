@@ -32,3 +32,4 @@ if rustc --target wasm32-wasip1 --print sysroot >/dev/null 2>&1 \
     WASI_SDK_PATH="$root/vendor/wasi-sdk" \
     clippy wasm32 --target wasm32-wasip1 --manifest-path "$root/wasm/Cargo.toml" --workspace
 fi
+gate_pass
