@@ -21,7 +21,7 @@ class TestE2EForkAfterCollection < Minitest::Test
         parked.resume
         WeakRef.new(parked)
       end.value
-      100.times { fiber.weakref_alive? ? GC.start : break }
+      100.times { GC.start }
       abort "100 collections kept a Fiber whose Thread ended; something else reaches it" if fiber.weakref_alive?
       pid = fork do
         Thread.new { sleep 2; exit!(1) }
