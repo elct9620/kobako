@@ -22,6 +22,7 @@ class TestE2EGuestThreadCollected < Minitest::Test
       def kernel_sleep(*) = Fiber.yield
       def block(*) = Fiber.yield
       def unblock(*) = nil
+      def fiber_interrupt(*) = nil
       def close = nil
     end
 
