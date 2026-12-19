@@ -34,7 +34,8 @@ use wasmtime::Linker;
 use wiggle::GuestPtr;
 
 use crate::invocation::Invocation;
-use errno::{Answer, RestartCall};
+use crate::preview2::RestartCall;
+use errno::Answer;
 use memory::GuestMemory;
 
 // wiggle gives each generated call one parameter per witx argument, and no

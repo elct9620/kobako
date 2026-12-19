@@ -4,6 +4,7 @@
 //! package.
 
 pub(crate) mod abi;
+mod cli;
 mod error;
 pub(crate) mod filesystem;
 mod host;
@@ -12,9 +13,10 @@ pub(crate) mod io;
 mod sockets;
 pub(crate) mod table;
 
-pub(crate) use bindings::add_to_linker;
+pub(crate) use bindings::{add_to_component_linker, add_to_linker};
 #[cfg(test)]
 pub(crate) use error::IntoAnswer;
+pub(crate) use error::RestartCall;
 pub(crate) use io::Pollable;
 pub(crate) use table::Table;
 

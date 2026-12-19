@@ -13,7 +13,7 @@ use kobako_runtime::filesystem::{FileType, Iattr, Kstat, SetTime};
 use kobako_runtime::vfs::{self, verify_dirent_name, DirContext, DirEmit, File, Whence};
 use wiggle::{GuestMemory as WitxMemory, GuestPtr, GuestType};
 
-use super::descriptors::{Descriptor, FileRef, FileRefMut};
+use super::descriptors::{Descriptor, FileRef};
 use super::errno::{Answer, Errno};
 use super::memory::GuestMemory;
 use super::types::{self, Fdflags, Filetype, Fstflags, Rights};
@@ -82,19 +82,10 @@ pub(crate) fn get_file(wasi: &Wasi, fd: u32) -> Answer<FileRef<'_>> {
     }
 }
 
-/// The open file `fd` stands for, to change, refusing one that stands only for
-/// its path, as `fdget` does.
-fn get_file_mut(wasi: &mut Wasi, fd: u32) -> Answer<FileRefMut<'_>> {
-    match wasi.file_mut(fd) {
-        Some(file) if !file.is_path() => Ok(file),
-        _ => Err(Errno::Badf.into()),
-    }
-}
-
 /// The open file `fd` stands for, in a call about its position. wasi-testsuite
 /// has a directory refuse one, where Linux would seek it.
-fn get_seekable(wasi: &mut Wasi, fd: u32) -> Answer<FileRefMut<'_>> {
-    match get_file_mut(wasi, fd)? {
+fn get_seekable(wasi: &Wasi, fd: u32) -> Answer<FileRef<'_>> {
+    match get_file(wasi, fd)? {
         file if file.is_directory() => Err(Errno::Badf.into()),
         file => Ok(file),
     }
@@ -186,11 +177,11 @@ fn to_iattr(
 }
 
 pub(crate) fn advise(wasi: &mut Wasi, fd: u32, offset: u64, len: u64) -> Answer {
-    Ok(get_file_mut(wasi, fd)?.fadvise(offset, len)?)
+    Ok(get_file(wasi, fd)?.fadvise(offset, len)?)
 }
 
 pub(crate) fn allocate(wasi: &mut Wasi, fd: u32, offset: u64, len: u64) -> Answer {
-    Ok(get_file_mut(wasi, fd)?.fallocate(offset, len)?)
+    Ok(get_file(wasi, fd)?.fallocate(offset, len)?)
 }
 
 pub(crate) fn close(wasi: &mut Wasi, fd: u32) -> Answer {
@@ -201,7 +192,7 @@ pub(crate) fn close(wasi: &mut Wasi, fd: u32) -> Answer {
 }
 
 pub(crate) fn sync(wasi: &mut Wasi, fd: u32, datasync: bool) -> Answer {
-    Ok(get_file_mut(wasi, fd)?.fsync(datasync)?)
+    Ok(get_file(wasi, fd)?.fsync(datasync)?)
 }
 
 pub(crate) fn fdstat_get(wasi: &Wasi, fd: u32) -> Answer<types::Fdstat> {
@@ -251,7 +242,7 @@ fn to_fdstat(file: &File, preopen: bool) -> types::Fdstat {
 }
 
 pub(crate) fn fdstat_set_flags(wasi: &mut Wasi, fd: u32, flags: Fdflags) -> Answer {
-    get_file_mut(wasi, fd)?.setfl(
+    get_file(wasi, fd)?.setfl(
         flags.contains(Fdflags::APPEND),
         flags.contains(Fdflags::NONBLOCK),
     );
@@ -282,7 +273,7 @@ fn ensure_offset(at: u64) -> Answer {
 
 pub(crate) fn filestat_set_size(wasi: &mut Wasi, fd: u32, size: u64) -> Answer {
     ensure_offset(size)?;
-    Ok(get_file_mut(wasi, fd)?.truncate(size)?)
+    Ok(get_file(wasi, fd)?.truncate(size)?)
 }
 
 pub(crate) fn filestat_set_times(wasi: &Wasi, fd: u32, times: &Iattr) -> Answer {
@@ -304,7 +295,7 @@ pub(crate) fn pread(
 ) -> Answer<types::Size> {
     ensure_offset(offset)?;
     let buf = mem.read_first_non_empty_iovec(iovs)?;
-    let mut file = get_file_mut(wasi, fd)?;
+    let mut file = get_file(wasi, fd)?;
     file.may_pread(offset)?;
     Ok(file.pread(mem.bytes_mut(buf)?, offset)?.try_into()?)
 }
@@ -346,7 +337,7 @@ pub(crate) fn pwrite(
 ) -> Answer<types::Size> {
     ensure_offset(offset)?;
     let buf = mem.read_first_non_empty_ciovec(ciovs)?;
-    let mut file = get_file_mut(wasi, fd)?;
+    let mut file = get_file(wasi, fd)?;
     file.may_pwrite(offset)?;
     Ok(file.pwrite(mem.bytes(buf)?, offset)?.try_into()?)
 }
@@ -358,7 +349,7 @@ pub(crate) fn read(
     iovs: types::IovecArray,
 ) -> Answer<types::Size> {
     let buf = mem.read_first_non_empty_iovec(iovs)?;
-    let mut file = get_file_mut(wasi, fd)?;
+    let mut file = get_file(wasi, fd)?;
     file.may_read()?;
     // Bounded before the file is asked, as a trap takes no bytes from a pipe.
     Ok(file.read(mem.bytes_mut(buf)?)?.try_into()?)
@@ -429,7 +420,7 @@ pub(crate) fn readdir(
     cookie: u64,
 ) -> Answer<types::Size> {
     let cred = wasi.cred().clone();
-    let mut dir = get_file_mut(wasi, fd)?;
+    let mut dir = get_file(wasi, fd)?;
     // preview1 names where a listing goes on by its cookie, as wasi-libc's
     // `seekdir` moves a directory's position before `getdents`; a listing going
     // on from where the last one stopped needs no seek.
@@ -515,7 +506,7 @@ pub(crate) fn write(
     ciovs: types::CiovecArray,
 ) -> Answer<types::Size> {
     let buf = mem.read_first_non_empty_ciovec(ciovs)?;
-    let mut file = get_file_mut(wasi, fd)?;
+    let mut file = get_file(wasi, fd)?;
     file.may_write()?;
     Ok(file.write(mem.bytes(buf)?)?.try_into()?)
 }

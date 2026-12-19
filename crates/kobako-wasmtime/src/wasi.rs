@@ -9,9 +9,9 @@ use wasmtime_wasi::WasiCtxBuilder;
 
 use crate::ambient::{self, Clocks};
 use crate::config::Config;
-use crate::preview1::descriptors::{Descriptors, FileRef, FileRefMut};
+use crate::preview1::descriptors::{Descriptors, FileRef};
 use crate::preview2;
-use crate::preview2::io::SharedFile;
+use crate::preview2::io::{SharedFile, Stream};
 use kobako_runtime::error::{InvokeError, Trap};
 use kobako_runtime::snapshot::Capture;
 use std::sync::Arc;
@@ -372,9 +372,14 @@ impl Wasi {
         self.descriptors.stream_file(fd, &self.table)
     }
 
-    /// The file `fd` stands for, to change.
-    pub(crate) fn file_mut(&mut self, fd: u32) -> Option<FileRefMut<'_>> {
-        self.descriptors.file_mut(fd, &mut self.table)
+    /// The Open File of the guest's root, where it has one.
+    pub(crate) fn root(&self) -> Option<SharedFile> {
+        self.descriptors.root(&self.table)
+    }
+
+    /// The stream a standard stream's `fd` stands over.
+    pub(crate) fn standard_stream(&self, fd: u32) -> Option<Stream> {
+        self.descriptors.standard_stream(fd, &self.table)
     }
 
     /// Open `file` under the lowest free descriptor, for a test.

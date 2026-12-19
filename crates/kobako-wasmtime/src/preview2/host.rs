@@ -20,6 +20,7 @@ use kobako_runtime::wait::{do_poll, PollTable};
 use kobako_runtime::Errno;
 
 use super::bindings::wasi_clocks_monotonic_clock_0_2_12 as monotonic_clock;
+use super::bindings::wasi_clocks_wall_clock_0_2_12 as wall_clock;
 use super::bindings::wasi_io_error_0_2_12::Error;
 use super::bindings::wasi_io_poll_0_2_12::Pollable;
 use super::bindings::wasi_io_streams_0_2_12::{self as streams, InputStream, OutputStream};
@@ -31,7 +32,7 @@ use super::bindings::wasi_sockets_tcp_0_2_12::{ShutdownType, TcpSocket};
 use super::bindings::wasi_sockets_udp_0_2_12::{
     IncomingDatagram, IncomingDatagramStream, OutgoingDatagram, OutgoingDatagramStream, UdpSocket,
 };
-use super::bindings::{ClocksHost, IoHost, SocketsHost};
+use super::bindings::{ClocksHost, IoHost, RandomHost, SocketsHost};
 use super::error::{SocketError, StreamError};
 use super::io::{self, EndingStream, SharedFile, SocketFile, Stream};
 use super::sockets::{self, TcpState, UdpState};
@@ -272,6 +273,25 @@ impl Invocation {
     fn wait_on(&self, stream: &Stream, mask: PollMask) -> wasmtime::Result<()> {
         let pollable = io::Pollable::File(stream.shared_file(), mask);
         self.wait_for(|| None, |table| pollable.is_ready(table).then_some(()))
+    }
+
+    /// Wait until what was written to `stream` has left, or it fails or hangs
+    /// up, as its pollable answers during a flush. Registering through the
+    /// stream's poll puts the wait on its queue, which a socket's writer wakes
+    /// after each chunk it sends.
+    fn drain(&self, stream: &Stream) -> Result<(), StreamError> {
+        self.wait_for(
+            || None,
+            |table| {
+                let ended = stream.poll(table).is_ready_for(PollMask::ERR);
+                (ended || stream.is_drained()).then_some(())
+            },
+        )?;
+        match stream.write(&[]) {
+            Err(Errno::BrokenPipe) => Ok(()),
+            Ok(_) => Ok(()),
+            Err(err) => Err(err.into()),
+        }
     }
 
     /// `call` on a stream still open: one closed answers `closed`, and a call
@@ -1049,22 +1069,19 @@ impl IoHost for Invocation {
                     break;
                 }
             }
-            // Registering through the stream's poll puts the wait on its
-            // queue, which a socket's writer wakes after each chunk it sends.
-            // The flush ends once all has left or the stream fails or hangs
-            // up, as its pollable answers during a flush.
-            host.wait_for(
-                || None,
-                |table| {
-                    let ended = stream.poll(table).is_ready_for(PollMask::ERR);
-                    (ended || stream.is_drained()).then_some(())
-                },
-            )?;
-            match stream.write(&[]) {
-                Err(Errno::BrokenPipe) => Ok(()),
-                Ok(_) => Ok(()),
-                Err(err) => Err(err.into()),
-            }
+            host.drain(&stream)
+        })
+    }
+
+    /// Wait until what was written has left, as the flush of
+    /// `blocking-write-and-flush` does.
+    fn streams_output_stream_blocking_flush(
+        &mut self,
+        this: OutputStream,
+    ) -> Result<(), StreamError> {
+        self.within_open(this, |host| {
+            let stream = host.table_mut().get(this)?.stream.clone();
+            host.drain(&stream)
         })
     }
 
@@ -1196,12 +1213,49 @@ impl IoHost for Invocation {
     }
 }
 
+/// Each clock reads what preview1's `clock_time_get` reads, the clocks the
+/// purpose grants.
 impl ClocksHost for Invocation {
+    fn monotonic_clock_now(&mut self) -> wasmtime::Result<monotonic_clock::Instant> {
+        Ok(self.wasi().clocks().monotonic_now())
+    }
+
+    /// A pollable ready once the monotonic clock reads `when`, at once where
+    /// it already does.
+    fn monotonic_clock_subscribe_instant(
+        &mut self,
+        when: monotonic_clock::Instant,
+    ) -> wasmtime::Result<Pollable> {
+        let now = self.wasi().clocks().monotonic_now();
+        self.subscribe_clock(when.saturating_sub(now))
+    }
+
     fn monotonic_clock_subscribe_duration(
         &mut self,
         when: monotonic_clock::Duration,
     ) -> wasmtime::Result<Pollable> {
         self.subscribe_clock(when)
+    }
+
+    fn wall_clock_now(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
+        let nanos = self.wasi().clocks().wall_now();
+        Ok(wall_clock::Datetime {
+            seconds: nanos / 1_000_000_000,
+            nanoseconds: (nanos % 1_000_000_000) as u32,
+        })
+    }
+}
+
+/// The seed is drawn from what preview1's `random_get` draws from, the
+/// entropy the purpose grants, so a hermetic run reads the same seed each
+/// time.
+impl RandomHost for Invocation {
+    fn insecure_seed_insecure_seed(&mut self) -> wasmtime::Result<(u64, u64)> {
+        use wasmtime_wasi::p2::bindings::random::random::Host as _;
+        let random = wasmtime_wasi::WasiView::ctx(self.wasi_mut().ctx_mut())
+            .ctx
+            .random();
+        Ok((random.get_random_u64()?, random.get_random_u64()?))
     }
 }
 

@@ -10,6 +10,5 @@ use crate::wasi::Wasi;
 
 /// Refuse a socket call on `fd`, which never names a socket.
 pub(crate) fn refuse_socket_call<T>(wasi: &Wasi, fd: u32) -> Answer<T> {
-    get_file(wasi, fd)?;
-    Err(Errno::Notsock.into())
+    get_file(wasi, fd).and(Err(Errno::Notsock.into()))
 }
