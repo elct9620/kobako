@@ -543,19 +543,14 @@ impl FilesystemHost for Invocation {
     }
 
     /// The guest's root as the one preopen, `/`, a new descriptor on it each
-    /// time it is asked, as wasmtime-wasi hands out a new one each time.
+    /// time it is asked, as wasmtime-wasi hands out a new one each time. Each
+    /// is a view of the root the guest started with, which already counts
+    /// toward its open files, as a standard stream's view does.
     fn preopens_get_directories(&mut self) -> wasmtime::Result<Vec<(Descriptor, String)>> {
         let Some(root) = self.wasi().root() else {
             return Ok(Vec::new());
         };
-        let room =
-            self.wasi().table().reserve_file().map_err(|err| {
-                wasmtime::Error::msg(format!("the root took no descriptor: {err:?}"))
-            })?;
-        Ok(vec![(
-            self.table_mut().install(room, root),
-            "/".to_string(),
-        )])
+        Ok(vec![(self.table_mut().push(root)?, "/".to_string())])
     }
 
     fn types_convert_error_code(&mut self, err: FsError) -> wasmtime::Result<ErrorCode> {
