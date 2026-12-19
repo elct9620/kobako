@@ -1402,7 +1402,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest unlinks each, and a missing name, named with a trailing slash |
 | Then | the directory answers EISDIR, the missing name ENOENT, the rest ENOTDIR, and all stay |
 
-## `RT-135` A wait to write a file is ready whatever its Mount permits
+## `RT-135` A wait to write a file open only to read answers EBADF whatever its Mount permits
 
 | Attribute | Value |
 | --- | --- |
@@ -1412,7 +1412,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | an invocation holding files open only to read beneath a read-write and a read-only Mount |
 | When | the guest waits to write to each |
-| Then | each is ready, as Linux answers for a file with no poll of its own |
+| Then | each answers EBADF, as wasi-libc's poll finds no stream to write |
 
 ## `RT-136` A read whose end passes the largest signed offset is invalid
 
@@ -1900,8 +1900,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a guest holding its standard streams |
-| When | the guest syncs one, sizes one, and calls about the position of each |
-| Then | the first two answer EINVAL, and the calls about a position answer ESPIPE |
+| When | the guest syncs one, and calls about the position of each |
+| Then | the sync answers EINVAL, and the calls about a position answer ESPIPE |
 
 ## `RT-178` A standard stream takes no offset
 
@@ -1913,7 +1913,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a guest holding its standard input and output |
 | When | the guest reads at an offset from each, and writes at an offset to each |
-| Then | each call answers ESPIPE |
+| Then | each call answers EINVAL, as wasi-libc finds no file behind a standard stream |
 
 ## `RT-179` A directory a move replaces makes nothing more
 
@@ -3134,7 +3134,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the Wasm Driver takes the buffers |
 | Then | it moves only the first buffer with room, as wasmtime-wasi does, leaving the rest to the guest's next call |
 
-## `RT-285` A wait on what a descriptor never does answers EBADF
+## `RT-285` A wait on what a descriptor never does answers ENOTSUP
 
 | Attribute | Value |
 | --- | --- |
@@ -3144,7 +3144,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a guest holding its standard output, a pipe's write end |
 | When | it waits for that descriptor to be ready to read, and to write |
-| Then | the first answers EBADF rather than a wait no event ends, and the second is ready |
+| Then | the first answers ENOTSUP rather than a wait no event ends, and the second is ready |
 
 ## `RT-286` A call naming two paths answers for its first before its second
 

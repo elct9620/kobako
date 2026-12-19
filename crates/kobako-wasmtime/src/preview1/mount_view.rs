@@ -2787,7 +2787,6 @@ fn a_read_whose_end_passes_the_largest_signed_offset_is_invalid() {
 
 // Each file is opened only to read, so only its Mount's access can tell the
 // two answers apart.
-// @behavior RT-135
 #[test]
 fn a_wait_to_write_a_file_is_ready_whatever_its_mount_permits() {
     let wait = |access| {

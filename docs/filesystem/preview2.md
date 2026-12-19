@@ -36,5 +36,7 @@ Baselines put the newest WASI contract above each layer's reference. Where WASI 
 | a write taking none of its bytes | EIO | a short count | a stream write answers no count |
 | a socket read or write the peer reset | EIO | ECONNRESET | wasi-libc reads a stream's failure as a file's |
 | positioned call or advice on a stream | EINVAL, EBADF | ESPIPE | wasi-libc |
+| wait to write a file open only to read | EBADF | ready | wasi-libc's `poll` |
+| wait to read a stream open only to write | ENOTSUP | no event | wasi-libc's `poll` |
 | `IO.select` of nothing, no timeout | traps | waits forever | WIT traps an empty `poll` |
 | listing past an entry gone since | ENOENT | every name | wasi-libc hashes each entry |

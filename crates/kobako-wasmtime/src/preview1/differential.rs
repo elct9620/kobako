@@ -464,7 +464,6 @@ fn a_size_or_offset_no_file_can_take_answers_before_the_descriptor_is_found() {
 
 // wasmtime-wasi answers EBADF for the end a call cannot use; Linux reads
 // `FMODE_PREAD` first, and a pipe has none on either end.
-// @behavior RT-178
 #[test]
 fn a_standard_stream_takes_no_offset() {
     let errno = |call, fd| through_kobako(call, fd, None).errno;
