@@ -1081,3 +1081,15 @@ disable_file flag -> no File constant
 | Given | an invocation handed a Ruby Filesystem whose `stat` answers `ino` 0 for a file |
 | When | the script asks `File.identical?` of that file and itself |
 | Then | it answers `false`. An inode number of 0 names no entry, so it matches nothing |
+
+## `FL-111` A block device reads as itself
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-048` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a Bind Mount holding a block device |
+| When | the script asks a report of it |
+| Then | it reads `"blockSpecial"` and answers `blockdev?` true, as CRuby's does. A Guest Binary built for preview1 reads `"unknown"`, as wasi-libc drops the kind there |
