@@ -126,7 +126,7 @@ The ABI version rides in the names: `0.6.0` in `kobako:abi/guest@0.6.0` and `kob
 | the return area convention | a payload Codec swap |
 | the message framing, a redefined byte value, a new answer arm | the other growth a predating reader answers (→ [`README.md`](README.md) § Growth) |
 
-The version follows WIT's semver as WASI's own 0.x packages do: ABI version `N` is `0.N.0`, and a break moves the minor. The host reads the version from the downcall's export name, before any entry runs, and accepts a Guest Binary only when it equals its own. A Guest Binary exporting no `kobako:abi/guest` downcall, or one under another version, does not run (→ [`spec/behavior/runtime.md`](../spec/behavior/runtime.md)).
+The version follows WIT's semver as WASI's own 0.x packages do: ABI version `N` is `0.N.0`, and a break moves the minor. The host reads the version from the downcall's export name before any entry runs; a component's is the `kobako:abi/guest` instance it exports. The host accepts a Guest Binary only when it equals its own. A Guest Binary exporting no `kobako:abi/guest` downcall, or one under another version, does not run (→ [`spec/behavior/runtime.md`](../spec/behavior/runtime.md)).
 
 ### Lockstep Evolution
 
@@ -147,6 +147,7 @@ Version `6` takes the Canonical ABI's core shape, so the Guest Binary imports WA
 | Decision | Consequence |
 |----------|-------------|
 | names in the legacy core form | the version is read from a name, never from a call |
+| a component of the same WIT runs too | the Canonical ABI moves its lists |
 | one allocator, `cabi_realloc`, that traps | the host never writes at an address it was not given |
 | answers through a return area | no packed i64 crosses the boundary |
 | the Preamble from an import, not stdin | descriptor 0 is free for the script's own input |

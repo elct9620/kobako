@@ -17,6 +17,7 @@ class TestSandbox < Minitest::Test
   FIXTURE_PATH = TestPaths.fixture("minimal_abi_ok.wat")
   ABSENT_ABI_FIXTURE_PATH = TestPaths.fixture("minimal.wasm")
   MISMATCH_ABI_FIXTURE_PATH = TestPaths.fixture("minimal_abi_mismatch.wat")
+  MISTYPED_COMPONENT_PATH = TestPaths.fixture("component_mistyped_downcall.wat")
 
   def setup
     require_fixture(FIXTURE_PATH)
@@ -94,22 +95,34 @@ class TestSandbox < Minitest::Test
     assert_match(/Sandbox#eval failed/, err.message)
   end
 
+  # A component's downcall of another type is as absent as a missing one.
+  # @behavior OC-028
+  def test_eval_against_a_component_whose_downcall_takes_no_request_raises_trap_error
+    sandbox = Kobako::Sandbox.new(wasm_path: MISTYPED_COMPONENT_PATH)
+    err = assert_raises(Kobako::TrapError) { sandbox.eval("nil") }
+    assert_match(/incompatible/, err.message,
+                 "a component exporting a downcall that takes no request through Sandbox#eval must fail " \
+                 "as a runtime to rebuild")
+  end
+
   # @behavior RT-006
   # Construction reads the ABI version from the name the guest exports its
   # downcall under and accepts only the host's own. minimal.wasm exports no
   # versioned downcall (absent branch); minimal_abi_mismatch.wat exports one
   # under 9999.0.0 (non-equal branch). Both are deterministic artifact
   # faults, so they surface at Sandbox.new as Kobako::SetupError — never
-  # mid-invocation.
+  # mid-invocation. Each is read from a core module and from a component.
   def test_construction_rejects_guest_without_abi_version_export
-    require_fixture(ABSENT_ABI_FIXTURE_PATH)
+    [ABSENT_ABI_FIXTURE_PATH, TestPaths.fixture("component_abi_absent.wat")].each do |path|
+      require_fixture(path)
 
-    err = assert_raises(Kobako::SetupError) do
-      Kobako::Sandbox.new(wasm_path: ABSENT_ABI_FIXTURE_PATH)
+      err = assert_raises(Kobako::SetupError) do
+        Kobako::Sandbox.new(wasm_path: path)
+      end
+      assert_match(%r{exports no kobako:abi/guest@}, err.message,
+                   "a Guest Binary exporting no versioned downcall (#{File.basename(path)}) through " \
+                   "Kobako::Sandbox.new must raise Kobako::SetupError saying it exports none")
     end
-    assert_match(%r{exports no kobako:abi/guest@}, err.message,
-                 "a Guest Binary exporting no versioned downcall through Kobako::Sandbox.new " \
-                 "must raise Kobako::SetupError saying it exports none")
   end
 
   # @behavior RT-007 RT-008
@@ -119,15 +132,13 @@ class TestSandbox < Minitest::Test
   # second construction fails exactly like the first. Dropping the
   # repetition would leave that "not remembered" guarantee unwitnessed.
   def test_construction_rejects_guest_with_mismatched_abi_version
-    require_fixture(MISMATCH_ABI_FIXTURE_PATH)
+    [MISMATCH_ABI_FIXTURE_PATH, TestPaths.fixture("component_abi_mismatch.wat")].product([1, 2]) do |path, _|
+      require_fixture(path)
 
-    2.times do
-      err = assert_raises(Kobako::SetupError) do
-        Kobako::Sandbox.new(wasm_path: MISMATCH_ABI_FIXTURE_PATH)
-      end
+      err = assert_raises(Kobako::SetupError) { Kobako::Sandbox.new(wasm_path: path) }
       assert_match(/reports ABI version 9999/, err.message,
-                   "an ABI-mismatched Guest Binary through Kobako::Sandbox.new must raise " \
-                   "Kobako::SetupError naming the reported version on every construction")
+                   "an ABI-mismatched Guest Binary (#{File.basename(path)}) through Kobako::Sandbox.new " \
+                   "must raise Kobako::SetupError naming the reported version on every construction")
     end
   end
 

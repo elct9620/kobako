@@ -535,11 +535,11 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a Sandbox is constructed over it |
 | Then | it fails as a construction failure saying the artifact has not been built |
 
-## `RT-060` An artifact that is not a Wasm module is a construction failure
+## `RT-060` An artifact that is not a Wasm module or component is a construction failure
 
 | Step | Statement |
 | --- | --- |
-| Given | a file at the path whose bytes are not a Wasm module |
+| Given | a file at the path whose bytes are not a Wasm module or component |
 | When | a runtime is built from that path |
 | Then | construction fails, and not as the artifact that has not been built |
 
@@ -4953,3 +4953,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | several `Thread`s opening a process on one shared sandbox, each supplying its own identity for its invocation |
 | When | each process resolves the identity it was given |
 | Then | each resolves only its own |
+
+## `RT-449` A Guest Binary built as a component carries a call to the host and back
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-056` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Guest Binary built as a component, exporting its downcall under the ABI version the host implements |
+| When | its invocation calls a Service bound on the Sandbox |
+| Then | the invocation answers with what the Service returned |

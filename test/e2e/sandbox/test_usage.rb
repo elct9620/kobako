@@ -41,6 +41,18 @@ class TestSandboxUsage < Minitest::Test
                    "a successful invocation's Execution#usage must report memory_peak as Integer bytes"
   end
 
+  # A Guest Binary built as a component is called through its own path, so
+  # its wall_time bracket is pinned apart.
+  # @behavior S-058
+  def test_eval_on_a_component_guest_populates_wall_time
+    sandbox = Kobako::Sandbox.new(wasm_path: TestPaths.fixture("component_round_trip.wat"))
+    sandbox.bind("S", Class.new { def each = yield }.new)
+
+    assert_operator sandbox.eval("").usage.wall_time, :>, 0.0,
+                    "a successful Sandbox#eval on a Guest Binary built as a component must report a " \
+                    "positive wall_time"
+  end
+
   # `#run` shares the same usage path as `#eval`. Pin both verbs
   # so a regression that only wires one is caught.
   # @behavior S-059

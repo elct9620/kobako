@@ -158,6 +158,23 @@ Hand-written text-format module that looks up through a directory it holds open 
 3. Make another `dir`.
 4. Stat `inner` through the descriptor opened on `dir`, and answer its errno as an Integer.
 
+## Component fixtures
+
+Hand-written text-format components, each standing in for a Guest Binary built as a component where the real one is a core module. Most mirror a `minimal_*.wat` counterpart.
+
+| Fixture | Stands in for |
+|---|---|
+| `component_round_trip.wat` | a Preamble and `S#each`, whose yield traps under `#run` |
+| `component_abi_absent.wat` | a component stating no ABI version |
+| `component_abi_mismatch.wat` | a downcall exported under `9999.0.0` |
+| `component_mistyped_downcall.wat` | a downcall that takes and answers nothing |
+| `component_unlinkable.wat` | an import no host provides |
+| `component_spinning_start.wat` | a start function that never returns |
+| `component_oversized_answer.wat` | a dispatch or yield answer one byte past the cap |
+| `component_oversized_request.wat` | an upcall one byte past the cap, answered with the Fault's message |
+
+The memory and the allocator sit in a core module of their own. Each host function lowered into the guest then names them before the guest exists. A test of the cap raises `memory_limit` above it, since wasmtime stops a copy past that limit first.
+
 ## Memory budget fixtures
 
 Hand-written text-format modules that grow memory where the real Guest Binary never does. Each sits against a 1 MiB `memory_limit`.
@@ -165,6 +182,7 @@ Hand-written text-format modules that grow memory where the real Guest Binary ne
 | Fixture | Grows | Where |
 |---|---|---|
 | `minimal_large_declarations.wat` | nothing; declares a 2 MiB memory and a 2 MiB table | instantiation |
+| `component_large_declarations.wat` | the same, declared inside a component | instantiation |
 | `minimal_two_memories.wat` | two memories by 768 KiB each | the run |
 | `minimal_growing_table.wat` | a table by 2 MiB of entries | the run |
 | `minimal_growing_start.wat` | its memory by 2 MiB | the start function |

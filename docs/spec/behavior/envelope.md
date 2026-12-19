@@ -39,6 +39,7 @@ These rules let every other undefined value be a refusal. The extension point is
 - `crates/kobako-runtime/src/endpoint/cap.rs`
 - `crates/kobako-runtime/src/endpoint/invoke.rs`
 - `crates/kobako-wasmtime/src/canonical.rs`
+- `test/e2e/test_component_message_past_cap.rb`
 - `wasm/kobako-core/src/preamble.rs`
 - `crates/kobako/src/snippet.rs`
 - `crates/kobako/src/catalog.rs`
