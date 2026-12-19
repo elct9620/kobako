@@ -38,3 +38,5 @@ Baselines put the newest WASI contract above each layer's reference. Where WASI 
 | a directory's position | answered | EISDIR | wasi-libc keeps it |
 | `IO.select` of nothing, no timeout | traps | ENOTSUP | WIT traps an empty `poll` |
 | listing past an entry gone since | ENOENT | every name | wasi-libc hashes each entry |
+| a block device's kind | `blockSpecial` | `unknown` | preview1's libc drops it |
+| a FIFO's kind | `fifo`, asked of `wasi:filesystem` | `unknown` | preview1 names no FIFO |
