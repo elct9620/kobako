@@ -1279,7 +1279,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a sampled Sandbox, with a Ruby Filesystem mounted whose `open` raises `Errno::EHOSTDOWN`, which preview1 has no code for |
+| Given | a sampled Sandbox, with a Ruby Filesystem mounted whose `open` raises `Errno::EHOSTDOWN`, which WASI has no code for |
 | When | the guest opens a file there and rescues the failure |
 | Then | the guest rescues `Errno::EIO`, and the `filesystem:call` exit names `Errno::EHOSTDOWN`, the errno the call answered |
 

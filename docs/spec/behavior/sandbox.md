@@ -1769,7 +1769,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose open-file cap a script reaches with the files it holds open |
 | When | the script opens one file more |
-| Then | that open raises `Errno::EIO`, and the script goes on. WASI 0.2 names no code for EMFILE, so it answers `io`, as wasmtime-wasi does. A Guest Binary built for preview1 raises `Errno::EMFILE` |
+| Then | that open raises `Errno::EIO`, and the script goes on. WASI 0.2 names no code for EMFILE, so it answers `io`, as wasmtime-wasi does |
 
 ## `S-201` Every open descriptor counts toward the open-file cap
 

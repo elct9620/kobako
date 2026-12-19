@@ -4716,7 +4716,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a hermetic guest and a directory whose last listed entry is gone before a stat reaches it |
 | When | the script lists the directory |
-| Then | it raises `Errno::ENOENT`, as a permissive guest does. WASI 0.2's libc asks each entry's identity as it lists. A Guest Binary built for preview1 reads every name the listing gave |
+| Then | it raises `Errno::ENOENT`, as a permissive guest does. WASI 0.2's libc asks each entry's identity as it lists |
 
 ## `RT-430` A hermetic guest past 32,768 entries reads no number for one more
 

@@ -107,7 +107,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a script holding a file whose Ruby `close` raises `Errno::EACCES` |
 | When | the script closes that file |
-| Then | the close succeeds, as WASI 0.2 drops a file with no result. A Guest Binary built for preview1 raises `Errno::EACCES` |
+| Then | the close succeeds, as WASI 0.2 drops a file with no result |
 
 ## `RF-007` A file the script holds open outlives the host's garbage collection
 
@@ -216,7 +216,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a Ruby Filesystem whose `open` raises `Errno::EPERM` |
 | When | the script opens a file |
-| Then | the open raises `Errno::EPERM`, not `Errno::EACCES`. An Errno WASI 0.2 has no file code for, as `Errno::EISCONN`, raises as `RF-016` sets. A Guest Binary built for preview1 raises it as itself |
+| Then | the open raises `Errno::EPERM`, not `Errno::EACCES`. An Errno WASI 0.2 has no file code for, as `Errno::EISCONN`, raises as `RF-016` sets |
 
 ## `RF-016` An Errno kobako names no failure for reaches the script as EIO
 
@@ -279,7 +279,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a script holding a file whose Ruby `close` raises `Errno::ENOTSUP` |
 | When | the script closes that file |
-| Then | the close succeeds, as `RF-006` sets. A Guest Binary built for preview1 raises `Errno::ENOTSUP`, as a file lacking `close` never does |
+| Then | the close succeeds, as `RF-006` sets |
 
 ## `RF-021` A sync a Ruby file refuses fails, while one it lacks succeeds
 
@@ -612,4 +612,4 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a Ruby Filesystem whose file's `close` raises `Errno::EACCES` |
 | When | the script calls `File.write` or `File.read` on it |
-| Then | the call answers, as `RF-006` sets. A Guest Binary built for preview1 raises `Errno::EACCES`, as CRuby closes the file it opened before it answers |
+| Then | the call answers, as `RF-006` sets |
