@@ -4,8 +4,8 @@ require "fileutils"
 
 module KobakoWasm
   # The Guest Binary build's orchestrator: cross-compiles +kobako-wasm+ for
-  # +wasm32-wasip1+ against the vendored +libmruby.a+ and copies the
-  # produced wasm into +data/kobako.wasm+. One instance per build run.
+  # one WASI target against that target's vendored +libmruby.a+ and bakes
+  # the produced wasm into its artifact path. One instance per build run.
   #
   # The caller (+rake wasm:build+) is responsible for guarding
   # +KobakoWasm.cargo_available?+ before constructing the builder;
@@ -22,17 +22,21 @@ module KobakoWasm
   # Neither libmruby.a nor the Rust standard library wasm32-wasip1 prebuilts
   # are compiled with -fPIC, causing wasm-ld to reject them. rust-lld's
   # `--no-entry` mode does not enforce PIC, so the link succeeds cleanly.
+  # wasm32-wasip2 links through Rust's `wasm-component-ld`, which drives
+  # the same rust-lld and lifts the module into a component.
   #
-  # The CC_wasm32_wasip1 / AR_wasm32_wasip1 / WASI_SDK_PATH env vars remain
+  # The target's CC / AR / WASI_SDK_PATH env vars remain
   # set for any future build.rs steps (e.g. bindgen C compilation) that need
   # the wasi-sdk toolchain; they do not affect the Rust+mruby link step.
   class GuestBuilder
     # +features+ lists cargo features to enable; +output+ is the wasm path
-    # the built artefact is copied to. The defaults build the bundled
-    # +data/kobako.wasm+ with no extra features.
-    def initialize(features: [], output: DATA_WASM)
+    # the built artefact is copied to; +target+ is the GuestTarget built
+    # for. The defaults build the bundled +data/kobako.wasm+ with no extra
+    # features.
+    def initialize(features: [], output: DATA_WASM, target: WASIP1)
       @features = features
       @output = output
+      @target = target
     end
 
     # Build the configured Guest Binary and bake it into +@output+. Cargo
@@ -53,14 +57,14 @@ module KobakoWasm
     # without +libmruby.a+, so we assert it explicitly with a message that points at the rake
     # task that produces it.
     def ensure_libmruby_present
-      return if File.exist?(LIBMRUBY_PATH)
+      return if File.exist?(@target.libmruby_path)
 
-      raise "[wasm:build] expected libmruby.a at #{LIBMRUBY_PATH}; " \
+      raise "[wasm:build] expected libmruby.a at #{@target.libmruby_path}; " \
             "run `rake beni:build` first"
     end
 
     def run_cargo_release_build
-      args = ["cargo", "build", "--manifest-path", MANIFEST, "--release", "--target", WASM_TARGET,
+      args = ["cargo", "build", "--manifest-path", MANIFEST, "--release", "--target", @target.triple,
               "--target-dir", target_dir]
       args += ["--features", @features.join(",")] unless @features.empty?
       env  = cargo_build_env
@@ -80,16 +84,19 @@ module KobakoWasm
     end
 
     def crate_output
-      File.join(target_dir, WASM_TARGET, "release", "kobako_wasm.wasm")
+      File.join(target_dir, @target.triple, "release", "kobako_wasm.wasm")
     end
 
     # Bake the canonical boot state into the
     # linked module and place the result as the shipped artifact — the
     # bake output IS the Guest Binary; the raw cargo output never lands
-    # in data/.
+    # in data/. A result that is no binary of the target aborts the build.
     def bake_into_data_dir
-      FileUtils.mkdir_p(DATA_DIR)
+      FileUtils.mkdir_p(File.dirname(@output))
       Baker.new.bake(crate_output, @output)
+      mismatch = @target.mismatch(File.binread(@output))
+      raise "[wasm:build] #{@output} is no #{@target.triple} Guest Binary: #{mismatch}" if mismatch
+
       puts "[wasm:build] Guest Binary ready at #{@output} (#{File.size(@output)} bytes)"
     end
 
@@ -101,11 +108,12 @@ module KobakoWasm
       clang   = File.join(WASI_SDK_DIR, "bin", "clang")
       llvm_ar = File.join(WASI_SDK_DIR, "bin", "llvm-ar")
 
+      target = @target.triple.tr("-", "_")
       {
-        "CC_wasm32_wasip1" => clang,
-        "AR_wasm32_wasip1" => llvm_ar,
+        "CC_#{target}" => clang,
+        "AR_#{target}" => llvm_ar,
         "WASI_SDK_PATH" => WASI_SDK_DIR,
-        "MRUBY_LIB_DIR" => MRUBY_LIB_DIR
+        "MRUBY_LIB_DIR" => @target.libmruby_dir
       }
     end
   end

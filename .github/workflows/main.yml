@@ -65,7 +65,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           components: clippy
-          targets: wasm32-wasip1
+          targets: wasm32-wasip1,wasm32-wasip2
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -87,6 +87,11 @@ jobs:
           MRUBY_LIB_DIR: ${{ github.workspace }}/vendor/mruby/build/wasi/lib
           WASI_SDK_PATH: ${{ github.workspace }}/vendor/wasi-sdk
         run: cargo clippy --manifest-path wasm/Cargo.toml --workspace --target wasm32-wasip1 -- -D warnings
+      - name: cargo clippy (wasm/, wasm32-wasip2)
+        env:
+          MRUBY_LIB_DIR: ${{ github.workspace }}/vendor/mruby/build/wasip2/lib
+          WASI_SDK_PATH: ${{ github.workspace }}/vendor/wasi-sdk
+        run: cargo clippy --manifest-path wasm/Cargo.toml --workspace --target wasm32-wasip2 -- -D warnings
       - name: cargo doc (wasm/ and the baker, private items)
         env:
           RUSTDOCFLAGS: -D warnings

@@ -89,6 +89,9 @@ Beni::Tasks.new do
     target :wasi do
       toolchain "wasi-sdk"
     end
+    target :wasip2 do
+      toolchain "wasi-sdk"
+    end
   end
 end
 
@@ -104,11 +107,13 @@ namespace :check do
   # (test/e2e/test_journeys.rb) drive the pure data/kobako.wasm, the
   # focused regexp suite (test/e2e/regexp/) the regexp variants and the
   # full one, and the json suite (test/e2e/json/) the json variant —
-  # omitting one leaves its tests to fail under CI. Cargo recompiles only
-  # what changed, so an unchanged tree costs a fingerprint check and a bake.
+  # omitting one leaves its tests to fail under CI. Each is built again as a
+  # WASI 0.2 component, which no suite drives yet; its build checks what it
+  # imports. Cargo recompiles only what changed, so an unchanged tree costs
+  # a fingerprint check and a bake.
   desc "Build every Guest Binary and check the guest crates"
   task guest: ["wasm:build", "wasm:build:regexp", "wasm:build:regexp_unicode", "wasm:build:json",
-               "wasm:build:full", "wasm:test", "wasm:graph"]
+               "wasm:build:full", "wasm:build:wasip2", "wasm:test", "wasm:graph"]
 
   # `crates:test` belongs here because the Envelope's only pin lives
   # there: the Envelope has one implementation, so the golden vectors in

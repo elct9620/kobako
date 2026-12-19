@@ -24,6 +24,7 @@ target/
 /data/kobako+regexp-unicode.wasm
 /data/kobako+json.wasm
 /data/kobako+full.wasm
+/data/wasip2/
 
 # rbs collection install destination. Regenerable from rbs_collection.lock.yaml
 # via `bundle exec rbs collection install`; the lockfile is committed.
