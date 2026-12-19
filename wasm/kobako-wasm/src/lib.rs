@@ -14,8 +14,13 @@ mod guest;
 /// Build-time wizer pre-initialization entry: bakes the canonical boot
 /// state into the artifact's memory image.
 /// The Guest Binary build runs wizer over the linked module and this function is
-/// consumed there — it is never called at Sandbox runtime.
-#[export_name = "wizer.initialize"]
+/// consumed there — it is never called at Sandbox runtime. wizer names the
+/// entry `wizer.initialize` in a core module and `wizer-initialize` in a
+/// component, whose world `wit/bake.wit` declares it. The core export takes
+/// the Canonical ABI's `cm32p2||` name, because wizer drops a core export
+/// spelled as the component's own and leaves the lift naming nothing.
+#[cfg_attr(not(target_env = "p2"), export_name = "wizer.initialize")]
+#[cfg_attr(target_env = "p2", export_name = "cm32p2||wizer-initialize")]
 pub extern "C" fn wizer_initialize() {
     kobako_core::abi::run_ctors_once();
     <guest::KobakoGuest as kobako_mruby::MrbGuest>::bake_boot();

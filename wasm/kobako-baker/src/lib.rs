@@ -14,12 +14,16 @@
 use kobako_transport::abi::{HOST_INTERFACE, PREAMBLE, UPCALL};
 use wasmtime::Result;
 
+mod component;
+
 /// `Caller` against the bake's unit store data — the type every WASI
 /// stub closure receives.
 type Caller<'a> = wasmtime::Caller<'a, ()>;
 
-/// Run the module's `wizer.initialize` export and snapshot the
-/// resulting instance state into a new module, returned as bytes.
+/// Run the Guest Binary's bake entry and snapshot the resulting instance
+/// state into a new binary of the same kind, returned as bytes: a core
+/// module's `wizer.initialize` export, or a component's
+/// `wizer-initialize`.
 pub fn bake(wasm: &[u8]) -> Result<Vec<u8>> {
     // The Guest Binary's mruby unwind is wasi-sdk setjmp/longjmp, which
     // compiles to the Wasm exception-handling proposal — opt the bake
@@ -28,6 +32,9 @@ pub fn bake(wasm: &[u8]) -> Result<Vec<u8>> {
     config.wasm_exceptions(true);
     let engine = wasmtime::Engine::new(&config)?;
     let mut store = wasmtime::Store::new(&engine, ());
+    if wasmparser::Parser::is_component(wasm) {
+        return component::bake(&mut store, wasm);
+    }
     let mut wizer = wasmtime_wizer::Wizer::new();
     wizer.init_func("wizer.initialize");
     pollster::block_on(wizer.run(

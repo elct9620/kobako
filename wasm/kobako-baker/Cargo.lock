@@ -648,6 +648,7 @@ dependencies = [
  "anyhow",
  "kobako-transport",
  "pollster",
+ "wasmparser",
  "wasmtime",
  "wasmtime-wizer",
 ]

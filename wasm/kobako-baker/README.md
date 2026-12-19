@@ -22,6 +22,10 @@ boot reaches as follows.
 | `upcall` and `preamble` from `kobako:abi/host@0.6.0` | a trap |
 | anything else | the bake aborts |
 
+A Guest Binary built as a WASI 0.2 component bakes the same way through its
+`wizer-initialize` export. Its boot reaches no WASI import, so the linker
+answers only the two `kobako:abi` traps, and any other import aborts the bake.
+
 Identical inputs produce identical baked bytes, so a double-bake byte-identity
 check gates reproducibility.
 
