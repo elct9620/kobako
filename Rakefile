@@ -130,9 +130,9 @@ namespace :check do
   # focused regexp suite (test/e2e/regexp/) the regexp variants and the
   # full one, and the json suite (test/e2e/json/) the json variant —
   # omitting one leaves its tests to fail under CI. Each is built again as a
-  # WASI 0.2 component, which no suite drives yet; its build checks what it
-  # imports. Cargo recompiles only what changed, so an unchanged tree costs
-  # a fingerprint check and a bake.
+  # WASI 0.2 component, which `rake test:wasip2` drives. Cargo recompiles
+  # only what changed, so an unchanged tree costs a fingerprint check and a
+  # bake.
   desc "Build every Guest Binary and check the guest crates"
   task guest: ["wasm:build", "wasm:build:regexp", "wasm:build:regexp_unicode", "wasm:build:json",
                "wasm:build:full", "wasm:build:wasip2", "wasm:test", "wasm:graph"]
