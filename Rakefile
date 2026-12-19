@@ -76,7 +76,7 @@ require "beni/tasks"
 
 # The mruby build: `rake beni:build` vendors the pinned
 # wasi-sdk + mruby toolchains and drives mruby's own rake against
-# build_config/wasi.rb, producing vendor/mruby/build/wasi/lib/libmruby.a
+# build_config/wasi.rb, producing vendor/mruby/build/wasip2/lib/libmruby.a
 # (+ its libmruby.flags.mak sidecar) for the Guest Binary, and the host
 # archive the guest crates' host-target unit tests link against.
 # Windows builds no Guest Binary, so it vendors no wasi-sdk and stages the
