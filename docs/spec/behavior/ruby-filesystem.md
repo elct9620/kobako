@@ -97,7 +97,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | When | the script opens a file |
 | Then | the open raises `Errno::EIO` and the script goes on |
 
-## `RF-006` A close a Ruby Filesystem's file refuses fails the script's close
+## `RF-006` A close a Ruby Filesystem's file refuses still closes the script's file
 
 | Attribute | Value |
 | --- | --- |
@@ -107,7 +107,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a script holding a file whose Ruby `close` raises `Errno::EACCES` |
 | When | the script closes that file |
-| Then | the close raises `Errno::EACCES` |
+| Then | the close succeeds, as WASI 0.2 drops a file with no result. A Guest Binary built for preview1 raises `Errno::EACCES` |
 
 ## `RF-007` A file the script holds open outlives the host's garbage collection
 
@@ -216,7 +216,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a Ruby Filesystem whose `open` raises `Errno::EPERM` |
 | When | the script opens a file |
-| Then | the open raises `Errno::EPERM`, not `Errno::EACCES` |
+| Then | the open raises `Errno::EPERM`, not `Errno::EACCES`. An Errno WASI 0.2 has no file code for, as `Errno::EISCONN`, raises as `RF-016` sets. A Guest Binary built for preview1 raises it as itself |
 
 ## `RF-016` An Errno kobako names no failure for reaches the script as EIO
 
@@ -269,7 +269,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | When | the script writes to that file opened to append |
 | Then | the write raises `Errno::ENOTSUP`, and the file stays as it was |
 
-## `RF-020` A close a Ruby file refuses as unsupported still fails the script's close
+## `RF-020` A close a Ruby file refuses as unsupported still closes the script's file
 
 | Attribute | Value |
 | --- | --- |
@@ -279,7 +279,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a script holding a file whose Ruby `close` raises `Errno::ENOTSUP` |
 | When | the script closes that file |
-| Then | the close raises `Errno::ENOTSUP`, as a file lacking `close` never does |
+| Then | the close succeeds, as `RF-006` sets. A Guest Binary built for preview1 raises `Errno::ENOTSUP`, as a file lacking `close` never does |
 
 ## `RF-021` A sync a Ruby file refuses fails, while one it lacks succeeds
 
@@ -602,7 +602,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | When | the script makes a directory and writes a file into it |
 | Then | the directory stands and the write lands, as Linux's `->mkdir` records the directory it made |
 
-## `RF-047` A close a Ruby file refuses fails a whole-file read or write
+## `RF-047` A close a Ruby file refuses still lets a whole-file read or write answer
 
 | Attribute | Value |
 | --- | --- |
@@ -612,4 +612,4 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | --- | --- |
 | Given | a Ruby Filesystem whose file's `close` raises `Errno::EACCES` |
 | When | the script calls `File.write` or `File.read` on it |
-| Then | the call raises `Errno::EACCES`, as CRuby closes the file it opened before it answers |
+| Then | the call answers, as `RF-006` sets. A Guest Binary built for preview1 raises `Errno::EACCES`, as CRuby closes the file it opened before it answers |

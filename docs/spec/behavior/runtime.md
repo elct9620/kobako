@@ -4705,7 +4705,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | each stats the three files in one order |
 | Then | both read 1, 2, and 3 in that order. So no number depends on the process or the host |
 
-## `RT-429` A hermetic listing goes on past an entry gone since the listing named it
+## `RT-429` A hermetic listing answers an entry gone since the listing named it as a permissive one does
 
 | Attribute | Value |
 | --- | --- |
@@ -4716,7 +4716,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a hermetic guest and a directory whose last listed entry is gone before a stat reaches it |
 | When | the script lists the directory |
-| Then | it reads every name the listing gave, as a permissive guest does, and nothing raises |
+| Then | it raises `Errno::ENOENT`, as a permissive guest does. WASI 0.2's libc asks each entry's identity as it lists. A Guest Binary built for preview1 reads every name the listing gave |
 
 ## `RT-430` A hermetic guest past 32,768 entries reads no number for one more
 

@@ -52,10 +52,11 @@ class TestE2EFileStatHost < Minitest::Test
                  "must read what it points at"
   end
 
-  # CRuby reads a FIFO as +"fifo"+ and +pipe?+. Preview1 has no code for one,
-  # so the guest reads it as what it cannot tell, and defines no +pipe?+.
+  # CRuby reads a FIFO as +"fifo"+ and +pipe?+. wasi-libc hands the guest no
+  # kind for one, so it reads as what the guest cannot tell, and defines no
+  # +pipe?+.
   # @behavior FL-048
-  def test_a_special_file_reads_as_preview1_names_it
+  def test_a_special_file_reads_as_wasi_libc_names_it
     skip "this host has no FIFOs, socket files, or /dev/null" if Gem.win_platform?
     answer = TestPaths.host_directory do |host|
       File.mkfifo(File.join(host, "pipe"))

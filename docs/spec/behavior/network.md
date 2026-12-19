@@ -1417,7 +1417,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a script holding a `TCPSocket`, an object whose `to_io` answers it, and an Integer |
 | When | it selects the object, then the Integer in the read set and in the error set. It then selects nothing with no timeout |
-| Then | the object is answered ready as it was given. The Integer raises `TypeError` in either set, as CRuby's `IO.select` does. Selecting nothing raises `Errno::ENOTSUP`, where CRuby's waits forever |
+| Then | the object is answered ready as it was given. The Integer raises `TypeError` in either set, as CRuby's `IO.select` does. Selecting nothing traps the run, as WASI 0.2's `poll` traps on an empty list, where CRuby's waits forever. A Guest Binary built for preview1 raises `Errno::ENOTSUP` |
 
 ## `NW-111` A Context replaces an entry with what a builder adds to it
 
