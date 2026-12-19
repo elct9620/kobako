@@ -34,7 +34,7 @@ use wrap::{Hook, Wrap};
 
 /// The root of `filesystem` as the host reaches it through the VFS, a
 /// writer of its own beside the guest.
-fn host<F: FileSystemType>(filesystem: &Arc<F>) -> Path {
+pub(crate) fn host<F: FileSystemType>(filesystem: &Arc<F>) -> Path {
     let mount = Mount::new(
         "/data",
         Filesystem::new(filesystem.clone()).expect("the instance must stand"),
@@ -474,7 +474,7 @@ const GONE_AS_DIRECTORY: (i32, i32) = (1060, 5);
 const ERRNO_EXIST: i32 = 20;
 const OFLAGS_EXCL: i32 = 1 << 2;
 
-fn grant(
+pub(crate) fn grant(
     filesystem: Arc<dyn FileSystemType>,
     access: Access,
     policy: Option<Arc<dyn for<'a> Policy<MountRequest<'a>>>>,
@@ -697,7 +697,7 @@ fn flags_of(how: &OpenHow) -> vfs::OpenFlags {
     vfs::build_open_flags(how).expect("the flags must mean an open")
 }
 
-fn contents(root: &Path, path: &str) -> Option<Vec<u8>> {
+pub(crate) fn contents(root: &Path, path: &str) -> Option<Vec<u8>> {
     let mut how = OpenHow::default();
     how.read = true;
     let Ok(mut file) = vfs::do_file_open(&prepare_creds(&[], None), root, path, &flags_of(&how))
@@ -720,7 +720,7 @@ fn overwrite(root: &Path, path: &str) {
     );
 }
 
-struct Refuses(&'static str);
+pub(crate) struct Refuses(pub(crate) &'static str);
 
 impl Policy<MountRequest<'_>> for Refuses {
     fn allows(&self, request: &MountRequest<'_>) -> bool {
@@ -728,7 +728,7 @@ impl Policy<MountRequest<'_>> for Refuses {
     }
 }
 
-struct AllowsAll;
+pub(crate) struct AllowsAll;
 
 impl Policy<MountRequest<'_>> for AllowsAll {
     fn allows(&self, _request: &MountRequest<'_>) -> bool {
