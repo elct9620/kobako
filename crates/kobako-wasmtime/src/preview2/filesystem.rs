@@ -593,4 +593,28 @@ mod tests {
              times in all at most, as cap-std makes openat2"
         );
     }
+
+    // @behavior RT-450
+    #[test]
+    fn a_special_files_kind_reads_as_wasi_0_2_names_it() {
+        assert_eq!(
+            [
+                FileType::Sock,
+                FileType::Blkdev,
+                FileType::Chrdev,
+                FileType::Fifo,
+                FileType::Unknown,
+            ]
+            .map(to_descriptor_type),
+            [
+                DescriptorType::Socket,
+                DescriptorType::BlockDevice,
+                DescriptorType::CharacterDevice,
+                DescriptorType::Fifo,
+                DescriptorType::Unknown,
+            ],
+            "a descriptor-stat must name a socket, each device, and a FIFO as itself, and a kind \
+             no platform names as unknown"
+        );
+    }
 }
