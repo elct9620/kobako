@@ -27,15 +27,6 @@ require "stringio"
 
 require "minitest/autorun"
 require_relative "support/paths"
-require_relative "support/guest_build"
-
-# A run of the suite on another build drives it from a Sandbox built with no
-# +wasm_path+ too, so one switch moves every Guest Binary the suite drives.
-if defined?(Kobako::Runtime) && ENV.fetch("KOBAKO_TEST_GUEST", nil)
-  Kobako::Runtime.singleton_class.prepend(Module.new do
-    def default_path = TestPaths.data("kobako.wasm")
-  end)
-end
 require_relative "support/guest_guard"
 require_relative "support/runtime_options"
 require_relative "support/cargo_oracle"

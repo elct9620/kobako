@@ -121,7 +121,7 @@ class TestE2ENetworkSocketIo < Minitest::Test
 end
 
 # E2E — IO.select with nothing to wait on and no timeout, which WASI 0.2's
-# poll refuses with a trap and a preview1 build with an error.
+# poll refuses with a trap.
 class TestE2ENetworkSelectNothing < Minitest::Test
   include E2eGuestHelper
 
@@ -136,13 +136,8 @@ class TestE2ENetworkSelectNothing < Minitest::Test
   # @behavior NW-110
   def test_io_select_of_nothing_with_no_timeout_ends_the_wait
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    if GuestBuild.wasip2?
-      assert_raises(Kobako::TrapError, "IO.select with nothing to wait on and no timeout must trap the run") do
-        sandbox.eval(SELECTS_NOTHING)
-      end
-    else
-      assert_equal "Errno::ENOTSUP", sandbox.eval(SELECTS_NOTHING).value,
-                   "IO.select with nothing to wait on and no timeout must raise Errno::ENOTSUP"
+    assert_raises(Kobako::TrapError, "IO.select with nothing to wait on and no timeout must trap the run") do
+      sandbox.eval(SELECTS_NOTHING)
     end
   end
 end

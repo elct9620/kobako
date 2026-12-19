@@ -127,9 +127,8 @@ class TestE2EDirGlob < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, open_file_limit: 6)
                              .mount("/t", Kobako::Filesystem::Tmpfs.new("a.rb" => "x", "sub/b.rb" => "x"))
 
-    refusal = GuestBuild.open_file_cap_refusal.to_s
-    assert_equal refusal, sandbox.eval(ATTEMPT + FILLS_THE_CAP).value,
+    assert_equal "Errno::EIO", sandbox.eval(ATTEMPT + FILLS_THE_CAP).value,
                  "Dir.glob while the script holds every file its open_file_limit allows must raise " \
-                 "#{refusal}, the error an open past the cap raises"
+                 "Errno::EIO, the error an open past the cap raises"
   end
 end

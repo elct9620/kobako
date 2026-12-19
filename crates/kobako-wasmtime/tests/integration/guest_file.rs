@@ -779,32 +779,21 @@ fn a_failure_no_error_code_names_raises_eio() {
 
 // @behavior FL-010
 #[test]
-fn a_close_the_filesystem_refuses_fails_the_scripts_close() {
-    let filesystem = WrapsFiles::over_note("hello", RefusesClose);
-    let Some(answer) = run(
-        r#"f = File.open("/data/note.txt"); begin; f.close; rescue Errno::EACCES; print "refused"; end; print f.closed?; nil"#,
-        &[mount(filesystem, Access::Read)],
-        Vec::new(),
+fn a_close_the_filesystem_refuses_still_closes_the_scripts_file() {
+    const CLOSES: &str = r#"f = File.open("/data/note.txt"); begin; f.close; print "closed"; rescue SystemCallError; print "refused"; end; print f.closed?; nil"#;
+    let refused = WrapsFiles::over_note("hello", RefusesClose);
+    let unheld = WrapsFiles::over_note("hello", RefusesCloseAsUnheld);
+    let (Some(refused), Some(unheld)) = (
+        run(CLOSES, &[mount(refused, Access::Read)], Vec::new()),
+        run(CLOSES, &[mount(unheld, Access::Read)], Vec::new()),
     ) else {
         return;
     };
     assert_eq!(
-        answer,
-        Ok("refusedtrue".to_string()),
-        "File#close of a file whose Filesystem refuses its close through the bundled guest must raise Errno::EACCES and leave the file closed"
-    );
-    let filesystem = WrapsFiles::over_note("hello", RefusesCloseAsUnheld);
-    let Some(answer) = run(
-        r#"f = File.open("/data/note.txt"); begin; f.close; rescue Errno::EBADF; print "unheld"; end; nil"#,
-        &[mount(filesystem, Access::Read)],
-        Vec::new(),
-    ) else {
-        return;
-    };
-    assert_eq!(
-        answer,
-        Ok("unheld".to_string()),
-        "File#close of a file whose Filesystem refuses its close as one it does not hold must raise Errno::EBADF"
+        [refused, unheld],
+        [Ok("closedtrue".to_string()), Ok("closedtrue".to_string())],
+        "File#close of a file whose Filesystem refuses its close as denied, or as one it does not hold, \
+         through the bundled guest must succeed and leave the file closed"
     );
 }
 

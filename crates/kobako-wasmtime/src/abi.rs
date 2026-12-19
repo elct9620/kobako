@@ -10,6 +10,7 @@
 use std::time::{Duration, Instant};
 
 use wasmtime::component::types::ComponentItem;
+use wasmtime::component::Component;
 use wasmtime::{AsContextMut, Engine, Store as WtStore};
 
 use crate::cache::load_engine;
@@ -49,10 +50,7 @@ pub(crate) fn verify(
     endpoint::verify_abi_version(names.iter().map(String::as_str))
 }
 
-/// The names a Guest Binary exports. A component's function inside an
-/// exported instance is named as the Canonical ABI's legacy core naming
-/// spells it, the instance, `#`, then the function, so a downcall reads the
-/// same from either kind.
+/// The names a Guest Binary exports.
 fn export_names(template: &Template, engine: &Engine) -> Vec<String> {
     match template {
         Template::Module(pre) => pre
@@ -60,19 +58,26 @@ fn export_names(template: &Template, engine: &Engine) -> Vec<String> {
             .exports()
             .map(|export| export.name().to_string())
             .collect(),
-        Template::Component(pre) => pre
-            .component()
-            .component_type()
-            .exports(engine)
-            .flat_map(|(name, export)| match export.ty {
-                ComponentItem::ComponentInstance(instance) => instance
-                    .exports(engine)
-                    .map(|(function, _)| format!("{name}#{function}"))
-                    .collect(),
-                _ => vec![name.to_string()],
-            })
-            .collect(),
+        Template::Component(pre) => component_export_names(pre.component(), engine),
     }
+}
+
+/// The names a component exports. A function inside an exported instance
+/// is named as the Canonical ABI's legacy core naming spells it, the
+/// instance, `#`, then the function, so a downcall reads the same from
+/// either kind.
+pub(crate) fn component_export_names(component: &Component, engine: &Engine) -> Vec<String> {
+    component
+        .component_type()
+        .exports(engine)
+        .flat_map(|(name, export)| match export.ty {
+            ComponentItem::ComponentInstance(instance) => instance
+                .exports(engine)
+                .map(|(function, _)| format!("{name}#{function}"))
+                .collect(),
+            _ => vec![name.to_string()],
+        })
+        .collect()
 }
 
 #[cfg(test)]

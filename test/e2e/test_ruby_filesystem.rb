@@ -7,11 +7,6 @@ require "test_helper"
 class TestE2ERubyFilesystem < Minitest::Test
   include E2eGuestHelper
 
-  # WASI 0.2 drops a file with no result, so only a preview1 build's close
-  # can carry a refusal back to the script.
-  CLOSE_REFUSED = GuestBuild.wasip2? ? "closed" : "refused"
-  CLOSE_REFUSAL_REACHES = GuestBuild.wasip2? ? "close in the script all the same" : "raise it in the script"
-
   # Files held in a Hash, flat beneath the root. It answers no change
   # method, so it takes writes to its files but nothing else.
   class KeepsFilesInHash
@@ -103,8 +98,8 @@ class TestE2ERubyFilesystem < Minitest::Test
                  "an open whose Ruby Filesystem raises a RuntimeError must raise Errno::EIO in the script"
   end
 
-  # ENOTSUP is also what a file lacking +close+ answers inside the host, so
-  # only its reaching the script tells a refusal from a file with no close.
+  # WASI 0.2 drops a file with no result, so a refusal at its close never
+  # reaches the script.
   # @behavior RF-006 RF-020
   def test_a_close_a_ruby_filesystems_file_refuses_still_closes_the_scripts_file
     %w[EACCES ENOTSUP].each do |errno|
@@ -113,8 +108,8 @@ class TestE2ERubyFilesystem < Minitest::Test
       filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
       script = %(f = File.open("/data/note.txt"); begin; f.close; "closed"; rescue Errno::#{errno}; "refused"; end)
 
-      assert_equal CLOSE_REFUSED, read_note(filesystem, script),
-                   "File#close whose Ruby file raises Errno::#{errno} must #{CLOSE_REFUSAL_REACHES}"
+      assert_equal "closed", read_note(filesystem, script),
+                   "File#close whose Ruby file raises Errno::#{errno} must close in the script all the same"
     end
   end
 
@@ -128,9 +123,9 @@ class TestE2ERubyFilesystem < Minitest::Test
       filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
       script = %(begin; #{call}; "answered"; rescue Errno::EACCES; "refused"; end)
 
-      assert_equal GuestBuild.wasip2? ? "answered" : "refused", read_note(filesystem, script, access: :read_write),
+      assert_equal "answered", read_note(filesystem, script, access: :read_write),
                    "#{call} through a Ruby Filesystem whose file's close raises Errno::EACCES must " \
-                   "#{CLOSE_REFUSAL_REACHES}"
+                   "answer all the same"
     end
   end
 

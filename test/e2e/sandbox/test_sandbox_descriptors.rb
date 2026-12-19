@@ -8,11 +8,11 @@ class TestE2ESandboxDescriptors < Minitest::Test
   include DescriptorChild
 
   # Each file a script opens beneath a Bind holds one host descriptor.
-  OPENS = <<~GUEST.freeze
+  OPENS = <<~GUEST
     opened = []
     begin
       300.times { |at| opened << File.open("/b0/d" + at.to_s + "/note.txt") }
-    rescue #{GuestBuild.open_file_cap_refusal}
+    rescue Errno::EIO
     end
     opened.size
   GUEST

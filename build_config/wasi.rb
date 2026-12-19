@@ -4,8 +4,7 @@
 # =====================================================
 #
 # Drives mruby's build system, the step before the Guest Binary build, to produce
-# `vendor/mruby/build/wasi/lib/libmruby.a` for `wasm32-wasip1` and
-# `vendor/mruby/build/wasip2/lib/libmruby.a` for `wasm32-wasip2`, each
+# `vendor/mruby/build/wasip2/lib/libmruby.a` for `wasm32-wasip2`,
 # cross-compiled against the vendored wasi-sdk toolchain.
 #
 # This file encodes these customisations:
@@ -32,7 +31,7 @@
 #
 # This file is loaded by mruby's own rake when beni's Builder sets
 # `MRUBY_CONFIG=$PWD/build_config/wasi.rb` (`rake beni:build`). The
-# top-level `MRuby::CrossBuild.new("wasi") do |conf| ... end` block is the
+# top-level `MRuby::CrossBuild.new("wasip2") do |conf| ... end` block is the
 # documented entry point of the mruby build DSL. CrossBuild (rather than
 # Build) is used because mruby 4.0 requires a host-side mrbc to compile the
 # mrblib; CrossBuild auto-creates a minimal host target for that purpose.
@@ -57,13 +56,12 @@ unless defined?(KobakoBuildConfig)
     WASI_SDK     = (ENV["WASI_SDK_PATH"] || File.join(VENDOR_DIR, "wasi-sdk")).freeze
     WASI_SYSROOT = File.join(WASI_SDK, "share", "wasi-sysroot").freeze
 
-    # mruby `CrossBuild` names, each with the WASI target it compiles
-    # for. A name sets the build subdirectory (`vendor/mruby/build/<name>/`):
-    # the `target` declarations in the Rakefile's `Beni::Tasks` block and
-    # the Guest Binary build's paths in `tasks/support/wasm.rb` MUST agree.
-    # The preview2 archive builds beside the preview1 one, so both Guest
-    # Binaries come from one source tree.
-    MRUBY_CROSS_BUILDS = { "wasi" => "wasm32-wasip1", "wasip2" => "wasm32-wasip2" }.freeze
+    # The mruby `CrossBuild` name, and the WASI target it compiles for. The
+    # name sets the build subdirectory (`vendor/mruby/build/<name>/`): the
+    # `target` declaration in the Rakefile's `Beni::Tasks` block and the
+    # Guest Binary build's paths in `tasks/support/wasm.rb` MUST agree.
+    MRUBY_BUILD_NAME = "wasip2"
+    MRUBY_TARGET     = "wasm32-wasip2"
 
     # The kobako mrbgem allowlist, core gems only.
     # Strict allowlist: anything not enumerated here MUST NOT enter the
@@ -116,12 +114,12 @@ MRuby::Build.new("host") do |conf|
 end
 
 # Windows builds no Guest Binary; it tests the one another host built.
-(Gem.win_platform? ? {} : KobakoBuildConfig::MRUBY_CROSS_BUILDS).each do |name, target|
-  MRuby::CrossBuild.new(name) do |conf|
+unless Gem.win_platform?
+  MRuby::CrossBuild.new(KobakoBuildConfig::MRUBY_BUILD_NAME) do |conf|
     # The wasi-sdk tool paths, target/sysroot flags, sjlj three-flag set,
     # and GNU archive format — the toolchain file beni stages
     # into vendor/mruby/tasks/toolchains/ during beni:vendor:setup.
-    conf.toolchain :wasi, target: target
+    conf.toolchain :wasi, target: KobakoBuildConfig::MRUBY_TARGET
 
     # The mrbgem allowlist — anything not enumerated is omitted by
     # construction. Bumping the list is a security-review-bearing change.

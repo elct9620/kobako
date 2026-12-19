@@ -18,7 +18,7 @@ class TestE2EJourneysNeighbours < Minitest::Test
   GVL_MODES = %i[hold release].freeze
   CHILD = File.read(TestPaths.fixture("journey_neighbours.rb")).freeze
 
-  CAP_REFUSAL = GuestBuild.open_file_cap_refusal.to_s
+  CAP_REFUSAL = "Errno::EIO"
   EXPECTED_ANSWERS = [["event", "files", "files", "files", "gvl", "leaf refused Errno::EAGAIN #{CAP_REFUSAL}"],
                       ["hello", "ping\n", 3_000_000, true], ["inner\n"], :refused, ["hello"], []].inspect.freeze
 

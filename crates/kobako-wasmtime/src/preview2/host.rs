@@ -4244,12 +4244,7 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 5] = [
-        (
-            "wasi:sockets/tcp@0.2.12",
-            "[method]tcp-socket.remote-address",
-            "a_looked_up_name_connects_and_reads_back_its_virtual_address",
-        ),
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 4] = [
         (
             "wasi:http/types@0.2.12",
             "[method]request-options.connect-timeout",
@@ -4272,8 +4267,11 @@ mod tests {
         ),
     ];
 
+    /// A core module links only the preview2 functions a Guest Binary
+    /// imports or a scenario answers ahead of it; a Guest Binary, being a
+    /// component, imports more, which the component linker answers.
     #[test]
-    fn the_driver_links_only_the_preview2_functions_a_guest_or_a_scenario_calls() {
+    fn a_core_module_links_only_the_preview2_functions_a_guest_or_a_scenario_calls() {
         let data = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
         let binaries = std::fs::read_dir(data)
             .map(|dir| {
@@ -4316,14 +4314,16 @@ mod tests {
             .iter()
             .map(|(module, name, _)| (module.to_string(), name.to_string()))
             .collect::<std::collections::BTreeSet<_>>();
-        let expected = imported
-            .union(&unimported)
-            .cloned()
-            .collect::<std::collections::BTreeSet<_>>();
+        let beyond = linked
+            .iter()
+            .filter(|function| !imported.contains(*function) && !unimported.contains(*function))
+            .collect::<Vec<_>>();
+        let now_imported = unimported.intersection(&imported).collect::<Vec<_>>();
         assert_eq!(
-            linked, expected,
-            "the Wasm Driver must link exactly the preview2 functions some data/*.wasm imports \
-             and those a scenario answers ahead of the guest"
+            (beyond, now_imported),
+            (vec![], vec![]),
+            "the Wasm Driver must link for a core module only preview2 functions some data/*.wasm \
+             imports or a scenario answers ahead of the guest, and list none a guest now imports"
         );
     }
 
