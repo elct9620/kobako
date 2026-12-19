@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   targets:
-    description: 'Comma-separated extra compilation targets (e.g. wasm32-wasip1)'
+    description: 'Comma-separated extra compilation targets (e.g. wasm32-wasip2)'
     required: false
     default: ''
   components:

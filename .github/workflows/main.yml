@@ -65,7 +65,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           components: clippy
-          targets: wasm32-wasip1,wasm32-wasip2
+          targets: wasm32-wasip2
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -80,14 +80,9 @@ jobs:
         run: |
           cargo clippy --manifest-path wasm/Cargo.toml --workspace --all-targets -- -D warnings
           cargo clippy --manifest-path wasm/kobako-baker/Cargo.toml --all-targets -- -D warnings
-      - name: cargo clippy (wasm/, wasm32-wasip1)
+      - name: cargo clippy (wasm/, wasm32-wasip2)
         # beni-sys requires the mruby archive paths explicitly on cross
         # targets; the guest's checks above staged them.
-        env:
-          MRUBY_LIB_DIR: ${{ github.workspace }}/vendor/mruby/build/wasi/lib
-          WASI_SDK_PATH: ${{ github.workspace }}/vendor/wasi-sdk
-        run: cargo clippy --manifest-path wasm/Cargo.toml --workspace --target wasm32-wasip1 -- -D warnings
-      - name: cargo clippy (wasm/, wasm32-wasip2)
         env:
           MRUBY_LIB_DIR: ${{ github.workspace }}/vendor/mruby/build/wasip2/lib
           WASI_SDK_PATH: ${{ github.workspace }}/vendor/wasi-sdk
@@ -104,7 +99,6 @@ jobs:
           name: kobako-wasm
           path: |
             data/*.wasm
-            data/wasip2/*.wasm
           retention-days: 1
           if-no-files-found: error
 
@@ -244,12 +238,6 @@ jobs:
         run: Get-Volume | Format-Table DriveLetter, FileSystemType, FileSystemLabel, Size
       - name: Run the host's checks
         run: bundle exec rake check:host
-      # The Guest Binaries built as WASI 0.2 components answer through the
-      # same host; one lane runs the suite on them, as their answers turn
-      # on the guest's build, not the host platform or Ruby.
-      - name: Run the Ruby suite on the WASI 0.2 Guest Binaries
-        if: matrix.os == 'ubuntu-latest' && matrix.ruby == '4.0'
-        run: bundle exec rake test:wasip2
       - name: cargo fmt --check (every workspace)
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '4.0'
         run: |
