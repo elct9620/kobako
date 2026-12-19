@@ -1,5 +1,6 @@
-//! One wasmtime instance as the runtime's host ABI endpoint drives it, from the
-//! invocation body's `Store` and from a host import's `Caller` alike.
+//! One core module instance as the runtime's host ABI endpoint drives it,
+//! from the invocation body's `Store` and from a host import's `Caller`
+//! alike.
 
 use kobako_runtime::endpoint::{Calls, DowncallError, GuestInstance};
 use kobako_runtime::error::Trap;
@@ -7,14 +8,25 @@ use kobako_runtime::memcg::MemoryBudget;
 use wasmtime::StoreContextMut;
 
 use crate::canonical::{self, CoreMemory};
+use crate::exports::{Exports, ModuleExports};
 use crate::invocation::Invocation;
 use crate::trap;
 
-pub(crate) struct Guest<'a>(pub(crate) StoreContextMut<'a, Invocation>);
+pub(crate) struct ModuleGuest<'a>(pub(crate) StoreContextMut<'a, Invocation>);
 
-impl CoreMemory for Guest<'_> {
+impl ModuleGuest<'_> {
+    /// The handles of the core module instance, if it is one.
+    fn exports(&self) -> Option<ModuleExports> {
+        match self.0.data().exports()? {
+            Exports::Module(exports) => Some(exports),
+            Exports::Component(_) => None,
+        }
+    }
+}
+
+impl CoreMemory for ModuleGuest<'_> {
     fn memory(&mut self) -> Option<&mut [u8]> {
-        let memory = self.0.data().exports()?.memory?;
+        let memory = self.exports()?.memory?;
         Some(memory.data_mut(&mut self.0))
     }
 
@@ -25,12 +37,12 @@ impl CoreMemory for Guest<'_> {
         align: u32,
         new_len: u32,
     ) -> Option<wasmtime::Result<u32>> {
-        let realloc = self.0.data().exports()?.realloc?;
+        let realloc = self.exports()?.realloc?;
         Some(realloc.call(&mut self.0, (old_ptr, old_len, align, new_len)))
     }
 }
 
-impl GuestInstance for Guest<'_> {
+impl GuestInstance for ModuleGuest<'_> {
     type Fault = wasmtime::Error;
 
     fn calls(&mut self) -> &mut Calls<wasmtime::Error> {
@@ -44,7 +56,7 @@ impl GuestInstance for Guest<'_> {
         &mut self,
         request: &[u8],
     ) -> Option<Result<Vec<u8>, DowncallError<wasmtime::Error>>> {
-        let downcall = self.0.data().exports()?.downcall?;
+        let downcall = self.exports()?.downcall?;
         let answer = canonical::alloc_and_write(self, request)
             .map_err(DowncallError::Unsent)
             .and_then(|(ptr, len)| {

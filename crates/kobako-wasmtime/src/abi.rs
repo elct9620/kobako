@@ -3,15 +3,17 @@
 //! instantiates.
 //!
 //! An artifact reports one ABI version, so the answer belongs to the
-//! module and not to the sandbox asking for it. The check therefore runs
-//! alongside the `InstancePre` it guards (`crate::instance_pre`) and is
+//! Guest Binary and not to the sandbox asking for it. The check therefore
+//! runs alongside the `Template` it guards (`crate::instance_pre`) and is
 //! amortised with it, rather than once per `Driver::from_file`.
 
 use std::time::{Duration, Instant};
 
-use wasmtime::{AsContextMut, InstancePre, Store as WtStore};
+use wasmtime::component::types::ComponentItem;
+use wasmtime::{AsContextMut, Engine, Store as WtStore};
 
 use crate::cache::load_engine;
+use crate::instance_pre::Template;
 use crate::invocation::Invocation;
 use crate::trap;
 use crate::wasi::Wasi;
@@ -24,7 +26,7 @@ use kobako_runtime::sched;
 /// the artifact, so a start function that never returns fails construction
 /// instead of hanging it.
 pub(crate) fn verify(
-    pre: &InstancePre<Invocation>,
+    template: &Template,
     setup_timeout: Option<Duration>,
 ) -> Result<(), SetupError> {
     let wasi = Wasi::for_probe().map_err(|t| SetupError::Dead(t.to_string()))?;
@@ -34,15 +36,43 @@ pub(crate) fn verify(
         .map_err(|err| SetupError::Dead(format!("failed to create the probe's store: {err}")))?;
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
-    sched::run_task(deadline, None, None, || {
-        pre.instantiate(store.as_context_mut())
+    sched::run_task(deadline, None, None, || match template {
+        Template::Module(pre) => pre.instantiate(store.as_context_mut()).map(drop),
+        Template::Component(pre) => pre.instantiate(store.as_context_mut()).map(drop),
     })
     .0
     .map_err(|e| match trap::signal_of(&e) {
         Some(signal) => SetupError::from_signal(signal, setup_timeout),
         None => trap::to_setup_error(e),
     })?;
-    endpoint::verify_abi_version(pre.module().exports().map(|export| export.name()))
+    let names = export_names(template, load_engine()?);
+    endpoint::verify_abi_version(names.iter().map(String::as_str))
+}
+
+/// The names a Guest Binary exports. A component's function inside an
+/// exported instance is named as the Canonical ABI's legacy core naming
+/// spells it, the instance, `#`, then the function, so a downcall reads the
+/// same from either kind.
+fn export_names(template: &Template, engine: &Engine) -> Vec<String> {
+    match template {
+        Template::Module(pre) => pre
+            .module()
+            .exports()
+            .map(|export| export.name().to_string())
+            .collect(),
+        Template::Component(pre) => pre
+            .component()
+            .component_type()
+            .exports(engine)
+            .flat_map(|(name, export)| match export.ty {
+                ComponentItem::ComponentInstance(instance) => instance
+                    .exports(engine)
+                    .map(|(function, _)| format!("{name}#{function}"))
+                    .collect(),
+                _ => vec![name.to_string()],
+            })
+            .collect(),
+    }
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ mod abi;
 mod ambient;
 mod cache;
 mod canonical;
+mod component;
 mod config;
 mod driver;
 mod exports;

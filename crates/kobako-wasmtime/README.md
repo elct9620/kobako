@@ -10,9 +10,9 @@ contract surface.
 
 | Mechanic | What the driver holds |
 |---|---|
-| Compilation | process-wide Engine and compiled-Module caches |
+| Compilation | a process-wide Engine, and one compiled cache for core modules and components |
 | Disk cache | AOT `.cwasm` artifacts in a user-private directory, keyed by content and engine |
-| Instantiation | a pre-linked `InstancePre` per guest path, a fresh instance per invocation |
+| Instantiation | a pre-linked template per guest path, a fresh instance per invocation |
 | Bounds | epoch-based wall-clock deadlines on setup and on each invocation, and the per-invocation linear-memory cap |
 | Ambient denial | under the default hermetic profile, frozen clocks and a constant RNG |
 | Filesystems | one preopen, the root every Mount stands beneath, and its own capped descriptor table |

@@ -40,12 +40,12 @@ kobako-runtime = { version = "0.26.0", path = "../kobako-runtime" }
 kobako-transport = { version = "0.26.0", path = "../kobako-transport" }
 # wasmtime — host-side embedder for kobako.wasm. We disable default-features
 # and opt back in only what kobako needs: a Cranelift-backed runtime that can
-# compile a pre-built wasm32-wasip1 module on the host triple, plus the `wat`
-# feature so test fixtures can be expressed as text.
+# compile a pre-built Guest Binary on the host triple, as a core module or a
+# component, plus the `wat` feature so test fixtures can be expressed as text.
 # `cache` / `parallel-compilation` / `pooling` are intentionally off —
-# kobako runs short-lived synchronous sandboxes. `component-model` and
-# `async` still arrive through wasmtime-wasi's `p1`, which builds on `p2`;
-# kobako loads only core Modules, so none of that code is reached.
+# kobako runs short-lived synchronous sandboxes. `async` still arrives
+# through wasmtime-wasi's `p1`, which builds on `p2`; no call kobako makes
+# reaches it.
 wasmtime = { version = "51.0.0", default-features = false, features = [
     "cranelift",
     "runtime",
@@ -53,8 +53,14 @@ wasmtime = { version = "51.0.0", default-features = false, features = [
     "gc-drc",
     "addr2line",
     "demangle",
+    "component-model",
     "wat",
 ] }
+# wat turns a text-format Guest Binary into its binary, and wasmparser reads
+# from that binary whether it is a core module or a component, so each loads
+# as its own kind. Both are the versions wasmtime already builds.
+wat = "1.263.0"
+wasmparser = "0.263.0"
 # wasmtime-wasi answers the preview1 calls that read no descriptor
 # (args, environ, clocks, random); kobako answers every call that reads
 # its own descriptor table. `p1` is the only feature kobako asks for; it
@@ -72,11 +78,6 @@ wiggle = { version = "51.0.0", default-features = false, features = ["wasmtime"]
 # (see cache.rs); a collision would load the wrong artifact, so the
 # hash must be cryptographic.
 sha2 = "0.11"
-
-[dev-dependencies]
-# wasmparser reads the bundled Guest Binary, to witness what each ABI export
-# can call and what the binary imports.
-wasmparser = "0.264.0"
 
 # libc forks a test's process, to witness what a child keeps of its parent.
 [target.'cfg(unix)'.dev-dependencies]

@@ -5,32 +5,58 @@
 //! per-invocation instance. The invocation body and the host imports
 //! running inside it both drive the guest through these handles, never
 //! by looking an export up by name. Distinct from `crate::cache` (the
-//! process-wide Engine / Module cache): this carries *which guest
+//! process-wide Engine and compiled cache): this carries *which guest
 //! function to call*, per invocation.
 
+use wasmtime::component::{Func as ComponentFunc, Instance as ComponentInstance, WasmList};
 use wasmtime::{AsContextMut, Instance as WtInstance, Memory, TypedFunc};
 
 use kobako_runtime::endpoint::INCOMPATIBLE_RUNTIME_MESSAGE;
 use kobako_runtime::error::Trap;
-use kobako_transport::abi::DOWNCALL_EXPORT;
+use kobako_transport::abi::{DOWNCALL, DOWNCALL_EXPORT, GUEST_INTERFACE};
 
-/// The resolved host-driven export handles. Each is `Option` because test
-/// fixtures (a minimal "ping" module) need not provide them; real
-/// `kobako.wasm` always does, and the run path surfaces a `Trap` when a
-/// handle is `None`.
+/// The resolved host-driven export handles of one instance, as the kind of
+/// Wasm the Guest Binary is.
 ///
 /// The handles are indices into the owning Store, not borrows of the
 /// `Instance` — they stay valid for the Store's lifetime, which is why
 /// no `Instance` field is kept, and why a clone can ride in the Store's
 /// own data for the host imports to reach.
 #[derive(Clone)]
-pub(crate) struct Exports {
+pub(crate) enum Exports {
+    Module(ModuleExports),
+    Component(ComponentExports),
+}
+
+/// A core module's handles. Each is `Option` because test fixtures (a
+/// minimal "ping" module) need not provide them; real `kobako.wasm` always
+/// does, and the run path surfaces a `Trap` when a handle is `None`.
+#[derive(Clone)]
+pub(crate) struct ModuleExports {
     pub(crate) downcall: Option<TypedFunc<(u32, u32), u32>>,
     pub(crate) realloc: Option<TypedFunc<(u32, u32, u32, u32), u32>>,
     pub(crate) memory: Option<Memory>,
 }
 
-impl Exports {
+/// A component's downcall, kept only when it takes and answers the ABI's
+/// `list<u8>`, so one of another type is as absent as a missing one.
+#[derive(Clone)]
+pub(crate) struct ComponentExports {
+    pub(crate) downcall: Option<ComponentFunc>,
+}
+
+impl ComponentExports {
+    pub(crate) fn resolve(instance: &ComponentInstance, mut ctx: impl AsContextMut) -> Self {
+        let downcall = instance
+            .get_export_index(&mut ctx, None, GUEST_INTERFACE)
+            .and_then(|guest| instance.get_export_index(&mut ctx, Some(&guest), DOWNCALL))
+            .and_then(|index| instance.get_func(&mut ctx, index))
+            .filter(|func| func.typed::<(&[u8],), (WasmList<u8>,)>(&ctx).is_ok());
+        Self { downcall }
+    }
+}
+
+impl ModuleExports {
     /// A missing export is not an error here, because the test fixture is a
     /// bare module; presence is enforced at invocation time.
     pub(crate) fn resolve(instance: &WtInstance, mut ctx: impl AsContextMut) -> Self {
@@ -46,13 +72,7 @@ impl Exports {
     }
 }
 
-pub(crate) fn require<Params, Results>(
-    export: Option<&TypedFunc<Params, Results>>,
-) -> Result<&TypedFunc<Params, Results>, Trap>
-where
-    Params: wasmtime::WasmParams,
-    Results: wasmtime::WasmResults,
-{
+pub(crate) fn require<T>(export: Option<&T>) -> Result<&T, Trap> {
     export.ok_or_else(|| Trap::Other(INCOMPATIBLE_RUNTIME_MESSAGE.to_string()))
 }
 
@@ -67,9 +87,9 @@ mod tests {
 
     use kobako_runtime::profile::Profile;
     use kobako_transport::abi::DOWNCALL_EXPORT;
-    use wasmtime::{ExternType, Store};
+    use wasmtime::{ExternType, Module, Store};
 
-    use crate::cache::{load_engine, load_module};
+    use crate::cache::{load_compiled, load_engine, Compiled};
     use crate::config::Config;
     use crate::guest_binary;
     use crate::imports;
@@ -81,6 +101,14 @@ mod tests {
 
     const ABI_EXPORTS: [&str; 2] = ["cabi_realloc", DOWNCALL_EXPORT];
 
+    /// The bundled Guest Binary at `path`, which is a core module.
+    fn guest_module(path: &Path) -> Module {
+        match load_compiled(path).expect("the Guest Binary must load") {
+            Compiled::Module(module) => module,
+            Compiled::Component(_) => panic!("data/kobako.wasm must be a core module"),
+        }
+    }
+
     // @behavior RT-068
     #[test]
     fn the_guest_binary_exports_the_abi_functions_and_nothing_else() {
@@ -88,7 +116,7 @@ mod tests {
         if !guest_binary::built(path.exists(), "data/kobako.wasm") {
             return;
         }
-        let module = load_module(path).expect("the Guest Binary must load");
+        let module = guest_module(path);
 
         let mut functions: Vec<&str> = module
             .exports()
@@ -110,7 +138,7 @@ mod tests {
         if !guest_binary::built(path.exists(), "data/kobako.wasm") {
             return;
         }
-        let module = load_module(path).expect("the Guest Binary must load");
+        let module = guest_module(path);
         let config = Config::for_profile(Profile::Hermetic);
         let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
         let mut store = Store::new(

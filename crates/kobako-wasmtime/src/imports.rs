@@ -11,7 +11,7 @@ use wasmtime_wasi::p1;
 
 use crate::cache::load_engine;
 use crate::canonical;
-use crate::guest::Guest;
+use crate::guest::ModuleGuest;
 use crate::invocation::Invocation;
 use crate::preview1;
 use crate::preview2;
@@ -50,7 +50,7 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
              req_len: u32,
              ret: u32|
              -> wasmtime::Result<()> {
-                let mut guest = Guest(caller.as_context_mut());
+                let mut guest = ModuleGuest(caller.as_context_mut());
                 let request = canonical::read_list(&mut guest, req_ptr, req_len)
                     .map_err(|err| err.reason("request"));
                 endpoint::handle(&mut guest, request, |guest, reply| {
@@ -66,7 +66,7 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
             PREAMBLE,
             |mut caller: Caller<'_, Invocation>, ret: u32| -> wasmtime::Result<()> {
                 let preamble = caller.data().preamble();
-                let mut guest = Guest(caller.as_context_mut());
+                let mut guest = ModuleGuest(caller.as_context_mut());
                 endpoint::hand_preamble(&mut guest, &preamble, |guest, bytes| {
                     canonical::lower_list(guest, bytes, ret)
                 })
@@ -79,7 +79,7 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
 }
 
 /// The trap a host import ends the invocation with instead of answering.
-fn to_import_error(end: ImportEnd<wasmtime::Error>) -> wasmtime::Error {
+pub(crate) fn to_import_error(end: ImportEnd<wasmtime::Error>) -> wasmtime::Error {
     match end {
         ImportEnd::Fault(trap) => trap,
         ImportEnd::Stopped(signal) => trap::error_of(signal),
