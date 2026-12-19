@@ -170,13 +170,21 @@ impl Stream {
         }
     }
 
-    /// Write all of `buf`, which `room` promised, or fail with none of it
-    /// written. A file takes any write whole.
-    pub(crate) fn write_whole(&self, buf: &[u8]) -> Result<(), Errno> {
-        match self {
-            Stream::Socket(socket) => socket.sock.send_whole(buf),
-            Stream::RequestBody(..) | Stream::At(..) | Stream::File(_) => self.write(buf).map(drop),
+    /// Write all of `buf`, which `room` promised. A socket takes it whole or
+    /// fails with none of it written; a file is written again past each
+    /// short write, as `io.wit`'s write answers no count, and a write taking
+    /// nothing fails, as Rust's `write_all` fails on one.
+    pub(crate) fn write_whole(&self, mut buf: &[u8]) -> Result<(), Errno> {
+        if let Stream::Socket(socket) = self {
+            return socket.sock.send_whole(buf);
         }
+        while !buf.is_empty() {
+            match self.write(buf)? {
+                0 => return Err(Errno::Other("the file took none of a write".into())),
+                written => buf = &buf[written..],
+            }
+        }
+        Ok(())
     }
 
     /// How many bytes a write takes now.
