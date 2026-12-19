@@ -29,6 +29,14 @@ categories = ["wasm"]
 # this crate nor its graph.
 kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
 
+[build-dependencies]
+# The ABI's names, which the build script spells into the WIT world.
+kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+# Parse that world and encode it as the `component-type` section a WASI
+# 0.2 link reads, at the version wit-bindgen in this workspace uses.
+wit-parser = "0.264.0"
+wit-component = "0.264.0"
+
 [lints.clippy]
 cast_lossless = "warn"
 cast_possible_truncation = "warn"

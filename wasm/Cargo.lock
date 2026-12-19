@@ -246,6 +246,8 @@ name = "kobako-core"
 version = "0.26.0"
 dependencies = [
  "kobako-transport",
+ "wit-component",
+ "wit-parser",
 ]
 
 [[package]]

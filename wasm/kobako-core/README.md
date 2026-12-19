@@ -5,21 +5,21 @@ language-agnostic half of [kobako](https://github.com/elct9620/kobako),
 an in-process Wasm sandbox for running untrusted mruby scripts from
 Ruby.
 
-A kobako Guest Binary is any `wasm32-wasip1` module implementing the
-kobako Guest ABI. The bundled guest embeds mruby, but conformance is
+A kobako Guest Binary is any `wasm32-wasip1` module, or `wasm32-wasip2`
+component, implementing the kobako Guest ABI. The bundled guest embeds mruby, but conformance is
 the ABI, not the interpreter. This crate turns that ABI into a
 compiler-checked contract.
 
 | Item | What it provides |
 |---|---|
-| `Guest` trait + `export_guest!` | the operations as a trait; the macro emits each export |
+| `Guest` trait + `export_guest!` | the operations as a trait; the macro emits each export, and a component's `kobako:abi` world |
 | `proxy` / `dispatch` | the guest dispatch path to the host over the `upcall` import |
 | `abi` | `handle` behind the downcall export, `return_reply`, `realloc`, `dealloc`, and `run_ctors_once` |
 
 The messages themselves live in
 [kobako-transport](https://crates.io/crates/kobako-transport): the
 envelopes, the Outcome records, and the ABI's own values. It is this
-crate's only dependency and the tier every kobako assembly shares. The
+crate's only runtime dependency and the tier every kobako assembly shares. The
 messages a `Guest` takes and answers with — `Preamble`, `Flag`, `Outcome`,
 `Run`, `Unsupported`, `YieldReply` and `CompileReply` — are re-exported here. A payload codec is not among them:
 this crate routes messages without reading one, so a guest speaking its
