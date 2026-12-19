@@ -4965,3 +4965,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Guest Binary built as a component, exporting its downcall under the ABI version the host implements |
 | When | its invocation calls a Service bound on the Sandbox |
 | Then | the invocation answers with what the Service returned |
+
+## `RT-450` A guest sees a special file's kind as WASI 0.2 names it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-195` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry of each kind a Filesystem reports |
+| When | the WASI 0.2 encoding encodes each kind |
+| Then | a socket, each device, and a FIFO read as themselves, and a kind no platform names as unknown |
