@@ -12,9 +12,9 @@ script ─ File / IO ─> wasi-libc ─ preopen at `/` ─> runtime ─> Filesys
 
 The failures are CRuby's classes, so a script handles them as it would on any host. A flag removes `File` outright for a Host App that wants no file surface at all.
 
-`File::Stat` answers what preview1 hands the guest. Whatever it could only answer wrongly it leaves undefined, so a script fails instead of reading a wrong answer.
+`File::Stat` answers what WASI hands the guest. Whatever it could only answer wrongly it leaves undefined, so a script fails instead of reading a wrong answer.
 
-A sync, a truncate, a positioned read or write, and an advice each reach the file's Filesystem. Each answers as CRuby on Linux does, on a file and on a captured stream alike. One answer differs: preview1 counts an offset from zero, so an advice from a negative offset is refused. CRuby on Linux takes that advice and answers `nil`.
+A sync, a truncate, a positioned read or write, and an advice each reach the file's Filesystem. Each answers as CRuby on Linux does, on a file and on a captured stream alike. One answer differs: WASI counts an offset from zero, so an advice from a negative offset is refused. CRuby on Linux takes that advice and answers `nil`.
 
 ```
 nothing mounted   -> NotImplementedError
@@ -139,7 +139,7 @@ disable_file flag -> no File constant
 | When | it constructs an IO over that file's descriptor and reads it |
 | Then | it reads the file's content |
 
-## `FL-010` A close the Filesystem refuses fails the script's close
+## `FL-010` A close the Filesystem refuses still closes the script's file
 
 | Attribute | Value |
 | --- | --- |
@@ -149,7 +149,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a file whose Filesystem refuses its close as denied, or as a file it does not hold |
 | When | the script closes that file |
-| Then | the close raises `Errno::EACCES` or `Errno::EBADF`, the name the Filesystem gave, and the file is closed |
+| Then | the close succeeds and the file is closed, as WASI 0.2 drops a file with no result |
 
 ## `FL-011` A failure no error code names raises EIO
 
@@ -591,7 +591,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a permissive guest and many entries, whose inode numbers pass 2\*\*63 |
 | When | the script reads each one's inode number |
-| Then | each is the number preview1 hands a guest |
+| Then | each is the number WASI hands a guest |
 
 ## `FL-047` What a report cannot answer truly it leaves undefined
 
@@ -603,21 +603,21 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | a report of a file |
-| When | a script asks for a time, an order or equality, a device, an owner, a permission, or a FIFO's kind |
+| When | a script asks for a time, an order or equality, a device, an owner, or a permission |
 | Then | no such method is defined, and neither is `IO#stat` |
 
-## `FL-048` A special file reads as preview1 names it
+## `FL-048` A special file reads as itself
 
 | Attribute | Value |
 | --- | --- |
 | refines | `FL-038` |
-| relates | `RT-195` |
+| relates | `RT-450` |
 
 | Step | Statement |
 | --- | --- |
 | Given | an invocation handed Bind Mounts holding a device, a socket, and a FIFO |
 | When | the script asks a report of each |
-| Then | the device and the socket read as themselves, and the FIFO reads `"unknown"` |
+| Then | each reads as itself, the FIFO as `"fifo"` with `pipe?` true, as CRuby's does |
 
 ## `FL-049` A block leaves a report alone and still refuses the open
 
@@ -729,7 +729,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a file open only to read, and `$stdout` |
 | When | it writes to the file, reads `$stdout`, writes `$stdout`, and reads from a negative offset or length |
-| Then | they raise `IOError`, `IOError`, `Errno::ESPIPE`, `Errno::EINVAL`, and `ArgumentError` |
+| Then | they raise `IOError`, `IOError`, `Errno::EINVAL`, `Errno::EINVAL`, and `ArgumentError`. WASI 0.2's libc refuses a positioned call on what is no file with EINVAL |
 
 ## `FL-067` An advice answers nil and changes nothing read
 
@@ -753,7 +753,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a file open to read, and `$stdout` |
 | When | it advises the file with a String, an unknown Symbol, and a negative length, then advises `$stdout` |
-| Then | they raise `TypeError`, `NotImplementedError`, `Errno::EINVAL`, and `Errno::ESPIPE` |
+| Then | they raise `TypeError`, `NotImplementedError`, `Errno::EINVAL`, and `Errno::EBADF`. WASI 0.2's libc refuses an advice to what is no file with EBADF |
 
 ## `FL-069` An advice from a negative offset raises EINVAL
 
@@ -815,7 +815,7 @@ disable_file flag -> no File constant
 | When | it gives an advice with `nil` as its offset, and another with `nil` as its length |
 | Then | each answers `nil` |
 
-## `FL-077` A directory opened as a file has no position
+## `FL-077` A directory opened as a file keeps a position
 
 | Attribute | Value |
 | --- | --- |
@@ -825,7 +825,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a directory opened as a `File` |
 | When | it seeks, rewinds, reads its position, or sets it |
-| Then | each raises `Errno::EISDIR`. WASI keeps no position for a directory, where CRuby's answers one |
+| Then | each answers the position, as CRuby's does |
 
 ## `FL-078` A file opened only to write refuses an end check
 
@@ -1081,3 +1081,27 @@ disable_file flag -> no File constant
 | Given | an invocation handed a Ruby Filesystem whose `stat` answers `ino` 0 for a file |
 | When | the script asks `File.identical?` of that file and itself |
 | Then | it answers `false`. An inode number of 0 names no entry, so it matches nothing |
+
+## `FL-111` A block device reads as itself
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-048` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a Bind Mount holding a block device |
+| When | the script asks a report of it |
+| Then | it reads `"blockSpecial"` and answers `blockdev?` true, as CRuby's does |
+
+## `FL-112` A write the Filesystem takes none of raises EIO
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a Mount whose files take no byte of a write |
+| When | the script writes to a file with `IO#write` |
+| Then | the write raises `Errno::EIO`, and the run goes on. WASI 0.2's write answers no count. The host writes again past a short write, and fails one taking nothing |

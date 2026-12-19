@@ -44,6 +44,9 @@ macro_rules! abi_name {
     (preamble) => {
         "preamble"
     };
+    (world) => {
+        "guest-binary"
+    };
 }
 
 /// The Guest ABI version, as the semver every ABI name carries. A host
@@ -70,6 +73,27 @@ pub const UPCALL: &str = abi_name!(upcall);
 
 /// The host function a guest calls for the Preamble of its Invocation.
 pub const PREAMBLE: &str = abi_name!(preamble);
+
+/// The world a Guest Binary is, within the `kobako:abi` package.
+pub const WORLD: &str = abi_name!(world);
+
+/// The `kobako:abi` package in WIT: the host interface a Guest Binary
+/// imports, the guest interface it exports, and `WORLD` naming both. A
+/// toolchain that leaves a core module's world out, as a preview1 one does,
+/// is handed this one.
+pub const WIT: &str = concat!(
+    "package kobako:abi@",
+    abi_name!(version),
+    ";\n\ninterface host {\n  ",
+    abi_name!(upcall),
+    ": func(request: list<u8>) -> list<u8>;\n  ",
+    abi_name!(preamble),
+    ": func() -> list<u8>;\n}\n\ninterface guest {\n  ",
+    abi_name!(downcall),
+    ": func(request: list<u8>) -> list<u8>;\n}\n\nworld ",
+    abi_name!(world),
+    " {\n  import host;\n  export guest;\n}\n",
+);
 
 /// Whether `module` spells `HOST_INTERFACE`, readable in a const context.
 #[doc(hidden)]

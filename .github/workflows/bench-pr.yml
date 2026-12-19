@@ -58,7 +58,7 @@ jobs:
       - name: Set up Rust toolchain
         uses: ./.github/actions/setup-rust
         with:
-          targets: wasm32-wasip1
+          targets: wasm32-wasip2
       # No cargo cache: one saved here is reachable from its pull request
       # alone, and each would take its share of the repository's quota from
       # the caches main's runs share.

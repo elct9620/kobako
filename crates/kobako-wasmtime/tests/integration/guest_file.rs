@@ -779,32 +779,21 @@ fn a_failure_no_error_code_names_raises_eio() {
 
 // @behavior FL-010
 #[test]
-fn a_close_the_filesystem_refuses_fails_the_scripts_close() {
-    let filesystem = WrapsFiles::over_note("hello", RefusesClose);
-    let Some(answer) = run(
-        r#"f = File.open("/data/note.txt"); begin; f.close; rescue Errno::EACCES; print "refused"; end; print f.closed?; nil"#,
-        &[mount(filesystem, Access::Read)],
-        Vec::new(),
+fn a_close_the_filesystem_refuses_still_closes_the_scripts_file() {
+    const CLOSES: &str = r#"f = File.open("/data/note.txt"); begin; f.close; print "closed"; rescue SystemCallError; print "refused"; end; print f.closed?; nil"#;
+    let refused = WrapsFiles::over_note("hello", RefusesClose);
+    let unheld = WrapsFiles::over_note("hello", RefusesCloseAsUnheld);
+    let (Some(refused), Some(unheld)) = (
+        run(CLOSES, &[mount(refused, Access::Read)], Vec::new()),
+        run(CLOSES, &[mount(unheld, Access::Read)], Vec::new()),
     ) else {
         return;
     };
     assert_eq!(
-        answer,
-        Ok("refusedtrue".to_string()),
-        "File#close of a file whose Filesystem refuses its close through the bundled guest must raise Errno::EACCES and leave the file closed"
-    );
-    let filesystem = WrapsFiles::over_note("hello", RefusesCloseAsUnheld);
-    let Some(answer) = run(
-        r#"f = File.open("/data/note.txt"); begin; f.close; rescue Errno::EBADF; print "unheld"; end; nil"#,
-        &[mount(filesystem, Access::Read)],
-        Vec::new(),
-    ) else {
-        return;
-    };
-    assert_eq!(
-        answer,
-        Ok("unheld".to_string()),
-        "File#close of a file whose Filesystem refuses its close as one it does not hold must raise Errno::EBADF"
+        [refused, unheld],
+        [Ok("closedtrue".to_string()), Ok("closedtrue".to_string())],
+        "File#close of a file whose Filesystem refuses its close as denied, or as one it does not hold, \
+         through the bundled guest must succeed and leave the file closed"
     );
 }
 
@@ -1016,6 +1005,38 @@ fn a_path_that_is_no_valid_utf8_raises_eilseq() {
         answer,
         Err("Errno::EILSEQ".to_string()),
         "File.read of a path holding the byte 0xff through the bundled guest must raise Errno::EILSEQ"
+    );
+}
+
+/// An open file taking no byte of any write.
+struct TakesNoWrite(Box<dyn FileOperations>);
+
+impl FileOperations for TakesNoWrite {
+    fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
+        self.0.read_iter(iocb, buf)
+    }
+
+    fn write_iter(&mut self, _iocb: &mut Kiocb, _buf: &[u8]) -> Result<usize, Errno> {
+        Ok(0)
+    }
+}
+
+// @behavior FL-112
+#[test]
+fn a_write_the_filesystem_takes_none_of_raises_eio() {
+    let filesystem = WrapsFiles::over_note("", TakesNoWrite);
+    let Some(answer) = run(
+        r#"begin; File.open("/data/note.txt", "w") { |f| f.write("hello") }; rescue Errno::EIO; print "failed"; end; nil"#,
+        &[mount(filesystem, Access::ReadWrite)],
+        Vec::new(),
+    ) else {
+        return;
+    };
+    assert_eq!(
+        answer,
+        Ok("failed".to_string()),
+        "IO#write to a file whose Filesystem takes no byte of a write through the bundled guest must \
+         raise Errno::EIO and let the run go on"
     );
 }
 

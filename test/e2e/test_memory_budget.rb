@@ -26,11 +26,13 @@ class TestE2EMemoryBudget < Minitest::Test
   # nothing.
   # @behavior S-113
   def test_what_a_guest_binary_declares_takes_none_of_the_memory_cap
-    error = assert_raises(Kobako::TrapError) { run_fixture("minimal_large_declarations.wat") }
+    %w[minimal_large_declarations.wat component_large_declarations.wat].each do |artifact|
+      error = assert_raises(Kobako::TrapError) { run_fixture(artifact) }
 
-    assert_equal Kobako::TrapError, error.class,
-                 "a Guest Binary declaring a 2 MiB memory and a 2 MiB table under a 1 MiB memory_limit " \
-                 "must fail for answering nothing, not as MemoryLimitError; got #{error.class}: #{error.message}"
+      assert_equal Kobako::TrapError, error.class,
+                   "#{artifact}, declaring a 2 MiB memory and a 2 MiB table under a 1 MiB memory_limit, " \
+                   "must fail for answering nothing, not as MemoryLimitError; got #{error.class}: #{error.message}"
+    end
   end
 
   # The null guest grows nothing, so any peak would be the heap the engine

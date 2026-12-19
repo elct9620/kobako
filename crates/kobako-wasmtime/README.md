@@ -10,13 +10,13 @@ contract surface.
 
 | Mechanic | What the driver holds |
 |---|---|
-| Compilation | process-wide Engine and compiled-Module caches |
+| Compilation | a process-wide Engine, and one compiled cache of components, a core module wrapped first |
 | Disk cache | AOT `.cwasm` artifacts in a user-private directory, keyed by content and engine |
-| Instantiation | a pre-linked `InstancePre` per guest path, a fresh instance per invocation |
+| Instantiation | a pre-linked template per guest path, a fresh instance per invocation |
 | Bounds | epoch-based wall-clock deadlines on setup and on each invocation, and the per-invocation linear-memory cap |
 | Ambient denial | under the default hermetic profile, frozen clocks and a constant RNG |
-| Filesystems | one preopen, the root every Mount stands beneath, and its own capped descriptor table |
-| WASI 0.2 imports | the `wasi:sockets`, `wasi:http` client, `wasi:io`, and clock subscriptions a core module links, generated from `wit/` |
+| Filesystems | one preopen, the root every Mount stands beneath, and its own capped resource table |
+| WASI 0.2 imports | every `wasi:*` import a guest links, generated from `wit/` |
 
 Each invocation discards its Store once it ends, so nothing one leaves
 behind reaches the next. The kobako Ruby gem's native ext is the first

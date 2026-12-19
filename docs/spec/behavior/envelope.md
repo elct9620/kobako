@@ -36,8 +36,9 @@ These rules let every other undefined value be a refusal. The extension point is
 
 - `crates/kobako-transport/src/abi.rs`
 - `crates/kobako-transport/src/envelope/*.rs`
-- `crates/kobako-runtime/src/endpoint/buffer.rs`
+- `crates/kobako-runtime/src/endpoint/cap.rs`
 - `crates/kobako-runtime/src/endpoint/invoke.rs`
+- `test/e2e/test_component_message_past_cap.rb`
 - `wasm/kobako-core/src/preamble.rs`
 - `crates/kobako/src/snippet.rs`
 - `crates/kobako/src/catalog.rs`
@@ -498,38 +499,6 @@ These rules let every other undefined value be a refusal. The extension point is
 | When | its length is checked |
 | Then | it is refused |
 
-## `WE-061` A buffer the guest names is read half-open
-
-| Step | Statement |
-| --- | --- |
-| Given | a pointer and a length inside the guest's memory |
-| When | the range is taken |
-| Then | it ends one past its last byte |
-
-## `WE-062` A buffer of no length is read at any pointer inside memory
-
-| Step | Statement |
-| --- | --- |
-| Given | a pointer inside the guest's memory and a length of nothing |
-| When | the range is taken |
-| Then | it is empty rather than refused |
-
-## `WE-063` A pointer and length that overflow are refused
-
-| Step | Statement |
-| --- | --- |
-| Given | a pointer and a length whose sum cannot be held |
-| When | the range is taken |
-| Then | it is refused |
-
-## `WE-064` A buffer ending past the guest's memory is refused
-
-| Step | Statement |
-| --- | --- |
-| Given | a pointer and a length ending past the guest's memory |
-| When | the range is taken |
-| Then | it is refused |
-
 ## `WE-068` Every answer's ok arm carries the same tag
 
 | Step | Statement |
@@ -772,25 +741,6 @@ These rules let every other undefined value be a refusal. The extension point is
 | When | it is read |
 | Then | it is refused |
 
-## `WE-092` A return area names its answer's place first and its length second
-
-| Step | Statement |
-| --- | --- |
-| Given | an answer written into guest memory |
-| When | the return area naming it is read |
-| Then | the first little-endian u32 is the answer's place and the second its length |
-
-## `WE-093` A return area the guest cannot hold is refused
-
-| Attribute | Value |
-| --- | --- |
-| refines | `WE-092` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a return area off its 4-byte alignment, or reaching past guest memory |
-| When | it is read or written |
-| Then | it is refused before any answer is copied |
 
 ## `WE-094` A span exit carries each field with its kind before its value
 

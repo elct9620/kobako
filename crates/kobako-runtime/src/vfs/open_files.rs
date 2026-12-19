@@ -1,7 +1,6 @@
 //! How many files one Invocation holds open across every table it has, as a
 //! Linux process's `RLIMIT_NOFILE` counts each descriptor it holds. A socket
-//! is a file too, so the preview1 descriptor table and preview2's resource
-//! table share one count.
+//! is a file too, so every table a Wasm Driver keeps shares one count.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -54,12 +53,12 @@ mod tests {
 
     #[test]
     fn two_tables_sharing_the_count_meet_one_limit() {
-        let preview1 = OpenFiles::new(Some(2));
-        let preview2 = preview1.clone();
-        let answers = (preview1.open(), preview2.open(), preview1.open());
-        preview2.close();
+        let one = OpenFiles::new(Some(2));
+        let other = one.clone();
+        let answers = (one.open(), other.open(), one.open());
+        other.close();
         assert_eq!(
-            (answers, preview1.open()),
+            (answers, one.open()),
             ((Ok(()), Ok(()), Err(Errno::TooManyOpenFiles)), Ok(())),
             "OpenFiles cloned for two tables must refuse the third file as EMFILE against a \
              limit of two, and take one again once either closes"

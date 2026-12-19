@@ -196,7 +196,7 @@ output-stream ---+         |
 pollable --------+         +--> wait queue <-- reactor
 ```
 
-The file is made with the socket, as Linux's `socket()` installs one before any connect. It never waits, since WASI's sockets never block. Only preview2 reaches it: an older encoding adapts to a newer one, so preview1 numbers its files alone. The guest adapts its sockets itself, as wasi-libc's descriptor table does. Its `TCPSocket` and `UDPSocket` are each an `IO` that `IO.select` waits on, and each keeps its shut sides.
+The file is made with the socket, as Linux's `socket()` installs one before any connect. It never waits, since WASI's sockets never block. The guest holds it through wasi-libc, which numbers sockets and files from one table, as Linux does. Its `TCPSocket` and `UDPSocket` are each an `IO` that `IO.select` waits on, and each keeps its shut sides.
 
 | When | The socket file |
 |---|---|

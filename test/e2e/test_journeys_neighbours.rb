@@ -18,7 +18,8 @@ class TestE2EJourneysNeighbours < Minitest::Test
   GVL_MODES = %i[hold release].freeze
   CHILD = File.read(TestPaths.fixture("journey_neighbours.rb")).freeze
 
-  EXPECTED_ANSWERS = [["event", "files", "files", "files", "gvl", "leaf refused Errno::EAGAIN Errno::EMFILE"],
+  CAP_REFUSAL = "Errno::EIO"
+  EXPECTED_ANSWERS = [["event", "files", "files", "files", "gvl", "leaf refused Errno::EAGAIN #{CAP_REFUSAL}"],
                       ["hello", "ping\n", 3_000_000, true], ["inner\n"], :refused, ["hello"], []].inspect.freeze
 
   def setup
@@ -40,7 +41,9 @@ class TestE2EJourneysNeighbours < Minitest::Test
   def test_a_run_beside_every_kind_of_occupant_finishes_its_own_work
     # Twice a child's lifetime, past any slowdown the neighbours cause, so
     # reaching it means a jam.
-    answers = GVL_MODES.map { |mode| [mode, run_ruby(CHILD, mode.to_s, @host, lifetime: 2 * MAX_LIFETIME)] }
+    answers = GVL_MODES.map do |mode|
+      [mode, run_ruby(CHILD, mode.to_s, @host, CAP_REFUSAL, lifetime: 2 * MAX_LIFETIME)]
+    end
 
     assert_equal GVL_MODES.map { |mode| [mode, EXPECTED_ANSWERS] }, answers,
                  "a run beside neighbours computing without end, parking a directory, waiting on a busy socket, " \

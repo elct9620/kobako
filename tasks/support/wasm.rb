@@ -3,8 +3,8 @@
 # wasm Rust crate (kobako-wasm) support module
 # ============================================
 #
-# Pure-Ruby helpers backing +tasks/wasm/+. Owns crate paths, the
-# wasm32-wasip1 target name, and the Guest Binary build's orchestrator. The
+# Pure-Ruby helpers backing +tasks/wasm/+. Owns crate paths, the WASI
+# target a Guest Binary builds for, and the Guest Binary build's orchestrator. The
 # .rake wrapper is the rake DSL surface that glues these helpers to
 # +rake wasm:test+ / +rake wasm:build+.
 
@@ -21,7 +21,6 @@ module KobakoWasm
   WASM_WORKSPACE_DIR = File.join(ROOT, "wasm").freeze
   CRATE_DIR  = File.join(WASM_WORKSPACE_DIR, "kobako-wasm").freeze
   MANIFEST   = File.join(CRATE_DIR, "Cargo.toml").freeze
-  WASM_TARGET = "wasm32-wasip1"
 
   # The Guest Binary build's target directory. Cargo derives the
   # workspace-shared target directory from the workspace root rather than
@@ -56,18 +55,36 @@ module KobakoWasm
     "build:full" => [["full"], DATA_WASM_FULL]
   }.freeze
 
+  # The vendor base mirrors the `Beni::Tasks` default (`BENI_VENDOR_DIR`
+  # or `vendor/` at the project root) so the Guest Binary build's exports
+  # name the same tree beni populated.
+  VENDOR_DIR     = (ENV["BENI_VENDOR_DIR"] || File.join(ROOT, "vendor")).freeze
+  WASI_SDK_DIR   = (ENV["WASI_SDK_PATH"] || File.join(VENDOR_DIR, "wasi-sdk")).freeze
+
+  # The import module every WASI preview1 function stands under.
+  PREVIEW1_MODULE = "wasi_snapshot_preview1"
+
+  # The WASI target every Guest Binary builds for, and the archive of the
+  # mruby CrossBuild in build_config/wasi.rb it links.
+  TARGET       = "wasm32-wasip2"
+  LIBMRUBY_DIR = File.join(VENDOR_DIR, "mruby", "build", "wasip2", "lib").freeze
+
+  # The magic, version, and layer a component opens with.
+  COMPONENT_PREAMBLE = "\0asm\x0d\0\x01\0".b.freeze
+
   # Every Guest Binary artifact, default plus variants — the set wasm:clean
   # removes.
   GUEST_BINARIES = [DATA_WASM, *VARIANT_BUILDS.values.map(&:last)].freeze
 
-  # The mruby build's output (produced by `rake beni:build` against
-  # build_config/wasi.rb). The vendor base mirrors the `Beni::Tasks`
-  # default (`BENI_VENDOR_DIR` or `vendor/` at the project root) so the
-  # Guest Binary build's exports name the same tree beni populated.
-  VENDOR_DIR     = (ENV["BENI_VENDOR_DIR"] || File.join(ROOT, "vendor")).freeze
-  WASI_SDK_DIR   = (ENV["WASI_SDK_PATH"] || File.join(VENDOR_DIR, "wasi-sdk")).freeze
-  MRUBY_LIB_DIR  = File.join(VENDOR_DIR, "mruby", "build", "wasi", "lib").freeze
-  LIBMRUBY_PATH  = File.join(MRUBY_LIB_DIR, "libmruby.a").freeze
+  # Why +wasm+ is no Guest Binary, or nil when it is one: it opens as a
+  # component, and names no preview1 import anywhere, the preview1
+  # adapter's included.
+  def self.mismatch(wasm)
+    return "it does not open as a component" unless wasm.start_with?(COMPONENT_PREAMBLE)
+    return "it still imports #{PREVIEW1_MODULE}" if wasm.include?(PREVIEW1_MODULE)
+
+    nil
+  end
 
   # Environment for a host-target cargo run over the `wasm/` workspace:
   # `beni-sys` discovers the host archive through the vendor tree

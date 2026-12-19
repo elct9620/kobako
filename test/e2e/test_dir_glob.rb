@@ -127,8 +127,8 @@ class TestE2EDirGlob < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, open_file_limit: 6)
                              .mount("/t", Kobako::Filesystem::Tmpfs.new("a.rb" => "x", "sub/b.rb" => "x"))
 
-    assert_equal "Errno::EMFILE", sandbox.eval(ATTEMPT + FILLS_THE_CAP).value,
+    assert_equal "Errno::EIO", sandbox.eval(ATTEMPT + FILLS_THE_CAP).value,
                  "Dir.glob while the script holds every file its open_file_limit allows must raise " \
-                 "Errno::EMFILE, as CRuby's does past RLIMIT_NOFILE"
+                 "Errno::EIO, the error an open past the cap raises"
   end
 end

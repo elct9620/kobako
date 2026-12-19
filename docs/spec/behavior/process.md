@@ -214,7 +214,7 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | When | the host app opens scripts calling `exit(256)`, `exit(-1)`, and `exit!(256)` |
 | Then | each ends with exit status 0, 255, and 0, as Linux's `exit_group` keeps the low byte |
 
-## `PS-020` An `exit!` status the engine refuses traps
+## `PS-020` An `exit!` status of 126 or more ends the process with it
 
 | Attribute | Value |
 | --- | --- |
@@ -224,7 +224,7 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | --- | --- |
 | Given | a sandbox |
 | When | the host app opens a script calling `exit!(126)` |
-| Then | the waiter raises `Kobako::TrapError`, since wasmtime-wasi's `proc_exit` refuses a status of 126 or more, where `ruby` would end with 126 |
+| Then | the process ends with exit status 126, as `ruby` does |
 
 ## `PS-021` Each `-e` adds a line to the program
 

@@ -1,7 +1,7 @@
 //! The resource table preview2 hands the guest its handles from, as
-//! wasmtime's `ResourceTable` is: it numbers its own, apart from preview1's
-//! descriptors, holds every file either encoding opens and counts each
-//! against the open files, and holds at most `MAX_TABLE_ENTRIES` entries.
+//! wasmtime's `ResourceTable` is: it holds every file the guest opens and
+//! counts each against the open files, and holds at most
+//! `MAX_TABLE_ENTRIES` entries.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -30,9 +30,6 @@ struct Entry {
     resource: Box<dyn Any + Send>,
     parent: Option<u32>,
     children: usize,
-    /// The lends out on it, as the Canonical ABI counts a handle's lends;
-    /// its drop traps while any is out.
-    lends: usize,
     /// Whether it counts against the open files, as a host-side producer
     /// does and a view does not.
     counted: bool,
@@ -156,7 +153,6 @@ impl Table {
             resource,
             parent,
             children: 0,
-            lends: 0,
             counted,
         };
         self.entries.insert(handle, entry);
@@ -196,27 +192,9 @@ impl Table {
             .ok_or_else(|| wasmtime::Error::msg("the guest named a handle of another kind"))
     }
 
-    /// Lend `handle` out, so the guest cannot drop it until the lend ends,
-    /// as the Canonical ABI lends a handle.
-    pub(crate) fn lend(&mut self, handle: impl Handle) {
-        self.lent(handle).lends += 1;
-    }
-
-    /// End one lend out on `handle`.
-    pub(crate) fn end_lend(&mut self, handle: impl Handle) {
-        self.lent(handle).lends -= 1;
-    }
-
-    fn lent(&mut self, handle: impl Handle) -> &mut Entry {
-        self.entries
-            .get_mut(&handle.index())
-            .expect("a handle lent out stays in the table")
-    }
-
-    /// Take `handle` out of the table. A handle of another kind, one whose
-    /// children still live, or one lent out traps, as the Canonical ABI traps
-    /// on a handle of the wrong type or with lends out, and the WIT on a
-    /// parent dropped first.
+    /// Take `handle` out of the table. A handle of another kind or one whose
+    /// children still live traps, as the Canonical ABI traps on a handle of
+    /// the wrong type, and the WIT on a parent dropped first.
     pub(crate) fn delete<H: Handle>(&mut self, handle: H) -> wasmtime::Result<H::Host> {
         let index = handle.index();
         let entry = self.entry(index)?;
@@ -228,11 +206,6 @@ impl Table {
         if entry.children > 0 {
             return Err(wasmtime::Error::msg(
                 "the guest dropped or gave up a resource while a child of it lives",
-            ));
-        }
-        if entry.lends > 0 {
-            return Err(wasmtime::Error::msg(
-                "the guest dropped or gave up a resource while it is lent out",
             ));
         }
         let entry = self

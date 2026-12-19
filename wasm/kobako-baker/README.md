@@ -11,16 +11,17 @@ linked guest --bake--> baked guest (booted mruby VM in its data segments)
 
 ## Boot Linker
 
-`bake` runs the module's `wizer.initialize` export, the `MrbGuest::bake_boot`
-body, against a deterministic linker. It then snapshots the booted
-interpreter into the artifact's data segments. The linker answers each import
-boot reaches as follows.
+`bake` runs the component's `wizer-initialize` export, the
+`MrbGuest::bake_boot` body, against a deterministic linker. It then snapshots
+the booted interpreter into the artifact's data segments. The linker answers
+each import boot reaches as follows.
 
 | Import reached during boot | What the linker answers |
 |---|---|
-| the WASI surface wasi-libc's `_initialize` touches | constants, as kobako's ambient denial |
 | `upcall` and `preamble` from `kobako:abi/host@0.6.0` | a trap |
-| anything else | the bake aborts |
+| anything else, as boot reaches no WASI import | the bake aborts |
+
+A Guest Binary is a WASI 0.2 component, so `bake` refuses a core module.
 
 Identical inputs produce identical baked bytes, so a double-bake byte-identity
 check gates reproducibility.

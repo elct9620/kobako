@@ -10,7 +10,7 @@
 # This crate is a member of the `wasm/` sub-workspace (see
 # `wasm/Cargo.toml`). The repo-root `Cargo.toml` excludes the entire
 # `wasm/` subtree so the wasmtime-bearing host workspace does not pull
-# the wasm32-wasip1 crates into its dependency graph.
+# the wasm32-wasip2 crates into its dependency graph.
 
 [package]
 name = "kobako-wasm"
@@ -21,7 +21,7 @@ description = "kobako Guest Binary — the mruby-on-wasm guest assembled over th
 license = "Apache-2.0"
 
 [lib]
-# `cdylib` produces the wasm artifact when targeting wasm32-wasip1;
+# `cdylib` produces the wasm artifact when targeting wasm32-wasip2;
 # the shell is deliberately cdylib-only (no rlib) so no crate can
 # depend on the exporting leaf — duplicate `#[no_mangle]` symbols stay
 # structurally impossible.
@@ -58,7 +58,7 @@ kobako-json = { path = "../kobako-json", optional = true }
 # in its `init_gems` hook. Archive discovery happens in `beni-sys`
 # via `MRUBY_LIB_DIR` + `WASI_SDK_PATH` (exported by
 # `rake wasm:build`).
-beni = "0.30.0"
+beni = "0.31.0"
 
 # Guest Binary variants. The default (no feature) is the pure binary;
 # `regexp` adds the kobako-regexp capability gem, and `regexp-unicode`

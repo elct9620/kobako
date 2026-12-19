@@ -5,8 +5,23 @@
 
 use kobako_runtime::Errno;
 
+use super::bindings::wasi_filesystem_types_0_2_12 as filesystem;
 use super::bindings::wasi_http_types_0_2_12 as http;
 use super::bindings::wasi_sockets_network_0_2_12 as network;
+
+/// A call whose interruptible wait a signal that is not fatal ended, to make
+/// again once its return took the signal, as Linux restarts a call that
+/// answered ERESTARTSYS when its task has no handler for the signal.
+#[derive(Debug)]
+pub(crate) struct RestartCall;
+
+impl std::fmt::Display for RestartCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a call to make again")
+    }
+}
+
+impl std::error::Error for RestartCall {}
 
 /// The error `E` the guest reads, or a trap ending the run, as wasmtime-wasi's
 /// `TrappableError`.
@@ -32,9 +47,28 @@ impl<E> From<wasmtime::Error> for TrappableError<E> {
     }
 }
 
+pub(crate) type FsError = TrappableError<filesystem::ErrorCode>;
 pub(crate) type SocketError = TrappableError<network::ErrorCode>;
 pub(crate) type HttpError = TrappableError<http::ErrorCode>;
 pub(crate) type HeaderError = TrappableError<http::HeaderError>;
+
+impl FsError {
+    /// Whether the call is to be made again, as a wait a signal ended asks.
+    pub(crate) fn is_restart(&self) -> bool {
+        matches!(self, Self::Trap(trap) if trap.downcast_ref::<RestartCall>().is_some())
+    }
+}
+
+/// A file's failure, by the code its POSIX name maps to; a call to make again
+/// traps, so the host makes the call again.
+impl From<Errno> for FsError {
+    fn from(err: Errno) -> Self {
+        match err {
+            Errno::Restart => Self::Trap(wasmtime::Error::new(RestartCall)),
+            err => Self::Error((&err).into()),
+        }
+    }
+}
 
 impl From<network::ErrorCode> for SocketError {
     fn from(code: network::ErrorCode) -> Self {

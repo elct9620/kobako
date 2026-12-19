@@ -729,6 +729,17 @@ impl File {
             .write_iter(&mut self.kiocb(pos), &buf[..buf.len().min(MAX_RW_COUNT)])
     }
 
+    /// Write at the end as it stands when the write lands, leaving its
+    /// position, as `pwritev2` with `RWF_APPEND` asks through `IOCB_APPEND`,
+    /// whatever the file was opened for.
+    pub fn pwrite_append(&mut self, buf: &[u8]) -> Result<usize, Errno> {
+        self.may_pwrite(0)?;
+        self.ops.write_iter(
+            &mut self.kiocb(0).with_append(),
+            &buf[..buf.len().min(MAX_RW_COUNT)],
+        )
+    }
+
     /// Make what was written durable, as `vfs_fsync` does, and `vfs_fsync_range`
     /// passes `datasync` through.
     pub fn fsync(&mut self, datasync: bool) -> Result<(), Errno> {
@@ -1086,6 +1097,32 @@ mod tests {
             file.llseek(0, Whence::Cur),
             Ok(0),
             "File::write of nothing to a file opened to append, positioned at 0, must leave it at 0"
+        );
+    }
+
+    #[test]
+    fn an_appending_write_lands_at_the_end_of_a_file_not_opened_to_append() {
+        let tmpfs: Tmpfs = [("log", "hello")].into_iter().collect();
+        let mount = Mount::new(
+            "/data",
+            Filesystem::new(tmpfs).expect("the instance must stand"),
+            Access::ReadWrite,
+        )
+        .expect("/data is a guest path");
+        let how = OpenHow {
+            read: true,
+            write: true,
+            ..OpenHow::default()
+        };
+        let Ok(mut file) = filp_open(&Arc::default(), &Path::root(mount.mnt()), "log", &how) else {
+            panic!("the file must open");
+        };
+        file.pwrite_append(b" world").expect("the write must land");
+        let mut read = [0; 11];
+        assert_eq!(
+            (file.pread(&mut read, 0), &read, file.llseek(0, Whence::Cur)),
+            (Ok(11), b"hello world", Ok(0)),
+            "File::pwrite_append to a file opened without append must land at its end and leave its position"
         );
     }
 

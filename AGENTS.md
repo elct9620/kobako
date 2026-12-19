@@ -23,7 +23,7 @@ Every change follows these rules. An earlier row wins on conflict.
 | Tooling | `bundle exec rake` is the gate |
 | Tooling | `rake hooks:install` once per clone, so a push first runs the Rust tests only Linux builds and soaks the tests it changed |
 | Tooling | Push a change a Linux-only Ruby test witnesses after it passes in a container |
-| Tooling | Fit the code to a lint; widen only for an RBS conflict or wiggle output |
+| Tooling | Fit the code to a lint; widen only for an RBS conflict or generated bindings |
 | Tooling | Reach for a stdlib RBS `library` first |
 | Docs | State what and why, never mechanism; source and crate READMEs cite nothing in `docs/` |
 | Docs | Project-wide in `architecture.md`; one module's detail in its doc comment; cross-crate in `docs/<context>/` |
@@ -76,5 +76,5 @@ Start here to grasp the whole before reading code.
 | `docs/guides/` | What a Host App or an implementer relies on |
 | `lib/kobako/sandbox.rb` | Where a run starts and settles into an `Execution` |
 | `crates/kobako-runtime/src/` | Every Linux answer a guest sees: the VFS, the Policy, the Filesystems, the network |
-| `crates/kobako-wasmtime/src/preview1.rs` | How the Wasm Driver encodes WASI preview1 onto `kobako-runtime` |
+| `crates/kobako-wasmtime/src/preview2.rs` | How the Wasm Driver answers WASI 0.2 onto `kobako-runtime` |
 | `wasm/kobako-core/src/guest.rs` | The ABI surface the Guest Binary exports and imports |

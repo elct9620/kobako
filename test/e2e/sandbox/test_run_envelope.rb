@@ -20,8 +20,8 @@ class TestSandboxRunEnvelope < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: ALLOC_TRAP_FIXTURE_PATH)
 
     err = assert_raises(Kobako::TrapError) { sandbox.run(:Worker) }
-    assert_match(/could not allocate input buffer/, err.message,
+    assert_match(/unreachable/, err.message,
                  "a guest allocator that traps while #run reserves the invocation envelope " \
-                 "must surface as a TrapError saying the input buffer could not be allocated")
+                 "must surface as a TrapError carrying the allocator's own fault")
   end
 end

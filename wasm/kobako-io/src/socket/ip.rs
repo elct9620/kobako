@@ -7,11 +7,9 @@ use beni::prelude::*;
 use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, Qtrue, RArray, RClass, Symbol, Value};
 
-use super::address::{addresses_of, host_and_service_of, ipv4_end_of, node_of};
+use super::address::{addresses_of, host_and_service_of, node_of};
 use super::basic::{open_socket_of, receive_past_buffer, PastBuffer, Wait};
-use super::to_error;
-use crate::errno::argument_error;
-use crate::wasi::wasi::sockets::network::{ErrorCode, IpSocketAddress};
+use crate::errno::{self, argument_error};
 
 /// Define `IPSocket.getaddress`, `IPSocket#addr`, `IPSocket#peeraddr`, and
 /// `IPSocket#recvfrom`.
@@ -55,17 +53,17 @@ fn ensure_reverse_lookup_args(mrb: &Mrb, args: &[Value]) -> Result<(), Error> {
     }
 }
 
-/// A socket's own end as `getsockname` answers `local`: an unbound socket's
-/// `invalid-state` stands for the unspecified address, as Linux's answers an
-/// unbound one.
+/// A socket's own end as `getsockname` answers `local`: wasi-libc's `EINVAL`
+/// for an unbound socket stands for the unspecified address, as Linux's
+/// answers an unbound one.
 pub(super) fn local_end_of(
     mrb: &Mrb,
-    local: Result<IpSocketAddress, ErrorCode>,
+    local: std::io::Result<(Ipv4Addr, u16)>,
 ) -> Result<(Ipv4Addr, u16), Error> {
     match local {
-        Ok(local) => Ok(ipv4_end_of(&local).unwrap_or((Ipv4Addr::UNSPECIFIED, 0))),
-        Err(ErrorCode::InvalidState) => Ok((Ipv4Addr::UNSPECIFIED, 0)),
-        Err(code) => Err(to_error(mrb, code, "getsockname(2)")),
+        Ok(local) => Ok(local),
+        Err(err) if errno::names(&err, c"EINVAL") => Ok((Ipv4Addr::UNSPECIFIED, 0)),
+        Err(err) => Err(errno::from_io(mrb, &err, "getsockname(2)")),
     }
 }
 

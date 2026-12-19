@@ -79,10 +79,11 @@ class TestE2EIOPositioned < Minitest::Test
 
   # @behavior FL-066
   def test_a_positioned_read_or_write_the_stream_cannot_take_raises_what_cruby_raises
-    assert_equal %w[IOError IOError Errno::ESPIPE Errno::EINVAL ArgumentError],
+    assert_equal %w[IOError IOError Errno::EINVAL Errno::EINVAL ArgumentError],
                  sandbox.eval(ATTEMPT + POSITIONAL_IO_REFUSALS).value,
                  "IO#pwrite to a file opened to read, IO#pread and IO#pwrite of $stdout, and IO#pread from " \
-                 "a negative offset or length through the bundled guest must raise what CRuby raises"
+                 "a negative offset or length through the bundled guest must raise IOError, IOError, " \
+                 "Errno::EINVAL, Errno::EINVAL, and ArgumentError"
   end
 
   # @behavior FL-067
@@ -93,13 +94,13 @@ class TestE2EIOPositioned < Minitest::Test
 
   # @behavior FL-068
   def test_an_advice_cruby_refuses_is_refused
-    assert_equal %w[TypeError NotImplementedError Errno::EINVAL Errno::ESPIPE],
+    assert_equal %w[TypeError NotImplementedError Errno::EINVAL Errno::EBADF],
                  sandbox.eval(ATTEMPT + ADVICE_REFUSALS).value,
                  "an advice by a String, an unknown Symbol, or a negative length, and one to $stdout, " \
-                 "through the bundled guest must raise what CRuby raises"
+                 "through the bundled guest must raise TypeError, NotImplementedError, Errno::EINVAL, and Errno::EBADF"
   end
 
-  # CRuby on Linux answers nil here; preview1 counts an offset from zero.
+  # CRuby on Linux answers nil here; WASI counts an offset from zero.
   # @behavior FL-069
   def test_an_advice_from_a_negative_offset_raises_einval
     assert_equal "Errno::EINVAL", sandbox.eval(ATTEMPT + NEGATIVE_OFFSET).value,

@@ -2,8 +2,8 @@
 
 Sandbox IO / File / Kernel capability gem for
 [kobako](https://github.com/elct9620/kobako) mruby guests. It carries
-`$stdin` / `$stdout` / `$stderr` and the host's preopened directories
-over wasi-libc, sockets and `Net::HTTP` over WASI 0.2, and the `URI` they take.
+`$stdin` / `$stdout` / `$stderr`, the host's preopened directories, and
+sockets over wasi-libc, `Net::HTTP` over WASI 0.2, and the `URI` they take.
 
 A `beni::Gem` installing the Ruby IO and File surface.
 
@@ -14,7 +14,7 @@ A `beni::Gem` installing the Ruby IO and File surface.
 | The File surface | `::File < IO` and `File::Stat` over the directories the host preopens, raising `NotImplementedError` where it preopens none |
 | The Dir surface | `::Dir`, listing, making, removing, and matching directories beneath those preopens, unimplemented alike without one |
 | The working directory | `Dir.pwd` and `Dir.chdir`, starting at `/` in every invocation |
-| The socket surface | `::TCPSocket < IPSocket < BasicSocket < IO` and `::UDPSocket` over WASI 0.2's `wasi:sockets`, raising `Errno::EACCES` where the host gives no network |
+| The socket surface | `::TCPSocket < IPSocket < BasicSocket < IO` and `::UDPSocket` over wasi-libc's sockets, raising `Errno::EACCES` where the host gives no network |
 | The address surface | `Socket.tcp`, `Socket.getaddrinfo`, `IPSocket.getaddress`, and `::Addrinfo`, a name answering its virtual address |
 | The constants | the `Socket` constants the guest takes, on `Socket` and `Socket::Constants` alike |
 | The HTTP surface | a `Net::HTTP` subset over `wasi:http`, its TLS ended on the host |
@@ -27,8 +27,9 @@ A `beni::Gem` installing the Ruby IO and File surface.
 Pure Rust over [beni](https://crates.io/crates/beni) — the whole
 Ruby-level surface is defined through the typed wrapper; no mrblib,
 no mrbc / RITE pipeline. The gem is kobako-free: it reaches the host
-only through WASI, preview1 through wasi-libc and the sockets and HTTP
-through WASI 0.2. Any guest shell exporting `cabi_realloc` can compose it.
+only through WASI 0.2. Files and sockets go through wasi-libc, and name
+lookup and HTTP through its own bindings. Any guest shell exporting
+`cabi_realloc` can compose it.
 
 ## Usage
 

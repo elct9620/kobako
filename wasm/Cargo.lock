@@ -25,9 +25,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "beni"
-version = "0.30.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61e18c9f4d1a1b7a0b9f32289ca20c69a997ddf18867151dd493e6bd175b1a26"
+checksum = "b9dd62f7e991ff31a4ea71f3d86d03e0a196b4c396c04a27e2ab21949f666933"
 dependencies = [
  "beni-macros",
  "beni-sys",
@@ -36,9 +36,9 @@ dependencies = [
 
 [[package]]
 name = "beni-macros"
-version = "0.30.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11bb769259c6fc06282b5a3124f38469bfd00f746ef41b517c1c2b73df398bad"
+checksum = "8b24fba2246dcc0e95fee035135b0a2998bf19925be38350deadb03bbf3f34b9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -47,9 +47,9 @@ dependencies = [
 
 [[package]]
 name = "beni-sys"
-version = "0.30.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "712b5d473882ba60d7aeb283437eca21302be0be56f3d2a0755abe2de67c8ae9"
+checksum = "cbfda847da5619582f2eb286be525b984e6394c0fe1b6e3f74aaec5108057e13"
 dependencies = [
  "bindgen",
  "cc",
@@ -246,6 +246,8 @@ name = "kobako-core"
 version = "0.26.0"
 dependencies = [
  "kobako-transport",
+ "wit-component",
+ "wit-parser",
 ]
 
 [[package]]
@@ -253,6 +255,7 @@ name = "kobako-io"
 version = "0.26.0"
 dependencies = [
  "beni",
+ "bitflags",
  "iri-string",
  "wit-bindgen-rust-macro",
 ]

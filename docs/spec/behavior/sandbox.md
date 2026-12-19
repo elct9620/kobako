@@ -94,7 +94,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/parity/test_flags.rb`
 - `test/unit/values/test_capture.rb`
 - `crates/kobako-runtime/src/snapshot.rs`
-- `crates/kobako-runtime/src/endpoint.rs`
 - `crates/kobako-runtime/src/memcg.rs`
 - `crates/kobako-wasmtime/src/trap.rs`
 - `crates/kobako-wasmtime/src/limiter.rs`
@@ -902,7 +901,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose guest allocator traps for want of room |
 | When | the entrypoint verb reserves the invocation envelope |
-| Then | it fails as a trap saying the input buffer could not be allocated |
+| Then | it fails as a trap carrying the allocator's own fault |
 
 ## `S-099` Both frontends refuse a registration that arrives after the seal
 
@@ -1759,7 +1758,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | the Sandbox is invoked |
 | Then | the invocation runs on the source |
 
-## `S-200` An open past the open-file cap raises EMFILE and the script goes on
+## `S-200` An open past the open-file cap raises and the script goes on
 
 | Attribute | Value |
 | --- | --- |
@@ -1769,7 +1768,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose open-file cap a script reaches with the files it holds open |
 | When | the script opens one file more |
-| Then | that open raises `Errno::EMFILE`, and the script goes on |
+| Then | that open raises `Errno::EIO`, and the script goes on. WASI 0.2 names no code for EMFILE, so it answers `io`, as wasmtime-wasi does |
 
 ## `S-201` Every open descriptor counts toward the open-file cap
 
@@ -1781,7 +1780,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox with one Mount whose open-file cap is one above the three standard descriptors and that Mount |
 | When | the script opens two files beneath the Mount |
-| Then | the first opens, and the second raises `Errno::EMFILE` |
+| Then | the first opens, and the second raises what an open past the cap raises |
 
 ## `S-202` The open-file cap is per invocation, not per Sandbox
 

@@ -23,6 +23,9 @@ Process.setrlimit(:NOFILE, 256, Process.getrlimit(:NOFILE)[1])
 Kobako.max_guest_threads = 16
 WASM = ENV.fetch("KOBAKO_WASM")
 HOST = ARGV.fetch(1)
+# The class a script rescues for an open past its open-file cap, which the
+# Guest Binary decides.
+CAP_REFUSAL = ARGV.fetch(2)
 
 # The count of connections is far past what the neighbours make, so none is
 # stopped by its count before the run ends. The run's timeout is the
@@ -117,7 +120,7 @@ LEAF = <<~GUEST.freeze
   end
   begin
     loop { 4.times { |at| Dir.children("/b\#{at}/d").each { |name| kept << File.open("/b\#{at}/d/\#{name}") } } }
-  rescue Errno::EMFILE => e
+  rescue #{CAP_REFUSAL} => e
     refused << e.class.to_s
   end
   3.times { kept << ("x" * 1_000_000) }
@@ -125,7 +128,7 @@ LEAF = <<~GUEST.freeze
   while Crowd::Ctl.going?
     begin
       File.open("/b0/d/note.txt")
-    rescue Errno::EMFILE
+    rescue #{CAP_REFUSAL}
     end
   end
 GUEST

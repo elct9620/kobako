@@ -38,7 +38,7 @@ class TestE2EFileStatRefusal < Minitest::Test
 
   STAT_METHODS = <<~RUBY
     stat = File.stat("/d/f")
-    [[:mtime, :atime, :ctime, :birthtime, :dev, :mode, :uid, :gid, :rdev, :blksize, :blocks, :pipe?, :blockdev?,
+    [[:mtime, :atime, :ctime, :birthtime, :dev, :mode, :uid, :gid, :rdev, :blksize, :blocks,
       :readable?, :writable?, :executable?, :owned?, :<=>, :==].select { |name| stat.respond_to?(name) },
      [:mtime, :atime, :ctime].select { |name| File.respond_to?(name) },
      Object.const_defined?(:Time), $stdout.respond_to?(:stat), stat.is_a?(Comparable)]

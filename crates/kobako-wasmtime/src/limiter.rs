@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use kobako_runtime::memcg::{GrowthCharge, MemoryBudget};
-use wasmtime::{Module, ResourceLimiter};
+use wasmtime::{ResourceLimiter, ResourcesRequired};
 
 /// What one wasm page of a memory takes; the Engine enables no custom page
 /// size.
@@ -12,11 +12,14 @@ const PAGE: usize = 64 * 1024;
 /// What one table entry takes, a pointer in wasmtime.
 const TABLE_ENTRY: usize = size_of::<usize>();
 
-/// The bytes the memories and tables `module` defines start with, which
-/// wasmtime reports as their count and the largest initial size, so a module
-/// whose sizes differ is granted the largest for each.
-pub(crate) fn declared_size_of(module: &Module) -> usize {
-    let resources = module.resources_required();
+/// The bytes the memories and tables a Guest Binary defines start with, which
+/// wasmtime reports in `resources` as their count and the largest initial
+/// size, so one whose sizes differ is granted the largest for each. One that
+/// reports none declares nothing ahead of what it makes.
+pub(crate) fn declared_size_of(resources: Option<ResourcesRequired>) -> usize {
+    let Some(resources) = resources else {
+        return 0;
+    };
     let memory = to_usize(resources.max_initial_memory_size).saturating_mul(PAGE);
     let table = to_usize(resources.max_initial_table_size).saturating_mul(TABLE_ENTRY);
     (resources.num_memories as usize)

@@ -63,19 +63,27 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     stat::init(mrb, file)
 }
 
-/// Whether the host presents any mounted directory: a preopen is always
-/// descriptor 3 onwards.
+/// Whether the host presents any mounted directory: every Mount is reached
+/// through the preopen covering `/`, which wasi-libc reads from whichever WASI
+/// version it is built for.
 #[cfg(target_os = "wasi")]
 fn is_mounted() -> bool {
-    #[link(wasm_import_module = "wasi_snapshot_preview1")]
+    use core::ffi::{c_char, c_int};
+
     unsafe extern "C" {
-        #[link_name = "fd_prestat_get"]
-        fn fd_prestat_get(fd: i32, prestat: *mut u32) -> i32;
+        /// wasi-libc's lookup of the preopen covering an absolute path,
+        /// answering its descriptor, or -1 when none covers it.
+        fn __wasilibc_find_abspath(
+            abspath: *const c_char,
+            abs_prefix: *mut *const c_char,
+            relative_path: *mut *const c_char,
+        ) -> c_int;
     }
-    let mut prestat = [0u32; 2];
-    // SAFETY: `prestat` is an 8-byte, 4-aligned buffer, the size and
-    // alignment of preview1's `prestat`.
-    unsafe { fd_prestat_get(3, prestat.as_mut_ptr()) == 0 }
+    let mut prefix = core::ptr::null();
+    let mut relative = core::ptr::null();
+    // SAFETY: the path is a NUL-terminated literal, and wasi-libc writes only
+    // through the two out-pointers, each a valid local.
+    unsafe { __wasilibc_find_abspath(c"/".as_ptr(), &mut prefix, &mut relative) != -1 }
 }
 
 #[cfg(not(target_os = "wasi"))]

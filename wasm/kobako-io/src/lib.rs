@@ -12,9 +12,9 @@
 //!
 //! Pure Rust over `beni`: the entire Ruby-level surface is defined
 //! through the typed wrapper — no mrblib, no mrbc / RITE pipeline.
-//! The gem is kobako-free; it reaches the host only through WASI, preview1
-//! through wasi-libc and the sockets through WASI 0.2, so any guest shell
-//! exporting `cabi_realloc` can compose it.
+//! The gem is kobako-free; it reaches the host only through WASI 0.2, files
+//! through wasi-libc and the sockets through its own bindings, so any guest
+//! shell exporting `cabi_realloc` can compose it.
 
 mod convert;
 mod descriptors;

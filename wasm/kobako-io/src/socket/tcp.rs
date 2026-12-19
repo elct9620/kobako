@@ -1,8 +1,9 @@
-//! `TCPSocket`, one connection over `wasi:sockets/tcp`, as CRuby's
+//! `TCPSocket`, one connection over wasi-libc's TCP socket, as CRuby's
 //! `ext/socket/tcpsocket.c` opens one to a peer.
 
 use std::cell::RefCell;
 use std::net::{Ipv4Addr, Shutdown};
+use std::os::fd::{AsRawFd, RawFd};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -11,37 +12,20 @@ use beni::scan_args::get_kwargs;
 use beni::value::qnil;
 use beni::{Error, ExceptionClass, Module, Mrb, RClass, RHash, TryConvert, TypedData, Value};
 
-use super::address::{ends_of, ipv4_end_of, local_of, to_ip_socket_address};
+use super::address::{ends_of, local_of};
 use super::addrinfo::{IPPROTO_TCP, SOCK_STREAM};
 use super::basic::{IoState, Readiness, SocketIo, Wait};
-use super::ip::local_end_of;
-use super::option::{set_tcp_option, tcp_option, Refusal};
-use super::{bind, from_stream, to_error};
+use super::sys;
+use crate::descriptors::Held;
 use crate::errno;
 use crate::io::{current_block, split_options, time_interval_of, yield_and_close, Direction};
-use crate::wasi::wasi::io::streams::{InputStream, OutputStream, StreamError};
-use crate::wasi::wasi::sockets::instance_network::instance_network;
-use crate::wasi::wasi::sockets::network::{ErrorCode, IpAddressFamily};
-use crate::wasi::wasi::sockets::tcp::{ShutdownType, TcpSocket};
-use crate::wasi::wasi::sockets::tcp_create_socket::create_tcp_socket;
-use crate::wasi::{read_within, wait_within};
-
-/// The most `blocking-write-and-flush` takes in one call, as WASI bounds it.
-const MAX_BLOCKING_WRITE: usize = 4096;
-
-/// One connection, its streams dropped before the socket, as WASI asks of a
-/// child resource.
-struct OpenSocket {
-    input: InputStream,
-    output: OutputStream,
-    socket: TcpSocket,
-}
+use crate::select::is_ready_within;
 
 /// What a `TCPSocket` stands for, kept in its payload so a script's instance
 /// variables cannot rewrite it; `None` once closed.
 #[beni::wrap(class = "TCPSocket", name = "Kobako::TCPSocket")]
 pub(super) struct Connection {
-    open: RefCell<Option<OpenSocket>>,
+    open: RefCell<Option<Held>>,
     io: IoState,
 }
 
@@ -78,85 +62,61 @@ impl SocketIo for Connection {
         wait: Wait,
         call: Option<&str>,
     ) -> Result<Poll<usize>, Error> {
-        self.with(mrb, |open| {
-            let failed = |err| from_stream(mrb, err, call);
-            if wait == Wait::Blocking {
-                for chunk in bytes.chunks(MAX_BLOCKING_WRITE) {
-                    open.output
-                        .blocking_write_and_flush(chunk)
-                        .map_err(failed)?;
-                }
-                return Ok(Poll::Ready(bytes.len()));
+        let fd = self.fd(mrb)?;
+        let failed = |err| errno::from_io_in(mrb, &err, call);
+        if wait == Wait::Blocking {
+            let mut rest = bytes;
+            while !rest.is_empty() {
+                let sent = sys::send(fd, rest, wait).map_err(failed)?;
+                rest = &rest[sent..];
             }
-            if bytes.is_empty() {
-                return Ok(Poll::Ready(0));
-            }
-            let room = open.output.check_write().map_err(failed)?;
-            let room = usize::try_from(room).unwrap_or(usize::MAX);
-            if room == 0 {
-                return Ok(Poll::Pending);
-            }
-            let now = &bytes[..room.min(bytes.len())];
-            open.output.write(now).map_err(failed)?;
-            open.output.flush().map_err(failed)?;
-            Ok(Poll::Ready(now.len()))
-        })
+            return Ok(Poll::Ready(bytes.len()));
+        }
+        if bytes.is_empty() {
+            return Ok(Poll::Ready(0));
+        }
+        match sys::send(fd, bytes, wait) {
+            Ok(sent) => Ok(Poll::Ready(sent)),
+            Err(err) if errno::names(&err, c"EAGAIN") => Ok(Poll::Pending),
+            Err(err) => Err(failed(err)),
+        }
     }
 
-    /// The host shuts the writing side, sending the FIN once what was written
-    /// is sent. The reading side is the guest's own to shut, since WASI's
-    /// shutdown would close the stream over what arrived; the host is still
-    /// asked for the peer, so a socket no longer connected answers
-    /// `ENOTCONN` for either side, as `inet_shutdown` does.
+    /// The writing side shuts through wasi-libc, sending the FIN once what
+    /// was written is sent. The reading side is the guest's own to shut,
+    /// since WASI's shutdown would discard what arrived; the peer is still
+    /// asked for, so a socket no longer connected answers `ENOTCONN` for
+    /// either side, as `inet_shutdown` does.
     fn protocol_shutdown(&self, mrb: &Mrb, how: Shutdown) -> Result<(), Error> {
-        self.with(mrb, |open| {
-            match how {
-                Shutdown::Read => open.socket.remote_address().map(drop),
-                _ => open.socket.shutdown(ShutdownType::Send),
-            }
-            .map_err(|code| to_error(mrb, code, "shutdown(2)"))
-        })
+        let fd = self.fd(mrb)?;
+        match how {
+            Shutdown::Read => sys::peer_end(fd).map(drop),
+            _ => sys::shutdown_write(fd),
+        }
+        .map_err(|err| errno::from_io(mrb, &err, "shutdown(2)"))
     }
 
     fn local_end(&self, mrb: &Mrb) -> Result<(Ipv4Addr, u16), Error> {
-        let local = self.with(mrb, |open| Ok(open.socket.local_address()))?;
-        local_end_of(mrb, local)
+        sys::local_end(self.fd(mrb)?).map_err(|err| errno::from_io(mrb, &err, "getsockname(2)"))
     }
 
     fn peer_end(&self, mrb: &Mrb) -> Result<(Ipv4Addr, u16), Error> {
-        let peer = self.with(mrb, |open| Ok(open.socket.remote_address()))?;
-        peer.map(|peer| ipv4_end_of(&peer).unwrap_or((Ipv4Addr::UNSPECIFIED, 0)))
-            .map_err(|code| to_error(mrb, code, "getpeername(2)"))
-    }
-
-    fn option_of(&self, mrb: &Mrb, option: (i32, i32)) -> Result<Result<i32, Refusal>, Error> {
-        self.with(mrb, |open| Ok(tcp_option(&open.socket, option)))
-    }
-
-    fn set_option(
-        &self,
-        mrb: &Mrb,
-        option: (i32, i32),
-        int: i32,
-    ) -> Result<Result<(), Refusal>, Error> {
-        self.with(mrb, |open| Ok(set_tcp_option(&open.socket, option, int)))
+        sys::peer_end(self.fd(mrb)?).map_err(|err| errno::from_io(mrb, &err, "getpeername(2)"))
     }
 
     fn kind(&self) -> (i32, i32) {
         (SOCK_STREAM, IPPROTO_TCP)
     }
 
-    fn handle(&self, mrb: &Mrb) -> Result<u32, Error> {
-        self.with(mrb, |open| Ok(open.socket.handle()))
+    fn fd(&self, mrb: &Mrb) -> Result<RawFd, Error> {
+        match self.open.borrow().as_ref() {
+            Some(fd) => Ok(fd.as_raw_fd()),
+            None => Err(errno::io_error(mrb, "closed stream")),
+        }
     }
 
-    fn protocol_readiness(&self, mrb: &Mrb, direction: Direction) -> Result<Readiness, Error> {
-        self.with(mrb, |open| {
-            Ok(match direction {
-                Direction::Read => Readiness::Pending(open.input.subscribe()),
-                Direction::Write => Readiness::Pending(open.output.subscribe()),
-            })
-        })
+    fn protocol_readiness(&self, mrb: &Mrb, _direction: Direction) -> Result<Readiness, Error> {
+        Ok(Readiness::Pending(self.fd(mrb)?))
     }
 
     fn close(&self) {
@@ -173,40 +133,29 @@ impl Connection {
         <&Connection>::try_convert(value, mrb)
     }
 
-    fn with<T>(
-        &self,
-        mrb: &Mrb,
-        call: impl FnOnce(&OpenSocket) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        match self.open.borrow().as_ref() {
-            Some(open) => call(open),
-            None => Err(errno::io_error(mrb, "closed stream")),
-        }
-    }
-
-    /// Up to `max` bytes from the input stream, `None` at its end.
+    /// Up to `max` bytes the connection received, `None` at its end.
     fn receive_from_stream(
         &self,
         mrb: &Mrb,
         max: usize,
         wait: Wait,
     ) -> Result<Poll<Option<Vec<u8>>>, Error> {
-        let timeout = wait.timeout();
-        self.with(mrb, |open| {
-            if max == 0 {
-                return Ok(if wait_within(&open.input.subscribe(), timeout) {
-                    Poll::Ready(None)
-                } else {
-                    Poll::Pending
-                });
-            }
-            match read_within(&open.input, max as u64, timeout) {
-                Ok(Some(bytes)) => Ok(Poll::Ready(Some(bytes))),
-                Ok(None) => Ok(Poll::Pending),
-                Err(StreamError::Closed) => Ok(Poll::Ready(None)),
-                Err(err) => Err(from_stream(mrb, err, None)),
-            }
-        })
+        let fd = self.fd(mrb)?;
+        if max == 0 {
+            let ready = is_ready_within(fd, Direction::Read, wait.timeout())
+                .map_err(|err| errno::from_io_in(mrb, &err, None))?;
+            return Ok(if ready {
+                Poll::Ready(None)
+            } else {
+                Poll::Pending
+            });
+        }
+        match sys::receive(fd, max, wait) {
+            Ok((bytes, _)) if bytes.is_empty() => Ok(Poll::Ready(None)),
+            Ok((bytes, _)) => Ok(Poll::Ready(Some(bytes))),
+            Err(err) if errno::names(&err, c"EAGAIN") => Ok(Poll::Pending),
+            Err(err) => Err(errno::from_io_in(mrb, &err, None)),
+        }
     }
 }
 
@@ -260,10 +209,11 @@ enum Caller {
 /// The connection `TCPSocket.new` and `Socket.tcp` open from their
 /// arguments: to the IPv4 address `remote_host` names, or each its name
 /// leads to in turn on a socket of its own, as CRuby's
-/// `init_inetsock_internal` tries each, since `wasi:sockets` closes a socket
-/// whose connect failed. A local end the script chooses is bound first, as
-/// the host lets a bind take it. Once every address failed, the last failure
-/// raises; a connect slower than `connect_timeout` raises at once.
+/// `init_inetsock_internal` tries each, since wasi-libc takes no second
+/// connect on a socket whose connect failed. A local end the script chooses
+/// is bound first, as the host lets a bind take it. Once every address
+/// failed, the last failure raises; a connect slower than `connect_timeout`
+/// raises at once.
 fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> {
     let (args, options) = split_options(args);
     mrb.check_arity(args.len(), 2..=4)?;
@@ -295,39 +245,45 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
             let call = named("connect(2)", &quoted, (ip, port));
             // CRuby's `rsock_syserr_fail_host_port` raises ETIMEDOUT as
             // `IO::TimeoutError`, while `Socket.tcp` raises it as itself.
-            let failed = |code| match (code, caller) {
-                (ErrorCode::Timeout, Caller::TcpSocketNew) => {
+            let failed = |err: std::io::Error| match caller {
+                Caller::TcpSocketNew if errno::names(&err, c"ETIMEDOUT") => {
                     errno::to_error(mrb, io_timeout_error(mrb), &call)
                 }
-                (code, _) => to_error(mrb, code, &call),
+                _ => errno::from_io(mrb, &err, &call),
             };
-            let socket = match create_tcp_socket(IpAddressFamily::Ipv4) {
+            let socket = match sys::open_tcp().map(Held::new) {
                 Ok(socket) => socket,
-                Err(code) => return Ok(Err(failed(code))),
+                Err(err) => return Ok(Err(failed(err))),
             };
+            let fd = socket.as_raw_fd();
             if let Some((local_ip, local_port, quoted)) = &local {
                 let bind_call = named("bind(2)", quoted, (*local_ip, *local_port));
-                if let Err(code) = bind(&socket, (*local_ip, *local_port)) {
-                    return Ok(Err(to_error(mrb, code, &bind_call)));
+                if let Err(err) = sys::bind(fd, (*local_ip, *local_port)) {
+                    return Ok(Err(errno::from_io(mrb, &err, &bind_call)));
                 }
             }
-            if let Err(code) =
-                socket.start_connect(&instance_network(), to_ip_socket_address((ip, port)))
-            {
-                return Ok(Err(failed(code)));
-            }
-            let pollable = socket.subscribe();
-            let (input, output) = loop {
-                match socket.finish_connect() {
-                    Ok(streams) => break streams,
-                    Err(ErrorCode::WouldBlock) => {
-                        let limit = match connect {
-                            Some(sec) => time_interval_of(mrb, sec)?,
-                            None => None,
-                        };
-                        if wait_within(&pollable, limit) {
-                            continue;
+            let waiting = |wait| {
+                sys::set_waiting(fd, wait).map_err(|err| errno::from_io(mrb, &err, "fcntl(2)"))
+            };
+            // The connect does not wait, so its timeout is read only once it
+            // must, as CRuby's `wait_connectable` is reached only then.
+            waiting(Wait::DontWait)?;
+            match sys::connect(fd, (ip, port)) {
+                Ok(()) => {}
+                Err(err) if errno::names(&err, c"EINPROGRESS") => {
+                    let limit = match connect {
+                        Some(sec) => time_interval_of(mrb, sec)?,
+                        None => None,
+                    };
+                    // A wait without end polls again until the connect ends.
+                    let ready = loop {
+                        let ready = is_ready_within(fd, Direction::Write, limit)
+                            .map_err(|err| errno::from_io(mrb, &err, "poll(2)"))?;
+                        if ready || limit.is_some() {
+                            break ready;
                         }
+                    };
+                    if !ready {
                         return Err(match caller {
                             Caller::TcpSocketNew => {
                                 Error::new(mrb, io_timeout_error(mrb)?, "Connect timed out!")
@@ -337,15 +293,15 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
                             }
                         });
                     }
-                    Err(code) => return Ok(Err(failed(code))),
+                    if let Err(err) = sys::connect_result(fd) {
+                        return Ok(Err(failed(err)));
+                    }
                 }
-            };
+                Err(err) => return Ok(Err(failed(err))),
+            }
+            waiting(Wait::Blocking)?;
             Ok(Ok(Connection {
-                open: RefCell::new(Some(OpenSocket {
-                    input,
-                    output,
-                    socket,
-                })),
+                open: RefCell::new(Some(socket)),
                 io: IoState::new(),
             }))
         };

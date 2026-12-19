@@ -1,17 +1,16 @@
-//! The generator behind `build.rs`: each WIT function a Guest Binary imports
-//! becomes one core `Linker` function, lifting its arguments from the core
-//! values and linear memory, calling the `Host` trait, and lowering the
-//! answer back, as the Canonical ABI's guest-import side has the host do.
-//! `wit-bindgen-core` walks the ABI; this file only says how each step is
-//! spelled in Rust.
+//! The generator behind `build.rs`: the types of every WIT interface a Guest
+//! Binary imports, the `Host` traits the Wasm Driver answers them through,
+//! one method per import, and, through `component`, the component `Linker`
+//! functions calling them.
+
+#[path = "component.rs"]
+mod component;
 
 use std::fmt::Write as _;
 use std::path::Path;
 
-use wit_bindgen_core::abi::{self, Bindgen, Instruction, LiftLower, WasmType};
 use wit_bindgen_core::wit_parser::{
-    Alignment, ArchitectureSize, Function, FunctionKind, Handle, InterfaceId, Resolve, SizeAlign,
-    Type, TypeDefKind, TypeId, TypeOwner, WorldId,
+    Function, FunctionKind, Handle, InterfaceId, Resolve, Type, TypeDefKind, TypeId, TypeOwner,
 };
 
 /// The packages vendored under `wit/deps`, each depending only on those
@@ -31,20 +30,9 @@ const PACKAGES: [&str; 7] = [
 /// may not read `to-debug-string` mechanically.
 const FEATURES: &[&str] = &["network-error-code"];
 
-/// The world a Guest Binary imports, as `wasm/kobako-io` declares it; the
-/// Canonical ABI lowers a `borrow` by whether the world owns its resource.
-const WORLD: &str = "
-    package kobako:io;
-
-    world guest {
-        include wasi:sockets/imports@0.2.12;
-        include wasi:http/imports@0.2.12;
-    }
-";
-
 /// The functions kobako answers, each interface's by its WIT name, resource
-/// drops included: those a Guest Binary imports, and those a scenario holds
-/// an answer to. No other links, so a call no answer was written for fails to
+/// drops included: those a Guest Binary or the preview1 adapter wrapping a
+/// core module imports, and those a scenario holds an answer to. No other links, so a call no answer was written for fails to
 /// link rather than to run.
 const IMPORTS: &[(&str, &[&str])] = &[
     (
@@ -59,6 +47,7 @@ const IMPORTS: &[(&str, &[&str])] = &[
         "wasi:io/streams@0.2.12",
         &[
             "[method]input-stream.read",
+            "[method]input-stream.blocking-read",
             "[method]input-stream.subscribe",
             "[method]output-stream.blocking-write-and-flush",
             "[method]output-stream.check-write",
@@ -92,10 +81,15 @@ const IMPORTS: &[(&str, &[&str])] = &[
             "[method]tcp-socket.finish-bind",
             "[method]tcp-socket.start-connect",
             "[method]tcp-socket.finish-connect",
+            "[method]tcp-socket.start-listen",
+            "[method]tcp-socket.finish-listen",
+            "[method]tcp-socket.accept",
             "[method]tcp-socket.shutdown",
             "[method]tcp-socket.subscribe",
             "[method]tcp-socket.local-address",
             "[method]tcp-socket.remote-address",
+            "[method]tcp-socket.is-listening",
+            "[method]tcp-socket.set-listen-backlog-size",
             "[method]tcp-socket.keep-alive-enabled",
             "[method]tcp-socket.set-keep-alive-enabled",
             "[method]tcp-socket.keep-alive-idle-time",
@@ -134,6 +128,7 @@ const IMPORTS: &[(&str, &[&str])] = &[
             "[method]udp-socket.stream",
             "[method]udp-socket.subscribe",
             "[method]udp-socket.local-address",
+            "[method]udp-socket.remote-address",
             "[method]udp-socket.unicast-hop-limit",
             "[method]udp-socket.set-unicast-hop-limit",
             "[method]udp-socket.receive-buffer-size",
@@ -189,12 +184,79 @@ const IMPORTS: &[(&str, &[&str])] = &[
         ],
     ),
     ("wasi:http/outgoing-handler@0.2.12", &["handle"]),
+    (
+        "wasi:io/streams@0.2.12",
+        &["[method]output-stream.blocking-flush"],
+    ),
+    (
+        "wasi:clocks/monotonic-clock@0.2.12",
+        &["now", "resolution", "subscribe-instant"],
+    ),
+    ("wasi:clocks/wall-clock@0.2.12", &["now", "resolution"]),
+    ("wasi:random/random@0.2.12", &["get-random-bytes"]),
+    ("wasi:random/insecure-seed@0.2.12", &["insecure-seed"]),
+    (
+        "wasi:filesystem/types@0.2.12",
+        &[
+            "[method]descriptor.read-via-stream",
+            "[method]descriptor.write-via-stream",
+            "[method]descriptor.append-via-stream",
+            "[method]descriptor.advise",
+            "[method]descriptor.get-flags",
+            "[method]descriptor.get-type",
+            "[method]descriptor.set-size",
+            "[method]descriptor.set-times",
+            "[method]descriptor.read",
+            "[method]descriptor.write",
+            "[method]descriptor.read-directory",
+            "[method]descriptor.sync-data",
+            "[method]descriptor.sync",
+            "[method]descriptor.create-directory-at",
+            "[method]descriptor.stat",
+            "[method]descriptor.stat-at",
+            "[method]descriptor.set-times-at",
+            "[method]descriptor.link-at",
+            "[method]descriptor.open-at",
+            "[method]descriptor.readlink-at",
+            "[method]descriptor.remove-directory-at",
+            "[method]descriptor.rename-at",
+            "[method]descriptor.symlink-at",
+            "[method]descriptor.unlink-file-at",
+            "[method]descriptor.metadata-hash",
+            "[method]descriptor.metadata-hash-at",
+            "[method]directory-entry-stream.read-directory-entry",
+            "[resource-drop]descriptor",
+            "[resource-drop]directory-entry-stream",
+            "filesystem-error-code",
+        ],
+    ),
+    ("wasi:filesystem/preopens@0.2.12", &["get-directories"]),
+    (
+        "wasi:cli/environment@0.2.12",
+        &["get-environment", "get-arguments", "initial-cwd"],
+    ),
+    ("wasi:cli/exit@0.2.12", &["exit", "exit-with-code"]),
+    ("wasi:cli/stdin@0.2.12", &["get-stdin"]),
+    ("wasi:cli/stdout@0.2.12", &["get-stdout"]),
+    ("wasi:cli/stderr@0.2.12", &["get-stderr"]),
+    (
+        "wasi:cli/terminal-input@0.2.12",
+        &["[resource-drop]terminal-input"],
+    ),
+    (
+        "wasi:cli/terminal-output@0.2.12",
+        &["[resource-drop]terminal-output"],
+    ),
+    ("wasi:cli/terminal-stdin@0.2.12", &["get-terminal-stdin"]),
+    ("wasi:cli/terminal-stdout@0.2.12", &["get-terminal-stdout"]),
+    ("wasi:cli/terminal-stderr@0.2.12", &["get-terminal-stderr"]),
 ];
 
+/// One interface's functions kobako links, by their WIT names.
+type Import = (InterfaceId, Vec<&'static str>);
+
 /// The host type each WIT resource's handle stands for, as `bindgen!` takes
-/// `with:`, keyed by interface and resource name. A resource of an interface
-/// `IMPORTS` does not name gets its handle alone, since preview1 holds it
-/// before any guest links its functions.
+/// `with:`, keyed by interface and resource name.
 const WITH: &[(&str, &str, &str)] = &[
     ("wasi:io/error@0.2.12", "error", "io::Error"),
     ("wasi:io/poll@0.2.12", "pollable", "io::Pollable"),
@@ -207,7 +269,22 @@ const WITH: &[(&str, &str, &str)] = &[
     (
         "wasi:filesystem/types@0.2.12",
         "descriptor",
-        "filesystem::File",
+        "io::SharedFile",
+    ),
+    (
+        "wasi:filesystem/types@0.2.12",
+        "directory-entry-stream",
+        "filesystem::DirectoryEntryStream",
+    ),
+    (
+        "wasi:cli/terminal-input@0.2.12",
+        "terminal-input",
+        "cli::Terminal",
+    ),
+    (
+        "wasi:cli/terminal-output@0.2.12",
+        "terminal-output",
+        "cli::Terminal",
     ),
     ("wasi:sockets/network@0.2.12", "network", "sockets::Network"),
     (
@@ -279,6 +356,7 @@ const WITH: &[(&str, &str, &str)] = &[
 /// error or traps through one `?`.
 const TRAPPABLE: &[(&str, &str, &str)] = &[
     ("wasi:io/streams@0.2.12", "stream-error", "StreamError"),
+    ("wasi:filesystem/types@0.2.12", "error-code", "FsError"),
     ("wasi:sockets/network@0.2.12", "error-code", "SocketError"),
     ("wasi:http/types@0.2.12", "error-code", "HttpError"),
     ("wasi:http/types@0.2.12", "header-error", "HeaderError"),
@@ -298,62 +376,51 @@ pub fn generate(wit: &Path) -> anyhow::Result<String> {
     for package in PACKAGES {
         resolve.push_file(wit.join(package))?;
     }
-    let package = resolve.push_str("world.wit", WORLD)?;
-    let world = resolve.select_world(&[package], Some("guest"))?;
-    let mut sizes = SizeAlign::default();
-    sizes.fill(&resolve, world)?;
-
-    let imports = IMPORTS
-        .iter()
-        .map(|(name, functions)| {
-            let id = resolve
-                .interfaces
-                .iter()
-                .find(|(id, _)| resolve.id_of(*id).as_deref() == Some(*name))
-                .map(|(id, _)| id)
-                .ok_or_else(|| anyhow::anyhow!("{name} is not in the vendored WIT"))?;
-            let found = functions_of(&resolve, id, functions).count()
-                + resources_of(&resolve, id, functions).count();
-            if found != functions.len() {
-                return Err(anyhow::anyhow!("{name} lacks a function IMPORTS names"));
-            }
-            match resources_of(&resolve, id, functions)
-                .find(|(r, _)| host_by_resource(name, r).is_none())
-            {
-                Some((r, _)) => Err(anyhow::anyhow!("WITH names no host type for {name} {r}")),
-                None => Ok((id, *functions)),
-            }
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let imports = resolve_imports(&resolve, IMPORTS.iter())?;
 
     let mut out = String::new();
     out.push_str("// Generated by build.rs from wit/deps; do not edit.\n\n");
     for (id, _) in &imports {
         write_types(&resolve, *id, &mut out);
     }
-    for (interface, resources) in handles_unimported() {
+    write_host_trait(&resolve, &imports, &mut out);
+    component::write_component_linker(&resolve, &imports, &mut out);
+    Ok(out)
+}
+
+/// Each interface `lists` names, once, with every function the lists name
+/// for it; an interface, a function, or a resource's host type the vendored
+/// WIT or `WITH` lacks fails the build.
+fn resolve_imports<'a>(
+    resolve: &Resolve,
+    lists: impl Iterator<Item = &'a (&'static str, &'static [&'static str])>,
+) -> anyhow::Result<Vec<Import>> {
+    let mut imports: Vec<(&str, Import)> = Vec::new();
+    for (name, functions) in lists {
         let id = resolve
             .interfaces
             .iter()
-            .find(|(id, _)| resolve.id_of(*id).as_deref() == Some(interface))
+            .find(|(id, _)| resolve.id_of(*id).as_deref() == Some(*name))
             .map(|(id, _)| id)
-            .ok_or_else(|| anyhow::anyhow!("{interface} is not in the vendored WIT"))?;
-        let _ = writeln!(
-            out,
-            "#[allow(dead_code)]\npub mod {} {{",
-            module_of(&resolve, id)
-        );
-        for (resource, host) in resources {
-            if !resolve.interfaces[id].types.contains_key(resource) {
-                return Err(anyhow::anyhow!("{interface} has no resource {resource}"));
-            }
-            write_handle(&to_camel(resource), host, &mut out);
+            .ok_or_else(|| anyhow::anyhow!("{name} is not in the vendored WIT"))?;
+        match imports.iter_mut().find(|(n, _)| n == name) {
+            Some((_, (_, names))) => names.extend_from_slice(functions),
+            None => imports.push((name, (id, functions.to_vec()))),
         }
-        out.push_str("}\n\n");
     }
-    write_host_trait(&resolve, &imports, &mut out);
-    write_linker(&resolve, world, &sizes, &imports, &mut out);
-    Ok(out)
+    for (name, (id, functions)) in &imports {
+        let found = functions_of(resolve, *id, functions).count()
+            + resources_of(resolve, *id, functions).count();
+        if found != functions.len() {
+            return Err(anyhow::anyhow!("{name} lacks a function the imports name"));
+        }
+        if let Some((r, _)) =
+            resources_of(resolve, *id, functions).find(|(r, _)| host_by_resource(name, r).is_none())
+        {
+            return Err(anyhow::anyhow!("WITH names no host type for {name} {r}"));
+        }
+    }
+    Ok(imports.into_iter().map(|(_, import)| import).collect())
 }
 
 /// The host type `WITH` names for `interface`'s `resource`.
@@ -361,22 +428,6 @@ fn host_by_resource(interface: &str, resource: &str) -> Option<&'static str> {
     WITH.iter()
         .find(|(i, r, _)| *i == interface && *r == resource)
         .map(|(_, _, host)| *host)
-}
-
-/// Each interface `WITH` names that `IMPORTS` does not, with its resources
-/// and their host types.
-fn handles_unimported() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
-    let mut found: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
-    for (interface, resource, host) in WITH {
-        if IMPORTS.iter().any(|(name, _)| name == interface) {
-            continue;
-        }
-        match found.iter_mut().find(|(name, _)| name == interface) {
-            Some((_, resources)) => resources.push((resource, host)),
-            None => found.push((interface, vec![(resource, host)])),
-        }
-    }
-    found
 }
 
 /// A resource's handle, the index the resource table holds it under, bound
@@ -524,16 +575,34 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
     let wit_name = resolve.id_of(id).expect("a named interface");
     for (wit, ty) in &interface.types {
         let name = to_camel(wit);
+        // A type carrying a handle lowers through its `lowered` twin instead.
+        let lowers = !component::has_handle(resolve, &Type::Id(*ty));
+        let derive = |kind: &str| {
+            if lowers {
+                component::derives(kind)
+            } else {
+                String::new()
+            }
+        };
+        let named = |wit: &str| {
+            if lowers {
+                component::named(wit)
+            } else {
+                String::new()
+            }
+        };
         match &resolve.types[*ty].kind {
             TypeDefKind::Record(record) => {
                 let _ = writeln!(
                     out,
-                    "#[derive(Clone, Debug, PartialEq)]\npub struct {name} {{"
+                    "#[derive(Clone, Debug, PartialEq)]\n{}pub struct {name} {{",
+                    derive("record")
                 );
                 for field in &record.fields {
                     let _ = writeln!(
                         out,
-                        "pub {}: {},",
+                        "{}pub {}: {},",
+                        named(&field.name),
                         to_snake(&field.name),
                         to_rust_type(resolve, &field.ty)
                     );
@@ -543,9 +612,11 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
             TypeDefKind::Variant(variant) => {
                 let _ = writeln!(
                     out,
-                    "#[derive(Clone, Debug, PartialEq)]\npub enum {name} {{"
+                    "#[derive(Clone, Debug, PartialEq)]\n{}pub enum {name} {{",
+                    derive("variant")
                 );
                 for case in &variant.cases {
+                    out.push_str(&named(&case.name));
                     match &case.ty {
                         Some(ty) => {
                             let _ = writeln!(
@@ -565,12 +636,25 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
             TypeDefKind::Enum(enum_) => {
                 let _ = writeln!(
                     out,
-                    "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum {name} {{"
+                    "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n{}#[repr(u8)]\npub enum {name} {{",
+                    derive("enum")
                 );
                 for case in &enum_.cases {
-                    let _ = writeln!(out, "{},", to_camel(&case.name));
+                    let _ = writeln!(out, "{}{},", named(&case.name), to_camel(&case.name));
                 }
                 out.push_str("}\n");
+            }
+            TypeDefKind::Flags(flags) => {
+                let _ = writeln!(out, "wasmtime::component::flags! {{\n{name} {{");
+                for flag in &flags.flags {
+                    let _ = writeln!(
+                        out,
+                        "{}const {};",
+                        component::named(&flag.name),
+                        to_snake(&flag.name).to_uppercase()
+                    );
+                }
+                out.push_str("}\n}\n");
             }
             TypeDefKind::Resource => match host_by_resource(&wit_name, wit) {
                 Some(host) => write_handle(&name, host, out),
@@ -591,6 +675,7 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
             }
         }
     }
+    component::write_lowered(resolve, id, out);
     out.push_str("}\n\n");
 }
 
@@ -695,6 +780,19 @@ impl Trappable {
             to_snake(def.name.as_deref().expect("a named error"))
         )
     }
+
+    /// The call converting `err` on `host`, through the trait that declares
+    /// the method, since two packages may name an interface alike.
+    fn convert_call_of(&self, resolve: &Resolve, host: &str) -> String {
+        let TypeOwner::Interface(owner) = resolve.types[self.error].owner else {
+            unreachable!("a trappable error belongs to an interface");
+        };
+        format!(
+            "<T as {ROOT}::{}>::{}({host}, err)?",
+            package_trait_of(resolve, owner),
+            self.convert_method_of(resolve)
+        )
+    }
 }
 
 /// The trait one WIT package's imports are answered through, as `IoHost` for
@@ -709,7 +807,7 @@ fn package_trait_of(resolve: &Resolve, id: InterfaceId) -> String {
 /// The traits the Wasm Driver implements, one per WIT package and one method
 /// per import, and `Host`, which every one of them makes. No method has a
 /// default, so an import without an answer does not compile.
-fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: &mut String) {
+fn write_host_trait(resolve: &Resolve, imports: &[Import], out: &mut String) {
     let mut traits = Vec::<String>::new();
     for (id, _) in imports {
         let name = package_trait_of(resolve, *id);
@@ -721,7 +819,7 @@ fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: 
         let package = imports
             .iter()
             .filter(|(id, _)| package_trait_of(resolve, *id) == *name)
-            .copied()
+            .cloned()
             .collect::<Vec<_>>();
         let _ = writeln!(
             out,
@@ -735,7 +833,7 @@ fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: 
         out,
         "pub trait Host: {} {{\n\
          /// The trap a call ends the run with once it answered, if the run is to\n\
-         /// stop there, as each preview1 call does.\n\
+         /// stop there, as Linux checks on leaving each syscall.\n\
          fn syscall_exit_to_user_mode(&self) -> Option<wasmtime::Error>;\n\
          /// `handle`, once the guest holds it as its kind; any other traps as it\n\
          /// is lifted, before the host is asked, as wasmtime lifts a resource.\n\
@@ -748,7 +846,7 @@ fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: 
     );
 }
 
-fn write_package_methods(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: &mut String) {
+fn write_package_methods(resolve: &Resolve, imports: &[Import], out: &mut String) {
     for (id, names) in imports {
         for func in functions_of(resolve, *id, names) {
             let params = func
@@ -796,8 +894,8 @@ fn write_package_methods(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], 
 /// and an interface of `package` declares.
 fn write_convert_methods(
     resolve: &Resolve,
-    imports: &[(InterfaceId, &[&str])],
-    package: &[(InterfaceId, &[&str])],
+    imports: &[Import],
+    package: &[Import],
     out: &mut String,
 ) {
     let mut written = Vec::<TypeId>::new();
@@ -818,552 +916,6 @@ fn write_convert_methods(
                 trappable.host,
                 type_path_of(resolve, trappable.error),
             );
-        }
-    }
-}
-
-fn to_core_type(ty: &WasmType) -> &'static str {
-    match ty {
-        WasmType::I32 => "i32",
-        // A guest address or length, as wasmtime reads a Wasm `i32` into.
-        WasmType::Pointer | WasmType::Length => "u32",
-        WasmType::I64 | WasmType::PointerOrI64 => "i64",
-        other => unreachable!("no import kobako answers carries {other:?}"),
-    }
-}
-
-/// `add_to_linker`, linking every import under its interface's module.
-fn write_linker(
-    resolve: &Resolve,
-    world: WorldId,
-    sizes: &SizeAlign,
-    imports: &[(InterfaceId, &[&str])],
-    out: &mut String,
-) {
-    out.push_str(
-        "#[allow(unused_mut, unused_variables, clippy::all)]\n\
-         pub fn add_to_linker<T: Host + 'static>(linker: &mut wasmtime::Linker<T>) -> wasmtime::Result<()> {\n",
-    );
-    for (id, names) in imports {
-        let module = resolve.id_of(*id).expect("a named interface");
-        for func in functions_of(resolve, *id, names) {
-            let sig = resolve.wasm_signature(world, abi::AbiVariant::GuestImport, func);
-            let params = sig
-                .params
-                .iter()
-                .enumerate()
-                .map(|(i, ty)| format!(", arg{i}: {}", to_core_type(ty)))
-                .collect::<String>();
-            let result = match sig.results.as_slice() {
-                [] => "()".to_string(),
-                [one] => to_core_type(one).to_string(),
-                _ => unreachable!("a core import answers at most one value"),
-            };
-            let mut body = FunctionBody::new(resolve, sizes, *id, func);
-            // The answer lands in the return area the guest's last argument
-            // names, checked once the call returns, as the Canonical ABI does.
-            if let (Some(answer), true) = (&func.result, sig.retptr) {
-                body.return_area = Some(format!(
-                    "crate::preview2::abi::ensure_return_area(&mut caller, arg{}, {}, {})?;\n",
-                    sig.params.len() - 1,
-                    sizes.size(answer).size_wasm32(),
-                    sizes.align(answer).align_wasm32()
-                ));
-            }
-            abi::call(
-                resolve,
-                world,
-                abi::AbiVariant::GuestImport,
-                LiftLower::LiftArgsLowerResults,
-                func,
-                &mut body,
-                false,
-            );
-            let _ = writeln!(
-                out,
-                "linker.func_wrap({module:?}, {:?}, |mut caller: wasmtime::Caller<'_, T>{params}| \
-                 -> wasmtime::Result<{result}> {{\n\
-                 let mut fuel = crate::preview2::abi::Fuel::new(&mut caller);\n{}}})?;",
-                func.name, body.src
-            );
-        }
-        for (name, ty) in resources_of(resolve, *id, names) {
-            let interface = to_snake(resolve.interfaces[*id].name.as_deref().expect("named"));
-            let _ = writeln!(
-                out,
-                "linker.func_wrap({module:?}, \"[resource-drop]{name}\", \
-                 |mut caller: wasmtime::Caller<'_, T>, handle: u32| -> wasmtime::Result<()> {{ \
-                 caller.data_mut().{interface}_{}_drop({}(handle))?; \
-                 caller.data().syscall_exit_to_user_mode().map_or(Ok(()), Err) }})?;",
-                to_snake(name),
-                type_path_of(resolve, ty)
-            );
-        }
-    }
-    out.push_str("Ok(())\n}\n");
-}
-
-/// One import's body, as the Canonical ABI walks it.
-struct FunctionBody<'a> {
-    resolve: &'a Resolve,
-    sizes: &'a SizeAlign,
-    method: String,
-    /// The `convert_<error>` method a trappable answer passes through.
-    convert: Option<String>,
-    /// The check of the return area an answer lands in, made once the call
-    /// returns.
-    return_area: Option<String>,
-    src: String,
-    blocks: Vec<String>,
-    stack: Vec<String>,
-    tmp: usize,
-}
-
-impl<'a> FunctionBody<'a> {
-    fn new(resolve: &'a Resolve, sizes: &'a SizeAlign, id: InterfaceId, func: &Function) -> Self {
-        Self {
-            resolve,
-            sizes,
-            method: to_method_name(resolve, id, func),
-            convert: Trappable::of(resolve, func).map(|t| t.convert_method_of(resolve)),
-            return_area: None,
-            src: String::new(),
-            blocks: Vec::new(),
-            stack: Vec::new(),
-            tmp: 0,
-        }
-    }
-
-    fn tmp(&mut self) -> String {
-        self.tmp += 1;
-        format!("t{}", self.tmp)
-    }
-
-    /// Bind `expr` to a fresh name, so each operand is read once.
-    fn bind(&mut self, expr: &str) -> String {
-        let name = self.tmp();
-        let _ = writeln!(self.src, "let {name} = {expr};");
-        name
-    }
-
-    fn take_blocks(&mut self, count: usize) -> Vec<String> {
-        self.blocks.drain(self.blocks.len() - count..).collect()
-    }
-
-    fn rust_type_of(&self, id: TypeId) -> String {
-        to_rust_type(self.resolve, &Type::Id(id))
-    }
-
-    fn size_of(&self, element: &Type) -> usize {
-        self.sizes.size(element).size_wasm32()
-    }
-
-    fn align_of(&self, element: &Type) -> usize {
-        self.sizes.align(element).align_wasm32()
-    }
-}
-
-fn to_offset(offset: &ArchitectureSize) -> usize {
-    offset.size_wasm32()
-}
-
-impl Bindgen for FunctionBody<'_> {
-    type Operand = String;
-
-    fn emit(
-        &mut self,
-        resolve: &Resolve,
-        inst: &Instruction<'_>,
-        operands: &mut Vec<String>,
-        results: &mut Vec<String>,
-    ) {
-        let abi = "crate::preview2::abi";
-        match inst {
-            Instruction::GetArg { nth } => results.push(format!("arg{nth}")),
-            Instruction::I32Const { val } => results.push(format!("{val}i32")),
-            Instruction::I32Load { offset: o } => {
-                let e = format!(
-                    "{abi}::load::<i32>(&mut caller, {}, {})?",
-                    operands[0],
-                    to_offset(o)
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::PointerLoad { offset: o } | Instruction::LengthLoad { offset: o } => {
-                let e = format!(
-                    "{abi}::load::<u32>(&mut caller, {}, {})?",
-                    operands[0],
-                    to_offset(o)
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::I32Load8U { offset: o } => {
-                let e = format!(
-                    "({abi}::load::<u8>(&mut caller, {}, {})? as i32)",
-                    operands[0],
-                    to_offset(o)
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::I32Load16U { offset: o } => {
-                let e = format!(
-                    "({abi}::load::<u16>(&mut caller, {}, {})? as i32)",
-                    operands[0],
-                    to_offset(o)
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::I32Store { offset: o } => {
-                let _ = writeln!(
-                    self.src,
-                    "{abi}::store::<i32>(&mut caller, {}, {}, {})?;",
-                    operands[1],
-                    to_offset(o),
-                    operands[0]
-                );
-            }
-            Instruction::PointerStore { offset: o } | Instruction::LengthStore { offset: o } => {
-                let _ = writeln!(
-                    self.src,
-                    "{abi}::store::<u32>(&mut caller, {}, {}, {})?;",
-                    operands[1],
-                    to_offset(o),
-                    operands[0]
-                );
-            }
-            Instruction::I32Store8 { offset: o } => {
-                let _ = writeln!(
-                    self.src,
-                    "{abi}::store::<u8>(&mut caller, {}, {}, {} as u8)?;",
-                    operands[1],
-                    to_offset(o),
-                    operands[0]
-                );
-            }
-            Instruction::I32Store16 { offset: o } => {
-                let _ = writeln!(
-                    self.src,
-                    "{abi}::store::<u16>(&mut caller, {}, {}, {} as u16)?;",
-                    operands[1],
-                    to_offset(o),
-                    operands[0]
-                );
-            }
-            Instruction::I64Store { offset: o } => {
-                let _ = writeln!(
-                    self.src,
-                    "{abi}::store::<i64>(&mut caller, {}, {}, {})?;",
-                    operands[1],
-                    to_offset(o),
-                    operands[0]
-                );
-            }
-            Instruction::I64FromU64 => results.push(format!("({} as i64)", operands[0])),
-            Instruction::I32FromU32 | Instruction::I32FromU16 | Instruction::I32FromU8 => {
-                results.push(format!("({} as i32)", operands[0]))
-            }
-            Instruction::U8FromI32 => results.push(format!("({} as u8)", operands[0])),
-            Instruction::U16FromI32 => results.push(format!("({} as u16)", operands[0])),
-            Instruction::U32FromI32 => results.push(format!("({} as u32)", operands[0])),
-            Instruction::U64FromI64 => results.push(format!("({} as u64)", operands[0])),
-            Instruction::I32FromBool => results.push(format!("({} as i32)", operands[0])),
-            Instruction::BoolFromI32 => results.push(format!("({} != 0)", operands[0])),
-            Instruction::ListCanonLift { element, .. } => {
-                let e = format!(
-                    "{abi}::load_list::<{}>(&mut caller, &mut fuel, {}, {})?",
-                    to_rust_type(resolve, element),
-                    operands[0],
-                    operands[1]
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::StringLift => {
-                let e = format!(
-                    "{abi}::load_string(&mut caller, &mut fuel, {}, {})?",
-                    operands[0], operands[1]
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::ListCanonLower { element, .. } => {
-                let (ptr, len) = (self.tmp(), self.tmp());
-                let _ = writeln!(
-                    self.src,
-                    "let ({ptr}, {len}) = {abi}::store_list::<{}>(&mut caller, &{}, {})?;",
-                    to_rust_type(resolve, element),
-                    operands[0],
-                    self.align_of(element)
-                );
-                results.push(ptr);
-                results.push(len);
-            }
-            Instruction::StringLower { .. } => {
-                let (ptr, len) = (self.tmp(), self.tmp());
-                let _ = writeln!(
-                    self.src,
-                    "let ({ptr}, {len}) = {abi}::store_list::<u8>(&mut caller, {}.as_bytes(), 1)?;",
-                    operands[0]
-                );
-                results.push(ptr);
-                results.push(len);
-            }
-            Instruction::ListLift { element, .. } => {
-                let block = self.take_blocks(1).remove(0);
-                let (size, align) = (self.size_of(element), self.align_of(element));
-                let (list, len) = (self.tmp(), self.tmp());
-                let _ = writeln!(
-                    self.src,
-                    "let {len} = {abi}::checked_list_len(&mut caller, {ptr}, {given}, {size}, {align})?;\n\
-                     fuel.spend({len}, {size})?;\n\
-                     let mut {list} = Vec::with_capacity({len});\n\
-                     for i in 0..{given} {{ let base = {ptr}.wrapping_add(i * {size}); {list}.push({block}); }}",
-                    ptr = operands[0],
-                    given = operands[1],
-                );
-                results.push(list);
-            }
-            Instruction::ListLower { element, .. } => {
-                let block = self.take_blocks(1).remove(0);
-                let (size, align) = (self.size_of(element), self.align_of(element));
-                let (ptr, len) = (self.tmp(), self.tmp());
-                let _ = writeln!(
-                    self.src,
-                    "let {len} = {abi}::to_guest_len({list}.len())?;\n\
-                     let {ptr} = {abi}::realloc(&mut caller, {abi}::to_guest_len({list}.len() * {size})?, {align})?;\n\
-                     for (i, e) in (0..{len}).zip({list}) {{ let base = {ptr}.wrapping_add(i * {size}); {block}; }}",
-                    list = operands[0],
-                );
-                results.push(ptr);
-                results.push(len);
-            }
-            Instruction::IterElem { .. } => results.push("e".into()),
-            Instruction::IterBasePointer => results.push("base".into()),
-            Instruction::RecordLift { record, ty, .. } => {
-                let fields = record
-                    .fields
-                    .iter()
-                    .zip(operands.iter())
-                    .map(|(f, op)| format!("{}: {op}", to_snake(&f.name)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let e = format!("{} {{ {fields} }}", self.rust_type_of(*ty));
-                results.push(self.bind(&e));
-            }
-            Instruction::RecordLower { record, ty, .. } => {
-                let names = record.fields.iter().map(|_| self.tmp()).collect::<Vec<_>>();
-                let pattern = record
-                    .fields
-                    .iter()
-                    .zip(&names)
-                    .map(|(f, n)| format!("{}: {n}", to_snake(&f.name)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let _ = writeln!(
-                    self.src,
-                    "let {} {{ {pattern} }} = {};",
-                    self.rust_type_of(*ty),
-                    operands[0]
-                );
-                results.extend(names);
-            }
-            Instruction::TupleLift { .. } => {
-                let e = format!("({},)", operands.join(", "));
-                results.push(self.bind(&e));
-            }
-            Instruction::TupleLower { tuple, .. } => {
-                let names = tuple.types.iter().map(|_| self.tmp()).collect::<Vec<_>>();
-                let _ = writeln!(self.src, "let ({},) = {};", names.join(", "), operands[0]);
-                results.extend(names);
-            }
-            Instruction::HandleLift { handle, .. } => {
-                let (lift, r) = match handle {
-                    Handle::Own(r) => ("take_handle", r),
-                    Handle::Borrow(r) => ("lift_handle", r),
-                };
-                let path = type_path_of(resolve, definition_of(resolve, *r));
-                let lifted = self.bind(&format!(
-                    "caller.data_mut().{lift}({path}({} as u32))?",
-                    operands[0]
-                ));
-                results.push(lifted)
-            }
-            Instruction::HandleLower { .. } => results.push(format!("({}.0 as i32)", operands[0])),
-            Instruction::EnumLift { enum_, ty, .. } => {
-                let name = self.rust_type_of(*ty);
-                let arms = enum_
-                    .cases
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| format!("{i} => {name}::{},", to_camel(&c.name)))
-                    .collect::<String>();
-                let e = format!(
-                    "match {} {{ {arms} _ => return Err({abi}::invalid(\"enum discriminant\")) }}",
-                    operands[0]
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::EnumLower { enum_, ty, .. } => {
-                let name = self.rust_type_of(*ty);
-                let arms = enum_
-                    .cases
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| format!("{name}::{} => {i}i32,", to_camel(&c.name)))
-                    .collect::<String>();
-                results.push(format!("(match {} {{ {arms} }})", operands[0]));
-            }
-            Instruction::VariantPayloadName => results.push("e".into()),
-            Instruction::VariantLift { variant, ty, .. } => {
-                let blocks = self.take_blocks(variant.cases.len());
-                let name = self.rust_type_of(*ty);
-                let arms = variant
-                    .cases
-                    .iter()
-                    .zip(blocks)
-                    .enumerate()
-                    .map(|(i, (c, b))| match c.ty {
-                        Some(_) => format!("{i} => {name}::{}({b}),", to_camel(&c.name)),
-                        None => format!("{i} => {{ {b}; {name}::{} }},", to_camel(&c.name)),
-                    })
-                    .collect::<String>();
-                let e = format!(
-                    "match {} {{ {arms} _ => return Err({abi}::invalid(\"variant discriminant\")) }}",
-                    operands[0]
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::VariantLower {
-                variant,
-                ty,
-                results: types,
-                ..
-            } => {
-                let blocks = self.take_blocks(variant.cases.len());
-                let name = self.rust_type_of(*ty);
-                let arms = variant
-                    .cases
-                    .iter()
-                    .zip(blocks)
-                    .map(|(c, b)| match c.ty {
-                        Some(_) => format!("{name}::{}(e) => {b},", to_camel(&c.name)),
-                        None => format!("{name}::{} => {b},", to_camel(&c.name)),
-                    })
-                    .collect::<String>();
-                self.lower_match(&operands[0], &arms, types.len(), results);
-            }
-            Instruction::OptionLift { .. } => {
-                let blocks = self.take_blocks(2);
-                let e = format!(
-                    "match {} {{ 0 => {{ {}; None }}, 1 => Some({}), _ => return Err({abi}::invalid(\"option discriminant\")) }}",
-                    operands[0], blocks[0], blocks[1]
-                );
-                results.push(self.bind(&e));
-            }
-            Instruction::OptionLower { results: types, .. } => {
-                let blocks = self.take_blocks(2);
-                let arms = format!("None => {}, Some(e) => {},", blocks[0], blocks[1]);
-                self.lower_match(&operands[0], &arms, types.len(), results);
-            }
-            Instruction::ResultLower { results: types, .. } => {
-                let blocks = self.take_blocks(2);
-                let arms = format!("Ok(e) => {}, Err(e) => {},", blocks[0], blocks[1]);
-                self.lower_match(&operands[0], &arms, types.len(), results);
-            }
-            Instruction::CallInterface { func, .. } => {
-                let args = operands.join(", ");
-                let call = match &self.convert {
-                    Some(convert) => format!(
-                        "match caller.data_mut().{}({args}) {{ Ok(answer) => Ok(answer), \
-                         Err(err) => Err(caller.data_mut().{convert}(err)?) }}",
-                        self.method
-                    ),
-                    None => format!("caller.data_mut().{}({args})?", self.method),
-                };
-                let answered = match func.result {
-                    Some(_) => Some(self.bind(&call)),
-                    None => {
-                        let _ = writeln!(self.src, "{call};");
-                        None
-                    }
-                };
-                self.src.push_str(
-                    "if let Some(trap) = caller.data().syscall_exit_to_user_mode() { return Err(trap); }\n",
-                );
-                if let Some(check) = self.return_area.take() {
-                    self.src.push_str(&check);
-                }
-                results.extend(answered);
-            }
-            Instruction::Return { amt, .. } => match amt {
-                0 => self.src.push_str("Ok(())\n"),
-                _ => {
-                    let _ = writeln!(self.src, "Ok({})", operands[0]);
-                }
-            },
-            other => unreachable!("no import kobako answers lowers through {other:?}"),
-        }
-    }
-
-    fn return_pointer(&mut self, _size: ArchitectureSize, _align: Alignment) -> String {
-        unreachable!("the guest hands an import its return area")
-    }
-
-    fn push_block(&mut self) {
-        let outer = std::mem::take(&mut self.src);
-        self.stack.push(outer);
-    }
-
-    fn finish_block(&mut self, operands: &mut Vec<String>) {
-        let outer = self.stack.pop().expect("a block was pushed");
-        let inner = std::mem::replace(&mut self.src, outer);
-        let value = match operands.len() {
-            0 => "()".to_string(),
-            1 => operands[0].clone(),
-            _ => format!("({})", operands.join(", ")),
-        };
-        self.blocks.push(format!("{{\n{inner}{value}\n}}"));
-    }
-
-    fn sizes(&self) -> &SizeAlign {
-        self.sizes
-    }
-
-    fn is_list_canonical(&self, _resolve: &Resolve, element: &Type) -> bool {
-        matches!(
-            element,
-            Type::U8
-                | Type::S8
-                | Type::U16
-                | Type::S16
-                | Type::U32
-                | Type::S32
-                | Type::U64
-                | Type::S64
-        )
-    }
-}
-
-impl FunctionBody<'_> {
-    /// Lower a value through `arms`, each arm a block answering `count` core
-    /// values.
-    fn lower_match(&mut self, op: &str, arms: &str, count: usize, results: &mut Vec<String>) {
-        match count {
-            0 => {
-                let _ = writeln!(self.src, "match {op} {{ {arms} }};");
-            }
-            1 => {
-                let name = self.tmp();
-                let _ = writeln!(self.src, "let {name} = match {op} {{ {arms} }};");
-                results.push(name);
-            }
-            n => {
-                let names = (0..n).map(|_| self.tmp()).collect::<Vec<_>>();
-                let _ = writeln!(
-                    self.src,
-                    "let ({}) = match {op} {{ {arms} }};",
-                    names.join(", ")
-                );
-                results.extend(names);
-            }
         }
     }
 }
