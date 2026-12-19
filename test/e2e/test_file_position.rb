@@ -35,7 +35,7 @@ class TestE2EFilePosition < Minitest::Test
 
   # @behavior FL-077
   def test_a_directory_opened_as_a_file_keeps_a_position
-    expected = TestPaths.wasip2? ? [0, 0, 0, 3] : ["Errno::EISDIR"] * 4
+    expected = GuestBuild.wasip2? ? [0, 0, 0, 3] : ["Errno::EISDIR"] * 4
     assert_equal expected, sandbox.eval(DIRECTORY).value,
                  "File#seek(0), #rewind, #pos, and #pos = 3 on a directory opened as a File must answer " \
                  "#{expected}"

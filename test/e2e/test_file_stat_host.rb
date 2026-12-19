@@ -78,7 +78,7 @@ class TestE2EFileStatHost < Minitest::Test
   def test_a_block_device_reads_as_itself
     device = Dir["/dev/*"].find { |path| File.blockdev?(path) }
     skip "this host has no block device" unless device
-    expected = TestPaths.wasip2? ? ["blockSpecial", true, false] : ["unknown", false, false]
+    expected = GuestBuild.wasip2? ? ["blockSpecial", true, false] : ["unknown", false, false]
     stat = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/dev", Kobako::Filesystem::Bind.new("/dev"))
                           .eval(format(BLOCK_DEVICE, path: device))
 

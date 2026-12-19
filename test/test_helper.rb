@@ -27,6 +27,7 @@ require "stringio"
 
 require "minitest/autorun"
 require_relative "support/paths"
+require_relative "support/guest_build"
 
 # A run of the suite on another build drives it from a Sandbox built with no
 # +wasm_path+ too, so one switch moves every Guest Binary the suite drives.

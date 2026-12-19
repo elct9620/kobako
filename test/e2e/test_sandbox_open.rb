@@ -421,7 +421,7 @@ class TestE2ESandboxOpenStatus < Minitest::Test
 
   # @behavior PS-020
   def test_an_exit_bang_status_of_126_or_more_ends_the_process_with_it
-    if TestPaths.wasip2?
+    if GuestBuild.wasip2?
       assert_equal 126, converse(["-e", "exit!(126)"])[2].exitstatus,
                    "Sandbox#open of exit!(126) must end with exit status 126, as ruby does"
     else
