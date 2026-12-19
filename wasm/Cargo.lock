@@ -255,6 +255,7 @@ name = "kobako-io"
 version = "0.26.0"
 dependencies = [
  "beni",
+ "bitflags",
  "iri-string",
  "wit-bindgen-rust-macro",
 ]
