@@ -512,7 +512,7 @@ pub(crate) fn write(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! Witness that renumbering onto an open file closes it as `fd_close`
     //! does, so its Filesystem learns of the close and may refuse it.
     use std::sync::Arc;
@@ -745,10 +745,11 @@ mod tests {
 
     /// A directory holding at every name an entry of the kind it names, whose
     /// open answers what its function makes.
-    struct Holds(FileType, fn() -> Box<dyn FileOperations>);
+    pub(crate) struct Holds(FileType, fn() -> Box<dyn FileOperations>);
 
     /// A directory holding a file its Filesystem refuses to close.
-    const HOLDS_REFUSES_CLOSE: Holds = Holds(FileType::RegFile, || Box::new(RefusesClose));
+    pub(crate) const HOLDS_REFUSES_CLOSE: Holds =
+        Holds(FileType::RegFile, || Box::new(RefusesClose));
 
     impl kobako_runtime::filesystem::FileSystemType for Holds {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), kobako_runtime::Errno> {
@@ -1295,7 +1296,7 @@ mod tests {
     }
 
     /// A directory listing `ok` and then `bad`, whatever `bad` is.
-    struct ListsNames(&'static str);
+    pub(crate) struct ListsNames(pub(crate) &'static str);
 
     impl kobako_runtime::filesystem::FileSystemType for ListsNames {
         fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), kobako_runtime::Errno> {

@@ -3,12 +3,13 @@
 //! refusals the runtime answers before the Filesystem is asked.
 
 mod descriptors;
+mod files;
 mod refusals;
 mod walks;
 
 use std::sync::Arc;
 
-use kobako_runtime::filesystem::{FileSystemType, Filesystem, Tmpfs};
+use kobako_runtime::filesystem::{Bind, FileSystemType, Filesystem, Overlay, Tmpfs};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
@@ -17,14 +18,15 @@ use kobako_runtime::security::SecurityOperations;
 use wasmtime::Store;
 
 use super::bindings::wasi_filesystem_types_0_2_12::{
-    Descriptor, DescriptorFlags, DescriptorStat, ErrorCode, OpenFlags, PathFlags,
+    Advice, Descriptor, DescriptorFlags, DescriptorStat, ErrorCode, OpenFlags, PathFlags,
 };
 use super::bindings::FilesystemHost;
 use super::IntoAnswer;
 use crate::cache::load_engine;
 use crate::config::Config;
 use crate::invocation::Invocation;
-use crate::preview1::mount_view::{contents, grant, host, AllowsAll, Refuses};
+use crate::preview1::mount_view::{contents, grant, host, AllowsAll, LinkedBeneath, Refuses};
+use crate::preview1::testing::{symlink, HostDir};
 use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 use crate::wasi::Wasi;
 
@@ -123,6 +125,22 @@ impl Guest {
         self.open_at(root, PathFlags::SYMLINK_FOLLOW, path, open_flags, flags)
     }
 
+    /// Open `path` from the root, following no link at its end.
+    pub(crate) fn open_nofollow(
+        &mut self,
+        path: &str,
+        open_flags: OpenFlags,
+        flags: DescriptorFlags,
+    ) -> Result<Descriptor, ErrorCode> {
+        let root = self.root();
+        self.open_at(root, PathFlags::empty(), path, open_flags, flags)
+    }
+
+    /// Open `dir` from the root as a directory to read, following no link.
+    pub(crate) fn open_dir(&mut self) -> Result<Descriptor, ErrorCode> {
+        self.open_nofollow("dir", OpenFlags::DIRECTORY, DescriptorFlags::READ)
+    }
+
     /// What the file at `path` holds, opened to read from the root.
     pub(crate) fn read_file(&mut self, path: &str) -> Result<Vec<u8>, ErrorCode> {
         let file = self.open(path, OpenFlags::empty(), DescriptorFlags::READ)?;
@@ -157,6 +175,45 @@ impl Guest {
             .types_descriptor_write(file, bytes.to_vec(), offset)
             .into_answer()
             .expect("write must answer the guest")
+    }
+
+    pub(crate) fn set_size(&mut self, file: Descriptor, size: u64) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_set_size(file, size)
+            .into_answer()
+            .expect("set-size must answer the guest")
+    }
+
+    pub(crate) fn advise(
+        &mut self,
+        file: Descriptor,
+        offset: u64,
+        length: u64,
+    ) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_advise(file, offset, length, Advice::Normal)
+            .into_answer()
+            .expect("advise must answer the guest")
+    }
+
+    pub(crate) fn sync(&mut self, file: Descriptor) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_sync(file)
+            .into_answer()
+            .expect("sync must answer the guest")
+    }
+
+    pub(crate) fn stat(&mut self, this: Descriptor) -> Result<DescriptorStat, ErrorCode> {
+        self.host()
+            .types_descriptor_stat(this)
+            .into_answer()
+            .expect("stat must answer the guest")
+    }
+
+    /// What `path` from the root reports, following no link.
+    pub(crate) fn lstat(&mut self, path: &str) -> Result<DescriptorStat, ErrorCode> {
+        let root = self.root();
+        self.stat_at(root, PathFlags::empty(), path)
     }
 
     pub(crate) fn stat_at(
@@ -249,6 +306,41 @@ fn judged(
 
 fn tmpfs_holding(entries: &[(&str, &str)]) -> Arc<Tmpfs> {
     Arc::new(entries.iter().copied().collect())
+}
+
+/// A guest over `host`'s directory as a read-write Bind Mount, or as an
+/// Overlay's lower Bind Layer beneath an empty upper.
+fn beneath(host: &LinkedBeneath, overlay: bool) -> Guest {
+    let directory = Arc::new(Bind::new(&host.0).expect("the host directory must open"));
+    let filesystem: Arc<dyn FileSystemType> = if overlay {
+        Arc::new(
+            Overlay::new(
+                vec![Filesystem::new(directory).expect("the instance must stand")],
+                Some(Filesystem::new(Tmpfs::new()).expect("the instance must stand")),
+            )
+            .expect("an upper over a lower Layer must make a view"),
+        )
+    } else {
+        directory
+    };
+    Guest::new(&[mounted(filesystem, Access::ReadWrite)])
+}
+
+/// A host directory of its own holding `file.txt` as a link to `target`,
+/// made by `make_target`, and a guest handed it as a Bind Mount taking
+/// `access` and `policy`.
+fn mount_link(
+    name: &str,
+    make_target: fn(&std::path::Path),
+    access: Access,
+    policy: Option<Arc<dyn for<'a> Policy<MountRequest<'a>>>>,
+) -> (HostDir, Guest) {
+    let host = HostDir::new(&format!("p2-granted-{name}"));
+    make_target(&host.join("target"));
+    symlink("target", host.join("file.txt"));
+    let directory = Bind::new(&host).expect("the host directory must open");
+    let guest = Guest::new(&[grant(Arc::new(directory), access, policy)]);
+    (host, guest)
 }
 
 // @behavior RT-075
@@ -355,7 +447,7 @@ fn a_policy_cannot_widen_a_mounts_access() {
 #[test]
 fn every_invocation_reaches_the_filesystem_its_mount_holds() {
     let tmpfs = Arc::new(Tmpfs::new());
-    let grants = [mounted(tmpfs.clone(), Access::ReadWrite)];
+    let grants = [mounted(tmpfs, Access::ReadWrite)];
     assert_eq!(
         Guest::new(&grants).write_file("file.txt", b"hello"),
         Ok(5),

@@ -2,7 +2,7 @@
 //! path, the files a Filesystem holds, and the refusals the runtime
 //! answers before the Filesystem is asked.
 
-mod wrap;
+pub(crate) mod wrap;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -45,7 +45,7 @@ pub(crate) fn host<F: FileSystemType>(filesystem: &Arc<F>) -> Path {
 }
 
 /// The names `filesystem`'s root holds, as the host lists them.
-fn host_entries<F: FileSystemType>(filesystem: &Arc<F>) -> Result<Vec<String>, Errno> {
+pub(crate) fn host_entries<F: FileSystemType>(filesystem: &Arc<F>) -> Result<Vec<String>, Errno> {
     let mount = Mount::new(
         "/data",
         Filesystem::new(filesystem.clone()).expect("the instance must stand"),
@@ -711,7 +711,7 @@ pub(crate) fn contents(root: &Path, path: &str) -> Option<Vec<u8>> {
 }
 
 /// Make an empty file at `path`.
-fn overwrite(root: &Path, path: &str) {
+pub(crate) fn overwrite(root: &Path, path: &str) {
     let mut how = OpenHow::default();
     (how.write, how.create) = (true, true);
     assert!(
@@ -935,7 +935,7 @@ fn a_hermetic_guest_tells_entries_apart_by_numbers_of_its_own() {
 }
 
 /// A host directory holding only `a.txt`, which a Bind reads whole to list.
-fn host_dir_with_a_file(name: &str) -> HostDir {
+pub(crate) fn host_dir_with_a_file(name: &str) -> HostDir {
     let dir = HostDir::new(&format!("listing-{name}"));
     std::fs::write(dir.join("a.txt"), "").expect("the host file must be written");
     dir
@@ -991,7 +991,7 @@ fn a_listing_goes_on_over_the_entries_it_began_with() {
 }
 
 /// A root whose listing hands `.` and `..`, then fails as a host read would.
-struct FailsPastTheDots;
+pub(crate) struct FailsPastTheDots;
 
 struct FailsPastTheDotsDir;
 
@@ -1153,7 +1153,7 @@ fn stat_after(
 /// Move `dir` away, its `inner` with it, and make another `dir` holding
 /// an `inner` of its own, so only where the descriptor reaches decides
 /// whether the lookup finds one.
-fn move_and_replace(root: &Path) {
+pub(crate) fn move_and_replace(root: &Path) {
     vfs::filename_renameat2(&prepare_creds(&[], None), root, "dir", root, "moved").unwrap();
     vfs::filename_mkdirat(&prepare_creds(&[], None), root, "dir").unwrap();
     overwrite(root, "dir/inner");
@@ -1299,7 +1299,7 @@ fn a_directory_moved_beneath_another_mount_of_its_instance_is_reached_beneath_a_
 /// to the next one made, and by a fresh number once an open `dir` was
 /// removed.
 #[derive(Default)]
-struct ReusesInodes {
+pub(crate) struct ReusesInodes {
     found: Mutex<Vec<Weak<dyn InodeOperations>>>,
     removed_while_open: AtomicUsize,
 }
@@ -1398,7 +1398,7 @@ fn a_directory_descriptor_holds_its_directory_while_open() {
 
 /// A Tmpfs reporting no identity for anything it holds, as a host whose
 /// stat names no inode.
-struct NamesNoIdentity;
+pub(crate) struct NamesNoIdentity;
 
 impl Hook for NamesNoIdentity {
     fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
@@ -1605,13 +1605,13 @@ fn every_invocation_reaches_the_filesystem_its_mount_holds() {
 /// A Tmpfs holding `file.txt` that counts every change it is asked for,
 /// so a test can tell the runtime refused before asking it.
 #[derive(Default)]
-struct CountsChanges {
-    changes: AtomicUsize,
+pub(crate) struct CountsChanges {
+    pub(crate) changes: AtomicUsize,
 }
 
 impl CountsChanges {
     /// A counter, and a Tmpfs holding `file.txt` it counts the changes of.
-    fn over_file() -> (Arc<Self>, Arc<Wrap<Self>>) {
+    pub(crate) fn over_file() -> (Arc<Self>, Arc<Wrap<Self>>) {
         let counter = Arc::new(Self::default());
         let tmpfs: Tmpfs = [("file.txt", "granted")].into_iter().collect();
         (counter.clone(), Wrap::new(Arc::new(tmpfs), counter))
@@ -1679,7 +1679,7 @@ fn a_directory_beneath_a_mount_with_a_policy_does_not_move() {
 /// A Tmpfs whose files take another writer's `bbb` at their end as one
 /// is written, once the length the write would land at is known and
 /// before it lands, as another invocation sharing the file could.
-struct AppendsMeanwhile;
+pub(crate) struct AppendsMeanwhile;
 
 struct AppendsAhead {
     file: Box<dyn FileOperations>,
@@ -2216,13 +2216,13 @@ fn an_open_following_no_link_refuses_a_link_to_a_directory() {
 }
 
 /// A host directory linked in as `file.txt`, holding `key`.
-fn directory_with_key(target: &std::path::Path) {
+pub(crate) fn directory_with_key(target: &std::path::Path) {
     std::fs::create_dir(target).expect("the host directory must be created");
     write_key(target);
 }
 
 /// Writes `key`, holding `secret`, into `directory`.
-fn write_key(directory: &std::path::Path) {
+pub(crate) fn write_key(directory: &std::path::Path) {
     std::fs::write(directory.join("key"), "secret").expect("the host file must be written");
 }
 
@@ -2331,7 +2331,7 @@ fn a_lookup_that_fails_fails_the_call_beneath_a_policy() {
 
 /// A Tmpfs failing every lookup of `dir` itself, as a host directory
 /// that cannot be read could.
-struct FailsLookingUpDir;
+pub(crate) struct FailsLookingUpDir;
 
 impl Hook for FailsLookingUpDir {
     fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
@@ -2363,11 +2363,11 @@ fn a_step_out_of_a_link_lands_where_it_leads() {
     );
 }
 
-fn tmpfs_with(path: &str, contents: &str) -> Arc<Tmpfs> {
+pub(crate) fn tmpfs_with(path: &str, contents: &str) -> Arc<Tmpfs> {
     Arc::new([(path, contents)].into_iter().collect())
 }
 
-fn file_and_directory() -> Arc<Tmpfs> {
+pub(crate) fn file_and_directory() -> Arc<Tmpfs> {
     Arc::new(
         [("file.txt", "granted"), ("dir/inner", "x")]
             .into_iter()
@@ -2376,7 +2376,7 @@ fn file_and_directory() -> Arc<Tmpfs> {
 }
 
 /// A security module refusing every directory made.
-struct RefusesMkdir;
+pub(crate) struct RefusesMkdir;
 
 impl SecurityOperations for RefusesMkdir {
     fn path_mkdir(&self, _path: SecurityPath<'_>) -> Result<(), Errno> {
@@ -2606,10 +2606,10 @@ fn a_create_of_a_host_file_that_only_reads_opens_it() {
 /// A host directory of the test's own beneath a read-write Bind Mount,
 /// `dir` a link to the directory `real` and `gone` a link to nothing,
 /// removed when it drops.
-struct LinkedHost(HostDir);
+pub(crate) struct LinkedHost(pub(crate) HostDir);
 
 impl LinkedHost {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let host = HostDir::new(name);
         std::fs::create_dir_all(host.join("real/inner")).expect("the host tree must be made");
         super::testing::symlink("real", host.join("dir"));
@@ -2825,7 +2825,7 @@ fn sizing_a_file_opened_only_to_read_answers_by_its_mount_then_as_linux_does() {
 
 /// A Policy allowing every change while keeping each one it is asked.
 #[derive(Default)]
-struct RecordsAsks(std::sync::Mutex<Vec<(String, Access)>>);
+pub(crate) struct RecordsAsks(pub(crate) std::sync::Mutex<Vec<(String, Access)>>);
 
 impl Policy<MountRequest<'_>> for RecordsAsks {
     fn allows(&self, request: &MountRequest<'_>) -> bool {
@@ -2909,7 +2909,7 @@ fn an_open_that_may_create_asks_to_make_the_file_before_it_finds_what_stands() {
 /// A Policy refusing the Mount's root and allowing what lies beneath it,
 /// keeping each path it is asked.
 #[derive(Default)]
-struct RefusesTheRoot(std::sync::Mutex<Vec<String>>);
+pub(crate) struct RefusesTheRoot(pub(crate) std::sync::Mutex<Vec<String>>);
 
 impl Policy<MountRequest<'_>> for RefusesTheRoot {
     fn allows(&self, request: &MountRequest<'_>) -> bool {
@@ -3020,7 +3020,7 @@ const ERRNO_PERM: i32 = 63;
 
 /// A Tmpfs with no operation to make, remove, or move a name, as a NULL in
 /// Linux's `inode_operations`.
-struct ChangesNothing(Arc<dyn InodeOperations>);
+pub(crate) struct ChangesNothing(pub(crate) Arc<dyn InodeOperations>);
 
 impl FileSystemType for ChangesNothing {
     fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
@@ -3477,10 +3477,10 @@ const DIR_SUB_Y: (i32, i32) = (1420, 9);
 /// `twisty`), links leading out of it (`up`, `updir`), links pointing at
 /// nothing out of it (`dangle`) and within it (`nowhere`), and a link
 /// pointing at itself (`loop`).
-struct LinkedBeneath(HostDir);
+pub(crate) struct LinkedBeneath(pub(crate) HostDir);
 
 impl LinkedBeneath {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let host = HostDir::new(&format!("beneath-{name}"));
         std::fs::create_dir_all(host.join("dir/sub/inner"))
             .expect("the host directory must be created");
@@ -3710,7 +3710,10 @@ const PUB_X: (i32, i32) = (1150, 5);
 /// `secret` the first time it is asked, as another writer could between
 /// its judgment and the call.
 #[cfg(unix)]
-struct SwapsWhileAsked(std::path::PathBuf, std::sync::atomic::AtomicBool);
+pub(crate) struct SwapsWhileAsked(
+    pub(crate) std::path::PathBuf,
+    pub(crate) std::sync::atomic::AtomicBool,
+);
 
 #[cfg(unix)]
 impl Policy<MountRequest<'_>> for SwapsWhileAsked {
