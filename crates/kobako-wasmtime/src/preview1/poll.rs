@@ -462,7 +462,6 @@ mod tests {
 
     // Nothing ever makes standard output ready to read, so without the refusal
     // the wait would only end with the invocation.
-    // @behavior RT-285
     #[test]
     fn a_wait_on_what_a_descriptor_never_does_answers_ebadf() {
         assert_eq!(

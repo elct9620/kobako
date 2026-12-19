@@ -704,7 +704,6 @@ mod tests {
         );
     }
 
-    // @behavior RT-177
     #[test]
     fn a_standard_stream_answers_as_a_pipe_does() {
         let mut wasi = standard_streams();
