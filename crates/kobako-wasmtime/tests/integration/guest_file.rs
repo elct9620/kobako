@@ -1008,6 +1008,38 @@ fn a_path_that_is_no_valid_utf8_raises_eilseq() {
     );
 }
 
+/// An open file taking no byte of any write.
+struct TakesNoWrite(Box<dyn FileOperations>);
+
+impl FileOperations for TakesNoWrite {
+    fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
+        self.0.read_iter(iocb, buf)
+    }
+
+    fn write_iter(&mut self, _iocb: &mut Kiocb, _buf: &[u8]) -> Result<usize, Errno> {
+        Ok(0)
+    }
+}
+
+// @behavior FL-112
+#[test]
+fn a_write_the_filesystem_takes_none_of_raises_eio() {
+    let filesystem = WrapsFiles::over_note("", TakesNoWrite);
+    let Some(answer) = run(
+        r#"begin; File.open("/data/note.txt", "w") { |f| f.write("hello") }; rescue Errno::EIO; print "failed"; end; nil"#,
+        &[mount(filesystem, Access::ReadWrite)],
+        Vec::new(),
+    ) else {
+        return;
+    };
+    assert_eq!(
+        answer,
+        Ok("failed".to_string()),
+        "IO#write to a file whose Filesystem takes no byte of a write through the bundled guest must \
+         raise Errno::EIO and let the run go on"
+    );
+}
+
 // @behavior FL-015
 #[test]
 fn a_write_lands_whole_when_the_filesystem_takes_it_in_parts() {
