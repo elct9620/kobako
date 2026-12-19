@@ -1104,13 +1104,14 @@ fn a_truncating_open_beneath_a_read_only_mount_is_refused() {
 
 // @behavior RT-079
 #[test]
-fn a_path_above_a_mounts_root_is_refused() {
+fn a_dotdot_at_the_guests_root_stays_there() {
     let tmpfs: Tmpfs = [("file.txt", "granted")].into_iter().collect();
     let mut guest = Guest::new(&[grant(Arc::new(tmpfs), Access::Read, None)]);
     assert_eq!(
         guest.call("read_file", ABOVE_ROOT),
-        ERRNO_NOTCAPABLE,
-        "a path climbing above a Mount's root through preview1 must answer ENOTCAPABLE"
+        0,
+        "a path climbing above the guest's root through preview1 must open what the root \
+         holds, as Linux's `..` at a task's root stays there"
     );
 }
 
@@ -2298,15 +2299,16 @@ fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
         (answers, kept),
         (
             vec![
-                ([ERRNO_NOTCAPABLE, 0], true),
-                ([ERRNO_NOTCAPABLE, 0], true),
+                ([ERRNO_NOENT, 0], true),
+                ([ERRNO_NOENT, 0], true),
                 ([ERRNO_LOOP, 0], true),
             ],
             true
         ),
         "path_open through a host link out of a Bind, by an absolute or a relative target, \
-         beneath a Mount with a Policy through preview1 must answer NOTCAPABLE, into a loop \
-         ELOOP, and path_unlink_file of each link must remove it"
+         beneath a Mount with a Policy through preview1 must look within the guest's root and \
+         leave the host file alone, into a loop answer ELOOP, and path_unlink_file of each link \
+         must remove it"
     );
 }
 
@@ -3659,11 +3661,11 @@ fn a_create_through_a_dangling_link_beneath_an_opened_directory_makes_its_target
     );
 }
 
-// The link names a file outside the host directory by an absolute path, so
-// the walk refuses it before any host call is made.
+// The link names a file outside the host directory by an absolute host
+// path, which the walk follows from the guest's root, where nothing stands.
 // @behavior RT-143
 #[test]
-fn a_link_leading_out_of_a_mount_escapes_it() {
+fn an_absolute_link_leads_from_the_guests_root() {
     let host = LinkedBeneath::new("mount");
     let beside = HostDir::new("beneath-outside");
     let outside = beside.join("file");
@@ -3672,9 +3674,10 @@ fn a_link_leading_out_of_a_mount_escapes_it() {
     super::testing::symlink(&outside, host.0.join("dir/up"));
     let errno = host.guest(false).call("open_following", DIR_UP);
     assert_eq!(
-        errno, ERRNO_NOTCAPABLE,
-        "an open through preview1 from a Bind Mount's root of a link to a file outside its \
-         host directory must answer ENOTCAPABLE, as an absolute path does"
+        errno, ERRNO_NOENT,
+        "an open through preview1 from the guest's root of an absolute link to a host file \
+         outside a Bind's host directory must follow it from the guest's root, as Linux's \
+         does from a task's root, and answer ENOENT where nothing stands there"
     );
 }
 

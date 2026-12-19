@@ -138,7 +138,7 @@ Which error answers first is fixed at a Linux syscall entry, before the VFS. Eac
 | No times set answers 0 first | `SYSCALL_DEFINE4(utimensat)` |
 | `Escape` answers NOTCAPABLE | witx capability |
 
-A full table answers EMFILE, and a memory limit that holds no more files ENOMEM, whatever the path names. A readlink buffer is a preview1 shape that preview2 lacks. `kobako-runtime` reports a path escaping its descriptor as `Escape`; Linux would answer EXDEV, but preview1 names a capability the guest does not hold.
+A full table answers EMFILE, and a memory limit that holds no more files ENOMEM, whatever the path names. A readlink buffer is a preview1 shape that preview2 lacks. `kobako-runtime` reports a path escaping its descriptor as `Escape`; Linux would answer EXDEV, but preview1 names a capability the guest does not hold. A walk from the guest's root escapes nothing, as at a task's root on Linux. A `..` there stays, and an absolute link leads back to it.
 
 ### Formats and Waits
 
@@ -147,7 +147,7 @@ The remaining judgments shape what a call writes or how long it waits.
 | Judgment | Precedent |
 |---|---|
 | Argument and `filestat` formats | witx encoding |
-| Absolute link target refused | wasi-testsuite |
+| Absolute link target refused beneath a directory other than the root | wasi-testsuite |
 | Waiting on a pipe's other end: BADF | preview1 only |
 | `poll_oneoff` clock wait | Wasm Driver deadline |
 | A read or write moves the first non-empty buffer only | wasmtime-wasi |
