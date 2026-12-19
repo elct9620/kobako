@@ -8,8 +8,6 @@ use std::fs;
 use std::io;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
-#[cfg(target_os = "wasi")]
-use std::os::wasi::ffi::OsStrExt;
 
 /// The `File::Constants` matching flags, with CRuby's values on Linux. A glob
 /// reads only `FNM_NOESCAPE` and `FNM_DOTMATCH`; Linux matches case
@@ -345,11 +343,12 @@ impl Walk<'_> {
     }
 
     fn exists(&self, path: &[u8]) -> bool {
-        fs::symlink_metadata(OsStr::from_bytes(&self.host_path(path))).is_ok()
+        host_os_str(&self.host_path(path)).is_ok_and(|path| fs::symlink_metadata(path).is_ok())
     }
 
     fn is_dir(&self, path: &[u8]) -> bool {
-        fs::metadata(OsStr::from_bytes(&self.host_path(path)))
+        host_os_str(&self.host_path(path))
+            .and_then(fs::metadata)
             .is_ok_and(|metadata| metadata.is_dir())
     }
 
@@ -362,7 +361,7 @@ impl Walk<'_> {
     /// given, as `glob_helper`'s `skipdot` keeps a walk from answering each
     /// directory again as its own `.`.
     fn entries(&mut self, path: &[u8], recursive: bool) -> Vec<(Vec<u8>, bool)> {
-        let listing = match super::read_entries(OsStr::from_bytes(&self.host_path(path))) {
+        let listing = match host_os_str(&self.host_path(path)).and_then(super::read_entries) {
             Ok(listing) => listing,
             Err(err)
                 if matches!(
@@ -463,6 +462,22 @@ impl Walk<'_> {
             self.visit(&child, pending_nodes, true);
         }
     }
+}
+
+/// `path` as `std` takes one. A WASI host names a path in UTF-8 on every
+/// version, so it refuses other bytes with `EILSEQ`, and so does this.
+#[cfg(target_os = "wasi")]
+fn host_os_str(path: &[u8]) -> io::Result<&OsStr> {
+    /// WASI's `ilseq`, which wasi-libc spells `EILSEQ`.
+    const EILSEQ: i32 = 25;
+    std::str::from_utf8(path)
+        .map(OsStr::new)
+        .map_err(|_| io::Error::from_raw_os_error(EILSEQ))
+}
+
+#[cfg(not(target_os = "wasi"))]
+fn host_os_str(path: &[u8]) -> io::Result<&OsStr> {
+    Ok(OsStr::from_bytes(path))
 }
 
 #[cfg(test)]
