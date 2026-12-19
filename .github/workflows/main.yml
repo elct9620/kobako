@@ -102,7 +102,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kobako-wasm
-          path: data/*.wasm
+          path: |
+            data/*.wasm
+            data/wasip2/*.wasm
           retention-days: 1
           if-no-files-found: error
 
@@ -242,6 +244,12 @@ jobs:
         run: Get-Volume | Format-Table DriveLetter, FileSystemType, FileSystemLabel, Size
       - name: Run the host's checks
         run: bundle exec rake check:host
+      # The Guest Binaries built as WASI 0.2 components answer through the
+      # same host; one lane runs the suite on them, as their answers turn
+      # on the guest's build, not the host platform or Ruby.
+      - name: Run the Ruby suite on the WASI 0.2 Guest Binaries
+        if: matrix.os == 'ubuntu-latest' && matrix.ruby == '4.0'
+        run: bundle exec rake test:wasip2
       - name: cargo fmt --check (every workspace)
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '4.0'
         run: |
