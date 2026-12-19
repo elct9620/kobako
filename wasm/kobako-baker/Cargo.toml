@@ -33,7 +33,7 @@ anyhow = "1"
 # the same wasmtime major the kobako host ext drives — the only wizer
 # lineage whose engine accepts the Guest Binary's exception-handling
 # (setjmp/longjmp) instructions.
-wasmtime-wizer = { version = "51.0.0", features = ["wasmtime"] }
+wasmtime-wizer = { version = "51.0.0", features = ["wasmtime", "component-model"] }
 # The engine and the deterministic linker the wizer boots the module
 # against, at the wizer's own wasmtime version.
 wasmtime = "51.0.0"
@@ -43,6 +43,8 @@ pollster = "1.0"
 # The kobako ABI names the deterministic linker answers, spelled where the
 # host and the guest read them.
 kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+# Tells a component from a core module, at the version wasmtime reads both.
+wasmparser = "0.263.0"
 
 [lints.clippy]
 cast_lossless = "warn"
