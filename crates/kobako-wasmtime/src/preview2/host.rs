@@ -4570,4 +4570,333 @@ mod tests {
              answer an error-code"
         );
     }
+
+    /// An invocation at `profile` whose guest calls the host directly.
+    fn invocation(profile: Profile) -> Invocation {
+        let wasi = Wasi::for_invocation(&Config::for_profile(profile), &[], None)
+            .expect("WASI context must build");
+        Invocation::new(wasi)
+    }
+
+    /// A hermetic invocation whose standard streams are `pipes`.
+    fn piped(pipes: kobako_runtime::ChildPipes) -> Invocation {
+        let config = Config::for_profile(Profile::Hermetic);
+        let process = crate::wasi::Process {
+            argv: Vec::new(),
+            pipes,
+        };
+        let wasi = Wasi::for_invocation(&config, &[], Some(process))
+            .unwrap_or_else(|_| panic!("the context must make"));
+        Invocation::new(wasi)
+    }
+
+    // @behavior RT-049
+    #[test]
+    fn permissive_grants_live_ambient_time() {
+        let now = invocation(Profile::Permissive)
+            .wall_clock_now()
+            .expect("the clock answers");
+        let host = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the host clock reads past the epoch")
+            .as_secs();
+        assert!(
+            now.seconds.abs_diff(host) < 60,
+            "wall-clock.now for a permissive guest must read live host time, not {} seconds \
+             past the epoch against the host's {host}",
+            now.seconds
+        );
+    }
+
+    /// Assert that a guest at `profile` finds no preopened directory, no
+    /// environment variable, and no socket it can make.
+    fn assert_grants_no_ambient_resource(profile: Profile) {
+        use super::super::bindings::{CliHost as _, FilesystemHost as _};
+
+        let mut guest = invocation(profile);
+        let preopens = guest
+            .preopens_get_directories()
+            .expect("the preopens answer")
+            .len();
+        let environment = guest
+            .environment_get_environment()
+            .expect("the environment answers");
+        let socket = guest
+            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .into_answer()
+            .expect("create-tcp-socket answers the guest");
+        assert!(
+            preopens == 0
+                && environment.is_empty()
+                && matches!(socket, Err(ErrorCode::AccessDenied)),
+            "a {profile:?} guest must find no directory in wasi:filesystem/preopens, no variable \
+             in wasi:cli/environment, and create-tcp-socket with no Grant answering \
+             access-denied; got {preopens} preopens and {environment:?}"
+        );
+    }
+
+    // @behavior RT-067
+    #[test]
+    fn hermetic_grants_no_ambient_resource() {
+        assert_grants_no_ambient_resource(Profile::Hermetic);
+    }
+
+    // @behavior RT-067
+    #[test]
+    fn permissive_grants_no_ambient_resource() {
+        assert_grants_no_ambient_resource(Profile::Permissive);
+    }
+
+    // A fork copies a thread's generator along with the memory, so a child
+    // building its context from one would draw what its parent draws. The
+    // test reruns alone first: a fork while other tests hold the VFS's locks
+    // could leave the child waiting on one of them.
+    // @behavior RT-411
+    #[cfg(unix)]
+    #[test]
+    fn a_forked_childs_permissive_guest_reads_entropy_apart_from_its_parents() {
+        const ALONE: &str = "KOBAKO_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let rerun = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "preview2::host::tests::a_forked_childs_permissive_guest_reads_entropy_apart_from_its_parents",
+                    "--test-threads=1",
+                ])
+                .env(ALONE, "1")
+                .output()
+                .expect("the test binary must run again");
+            let printed = String::from_utf8_lossy(&rerun.stdout);
+            assert!(
+                rerun.status.success() && printed.contains("test result: ok. 1 passed"),
+                "a forked child's permissive guest must read an insecure-seed apart from its \
+                 parent's, the rerun alone passing this one test; it printed:\n{printed}{}",
+                String::from_utf8_lossy(&rerun.stderr)
+            );
+            return;
+        }
+        let draw = || {
+            let (high, low) = invocation(Profile::Permissive)
+                .insecure_seed_insecure_seed()
+                .expect("entropy must be drawn");
+            let mut bytes = [0u8; 16];
+            bytes[..8].copy_from_slice(&high.to_le_bytes());
+            bytes[8..].copy_from_slice(&low.to_le_bytes());
+            bytes
+        };
+        draw();
+        let mut ends = [0; 2];
+        // SAFETY: a pipe into two descriptors this test owns.
+        assert_eq!(
+            unsafe { libc::pipe(ends.as_mut_ptr()) },
+            0,
+            "a pipe must open"
+        );
+        // SAFETY: the child is the only test in its process; it draws,
+        // writes, and exits without returning to the harness.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            let code = match std::panic::catch_unwind(draw) {
+                // SAFETY: writing bytes this child owns to its pipe.
+                Ok(bytes) => unsafe {
+                    i32::from(libc::write(ends[1], bytes.as_ptr().cast(), bytes.len()) != 16)
+                },
+                Err(_) => 1,
+            };
+            // SAFETY: the child ends here.
+            unsafe { libc::_exit(code) };
+        }
+        let parent = draw();
+        let mut drawn = [0u8; 16];
+        let mut status = 0;
+        // SAFETY: reading into a buffer this test owns, then reaping the child.
+        let read = unsafe {
+            libc::close(ends[1]);
+            let read = libc::read(ends[0], drawn.as_mut_ptr().cast(), drawn.len());
+            libc::close(ends[0]);
+            libc::waitpid(child, &mut status, 0);
+            read
+        };
+        assert_eq!(
+            (
+                read,
+                libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+            ),
+            (16, true),
+            "a forked child must build a permissive context and draw its insecure-seed"
+        );
+        assert_ne!(
+            drawn, parent,
+            "a forked child's permissive guest must read an insecure-seed apart from its parent's"
+        );
+    }
+
+    // @behavior RT-073
+    #[test]
+    fn a_hermetic_wait_ends_without_the_host_waiting() {
+        let waits = count_waits();
+        let mut guest = invocation(Profile::Hermetic);
+        let clock = guest
+            .monotonic_clock_subscribe_duration(10_000_000_000)
+            .expect("a pollable");
+        let ready = guest.poll_poll(vec![clock]).ok();
+        assert_eq!(
+            (ready, waits.load(Ordering::SeqCst)),
+            (Some(vec![0]), 0),
+            "poll on ten seconds of subscribe-duration through a hermetic guest must answer it \
+             ready without the host waiting"
+        );
+    }
+
+    // @behavior RT-074
+    #[test]
+    fn a_permissive_wait_ends_at_the_deadline_as_a_timeout() {
+        let mut guest = invocation(Profile::Permissive);
+        let started = Instant::now();
+        let ended = run_task(Some(started + Duration::from_millis(50)), || {
+            let clock = guest.monotonic_clock_subscribe_duration(10_000_000_000)?;
+            guest.poll_poll(vec![clock])
+        });
+        let spent = started.elapsed();
+        assert!(
+            ended.as_ref().err().is_some_and(|trap| matches!(
+                crate::trap::to_trap(trap),
+                kobako_runtime::error::Trap::Timeout(_)
+            )) && spent >= Duration::from_millis(50)
+                && spent < Duration::from_secs(5),
+            "poll on ten seconds of subscribe-duration through a permissive guest whose run's \
+             deadline is fifty milliseconds away must end the run as a timeout at the deadline; \
+             got {:?} after {spent:?}",
+            ended.map_err(|trap| trap.to_string())
+        );
+    }
+
+    // @behavior RT-337
+    #[test]
+    fn an_interrupted_wait_ends_its_run_at_once() {
+        let mut guest = invocation(Profile::Permissive);
+        let started = Instant::now();
+        let ended = run_task(Some(started + Duration::from_secs(20)), || {
+            let waits = count_waits();
+            let task = Task::current();
+            let interrupter = std::thread::spawn(move || {
+                wait_until("the clock wait going to sleep", || {
+                    waits.load(Ordering::SeqCst) == 1
+                });
+                task.interrupt();
+            });
+            let clock = guest.monotonic_clock_subscribe_duration(10_000_000_000)?;
+            let ended = guest.poll_poll(vec![clock]);
+            interrupter
+                .join()
+                .expect("the interrupting thread finishes");
+            ended
+        });
+        let spent = started.elapsed();
+        assert!(
+            ended
+                .as_ref()
+                .err()
+                .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Interrupt))
+                && spent < Duration::from_secs(10),
+            "poll on ten seconds of subscribe-duration through a permissive guest, its thread \
+             interrupted as it sleeps, must end the run as interrupted, not wait out the clock; \
+             got {:?} after {spent:?}",
+            ended.map_err(|trap| trap.to_string())
+        );
+    }
+
+    // @behavior RT-426
+    #[test]
+    fn a_host_call_returning_past_its_runs_deadline_ends_the_run_there() {
+        let mut guest = invocation(Profile::Hermetic);
+        let (answered, exit) = run_task(Some(Instant::now()), || {
+            let answered = guest.wall_clock_now().is_ok();
+            (answered, guest.syscall_exit_to_user_mode())
+        });
+        assert!(
+            answered
+                && exit
+                    .as_ref()
+                    .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Deadline)),
+            "wall-clock.now returning once its run's deadline passed must answer, and the exit \
+             each WASI 0.2 import makes before the guest reads its answer must end the run as \
+             timed out; got {:?}",
+            exit.map(|trap| trap.to_string())
+        );
+    }
+
+    // @behavior RT-442
+    #[test]
+    fn a_preview2_read_of_an_empty_stdin_pipe_answers_nothing_at_once() {
+        use super::super::bindings::CliHost as _;
+
+        let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
+        let mut guest = piped(kobako_runtime::ChildPipes {
+            stdin: Some(reader),
+            ..Default::default()
+        });
+        // Ends a read that waits, so a regression fails instead of hanging.
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(MAX_WAIT);
+            drop(writer);
+        });
+        let stdin = guest.stdin_get_stdin().expect("wasi:cli hands out stdin");
+        let read = guest.streams_input_stream_read(stdin, 16).ok();
+        assert_eq!(
+            read,
+            Some(Vec::new()),
+            "input-stream.read of get-stdin's stream over a pipe the host app holds open and \
+             empty must answer no bytes at once, as io.wit makes a read non-blocking"
+        );
+        drop(closer);
+    }
+
+    // @behavior RT-445
+    #[test]
+    fn a_preview2_write_to_a_full_stdout_pipe_is_offered_nothing_instead_of_waiting() {
+        use super::super::bindings::CliHost as _;
+
+        let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
+        let mut guest = piped(kobako_runtime::ChildPipes {
+            stdout: Some(writer),
+            ..Default::default()
+        });
+        let stdout = guest
+            .stdout_get_stdout()
+            .expect("wasi:cli hands out stdout");
+        // A write that waits holds this thread until the test fails and its
+        // unread end drops, which ends the write with EPIPE.
+        let offerer = std::thread::spawn(move || {
+            let mut offers = Vec::new();
+            while let Ok(offer) = guest.streams_output_stream_check_write(stdout) {
+                offers.push(offer);
+                if offer == 0 || offers.len() > 1 << 10 {
+                    break;
+                }
+                let written = guest.streams_output_stream_write(
+                    stdout,
+                    vec![7; usize::try_from(offer).expect("an offer fits memory")],
+                );
+                if written.is_err() {
+                    break;
+                }
+            }
+            offers
+        });
+        wait_until(
+            "the writes check-write offered, each taken without waiting, until it offered nothing",
+            || offerer.is_finished(),
+        );
+        let offers = offerer.join().expect("the offering thread must not panic");
+        drop(reader);
+        let (last, earlier) = offers.split_last().expect("check-write must answer");
+        assert_eq!(
+            (*last, earlier.iter().all(|&offer| offer > 0)),
+            (0, true),
+            "output-stream.check-write on get-stdout's stream over a pipe the host app does not \
+             read must offer what fits until the pipe is full, then nothing, and the writes it \
+             offered must never wait, as io.wit makes a write non-blocking"
+        );
+    }
 }

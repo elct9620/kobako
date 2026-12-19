@@ -224,9 +224,12 @@ fn to_open_how(path_flags: PathFlags, open_flags: OpenFlags, flags: DescriptorFl
 }
 
 /// The entries of `dir` from its start, `.` and `..` left out, as
-/// `read-directory` starts a listing anew each time.
+/// `read-directory` starts a listing anew each time; a directory already at
+/// its start needs no seek, as `getdents` asks none.
 fn list(dir: &mut File) -> Result<VecDeque<DirectoryEntry>, Errno> {
-    dir.llseek(0, Whence::Set)?;
+    if dir.pos() != 0 {
+        dir.llseek(0, Whence::Set)?;
+    }
     let mut entries = VecDeque::new();
     let mut refused = None;
     let mut actor = |emit: &DirEmit<'_>| {
@@ -342,7 +345,8 @@ impl FilesystemHost for Invocation {
         self.on_file(this, |_, file| file.fadvise(offset, length))
     }
 
-    /// What the file was opened for, as `fcntl(F_GETFL)` reads back.
+    /// What the file was opened for, as `fcntl(F_GETFL)` reads back; Linux's
+    /// `O_RSYNC` is `O_SYNC`, so a file opened for either reports both.
     fn types_descriptor_get_flags(&mut self, this: Descriptor) -> Result<DescriptorFlags, FsError> {
         self.on_file(this, |_, file| {
             let mut flags = DescriptorFlags::empty();
@@ -350,6 +354,7 @@ impl FilesystemHost for Invocation {
                 (DescriptorFlags::READ, file.is_readable()),
                 (DescriptorFlags::WRITE, file.is_writable()),
                 (DescriptorFlags::FILE_INTEGRITY_SYNC, file.is_sync()),
+                (DescriptorFlags::REQUESTED_WRITE_SYNC, file.is_sync()),
                 (DescriptorFlags::DATA_INTEGRITY_SYNC, file.is_dsync()),
             ] {
                 if set {

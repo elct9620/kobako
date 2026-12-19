@@ -19,7 +19,7 @@ use kobako_runtime::vfs::{Dentry, Inode};
 use kobako_runtime::Errno;
 
 /// What a test changes of the Filesystem beneath it.
-pub(super) trait Hook: Send + Sync + 'static {
+pub(crate) trait Hook: Send + Sync + 'static {
     fn getattr(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Kstat, Errno> {
         inner.getattr(dentry)
     }
@@ -66,13 +66,13 @@ pub(super) trait Hook: Send + Sync + 'static {
 }
 
 /// A Filesystem over the one `fs` makes, with `hook` stepping in.
-pub(super) struct Wrap<H> {
+pub(crate) struct Wrap<H> {
     fs: Arc<dyn FileSystemType>,
     hook: Arc<H>,
 }
 
 impl<H: Hook> Wrap<H> {
-    pub(super) fn new(fs: Arc<dyn FileSystemType>, hook: Arc<H>) -> Arc<Self> {
+    pub(crate) fn new(fs: Arc<dyn FileSystemType>, hook: Arc<H>) -> Arc<Self> {
         Arc::new(Self { fs, hook })
     }
 }

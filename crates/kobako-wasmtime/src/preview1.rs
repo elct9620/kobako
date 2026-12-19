@@ -14,7 +14,7 @@
 
 pub(crate) mod descriptors;
 mod errno;
-mod fd;
+pub(crate) mod fd;
 mod memory;
 mod path;
 mod poll;

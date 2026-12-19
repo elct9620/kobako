@@ -42,7 +42,7 @@ impl Drop for HostDir {
 /// Windows makes a link to a directory apart from one to a file, so there
 /// the kind follows what `target` names now, a file where nothing stands,
 /// and `target` takes the host's separator.
-pub(super) fn symlink(target: impl AsRef<Path>, at: impl AsRef<Path>) {
+pub(crate) fn symlink(target: impl AsRef<Path>, at: impl AsRef<Path>) {
     let (target, at) = (target.as_ref(), at.as_ref());
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(target, at);

@@ -3332,8 +3332,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a Filesystem whose listing fails after it hands some entries |
-| When | a preview1 guest lists the directory |
-| Then | the call answers the error. preview1 reads a count short of the buffer as the directory's end |
+| When | the guest lists the directory |
+| Then | the call answers the error, rather than the entries handed so far as the whole directory |
 
 ## `RT-302` An open standing only for its path opens nothing
 
