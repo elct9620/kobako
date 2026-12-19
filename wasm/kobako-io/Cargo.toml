@@ -33,6 +33,9 @@ iri-string = { version = "0.7.15", default-features = false }
 # wasi-libc imports preview1. Its runtime is `wasi::rt`, not the `wit-bindgen`
 # crate's, so the Guest Binary exports only the ABI's own `cabi_realloc`.
 wit-bindgen-rust-macro = "0.64.0"
+# The flags types the WASI 0.2 interfaces carry, which the generated bindings
+# spell through it, as the `wit-bindgen` crate re-exports it.
+bitflags = "2.13.2"
 
 [lints.clippy]
 cast_lossless = "warn"

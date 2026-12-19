@@ -603,21 +603,21 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | a report of a file |
-| When | a script asks for a time, an order or equality, a device, an owner, a permission, or a FIFO's kind |
+| When | a script asks for a time, an order or equality, a device, an owner, or a permission |
 | Then | no such method is defined, and neither is `IO#stat` |
 
-## `FL-048` A special file reads as wasi-libc names it
+## `FL-048` A special file reads as itself
 
 | Attribute | Value |
 | --- | --- |
 | refines | `FL-038` |
-| relates | `RT-195` |
+| relates | `RT-195`, `RT-450` |
 
 | Step | Statement |
 | --- | --- |
 | Given | an invocation handed Bind Mounts holding a device, a socket, and a FIFO |
 | When | the script asks a report of each |
-| Then | the device and the socket read as themselves, and the FIFO reads `"unknown"` |
+| Then | each reads as itself, the FIFO as `"fifo"` with `pipe?` true, as CRuby's does. A Guest Binary built for preview1 reads the FIFO as `"unknown"` and defines no `pipe?` |
 
 ## `FL-049` A block leaves a report alone and still refuses the open
 

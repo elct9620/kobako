@@ -20,7 +20,9 @@ class TestE2EFileStatHost < Minitest::Test
   SPECIAL = <<~RUBY
     null = File.stat("/dev/null")
     socket = File.stat("/d/sock")
-    [null.chardev?, null.ftype, socket.socket?, socket.ftype, File.ftype("/d/pipe")]
+    pipe = File.stat("/d/pipe")
+    [null.chardev?, null.ftype, socket.socket?, socket.ftype, pipe.ftype, Dir.chdir("/d") { File.lstat("pipe").ftype },
+     pipe.respond_to?(:pipe?) && pipe.pipe?]
   RUBY
 
   BENEATH_A_BLOCK = <<~RUBY
@@ -52,11 +54,13 @@ class TestE2EFileStatHost < Minitest::Test
                  "must read what it points at"
   end
 
-  # CRuby reads a FIFO as +"fifo"+ and +pipe?+. wasi-libc hands the guest no
-  # kind for one, so it reads as what the guest cannot tell, and defines no
+  # CRuby reads a FIFO as +"fifo"+ and +pipe?+. preview1 has no code for one,
+  # so a build for it reads the FIFO as what it cannot tell, and defines no
   # +pipe?+.
+  FIFO = GuestBuild.wasip2? ? ["fifo", "fifo", true] : ["unknown", "unknown", false]
+
   # @behavior FL-048
-  def test_a_special_file_reads_as_wasi_libc_names_it
+  def test_a_special_file_reads_as_itself
     skip "this host has no FIFOs, socket files, or /dev/null" if Gem.win_platform?
     answer = TestPaths.host_directory do |host|
       File.mkfifo(File.join(host, "pipe"))
@@ -65,8 +69,9 @@ class TestE2EFileStatHost < Minitest::Test
       end
     end
 
-    assert_equal [true, "characterSpecial", true, "socket", "unknown"], answer,
-                 "File.stat through a Bind must read a device and a socket as themselves, and a FIFO as unknown"
+    assert_equal [true, "characterSpecial", true, "socket", *FIFO], answer,
+                 "File.stat, and File.lstat of a relative path inside Dir.chdir, through a Bind must read a device " \
+                 "and a socket as themselves, and a FIFO's ftype and pipe? as #{FIFO}"
   end
 
   BLOCK_DEVICE = <<~RUBY

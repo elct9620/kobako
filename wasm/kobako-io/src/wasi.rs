@@ -8,6 +8,7 @@ wit_bindgen_rust_macro::generate!({
         world guest {
             include wasi:sockets/imports@0.2.12;
             include wasi:http/imports@0.2.12;
+            import wasi:filesystem/preopens@0.2.12;
         }
     ",
     path: [
@@ -22,6 +23,7 @@ wit_bindgen_rust_macro::generate!({
     world: "kobako:io/guest",
     features: ["network-error-code"],
     runtime_path: "crate::wasi::rt",
+    bitflags_path: "bitflags",
     generate_all,
 });
 
