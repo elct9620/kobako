@@ -45,7 +45,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   # @behavior RF-015
   def test_a_script_names_einprogress_and_eisconn_as_linux_numbers_them
     numbers = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval("[Errno::EINPROGRESS::Errno, Errno::EISCONN::Errno]").value
-    connected = TestPaths.wasip2? ? "Errno::EIO" : "Errno::EISCONN"
+    connected = GuestBuild.wasip2? ? "Errno::EIO" : "Errno::EISCONN"
     assert_equal [["Errno::EINPROGRESS", connected], [115, 106]],
                  [[rescued_class(Errno::EINPROGRESS), rescued_class(Errno::EISCONN)], numbers],
                  "an open whose Ruby Filesystem raises Errno::EINPROGRESS or Errno::EISCONN through Sandbox#eval " \

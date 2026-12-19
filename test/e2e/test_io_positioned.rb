@@ -79,7 +79,7 @@ class TestE2EIOPositioned < Minitest::Test
 
   # @behavior FL-066
   def test_a_positioned_read_or_write_the_stream_cannot_take_raises_what_cruby_raises
-    no_file = TestPaths.wasip2? ? "Errno::EINVAL" : "Errno::ESPIPE"
+    no_file = GuestBuild.wasip2? ? "Errno::EINVAL" : "Errno::ESPIPE"
     assert_equal ["IOError", "IOError", no_file, "Errno::EINVAL", "ArgumentError"],
                  sandbox.eval(ATTEMPT + POSITIONAL_IO_REFUSALS).value,
                  "IO#pwrite to a file opened to read, IO#pread and IO#pwrite of $stdout, and IO#pread from " \
@@ -95,7 +95,7 @@ class TestE2EIOPositioned < Minitest::Test
 
   # @behavior FL-068
   def test_an_advice_cruby_refuses_is_refused
-    no_file = TestPaths.wasip2? ? "Errno::EBADF" : "Errno::ESPIPE"
+    no_file = GuestBuild.wasip2? ? "Errno::EBADF" : "Errno::ESPIPE"
     assert_equal ["TypeError", "NotImplementedError", "Errno::EINVAL", no_file],
                  sandbox.eval(ATTEMPT + ADVICE_REFUSALS).value,
                  "an advice by a String, an unknown Symbol, or a negative length, and one to $stdout, " \

@@ -136,7 +136,7 @@ class TestE2ENetworkSelectNothing < Minitest::Test
   # @behavior NW-110
   def test_io_select_of_nothing_with_no_timeout_ends_the_wait
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    if TestPaths.wasip2?
+    if GuestBuild.wasip2?
       assert_raises(Kobako::TrapError, "IO.select with nothing to wait on and no timeout must trap the run") do
         sandbox.eval(SELECTS_NOTHING)
       end

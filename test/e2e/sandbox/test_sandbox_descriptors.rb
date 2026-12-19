@@ -12,7 +12,7 @@ class TestE2ESandboxDescriptors < Minitest::Test
     opened = []
     begin
       300.times { |at| opened << File.open("/b0/d" + at.to_s + "/note.txt") }
-    rescue #{TestPaths.open_file_cap_refusal}
+    rescue #{GuestBuild.open_file_cap_refusal}
     end
     opened.size
   GUEST

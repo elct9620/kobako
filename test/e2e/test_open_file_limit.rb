@@ -14,7 +14,7 @@ class TestE2EOpenFileLimit < Minitest::Test
     begin
       10.times { held << File.open("/data/note.txt") }
       [held.size, :never_refused]
-    rescue #{TestPaths.open_file_cap_refusal}
+    rescue #{GuestBuild.open_file_cap_refusal}
       [held.size, :went_on]
     end
   RUBY
@@ -36,7 +36,7 @@ class TestE2EOpenFileLimit < Minitest::Test
   def test_an_open_past_the_cap_raises_emfile_and_the_script_goes_on
     assert_equal [2, :went_on], sandbox.eval(OPENS_UNTIL_A_REFUSAL).value,
                  "an open past open_file_limit through Sandbox#eval must raise " \
-                 "#{TestPaths.open_file_cap_refusal} the script rescues"
+                 "#{GuestBuild.open_file_cap_refusal} the script rescues"
   end
 
   # @behavior S-202

@@ -9,8 +9,8 @@ class TestE2ERubyFilesystem < Minitest::Test
 
   # WASI 0.2 drops a file with no result, so only a preview1 build's close
   # can carry a refusal back to the script.
-  CLOSE_REFUSED = TestPaths.wasip2? ? "closed" : "refused"
-  CLOSE_REFUSAL_REACHES = TestPaths.wasip2? ? "close in the script all the same" : "raise it in the script"
+  CLOSE_REFUSED = GuestBuild.wasip2? ? "closed" : "refused"
+  CLOSE_REFUSAL_REACHES = GuestBuild.wasip2? ? "close in the script all the same" : "raise it in the script"
 
   # Files held in a Hash, flat beneath the root. It answers no change
   # method, so it takes writes to its files but nothing else.
@@ -128,7 +128,7 @@ class TestE2ERubyFilesystem < Minitest::Test
       filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
       script = %(begin; #{call}; "answered"; rescue Errno::EACCES; "refused"; end)
 
-      assert_equal TestPaths.wasip2? ? "answered" : "refused", read_note(filesystem, script, access: :read_write),
+      assert_equal GuestBuild.wasip2? ? "answered" : "refused", read_note(filesystem, script, access: :read_write),
                    "#{call} through a Ruby Filesystem whose file's close raises Errno::EACCES must " \
                    "#{CLOSE_REFUSAL_REACHES}"
     end
