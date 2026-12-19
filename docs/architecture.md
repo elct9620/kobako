@@ -67,6 +67,9 @@ kobako meets WASI at one layer and follows its versions by adding encodings. Why
 | where preview1 holds a descriptor | as a preview2 handle: a file, or a stream for the standard streams |
 | how a new WASI version joins | as its own encoding and numbered table; older ones adapt to it |
 | what every version shares | the one `kobako-runtime`, which holds the Open File |
+| how a guest reaches WASI | through wasi-libc; `wasi:*` only for what it cannot give, never a descriptor |
+
+A guest's files and sockets share wasi-libc's one descriptor table, as Linux's do, so a capability gem built on wasi-libc runs beside kobako's own. Binding `wasi:*` directly adds what POSIX cannot say, such as a bounded name lookup or HTTP, and is revised with each WASI version.
 
 ## Code Map
 
