@@ -1417,7 +1417,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a script holding a `TCPSocket`, an object whose `to_io` answers it, and an Integer |
 | When | it selects the object, then the Integer in the read set and in the error set. It then selects nothing with no timeout |
-| Then | the object is answered ready as it was given. The Integer raises `TypeError` in either set, as CRuby's `IO.select` does. Selecting nothing traps the run, as WASI 0.2's `poll` traps on an empty list, where CRuby's waits forever. A Guest Binary built for preview1 raises `Errno::ENOTSUP` |
+| Then | the object is answered ready as it was given. The Integer raises `TypeError` in either set, as CRuby's `IO.select` does. Selecting nothing traps the run, as WASI 0.2's `poll` traps on an empty list, where CRuby's waits forever |
 
 ## `NW-111` A Context replaces an entry with what a builder adds to it
 
@@ -2159,7 +2159,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a script holding a file it opened, a `TCPSocket`, and a `UDPSocket` |
 | When | it reads each `fileno`, then wraps each socket's number with `IO.new` |
-| Then | each socket's `fileno` lies above every file's, so no two match. Each `IO.new` raises `ArgumentError`, as a socket's number names no file. CRuby numbers both from one table. A guest built for preview1 numbers its files through preview1 and its sockets through preview2 |
+| Then | each socket's `fileno` lies above every file's, so no two match. Each `IO.new` raises `ArgumentError`, as a socket's number names no file. CRuby numbers both from one table, where the guest numbers its files through wasi-libc and its sockets apart |
 
 ## `NW-171` A write the socket no longer takes whole fails
 

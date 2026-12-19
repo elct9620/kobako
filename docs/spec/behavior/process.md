@@ -224,7 +224,7 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | --- | --- |
 | Given | a sandbox |
 | When | the host app opens a script calling `exit!(126)` |
-| Then | the process ends with exit status 126, as `ruby` does. A Guest Binary built for preview1 raises `Kobako::TrapError` from the waiter, as wasmtime-wasi's `proc_exit` refuses that status |
+| Then | the process ends with exit status 126, as `ruby` does |
 
 ## `PS-021` Each `-e` adds a line to the program
 

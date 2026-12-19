@@ -617,7 +617,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | an invocation handed Bind Mounts holding a device, a socket, and a FIFO |
 | When | the script asks a report of each |
-| Then | each reads as itself, the FIFO as `"fifo"` with `pipe?` true, as CRuby's does. A Guest Binary built for preview1 reads the FIFO as `"unknown"` and defines no `pipe?` |
+| Then | each reads as itself, the FIFO as `"fifo"` with `pipe?` true, as CRuby's does |
 
 ## `FL-049` A block leaves a report alone and still refuses the open
 
@@ -729,7 +729,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a file open only to read, and `$stdout` |
 | When | it writes to the file, reads `$stdout`, writes `$stdout`, and reads from a negative offset or length |
-| Then | they raise `IOError`, `IOError`, `Errno::EINVAL`, `Errno::EINVAL`, and `ArgumentError`. WASI 0.2's libc refuses a positioned call on what is no file with EINVAL. A Guest Binary built for preview1 raises `Errno::ESPIPE` for `$stdout`, as CRuby does |
+| Then | they raise `IOError`, `IOError`, `Errno::EINVAL`, `Errno::EINVAL`, and `ArgumentError`. WASI 0.2's libc refuses a positioned call on what is no file with EINVAL |
 
 ## `FL-067` An advice answers nil and changes nothing read
 
@@ -753,7 +753,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a file open to read, and `$stdout` |
 | When | it advises the file with a String, an unknown Symbol, and a negative length, then advises `$stdout` |
-| Then | they raise `TypeError`, `NotImplementedError`, `Errno::EINVAL`, and `Errno::EBADF`. WASI 0.2's libc refuses an advice to what is no file with EBADF. A Guest Binary built for preview1 raises `Errno::ESPIPE` for `$stdout`, as CRuby does |
+| Then | they raise `TypeError`, `NotImplementedError`, `Errno::EINVAL`, and `Errno::EBADF`. WASI 0.2's libc refuses an advice to what is no file with EBADF |
 
 ## `FL-069` An advice from a negative offset raises EINVAL
 
@@ -825,7 +825,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a directory opened as a `File` |
 | When | it seeks, rewinds, reads its position, or sets it |
-| Then | each answers the position, as CRuby's does. A Guest Binary built for preview1 raises `Errno::EISDIR`, as preview1 keeps no position for a directory |
+| Then | each answers the position, as CRuby's does |
 
 ## `FL-078` A file opened only to write refuses an end check
 
@@ -1092,7 +1092,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | an invocation handed a Bind Mount holding a block device |
 | When | the script asks a report of it |
-| Then | it reads `"blockSpecial"` and answers `blockdev?` true, as CRuby's does. A Guest Binary built for preview1 reads `"unknown"`, as wasi-libc drops the kind there |
+| Then | it reads `"blockSpecial"` and answers `blockdev?` true, as CRuby's does |
 
 ## `FL-112` A write the Filesystem takes none of raises EIO
 

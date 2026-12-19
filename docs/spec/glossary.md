@@ -29,7 +29,7 @@ The Ruby gem: the Ruby Frontend and the native extension beneath it. The Rust SD
 
 The compiled artifact untrusted code runs inside. It is the isolation boundary: nothing crosses it except as a message.
 
-A Guest Binary is built for WASI 0.2, as a component, or for preview1, as a core module. A scenario states a WASI 0.2 build's answer, and names a preview1 build's where it differs.
+A Guest Binary is built for WASI 0.2, as a component.
 
 ### Guest
 
