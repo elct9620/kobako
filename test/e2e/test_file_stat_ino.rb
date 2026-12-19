@@ -127,10 +127,8 @@ class TestE2EFileStatIno < Minitest::Test
       Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/m", VanishesAfterListing.new)
                      .eval('begin; Dir.children("/m"); rescue SystemCallError => e; e.class.to_s; end').value
     end
-    listed = GuestBuild.wasip2? ? "Errno::ENOENT" : %w[a gone]
-
-    assert_equal [listed, listed], children,
-                 "Dir.children of a directory whose last entry went after the listing named it must answer " \
-                 "#{listed} through a hermetic guest, as through a permissive one"
+    assert_equal ["Errno::ENOENT"] * 2, children,
+                 "Dir.children of a directory whose last entry went after the listing named it must raise " \
+                 "Errno::ENOENT through a hermetic guest, as through a permissive one"
   end
 end

@@ -37,15 +37,6 @@ namespace :test do
     CargoOracle.build_all(File.join(__dir__, "crates", "kobako-parity"))
   end
 
-  # The same suite on the WASI 0.2 components in place of the core modules,
-  # every Guest Binary it drives moved at once; the gem itself still ships
-  # the core modules.
-  desc "Run the Ruby suite on the WASI 0.2 Guest Binaries (data/wasip2/)"
-  task :wasip2 do
-    ENV["KOBAKO_TEST_GUEST"] = "wasip2"
-    Rake::Task[:test].invoke
-  end
-
   desc "Run only the release-tooling suites (test/tasks/)."
   task :tasks do
     ruby "-Ilib", "-Itest", "-e", %(Dir["test/tasks/test_*.rb"].each { |f| require File.expand_path(f) })
@@ -108,9 +99,6 @@ Beni::Tasks.new do
 
   target :host
   unless Gem.win_platform?
-    target :wasi do
-      toolchain "wasi-sdk"
-    end
     target :wasip2 do
       toolchain "wasi-sdk"
     end
@@ -129,13 +117,11 @@ namespace :check do
   # (test/e2e/test_journeys.rb) drive the pure data/kobako.wasm, the
   # focused regexp suite (test/e2e/regexp/) the regexp variants and the
   # full one, and the json suite (test/e2e/json/) the json variant —
-  # omitting one leaves its tests to fail under CI. Each is built again as a
-  # WASI 0.2 component, which `rake test:wasip2` drives. Cargo recompiles
-  # only what changed, so an unchanged tree costs a fingerprint check and a
-  # bake.
+  # omitting one leaves its tests to fail under CI. Cargo recompiles only
+  # what changed, so an unchanged tree costs a fingerprint check and a bake.
   desc "Build every Guest Binary and check the guest crates"
   task guest: ["wasm:build", "wasm:build:regexp", "wasm:build:regexp_unicode", "wasm:build:json",
-               "wasm:build:full", "wasm:build:wasip2", "wasm:test", "wasm:graph"]
+               "wasm:build:full", "wasm:test", "wasm:graph"]
 
   # `crates:test` belongs here because the Envelope's only pin lives
   # there: the Envelope has one implementation, so the golden vectors in

@@ -4,8 +4,8 @@ require "fileutils"
 
 module KobakoWasm
   # The Guest Binary build's orchestrator: cross-compiles +kobako-wasm+ for
-  # one WASI target against that target's vendored +libmruby.a+ and bakes
-  # the produced wasm into its artifact path. One instance per build run.
+  # +TARGET+ against the vendored +libmruby.a+ and bakes the produced wasm
+  # into its artifact path. One instance per build run.
   #
   # The caller (+rake wasm:build+) is responsible for guarding
   # +KobakoWasm.cargo_available?+ before constructing the builder;
@@ -14,29 +14,26 @@ module KobakoWasm
   #
   # ## Linker choice: rust-lld (not wasi-sdk clang)
   #
-  # We intentionally do NOT set CARGO_TARGET_WASM32_WASIP1_LINKER.
-  # Cargo's default for wasm32-wasip1 is rust's built-in rust-lld which
-  # links the cdylib with `--no-entry` (WASI reactor model) without the
-  # `-shared` flag. wasi-sdk clang, by contrast, drives wasm-ld with
+  # We intentionally do NOT set CARGO_TARGET_WASM32_WASIP2_LINKER.
+  # Cargo's default for wasm32-wasip2 is Rust's `wasm-component-ld`, which
+  # drives rust-lld to link the cdylib with `--no-entry` (WASI reactor
+  # model) without the `-shared` flag, then lifts the module into a
+  # component. wasi-sdk clang, by contrast, drives wasm-ld with
   # `-static -shared` which enforces PIC relocations on all input objects.
-  # Neither libmruby.a nor the Rust standard library wasm32-wasip1 prebuilts
-  # are compiled with -fPIC, causing wasm-ld to reject them. rust-lld's
-  # `--no-entry` mode does not enforce PIC, so the link succeeds cleanly.
-  # wasm32-wasip2 links through Rust's `wasm-component-ld`, which drives
-  # the same rust-lld and lifts the module into a component.
+  # Neither libmruby.a nor the Rust standard library prebuilts are compiled
+  # with -fPIC, causing wasm-ld to reject them. rust-lld's `--no-entry`
+  # mode does not enforce PIC, so the link succeeds cleanly.
   #
   # The target's CC / AR / WASI_SDK_PATH env vars remain
   # set for any future build.rs steps (e.g. bindgen C compilation) that need
   # the wasi-sdk toolchain; they do not affect the Rust+mruby link step.
   class GuestBuilder
     # +features+ lists cargo features to enable; +output+ is the wasm path
-    # the built artefact is copied to; +target+ is the GuestTarget built
-    # for. The defaults build the bundled +data/kobako.wasm+ with no extra
-    # features.
-    def initialize(features: [], output: DATA_WASM, target: WASIP1)
+    # the built artefact is copied to. The defaults build the bundled
+    # +data/kobako.wasm+ with no extra features.
+    def initialize(features: [], output: DATA_WASM)
       @features = features
       @output = output
-      @target = target
     end
 
     # Build the configured Guest Binary and bake it into +@output+. Cargo
@@ -57,14 +54,15 @@ module KobakoWasm
     # without +libmruby.a+, so we assert it explicitly with a message that points at the rake
     # task that produces it.
     def ensure_libmruby_present
-      return if File.exist?(@target.libmruby_path)
+      libmruby = File.join(LIBMRUBY_DIR, "libmruby.a")
+      return if File.exist?(libmruby)
 
-      raise "[wasm:build] expected libmruby.a at #{@target.libmruby_path}; " \
+      raise "[wasm:build] expected libmruby.a at #{libmruby}; " \
             "run `rake beni:build` first"
     end
 
     def run_cargo_release_build
-      args = ["cargo", "build", "--manifest-path", MANIFEST, "--release", "--target", @target.triple,
+      args = ["cargo", "build", "--manifest-path", MANIFEST, "--release", "--target", TARGET,
               "--target-dir", target_dir]
       args += ["--features", @features.join(",")] unless @features.empty?
       env  = cargo_build_env
@@ -84,18 +82,18 @@ module KobakoWasm
     end
 
     def crate_output
-      File.join(target_dir, @target.triple, "release", "kobako_wasm.wasm")
+      File.join(target_dir, TARGET, "release", "kobako_wasm.wasm")
     end
 
     # Bake the canonical boot state into the
     # linked module and place the result as the shipped artifact — the
     # bake output IS the Guest Binary; the raw cargo output never lands
-    # in data/. A result that is no binary of the target aborts the build.
+    # in data/. A result that is no Guest Binary aborts the build.
     def bake_into_data_dir
       FileUtils.mkdir_p(File.dirname(@output))
       Baker.new.bake(crate_output, @output)
-      mismatch = @target.mismatch(File.binread(@output))
-      raise "[wasm:build] #{@output} is no #{@target.triple} Guest Binary: #{mismatch}" if mismatch
+      mismatch = KobakoWasm.mismatch(File.binread(@output))
+      raise "[wasm:build] #{@output} is no #{TARGET} Guest Binary: #{mismatch}" if mismatch
 
       puts "[wasm:build] Guest Binary ready at #{@output} (#{File.size(@output)} bytes)"
     end
@@ -108,12 +106,12 @@ module KobakoWasm
       clang   = File.join(WASI_SDK_DIR, "bin", "clang")
       llvm_ar = File.join(WASI_SDK_DIR, "bin", "llvm-ar")
 
-      target = @target.triple.tr("-", "_")
+      target = TARGET.tr("-", "_")
       {
         "CC_#{target}" => clang,
         "AR_#{target}" => llvm_ar,
         "WASI_SDK_PATH" => WASI_SDK_DIR,
-        "MRUBY_LIB_DIR" => @target.libmruby_dir
+        "MRUBY_LIB_DIR" => LIBMRUBY_DIR
       }
     end
   end

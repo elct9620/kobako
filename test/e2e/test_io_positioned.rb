@@ -79,12 +79,11 @@ class TestE2EIOPositioned < Minitest::Test
 
   # @behavior FL-066
   def test_a_positioned_read_or_write_the_stream_cannot_take_raises_what_cruby_raises
-    no_file = GuestBuild.wasip2? ? "Errno::EINVAL" : "Errno::ESPIPE"
-    assert_equal ["IOError", "IOError", no_file, "Errno::EINVAL", "ArgumentError"],
+    assert_equal %w[IOError IOError Errno::EINVAL Errno::EINVAL ArgumentError],
                  sandbox.eval(ATTEMPT + POSITIONAL_IO_REFUSALS).value,
                  "IO#pwrite to a file opened to read, IO#pread and IO#pwrite of $stdout, and IO#pread from " \
                  "a negative offset or length through the bundled guest must raise IOError, IOError, " \
-                 "#{no_file}, Errno::EINVAL, and ArgumentError"
+                 "Errno::EINVAL, Errno::EINVAL, and ArgumentError"
   end
 
   # @behavior FL-067
@@ -95,11 +94,10 @@ class TestE2EIOPositioned < Minitest::Test
 
   # @behavior FL-068
   def test_an_advice_cruby_refuses_is_refused
-    no_file = GuestBuild.wasip2? ? "Errno::EBADF" : "Errno::ESPIPE"
-    assert_equal ["TypeError", "NotImplementedError", "Errno::EINVAL", no_file],
+    assert_equal %w[TypeError NotImplementedError Errno::EINVAL Errno::EBADF],
                  sandbox.eval(ATTEMPT + ADVICE_REFUSALS).value,
                  "an advice by a String, an unknown Symbol, or a negative length, and one to $stdout, " \
-                 "through the bundled guest must raise TypeError, NotImplementedError, Errno::EINVAL, and #{no_file}"
+                 "through the bundled guest must raise TypeError, NotImplementedError, Errno::EINVAL, and Errno::EBADF"
   end
 
   # CRuby on Linux answers nil here; WASI counts an offset from zero.

@@ -33,7 +33,7 @@ class TestObservabilityCallbackFailures < Minitest::Test
                  "and message"
   end
 
-  # A Ruby Filesystem whose open fails with an errno preview1 has no code for.
+  # A Ruby Filesystem whose open fails with an errno WASI has no code for.
   class FailsOpenAsHostDown
     def open(_path, _flags) = raise(Errno::EHOSTDOWN)
     def stat(_path) = File.stat(__FILE__)
@@ -47,7 +47,7 @@ class TestObservabilityCallbackFailures < Minitest::Test
 
     assert_equal ["Errno::EIO", "Errno::EHOSTDOWN"], [value, exit&.payload&.dig(:exception, 0)],
                  "a guest's File.read through a Ruby Filesystem whose open raises Errno::EHOSTDOWN must rescue " \
-                 "Errno::EIO, as preview1 has no code for it, and close filesystem:call with Errno::EHOSTDOWN"
+                 "Errno::EIO, as WASI has no code for it, and close filesystem:call with Errno::EHOSTDOWN"
   end
 
   # @behavior OB-100

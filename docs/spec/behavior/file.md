@@ -139,7 +139,7 @@ disable_file flag -> no File constant
 | When | it constructs an IO over that file's descriptor and reads it |
 | Then | it reads the file's content |
 
-## `FL-010` A close the Filesystem refuses fails the script's close
+## `FL-010` A close the Filesystem refuses still closes the script's file
 
 | Attribute | Value |
 | --- | --- |
@@ -149,7 +149,7 @@ disable_file flag -> no File constant
 | --- | --- |
 | Given | a script holding a file whose Filesystem refuses its close as denied, or as a file it does not hold |
 | When | the script closes that file |
-| Then | the close raises `Errno::EACCES` or `Errno::EBADF`, the name the Filesystem gave, and the file is closed |
+| Then | the close succeeds and the file is closed, as WASI 0.2 drops a file with no result |
 
 ## `FL-011` A failure no error code names raises EIO
 

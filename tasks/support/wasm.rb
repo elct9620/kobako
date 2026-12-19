@@ -4,7 +4,7 @@
 # ============================================
 #
 # Pure-Ruby helpers backing +tasks/wasm/+. Owns crate paths, the WASI
-# targets a Guest Binary builds for, and the Guest Binary build's orchestrator. The
+# target a Guest Binary builds for, and the Guest Binary build's orchestrator. The
 # .rake wrapper is the rake DSL surface that glues these helpers to
 # +rake wasm:test+ / +rake wasm:build+.
 
@@ -64,47 +64,27 @@ module KobakoWasm
   # The import module every WASI preview1 function stands under.
   PREVIEW1_MODULE = "wasi_snapshot_preview1"
 
-  # A WASI target a Guest Binary builds for: the Rust target, the mruby
-  # CrossBuild of build_config/wasi.rb whose archive it links, the
-  # directory its artifacts land in under their usual names, and the
-  # preamble its binary opens with — a core module's, or a component's.
-  GuestTarget = Data.define(:triple, :mruby_build, :data_dir, :preamble) do
-    def libmruby_dir = File.join(VENDOR_DIR, "mruby", "build", mruby_build, "lib")
+  # The WASI target every Guest Binary builds for, and the archive of the
+  # mruby CrossBuild in build_config/wasi.rb it links.
+  TARGET       = "wasm32-wasip2"
+  LIBMRUBY_DIR = File.join(VENDOR_DIR, "mruby", "build", "wasip2", "lib").freeze
 
-    def libmruby_path = File.join(libmruby_dir, "libmruby.a")
-
-    # Where the artifact +data/<name>+ names for this target lands.
-    def artifact(name) = File.join(data_dir, File.basename(name))
-
-    # Why +wasm+ is no binary of this target, or nil when it is one: it
-    # opens with this target's preamble, and a component names no preview1
-    # import anywhere, the preview1 adapter's included.
-    def mismatch(wasm)
-      return "it does not open with the #{triple} preamble" unless wasm.start_with?(preamble)
-      return "it still imports #{PREVIEW1_MODULE}" if component? && wasm.include?(PREVIEW1_MODULE)
-
-      nil
-    end
-
-    def component? = preamble == COMPONENT_PREAMBLE
-  end
-
-  # The magic and version a core module opens with, and the magic, version,
-  # and layer a component does.
-  MODULE_PREAMBLE    = "\0asm\x01\0\0\0".b.freeze
+  # The magic, version, and layer a component opens with.
   COMPONENT_PREAMBLE = "\0asm\x0d\0\x01\0".b.freeze
 
-  # The shipped Guest Binary's target.
-  WASIP1 = GuestTarget.new("wasm32-wasip1", "wasi", DATA_DIR, MODULE_PREAMBLE)
-  # The WASI 0.2 component built beside it, never shipped, until the
-  # host answers what it imports.
-  WASIP2 = GuestTarget.new("wasm32-wasip2", "wasip2", File.join(DATA_DIR, "wasip2"), COMPONENT_PREAMBLE)
+  # Every Guest Binary artifact, default plus variants — the set wasm:clean
+  # removes.
+  GUEST_BINARIES = [DATA_WASM, *VARIANT_BUILDS.values.map(&:last)].freeze
 
-  # Every Guest Binary artifact, default plus variants on each target — the
-  # set wasm:clean removes.
-  GUEST_BINARIES = [WASIP1, WASIP2].flat_map do |target|
-    [DATA_WASM, *VARIANT_BUILDS.values.map(&:last)].map { |wasm| target.artifact(wasm) }
-  end.freeze
+  # Why +wasm+ is no Guest Binary, or nil when it is one: it opens as a
+  # component, and names no preview1 import anywhere, the preview1
+  # adapter's included.
+  def self.mismatch(wasm)
+    return "it does not open as a component" unless wasm.start_with?(COMPONENT_PREAMBLE)
+    return "it still imports #{PREVIEW1_MODULE}" if wasm.include?(PREVIEW1_MODULE)
+
+    nil
+  end
 
   # Environment for a host-target cargo run over the `wasm/` workspace:
   # `beni-sys` discovers the host archive through the vendor tree

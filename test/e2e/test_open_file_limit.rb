@@ -9,12 +9,12 @@ class TestE2EOpenFileLimit < Minitest::Test
   include E2eGuestHelper
 
   # Hold every file opened until one is refused, answering how many opened.
-  OPENS_UNTIL_A_REFUSAL = <<~RUBY.freeze
+  OPENS_UNTIL_A_REFUSAL = <<~RUBY
     held = []
     begin
       10.times { held << File.open("/data/note.txt") }
       [held.size, :never_refused]
-    rescue #{GuestBuild.open_file_cap_refusal}
+    rescue Errno::EIO
       [held.size, :went_on]
     end
   RUBY
@@ -33,10 +33,10 @@ class TestE2EOpenFileLimit < Minitest::Test
   end
 
   # @behavior S-200
-  def test_an_open_past_the_cap_raises_emfile_and_the_script_goes_on
+  def test_an_open_past_the_cap_raises_eio_and_the_script_goes_on
     assert_equal [2, :went_on], sandbox.eval(OPENS_UNTIL_A_REFUSAL).value,
                  "an open past open_file_limit through Sandbox#eval must raise " \
-                 "#{GuestBuild.open_file_cap_refusal} the script rescues"
+                 "Errno::EIO the script rescues"
   end
 
   # @behavior S-202

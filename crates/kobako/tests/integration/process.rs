@@ -250,7 +250,7 @@ fn a_scripts_exit_ends_with_the_status_it_gives() {
 // @behavior PS-020
 #[cfg(feature = "msgpack")]
 #[test]
-fn a_preview1_guest_traps_on_an_exit_bang_status_of_126() {
+fn an_exit_bang_status_of_126_or_more_ends_the_process_with_it() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
@@ -265,10 +265,10 @@ fn a_preview1_guest_traps_on_an_exit_bang_status_of_126() {
         child.wait().expect("the run started")
     });
 
-    assert!(
-        matches!(status.execution().payload(), Err(Error::Trap(_))) && status.code().is_none(),
-        "Sandbox::open of exit!(126) on a Guest Binary built for preview1 must fail its status with Trap \
-         and leave ExitStatus::code None; got {status:?}"
+    assert_eq!(
+        status.code(),
+        Some(126),
+        "ExitStatus::code of Sandbox::open running exit!(126) must answer 126, as ruby does; got {status:?}"
     );
 }
 

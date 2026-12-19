@@ -8,13 +8,11 @@
 #                         `beni:build` (the mruby build: toolchain vendoring
 #                         + libmruby.a) so the full pipeline runs end-to-end
 #                         from a clean clone with a single command.
-#   * `rake wasm:build:wasip2` — the default and every variant again, as
-#                         WASI 0.2 components under `data/wasip2/`.
 #   * `rake wasm:clean` — removes every Guest Binary variant and the wasm
 #                         crate's `target/` cache directory.
 #
 # The default and every variant share one GuestBuilder, parameterised by
-# cargo features, output path, and WASI target. The host test and
+# cargo features and output path. The host test and
 # coverage tasks live in tasks/wasm/check.rake; shared helpers (paths,
 # cargo env) in tasks/support/wasm.rb.
 
@@ -35,16 +33,6 @@ namespace :wasm do
     task name => ["beni:build"] do
       KobakoWasm.ensure_cargo
       KobakoWasm::GuestBuilder.new(features: features, output: output).build
-    end
-  end
-
-  # The same Guest Binaries as WASI 0.2 components, under data/wasip2/.
-  desc "Build the Guest Binary and every variant as WASI 0.2 components (data/wasip2/)"
-  task "build:wasip2" => ["beni:build"] do
-    KobakoWasm.ensure_cargo
-    [[[], KobakoWasm::DATA_WASM], *KobakoWasm::VARIANT_BUILDS.values].each do |features, output|
-      KobakoWasm::GuestBuilder.new(features: features, output: KobakoWasm::WASIP2.artifact(output),
-                                   target: KobakoWasm::WASIP2).build
     end
   end
 

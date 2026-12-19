@@ -54,11 +54,6 @@ class TestE2EFileStatHost < Minitest::Test
                  "must read what it points at"
   end
 
-  # CRuby reads a FIFO as +"fifo"+ and +pipe?+. preview1 has no code for one,
-  # so a build for it reads the FIFO as what it cannot tell, and defines no
-  # +pipe?+.
-  FIFO = GuestBuild.wasip2? ? ["fifo", "fifo", true] : ["unknown", "unknown", false]
-
   # @behavior FL-048
   def test_a_special_file_reads_as_itself
     skip "this host has no FIFOs, socket files, or /dev/null" if Gem.win_platform?
@@ -69,9 +64,9 @@ class TestE2EFileStatHost < Minitest::Test
       end
     end
 
-    assert_equal [true, "characterSpecial", true, "socket", *FIFO], answer,
-                 "File.stat, and File.lstat of a relative path inside Dir.chdir, through a Bind must read a device " \
-                 "and a socket as themselves, and a FIFO's ftype and pipe? as #{FIFO}"
+    assert_equal [true, "characterSpecial", true, "socket", "fifo", "fifo", true], answer,
+                 "File.stat, and File.lstat of a relative path inside Dir.chdir, through a Bind must read a device, " \
+                 "a socket, and a FIFO as themselves"
   end
 
   BLOCK_DEVICE = <<~RUBY
@@ -83,12 +78,11 @@ class TestE2EFileStatHost < Minitest::Test
   def test_a_block_device_reads_as_itself
     device = Dir["/dev/*"].find { |path| File.blockdev?(path) }
     skip "this host has no block device" unless device
-    expected = GuestBuild.wasip2? ? ["blockSpecial", true, false] : ["unknown", false, false]
     stat = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/dev", Kobako::Filesystem::Bind.new("/dev"))
                           .eval(format(BLOCK_DEVICE, path: device))
 
-    assert_equal expected, stat.value,
-                 "File.stat through a Bind of #{device}, a block device, must answer #{expected}"
+    assert_equal ["blockSpecial", true, false], stat.value,
+                 "File.stat through a Bind of #{device}, a block device, must read it as a block device"
   end
 
   # A block decides each open and each change, and leaves a stat alone, so a
