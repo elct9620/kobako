@@ -1,8 +1,8 @@
 # Pin the Rust toolchain so local builds and CI stay byte-identical.
 # The wasm32-wasip1 crt1-command.o references __wasi_init_tp from 1.96 onward;
-# vendored wasi-sdk 33's libc.a supplies that symbol, so the two move together.
-# Bump this in lockstep with the wasi-sdk toolchain beni vendors
-# (`rake beni:build`, wired in the Rakefile's Beni::Tasks block).
+# the vendored wasi-sdk's libc.a supplies that symbol, so the two move together.
+# Bump this in lockstep with the wasi-sdk version the Rakefile's Beni::Tasks
+# block pins (`rake beni:build` vendors it).
 # The floor is 1.98: rustc strips an Apple binary with its own Mach-O writer,
 # and only from that release does the stripped string pool keep the alignment
 # dyld requires from macOS 26 onward — below it, `strip = true` in the release
