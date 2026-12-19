@@ -1,8 +1,7 @@
 //! `IO.select`, which waits on any IO the guest holds, a file's and a
 //! socket's alike, as CRuby's `select(2)` takes every descriptor. A file is
-//! asked through wasi-libc's `poll`, which preview1's `poll_oneoff` answers;
-//! a socket is waited on through preview2's `poll`, so its wait sleeps on the
-//! host until its peer moves it.
+//! asked through wasi-libc's `poll`; a socket is waited on through
+//! `wasi:io/poll`, so its wait sleeps on the host until its peer moves it.
 
 use beni::prelude::*;
 use beni::scan_args::scan_args;
@@ -47,7 +46,7 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     Ok(())
 }
 
-/// Ask files through preview1's `poll` at most `timeout` milliseconds, `-1`
+/// Ask files through wasi-libc's `poll` at most `timeout` milliseconds, `-1`
 /// without end.
 fn poll_fds(mrb: &Mrb, fds: &mut [PollFd], timeout: c_int) -> Result<(), Error> {
     // SAFETY: `fds` holds `fds.len()` initialised entries poll writes back.
@@ -75,9 +74,9 @@ enum WaitTarget {
 
 /// Wait at most `timeout` milliseconds, `-1` without end, until any of
 /// `targets` is ready, answering which are. A file never waits on the host,
-/// so files alone are asked through preview1's `poll`; beside a socket they
-/// are asked at once and the wait goes through preview2's `poll`, as an older
-/// WASI adapts to a newer one. A socket that can never become ready waits as
+/// so files alone are asked through wasi-libc's `poll`; beside a socket they
+/// are asked at once and the wait goes through `wasi:io/poll`, which holds
+/// the socket's pollable wasi-libc never sees. A socket that can never become ready waits as
 /// a clock with no end: a live clock lasts until the deadline, as Linux's
 /// blocks, and a hermetic one is due at once, as any clock without a
 /// host-side producer beside it is.

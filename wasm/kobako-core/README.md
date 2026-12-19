@@ -5,8 +5,8 @@ language-agnostic half of [kobako](https://github.com/elct9620/kobako),
 an in-process Wasm sandbox for running untrusted mruby scripts from
 Ruby.
 
-A kobako Guest Binary is any `wasm32-wasip1` module, or `wasm32-wasip2`
-component, implementing the kobako Guest ABI. The bundled guest embeds mruby, but conformance is
+A kobako Guest Binary is any `wasm32-wasip2` component implementing the
+kobako Guest ABI. The bundled guest embeds mruby, but conformance is
 the ABI, not the interpreter. This crate turns that ABI into a
 compiler-checked contract.
 

@@ -1,6 +1,6 @@
 # wasm/ sub-workspace.
 #
-# This `Cargo.toml` exists solely to group the wasm32-wasip1 member
+# This `Cargo.toml` exists solely to group the wasm32-wasip2 member
 # crates under a single workspace so they share a `target/` directory,
 # `Cargo.lock`, and `[profile.release]` settings. The repo-root
 # `Cargo.toml` explicitly excludes `wasm` (see the root manifest's

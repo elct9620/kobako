@@ -91,9 +91,9 @@ macro_rules! export_guest {
             $crate::abi::realloc(old_ptr, old_len, align, new_len)
         }
 
-        // A WASI 0.2 link lifts the module into a component from this
-        // section; a WASI preview1 module is never lifted, so carries none.
-        #[cfg(all(target_os = "wasi", target_env = "p2"))]
+        // The WASI 0.2 link lifts the module into a component from this
+        // section.
+        #[cfg(target_os = "wasi")]
         #[link_section = "component-type:kobako-abi"]
         #[used]
         static __KOBAKO_COMPONENT_TYPE: [u8; $crate::__COMPONENT_TYPE.len()] =

@@ -381,8 +381,8 @@ fn dir_s_empty_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {
     }
 }
 
-/// The permission is read as CRuby reads it, then left unused, as preview1
-/// makes a directory with none of its own.
+/// The permission is read as CRuby reads it, then left unused, as
+/// `wasi:filesystem` makes a directory with none of its own.
 fn dir_s_mkdir(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
     let (path,) = scan_args::<(Value,), (Option<i64>,), (), (), (), ()>(mrb)?.required;
     let path = dir_path_arg(mrb, "Dir.mkdir", path)?;

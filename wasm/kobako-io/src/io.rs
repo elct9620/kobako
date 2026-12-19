@@ -341,7 +341,7 @@ unsafe extern "C" {
     /// wasi-libc `write(2)` syscall. Declared locally because this
     /// is a libc concern, not a mruby concern — keeping it out of
     /// the wrapper's surface preserves beni's mruby-only scope. The
-    /// production target (wasm32-wasip1) auto-links wasi-libc; host
+    /// production target (wasm32-wasip2) auto-links wasi-libc; host
     /// targets resolve the same POSIX symbol from their libc.
     fn write(fd: core::ffi::c_int, buf: *const core::ffi::c_void, n: usize) -> isize;
 
