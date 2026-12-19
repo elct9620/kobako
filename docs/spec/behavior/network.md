@@ -32,6 +32,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_tcp_send.rb`
 - `test/e2e/test_network_own_end.rb`
 - `test/e2e/test_network_socket_io.rb`
+- `test/e2e/test_network_socket_numbers.rb`
 - `test/e2e/test_network_socket_io_edges.rb`
 - `test/e2e/test_network_descriptors.rb`
 - `test/e2e/test_network_socket_open.rb`
@@ -1248,7 +1249,7 @@ endpoint "api.example.com", port: 443
 | When | it calls `seek`, `pos`, `fsync`, `advise`, `sync=`, and `dup` on each |
 | Then | the position calls raise `Errno::ESPIPE`, the sync calls `Errno::EINVAL`, and `advise` answers `nil`, as Linux does. `sync` reads back what `sync=` set. `dup` and `clone` raise `NoMethodError`, where CRuby copies the socket, since WASI copies no descriptor |
 
-## `NW-097` A reset stream read raises Errno::ECONNRESET
+## `NW-097` A reset stream read raises Errno::EIO
 
 | Attribute | Value |
 | --- | --- |
@@ -1258,7 +1259,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a TCP endpoint naming a peer that resets the connection |
 | When | the script reads the socket |
-| Then | the read raises `Errno::ECONNRESET`, as CRuby's does |
+| Then | the read raises `Errno::EIO` as wasi-libc maps it, where CRuby's raises `Errno::ECONNRESET`. wasi-libc reads a stream's failure through `filesystem-error-code`, which names no reset |
 
 ## `NW-098` A script's UDPSocket refuses what CRuby's refuses
 
@@ -1590,7 +1591,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a TCP endpoint naming a peer |
-| When | the script reads, then sets, `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT`, `SO_RCVBUF`, and `SO_SNDBUF` |
+| When | the script reads, then sets, `TCP_NODELAY`, `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT`, `SO_RCVBUF`, and `SO_SNDBUF` |
 | Then | each reads Linux's default within the socket's own buffer. Each refuses with `Errno::EINVAL` what Linux refuses, and reads back what was set. A buffer size reads twice the size set, above Linux's least and within the socket's own buffer |
 
 ## `NW-125` A UDP socket holds its hop limit and receive buffer
@@ -1628,8 +1629,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a TCP endpoint naming a peer |
-| When | the script asks for `TCP_NODELAY`, sets `SO_KEEPALIVE` on a `UDPSocket`, and sets `SO_REUSEADDR`. It makes a `Socket::Option` for `AF_UNIX`, then for a family no one names |
-| Then | the first two raise `Errno::ENOPROTOOPT` and the name `SocketError`, where CRuby sets each. `AF_UNIX` raises `NotImplementedError`, where CRuby numbers it, since the guest numbers only IPv4 and IPv6. The unknown family raises `SocketError`, as CRuby's does. On a closed socket, an unknown level raises `IOError` first, as CRuby reads the open IO before the arguments |
+| When | the script sets `SO_KEEPALIVE` on a `UDPSocket`, and sets `SO_REUSEADDR`. It makes a `Socket::Option` for `AF_UNIX`, then for a family no one names |
+| Then | the first raises `Errno::ENOPROTOOPT` and the name `SocketError`, where CRuby sets each. `AF_UNIX` raises `NotImplementedError`, where CRuby numbers it, since the guest numbers only IPv4 and IPv6. The unknown family raises `SocketError`, as CRuby's does. On a closed socket, an unknown level raises `IOError` first, as CRuby reads the open IO before the arguments |
 
 ## `NW-128` A script's Net::HTTP defines no TLS setting
 
@@ -2148,7 +2149,7 @@ endpoint "api.example.com", port: 443
 | When | it seeks, reads the position, rewinds, syncs, or gives advice |
 | Then | each call raises `IOError`, as CRuby checks the stream before the call. An unsupported advice raises `NotImplementedError` first, as CRuby checks the advice ahead of the stream |
 
-## `NW-170` A script's socket numbers apart from its files
+## `NW-170` A script's socket numbers from the table its files share
 
 | Attribute | Value |
 | --- | --- |
@@ -2158,8 +2159,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a script holding a file it opened, a `TCPSocket`, and a `UDPSocket` |
-| When | it reads each `fileno`, then wraps each socket's number with `IO.new` |
-| Then | each socket's `fileno` lies above every file's, so no two match. Each `IO.new` raises `ArgumentError`, as a socket's number names no file. CRuby numbers both from one table, where the guest numbers its files through wasi-libc and its sockets apart |
+| When | it reads each `fileno`, and wraps each socket's number with `IO.new`. It writes and reads the TCP peer through its `IO`, closes that `IO`, opens a file, then closes the socket |
+| Then | no two numbers match, and each `IO.new` wraps the socket, as CRuby numbers files and sockets from one table. The `IO` carries the socket's bytes. The new file takes the closed number and stays open past the socket's close. A socket whose number another closed only marks itself closed, as a copied `IO` does |
 
 ## `NW-171` A write the socket no longer takes whole fails
 
@@ -2914,7 +2915,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a socket stream whose read or write fails on the host, or a Net::HTTP request body whose write does |
 | When | the guest asks `network-error-code` for the failure |
-| Then | it answers the code a socket call's failure maps to, and the guest raises that code's `Errno`. `to-debug-string` only names the failure for people, as `io.wit` warns against parsing it |
+| Then | it answers the code a socket call's failure maps to, and the guest's Net::HTTP raises that code's `Errno`. `to-debug-string` only names the failure for people, as `io.wit` warns against parsing it |
 
 ## `NW-231` A blocking flush whose stream closes while it waits answers success
 
@@ -3559,3 +3560,29 @@ endpoint "api.example.com", port: 443
 | Given | an entry whose credential subclasses `Kobako::Egress::Credential::Replace`, its `call` adding a header to what `super` answers |
 | When | the script sends a bound HTTPS request carrying the placeholder through `Net::HTTP` |
 | Then | the server reads the secret and the added header, as the subclass's own `call` is asked. A subclass leaving `call` alone sets only the secret. One of `Kobako::Egress::Credential` without its own `call` raises `NotImplementedError` to the Host App |
+
+## `NW-283` A TCP socket never listens
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-016` |
+| relates | `NW-114` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an unbound TCP socket |
+| When | the guest sets a listen backlog, starts a listen, finishes it, and accepts |
+| Then | the listen answers `access-denied`, since an egress entry only reaches a peer. The backlog is taken as wasmtime-wasi takes one ahead of a listen, zero refused. Finishing answers `not-in-progress`, accepting `invalid-state`, and the socket never reads as listening |
+
+## `NW-284` A UDP socket's remote end is the peer it streams to
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-053` |
+| relates | `NW-153` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a UDP endpoint naming a peer |
+| When | the guest asks a socket for `remote-address` unbound, bound, then streaming to the peer |
+| Then | the streaming socket answers the peer's address. Unbound and bound it answers `invalid-state`, as wasmtime-wasi answers a socket with no peer |

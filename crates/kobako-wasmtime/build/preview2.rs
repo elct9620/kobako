@@ -35,8 +35,9 @@ const PACKAGES: [&str; 7] = [
 /// may not read `to-debug-string` mechanically.
 const FEATURES: &[&str] = &["network-error-code"];
 
-/// The world a Guest Binary imports, as `wasm/kobako-io` declares it; the
-/// Canonical ABI lowers a `borrow` by whether the world owns its resource.
+/// The world a Guest Binary imports, `wasm/kobako-io`'s and wasi-libc's
+/// together; the Canonical ABI lowers a `borrow` by whether the world owns
+/// its resource.
 const WORLD: &str = "
     package kobako:io;
 
@@ -96,10 +97,15 @@ const IMPORTS: &[(&str, &[&str])] = &[
             "[method]tcp-socket.finish-bind",
             "[method]tcp-socket.start-connect",
             "[method]tcp-socket.finish-connect",
+            "[method]tcp-socket.start-listen",
+            "[method]tcp-socket.finish-listen",
+            "[method]tcp-socket.accept",
             "[method]tcp-socket.shutdown",
             "[method]tcp-socket.subscribe",
             "[method]tcp-socket.local-address",
             "[method]tcp-socket.remote-address",
+            "[method]tcp-socket.is-listening",
+            "[method]tcp-socket.set-listen-backlog-size",
             "[method]tcp-socket.keep-alive-enabled",
             "[method]tcp-socket.set-keep-alive-enabled",
             "[method]tcp-socket.keep-alive-idle-time",
@@ -138,6 +144,7 @@ const IMPORTS: &[(&str, &[&str])] = &[
             "[method]udp-socket.stream",
             "[method]udp-socket.subscribe",
             "[method]udp-socket.local-address",
+            "[method]udp-socket.remote-address",
             "[method]udp-socket.unicast-hop-limit",
             "[method]udp-socket.set-unicast-hop-limit",
             "[method]udp-socket.receive-buffer-size",

@@ -34,6 +34,7 @@ Baselines put the newest WASI contract above each layer's reference. Where WASI 
 | close a file refuses | succeeds | the refusal | a drop has no result |
 | a file error naming a connected socket | EIO | EISCONN | WIT names no EISCONN for a file |
 | a write taking none of its bytes | EIO | a short count | a stream write answers no count |
+| a socket read or write the peer reset | EIO | ECONNRESET | wasi-libc reads a stream's failure as a file's |
 | positioned call or advice on a stream | EINVAL, EBADF | ESPIPE | wasi-libc |
 | `IO.select` of nothing, no timeout | traps | waits forever | WIT traps an empty `poll` |
 | listing past an entry gone since | ENOENT | every name | wasi-libc hashes each entry |

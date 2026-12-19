@@ -59,8 +59,6 @@ class TestE2ENetworkSocketOptionsCruby < Minitest::Test
     socket = TCPSocket.new("127.0.0.1", %<port>d)
     udp = UDPSocket.new
     answers = [
-      answer.call { socket.getsockopt(:TCP, :NODELAY) },
-      answer.call { socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1) },
       answer.call { udp.setsockopt(:SOCKET, :KEEPALIVE, true) },
       answer.call { socket.setsockopt(:SOCKET, :REUSEADDR, 1) },
       answer.call { Socket::Option.int(:UNIX, :SOCKET, :KEEPALIVE, 1) },
@@ -72,8 +70,6 @@ class TestE2ENetworkSocketOptionsCruby < Minitest::Test
   RUBY
 
   UNANSWERED_ANSWERS = [
-    "Errno::ENOPROTOOPT: Protocol not available - getsockopt(2)",
-    "Errno::ENOPROTOOPT: Protocol not available - setsockopt(2)",
     "Errno::ENOPROTOOPT: Protocol not available - setsockopt(2)",
     "SocketError: unknown socket level option name: REUSEADDR",
     "NotImplementedError: address family UNIX is unimplemented: the guest numbers only INET and INET6",
@@ -88,7 +84,7 @@ class TestE2ENetworkSocketOptionsCruby < Minitest::Test
       value = loopback_sandbox(port, network: mock).eval(format(UNANSWERED_OPTIONS, port: port)).value
 
       assert_equal UNANSWERED_ANSWERS, value,
-                   "TCP_NODELAY and a UDPSocket's SO_KEEPALIVE must raise Errno::ENOPROTOOPT, a name the guest " \
+                   "A UDPSocket's SO_KEEPALIVE must raise Errno::ENOPROTOOPT, a name the guest " \
                    "defines no constant for SocketError, and a family CRuby knows but the guest cannot number " \
                    "NotImplementedError, where CRuby takes each; a family no one knows raises SocketError as " \
                    "CRuby's, and a closed socket raises IOError before an unknown level"

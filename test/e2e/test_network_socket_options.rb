@@ -61,7 +61,7 @@ class TestE2ENetworkSocketOptions < Minitest::Test
     socket = TCPSocket.new("127.0.0.1", %<port>d)
     defaults = [socket.getsockopt(:TCP, :KEEPIDLE).int, socket.getsockopt(:TCP, :KEEPINTVL).int,
                 socket.getsockopt(:TCP, :KEEPCNT).int, socket.getsockopt(:SOCKET, :RCVBUF).int,
-                socket.getsockopt(:SOCKET, :SNDBUF).int]
+                socket.getsockopt(:SOCKET, :SNDBUF).int, socket.getsockopt(:TCP, :NODELAY).int]
     bounds = [
       refused.call { socket.setsockopt(:TCP, :KEEPIDLE, 0) },
       refused.call { socket.setsockopt(:TCP, :KEEPIDLE, 32_768) },
@@ -72,8 +72,9 @@ class TestE2ENetworkSocketOptions < Minitest::Test
     socket.setsockopt(:TCP, :KEEPIDLE, 32_767)
     socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_KEEPINTVL, 10)
     socket.setsockopt(:TCP, :KEEPCNT, 127)
+    socket.setsockopt(:TCP, :NODELAY, 5)
     probes = [socket.getsockopt(:TCP, :KEEPIDLE).inspect, socket.getsockopt(:TCP, :KEEPINTVL).int,
-              socket.getsockopt(:TCP, :KEEPCNT).int]
+              socket.getsockopt(:TCP, :KEEPCNT).int, socket.getsockopt(:TCP, :NODELAY).int]
     sizes = [1000, 0, -1, 10_000_000].map do |size|
       socket.setsockopt(:SOCKET, :RCVBUF, size)
       socket.getsockopt(:SOCKET, :RCVBUF).int
@@ -89,13 +90,13 @@ class TestE2ENetworkSocketOptions < Minitest::Test
     with_upcase_peer do |port, mock|
       value = loopback_sandbox(port, network: mock).eval(format(PROBES_AND_BUFFERS, port: port)).value
 
-      assert_equal [[7200, 75, 9, 65_536, 65_536], %i[einval einval einval einval einval],
+      assert_equal [[7200, 75, 9, 65_536, 65_536, 0], %i[einval einval einval einval einval],
                     # mruby's String#inspect spells hex lowercase, where CRuby's is uppercase.
-                    ["#<Socket::Option: INET TCP KEEPIDLE \"\\xff\\x7f\\x00\\x00\">", 10, 127],
+                    ["#<Socket::Option: INET TCP KEEPIDLE \"\\xff\\x7f\\x00\\x00\">", 10, 127, 1],
                     [2304, 2304, 65_536, 65_536, "#<Socket::Option: INET SOCKET SNDBUF 4608>"]], value,
-                   "TCPSocket's keepalive options must read Linux's defaults, refuse with Errno::EINVAL what " \
-                   "Linux refuses, and read back what was set; SO_RCVBUF and SO_SNDBUF must read twice the size " \
-                   "set, above Linux's least and within the socket's own buffer"
+                   "TCPSocket's TCP_NODELAY and keepalive options must read Linux's defaults, refuse with " \
+                   "Errno::EINVAL what Linux refuses, and read back what was set; SO_RCVBUF and SO_SNDBUF " \
+                   "must read twice the size set, above Linux's least and within the socket's own buffer"
     end
   end
 

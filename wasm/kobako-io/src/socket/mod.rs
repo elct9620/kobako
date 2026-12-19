@@ -1,7 +1,8 @@
-//! `TCPSocket`, and what `UDPSocket` shares with it, over WASI 0.2's
-//! `wasi:sockets`, which the guest imports itself, beside wasi-libc. A Sandbox giving the guest no network denies every
-//! socket, as a WASI host with sockets disallowed does; that and every other
-//! refusal raise the `Errno` CRuby's would.
+//! `TCPSocket`, and what `UDPSocket` shares with it, over wasi-libc's
+//! sockets, which reach WASI 0.2's `wasi:sockets`. A Sandbox giving the
+//! guest no network denies every socket, as a WASI host with sockets
+//! disallowed does; that and every other refusal raise the `Errno` CRuby's
+//! would.
 //!
 //! Each class lives in its own file, as CRuby's `ext/socket` keeps one per
 //! class; what they share, the `Socket` constants and errors, lives here, as
@@ -21,6 +22,7 @@ mod basic;
 mod buffer;
 mod ip;
 mod option;
+mod sys;
 mod tcp;
 mod udp;
 
@@ -268,7 +270,8 @@ fn family_of(mrb: &Mrb, value: Value) -> Result<Family, Error> {
 }
 
 /// The `Errno` a WASI error code stands for, from `call`, as wasi-libc's
-/// `__wasilibc_map_socket_error` maps each.
+/// `__wasilibc_map_socket_error` maps each: a name lookup's, and a
+/// `Net::HTTP` stream's, the two the guest asks the host for itself.
 fn to_error(mrb: &Mrb, code: ErrorCode, call: &str) -> Error {
     errno::error_by_name(mrb, name_of_code(code), call)
 }
@@ -352,53 +355,4 @@ pub(crate) fn to_resolution_error(mrb: &Mrb, code: i32, message: &str) -> Error 
         return err;
     }
     Error::Exception(exception.as_value())
-}
-
-/// A socket WASI binds in two steps, `start-bind` then `finish-bind`, as its
-/// TCP and UDP sockets both do.
-pub(crate) trait Bind {
-    fn start_bind(&self, end: (std::net::Ipv4Addr, u16)) -> Result<(), ErrorCode>;
-    fn finish_bind(&self) -> Result<(), ErrorCode>;
-    fn subscribe(&self) -> crate::wasi::wasi::io::poll::Pollable;
-}
-
-macro_rules! bind_through_wasi {
-    ($($socket:ty),*) => {$(
-        impl Bind for $socket {
-            fn start_bind(&self, end: (std::net::Ipv4Addr, u16)) -> Result<(), ErrorCode> {
-                <$socket>::start_bind(
-                    self,
-                    &crate::wasi::wasi::sockets::instance_network::instance_network(),
-                    address::to_ip_socket_address(end),
-                )
-            }
-
-            fn finish_bind(&self) -> Result<(), ErrorCode> {
-                <$socket>::finish_bind(self)
-            }
-
-            fn subscribe(&self) -> crate::wasi::wasi::io::poll::Pollable {
-                <$socket>::subscribe(self)
-            }
-        }
-    )*};
-}
-
-bind_through_wasi!(
-    crate::wasi::wasi::sockets::tcp::TcpSocket,
-    crate::wasi::wasi::sockets::udp::UdpSocket
-);
-
-/// Bind `socket` to `end`, waiting while the host settles the bind, as
-/// Linux's `bind(2)` answers once it took hold.
-pub(crate) fn bind(socket: &impl Bind, end: (std::net::Ipv4Addr, u16)) -> Result<(), ErrorCode> {
-    socket.start_bind(end)?;
-    let pollable = socket.subscribe();
-    loop {
-        match socket.finish_bind() {
-            Ok(()) => return Ok(()),
-            Err(ErrorCode::WouldBlock) => pollable.block(),
-            Err(code) => return Err(code),
-        }
-    }
 }
