@@ -10,6 +10,8 @@ pub(crate) mod filesystem;
 mod host;
 mod http;
 pub(crate) mod io;
+#[cfg(test)]
+mod mount_view;
 mod sockets;
 pub(crate) mod table;
 

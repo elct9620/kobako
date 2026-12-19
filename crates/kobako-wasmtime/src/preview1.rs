@@ -24,7 +24,7 @@ mod sock;
 #[cfg(test)]
 mod differential;
 #[cfg(test)]
-mod mount_view;
+pub(crate) mod mount_view;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]

@@ -1,0 +1,370 @@
+//! Witness what a guest sees through a Mount over `wasi:filesystem`: the one
+//! preopen at the guest's root, the files a Filesystem holds, and the
+//! refusals the runtime answers before the Filesystem is asked.
+
+mod descriptors;
+mod refusals;
+mod walks;
+
+use std::sync::Arc;
+
+use kobako_runtime::filesystem::{FileSystemType, Filesystem, Tmpfs};
+use kobako_runtime::grant::Grant;
+use kobako_runtime::mount::{Access, Mount, MountRequest};
+use kobako_runtime::policy::Policy;
+use kobako_runtime::profile::Profile;
+use kobako_runtime::security::SecurityOperations;
+use wasmtime::Store;
+
+use super::bindings::wasi_filesystem_types_0_2_12::{
+    Descriptor, DescriptorFlags, DescriptorStat, ErrorCode, OpenFlags, PathFlags,
+};
+use super::bindings::FilesystemHost;
+use super::IntoAnswer;
+use crate::cache::load_engine;
+use crate::config::Config;
+use crate::invocation::Invocation;
+use crate::preview1::mount_view::{contents, grant, host, AllowsAll, Refuses};
+use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
+use crate::wasi::Wasi;
+
+/// One invocation's guest, handed `grants`, making its calls straight to the
+/// `wasi:filesystem` host as the guest's imports would.
+pub(crate) struct Guest {
+    store: Store<Invocation>,
+}
+
+impl Guest {
+    pub(crate) fn new(grants: &[Grant]) -> Self {
+        Self::build(None, Profile::Hermetic, Vec::new(), grants)
+    }
+
+    /// A guest holding at most `open_file_limit` files at once.
+    pub(crate) fn with_open_file_limit(open_file_limit: Option<usize>, grants: &[Grant]) -> Self {
+        Self::build(open_file_limit, Profile::Hermetic, Vec::new(), grants)
+    }
+
+    /// A guest on `profile`.
+    pub(crate) fn for_profile(profile: Profile, grants: &[Grant]) -> Self {
+        Self::build(None, profile, Vec::new(), grants)
+    }
+
+    /// A guest whose Driver was built with `security`.
+    pub(crate) fn with_security(
+        security: Vec<Arc<dyn SecurityOperations>>,
+        grants: &[Grant],
+    ) -> Self {
+        Self::build(None, Profile::Hermetic, security, grants)
+    }
+
+    fn build(
+        open_file_limit: Option<usize>,
+        profile: Profile,
+        security: Vec<Arc<dyn SecurityOperations>>,
+        grants: &[Grant],
+    ) -> Self {
+        let engine = load_engine().expect("shared engine must be constructible");
+        let mut config = Config::for_profile(profile);
+        config.limits.open_file_limit = open_file_limit;
+        config.security = security;
+        let wasi = Wasi::for_invocation(&config, grants, None).expect("WASI context must build");
+        let mut store = Invocation::new(wasi)
+            .into_store(engine)
+            .expect("the Store must open");
+        store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
+        Self { store }
+    }
+
+    pub(crate) fn host(&mut self) -> &mut Invocation {
+        self.store.data_mut()
+    }
+
+    /// The directories `wasi:filesystem/preopens` hands the guest, by name.
+    pub(crate) fn preopens(&mut self) -> Vec<(Descriptor, String)> {
+        self.host()
+            .preopens_get_directories()
+            .expect("the preopens must answer")
+    }
+
+    /// The guest's root, the one preopen a Mount gives it.
+    pub(crate) fn root(&mut self) -> Descriptor {
+        let preopens = self.preopens();
+        assert_eq!(
+            preopens.len(),
+            1,
+            "a guest holding a Mount holds one preopen"
+        );
+        preopens[0].0
+    }
+
+    /// Open `path` from `at`.
+    pub(crate) fn open_at(
+        &mut self,
+        at: Descriptor,
+        path_flags: PathFlags,
+        path: &str,
+        open_flags: OpenFlags,
+        flags: DescriptorFlags,
+    ) -> Result<Descriptor, ErrorCode> {
+        self.host()
+            .types_descriptor_open_at(at, path_flags, path.to_owned(), open_flags, flags)
+            .into_answer()
+            .expect("open-at must answer the guest")
+    }
+
+    /// Open `path` from the root, following links.
+    pub(crate) fn open(
+        &mut self,
+        path: &str,
+        open_flags: OpenFlags,
+        flags: DescriptorFlags,
+    ) -> Result<Descriptor, ErrorCode> {
+        let root = self.root();
+        self.open_at(root, PathFlags::SYMLINK_FOLLOW, path, open_flags, flags)
+    }
+
+    /// What the file at `path` holds, opened to read from the root.
+    pub(crate) fn read_file(&mut self, path: &str) -> Result<Vec<u8>, ErrorCode> {
+        let file = self.open(path, OpenFlags::empty(), DescriptorFlags::READ)?;
+        self.read(file, 4096, 0).map(|(bytes, _)| bytes)
+    }
+
+    /// Make `path` from the root and write `bytes` to it.
+    pub(crate) fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<u64, ErrorCode> {
+        let file = self.open(path, OpenFlags::CREATE, DescriptorFlags::WRITE)?;
+        self.write(file, bytes, 0)
+    }
+
+    pub(crate) fn read(
+        &mut self,
+        file: Descriptor,
+        length: u64,
+        offset: u64,
+    ) -> Result<(Vec<u8>, bool), ErrorCode> {
+        self.host()
+            .types_descriptor_read(file, length, offset)
+            .into_answer()
+            .expect("read must answer the guest")
+    }
+
+    pub(crate) fn write(
+        &mut self,
+        file: Descriptor,
+        bytes: &[u8],
+        offset: u64,
+    ) -> Result<u64, ErrorCode> {
+        self.host()
+            .types_descriptor_write(file, bytes.to_vec(), offset)
+            .into_answer()
+            .expect("write must answer the guest")
+    }
+
+    pub(crate) fn stat_at(
+        &mut self,
+        at: Descriptor,
+        path_flags: PathFlags,
+        path: &str,
+    ) -> Result<DescriptorStat, ErrorCode> {
+        self.host()
+            .types_descriptor_stat_at(at, path_flags, path.to_owned())
+            .into_answer()
+            .expect("stat-at must answer the guest")
+    }
+
+    pub(crate) fn create_directory_at(
+        &mut self,
+        at: Descriptor,
+        path: &str,
+    ) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_create_directory_at(at, path.to_owned())
+            .into_answer()
+            .expect("create-directory-at must answer the guest")
+    }
+
+    pub(crate) fn remove_directory_at(
+        &mut self,
+        at: Descriptor,
+        path: &str,
+    ) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_remove_directory_at(at, path.to_owned())
+            .into_answer()
+            .expect("remove-directory-at must answer the guest")
+    }
+
+    pub(crate) fn unlink_file_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_unlink_file_at(at, path.to_owned())
+            .into_answer()
+            .expect("unlink-file-at must answer the guest")
+    }
+
+    pub(crate) fn rename_at(
+        &mut self,
+        at: Descriptor,
+        from: &str,
+        to_at: Descriptor,
+        to: &str,
+    ) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_rename_at(at, from.to_owned(), to_at, to.to_owned())
+            .into_answer()
+            .expect("rename-at must answer the guest")
+    }
+
+    /// The names a listing of `dir` hands the guest, in order.
+    pub(crate) fn list(&mut self, dir: Descriptor) -> Result<Vec<String>, ErrorCode> {
+        let stream = self
+            .host()
+            .types_descriptor_read_directory(dir)
+            .into_answer()
+            .expect("read-directory must answer the guest")?;
+        let mut names = Vec::new();
+        while let Some(entry) = self
+            .host()
+            .types_directory_entry_stream_read_directory_entry(stream)
+            .into_answer()
+            .expect("read-directory-entry must answer the guest")?
+        {
+            names.push(entry.name);
+        }
+        Ok(names)
+    }
+}
+
+/// A Mount at `/` over `filesystem`.
+fn mounted(filesystem: Arc<dyn FileSystemType>, access: Access) -> Grant {
+    grant(filesystem, access, None)
+}
+
+/// A Mount at `/` over `filesystem` whose `policy` decides.
+fn judged(
+    filesystem: Arc<dyn FileSystemType>,
+    access: Access,
+    policy: Arc<dyn for<'a> Policy<MountRequest<'a>>>,
+) -> Grant {
+    grant(filesystem, access, Some(policy))
+}
+
+fn tmpfs_holding(entries: &[(&str, &str)]) -> Arc<Tmpfs> {
+    Arc::new(entries.iter().copied().collect())
+}
+
+// @behavior RT-075
+#[test]
+fn a_guest_holding_a_mount_holds_one_preopen_the_root() {
+    let at = |path: &str| {
+        Grant::Mount(
+            Mount::new(
+                path,
+                Filesystem::new(Tmpfs::new()).expect("the instance must stand"),
+                Access::Read,
+            )
+            .expect("the path is a guest path"),
+        )
+    };
+    let mut guest = Guest::new(&[at("/data"), at("/tmp")]);
+    let names: Vec<String> = guest.preopens().into_iter().map(|(_, name)| name).collect();
+    assert_eq!(
+        names,
+        ["/"],
+        "Mounts at /data and /tmp must hand wasi:filesystem/preopens the root / alone"
+    );
+}
+
+// @behavior RT-076
+#[test]
+fn a_guest_reads_a_file_beneath_a_mount() {
+    let mut guest = Guest::new(&[mounted(
+        tmpfs_holding(&[("file.txt", "granted")]),
+        Access::Read,
+    )]);
+    assert_eq!(
+        guest.read_file("file.txt"),
+        Ok(b"granted".to_vec()),
+        "a file read beneath a Mount through wasi:filesystem must read the Tmpfs's content"
+    );
+}
+
+// @behavior RT-077
+#[test]
+fn a_guest_writes_a_file_beneath_a_read_write_mount() {
+    let tmpfs = Arc::new(Tmpfs::new());
+    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    assert_eq!(
+        guest.write_file("file.txt", b"hello"),
+        Ok(5),
+        "the write must succeed"
+    );
+    assert_eq!(
+        contents(&host(&tmpfs), "file.txt").as_deref(),
+        Some(&b"hello"[..]),
+        "a file written beneath a read-write Mount through wasi:filesystem must land in the \
+         Tmpfs"
+    );
+}
+
+// @behavior RT-079
+#[test]
+fn a_dotdot_at_the_guests_root_stays_there() {
+    let mut guest = Guest::new(&[mounted(
+        tmpfs_holding(&[("file.txt", "granted")]),
+        Access::Read,
+    )]);
+    assert_eq!(
+        guest.read_file("../file.txt"),
+        Ok(b"granted".to_vec()),
+        "a path climbing above the guest's root through wasi:filesystem must open what the root \
+         holds, as Linux's `..` at a task's root stays there"
+    );
+}
+
+// @behavior RT-080
+#[test]
+fn a_policy_refusing_an_open_answers_access_denied() {
+    let mut guest = Guest::new(&[judged(
+        tmpfs_holding(&[("file.txt", "granted")]),
+        Access::Read,
+        Arc::new(Refuses("/file.txt")),
+    )]);
+    assert_eq!(
+        guest.read_file("file.txt"),
+        Err(ErrorCode::Access),
+        "an open a Mount's Policy refuses through wasi:filesystem must answer access"
+    );
+}
+
+// @behavior RT-081
+#[test]
+fn a_policy_cannot_widen_a_mounts_access() {
+    let tmpfs = Arc::new(Tmpfs::new());
+    let mut guest = Guest::new(&[judged(tmpfs.clone(), Access::Read, Arc::new(AllowsAll))]);
+    assert_eq!(
+        (
+            guest.write_file("file.txt", b"hello"),
+            contents(&host(&tmpfs), "file.txt")
+        ),
+        (Err(ErrorCode::ReadOnly), None),
+        "a write a Policy allows beneath a read-only Mount through wasi:filesystem must answer \
+         read-only and leave nothing behind"
+    );
+}
+
+// @behavior RT-082
+#[test]
+fn every_invocation_reaches_the_filesystem_its_mount_holds() {
+    let tmpfs = Arc::new(Tmpfs::new());
+    let grants = [mounted(tmpfs.clone(), Access::ReadWrite)];
+    assert_eq!(
+        Guest::new(&grants).write_file("file.txt", b"hello"),
+        Ok(5),
+        "the write must succeed"
+    );
+    assert_eq!(
+        Guest::new(&grants).read_file("file.txt"),
+        Ok(b"hello".to_vec()),
+        "a file an earlier invocation wrote beneath a Mount over a Tmpfs must be read by the next \
+         invocation through wasi:filesystem"
+    );
+}
