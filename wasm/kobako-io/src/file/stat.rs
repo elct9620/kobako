@@ -1,10 +1,11 @@
 //! `File::Stat`: what an entry reported when it was asked, kept from then on.
 //!
-//! It answers what a preview1 `filestat` holds and wasi-libc passes on. It
+//! It answers what a WASI `filestat` holds and wasi-libc passes on. It
 //! defines no method for the rest, so a script fails where it would otherwise
-//! read a wrong answer: wasi-libc fills in no owner or permission, a FIFO and a
-//! block device reach it as no kind at all, the guest has no `Time` to give a
-//! time in, and the host shows every entry on one device.
+//! read a wrong answer: wasi-libc fills in no owner or permission, a FIFO
+//! reaches it as no kind at all, and so does a block device built for
+//! preview1, the guest has no `Time` to give a time in, and the host shows
+//! every entry on one device.
 
 use std::ffi::CStr;
 use std::io;
@@ -22,6 +23,7 @@ use crate::errno;
 const S_IFMT: u32 = 0xf000;
 const S_IFCHR: u32 = 0x2000;
 const S_IFDIR: u32 = 0x4000;
+const S_IFBLK: u32 = 0x6000;
 const S_IFREG: u32 = 0x8000;
 const S_IFLNK: u32 = 0xa000;
 const S_IFSOCK: u32 = 0xc000;
@@ -47,14 +49,16 @@ impl Stat {
         self.mode & S_IFMT == kind
     }
 
-    /// `File::Stat#ftype`'s name for the kind, which reads `"unknown"` for a
-    /// FIFO and a block device, as no kind reaches wasi-libc for either.
+    /// `File::Stat#ftype`'s name for the kind, which reads `"unknown"` where
+    /// wasi-libc passes on none: a FIFO, and a block device built for
+    /// preview1.
     fn ftype(self) -> &'static str {
         match self.mode & S_IFMT {
             S_IFREG => "file",
             S_IFDIR => "directory",
             S_IFLNK => "link",
             S_IFCHR => "characterSpecial",
+            S_IFBLK => "blockSpecial",
             S_IFSOCK => "socket",
             _ => "unknown",
         }
@@ -218,6 +222,7 @@ pub(super) fn init(mrb: &Mrb, file: RClass) -> Result<(), Error> {
     stat.define_method(mrb, c"directory?", beni::method!(stat_directory_p, 0))?;
     stat.define_method(mrb, c"symlink?", beni::method!(stat_symlink_p, 0))?;
     stat.define_method(mrb, c"chardev?", beni::method!(stat_chardev_p, 0))?;
+    stat.define_method(mrb, c"blockdev?", beni::method!(stat_blockdev_p, 0))?;
     stat.define_method(mrb, c"socket?", beni::method!(stat_socket_p, 0))?;
     // CRuby orders and equates reports by their modified time, which a guest
     // without `Time` cannot read, so the comparisons every object inherits go
@@ -319,6 +324,10 @@ fn stat_symlink_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
 
 fn stat_chardev_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     Ok(Stat::of(mrb, self_)?.is(S_IFCHR))
+}
+
+fn stat_blockdev_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
+    Ok(Stat::of(mrb, self_)?.is(S_IFBLK))
 }
 
 fn stat_socket_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {

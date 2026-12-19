@@ -69,6 +69,23 @@ class TestE2EFileStatHost < Minitest::Test
                  "File.stat through a Bind must read a device and a socket as themselves, and a FIFO as unknown"
   end
 
+  BLOCK_DEVICE = <<~RUBY
+    stat = File.stat(%<path>p)
+    [stat.ftype, stat.blockdev?, stat.chardev?]
+  RUBY
+
+  # @behavior FL-111
+  def test_a_block_device_reads_as_itself
+    device = Dir["/dev/*"].find { |path| File.blockdev?(path) }
+    skip "this host has no block device" unless device
+    expected = TestPaths.wasip2? ? ["blockSpecial", true, false] : ["unknown", false, false]
+    stat = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/dev", Kobako::Filesystem::Bind.new("/dev"))
+                          .eval(format(BLOCK_DEVICE, path: device))
+
+    assert_equal expected, stat.value,
+                 "File.stat through a Bind of #{device}, a block device, must answer #{expected}"
+  end
+
   # A block decides each open and each change, and leaves a stat alone, so a
   # report shows no more of a refused path than +File.size+ already does.
   # @behavior FL-049
