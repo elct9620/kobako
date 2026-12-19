@@ -436,28 +436,25 @@ fn acts_on_a_dot(call: Call, path: &str) -> bool {
     ) && matches!(path.rsplit('/').next(), Some("." | ".."))
 }
 
-/// Whether `path` reaches above the root it is resolved beneath.
-fn escapes(path: &str) -> bool {
+/// `path` without each `..` that climbs above the root, which stays there
+/// on a walk from the guest's root, as Linux's `..` at a task's root does.
+fn stays_at_root(path: &str) -> String {
     let mut depth = 0usize;
-    path.starts_with('/')
-        || path.split('/').any(|component| match component {
-            "" | "." => false,
-            ".." => match depth.checked_sub(1) {
-                Some(up) => {
-                    depth = up;
-                    false
-                }
-                None => true,
-            },
+    path.split('/')
+        .filter(|&component| match component {
+            "" | "." => true,
+            ".." => depth.checked_sub(1).map(|up| depth = up).is_some(),
             _ => {
                 depth += 1;
-                false
+                true
             }
         })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
-/// What kobako answers where it differs from wasmtime-wasi on purpose. A path
-/// above the root is `NOTCAPABLE`, the code preview1 names for a
+/// What kobako answers where it differs from wasmtime-wasi on purpose. An
+/// absolute path is `NOTCAPABLE`, the code preview1 names for a
 /// capability the guest was never handed, where wasmtime-wasi passes on
 /// cap-std's refusal as `PERM`. A path past `PATH_MAX` is `NAMETOOLONG`
 /// as Linux answers the whole path, where cap-std resolves it one name
@@ -489,7 +486,7 @@ fn predict(call: Call, path: &str, mut oracle: Observation) -> Observation {
             _ => {}
         }
     }
-    if escapes(path) && oracle.errno == Some(ERRNO_PERM) {
+    if path.starts_with('/') && oracle.errno == Some(ERRNO_PERM) {
         oracle.errno = Some(ERRNO_NOTCAPABLE);
     }
     // A directory keeps the flags it opened with, as Linux's `F_GETFL`
@@ -565,8 +562,11 @@ fn every_path_call_beneath_a_mount_answers_as_a_wasmtime_wasi_preopen() {
         .iter()
         .flat_map(|&call| paths.iter().map(move |path| (call, path.as_str())))
         .filter_map(|(call, path)| {
+            // A `..` above the root stays there, where wasmtime-wasi refuses
+            // it, so the oracle answers the path without it.
             let kobako = through_kobako(call, path);
-            let oracle = predict(call, path, through_wasmtime_wasi(call, path));
+            let within = stays_at_root(path);
+            let oracle = predict(call, &within, through_wasmtime_wasi(call, &within));
             (kobako != oracle).then(|| format!("{call:?} {path:?}: {kobako:?} != {oracle:?}"))
         })
         .collect();

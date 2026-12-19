@@ -733,17 +733,17 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest opens a file beneath it for writing |
 | Then | the open answers that the filesystem is read-only |
 
-## `RT-079` A path climbing above a Mount's root is refused
+## `RT-079` A `..` at the guest's root stays there
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-075`, `FS-007` |
+| relates | `RT-075`, `RT-140`, `FS-007` |
 
 | Step | Statement |
 | --- | --- |
-| Given | an invocation handed a Mount |
-| When | the guest opens a path that climbs above the Mount's root |
-| Then | the open answers that the guest lacks the capability |
+| Given | an invocation handed a Mount at the root |
+| When | the guest opens a path that climbs above the root |
+| Then | it opens what the root holds, as Linux's `..` at a task's root stays there |
 
 ## `RT-080` A Policy refusing an open answers that access is denied
 
@@ -1290,7 +1290,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a Bind Mount with a Policy, holding links out of it and into a loop |
 | When | the guest opens a path through each link, then unlinks each link |
-| Then | an open out of the Bind answers NOTCAPABLE, one into a loop ELOOP, and each unlink removes the link |
+| Then | an open out of the Bind looks within the guest's root, and one into a loop answers ELOOP. Each unlink removes the link |
 
 ## `RT-126` A lookup that fails fails the call beneath a Policy
 
@@ -1500,7 +1500,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | it opens the link's path to create a file, following the link |
 | Then | the file stands where the link points |
 
-## `RT-143` A link leading out of a Mount escapes it
+## `RT-143` An absolute link leads from the guest's root
 
 | Attribute | Value |
 | --- | --- |
@@ -1508,9 +1508,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a Bind Mount holding a link to a file outside its host directory |
-| When | the guest opens the link's path from the Mount's root |
-| Then | the open answers ENOTCAPABLE, as an absolute path does |
+| Given | a Bind Mount at the root, holding an absolute link to a host file outside its host directory |
+| When | the guest opens the link's path from the root |
+| Then | the walk follows the link from the guest's root, as Linux's does from a task's root. It answers ENOENT, as no such path lies beneath the root |
 
 ## `RT-144` A file's access is checked before a buffer outside memory is bounded
 
