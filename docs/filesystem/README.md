@@ -6,7 +6,7 @@ The Filesystem Context answers every file call a guest makes beneath a Mount. It
 |---|---|
 | this one | the layers, their roles, and how they align to Linux |
 | [`preview1.md`](preview1.md) | how the Wasm Driver encodes WASI preview1 onto the VFS |
-| [`preview2.md`](preview2.md) | how it answers a WASI 0.2 component, and where the two builds differ |
+| [`preview2.md`](preview2.md) | how it answers a WASI 0.2 component, and where WASI 0.2 decides otherwise than Linux |
 | [`isolation/README.md`](../isolation/README.md) | the Engine and the Wasm Driver's place beside it |
 
 ## Three Layers

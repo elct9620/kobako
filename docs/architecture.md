@@ -27,7 +27,7 @@ An Engine is the WebAssembly runtime that executes a Guest Binary, such as wasmt
 | every `wasi:sockets` and `wasi:http` import, and the `wasi:io` they stand on | a socket must pass the endpoints a Grant names, which no Engine knows |
 | the monotonic clock's `subscribe-duration` | its pollable waits in kobako's `wasi:io`, beside a socket's |
 | preview1's `random_get`, a page at a time | a run must stay within its deadline and its memory as it reads entropy |
-| every `wasi:filesystem`, `wasi:cli`, `wasi:clocks`, and `wasi:random` import of a WASI 0.2 build | a component must reach the one descriptor table and the same waits a preview1 build does |
+| every `wasi:filesystem`, `wasi:cli`, `wasi:clocks`, and `wasi:random` import of a component | a component must reach the descriptor table and waits a core module does |
 | the host side of the kobako ABI | no Engine knows that ABI |
 
 Arguments, environment, reading a clock, process, and scheduling stay with the Engine's native WASI, and so does where entropy comes from.
@@ -145,11 +145,11 @@ Three Cargo workspaces keep the host and guest dependency graphs apart.
 |---|---|---|
 | root `Cargo.toml` | `ext/kobako` | host |
 | `crates/` | `kobako`, `kobako-codec`, `kobako-parity`, `kobako-runtime`, `kobako-transport`, `kobako-wasmtime` | host |
-| `wasm/` | `kobako-core`, `kobako-io`, `kobako-json`, `kobako-mruby`, `kobako-regexp`, `kobako-wasm` | wasm32-wasip1, wasm32-wasip2 |
+| `wasm/` | `kobako-core`, `kobako-io`, `kobako-json`, `kobako-mruby`, `kobako-regexp`, `kobako-wasm` | wasm32-wasip2 |
 
 `kobako-baker` sits under `wasm/` in a workspace of its own, which keeps wizer and wasmtime out of the guest graph.
 
-The same source builds each Guest Binary twice. The preview1 core module ships. The host answers the WASI 0.2 component under `data/wasip2/` too, which one CI lane tests until it becomes the default.
+Each Guest Binary ships as a WASI 0.2 component.
 
 The Ruby gem ships `lib/`, `ext/`, the three crates `ext/` depends on, and `data/kobako.wasm`. It leaves out the `crates/` workspace manifest, so those crates resolve as standalone packages and inherit nothing from it.
 
