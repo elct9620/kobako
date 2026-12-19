@@ -4,8 +4,9 @@
 # =====================================================
 #
 # Drives mruby's build system, the step before the Guest Binary build, to produce
-# `vendor/mruby/build/wasi/lib/libmruby.a`, cross-compiled for
-# `wasm32-wasip1` against the vendored wasi-sdk toolchain.
+# `vendor/mruby/build/wasi/lib/libmruby.a` for `wasm32-wasip1` and
+# `vendor/mruby/build/wasip2/lib/libmruby.a` for `wasm32-wasip2`, each
+# cross-compiled against the vendored wasi-sdk toolchain.
 #
 # This file encodes these customisations:
 #
@@ -56,12 +57,13 @@ unless defined?(KobakoBuildConfig)
     WASI_SDK     = (ENV["WASI_SDK_PATH"] || File.join(VENDOR_DIR, "wasi-sdk")).freeze
     WASI_SYSROOT = File.join(WASI_SDK, "share", "wasi-sysroot").freeze
 
-    # mruby `CrossBuild` name — controls the build subdirectory layout
-    # (`vendor/mruby/build/<name>/`). The `target :wasi` declaration in
-    # the Rakefile's `Beni::Tasks` block and the Guest Binary build's paths
-    # in `tasks/support/wasm.rb` MUST agree; the constant is hoisted
-    # here so paths derived from the build subdir stay in sync.
-    MRUBY_BUILD_NAME = "wasi"
+    # mruby `CrossBuild` names, each with the WASI target it compiles
+    # for. A name sets the build subdirectory (`vendor/mruby/build/<name>/`):
+    # the `target` declarations in the Rakefile's `Beni::Tasks` block and
+    # the Guest Binary build's paths in `tasks/support/wasm.rb` MUST agree.
+    # The preview2 archive builds beside the preview1 one, so both Guest
+    # Binaries come from one source tree.
+    MRUBY_CROSS_BUILDS = { "wasi" => "wasm32-wasip1", "wasip2" => "wasm32-wasip2" }.freeze
 
     # The kobako mrbgem allowlist, core gems only.
     # Strict allowlist: anything not enumerated here MUST NOT enter the
@@ -114,12 +116,12 @@ MRuby::Build.new("host") do |conf|
 end
 
 # Windows builds no Guest Binary; it tests the one another host built.
-unless Gem.win_platform?
-  MRuby::CrossBuild.new(KobakoBuildConfig::MRUBY_BUILD_NAME) do |conf|
+(Gem.win_platform? ? {} : KobakoBuildConfig::MRUBY_CROSS_BUILDS).each do |name, target|
+  MRuby::CrossBuild.new(name) do |conf|
     # The wasi-sdk tool paths, target/sysroot flags, sjlj three-flag set,
     # and GNU archive format — the toolchain file beni stages
     # into vendor/mruby/tasks/toolchains/ during beni:vendor:setup.
-    conf.toolchain :wasi
+    conf.toolchain :wasi, target: target
 
     # The mrbgem allowlist — anything not enumerated is omitted by
     # construction. Bumping the list is a security-review-bearing change.

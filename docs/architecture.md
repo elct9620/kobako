@@ -144,9 +144,11 @@ Three Cargo workspaces keep the host and guest dependency graphs apart.
 |---|---|---|
 | root `Cargo.toml` | `ext/kobako` | host |
 | `crates/` | `kobako`, `kobako-codec`, `kobako-parity`, `kobako-runtime`, `kobako-transport`, `kobako-wasmtime` | host |
-| `wasm/` | `kobako-core`, `kobako-io`, `kobako-json`, `kobako-mruby`, `kobako-regexp`, `kobako-wasm` | wasm32-wasip1 |
+| `wasm/` | `kobako-core`, `kobako-io`, `kobako-json`, `kobako-mruby`, `kobako-regexp`, `kobako-wasm` | wasm32-wasip1, wasm32-wasip2 |
 
 `kobako-baker` sits under `wasm/` in a workspace of its own, which keeps wizer and wasmtime out of the guest graph.
+
+The same source builds each Guest Binary twice. The preview1 core module ships. The WASI 0.2 component under `data/wasip2/` waits until the host answers what it imports.
 
 The Ruby gem ships `lib/`, `ext/`, the three crates `ext/` depends on, and `data/kobako.wasm`. It leaves out the `crates/` workspace manifest, so those crates resolve as standalone packages and inherit nothing from it.
 
