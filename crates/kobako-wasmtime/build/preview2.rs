@@ -3,7 +3,11 @@
 //! values and linear memory, calling the `Host` trait, and lowering the
 //! answer back, as the Canonical ABI's guest-import side has the host do.
 //! `wit-bindgen-core` walks the ABI; this file only says how each step is
-//! spelled in Rust.
+//! spelled in Rust. A Guest Binary built as a component links the same
+//! `Host` trait through `component`.
+
+#[path = "component.rs"]
+mod component;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -191,10 +195,75 @@ const IMPORTS: &[(&str, &[&str])] = &[
     ("wasi:http/outgoing-handler@0.2.12", &["handle"]),
 ];
 
+/// The functions only a Guest Binary built as a component imports, which
+/// its libc calls where a core module's calls preview1: they link through
+/// the component `Linker` alone.
+const COMPONENT_IMPORTS: &[(&str, &[&str])] = &[
+    (
+        "wasi:io/streams@0.2.12",
+        &["[method]output-stream.blocking-flush"],
+    ),
+    (
+        "wasi:clocks/monotonic-clock@0.2.12",
+        &["now", "subscribe-instant"],
+    ),
+    ("wasi:clocks/wall-clock@0.2.12", &["now"]),
+    ("wasi:random/insecure-seed@0.2.12", &["insecure-seed"]),
+    (
+        "wasi:filesystem/types@0.2.12",
+        &[
+            "[method]descriptor.read-via-stream",
+            "[method]descriptor.write-via-stream",
+            "[method]descriptor.append-via-stream",
+            "[method]descriptor.advise",
+            "[method]descriptor.get-flags",
+            "[method]descriptor.set-size",
+            "[method]descriptor.read",
+            "[method]descriptor.write",
+            "[method]descriptor.read-directory",
+            "[method]descriptor.sync",
+            "[method]descriptor.create-directory-at",
+            "[method]descriptor.stat",
+            "[method]descriptor.stat-at",
+            "[method]descriptor.open-at",
+            "[method]descriptor.remove-directory-at",
+            "[method]descriptor.rename-at",
+            "[method]descriptor.unlink-file-at",
+            "[method]descriptor.metadata-hash",
+            "[method]descriptor.metadata-hash-at",
+            "[method]directory-entry-stream.read-directory-entry",
+            "[resource-drop]descriptor",
+            "[resource-drop]directory-entry-stream",
+            "filesystem-error-code",
+        ],
+    ),
+    ("wasi:filesystem/preopens@0.2.12", &["get-directories"]),
+    (
+        "wasi:cli/environment@0.2.12",
+        &["get-environment", "get-arguments", "initial-cwd"],
+    ),
+    ("wasi:cli/exit@0.2.12", &["exit", "exit-with-code"]),
+    ("wasi:cli/stdin@0.2.12", &["get-stdin"]),
+    ("wasi:cli/stdout@0.2.12", &["get-stdout"]),
+    ("wasi:cli/stderr@0.2.12", &["get-stderr"]),
+    (
+        "wasi:cli/terminal-input@0.2.12",
+        &["[resource-drop]terminal-input"],
+    ),
+    (
+        "wasi:cli/terminal-output@0.2.12",
+        &["[resource-drop]terminal-output"],
+    ),
+    ("wasi:cli/terminal-stdin@0.2.12", &["get-terminal-stdin"]),
+    ("wasi:cli/terminal-stdout@0.2.12", &["get-terminal-stdout"]),
+    ("wasi:cli/terminal-stderr@0.2.12", &["get-terminal-stderr"]),
+];
+
+/// One interface's functions an encoding links, by their WIT names.
+type Import = (InterfaceId, Vec<&'static str>);
+
 /// The host type each WIT resource's handle stands for, as `bindgen!` takes
-/// `with:`, keyed by interface and resource name. A resource of an interface
-/// `IMPORTS` does not name gets its handle alone, since preview1 holds it
-/// before any guest links its functions.
+/// `with:`, keyed by interface and resource name.
 const WITH: &[(&str, &str, &str)] = &[
     ("wasi:io/error@0.2.12", "error", "io::Error"),
     ("wasi:io/poll@0.2.12", "pollable", "io::Pollable"),
@@ -207,7 +276,22 @@ const WITH: &[(&str, &str, &str)] = &[
     (
         "wasi:filesystem/types@0.2.12",
         "descriptor",
-        "filesystem::File",
+        "io::SharedFile",
+    ),
+    (
+        "wasi:filesystem/types@0.2.12",
+        "directory-entry-stream",
+        "filesystem::DirectoryEntryStream",
+    ),
+    (
+        "wasi:cli/terminal-input@0.2.12",
+        "terminal-input",
+        "cli::Terminal",
+    ),
+    (
+        "wasi:cli/terminal-output@0.2.12",
+        "terminal-output",
+        "cli::Terminal",
     ),
     ("wasi:sockets/network@0.2.12", "network", "sockets::Network"),
     (
@@ -279,6 +363,7 @@ const WITH: &[(&str, &str, &str)] = &[
 /// error or traps through one `?`.
 const TRAPPABLE: &[(&str, &str, &str)] = &[
     ("wasi:io/streams@0.2.12", "stream-error", "StreamError"),
+    ("wasi:filesystem/types@0.2.12", "error-code", "FsError"),
     ("wasi:sockets/network@0.2.12", "error-code", "SocketError"),
     ("wasi:http/types@0.2.12", "error-code", "HttpError"),
     ("wasi:http/types@0.2.12", "header-error", "HeaderError"),
@@ -303,57 +388,53 @@ pub fn generate(wit: &Path) -> anyhow::Result<String> {
     let mut sizes = SizeAlign::default();
     sizes.fill(&resolve, world)?;
 
-    let imports = IMPORTS
-        .iter()
-        .map(|(name, functions)| {
-            let id = resolve
-                .interfaces
-                .iter()
-                .find(|(id, _)| resolve.id_of(*id).as_deref() == Some(*name))
-                .map(|(id, _)| id)
-                .ok_or_else(|| anyhow::anyhow!("{name} is not in the vendored WIT"))?;
-            let found = functions_of(&resolve, id, functions).count()
-                + resources_of(&resolve, id, functions).count();
-            if found != functions.len() {
-                return Err(anyhow::anyhow!("{name} lacks a function IMPORTS names"));
-            }
-            match resources_of(&resolve, id, functions)
-                .find(|(r, _)| host_by_resource(name, r).is_none())
-            {
-                Some((r, _)) => Err(anyhow::anyhow!("WITH names no host type for {name} {r}")),
-                None => Ok((id, *functions)),
-            }
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let imports = resolve_imports(&resolve, IMPORTS.iter())?;
+    let component_imports = resolve_imports(&resolve, IMPORTS.iter().chain(COMPONENT_IMPORTS))?;
 
     let mut out = String::new();
     out.push_str("// Generated by build.rs from wit/deps; do not edit.\n\n");
-    for (id, _) in &imports {
+    for (id, _) in &component_imports {
         write_types(&resolve, *id, &mut out);
     }
-    for (interface, resources) in handles_unimported() {
+    write_host_trait(&resolve, &component_imports, &mut out);
+    write_linker(&resolve, world, &sizes, &imports, &mut out);
+    component::write_component_linker(&resolve, &component_imports, &mut out);
+    Ok(out)
+}
+
+/// Each interface `lists` names, once, with every function the lists name
+/// for it; an interface, a function, or a resource's host type the vendored
+/// WIT or `WITH` lacks fails the build.
+fn resolve_imports<'a>(
+    resolve: &Resolve,
+    lists: impl Iterator<Item = &'a (&'static str, &'static [&'static str])>,
+) -> anyhow::Result<Vec<Import>> {
+    let mut imports: Vec<(&str, Import)> = Vec::new();
+    for (name, functions) in lists {
         let id = resolve
             .interfaces
             .iter()
-            .find(|(id, _)| resolve.id_of(*id).as_deref() == Some(interface))
+            .find(|(id, _)| resolve.id_of(*id).as_deref() == Some(*name))
             .map(|(id, _)| id)
-            .ok_or_else(|| anyhow::anyhow!("{interface} is not in the vendored WIT"))?;
-        let _ = writeln!(
-            out,
-            "#[allow(dead_code)]\npub mod {} {{",
-            module_of(&resolve, id)
-        );
-        for (resource, host) in resources {
-            if !resolve.interfaces[id].types.contains_key(resource) {
-                return Err(anyhow::anyhow!("{interface} has no resource {resource}"));
-            }
-            write_handle(&to_camel(resource), host, &mut out);
+            .ok_or_else(|| anyhow::anyhow!("{name} is not in the vendored WIT"))?;
+        match imports.iter_mut().find(|(n, _)| n == name) {
+            Some((_, (_, names))) => names.extend_from_slice(functions),
+            None => imports.push((name, (id, functions.to_vec()))),
         }
-        out.push_str("}\n\n");
     }
-    write_host_trait(&resolve, &imports, &mut out);
-    write_linker(&resolve, world, &sizes, &imports, &mut out);
-    Ok(out)
+    for (name, (id, functions)) in &imports {
+        let found = functions_of(resolve, *id, functions).count()
+            + resources_of(resolve, *id, functions).count();
+        if found != functions.len() {
+            return Err(anyhow::anyhow!("{name} lacks a function the imports name"));
+        }
+        if let Some((r, _)) =
+            resources_of(resolve, *id, functions).find(|(r, _)| host_by_resource(name, r).is_none())
+        {
+            return Err(anyhow::anyhow!("WITH names no host type for {name} {r}"));
+        }
+    }
+    Ok(imports.into_iter().map(|(_, import)| import).collect())
 }
 
 /// The host type `WITH` names for `interface`'s `resource`.
@@ -361,22 +442,6 @@ fn host_by_resource(interface: &str, resource: &str) -> Option<&'static str> {
     WITH.iter()
         .find(|(i, r, _)| *i == interface && *r == resource)
         .map(|(_, _, host)| *host)
-}
-
-/// Each interface `WITH` names that `IMPORTS` does not, with its resources
-/// and their host types.
-fn handles_unimported() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
-    let mut found: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
-    for (interface, resource, host) in WITH {
-        if IMPORTS.iter().any(|(name, _)| name == interface) {
-            continue;
-        }
-        match found.iter_mut().find(|(name, _)| name == interface) {
-            Some((_, resources)) => resources.push((resource, host)),
-            None => found.push((interface, vec![(resource, host)])),
-        }
-    }
-    found
 }
 
 /// A resource's handle, the index the resource table holds it under, bound
@@ -524,16 +589,34 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
     let wit_name = resolve.id_of(id).expect("a named interface");
     for (wit, ty) in &interface.types {
         let name = to_camel(wit);
+        // A type carrying a handle lowers through its `lowered` twin instead.
+        let lowers = !component::has_handle(resolve, &Type::Id(*ty));
+        let derive = |kind: &str| {
+            if lowers {
+                component::derives(kind)
+            } else {
+                String::new()
+            }
+        };
+        let named = |wit: &str| {
+            if lowers {
+                component::named(wit)
+            } else {
+                String::new()
+            }
+        };
         match &resolve.types[*ty].kind {
             TypeDefKind::Record(record) => {
                 let _ = writeln!(
                     out,
-                    "#[derive(Clone, Debug, PartialEq)]\npub struct {name} {{"
+                    "#[derive(Clone, Debug, PartialEq)]\n{}pub struct {name} {{",
+                    derive("record")
                 );
                 for field in &record.fields {
                     let _ = writeln!(
                         out,
-                        "pub {}: {},",
+                        "{}pub {}: {},",
+                        named(&field.name),
                         to_snake(&field.name),
                         to_rust_type(resolve, &field.ty)
                     );
@@ -543,9 +626,11 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
             TypeDefKind::Variant(variant) => {
                 let _ = writeln!(
                     out,
-                    "#[derive(Clone, Debug, PartialEq)]\npub enum {name} {{"
+                    "#[derive(Clone, Debug, PartialEq)]\n{}pub enum {name} {{",
+                    derive("variant")
                 );
                 for case in &variant.cases {
+                    out.push_str(&named(&case.name));
                     match &case.ty {
                         Some(ty) => {
                             let _ = writeln!(
@@ -565,12 +650,25 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
             TypeDefKind::Enum(enum_) => {
                 let _ = writeln!(
                     out,
-                    "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum {name} {{"
+                    "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n{}#[repr(u8)]\npub enum {name} {{",
+                    derive("enum")
                 );
                 for case in &enum_.cases {
-                    let _ = writeln!(out, "{},", to_camel(&case.name));
+                    let _ = writeln!(out, "{}{},", named(&case.name), to_camel(&case.name));
                 }
                 out.push_str("}\n");
+            }
+            TypeDefKind::Flags(flags) => {
+                let _ = writeln!(out, "wasmtime::component::flags! {{\n{name} {{");
+                for flag in &flags.flags {
+                    let _ = writeln!(
+                        out,
+                        "{}const {};",
+                        component::named(&flag.name),
+                        to_snake(&flag.name).to_uppercase()
+                    );
+                }
+                out.push_str("}\n}\n");
             }
             TypeDefKind::Resource => match host_by_resource(&wit_name, wit) {
                 Some(host) => write_handle(&name, host, out),
@@ -591,6 +689,7 @@ fn write_types(resolve: &Resolve, id: InterfaceId, out: &mut String) {
             }
         }
     }
+    component::write_lowered(resolve, id, out);
     out.push_str("}\n\n");
 }
 
@@ -695,6 +794,19 @@ impl Trappable {
             to_snake(def.name.as_deref().expect("a named error"))
         )
     }
+
+    /// The call converting `err` on `host`, through the trait that declares
+    /// the method, since two packages may name an interface alike.
+    fn convert_call_of(&self, resolve: &Resolve, host: &str) -> String {
+        let TypeOwner::Interface(owner) = resolve.types[self.error].owner else {
+            unreachable!("a trappable error belongs to an interface");
+        };
+        format!(
+            "<T as {ROOT}::{}>::{}({host}, err)?",
+            package_trait_of(resolve, owner),
+            self.convert_method_of(resolve)
+        )
+    }
 }
 
 /// The trait one WIT package's imports are answered through, as `IoHost` for
@@ -709,7 +821,7 @@ fn package_trait_of(resolve: &Resolve, id: InterfaceId) -> String {
 /// The traits the Wasm Driver implements, one per WIT package and one method
 /// per import, and `Host`, which every one of them makes. No method has a
 /// default, so an import without an answer does not compile.
-fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: &mut String) {
+fn write_host_trait(resolve: &Resolve, imports: &[Import], out: &mut String) {
     let mut traits = Vec::<String>::new();
     for (id, _) in imports {
         let name = package_trait_of(resolve, *id);
@@ -721,7 +833,7 @@ fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: 
         let package = imports
             .iter()
             .filter(|(id, _)| package_trait_of(resolve, *id) == *name)
-            .copied()
+            .cloned()
             .collect::<Vec<_>>();
         let _ = writeln!(
             out,
@@ -748,7 +860,7 @@ fn write_host_trait(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: 
     );
 }
 
-fn write_package_methods(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], out: &mut String) {
+fn write_package_methods(resolve: &Resolve, imports: &[Import], out: &mut String) {
     for (id, names) in imports {
         for func in functions_of(resolve, *id, names) {
             let params = func
@@ -796,8 +908,8 @@ fn write_package_methods(resolve: &Resolve, imports: &[(InterfaceId, &[&str])], 
 /// and an interface of `package` declares.
 fn write_convert_methods(
     resolve: &Resolve,
-    imports: &[(InterfaceId, &[&str])],
-    package: &[(InterfaceId, &[&str])],
+    imports: &[Import],
+    package: &[Import],
     out: &mut String,
 ) {
     let mut written = Vec::<TypeId>::new();
@@ -837,7 +949,7 @@ fn write_linker(
     resolve: &Resolve,
     world: WorldId,
     sizes: &SizeAlign,
-    imports: &[(InterfaceId, &[&str])],
+    imports: &[Import],
     out: &mut String,
 ) {
     out.push_str(
@@ -908,7 +1020,8 @@ struct FunctionBody<'a> {
     resolve: &'a Resolve,
     sizes: &'a SizeAlign,
     method: String,
-    /// The `convert_<error>` method a trappable answer passes through.
+    /// The call to the `convert_<error>` method a trappable answer passes
+    /// through.
     convert: Option<String>,
     /// The check of the return area an answer lands in, made once the call
     /// returns.
@@ -925,7 +1038,8 @@ impl<'a> FunctionBody<'a> {
             resolve,
             sizes,
             method: to_method_name(resolve, id, func),
-            convert: Trappable::of(resolve, func).map(|t| t.convert_method_of(resolve)),
+            convert: Trappable::of(resolve, func)
+                .map(|t| t.convert_call_of(resolve, "caller.data_mut()")),
             return_area: None,
             src: String::new(),
             blocks: Vec::new(),
@@ -1273,7 +1387,7 @@ impl Bindgen for FunctionBody<'_> {
                 let call = match &self.convert {
                     Some(convert) => format!(
                         "match caller.data_mut().{}({args}) {{ Ok(answer) => Ok(answer), \
-                         Err(err) => Err(caller.data_mut().{convert}(err)?) }}",
+                         Err(err) => Err({convert}) }}",
                         self.method
                     ),
                     None => format!("caller.data_mut().{}({args})?", self.method),

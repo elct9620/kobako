@@ -12,8 +12,7 @@
 //! descriptor, so the guest drops none while the descriptor stands.
 
 use std::collections::BTreeMap;
-use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kobako_runtime::cred::Cred;
 use kobako_runtime::vfs::File;
@@ -23,7 +22,7 @@ pub(crate) use crate::preview2::bindings::wasi_filesystem_types_0_2_12::Descript
 use crate::preview2::bindings::wasi_io_streams_0_2_12::{
     InputStream as InputHandle, OutputStream as OutputHandle,
 };
-use crate::preview2::io::{InputStream, OutputStream, SharedFile, Stream};
+use crate::preview2::io::{lock, InputStream, OutputStream, SharedFile, Stream};
 use crate::preview2::table::Handle;
 use crate::preview2::Table;
 
@@ -105,7 +104,7 @@ impl Descriptors {
             used.insert(
                 3,
                 Descriptor {
-                    resource: Resource::File(install_inherited(table, root)?),
+                    resource: Resource::File(install_inherited(table, Arc::new(Mutex::new(root)))?),
                     preopen_path: Some("/".to_string()),
                 },
             );
@@ -147,8 +146,8 @@ impl Descriptors {
     pub(crate) fn file<'a>(&self, fd: u32, table: &'a Table) -> Option<FileRef<'a>> {
         let resource = self.get(fd)?.resource;
         Some(match resource {
-            Resource::File(handle) => FileRef::Table(table.get(handle).ok()?),
-            stream => FileRef::Stream(stream.stream(table)?.lock()),
+            Resource::File(handle) => lock(table.get(handle).ok()?),
+            stream => stream.stream(table)?.lock(),
         })
     }
 
@@ -158,21 +157,28 @@ impl Descriptors {
         Some(self.get(fd)?.resource.stream(table)?.shared_file())
     }
 
-    /// The file `fd` stands for, to change.
-    pub(crate) fn file_mut<'a>(&self, fd: u32, table: &'a mut Table) -> Option<FileRefMut<'a>> {
-        let resource = self.get(fd)?.resource;
-        Some(match resource {
-            Resource::File(handle) => FileRefMut::Table(table.get_mut(handle).ok()?),
-            stream => FileRefMut::Stream(stream.stream(table)?.lock()),
-        })
+    /// The Open File the preopen `/` stands for, for another descriptor on
+    /// it, as `wasi:filesystem`'s preopens hand one out.
+    pub(crate) fn root(&self, table: &Table) -> Option<SharedFile> {
+        let root = self.used.values().find(|fd| fd.preopen_path.is_some())?;
+        match root.resource {
+            Resource::File(handle) => table.get(handle).ok().cloned(),
+            _ => None,
+        }
+    }
+
+    /// The stream a standard stream's `fd` stands over, for another view of
+    /// it, as `wasi:cli` hands one out.
+    pub(crate) fn standard_stream(&self, fd: u32, table: &Table) -> Option<Stream> {
+        self.get(fd)?.resource.stream(table).cloned()
     }
 
     /// Take `fd` out of the table, and what it stood over out of `table`:
-    /// the file to close, or none for a standard stream, whose lend ends
-    /// while preview2's handle keeps the stream.
+    /// the file to close once no stream holds it, or none for a standard
+    /// stream, whose lend ends while preview2's handle keeps the stream.
     pub(crate) fn take(&mut self, fd: u32, table: &mut Table) -> Option<Option<File>> {
         Some(match self.remove(fd)?.resource {
-            Resource::File(handle) => table.delete(handle).ok(),
+            Resource::File(handle) => table.delete(handle).ok().and_then(last_reference),
             Resource::Input(handle) => {
                 table.end_lend(handle);
                 None
@@ -190,7 +196,7 @@ impl Descriptors {
     pub(crate) fn push_file(&mut self, file: File, table: &mut Table) -> Option<u32> {
         let room = table.reserve_file().ok()?;
         let fd = self.lowest_unused()?;
-        let handle = table.install(room, file);
+        let handle = table.install(room, Arc::new(Mutex::new(file)));
         self.place(fd, Descriptor::for_file(handle));
         Some(fd)
     }
@@ -211,49 +217,16 @@ fn lend_inherited<H: Handle>(table: &mut Table, stream: H::Host) -> Result<H, Er
     Ok(handle)
 }
 
-/// A file a descriptor stands for, as `Descriptors::file` finds it.
-pub(crate) enum FileRef<'a> {
-    Table(&'a File),
-    /// The pipe's end behind a standard stream, which its stream shares.
-    Stream(MutexGuard<'a, File>),
-}
+/// A file a descriptor stands for, as `Descriptors::file` finds it: the
+/// Open File it shares with every stream over it.
+pub(crate) type FileRef<'a> = MutexGuard<'a, File>;
 
-impl Deref for FileRef<'_> {
-    type Target = File;
-
-    fn deref(&self) -> &File {
-        match self {
-            FileRef::Table(file) => file,
-            FileRef::Stream(file) => file,
-        }
-    }
-}
-
-/// A file a descriptor stands for, to change, as `Descriptors::file_mut`
-/// finds it.
-pub(crate) enum FileRefMut<'a> {
-    Table(&'a mut File),
-    Stream(MutexGuard<'a, File>),
-}
-
-impl Deref for FileRefMut<'_> {
-    type Target = File;
-
-    fn deref(&self) -> &File {
-        match self {
-            FileRefMut::Table(file) => file,
-            FileRefMut::Stream(file) => file,
-        }
-    }
-}
-
-impl DerefMut for FileRefMut<'_> {
-    fn deref_mut(&mut self) -> &mut File {
-        match self {
-            FileRefMut::Table(file) => file,
-            FileRefMut::Stream(file) => file,
-        }
-    }
+/// The file `shared` holds, once nothing else holds it, as the last
+/// reference to a `struct file` closes it.
+fn last_reference(shared: SharedFile) -> Option<File> {
+    Arc::try_unwrap(shared)
+        .ok()
+        .map(|file| file.into_inner().unwrap_or_else(PoisonError::into_inner))
 }
 
 #[cfg(test)]
@@ -283,8 +256,8 @@ mod tests {
             let fd = descriptors
                 .lowest_unused()
                 .expect("a table with no limit numbers every descriptor");
-            let file =
-                install_inherited(&mut table, pipe_end()).expect("a table with no limit takes it");
+            let file = install_inherited(&mut table, Arc::new(Mutex::new(pipe_end())))
+                .expect("a table with no limit takes it");
             descriptors.place(fd, Descriptor::for_file(file));
             fd
         };

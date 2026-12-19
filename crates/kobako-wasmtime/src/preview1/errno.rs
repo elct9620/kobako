@@ -8,6 +8,7 @@ use wiggle::GuestError;
 
 use super::types;
 pub(crate) use super::types::Errno;
+use crate::preview2::RestartCall;
 
 pub(crate) type Answer<T = ()> = Result<T, types::Error>;
 
@@ -68,20 +69,6 @@ impl From<kobako_runtime::Errno> for types::Error {
         }
     }
 }
-
-/// A call whose interruptible wait a signal that is not fatal ended, to make
-/// again once its return took the signal, as Linux restarts a call that
-/// answered ERESTARTSYS when its task has no handler for the signal.
-#[derive(Debug)]
-pub(crate) struct RestartCall;
-
-impl std::fmt::Display for RestartCall {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a call to make again")
-    }
-}
-
-impl std::error::Error for RestartCall {}
 
 #[cfg(test)]
 mod tests {

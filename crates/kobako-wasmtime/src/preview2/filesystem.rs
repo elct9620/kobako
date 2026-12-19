@@ -1,20 +1,32 @@
-//! The `wasi:filesystem` host: what every encoding judges once a call walks
-//! from a descriptor. preview1 adapts to it today, and a guest built for
-//! preview2 inherits it. A call on an open file asks the Open File itself.
-//! Setting its times is the exception: Linux's `do_utimes_fd` makes it
-//! through the file's path, so the guard judges that path first.
+//! The `wasi:filesystem` host, and what every encoding judges once a call
+//! walks from a descriptor; preview1 adapts to those judgments. A descriptor
+//! is a shared Open File, so a stream over it keeps the file open as a
+//! reference to one `struct file` does. A call on an open file asks the Open
+//! File itself. Setting its times is the exception: Linux's `do_utimes_fd`
+//! makes it through the file's path, so the guard judges that path first.
 
+use std::collections::VecDeque;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use kobako_runtime::cred::Cred;
-use kobako_runtime::filesystem::Iattr;
+use kobako_runtime::filesystem::{FileType, Iattr, Kstat};
 use kobako_runtime::security::WalkGuard;
-use kobako_runtime::vfs;
+use kobako_runtime::vfs::{self, DirContext, DirEmit, File, OpenHow, Whence};
 use kobako_runtime::Errno;
 
-/// What a `descriptor` stands for: the Open File every encoding shares.
-pub(crate) use kobako_runtime::vfs::File;
+use super::bindings::wasi_clocks_wall_clock_0_2_12::Datetime;
+use super::bindings::wasi_filesystem_types_0_2_12::{
+    self as types, Advice, Descriptor, DescriptorFlags, DescriptorStat, DescriptorType,
+    DirectoryEntry, ErrorCode, Filesize, MetadataHashValue, OpenFlags, PathFlags,
+};
+use super::bindings::wasi_io_streams_0_2_12::{InputStream, OutputStream};
+use super::bindings::FilesystemHost;
+use super::error::FsError;
+use super::io::{self, lock, SharedFile, Stream, StreamPosition};
+use super::MAX_READ_SIZE_ALLOC;
+use crate::invocation::Invocation;
 
 /// How many times a call is made before a guest is answered EAGAIN, as cap-std
 /// makes `openat2` four times: any move on a Filesystem answers a `..` walking
@@ -84,6 +96,471 @@ pub(crate) fn symlink(
         }
     };
     retry_eagain(|| vfs::filename_symlinkat(cred, target, &start, path))
+}
+
+/// The entries of a directory as `read-directory` found them, `.` and `..`
+/// left out, as `filesystem.wit` omits them.
+pub(crate) struct DirectoryEntryStream(VecDeque<DirectoryEntry>);
+
+/// Where a walk from a descriptor starts, judged anew each time it is made.
+type StartAt<'a> = &'a dyn Fn() -> Result<vfs::Path, Errno>;
+
+impl Invocation {
+    /// Make `call` once more each time a signal that is not fatal ended it,
+    /// ending the run where the host gave the invocation up as it returns, as
+    /// preview1 makes each of its calls.
+    fn syscall<T>(
+        &mut self,
+        mut call: impl FnMut(&mut Self) -> Result<T, FsError>,
+    ) -> Result<T, FsError> {
+        loop {
+            let answer = call(self);
+            if let Some(trap) = self.syscall_exit_to_user_mode() {
+                return Err(trap.into());
+            }
+            match answer {
+                Err(err) if err.is_restart() => {}
+                answer => return answer,
+            }
+        }
+    }
+
+    /// The Open File `this` stands for.
+    fn descriptor(&self, this: Descriptor) -> wasmtime::Result<SharedFile> {
+        Ok(self.wasi().table().get(this)?.clone())
+    }
+
+    /// What `call` answers for a walk starting at `this`, made again while a
+    /// move lands during it, as the shared judgment has every walk.
+    fn walk<T>(
+        &mut self,
+        this: Descriptor,
+        call: impl Fn(&Invocation, StartAt<'_>) -> Result<T, Errno>,
+    ) -> Result<T, FsError> {
+        let file = self.descriptor(this)?;
+        self.syscall(|host| {
+            let start = start_at(host.wasi().walk_guard(), || Ok(lock(&file)));
+            Ok(retry_eagain(|| {
+                call(host, &|| vfs::Start::path_init(&start))
+            })?)
+        })
+    }
+
+    /// What `call` answers of the Open File `this` stands for.
+    fn on_file<T>(
+        &mut self,
+        this: Descriptor,
+        mut call: impl FnMut(&Invocation, &mut File) -> Result<T, Errno>,
+    ) -> Result<T, FsError> {
+        let file = self.descriptor(this)?;
+        self.syscall(|host| Ok(call(host, &mut lock(&file))?))
+    }
+
+    /// `stat` as the guest sees it, through the Cred its calls are made for.
+    fn to_descriptor_stat(&self, stat: Kstat) -> Result<DescriptorStat, Errno> {
+        let stat = vfs::cp_new_stat(self.wasi().cred(), stat)?;
+        Ok(DescriptorStat {
+            r#type: to_descriptor_type(stat.file_type),
+            link_count: stat.nlink,
+            size: stat.size,
+            data_access_timestamp: stat.atime.map(to_datetime),
+            data_modification_timestamp: stat.mtime.map(to_datetime),
+            status_change_timestamp: stat.ctime.map(to_datetime),
+        })
+    }
+
+    /// The hash `metadata-hash` answers for `stat`: the inode number the guest
+    /// sees in its lower half, which wasi-libc reads as `st_ino`, and the
+    /// device number in its upper. The inode number already tells every
+    /// entry apart, device included, so it stands as preview1 hands it out.
+    fn to_metadata_hash(&self, stat: Kstat) -> Result<MetadataHashValue, Errno> {
+        let stat = vfs::cp_new_stat(self.wasi().cred(), stat)?;
+        Ok(MetadataHashValue {
+            lower: stat.ino,
+            upper: stat.dev,
+        })
+    }
+}
+
+/// The kind `filesystem.wit` names for `file_type`.
+fn to_descriptor_type(file_type: FileType) -> DescriptorType {
+    match file_type {
+        FileType::RegFile => DescriptorType::RegularFile,
+        FileType::Dir => DescriptorType::Directory,
+        FileType::Symlink => DescriptorType::SymbolicLink,
+        FileType::Fifo => DescriptorType::Fifo,
+        FileType::Sock => DescriptorType::Socket,
+        FileType::Blkdev => DescriptorType::BlockDevice,
+        FileType::Chrdev => DescriptorType::CharacterDevice,
+        _ => DescriptorType::Unknown,
+    }
+}
+
+/// `time` as a WASI `datetime`, one before the Unix epoch at the epoch.
+fn to_datetime(time: SystemTime) -> Datetime {
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    Datetime {
+        seconds: since.as_secs(),
+        nanoseconds: since.subsec_nanos(),
+    }
+}
+
+/// How an `open-at` asks to open, as Linux's `openat2` takes a `struct
+/// open_how`: neither reading nor writing asked opens to read, as `O_RDONLY`
+/// is, and each sync flag asks its own `O_` flag.
+fn to_open_how(path_flags: PathFlags, open_flags: OpenFlags, flags: DescriptorFlags) -> OpenHow {
+    let mut how = OpenHow::default();
+    how.write = flags.contains(DescriptorFlags::WRITE);
+    how.read = flags.contains(DescriptorFlags::READ) || !how.write;
+    how.create = open_flags.contains(OpenFlags::CREATE);
+    how.exclusive = open_flags.contains(OpenFlags::EXCLUSIVE);
+    how.truncate = open_flags.contains(OpenFlags::TRUNCATE);
+    how.directory = open_flags.contains(OpenFlags::DIRECTORY);
+    how.follow = path_flags.contains(PathFlags::SYMLINK_FOLLOW);
+    how.dsync = flags.contains(DescriptorFlags::DATA_INTEGRITY_SYNC);
+    how.sync = flags.contains(DescriptorFlags::FILE_INTEGRITY_SYNC)
+        || flags.contains(DescriptorFlags::REQUESTED_WRITE_SYNC);
+    how
+}
+
+/// The entries of `dir` from its start, `.` and `..` left out, as
+/// `read-directory` starts a listing anew each time.
+fn list(dir: &mut File) -> Result<VecDeque<DirectoryEntry>, Errno> {
+    dir.llseek(0, Whence::Set)?;
+    let mut entries = VecDeque::new();
+    let mut refused = None;
+    let mut actor = |emit: &DirEmit<'_>| {
+        if let Err(err) = vfs::verify_dirent_name(emit.name) {
+            refused = Some(err);
+            return false;
+        }
+        if emit.name != "." && emit.name != ".." {
+            entries.push_back(DirectoryEntry {
+                r#type: to_descriptor_type(emit.file_type),
+                name: emit.name.to_string(),
+            });
+        }
+        true
+    };
+    dir.iterate_dir(&mut DirContext::new(0, &mut actor))?;
+    match refused {
+        Some(err) => Err(err),
+        None => Ok(entries),
+    }
+}
+
+/// The code a file's failure maps to, by the POSIX name `filesystem.wit`
+/// gives each code; a walk out of the Mount is not permitted, as cap-std
+/// refuses one. A name no code stands for, as EMFILE, answers `io`, as
+/// wasmtime-wasi answers an error it has no code for.
+impl From<&Errno> for ErrorCode {
+    fn from(err: &Errno) -> Self {
+        match err {
+            Errno::PermissionDenied => Self::Access,
+            Errno::WouldBlock => Self::WouldBlock,
+            Errno::AlreadyInProgress => Self::Already,
+            Errno::BadDescriptor => Self::BadDescriptor,
+            Errno::ResourceBusy => Self::Busy,
+            Errno::Deadlock => Self::Deadlock,
+            Errno::QuotaExceeded => Self::Quota,
+            Errno::AlreadyExists => Self::Exist,
+            Errno::FileTooLarge => Self::FileTooLarge,
+            Errno::IllegalSequence => Self::IllegalByteSequence,
+            Errno::InProgress => Self::InProgress,
+            Errno::Interrupted => Self::Interrupted,
+            Errno::InvalidInput => Self::Invalid,
+            Errno::IsADirectory => Self::IsDirectory,
+            Errno::FilesystemLoop => Self::Loop,
+            Errno::TooManyLinks => Self::TooManyLinks,
+            Errno::MessageTooLong => Self::MessageSize,
+            Errno::InvalidFilename => Self::NameTooLong,
+            Errno::NoSuchDevice => Self::NoDevice,
+            Errno::NotFound => Self::NoEntry,
+            Errno::OutOfMemory => Self::InsufficientMemory,
+            Errno::StorageFull => Self::InsufficientSpace,
+            Errno::NotADirectory => Self::NotDirectory,
+            Errno::DirectoryNotEmpty => Self::NotEmpty,
+            Errno::Unsupported => Self::Unsupported,
+            Errno::ValueTooLarge => Self::Overflow,
+            Errno::NotPermitted | Errno::Escape => Self::NotPermitted,
+            Errno::BrokenPipe => Self::Pipe,
+            Errno::ReadOnlyFilesystem => Self::ReadOnly,
+            Errno::NotSeekable => Self::InvalidSeek,
+            Errno::ExecutableFileBusy => Self::TextFileBusy,
+            Errno::CrossesDevices => Self::CrossDevice,
+            _ => Self::Io,
+        }
+    }
+}
+
+/// Each call asks the runtime's VFS, as a Linux syscall does, and a walk goes
+/// through the judgments every encoding shares.
+impl FilesystemHost for Invocation {
+    /// A stream reading the file from `offset`, apart from any other
+    /// stream's position.
+    fn types_descriptor_read_via_stream(
+        &mut self,
+        this: Descriptor,
+        offset: Filesize,
+    ) -> Result<InputStream, FsError> {
+        let file = self.descriptor(this)?;
+        lock(&file).may_pread(offset)?;
+        let stream = io::InputStream::new(Stream::At(file, StreamPosition::at(offset)));
+        Ok(self.table_mut().push(stream)?)
+    }
+
+    /// A stream writing the file from `offset`.
+    fn types_descriptor_write_via_stream(
+        &mut self,
+        this: Descriptor,
+        offset: Filesize,
+    ) -> Result<OutputStream, FsError> {
+        let file = self.descriptor(this)?;
+        lock(&file).may_pwrite(offset)?;
+        let stream = io::OutputStream::new(Stream::At(file, StreamPosition::at(offset)));
+        Ok(self.table_mut().push(stream)?)
+    }
+
+    /// A stream writing at the file's end, wherever that is as it writes.
+    fn types_descriptor_append_via_stream(
+        &mut self,
+        this: Descriptor,
+    ) -> Result<OutputStream, FsError> {
+        let file = self.descriptor(this)?;
+        lock(&file).may_write()?;
+        let stream = io::OutputStream::new(Stream::At(file, StreamPosition::at_end()));
+        Ok(self.table_mut().push(stream)?)
+    }
+
+    fn types_descriptor_advise(
+        &mut self,
+        this: Descriptor,
+        offset: Filesize,
+        length: Filesize,
+        _advice: Advice,
+    ) -> Result<(), FsError> {
+        self.on_file(this, |_, file| file.fadvise(offset, length))
+    }
+
+    /// What the file was opened for, as `fcntl(F_GETFL)` reads back.
+    fn types_descriptor_get_flags(&mut self, this: Descriptor) -> Result<DescriptorFlags, FsError> {
+        self.on_file(this, |_, file| {
+            let mut flags = DescriptorFlags::empty();
+            for (flag, set) in [
+                (DescriptorFlags::READ, file.is_readable()),
+                (DescriptorFlags::WRITE, file.is_writable()),
+                (DescriptorFlags::FILE_INTEGRITY_SYNC, file.is_sync()),
+                (DescriptorFlags::DATA_INTEGRITY_SYNC, file.is_dsync()),
+            ] {
+                if set {
+                    flags |= flag;
+                }
+            }
+            Ok(flags)
+        })
+    }
+
+    fn types_descriptor_set_size(
+        &mut self,
+        this: Descriptor,
+        size: Filesize,
+    ) -> Result<(), FsError> {
+        self.on_file(this, |_, file| file.truncate(size))
+    }
+
+    /// Up to `length` bytes from `offset`, and whether the file ended there,
+    /// as wasmtime-wasi reads none as the end.
+    fn types_descriptor_read(
+        &mut self,
+        this: Descriptor,
+        length: Filesize,
+        offset: Filesize,
+    ) -> Result<(Vec<u8>, bool), FsError> {
+        let len =
+            usize::try_from(length).map_or(MAX_READ_SIZE_ALLOC, |len| len.min(MAX_READ_SIZE_ALLOC));
+        self.on_file(this, |_, file| {
+            let mut buf = vec![0; len];
+            let read = file.pread(&mut buf, offset)?;
+            buf.truncate(read);
+            Ok((buf, read == 0))
+        })
+    }
+
+    fn types_descriptor_write(
+        &mut self,
+        this: Descriptor,
+        buffer: Vec<u8>,
+        offset: Filesize,
+    ) -> Result<Filesize, FsError> {
+        self.on_file(this, |_, file| Ok(file.pwrite(&buffer, offset)? as u64))
+    }
+
+    fn types_descriptor_read_directory(
+        &mut self,
+        this: Descriptor,
+    ) -> Result<types::DirectoryEntryStream, FsError> {
+        let entries = self.on_file(this, |_, dir| list(dir))?;
+        Ok(self.table_mut().push(DirectoryEntryStream(entries))?)
+    }
+
+    fn types_descriptor_sync(&mut self, this: Descriptor) -> Result<(), FsError> {
+        self.on_file(this, |_, file| file.fsync(false))
+    }
+
+    fn types_descriptor_create_directory_at(
+        &mut self,
+        this: Descriptor,
+        path: String,
+    ) -> Result<(), FsError> {
+        self.walk(this, |host, start| {
+            vfs::filename_mkdirat(host.wasi().cred(), &start, &path)
+        })
+    }
+
+    fn types_descriptor_stat(&mut self, this: Descriptor) -> Result<DescriptorStat, FsError> {
+        self.on_file(this, |host, file| host.to_descriptor_stat(file.getattr()?))
+    }
+
+    fn types_descriptor_stat_at(
+        &mut self,
+        this: Descriptor,
+        path_flags: PathFlags,
+        path: String,
+    ) -> Result<DescriptorStat, FsError> {
+        let follow = path_flags.contains(PathFlags::SYMLINK_FOLLOW);
+        self.walk(this, |host, start| {
+            let stat = vfs::vfs_fstatat(host.wasi().cred(), &start, &path, follow)?;
+            host.to_descriptor_stat(stat)
+        })
+    }
+
+    /// Open what `path` names from `this`. Linux's `do_sys_openat2` builds the
+    /// flags, then reserves a descriptor before the walk answers for the name,
+    /// so a full table answers whatever the path names.
+    fn types_descriptor_open_at(
+        &mut self,
+        this: Descriptor,
+        path_flags: PathFlags,
+        path: String,
+        open_flags: OpenFlags,
+        flags: DescriptorFlags,
+    ) -> Result<Descriptor, FsError> {
+        let op = vfs::build_open_flags(&to_open_how(path_flags, open_flags, flags))?;
+        let room = self.wasi().table().reserve_file()?;
+        let file = self.walk(this, |host, start| {
+            vfs::do_file_open(host.wasi().cred(), &start, &path, &op)
+        })?;
+        Ok(self.table_mut().install(room, Arc::new(Mutex::new(file))))
+    }
+
+    fn types_descriptor_remove_directory_at(
+        &mut self,
+        this: Descriptor,
+        path: String,
+    ) -> Result<(), FsError> {
+        self.walk(this, |host, start| {
+            vfs::filename_rmdir(host.wasi().cred(), &start, &path)
+        })
+    }
+
+    fn types_descriptor_rename_at(
+        &mut self,
+        this: Descriptor,
+        old_path: String,
+        new_descriptor: Descriptor,
+        new_path: String,
+    ) -> Result<(), FsError> {
+        let to = self.descriptor(new_descriptor)?;
+        self.walk(this, |host, from| {
+            let to = start_at(host.wasi().walk_guard(), || Ok(lock(&to)));
+            vfs::filename_renameat2(host.wasi().cred(), &from, &old_path, &to, &new_path)
+        })
+    }
+
+    fn types_descriptor_unlink_file_at(
+        &mut self,
+        this: Descriptor,
+        path: String,
+    ) -> Result<(), FsError> {
+        self.walk(this, |host, start| {
+            vfs::filename_unlinkat(host.wasi().cred(), &start, &path)
+        })
+    }
+
+    fn types_descriptor_metadata_hash(
+        &mut self,
+        this: Descriptor,
+    ) -> Result<MetadataHashValue, FsError> {
+        self.on_file(this, |host, file| host.to_metadata_hash(file.getattr()?))
+    }
+
+    fn types_descriptor_metadata_hash_at(
+        &mut self,
+        this: Descriptor,
+        path_flags: PathFlags,
+        path: String,
+    ) -> Result<MetadataHashValue, FsError> {
+        let follow = path_flags.contains(PathFlags::SYMLINK_FOLLOW);
+        self.walk(this, |host, start| {
+            let stat = vfs::vfs_fstatat(host.wasi().cred(), &start, &path, follow)?;
+            host.to_metadata_hash(stat)
+        })
+    }
+
+    fn types_directory_entry_stream_read_directory_entry(
+        &mut self,
+        this: types::DirectoryEntryStream,
+    ) -> Result<Option<DirectoryEntry>, FsError> {
+        Ok(self.table_mut().get_mut(this)?.0.pop_front())
+    }
+
+    /// The code a stream's failure on a file maps to.
+    fn types_filesystem_error_code(
+        &mut self,
+        err: types::Error,
+    ) -> wasmtime::Result<Option<ErrorCode>> {
+        Ok(Some((&self.table_mut().get(err)?.0).into()))
+    }
+
+    /// Give the descriptor up; the file closes once no stream holds it, as
+    /// the last reference to a `struct file` closes it.
+    fn types_descriptor_drop(&mut self, handle: Descriptor) -> wasmtime::Result<()> {
+        let file = self.table_mut().delete(handle)?;
+        if let Ok(file) = Arc::try_unwrap(file) {
+            let _ = file
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner)
+                .close();
+        }
+        Ok(())
+    }
+
+    fn types_directory_entry_stream_drop(
+        &mut self,
+        handle: types::DirectoryEntryStream,
+    ) -> wasmtime::Result<()> {
+        self.table_mut().delete(handle).map(drop)
+    }
+
+    /// The guest's root as the one preopen, `/`, a new descriptor on it each
+    /// time it is asked, as wasmtime-wasi hands out a new one each time.
+    fn preopens_get_directories(&mut self) -> wasmtime::Result<Vec<(Descriptor, String)>> {
+        let Some(root) = self.wasi().root() else {
+            return Ok(Vec::new());
+        };
+        let room =
+            self.wasi().table().reserve_file().map_err(|err| {
+                wasmtime::Error::msg(format!("the root took no descriptor: {err:?}"))
+            })?;
+        Ok(vec![(
+            self.table_mut().install(room, root),
+            "/".to_string(),
+        )])
+    }
+
+    fn types_convert_error_code(&mut self, err: FsError) -> wasmtime::Result<ErrorCode> {
+        err.downcast()
+    }
 }
 
 #[cfg(test)]

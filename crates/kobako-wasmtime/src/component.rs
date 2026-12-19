@@ -26,16 +26,20 @@ use crate::cache::load_engine;
 use crate::exports::Exports;
 use crate::imports::to_import_error;
 use crate::invocation::Invocation;
+use crate::preview2;
 use crate::trap;
 
-/// The linker a component resolves its imports against: the `upcall` and
-/// `preamble` of `kobako:abi`, and nothing else, so a component importing
-/// anything more fails to link.
+/// The linker a component resolves its imports against: the WASI 0.2
+/// functions the Wasm Driver answers, then the `upcall` and `preamble` of
+/// `kobako:abi`, and nothing else, so a component importing anything more
+/// fails to link.
 pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
+    let mut linker: Linker<Invocation> = Linker::new(load_engine()?);
+    preview2::add_to_component_linker(&mut linker)
+        .map_err(|e| SetupError::Dead(format!("failed to set up the WASI runtime: {e}")))?;
     let bridge = |e: wasmtime::Error| {
         SetupError::Dead(format!("failed to set up the host callback bridge: {e}"))
     };
-    let mut linker: Linker<Invocation> = Linker::new(load_engine()?);
     let mut host = linker.instance(HOST_INTERFACE).map_err(bridge)?;
     host.func_wrap(
         UPCALL,

@@ -125,7 +125,9 @@ pub(crate) fn open(
     let new = wasi.descriptors().lowest_unused().ok_or(Errno::Mfile)?;
     let path = mem.read_path(path)?;
     let file = retry_eagain(|| vfs::do_file_open(wasi.cred(), &start_of(wasi, fd), &path, &op))?;
-    let handle = wasi.table_mut().install(room, file);
+    let handle = wasi
+        .table_mut()
+        .install(room, std::sync::Arc::new(std::sync::Mutex::new(file)));
     wasi.descriptors_mut()
         .place(new, Descriptor::for_file(handle));
     Ok(new.into())
