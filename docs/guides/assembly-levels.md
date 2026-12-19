@@ -85,7 +85,7 @@ At L2 you build a guest binary of your own, and the Ruby gem drives it unchanged
 | another interpreter | any artifact that satisfies the ABI |
 
 The gem drives whatever artifact you hand it, since the guest still speaks what the gem speaks.
-Build the shell as a `cdylib` for `wasm32-wasip1`, then bake its boot state with `kobako-baker input.wasm output.wasm`.
+Build the shell as a `cdylib` for `wasm32-wasip2`, then bake its boot state with `kobako-baker input.wasm output.wasm`.
 The shipped shell, `wasm/kobako-wasm/src/guest.rs`, is a working one to start from.
 [`quickjs`](../../examples/quickjs) is another interpreter: a JavaScript guest the gem drives unchanged.
 

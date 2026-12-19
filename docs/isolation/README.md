@@ -187,7 +187,6 @@ kobako stays at L5 until one of these holds; then L6 or the bridging is reconsid
 
 | Condition | Action |
 |---|---|
-| the guest builds for preview2 | link the `wasi:filesystem` host preview1 already adapts |
 | `wasmtime-wasi` opens a filesystem backend | weigh moving onto it |
 
-kobako links preview2 to a guest only where preview1 has no call, as networking, and as imports a core module links rather than a component. The `wasi:filesystem` host answers preview1 meanwhile and links once a condition holds. Every other Engine speaks preview1, so none of them is a condition.
+kobako's Guest Binary is a WASI 0.2 component, so it links the `wasi:filesystem` host preview1 adapts to. A core module links preview2 only where preview1 has no call, as networking. Every other Engine speaks preview1, so none of them is a condition.
