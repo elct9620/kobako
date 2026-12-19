@@ -710,3 +710,28 @@ A mount Linux would refuse fails the run, and so does one whose path passes a li
 | Given | a process whose thresholds for collecting garbage no run reaches |
 | When | the script writes until it raises `Errno::ENOSPC` |
 | Then | Ruby has collected garbage no more times than before the run |
+
+## `MT-068` A `..` at the root stays at the root
+
+| Attribute | Value |
+| --- | --- |
+| refines | `MT-061` |
+| relates | `RT-079` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a Tmpfs holding `y` at `/data` |
+| When | the script reads `/../data/y` and `/data/../../data/y`, then `../data/y` after changing into `/` |
+| Then | each reads `y`, as Linux's `..` at a process's root stays there |
+
+## `MT-069` A link reaches only what its target's path reaches
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-101`, `RT-143`, `FS-007` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Bind at `/a` holding absolute links to `/b` behind a block, to a read-only `/ro`, and to the host |
+| When | the script reads and writes through each link |
+| Then | each answers as its target's path does in the guest. The block refuses, `/ro` raises `Errno::EROFS`, and a host path raises `Errno::ENOENT` |

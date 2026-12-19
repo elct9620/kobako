@@ -32,6 +32,37 @@ class TestE2EMountRoot < Minitest::Test
                  "File.read through a `..` out of one Sandbox#mount must reach a sibling mount, as Linux's does"
   end
 
+  # @behavior MT-068
+  def test_a_dotdot_at_the_root_stays_at_the_root
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                             .mount("/data", Kobako::Filesystem::Tmpfs.new("y" => "data-y"))
+    script = '[File.read("/../data/y"), File.read("/data/../../data/y"), ' \
+             '(Dir.chdir("/"); File.read("../data/y"))]'
+
+    assert_equal %w[data-y data-y data-y], sandbox.eval(script).value,
+                 "File.read through a `..` at the root must stay at the root, as Linux's does"
+  end
+
+  THROUGH_LINKS = <<~RUBY
+    attempt = ->(&call) { begin; call.call; rescue SystemCallError => e; e.class.to_s; end }
+    [attempt.call { File.read("/a/open") }, attempt.call { File.read("/a/secret") },
+     attempt.call { File.write("/a/ro", "w") }, attempt.call { File.read("/a/host") }]
+  RUBY
+
+  # Each link names an absolute path, which the guest resolves from its own
+  # root, so it reaches only what that path reaches there.
+  # @behavior MT-069
+  def test_a_link_reaches_only_what_its_targets_path_reaches
+    answer = TestPaths.host_directory do |linked|
+      TestPaths.host_directory { |behind| through_links(linked, behind) }
+    end
+
+    assert_equal ["open", "Errno::EACCES", "Errno::EROFS", "Errno::ENOENT"], answer,
+                 "File.read and File.write through an absolute link in a Sandbox#mount must answer as the link's " \
+                 "target path does in the guest: the block refuses, a read-only mount raises EROFS, and a host " \
+                 "path is not found"
+  end
+
   # @behavior MT-062
   def test_a_mount_at_the_root_is_the_root
     root = Kobako::Filesystem::Tmpfs.new("data/.keep" => "", "etc/.keep" => "")
@@ -42,5 +73,23 @@ class TestE2EMountRoot < Minitest::Test
 
     assert_equal [%w[data etc], "1"], [sandbox.eval(script).value, sandbox.eval('File.read("/x")').value],
                  "a Sandbox#mount at / must be the root the guest lists and writes"
+  end
+
+  private
+
+  # What THROUGH_LINKS answers with +linked+ at +/a+, holding a link to each
+  # target, and +behind+ at +/b+ behind a block refusing its +secret+.
+  def through_links(linked, behind)
+    %w[open secret].each { |name| File.write(File.join(behind, name), name) }
+    { "open" => "/b/open", "secret" => "/b/secret", "ro" => "/ro/f", "host" => File.join(behind, "open") }
+      .each { |name, target| File.symlink(target, File.join(linked, name)) }
+    linked_sandbox(linked, behind).eval(THROUGH_LINKS).value
+  end
+
+  def linked_sandbox(linked, behind)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                   .mount("/a", Kobako::Filesystem::Bind.new(linked), access: :read_write)
+                   .mount("/b", Kobako::Filesystem::Bind.new(behind)) { |path, _access| path != "/b/secret" }
+                   .mount("/ro", Kobako::Filesystem::Tmpfs.new("f" => "ro"))
   end
 end
