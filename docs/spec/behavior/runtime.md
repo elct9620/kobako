@@ -63,21 +63,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 - `crates/kobako-runtime/src/net/socket.rs`
 - `crates/kobako-runtime/src/endpoint.rs`
 - `crates/kobako-wasmtime/src/ambient.rs`
-- `crates/kobako-wasmtime/src/preview1/descriptors.rs`
-- `crates/kobako-wasmtime/src/preview1/testsuite.rs`
+- `crates/kobako-wasmtime/src/testsuite.rs`
+- `crates/kobako-wasmtime/src/componentize.rs`
 - `crates/kobako-wasmtime/src/cache.rs`
 - `crates/kobako-wasmtime/src/abi.rs`
 - `crates/kobako-wasmtime/src/wasi.rs`
-- `crates/kobako-wasmtime/src/preview1/poll.rs`
-- `crates/kobako-wasmtime/src/preview1/sock.rs`
 - `crates/kobako-wasmtime/src/preview2/host.rs`
 - `crates/kobako-wasmtime/src/preview2/filesystem.rs`
-- `crates/kobako-wasmtime/src/preview1/fd.rs`
-- `crates/kobako-wasmtime/src/preview1/mount_view.rs`
-- `crates/kobako-wasmtime/src/preview1/memory.rs`
-- `crates/kobako-wasmtime/src/preview1/random.rs`
-- `crates/kobako-wasmtime/src/preview1.rs`
-- `crates/kobako-wasmtime/src/preview1/differential.rs`
+- `crates/kobako-wasmtime/src/preview2/mount_view.rs`
+- `crates/kobako-wasmtime/src/preview2/mount_view/*.rs`
 - `crates/kobako-wasmtime/tests/integration/compile_profile.rs`
 - `crates/kobako-wasmtime/src/exports.rs`
 - `crates/kobako/tests/integration/concurrency.rs`
@@ -937,18 +931,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest writes to that file opened to append |
 | Then | the guest's bytes land after the other writer's |
 
-## `RT-096` A call past its hostcall fuel answers NOMEM
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-076` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation calling preview1 with an iovec array or a buffer past 128 MiB |
-| When | the host would copy it |
-| Then | the call answers NOMEM before anything is copied |
-
 ## `RT-097` A stat following no link reports the link itself
 
 | Attribute | Value |
@@ -972,18 +954,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | an invocation handed a Bind Mount holding a link to a directory |
 | When | the guest stats the link with a trailing slash, following no link |
 | Then | the stat answers a directory |
-
-## `RT-099` An allocation grows a file to where its room ends and shortens none
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-077` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a read-write Mount of a Tmpfs, or of a Bind on Linux, holding a file |
-| When | the guest opens the file to write and asks to allocate room in it |
-| Then | a shorter file grows with zeros to where the room ends, and a longer one stays as it was |
 
 ## `RT-100` An open following no link refuses a link to a directory
 
@@ -1156,18 +1126,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | each takes a temporary file to write into |
 | Then | each holds a file of its own |
 
-## `RT-114` Moving a descriptor onto an open file replaces that file
-
-| Attribute | Value |
-| --- | --- |
-| relates | `FL-010` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding two open files, the second on a Filesystem that refuses to close it |
-| When | the guest renumbers the first onto the second |
-| Then | the call succeeds, the first now standing at the second's number, as Linux's `dup2` |
-
 ## `RT-115` A path climbing above the directory it is opened beneath is refused
 
 | Attribute | Value |
@@ -1316,30 +1274,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest stats the FIFO and opens it to read |
 | Then | the stat answers an unknown filetype named once, and the open answers EACCES |
 
-## `RT-128` A directory a guest opens carries no right to write
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-092` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation handed a read-write Mount holding a directory |
-| When | the guest opens the directory and reads its descriptor's rights |
-| Then | the rights hold no `fd_write`, as wasmtime-wasi answers |
-
-## `RT-129` A descriptor may ask not to block
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-091` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation handed a Mount holding `file.txt` |
-| When | the guest opens `file.txt` not to block, or sets an open one not to |
-| Then | each call succeeds and the descriptor reports it, as Linux takes it on a file |
-
 ## `RT-130` An advice reaching past the largest signed offset is invalid
 
 | Attribute | Value |
@@ -1351,18 +1285,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | an invocation holding a file open beneath a Mount |
 | When | the guest advises on a length past the largest offset, or from past it |
 | Then | each advice answers EINVAL, as Linux does |
-
-## `RT-131` A lone wait on a CPU-time clock is invalid
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-073` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation |
-| When | the guest waits on the process or thread CPU-time clock alone |
-| Then | each wait answers EINVAL, as wasmtime-wasi answers it |
 
 ## `RT-132` A cached artifact is on disk before it takes its name
 
@@ -1438,18 +1360,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest sets the size of each |
 | Then | each answers EINVAL, as Linux ftruncate does |
 
-## `RT-138` An argument preview1 cannot hold is refused in wasmtime-wasi's order
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-096` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation calling preview1 on a descriptor it does not hold |
-| When | it passes an undefined flag, a buffer outside its memory, or a path past the call's fuel |
-| Then | the flag traps, the buffer answers EBADF, and the path ENOMEM, as wasmtime-wasi answers each |
-
 ## `RT-139` A Mount whose Policy decides may be written
 
 | Attribute | Value |
@@ -1511,18 +1421,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Bind Mount at the root, holding an absolute link to a host file outside its host directory |
 | When | the guest opens the link's path from the root |
 | Then | the walk follows the link from the guest's root, as Linux's does from a task's root. It answers ENOENT, as no such path lies beneath the root |
-
-## `RT-144` A file's access is checked before a buffer outside memory is bounded
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-138` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a file opened without the right to read, and one without the right to write |
-| When | the guest reads or writes each with a buffer outside its memory |
-| Then | each call answers EBADF, as Linux reads the file's mode before the buffer |
 
 ## `RT-145` A link swapped in after a Policy judges a path is not followed
 
@@ -2080,7 +1978,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | wasi-testsuite's prebuilt preview1 tests, each over a Bind of its own directory |
-| When | each runs through the preview1 imports |
+| When | each runs wrapped in the preview1 adapter |
 | Then | only the tests needing a link made fail |
 
 ## `RT-193` An entry whose Filesystem keeps no count of names is named once
@@ -2106,18 +2004,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a permissive guest and an entry whose Filesystem names its device and inode numbers |
 | When | the guest reads the entry's inode number twice |
 | Then | it reads one number, and that number is no hash computed without the process's key |
-
-## `RT-195` A guest sees a special file's kind as preview1 names it
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-127`, `FS-144` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an entry of each kind a Filesystem reports |
-| When | a preview1 Wasm Driver encodes each kind |
-| Then | a socket reads as a stream socket, each device as itself, and a FIFO as unknown |
 
 ## `RT-196` A socket a guest sees cannot be opened
 
@@ -2148,7 +2034,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-195` |
+| relates | `RT-450` |
 
 | Step | Statement |
 | --- | --- |
@@ -2600,30 +2486,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the thread sets the entry's times |
 | Then | the call answers EDEADLK |
 
-## `RT-238` An allocation past a Tmpfs's size answers ENOSPC
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-099` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a read-write Mount of a Tmpfs |
-| When | the guest asks to allocate more room than that Tmpfs may hold |
-| Then | the allocation answers ENOSPC |
-
-## `RT-239` A Bind answers ENOTSUP to an allocation where its host cannot grow in one step
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-099` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a read-write Bind Mount on a host other than Linux, holding a file |
-| When | the guest opens the file to write and asks to allocate room in it |
-| Then | the allocation answers ENOTSUP, and the file holds what it held |
-
 ## `RT-240` A `..` a move on its Filesystem landed before answers EAGAIN
 
 | Attribute | Value |
@@ -2804,42 +2666,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the Wasm Driver handles the call |
 | Then | it makes the call again, four times in all at most, and answers EAGAIN only once they are used up |
 
-## `RT-257` An open no flags can mean answers before the descriptor it names
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-225` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation holding nothing at a descriptor number |
-| When | the guest opens from that number asking to create a directory |
-| Then | the call answers EINVAL |
-
-## `RT-258` An empty path answers before the descriptor it names
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-230` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation holding nothing at a descriptor number |
-| When | the guest makes a non-readlink call on an empty path from that number |
-| Then | the call answers ENOENT |
-
-## `RT-259` A full descriptor table answers after the open's flags
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-190` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding as many descriptors as it may |
-| When | it opens asking to create a directory |
-| Then | the open answers EINVAL, as Linux reads the flags before it reserves a descriptor |
-
 ## `RT-260` A special file opened to write beneath a read-only Mount answers as its security module does
 
 | Attribute | Value |
@@ -2954,25 +2780,13 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-099` |
+| relates | `RT-077` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a FIFO open to write, whose Filesystem opens it like any file |
 | When | a caller allocates for it or advises on it |
 | Then | each call answers ESPIPE, as Linux's `vfs_fallocate` and `generic_fadvise` read what the file is |
-
-## `RT-271` A call asking no time succeeds whatever descriptor it names
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-187` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation holding nothing at a descriptor number |
-| When | the guest sets no time through that number, or on a path starting from it |
-| Then | each call succeeds, as `utimensat` returns before it takes the descriptor |
 
 ## `RT-272` A truncate follows what the Policy allowed as the file opened
 
@@ -3003,7 +2817,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-099` |
 | relates | `RT-270` |
 
 | Step | Statement |
@@ -3011,43 +2824,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a character device open to write, whose Filesystem opens it like any file |
 | When | a caller allocates for it |
 | Then | the call answers ENODEV, as Linux's `vfs_fallocate` allocates only for a regular file or a block device |
-
-## `RT-275` A stream reports what it was opened and set for
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-129` |
-| relates | `RT-177` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a stream open to read and write |
-| When | the guest sets it to append and not to block, then asks what it reports |
-| Then | it reports both flags and the rights to read and to write, as Linux's `F_GETFL` reports a pipe's |
-
-## `RT-276` A descriptor reports the kind its file is
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-195` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a Filesystem whose entry is a character device |
-| When | the guest opens the entry for its path alone and asks what its descriptor reports |
-| Then | the descriptor reports a character device, as a stat of the same entry does |
-
-## `RT-277` A readlink into no room is invalid
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-208` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding a Mount |
-| When | the guest reads a link into a buffer of no bytes, naming a path no walk can take |
-| Then | the call answers EINVAL before the path, as Linux's `do_readlinkat` refuses a size of zero first |
 
 ## `RT-278` A walk ending where nothing stands answers ENOENT before where it stands
 
@@ -3122,54 +2898,17 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a guest on either profile asks what it is |
 | Then | it sees the device as 0, as the inode number it sees already tells entries apart |
 
-## `RT-284` A guest's read or write moves its first buffer with room
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-096` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a preview1 read or write handed several buffers, the first of them empty |
-| When | the Wasm Driver takes the buffers |
-| Then | it moves only the first buffer with room, as wasmtime-wasi does, leaving the rest to the guest's next call |
-
 ## `RT-285` A wait on what a descriptor never does answers ENOTSUP
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-131` |
+| relates | `RT-073` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a guest holding its standard output, a pipe's write end |
 | When | it waits for that descriptor to be ready to read, and to write |
 | Then | the first answers ENOTSUP rather than a wait no event ends, and the second is ready |
-
-## `RT-286` A call naming two paths answers for its first before its second
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-258` |
-| relates | `RT-207` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding its standard output, which is no directory |
-| When | it moves a name from that descriptor to a path past `PATH_MAX`, or to a descriptor number naming nothing |
-| Then | each call answers ENOTDIR for the first path, as Linux's `filename_renameat2` walks it before taking the second |
-
-## `RT-287` An absolute path answers before the descriptor it names
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-258` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation holding nothing at a descriptor number |
-| When | the guest makes a directory at an absolute path from that number |
-| Then | the call answers ENOTCAPABLE, as Linux's `path_init` looks at no descriptor for an absolute path |
 
 ## `RT-288` A file made by `create` alone opens only once the security modules allow it
 
@@ -3183,17 +2922,17 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a guest opens a name where nothing stands, asking to create it |
 | Then | the Filesystem makes the file, and its `open` is never asked |
 
-## `RT-289` A readlink of an empty path answers for the descriptor it names
+## `RT-289` A readlink of an empty path answers ENOENT
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-258` |
+| refines | `RT-230` |
 
 | Step | Statement |
 | --- | --- |
-| Given | an invocation holding a file at one descriptor number and nothing at another |
-| When | the guest reads a link at an empty path from each number |
-| Then | the number naming nothing answers EBADF, and the file answers ENOENT |
+| Given | an invocation holding a Mount's root and a file beneath it |
+| When | the guest reads a link at an empty path from each |
+| Then | each answers ENOENT, as `readlinkat` does without `AT_EMPTY_PATH` |
 
 ## `RT-290` A Mount's root opens for the guest before its Policy applies
 
@@ -3255,74 +2994,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a call opens that name, asking to create it alone |
 | Then | the open answers EEXIST, as Linux's `do_open` refuses `O_EXCL` without `FMODE_CREATED` |
 
-## `RT-295` A wait on a descriptor not open reports it in its event
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-285` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding no descriptor at some number |
-| When | it waits for that number to be ready |
-| Then | the wait succeeds, and the event answers EBADF, as Linux's `poll` marks the descriptor `POLLNVAL` |
-
-## `RT-296` A size or offset no file can take answers before the descriptor is found
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding no descriptor at some number |
-| When | it sets the size at that number, or reads or writes there at an offset, one past the largest offset |
-| Then | the call answers EINVAL, as Linux's `ftruncate`, `pread`, and `pwrite` check it before they find the descriptor |
-
-## `RT-297` A descriptor opened for neither reading nor writing refuses each call through it
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-235` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a directory the guest opened without the right to read, list, or write |
-| When | the guest lists, syncs, advises, sizes, or waits on the descriptor |
-| Then | each answers EBADF, a wait in its event, as `fdget` refuses `O_PATH` |
-
-## `RT-298` A directory a guest opens hands down the right to write
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-128` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation handed a read-write Mount holding a directory |
-| When | the guest opens the directory and reads the rights its descriptor hands down |
-| Then | those rights hold `fd_write`, as Linux takes an open's mode from its flags alone |
-
-## `RT-299` A descriptor standing only for its path keeps its times and flags
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-297` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a directory the guest opened without the right to read, list, or write |
-| When | the guest sets the times or the flags of the descriptor |
-| Then | the call answers EBADF, as Linux's `fdget` refuses `O_PATH` |
-
-## `RT-300` A descriptor standing only for its path still names where it stands
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-297` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a directory the guest opened without the right to read, list, or write |
-| When | the guest stats the descriptor, or a name beneath it |
-| Then | each call succeeds, as Linux's `fdget_raw` takes `O_PATH` |
-
 ## `RT-301` A listing failing once it has handed entries answers the error
 
 | Attribute | Value |
@@ -3339,7 +3010,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-297` |
+| refines | `RT-235` |
 
 | Step | Statement |
 | --- | --- |
@@ -3383,18 +3054,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a caller lists the directory |
 | Then | `.` and `..` carry the inode numbers a stat of each reports |
 
-## `RT-306` A socket call refuses a descriptor standing only for its path
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-297` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a directory the guest opened without the right to read, list, or write |
-| When | the guest makes a socket call through the descriptor |
-| Then | the call answers EBADF, as Linux's socket calls take theirs through `fdget` |
-
 ## `RT-307` Sizing anything but a regular file answers EINVAL
 
 | Attribute | Value |
@@ -3418,18 +3077,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Filesystem whose `atomic_open` makes and opens the file, and a security module refusing the open |
 | When | a guest opens a name where nothing stands, asking to create it |
 | Then | the Filesystem makes the file and the open answers EACCES, as Linux's `finish_open` reaches `security_file_open` |
-
-## `RT-309` Moving a descriptor onto a number nothing stands at answers EBADF
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-114` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding one open file and no descriptor at the next number |
-| When | the guest renumbers the file onto that number |
-| Then | the call answers EBADF and the file stays at its own number, as preview1 replaces only an open descriptor |
 
 ## `RT-310` A name stored under another spelling asks its Filesystem once
 
@@ -3861,18 +3508,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the last view of its socket file is dropped |
 | Then | the peer reads the end, as `sock_close` shuts the socket down |
 
-## `RT-347` A preview2 handle numbers apart from preview1's descriptors
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-189` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding its three standard streams |
-| When | it takes a preview2 handle, then frees it, then takes another |
-| Then | the first takes 4, past the three handles the streams stand under, as wasmtime-wasi's preview1 shares its resource table. preview1's next descriptor is still 3. The next handle takes 4 again, as that table reuses a freed one |
-
 ## `RT-348` A preview2 drop of a handle as another kind traps
 
 | Attribute | Value |
@@ -3919,7 +3554,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | an invocation whose host gave it up while a callback ran |
 | When | the guest makes any preview2 call |
-| Then | the call traps once it answered, as each preview1 call does, so the guest cannot go on as if answered |
+| Then | the call traps once it answered, so the guest cannot go on as if answered |
 
 ## `RT-356` A connected socket asked to connect again answers EISCONN
 
@@ -4054,18 +3689,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a Wasm Driver reads its hop limit, sets zero, then sets a limit before and after it connects |
 | Then | it reads Linux's 64 rather than the host's own default. Zero answers EINVAL. The host stream it dials takes each limit set |
 
-## `RT-370` A wait until a wall time reads the clock the guest reads
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-049` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a permissive guest under a deadline |
-| When | it reads the realtime clock, then waits until a fifth of a second past that time |
-| Then | the wait ends about a fifth of a second later, since both read one wall clock |
-
 ## `RT-371` Every clock a hermetic wait holds is due at once
 
 | Attribute | Value |
@@ -4075,7 +3698,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a guest running at the strongest profile |
-| When | it waits on a one-second and a two-second clock together, through preview1 and through preview2 |
+| When | it waits on a one-second and a two-second clock together |
 | Then | each wait reports both clocks at once, since the frozen clocks never reach either |
 
 ## `RT-373` A preview2 answer into a misplaced return area traps
@@ -4095,7 +3718,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Attribute | Value |
 | --- | --- |
 | refines | `RT-353` |
-| relates | `RT-096` |
 
 | Step | Statement |
 | --- | --- |
@@ -4185,20 +3807,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a guest on the permissive profile, under a deadline |
-| When | it subscribes to a clock of the largest duration, through preview2 or preview1, and waits on it |
+| When | it subscribes to a clock of the largest duration and waits on it |
 | Then | the wait lasts until the deadline ends it, as a wait on nothing that can become ready does |
-
-## `RT-383` preview1 reaches no socket and no preview2 handle
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-306`, `RT-347` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest holding its standard streams and preview2 handles numbered past them |
-| When | it makes each preview1 socket call on a standard stream, and preview1 calls on a number only a handle holds |
-| Then | each socket call answers ENOTSOCK, as wasmtime's preview1 answers a file. A call on the handle's number answers EBADF. An older WASI adapts to a newer one, so preview1 holds files alone |
 
 ## `RT-384` A socket polls writable once its room is half what it queued
 
@@ -4371,30 +3981,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest asks the host's `preamble` import for it |
 | Then | the call traps once it answered, as the upcall does, so the guest cannot go on as if answered |
 
-## `RT-399` A poll spends its fuel by what the host holds for each subscription
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-096` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation calling `poll_oneoff` with more subscriptions than its memory holds |
-| When | their subscriptions and events fit the hostcall fuel by the host's size of each, as wasmtime-wasi counts them |
-| Then | the call goes on to read them, and only one more subscription answers NOMEM before anything is read |
-
-## `RT-401` A standard stream's handle is lent to its descriptor
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-177`, `RT-347`, `RT-348` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a guest whose stdin holds bytes |
-| When | it reads them through preview2's stdin handle, then drops stdout's handle before and after closing descriptor 1 |
-| Then | the read answers the bytes, as `wasi:cli` hands stdin out. The first drop traps, as the Canonical ABI traps a drop of a lent handle. The second succeeds |
-
 ## `RT-402` A socket both ends finished stands in TCP_CLOSE
 
 | Attribute | Value |
@@ -4420,18 +4006,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a frontend call that sets the guest up, runs it, and tears it down |
 | When | the thread is interrupted while the guest is set up or torn down |
 | Then | that run's waits end. The thread's next run waits as usual, as a fatal signal stays with the task it reached |
-
-## `RT-404` A file time past what a preview1 timestamp holds answers OVERFLOW
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-156` |
-
-| Step | Statement |
-| --- | --- |
-| Given | an invocation on the weaker profile, with a Mount whose Filesystem reports a file modified in 2600 |
-| When | the guest reads what the path names |
-| Then | it answers `OVERFLOW`, as wasmtime-wasi answers a time its nanoseconds cannot count |
 
 ## `RT-405` A wait goes on past a signal that is not fatal
 
@@ -4550,9 +4124,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest at the weaker profile whose entropy buffer begins in its memory and ends past it |
-| When | it reads entropy into that buffer |
-| Then | the run traps with nothing drawn into the part inside its memory, as Linux's `getrandom` faults on such a buffer |
+| Given | a guest whose memory limit is smaller than the entropy it asks for |
+| When | it reads that entropy |
+| Then | the run traps before any is drawn, as Linux's `getrandom` faults on a buffer past the guest's memory |
 
 ## `RT-417` A run reading entropy stops at its deadline
 
@@ -4856,24 +4430,11 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a signal that is not fatal ends the wait |
 | Then | the signal is taken and the poll waits again, answering once the clock is due. Linux restarts an interrupted call the same way |
 
-## `RT-441` A preview1 call a signal that is not fatal ended is made again
-
-| Attribute | Value |
-| --- | --- |
-| refines | `RT-433` |
-| relates | `RT-440` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a preview1 call whose interruptible wait answered ERESTARTSYS |
-| When | the call returns on a run its signal did not stop |
-| Then | the signal is taken and the call is made again, so the guest never reads ERESTARTSYS |
-
 ## `RT-442` A preview2 read of a stdin holding nothing yet never waits
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-401` |
+| relates | `RT-177` |
 
 | Step | Statement |
 | --- | --- |
@@ -4909,7 +4470,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-401` |
+| relates | `RT-177` |
 
 | Step | Statement |
 | --- | --- |
@@ -4970,10 +4531,46 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-195` |
+| relates | `RT-127`, `FS-144` |
 
 | Step | Statement |
 | --- | --- |
 | Given | an entry of each kind a Filesystem reports |
 | When | the WASI 0.2 encoding encodes each kind |
 | Then | a socket, each device, and a FIFO read as themselves, and a kind no platform names as unknown |
+
+## `RT-451` A Guest Binary built for preview1 reaches a Mount through its Policy
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-449` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a core module built for preview1, and a Mount holding the file it opens |
+| When | its invocation opens the file, with and without a Policy refusing that path |
+| Then | the open succeeds, and answers EACCES under the Policy, as the preview1 adapter wraps it at load |
+
+## `RT-452` A preview1 command answers through its downcall alone
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-451` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a core module exporting `_start` beside its downcall |
+| When | an invocation runs it |
+| Then | it answers through the downcall, and `_start` never runs, as the host enters a guest by its downcall alone |
+
+## `RT-453` A core module's artifact is named by the component it wraps into
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-451`, `RT-039` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a core module built for preview1 |
+| When | a runtime is built over it |
+| Then | its cached artifact is named by the component it wrapped into, so a module wrapped otherwise compiles anew |

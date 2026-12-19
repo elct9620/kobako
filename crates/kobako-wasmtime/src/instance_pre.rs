@@ -1,10 +1,10 @@
 //! Per-path cache of pre-instantiated wasmtime artifacts.
 //!
-//! The host imports (`crate::imports` for a core module, `crate::component`
-//! for a component) and their type-check against the compiled Guest Binary
-//! are identical for every `Driver` on the same path. Caching the resolved
-//! `Template` per path — together with the ABI version check it guards
-//! (`crate::abi`) — takes both off the `Driver::from_file` hot path.
+//! The host imports (`crate::component`) and their type-check against the
+//! compiled Guest Binary are identical for every `Driver` on the same path.
+//! Caching the resolved `Template` per path — together with the ABI version
+//! check it guards (`crate::abi`) — takes both off the `Driver::from_file`
+//! hot path.
 //!
 //! Concurrency: the same as `crate::cache` — the Mutex covers lookup and
 //! insert only, and a concurrent miss builds an equivalent `Template`.
@@ -14,36 +14,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use wasmtime::component::InstancePre as ComponentInstancePre;
-use wasmtime::{InstancePre, ResourcesRequired};
+use wasmtime::component::InstancePre;
 
-use crate::cache::{load_compiled, Compiled};
+use crate::cache::load_compiled;
 use crate::invocation::Invocation;
-use crate::{abi, component, imports, trap};
+use crate::{abi, component, trap};
 use kobako_runtime::error::SetupError;
 
-static TEMPLATE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Template>>> = OnceLock::new();
-
 /// A Guest Binary linked against the host imports, each invocation
-/// instantiating its own instance from it, as the kind of Wasm it is.
-#[derive(Clone)]
-pub(crate) enum Template {
-    Module(InstancePre<Invocation>),
-    Component(ComponentInstancePre<Invocation>),
-}
+/// instantiating its own instance from it.
+pub(crate) type Template = InstancePre<Invocation>;
 
-impl Template {
-    /// What the memories and tables the Guest Binary defines take as it
-    /// starts. wasmtime reports none for a component importing a core module
-    /// or instance, which a Guest Binary does not; its memories are then
-    /// charged as they are made.
-    pub(crate) fn resources_required(&self) -> Option<ResourcesRequired> {
-        match self {
-            Self::Module(pre) => Some(pre.module().resources_required()),
-            Self::Component(pre) => pre.component().resources_required(),
-        }
-    }
-}
+static TEMPLATE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Template>>> = OnceLock::new();
 
 /// The probe runs only on the first load of a path, so only that load's
 /// `setup_timeout` bounds it; a path already verified is not set up again.
@@ -62,15 +44,9 @@ pub(crate) fn load_template(
         return Ok(template);
     }
 
-    let template = match load_compiled(path)? {
-        Compiled::Module(module) => imports::linker()?
-            .instantiate_pre(&module)
-            .map(Template::Module),
-        Compiled::Component(component) => component::linker()?
-            .instantiate_pre(&component)
-            .map(Template::Component),
-    }
-    .map_err(trap::to_setup_error)?;
+    let template = component::linker()?
+        .instantiate_pre(&load_compiled(path)?)
+        .map_err(trap::to_setup_error)?;
     // Verify before the insert, so a rejected artifact is never
     // remembered as a usable template.
     abi::verify(&template, setup_timeout)?;

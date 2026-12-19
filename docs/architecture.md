@@ -23,14 +23,14 @@ An Engine is the WebAssembly runtime that executes a Guest Binary, such as wasmt
 
 | kobako provides | Because |
 |---|---|
-| every preview1 call that reads the descriptor table: `fd_*`, `path_*`, `sock_*`, `poll_oneoff` | the guest's root is a descriptor, and one table answers every call reading one |
+| every `wasi:filesystem` and `wasi:cli` import | the guest's root is a descriptor, and one table answers every call reading one |
 | every `wasi:sockets` and `wasi:http` import, and the `wasi:io` they stand on | a socket must pass the endpoints a Grant names, which no Engine knows |
 | the monotonic clock's `subscribe-duration` | its pollable waits in kobako's `wasi:io`, beside a socket's |
-| preview1's `random_get`, a page at a time | a run must stay within its deadline and its memory as it reads entropy |
-| every `wasi:filesystem`, `wasi:cli`, `wasi:clocks`, and `wasi:random` import of a component | a component must reach the descriptor table and waits a core module does |
+| `get-random-bytes`, a page at a time | a run must stay within its deadline and its memory as it reads entropy |
+| the preview1 adapter around a core module | a Guest Binary built for preview1 must reach the same answers |
 | the host side of the kobako ABI | no Engine knows that ABI |
 
-Arguments, environment, reading a clock, process, and scheduling stay with the Engine's native WASI, and so does where entropy comes from.
+The arguments, the environment, a clock's reading, and entropy come from the Engine's WASI sources, the frozen ones wired in. Process and scheduling stay with the Engine.
 
 ```
 +-------------+
@@ -61,11 +61,11 @@ kobako meets WASI at one layer and follows its versions by adding encodings. Why
 
 | Question | Answer |
 |---|---|
-| where kobako replaces WASI | the core-module imports, for the calls that read the descriptor table |
-| where kobako takes WASI 0.2 | `wasi:sockets` and `wasi:http`, imported by a core module, since preview1 has no connect |
-| where a guest walks a path | the `wasi:filesystem` host, which a WASI 0.2 build imports and preview1 adapts to |
-| where preview1 holds a descriptor | as a preview2 handle: a file, or a stream for the standard streams |
-| how a new WASI version joins | as its own encoding and numbered table; older ones adapt to it |
+| where kobako replaces WASI | the WASI 0.2 imports, answered over `kobako-runtime` |
+| what a Wasm Driver runs | a component, so the Engine moves each list across |
+| where a core module meets WASI | through the preview1 adapter its Wasm Driver wraps it in at load |
+| where a guest walks a path | the `wasi:filesystem` host |
+| how a new WASI version joins | as its own encoding; older ones adapt to it |
 | what every version shares | the one `kobako-runtime`, which holds the Open File |
 | how a guest reaches WASI | through wasi-libc; `wasi:*` only for what it cannot give, never a descriptor |
 
@@ -120,7 +120,7 @@ Each part owns one concern. Its dependencies on other kobako parts may only poin
 | `kobako-runtime` | what a sampled run records into: `Recorder`, `TraceBuffer` | transport |
 | `kobako-runtime` | what every Driver keeps: `endpoint`, `cred`, `vfs`, `security`, `Mount`, Filesystems, `net` | transport |
 | `kobako-runtime` | what those wait and count on: `sched`, `fork`, `wait`, `locking`, `memcg` | transport |
-| `kobako-wasmtime` | one Wasm Driver, `kobako_wasmtime::Driver`, and its preview1 and preview2 encodings | runtime, transport |
+| `kobako-wasmtime` | one Wasm Driver, `kobako_wasmtime::Driver`, its WASI 0.2 encoding, and its preview1 adapter | runtime, transport |
 | `kobako` | the Rust SDK: `Sandbox`, `Receiver`, `Handles`, `Execution` | transport, runtime, wasmtime *(optional)*, codec *(optional)* |
 | `lib/` | the Ruby gem, its own Codec, and its OpenTelemetry subscriber | the native ext |
 | `ext/` | the magnus bridge: Ruby values to Envelopes, objects to a Filesystem or egress entry | runtime, transport, wasmtime *(to build the runtime)*, the error and `Egress` value classes `lib/` defines |
@@ -138,7 +138,7 @@ Two rules hold for outside crates across every part. Each other outside crate st
 | Rule | Why |
 |---|---|
 | `kobako-transport` takes no dependency, third-party included | taking it means taking no one else's choices |
-| `wasmtime-wasi` sits only under `kobako-wasmtime` | it answers the preview1 calls that read no descriptor |
+| `wasmtime-wasi` sits only under `kobako-wasmtime` | it holds the arguments, environment, clocks, and entropy a guest reads |
 
 ### Workspaces and Shipping
 
@@ -176,7 +176,7 @@ An assembly composes replaceable parts around the fixed pillar. Each line names 
 
 ```
 Sandbox        = host model . Wasm Driver . kobako-runtime . Guest Binary
-Wasm Driver    = Engine + preview1, preview2 encodings   (kobako-wasmtime)
+Wasm Driver    = Engine + WASI 0.2 encoding              (kobako-wasmtime)
 kobako-runtime = host ABI endpoint + VFS + socket layer + nameserver + L7 proxy
 Guest Binary   = guest ABI endpoint + guest model + gems (kobako-wasm)
 host model     = Frontend + Codec                        (ext/ + lib/ | kobako)
@@ -247,7 +247,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | the spans an Engine writes for a run, and how the `sandbox:guest` span ends | `trace::INSTANTIATE_SPAN`, `trace::SANDBOX_GUEST_SPAN`, `snapshot::exit_sandbox_guest_span` |
 | an Engine's growth, charged to `memory_limit`, and how a run failing after a refusal ends | `MemoryBudget`, `snapshot::attributed_trap`, `snapshot::completion_of` |
 | an Engine's downcall, carrying each list as bytes | a `GuestInstance` |
-| a list an Engine could not hand across, by kind | `endpoint::WriteError`, `endpoint::ReadError`, `endpoint::DowncallError` |
+| a list the guest names past the message cap, and a downcall that failed | `endpoint::TooLarge`, `endpoint::DowncallError` |
 
 ## Thin Core
 
@@ -257,7 +257,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 |---|---|---|
 | standard | behavior to a reference | the VFS, the socket layer |
 | primitive | a shared mechanism | the wait queue, poll, the trace buffer |
-| encoding | an ABI put onto an Engine | a Wasm Driver's preview1, preview2 |
+| encoding | an ABI put onto an Engine | a Wasm Driver's WASI 0.2 |
 | extension | a replaceable part, defaulting to a crate | a Filesystem, the L7 proxy |
 | outside crate | a crate taken as it is | rustls, `wasmtime wizer` |
 | own | what nothing existing covers | the kobako ABI, the mruby guest |
@@ -282,8 +282,8 @@ A Context is an area with its own vocabulary and rules. A name is judged inside 
 | Host | the Sandbox lifecycle, what the guest may call, how a failure reaches the Host App | `lib/`, `kobako` | the header comment of `lib/kobako.rb`, [`guides/security.md`](guides/security.md), [`process/parity.md`](process/parity.md) |
 | Wire | the Envelope, the tag registry, the Codecs, the names a guest interns | `kobako-transport`, `kobako-codec`, `kobako-core`, both `msgpack` overlays, `lib/kobako/{codec,payload}/`; its bridge in `ext/` | [`wire/`](wire/README.md) |
 | Isolation | the Engine, the Wasm Driver, the Ambient authority a Profile grants | `kobako-runtime`, `kobako-wasmtime`, `ext/` | [`isolation/`](isolation/README.md) |
-| Filesystem | Mounts, Policies, the VFS, the Filesystems | `kobako-runtime`'s `filesystem`, `vfs`, `security`, `mount`; the preview1 encoding; their bridges in `ext/`, `lib/` | [`filesystem/`](filesystem/README.md) |
-| Network | the named entries, their endpoints, the sockets | `kobako-runtime`'s `egress`, `net`, socket hooks; the preview2 encoding; its bridges in `ext/`, `lib/` | [`network/`](network/README.md) |
+| Filesystem | Mounts, Policies, the VFS, the Filesystems | `kobako-runtime`'s `filesystem`, `vfs`, `security`, `mount`; the `wasi:filesystem` encoding; their bridges in `ext/`, `lib/` | [`filesystem/`](filesystem/README.md) |
+| Network | the named entries, their endpoints, the sockets | `kobako-runtime`'s `egress`, `net`, socket hooks; the `wasi:sockets` encoding; its bridges in `ext/`, `lib/` | [`network/`](network/README.md) |
 
 The guest has no Context of its own. Its words are either shared or the Wire's, and the capability gems speak CRuby's. The Ruby gem's tiers and placement rules are in the header comment of `lib/kobako.rb`.
 
@@ -377,12 +377,12 @@ kobako implements the WASI host layer itself, over `kobako-runtime`, so each sou
 
 | Source | Part |
 |---|---|
-| WIT, then witx | the contract: the calls, types, and error codes that cross |
+| WIT | the contract: the calls, types, and error codes that cross |
 | wasmtime-wasi | the reference implementation, matched where the contract leaves room |
-| wasi-testsuite | the acceptance check for a preview1 answer |
+| wasi-testsuite | the acceptance check, run through the preview1 adapter |
 | Linux | the answer itself, decided inside `kobako-runtime` |
 
-An error is decided inside by Linux, crosses as the error code the WIT maps it to, and must be one wasi-testsuite accepts at preview1. Where preview1 and preview2 both cover a call, preview1 adapts preview2's answer, and preview2 takes no shape for preview1 ([`filesystem/preview1.md`](filesystem/preview1.md)).
+An error is decided inside by Linux, crosses as the error code the WIT maps it to, and must be one wasi-testsuite accepts. A preview1 call reaches the WASI 0.2 answer through the preview1 adapter, and WASI 0.2 takes no shape for preview1 ([`filesystem/preview2.md`](filesystem/preview2.md)).
 
 ## Capability Negotiation
 

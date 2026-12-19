@@ -13,20 +13,21 @@
 mod abi;
 mod ambient;
 mod cache;
-mod canonical;
 mod component;
+mod componentize;
 mod config;
 mod driver;
 mod exports;
-mod guest;
 #[cfg(test)]
 mod guest_binary;
-mod imports;
 mod instance_pre;
 mod invocation;
 mod limiter;
-mod preview1;
 mod preview2;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod testsuite;
 mod trap;
 #[cfg(test)]
 mod waits;

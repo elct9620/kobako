@@ -611,7 +611,7 @@ disable_file flag -> no File constant
 | Attribute | Value |
 | --- | --- |
 | refines | `FL-038` |
-| relates | `RT-195`, `RT-450` |
+| relates | `RT-450` |
 
 | Step | Statement |
 | --- | --- |

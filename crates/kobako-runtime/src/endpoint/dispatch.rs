@@ -18,7 +18,7 @@ use kobako_transport::envelope::{
     SANDBOX_ERROR,
 };
 
-use super::cap::{oversized, within_cap, ReadError, WriteError};
+use super::cap::{oversized, within_cap, TooLarge};
 use super::instrument::Spans;
 use super::{DowncallError, GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE};
 use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
@@ -174,13 +174,12 @@ fn call_payload(call: &Call<'_>, content: bool) -> Vec<(Key, Value)> {
 }
 
 /// Answer one `upcall`, whose `request` the Wasm Driver read from the guest
-/// or names why it could not, with the Reply `answer` hands the guest, or
-/// what ends the invocation instead.
+/// or names why it could not, with the Reply the Wasm Driver hands the guest,
+/// or what ends the invocation instead.
 pub fn handle<G: GuestInstance>(
     guest: &mut G,
     request: Result<Vec<u8>, String>,
-    answer: impl FnOnce(&mut G, &[u8]) -> Result<(), WriteError<G::Fault>>,
-) -> Result<(), ImportEnd<G::Fault>> {
+) -> Result<Vec<u8>, ImportEnd<G::Fault>> {
     let reply = reply_to(guest, request)
         .or_else(|reason| {
             CallReply::Fault(Fault::new(FaultKind::Internal, reason))
@@ -188,37 +187,31 @@ pub fn handle<G: GuestInstance>(
                 .map_err(oversized)
         })
         .map_err(ImportEnd::Unwritable)?;
-    answer_import(guest, &reply, answer)
+    may_answer(guest)?;
+    Ok(reply)
 }
 
 /// Answer one `preamble` call with `preamble`, the Invocation's Preamble
-/// bytes, which `answer` hands the guest. Each call hands the same bytes
-/// afresh, so the guest may ask as often as it likes.
-pub fn hand_preamble<G: GuestInstance>(
+/// bytes, for the Wasm Driver to hand the guest. Each call hands the same
+/// bytes afresh, so the guest may ask as often as it likes.
+pub fn hand_preamble<'a, G: GuestInstance>(
     guest: &mut G,
-    preamble: &[u8],
-    answer: impl FnOnce(&mut G, &[u8]) -> Result<(), WriteError<G::Fault>>,
-) -> Result<(), ImportEnd<G::Fault>> {
-    answer_import(guest, preamble, answer)
+    preamble: &'a [u8],
+) -> Result<&'a [u8], ImportEnd<G::Fault>> {
+    may_answer(guest)?;
+    Ok(preamble)
 }
 
-/// Hand `bytes` to the guest through `answer`, or end the invocation: a trap
-/// a callback raised comes first, then a run that is to stop, then an answer
-/// that could not be handed over.
-fn answer_import<G: GuestInstance>(
-    guest: &mut G,
-    bytes: &[u8],
-    answer: impl FnOnce(&mut G, &[u8]) -> Result<(), WriteError<G::Fault>>,
-) -> Result<(), ImportEnd<G::Fault>> {
-    let outcome = refuse_after_trap(guest)
-        .and_then(|()| answer(guest, bytes).map_err(|err| keep_write_failure(guest, err)));
+/// Whether an import may answer, or what ends the invocation instead: a trap
+/// a callback raised comes first, then a run that is to stop.
+fn may_answer<G: GuestInstance>(guest: &mut G) -> Result<(), ImportEnd<G::Fault>> {
     if let Some(trap) = guest.calls().reentry_trap.take() {
         return Err(ImportEnd::Fault(trap));
     }
-    if let Some(signal) = guest.calls().syscall_exit_to_user_mode() {
-        return Err(ImportEnd::Stopped(signal));
+    match guest.calls().syscall_exit_to_user_mode() {
+        Some(signal) => Err(ImportEnd::Stopped(signal)),
+        None => Ok(()),
     }
-    outcome.map_err(ImportEnd::Unwritable)
 }
 
 /// The bytes of a service's `reply`, held to the message cap. An answer past
@@ -357,37 +350,24 @@ fn refuse_after_trap<G: GuestInstance>(guest: &mut G) -> Result<(), &'static str
     }
 }
 
-/// Keep a trap a failed write raised, as `keep_trap` does, and answer why
-/// the write failed.
-fn keep_write_failure<G: GuestInstance>(guest: &mut G, err: WriteError<G::Fault>) -> &'static str {
-    match err {
-        WriteError::Refused(message) => message,
-        WriteError::Trapped(trap) => keep_trap(
-            guest,
-            trap,
-            "the Sandbox trapped while allocating memory for the request",
-        ),
-        WriteError::OutOfBounds => "could not write the request into the Sandbox's memory",
-    }
-}
-
 /// Run the guest's block for the yield of `frame`, answering the list it
-/// answered with, or why the host could not read it.
+/// answered with, or why the host could not read it. Its request is held to
+/// the message cap before the guest is handed it.
 fn drive_yield<G: GuestInstance>(
     guest: &mut G,
     frame: u32,
     args: &[u8],
-) -> Result<Result<Vec<u8>, ReadError>, &'static str> {
+) -> Result<Result<Vec<u8>, TooLarge>, &'static str> {
     let request = Downcall::Yield { frame, args }
         .encode()
-        .map_err(oversized)?;
+        .map_err(oversized)
+        .and_then(within_cap)?;
     refuse_after_trap(guest)?;
     match guest
         .downcall(&request)
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
     {
         Ok(answer) => Ok(Ok(answer)),
-        Err(DowncallError::Unsent(err)) => Err(keep_write_failure(guest, err)),
         Err(DowncallError::Trapped(trap)) => Err(keep_trap(
             guest,
             trap,
@@ -399,7 +379,7 @@ fn drive_yield<G: GuestInstance>(
 
 /// The answer the guest's block handed back, or the trap of an answer the
 /// host cannot read.
-fn block_answer(answer: Result<Vec<u8>, ReadError>) -> Result<YieldReply, Trap> {
+fn block_answer(answer: Result<Vec<u8>, TooLarge>) -> Result<YieldReply, Trap> {
     let reply = answer.map_err(|err| Trap::Other(err.reason("block result")))?;
     if reply.is_empty() {
         return Err(Trap::Other(
@@ -413,8 +393,10 @@ fn block_answer(answer: Result<Vec<u8>, ReadError>) -> Result<YieldReply, Trap> 
 mod tests {
     use std::sync::Arc;
 
+    use kobako_transport::abi::MAX_MESSAGE_LEN;
+
     use super::{Calls, FrameYielder};
-    use crate::endpoint::{DowncallError, GuestInstance, ReadError, WriteError};
+    use crate::endpoint::{DowncallError, GuestInstance, TooLarge};
     use crate::error::Trap;
     use crate::memcg::MemoryBudget;
     use crate::yielder::Yielder;
@@ -505,6 +487,16 @@ mod tests {
     fn yield_failing_with(
         answer: Option<Result<Vec<u8>, DowncallError<String>>>,
     ) -> (String, bool) {
+        yield_of_failing_with(b"", answer)
+    }
+
+    /// The trap a yield of `args` to a block fails with when the downcall
+    /// answers `answer`, and whether the guest's own trap was kept for the
+    /// run.
+    fn yield_of_failing_with(
+        args: &[u8],
+        answer: Option<Result<Vec<u8>, DowncallError<String>>>,
+    ) -> (String, bool) {
         crate::sched::testing::run_task(None, || {
             let mut guest = Answers {
                 calls: Calls::default(),
@@ -514,7 +506,7 @@ mod tests {
                 guest: &mut guest,
                 frame: 0,
             }
-            .yield_to_block(0, b"");
+            .yield_to_block(0, args);
             let trap = match reply {
                 Err(trap) => trap.to_string(),
                 Ok(_) => "answered".to_string(),
@@ -532,11 +524,7 @@ mod tests {
                 answer: Some(Ok(b"block answer".to_vec())),
             };
             guest.calls.reentry_trap = trapped();
-            let mut handed = false;
-            let ended = super::hand_preamble(&mut guest, b"setup", |_, _| {
-                handed = true;
-                Ok(())
-            });
+            let ended = super::hand_preamble(&mut guest, b"setup");
 
             guest.calls.reentry_trap = trapped();
             let yielded = FrameYielder {
@@ -548,12 +536,11 @@ mod tests {
 
             assert_eq!(
                 (
-                    handed,
                     matches!(ended, Err(super::ImportEnd::Fault(_))),
                     yielded.err(),
                     guest.answer.is_some(),
                 ),
-                (false, true, Some("unreachable".to_string()), true),
+                (true, Some("unreachable".to_string()), true),
                 "a guest that trapped during a callback must not be handed an import's answer or \
                  run for a block, and the invocation must end with its trap"
             );
@@ -565,35 +552,24 @@ mod tests {
         let trapped = || "unreachable".to_string();
         let failures = [
             yield_failing_with(None),
-            yield_failing_with(Some(Err(DowncallError::Unsent(WriteError::Refused(
-                "payload exceeds the 16 MiB limit",
-            ))))),
-            yield_failing_with(Some(Err(DowncallError::Unsent(WriteError::OutOfBounds)))),
-            yield_failing_with(Some(Err(DowncallError::Unsent(WriteError::Trapped(
-                trapped(),
-            ))))),
+            yield_of_failing_with(&vec![0; MAX_MESSAGE_LEN], Some(Ok(b"never asked".to_vec()))),
             yield_failing_with(Some(Err(DowncallError::Trapped(trapped())))),
-            yield_failing_with(Some(Err(DowncallError::Unread(ReadError::OutOfBounds)))),
+            yield_failing_with(Some(Err(DowncallError::Unread(TooLarge)))),
             yield_failing_with(Some(Ok(Vec::new()))),
         ];
         let expected = [
             (super::INCOMPATIBLE_RUNTIME_MESSAGE, false),
             ("payload exceeds the 16 MiB limit", false),
-            (
-                "could not write the request into the Sandbox's memory",
-                false,
-            ),
             ("unreachable", true),
-            ("unreachable", true),
-            ("the Sandbox produced an out-of-bounds block result", false),
+            ("block result payload exceeds the 16 MiB limit", false),
             ("the Sandbox returned an empty block result", false),
         ]
         .map(|(trap, kept)| (trap.to_string(), kept));
         assert_eq!(
             failures, expected,
-            "a yield to a block whose downcall is missing, could not be handed its request, \
-             trapped while given room or while running, or answered what the host cannot read \
-             must fail naming that step, keeping the guest's own trap for the run"
+            "a yield to a block whose downcall is missing, whose request is past the message cap, \
+             that trapped while running, or that answered what the host cannot read must fail \
+             naming that step, keeping the guest's own trap for the run"
         );
     }
 }

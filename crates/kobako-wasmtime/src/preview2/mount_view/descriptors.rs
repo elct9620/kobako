@@ -6,13 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs::{self, PATH_MAX};
 
-use super::*;
-use crate::preview1::fd::tests::ListsNames;
-use crate::preview1::mount_view::wrap::Wrap;
-use crate::preview1::mount_view::{
+use super::support::{
     directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace, overwrite,
-    tmpfs_with, AppendsMeanwhile, FailsPastTheDots, NamesNoIdentity, ReusesInodes,
+    tmpfs_with, AppendsMeanwhile, FailsPastTheDots, ListsNames, NamesNoIdentity, ReusesInodes,
 };
+use super::wrap::Wrap;
+use super::*;
 use crate::preview2::bindings::wasi_clocks_wall_clock_0_2_12::Datetime;
 use crate::preview2::bindings::wasi_filesystem_types_0_2_12::DescriptorType;
 use crate::preview2::bindings::IoHost;

@@ -60,7 +60,7 @@ impl FsError {
 }
 
 /// A file's failure, by the code its POSIX name maps to; a call to make again
-/// traps, so the call is made again, as preview1's is.
+/// traps, so the host makes the call again.
 impl From<Errno> for FsError {
     fn from(err: Errno) -> Self {
         match err {

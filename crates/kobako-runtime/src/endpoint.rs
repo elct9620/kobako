@@ -19,7 +19,7 @@ use kobako_transport::abi::{ABI_VERSION, DOWNCALL_EXPORT, GUEST_INTERFACE};
 use crate::error::{SetupError, Trap};
 use crate::memcg::MemoryBudget;
 
-pub use cap::{checked_payload_len, ReadError, WriteError};
+pub use cap::TooLarge;
 pub use dispatch::{hand_preamble, handle, Calls, ImportEnd};
 pub use invoke::{
     compile_request, compiled_bytecodes, preamble_bytes, read_compile_reply, read_outcome,
@@ -62,19 +62,12 @@ pub fn verify_abi_version<'a>(
     }
 }
 
-/// For the "the loaded Wasm module is not a Kobako-shaped runtime at all"
-/// failure mode, such as an instance with no `memory` export.
-pub const NOT_KOBAKO_RUNTIME_MESSAGE: &str =
-    "the loaded Wasm module is not a Kobako-compatible runtime";
-
 /// Why a downcall from inside a callback answered no list.
 pub enum DowncallError<F> {
-    /// The request could not be handed to the guest.
-    Unsent(WriteError<F>),
     /// The guest trapped in the downcall.
     Trapped(F),
-    /// The list the guest answered could not be read.
-    Unread(ReadError),
+    /// The list the guest answered is past the message cap.
+    Unread(TooLarge),
 }
 
 /// One guest instance as the endpoint drives it: what a Wasm Driver gives it
@@ -145,31 +138,11 @@ mod tests {
         }
     }
 
-    /// Where an answer the endpoint hands over lands, as a Wasm Driver would
-    /// hand it to the guest.
-    fn kept(
-        answer: &mut Option<Vec<u8>>,
-    ) -> impl FnOnce(&mut Plain, &[u8]) -> Result<(), WriteError<String>> + '_ {
-        |_, bytes| {
-            *answer = Some(bytes.to_vec());
-            Ok(())
-        }
-    }
-
     // A tag the host does not serve needs no handler bound to be answered.
     // @behavior RT-191
     #[test]
     fn an_upcall_answers_through_any_instance() {
-        let mut answer = None;
-        assert!(
-            handle(
-                &mut Plain::default(),
-                Ok(b"not a call".to_vec()),
-                kept(&mut answer)
-            )
-            .is_ok(),
-            "the upcall must answer"
-        );
+        let answer = handle(&mut Plain::default(), Ok(b"not a call".to_vec())).ok();
         assert!(
             matches!(
                 answer.as_deref().map(CallReply::decode),
@@ -186,9 +159,9 @@ mod tests {
         let mut guest = Plain::default();
         let answers: Vec<Vec<u8>> = (0..2)
             .map(|_| {
-                let mut answer = None;
-                assert!(hand_preamble(&mut guest, b"setup", kept(&mut answer)).is_ok());
-                answer.unwrap_or_default()
+                hand_preamble(&mut guest, b"setup")
+                    .map(<[u8]>::to_vec)
+                    .unwrap_or_default()
             })
             .collect();
         assert_eq!(
@@ -221,10 +194,9 @@ mod tests {
     fn the_preamble_asked_for_after_the_host_gave_up_ends_the_invocation() {
         let mut guest = Plain::default();
         guest.calls.bind(std::sync::Arc::new(AbandonsCalls));
-        let mut answer = None;
         assert!(
             matches!(
-                hand_preamble(&mut guest, b"setup", kept(&mut answer)),
+                hand_preamble(&mut guest, b"setup"),
                 Err(ImportEnd::Stopped(FatalSignal::Interrupt))
             ),
             "endpoint::hand_preamble for an invocation its host gave up must end the invocation \
@@ -239,10 +211,9 @@ mod tests {
         let ends = crate::sched::testing::run_task(past, || {
             let mut guest = Plain::default();
             guest.calls.bind(std::sync::Arc::new(AbandonsCalls));
-            let (mut preamble, mut reply) = (None, None);
             [
-                hand_preamble(&mut guest, b"setup", kept(&mut preamble)).err(),
-                handle(&mut guest, Ok(b"not a call".to_vec()), kept(&mut reply)).err(),
+                hand_preamble(&mut guest, b"setup").err(),
+                handle(&mut guest, Ok(b"not a call".to_vec())).err(),
             ]
         });
         assert!(

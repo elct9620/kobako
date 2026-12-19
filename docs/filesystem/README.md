@@ -5,8 +5,7 @@ The Filesystem Context answers every file call a guest makes beneath a Mount. It
 | Document | Holds |
 |---|---|
 | this one | the layers, their roles, and how they align to Linux |
-| [`preview1.md`](preview1.md) | how the Wasm Driver encodes WASI preview1 onto the VFS |
-| [`preview2.md`](preview2.md) | how it answers a WASI 0.2 component, and where WASI 0.2 decides otherwise than Linux |
+| [`preview2.md`](preview2.md) | the Wasm Driver's WASI 0.2 answers, and where they depart from Linux |
 | [`isolation/README.md`](../isolation/README.md) | the Engine and the Wasm Driver's place beside it |
 
 ## Three Layers
@@ -91,13 +90,12 @@ WASI governs the boundary and Linux governs the inside. WASI fixes which calls e
 
 ## WASI and POSIX
 
-WASI preview1 is an ABI shaped like POSIX. It fixes the shape, not the errno for each case, so the answers below its boundary need a baseline of their own.
+`wasi:filesystem` is an interface shaped like POSIX. It fixes the shape, not the error for each case, so the answers below its boundary need a baseline of their own.
 
 | Fact | Source |
 |---|---|
-| functions and errno codes align to POSIX | the wasi.dev preview1 page |
-| most functions say "similar to" a POSIX call | the preview1 witx |
-| a new fd need not be the lowest free one | the preview1 witx, `path_open` |
+| each error code is "similar to" a POSIX errno | the `wasi:filesystem` WIT, `error-code` |
+| most flags and functions say "similar to" POSIX | the `wasi:filesystem` WIT |
 | implementations answer differently | Go issue 59583 |
 | wasi-testsuite accepts any errno by default | its `config.rs`, `Permissive` |
 
@@ -106,7 +104,7 @@ WASI preview1 is an ABI shaped like POSIX. It fixes the shape, not the errno for
 One WASI call passes the Wasm Driver, the VFS, and a Filesystem in turn, and each meets one layer of Linux. The Wasm Driver follows WASI; the two layers below follow Linux.
 
 ```
-  guest     path_open (a)
+  guest     open-at (a)
     |
     v
 +--- Wasm Driver -----------------------+
@@ -122,7 +120,7 @@ One WASI call passes the Wasm Driver, the VFS, and a Filesystem in turn, and eac
 +---------------------------------------+
 ```
 
-- (a) For example `path_open(dir, "a/b", ...)`.
+- (a) For example `dir.open-at("a/b", ...)`.
 - (b) It walks the path, asks `may_open`, and asks the security hooks, as Linux asks each LSM.
 
 ## Divergence Kinds
@@ -132,7 +130,7 @@ kobako differs from Linux in four kinds of way. As to which call succeeds, all f
 | Kind | Example | Owner |
 |---|---|---|
 | stricter, stacked on Linux | refusing a FIFO open or `readlink` | kobako's rules in `security` |
-| a subset, refusing a Linux feature | making a link | the shipped Filesystems ([`preview1.md`](preview1.md)) |
+| a subset, refusing a Linux feature | making a link | the shipped Filesystems ([`preview2.md`](preview2.md)) |
 | a Linux layer not adopted | the fd table, processes | the Wasm Driver |
 | mounts placed again each run | a move above a mount, a link on its path | the VFS's mount namespace |
 

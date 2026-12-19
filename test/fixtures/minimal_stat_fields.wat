@@ -20,7 +20,20 @@
   (data (i32.const 700) "f")
   ;; The return area at 992 naming the 105-byte answer at 8.
   (data (i32.const 992) "\08\00\00\00\69\00\00\00")
-  (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) (i32.const 8192))
+  ;; Each reservation takes fresh room past the first page, so the preview1
+  ;; adapter's state lands on nothing the module reads or writes.
+  (global $next (mut i32) (i32.const 65536))
+  (func (export "cabi_realloc") (param i32 i32) (param $align i32) (param $size i32) (result i32)
+    (local $at i32)
+    (local.set $at (i32.and
+      (i32.add (global.get $next) (i32.sub (local.get $align) (i32.const 1)))
+      (i32.sub (i32.const 0) (local.get $align))))
+    (global.set $next (i32.add (local.get $at) (local.get $size)))
+    (if (i32.gt_u (global.get $next) (i32.shl (memory.size) (i32.const 16)))
+      (then (drop (memory.grow (i32.sub
+        (i32.shr_u (i32.add (global.get $next) (i32.const 65535)) (i32.const 16))
+        (memory.size))))))
+    (local.get $at))
 
   ;; A msgpack uint64 at $at: its tag, then $value big-endian.
   (func $put (param $at i32) (param $value i64)

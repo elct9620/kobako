@@ -1,20 +1,24 @@
 # Preview2 Encoding
 
-A Guest Binary built as a WASI 0.2 component imports `wasi:filesystem`, `wasi:cli`, `wasi:clocks`, and `wasi:random` itself. The Wasm Driver answers each import onto `kobako-runtime`, so a component and a preview1 core module reach the same VFS and every answer it decides. The layers are in [`README.md`](README.md); how preview1 adapts to the same hosts is in [`preview1.md`](preview1.md).
+A Guest Binary built as a WASI 0.2 component imports `wasi:filesystem`, `wasi:cli`, `wasi:clocks`, and `wasi:random` itself. One built for preview1 imports them through the preview1 adapter the Wasm Driver wraps it in at load. The Wasm Driver answers each import onto `kobako-runtime`, so both reach the same VFS and every answer it decides. The layers are in [`README.md`](README.md).
 
 ```
-+-----------------+  wasi:*   +-------------+  asks  +-----+  asks  +------------+
-| guest (WASI 0.2)|---------->| Wasm Driver |------->| VFS |------->| Filesystem |
-+-----------------+           | p2 hosts    |        +-----+        +------------+
++------------------+  wasi:*  +-------------+  asks  +-----+  asks  +------------+
+| guest (WASI 0.2) |--------->| Wasm Driver |------->| VFS |------->| Filesystem |
++------------------+          | p2 hosts    |        +-----+        +------------+
                               +-------------+        decides
-+-----------------+ preview1        ^
-| guest (preview1)|-----------------+ adapts
-+-----------------+
+                                     ^
++------------------+  wasi:*         |
+| guest (preview1) |-----------------+
+| (a)              |
++------------------+
 ```
+
+- (a) Wrapped in the preview1 adapter, which encodes each preview1 call as WASI 0.2 inside the guest.
 
 ## One Table
 
-A component's handle and a preview1 descriptor index one table, so an open file counts once toward the open-file cap whichever encoding opened it.
+Each handle a guest holds indexes one table, so an open file counts once toward the open-file cap however many handles stand for it.
 
 | Judgment | Why |
 |---|---|
@@ -23,6 +27,21 @@ A component's handle and a preview1 descriptor index one table, so an open file 
 | A drop closes the file at its last reference | Linux's `fput` |
 | An appending stream writes at the end as each write lands | Linux's `pwritev2` with `RWF_APPEND` |
 | A metadata hash is the inode and device the guest sees | they already name one identity |
+
+## Call Mapping
+
+Each WASI call reaches the VFS entry its Linux syscall reaches. kobako keeps the Linux name, except that an entry on an open file drops its prefix and hangs off `File`.
+
+| WASI | Linux syscall | Linux VFS | kobako |
+|---|---|---|---|
+| `open-at` | `openat` | `do_file_open` | same |
+| `create-directory-at` | `mkdirat` | `filename_mkdirat` | same |
+| `unlink-file-at` | `unlinkat` | `filename_unlinkat` | same |
+| `rename-at` | `renameat` | `filename_renameat2` | same |
+| `stat-at` | `fstatat` | `vfs_fstatat` | same |
+| `read` | `pread64` | `vfs_read` | `File::pread` |
+| `read-directory` | `getdents64` | `iterate_dir` | `File::iterate_dir` |
+| `set-size` | `ftruncate` | `do_ftruncate` | `File::truncate` |
 
 ## WASI 0.2 Answers
 
@@ -40,3 +59,30 @@ Baselines put the newest WASI contract above each layer's reference. Where WASI 
 | wait to read a stream open only to write | ENOTSUP | no event | wasi-libc's `poll` |
 | `IO.select` of nothing, no timeout | traps | waits forever | WIT traps an empty `poll` |
 | listing past an entry gone since | ENOENT | every name | wasi-libc hashes each entry |
+
+## WASI Subset
+
+kobako diverges from WASI only by refusing. These refusals are the whole of it.
+
+| Refused | Answer | Owner |
+|---|---|---|
+| Making a symlink or link | not offered | the built-in Filesystems |
+| Reading where a link points | `unsupported` | kobako's rules |
+| Opening a FIFO, a socket, or a device | `access` | kobako's rules |
+
+wasi-testsuite at the pinned commit fails only six tests, all for links. `testsuite-expected.txt` beside the harness names each failing test and why.
+
+## Testsuite Harness
+
+The harness is a Rust test, not wasi-testsuite's Python runner. It runs with the crate's other tests, over a suite fetched beforehand, since no test reaches the network.
+
+| Item | Value |
+|---|---|
+| Test | `testsuite.rs` in `kobako-wasmtime` |
+| Guest | each prebuilt preview1 test, wrapped in the preview1 adapter |
+| Root | a Bind at `/`, one copy per test |
+| Source | `WebAssembly/wasi-testsuite`, pinned commit |
+| Fetch | `rake crates:testsuite` |
+| Run | `rake crates:test` |
+
+The fetch takes the prebuilt preview1 tests at the commit `tasks/crates.rake` pins. A checkout that never fetched them runs nothing and says so, and CI fetches them first. Only the calls kobako deliberately refuses may fail.

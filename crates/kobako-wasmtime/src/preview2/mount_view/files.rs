@@ -1,12 +1,12 @@
 //! What a call on an open file answers: a sync, and a walk starting from it.
 
+use super::support::HoldsRefusingClose;
 use super::*;
-use crate::preview1::fd::tests::HOLDS_REFUSES_CLOSE;
 
 /// A guest holding a file open to read, whose Filesystem has no operation
 /// to sync it.
 fn holding_a_file() -> (Guest, Descriptor) {
-    let mut guest = Guest::new(&[mounted(Arc::new(HOLDS_REFUSES_CLOSE), Access::Read)]);
+    let mut guest = Guest::new(&[mounted(Arc::new(HoldsRefusingClose), Access::Read)]);
     let file = guest
         .open("file", OpenFlags::empty(), DescriptorFlags::READ)
         .expect("the file must open");
@@ -85,5 +85,25 @@ fn an_open_no_flags_can_mean_answers_before_where_it_starts() {
         Err(ErrorCode::Invalid),
         "open-at with create and directory starting from a file through wasi:filesystem must \
          answer invalid, Linux's EINVAL, before the walk is refused"
+    );
+}
+
+// Linux reads the path and the times before it looks at where a walk
+// starts, so a Driver checking the start first would answer not-directory.
+// @behavior RT-230 RT-231 RT-232
+#[test]
+fn a_call_no_walk_can_take_answers_before_where_it_starts() {
+    let (mut guest, file) = holding_a_file();
+    let overlong = "a".repeat(kobako_runtime::vfs::PATH_MAX);
+    assert_eq!(
+        (
+            guest.create_directory_at(file, ""),
+            guest.create_directory_at(file, &overlong),
+            guest.touch_at(file, "a", false),
+        ),
+        (Err(ErrorCode::NoEntry), Err(ErrorCode::NameTooLong), Ok(())),
+        "create-directory-at of an empty path and of an overlong one, and set-times-at setting \
+         no time, each starting from a file through wasi:filesystem, must answer no-entry, \
+         name-too-long, and success"
     );
 }

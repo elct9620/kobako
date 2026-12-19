@@ -17,14 +17,12 @@
 use wasmtime::component::{Func, Linker, WasmList};
 use wasmtime::{AsContextMut, StoreContextMut};
 
-use kobako_runtime::endpoint::{self, Calls, DowncallError, GuestInstance, ReadError};
+use kobako_runtime::endpoint::{self, Calls, DowncallError, GuestInstance, ImportEnd, TooLarge};
 use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_transport::abi::{HOST_INTERFACE, MAX_MESSAGE_LEN, PREAMBLE, UPCALL};
 
 use crate::cache::load_engine;
-use crate::exports::Exports;
-use crate::imports::to_import_error;
 use crate::invocation::Invocation;
 use crate::preview2;
 use crate::trap;
@@ -47,17 +45,9 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
          (request,): (WasmList<u8>,)|
          -> wasmtime::Result<(Vec<u8>,)> {
             let request = read_list(&request, &store).map_err(|err| err.reason("request"));
-            let mut reply = None;
-            endpoint::handle(
-                &mut ComponentGuest(store.as_context_mut()),
-                request,
-                |_, bytes| {
-                    reply = Some(bytes.to_vec());
-                    Ok(())
-                },
-            )
-            .map_err(to_import_error)?;
-            Ok((reply.expect("the endpoint hands its Reply over before it returns"),))
+            let reply = endpoint::handle(&mut ComponentGuest(store.as_context_mut()), request)
+                .map_err(to_import_error)?;
+            Ok((reply,))
         },
     )
     .map_err(bridge)?;
@@ -65,21 +55,23 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
         PREAMBLE,
         |mut store: StoreContextMut<'_, Invocation>, (): ()| -> wasmtime::Result<(Vec<u8>,)> {
             let preamble = store.data().preamble();
-            let mut handed = None;
-            endpoint::hand_preamble(
-                &mut ComponentGuest(store.as_context_mut()),
-                &preamble,
-                |_, bytes| {
-                    handed = Some(bytes.to_vec());
-                    Ok(())
-                },
-            )
-            .map_err(to_import_error)?;
-            Ok((handed.expect("the endpoint hands the Preamble over before it returns"),))
+            let handed =
+                endpoint::hand_preamble(&mut ComponentGuest(store.as_context_mut()), &preamble)
+                    .map_err(to_import_error)?;
+            Ok((handed.to_vec(),))
         },
     )
     .map_err(bridge)?;
     Ok(linker)
+}
+
+/// The trap a host import ends the invocation with instead of answering.
+pub(crate) fn to_import_error(end: ImportEnd<wasmtime::Error>) -> wasmtime::Error {
+    match end {
+        ImportEnd::Fault(trap) => trap,
+        ImportEnd::Stopped(signal) => trap::error_of(signal),
+        ImportEnd::Unwritable(reason) => wasmtime::Error::msg(reason),
+    }
 }
 
 /// Call `downcall` with `request`. A fault of the call is the outer `Err`;
@@ -88,7 +80,7 @@ pub(crate) fn call_downcall(
     downcall: &Func,
     mut store: impl AsContextMut<Data = Invocation>,
     request: &[u8],
-) -> wasmtime::Result<Result<Vec<u8>, ReadError>> {
+) -> wasmtime::Result<Result<Vec<u8>, TooLarge>> {
     let typed = downcall.typed::<(&[u8],), (WasmList<u8>,)>(&store)?;
     let (answer,) = typed.call(&mut store, (request,))?;
     Ok(read_list(&answer, &store))
@@ -98,9 +90,9 @@ pub(crate) fn call_downcall(
 fn read_list(
     list: &WasmList<u8>,
     store: impl wasmtime::AsContext<Data = Invocation>,
-) -> Result<Vec<u8>, ReadError> {
+) -> Result<Vec<u8>, TooLarge> {
     if list.len() > MAX_MESSAGE_LEN {
-        return Err(ReadError::TooLarge);
+        return Err(TooLarge);
     }
     Ok(list.as_le_slice(&store).to_vec())
 }
@@ -120,9 +112,7 @@ impl GuestInstance for ComponentGuest<'_> {
         &mut self,
         request: &[u8],
     ) -> Option<Result<Vec<u8>, DowncallError<wasmtime::Error>>> {
-        let Exports::Component(exports) = self.0.data().exports()? else {
-            return None;
-        };
+        let exports = self.0.data().exports()?;
         let answer = match call_downcall(&exports.downcall?, &mut self.0, request) {
             Ok(Ok(answer)) => Ok(answer),
             Ok(Err(err)) => Err(DowncallError::Unread(err)),

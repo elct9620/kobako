@@ -1,6 +1,7 @@
 //! Reading the Guest Binary's declared ABI version, from its export names,
 //! for the endpoint to accept or refuse, once the artifact has shown it
-//! instantiates.
+//! instantiates. A core module's is read before it is wrapped as well
+//! (`crate::componentize`), as one of another version does not wrap.
 //!
 //! An artifact reports one ABI version, so the answer belongs to the
 //! Guest Binary and not to the sandbox asking for it. The check therefore
@@ -37,35 +38,22 @@ pub(crate) fn verify(
         .map_err(|err| SetupError::Dead(format!("failed to create the probe's store: {err}")))?;
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
-    sched::run_task(deadline, None, None, || match template {
-        Template::Module(pre) => pre.instantiate(store.as_context_mut()).map(drop),
-        Template::Component(pre) => pre.instantiate(store.as_context_mut()).map(drop),
+    sched::run_task(deadline, None, None, || {
+        template.instantiate(store.as_context_mut()).map(drop)
     })
     .0
     .map_err(|e| match trap::signal_of(&e) {
         Some(signal) => SetupError::from_signal(signal, setup_timeout),
         None => trap::to_setup_error(e),
     })?;
-    let names = export_names(template, load_engine()?);
+    let names = component_export_names(template.component(), load_engine()?);
     endpoint::verify_abi_version(names.iter().map(String::as_str))
-}
-
-/// The names a Guest Binary exports.
-fn export_names(template: &Template, engine: &Engine) -> Vec<String> {
-    match template {
-        Template::Module(pre) => pre
-            .module()
-            .exports()
-            .map(|export| export.name().to_string())
-            .collect(),
-        Template::Component(pre) => component_export_names(pre.component(), engine),
-    }
 }
 
 /// The names a component exports. A function inside an exported instance
 /// is named as the Canonical ABI's legacy core naming spells it, the
-/// instance, `#`, then the function, so a downcall reads the same from
-/// either kind.
+/// instance, `#`, then the function, so a downcall reads as a core module
+/// exports it.
 pub(crate) fn component_export_names(component: &Component, engine: &Engine) -> Vec<String> {
     component
         .component_type()
@@ -103,7 +91,8 @@ mod tests {
         assert!(
             matches!(&built, Err(SetupError::Dead(message)) if message.contains("within 300ms")),
             "a Guest Binary whose start never returns must fail the Driver's construction once \
-             the setup deadline passes, saying so"
+             the setup deadline passes, saying so; got {:?}",
+            built.as_ref().err()
         );
     }
 }

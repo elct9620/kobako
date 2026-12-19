@@ -126,7 +126,7 @@ end
 
 WASI_TESTSUITE_REPOSITORY = "https://github.com/WebAssembly/wasi-testsuite.git"
 # The prod/testsuite-base commit whose prebuilt preview1 tests the expected
-# failures in crates/kobako-wasmtime/src/preview1/testsuite-expected.txt name.
+# failures in crates/kobako-wasmtime/src/testsuite-expected.txt name.
 WASI_TESTSUITE_COMMIT = "9d84631e427729802085c3d172d0a63cd360a1fa"
 WASI_TESTSUITE_DIR = File.expand_path("../tmp/wasi-testsuite", __dir__)
 

@@ -131,8 +131,8 @@ impl Invocation {
 
     /// The indices of `pollables` ready, once one is, as WASI's `poll` finds
     /// them: each clock is due as the profile has it beside any host-side
-    /// producer among them. Both encodings wait here, so preview1's
-    /// `poll_oneoff` answers by the same rule.
+    /// producer among them. The preview1 adapter's `poll_oneoff` waits here
+    /// too, so it answers by the same rule.
     pub(crate) fn poll_ready(&self, pollables: Vec<io::Pollable>) -> wasmtime::Result<Vec<u32>> {
         let has_producer = pollables.iter().any(io::Pollable::is_producer);
         let profile = self.profile();
@@ -1085,6 +1085,33 @@ impl IoHost for Invocation {
         })
     }
 
+    /// What the stream holds, up to `len`, once it holds something or ends:
+    /// the end as `closed`, as `read` answers it.
+    fn streams_input_stream_blocking_read(
+        &mut self,
+        this: InputStream,
+        len: u64,
+    ) -> Result<Vec<u8>, StreamError> {
+        self.within_open(this, |host| {
+            let stream = host.table_mut().get(this)?.stream.clone();
+            let len = usize::try_from(len)
+                .map_or(MAX_READ_SIZE_ALLOC, |len| len.min(MAX_READ_SIZE_ALLOC));
+            let mut buf = vec![0; len];
+            loop {
+                host.wait_on(&stream, PollMask::IN)?;
+                match stream.read(&mut buf) {
+                    Ok(0) if !buf.is_empty() => return Err(StreamError::Closed),
+                    Ok(n) => {
+                        buf.truncate(n);
+                        return Ok(buf);
+                    }
+                    Err(Errno::WouldBlock) => {}
+                    Err(err) => return Err(err.into()),
+                }
+            }
+        })
+    }
+
     /// A pollable the stream must outlive, as `io.wit` makes it a child.
     fn streams_input_stream_subscribe(&mut self, this: InputStream) -> wasmtime::Result<Pollable> {
         let pollable = self.table_mut().get(this)?.pollable();
@@ -1270,8 +1297,8 @@ impl IoHost for Invocation {
     }
 }
 
-/// Each clock reads what preview1's `clock_time_get` reads, the clocks the
-/// purpose grants.
+/// Each clock reads the clocks the purpose grants, which the guest's waits
+/// pass on too.
 impl ClocksHost for Invocation {
     fn monotonic_clock_now(&mut self) -> wasmtime::Result<monotonic_clock::Instant> {
         Ok(self.wasi().clocks().monotonic_now())
@@ -1294,6 +1321,10 @@ impl ClocksHost for Invocation {
         self.subscribe_clock(when)
     }
 
+    fn monotonic_clock_resolution(&mut self) -> wasmtime::Result<monotonic_clock::Duration> {
+        Ok(self.wasi().clocks().monotonic_resolution())
+    }
+
     fn wall_clock_now(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
         let nanos = self.wasi().clocks().wall_now();
         Ok(wall_clock::Datetime {
@@ -1301,15 +1332,54 @@ impl ClocksHost for Invocation {
             nanoseconds: (nanos % 1_000_000_000) as u32,
         })
     }
+
+    fn wall_clock_resolution(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
+        let resolution = self.wasi().clocks().wall_resolution();
+        Ok(wall_clock::Datetime {
+            seconds: resolution.as_secs(),
+            nanoseconds: resolution.subsec_nanos(),
+        })
+    }
 }
 
-/// The seed is drawn from what preview1's `random_get` draws from, the
-/// entropy the purpose grants, so a hermetic run reads the same seed each
-/// time.
+/// What one step of drawing entropy draws, Linux's `PAGE_SIZE`.
+const PAGE_SIZE: usize = 4096;
+
+/// Entropy and the seed are drawn from what the purpose grants, so a
+/// hermetic run reads the same bytes each time.
 impl RandomHost for Invocation {
+    /// `len` bytes drawn a page at a time, as Linux's `getrandom` copies a
+    /// page at a time: a run past its deadline or interrupted stops between
+    /// pages, and more than the guest's memory could take traps before any
+    /// is drawn.
+    fn random_get_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
+        use wasmtime_wasi::p2::bindings::random::random::Host as _;
+        let room = self.wasi().cred().memory_budget().limit();
+        let len = usize::try_from(len)
+            .ok()
+            .filter(|len| room.is_none_or(|room| *len <= room) && u32::try_from(*len).is_ok())
+            .ok_or_else(|| {
+                wasmtime::Error::msg("the guest asked for more entropy than its memory holds")
+            })?;
+        let random = wasmtime_wasi::WasiView::ctx(self.wasi_mut().ambient_mut())
+            .ctx
+            .random();
+        let mut bytes = Vec::with_capacity(len);
+        while bytes.len() < len {
+            if !bytes.is_empty() {
+                if let Some(fatal) = fatal_signal_trap() {
+                    return Err(fatal);
+                }
+            }
+            let page = (len - bytes.len()).min(PAGE_SIZE);
+            bytes.extend(random.get_random_bytes(page as u64)?);
+        }
+        Ok(bytes)
+    }
+
     fn insecure_seed_insecure_seed(&mut self) -> wasmtime::Result<(u64, u64)> {
         use wasmtime_wasi::p2::bindings::random::random::Host as _;
-        let random = wasmtime_wasi::WasiView::ctx(self.wasi_mut().ctx_mut())
+        let random = wasmtime_wasi::WasiView::ctx(self.wasi_mut().ambient_mut())
             .ctx
             .random();
         Ok((random.get_random_u64()?, random.get_random_u64()?))
@@ -1318,15 +1388,16 @@ impl RandomHost for Invocation {
 
 #[cfg(test)]
 mod tests {
-    //! Witness each preview2 import through a core module that links it by its
-    //! WASI name, as a Guest Binary does.
+    //! Witness each preview2 import through a component that imports it by its
+    //! WASI name, as a Guest Binary does, or by calling the host directly.
     use std::time::{Duration, Instant};
 
-    use wasmtime::{Instance, Module, Store};
+    use wasmtime::component::{Component, ComponentNamedList, Instance, Lift, Lower};
+    use wasmtime::Store;
 
     use crate::cache::load_engine;
+    use crate::component;
     use crate::config::Config;
-    use crate::imports;
     use crate::invocation::Invocation;
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
     use std::sync::Arc;
@@ -1334,7 +1405,7 @@ mod tests {
     use super::super::bindings::wasi_sockets_network_0_2_12::{
         Ipv4SocketAddress, Ipv6SocketAddress,
     };
-    use super::super::bindings::{Host as _, HttpHost};
+    use super::super::bindings::Host as _;
     use super::super::error::IntoAnswer;
     use super::*;
     use crate::run_task;
@@ -1344,8 +1415,44 @@ mod tests {
     use kobako_runtime::profile::Profile;
     use kobako_runtime::sched::{FatalSignal, Task};
 
-    /// Imports one function of each preview2 interface kobako answers, with a
-    /// bump `cabi_realloc` from 4096.
+    /// The world the test guest is a component of: the WASI interfaces it
+    /// imports, and one export per call a test makes, each taking and
+    /// answering the core values its import does.
+    const GUEST_WIT: &str = "
+        package kobako:test;
+
+        world guest {
+          import wasi:sockets/network@0.2.12;
+          import wasi:sockets/instance-network@0.2.12;
+          import wasi:sockets/tcp-create-socket@0.2.12;
+          import wasi:sockets/udp@0.2.12;
+          import wasi:sockets/udp-create-socket@0.2.12;
+          import wasi:sockets/ip-name-lookup@0.2.12;
+          import wasi:clocks/monotonic-clock@0.2.12;
+          import wasi:io/poll@0.2.12;
+          import wasi:http/types@0.2.12;
+          import wasi:http/outgoing-handler@0.2.12;
+
+          export create-ipv4: func();
+          export network: func() -> s32;
+          export drop-network: func(network: s32);
+          export subscribe: func(duration: s64) -> s32;
+          export block: func(pollable: s32);
+          export poll: func(first: s32, len: s32);
+          export resolve: func(network: s32, len: s32);
+          export resolve-into: func(network: s32, at: s32);
+          export udp-stream: func(network: s32, port: s32) -> s32;
+          export send: func(outgoing: s32, at: s32, len: s32);
+          export request: func() -> s32;
+          export handle: func(request: s32, tag: s32, options: s32);
+          export grow: func(pages: s32) -> s32;
+          export peek: func(at: s32, len: s32) -> list<u8>;
+          export poke: func(at: s32, bytes: list<u8>);
+        }
+    ";
+
+    /// The test guest's core module, answering through the return area at 32
+    /// unless an export names one, with a bump `cabi_realloc` from 4096.
     const GUEST_WAT: &str = r#"
         (module
           (import "wasi:sockets/tcp-create-socket@0.2.12" "create-tcp-socket"
@@ -1360,28 +1467,31 @@ mod tests {
           (import "wasi:io/poll@0.2.12" "poll" (func $poll (param i32 i32 i32)))
           (import "wasi:sockets/ip-name-lookup@0.2.12" "resolve-addresses"
             (func $resolve (param i32 i32 i32 i32)))
+          (import "wasi:sockets/udp-create-socket@0.2.12" "create-udp-socket"
+            (func $create_udp (param i32 i32)))
+          (import "wasi:sockets/udp@0.2.12" "[method]udp-socket.start-bind"
+            (func $start_bind (param i32 i32 i32 i32 i32 i32 i32 i32
+                                     i32 i32 i32 i32 i32 i32 i32)))
+          (import "wasi:sockets/udp@0.2.12" "[method]udp-socket.finish-bind"
+            (func $finish_bind (param i32 i32)))
+          (import "wasi:sockets/udp@0.2.12" "[method]udp-socket.stream"
+            (func $stream (param i32 i32 i32 i32 i32 i32 i32 i32
+                                 i32 i32 i32 i32 i32 i32 i32)))
           (import "wasi:sockets/udp@0.2.12" "[method]outgoing-datagram-stream.send"
             (func $send (param i32 i32 i32 i32)))
+          (import "wasi:http/types@0.2.12" "[constructor]fields" (func $fields (result i32)))
+          (import "wasi:http/types@0.2.12" "[constructor]outgoing-request"
+            (func $outgoing_request (param i32) (result i32)))
           (import "wasi:http/outgoing-handler@0.2.12" "handle"
             (func $handle (param i32 i32 i32 i32)))
-          (import "wasi_snapshot_preview1" "sock_accept"
-            (func $sock_accept (param i32 i32 i32) (result i32)))
-          (import "wasi_snapshot_preview1" "sock_recv"
-            (func $sock_recv (param i32 i32 i32 i32 i32 i32) (result i32)))
-          (import "wasi_snapshot_preview1" "sock_send"
-            (func $sock_send (param i32 i32 i32 i32 i32) (result i32)))
-          (import "wasi_snapshot_preview1" "sock_shutdown"
-            (func $sock_shutdown (param i32 i32) (result i32)))
-          (import "wasi_snapshot_preview1" "fd_fdstat_get"
-            (func $fd_fdstat_get (param i32 i32) (result i32)))
           (memory (export "memory") 1)
           (global $bump (mut i32) (i32.const 4096))
           (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32)
             (global.get $bump)
             (global.set $bump (i32.add (global.get $bump) (local.get 3))))
-          (func (export "create_ipv4") (call $create (i32.const 0) (i32.const 16)))
+          (func (export "create-ipv4") (call $create (i32.const 0) (i32.const 16)))
           (func (export "network") (result i32) (call $network))
-          (func (export "drop_network") (param i32) (call $drop_network (local.get 0)))
+          (func (export "drop-network") (param i32) (call $drop_network (local.get 0)))
           (func (export "subscribe") (param i64) (result i32) (call $subscribe (local.get 0)))
           (func (export "block") (param i32) (call $block (local.get 0)))
           (func (export "poll") (param i32 i32)
@@ -1389,24 +1499,36 @@ mod tests {
             (call $poll (i32.const 64) (local.get 1) (i32.const 32)))
           (func (export "resolve") (param i32 i32)
             (call $resolve (local.get 0) (i32.const 128) (local.get 1) (i32.const 32)))
-          (func (export "resolve_into") (param i32 i32)
+          (func (export "resolve-into") (param i32 i32)
             (call $resolve (local.get 0) (i32.const 128) (i32.const 0) (local.get 1)))
+          ;; An IPv4 socket bound to an ephemeral port, its streams naming
+          ;; 127.0.0.1 at `port`: the outgoing one.
+          (func (export "udp-stream") (param $network i32) (param $port i32) (result i32)
+            (local $socket i32)
+            (call $create_udp (i32.const 0) (i32.const 200))
+            (local.set $socket (i32.load (i32.const 204)))
+            (call $start_bind (local.get $socket) (local.get $network)
+              (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+              (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+              (i32.const 200))
+            (call $finish_bind (local.get $socket) (i32.const 200))
+            (call $stream (local.get $socket) (i32.const 1)
+              (i32.const 0) (local.get $port) (i32.const 127) (i32.const 0) (i32.const 0)
+              (i32.const 1) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+              (i32.const 0) (i32.const 200))
+            (i32.load (i32.const 208)))
           (func (export "send") (param i32 i32 i32)
             (call $send (local.get 0) (local.get 1) (local.get 2) (i32.const 32)))
+          (func (export "request") (result i32) (call $outgoing_request (call $fields)))
           (func (export "handle") (param i32 i32 i32)
             (call $handle (local.get 0) (local.get 1) (local.get 2) (i32.const 32)))
-          (func (export "sock_accept") (param i32) (result i32)
-            (call $sock_accept (local.get 0) (i32.const 0) (i32.const 256)))
-          (func (export "sock_recv") (param i32) (result i32)
-            (call $sock_recv (local.get 0) (i32.const 256) (i32.const 0) (i32.const 0)
-              (i32.const 272) (i32.const 276)))
-          (func (export "sock_send") (param i32) (result i32)
-            (call $sock_send (local.get 0) (i32.const 256) (i32.const 0) (i32.const 0)
-              (i32.const 272)))
-          (func (export "sock_shutdown") (param i32) (result i32)
-            (call $sock_shutdown (local.get 0) (i32.const 3)))
-          (func (export "fdstat") (param i32) (result i32)
-            (call $fd_fdstat_get (local.get 0) (i32.const 256))))
+          (func (export "grow") (param i32) (result i32) (memory.grow (local.get 0)))
+          (func (export "peek") (param i32 i32) (result i32)
+            (i32.store (i32.const 4000) (local.get 0))
+            (i32.store (i32.const 4004) (local.get 1))
+            (i32.const 4000))
+          (func (export "poke") (param i32 i32 i32)
+            (memory.copy (local.get 0) (local.get 1) (local.get 2))))
     "#;
 
     /// A guest at `profile`, holding at most `open_file_limit` files.
@@ -1422,34 +1544,102 @@ mod tests {
         instantiate(Invocation::new(wasi))
     }
 
-    /// The guest module, instantiated over `invocation`.
+    /// The test guest, `GUEST_WAT` made a component of `GUEST_WIT`'s world,
+    /// compiled once.
+    fn guest_component() -> Component {
+        static GUEST: std::sync::OnceLock<Component> = std::sync::OnceLock::new();
+        GUEST.get_or_init(compile_guest).clone()
+    }
+
+    fn compile_guest() -> Component {
+        let deps = concat!(env!("CARGO_MANIFEST_DIR"), "/wit/deps");
+        let mut resolve = wit_parser::Resolve::default();
+        // Each package depends only on those before it.
+        for package in [
+            "io",
+            "clocks",
+            "random",
+            "filesystem",
+            "sockets",
+            "cli",
+            "http",
+        ] {
+            resolve
+                .push_file(format!("{deps}/{package}.wit"))
+                .expect("the vendored WIT parses");
+        }
+        let package = resolve
+            .push_str("guest.wit", GUEST_WIT)
+            .expect("the test world parses");
+        let world = resolve
+            .select_world(&[package], Some("guest"))
+            .expect("the test world is named");
+        let mut module = wat::parse_str(GUEST_WAT).expect("the guest module parses");
+        wit_component::embed_component_metadata(
+            &mut module,
+            &resolve,
+            world,
+            wit_component::StringEncoding::UTF8,
+            false,
+        )
+        .expect("the test world embeds");
+        let binary = wit_component::ComponentEncoder::default()
+            .validate(true)
+            .module(&module)
+            .and_then(|encoder| encoder.encode())
+            .unwrap_or_else(|err| panic!("the guest module must make a component: {err:#}"));
+        Component::new(load_engine().expect("the engine builds"), binary)
+            .expect("the guest component compiles")
+    }
+
+    /// The guest component, instantiated over `invocation`.
     fn instantiate(invocation: Invocation) -> (Store<Invocation>, Instance) {
         let engine = load_engine().expect("shared engine must be constructible");
         let mut store = invocation.into_store(engine).expect("the Store must open");
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
-        let module = Module::new(engine, GUEST_WAT).expect("the guest module must compile");
-        let instance = imports::linker()
+        let instance = component::linker()
             .expect("host imports must link")
-            .instantiate(&mut store, &module)
-            .expect("every preview2 import the module names must link");
+            .instantiate(&mut store, &guest_component())
+            .expect("every WASI import the guest names must link");
         (store, instance)
     }
 
-    fn call<P: wasmtime::WasmParams, R: wasmtime::WasmResults>(
+    /// The guest's `name` export called with `params`, `_` spelled `-`.
+    fn call<P, R>(
         store: &mut Store<Invocation>,
         instance: &Instance,
         name: &str,
         params: P,
-    ) -> wasmtime::Result<R> {
+    ) -> wasmtime::Result<R>
+    where
+        P: ComponentNamedList + Lower + Send + Sync,
+        R: ComponentNamedList + Lift + Send + Sync,
+    {
         instance
-            .get_typed_func::<P, R>(&mut *store, name)
-            .expect("the guest module exports each call")
+            .get_typed_func::<P, R>(&mut *store, &name.replace('_', "-"))
+            .expect("the guest exports each call")
             .call(&mut *store, params)
     }
 
     fn read(store: &mut Store<Invocation>, instance: &Instance, at: usize, len: usize) -> Vec<u8> {
-        let memory = instance.get_memory(&mut *store, "memory").expect("memory");
-        memory.data(&*store)[at..at + len].to_vec()
+        let at = i32::try_from(at).expect("an address");
+        let len = i32::try_from(len).expect("a length");
+        call::<(i32, i32), (Vec<u8>,)>(store, instance, "peek", (at, len))
+            .expect("the guest's memory reads")
+            .0
+    }
+
+    fn write(store: &mut Store<Invocation>, instance: &Instance, at: usize, bytes: &[u8]) {
+        let at = i32::try_from(at).expect("an address");
+        call::<(i32, &[u8]), ()>(store, instance, "poke", (at, bytes))
+            .expect("the guest's memory takes the bytes");
+    }
+
+    /// The guest's memory size in bytes, after growing it by `pages`.
+    fn grow(store: &mut Store<Invocation>, instance: &Instance, pages: i32) -> usize {
+        let (before,) =
+            call::<(i32,), (i32,)>(store, instance, "grow", (pages,)).expect("the memory grows");
+        usize::try_from(before + pages).expect("a size") * 65536
     }
 
     // @behavior NW-009
@@ -1469,9 +1659,9 @@ mod tests {
     #[test]
     fn the_network_is_one_handle_the_guest_may_drop() {
         let (mut store, instance) = guest(Profile::Hermetic, None);
-        let network = call::<(), i32>(&mut store, &instance, "network", ()).expect("a handle");
-        let first = call::<i32, ()>(&mut store, &instance, "drop_network", network);
-        let second = call::<i32, ()>(&mut store, &instance, "drop_network", network);
+        let network = call::<(), (i32,)>(&mut store, &instance, "network", ()).expect("a handle");
+        let first = call::<(i32,), ()>(&mut store, &instance, "drop_network", network);
+        let second = call::<(i32,), ()>(&mut store, &instance, "drop_network", network);
         assert!(
             first.is_ok() && second.is_err(),
             "[resource-drop]network of the handle instance-network answered must succeed once and \
@@ -1499,9 +1689,15 @@ mod tests {
     // @behavior RT-354
     #[test]
     fn a_preview2_call_answered_after_the_host_gave_up_traps() {
-        let (mut store, instance) = guest(Profile::Hermetic, None);
-        store.data_mut().bind_on_dispatch(Arc::new(AbandonsCalls));
-        let network = call::<(), i32>(&mut store, &instance, "network", ());
+        // A trapped instance takes no further call, so each call has its own.
+        let abandoned = || {
+            let (mut store, instance) = guest(Profile::Hermetic, None);
+            store.data_mut().bind_on_dispatch(Arc::new(AbandonsCalls));
+            (store, instance)
+        };
+        let (mut store, instance) = abandoned();
+        let network = call::<(), (i32,)>(&mut store, &instance, "network", ()).map(drop);
+        let (mut store, instance) = abandoned();
         let created = call::<(), ()>(&mut store, &instance, "create_ipv4", ());
         assert_eq!(
             (
@@ -1520,15 +1716,18 @@ mod tests {
     // @behavior RT-353
     #[test]
     fn a_list_past_the_guests_memory_traps_before_the_host_reads_it() {
-        let (mut store, instance) = guest(Profile::Hermetic, None);
-        let network = call::<(), i32>(&mut store, &instance, "network", ()).expect("a handle");
+        // A trapped instance takes no further call, so each call has its own.
+        let answer = |export: &str, len: i32| {
+            let (mut store, instance) = guest(Profile::Hermetic, None);
+            let (network,) =
+                call::<(), (i32,)>(&mut store, &instance, "network", ()).expect("a handle");
+            let first = if export == "poll" { 0 } else { network };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                call::<(i32, i32), ()>(&mut store, &instance, export, (first, len))
+            }))
+        };
         for len in [-1, 1 << 20] {
-            let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                call::<(i32, i32), ()>(&mut store, &instance, "poll", (0, len))
-            }));
-            let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                call::<(i32, i32), ()>(&mut store, &instance, "resolve", (network, len))
-            }));
+            let (polled, resolved) = (answer("poll", len), answer("resolve", len));
             assert!(
                 matches!((polled, resolved), (Ok(Err(_)), Ok(Err(_)))),
                 "wasi:io/poll.poll naming {len} pollables, and resolve-addresses naming a {len}-byte \
@@ -1542,25 +1741,20 @@ mod tests {
     fn a_handle_the_guest_does_not_hold_traps_as_it_is_lifted() {
         let (mut store, instance) = guest(Profile::Hermetic, None);
         let mut request = || {
-            let guest = store.data_mut();
-            let headers = guest.types_fields_new()?;
-            let headers = guest.take_handle(headers)?;
-            guest.types_outgoing_request_new(headers).map(|r| r.0)
+            call::<(), (i32,)>(&mut store, &instance, "request", ())
+                .expect("the guest makes a request")
+                .0
         };
-        let (named, unnamed) = (request().unwrap(), request().unwrap());
+        let (named, unnamed) = (request(), request());
+        // The call answered first, as the trap leaves the instance unenterable.
+        let without = call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (unnamed, 0, 0));
         let with_options =
-            call::<(u32, u32, u32), ()>(&mut store, &instance, "handle", (named, 1, 7))
-                .map_err(|trap| trap.root_cause().to_string());
-        let without = call::<(u32, u32, u32), ()>(&mut store, &instance, "handle", (unnamed, 0, 0))
-            .map_err(|trap| trap.root_cause().to_string());
-        assert_eq!(
-            (with_options, without),
-            (
-                Err("the guest named a handle it does not hold".to_string()),
-                Ok(())
-            ),
+            call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (named, 1, 7));
+        assert!(
+            with_options.is_err() && without.is_ok(),
             "outgoing-handler.handle naming request-options the guest was never handed must trap \
-             as the handle is lifted, as wasmtime's, and a request with no options must be answered"
+             as the handle is lifted, and a request with no options must be answered; got \
+             {with_options:?} and {without:?}"
         );
     }
 
@@ -1569,14 +1763,14 @@ mod tests {
     fn lists_past_the_calls_hostcall_fuel_trap_before_the_host_answers() {
         let fuel_trap = |trap: &Result<(), String>| {
             trap.as_ref()
-                .is_err_and(|trap| trap.contains("hostcall fuel"))
+                .is_err_and(|trap| trap.contains("fuel allocated for hostcalls"))
         };
         let reached_host = |trap: &Result<(), String>| {
             trap.as_ref()
                 .is_err_and(|trap| trap.contains("more datagrams than check-send permitted"))
         };
-        let limited = sends_of_one_region(Some(1 << 20), [18, 2]);
-        let unlimited = sends_of_one_region(None, [2400, 2]);
+        let limited = [18, 2].map(|count| send_of_one_region(Some(1 << 20), count));
+        let unlimited = [2400, 2].map(|count| send_of_one_region(None, count));
         assert!(
             fuel_trap(&limited[0])
                 && reached_host(&limited[1])
@@ -1590,11 +1784,8 @@ mod tests {
     }
 
     /// What `outgoing-datagram-stream.send` answers a guest under
-    /// `memory_limit` for each count of datagrams naming the same 60000 bytes.
-    fn sends_of_one_region(
-        memory_limit: Option<usize>,
-        counts: [u32; 2],
-    ) -> [Result<(), String>; 2] {
+    /// `memory_limit` for `count` datagrams naming the same 60000 bytes.
+    fn send_of_one_region(memory_limit: Option<usize>, count: i32) -> Result<(), String> {
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = peer.local_addr().unwrap().port();
         let endpoint = egress::Endpoint::new("127.0.0.1", port)
@@ -1604,79 +1795,52 @@ mod tests {
             instantiate(Invocation::hermetic(Some(vec![endpoint]), |config| {
                 config.limits.memory_limit = memory_limit
             }));
-        let outgoing = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let guest = store.data_mut();
-            let network = guest.instance_network_instance_network()?;
-            let socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
-                .into_answer()?
-                .expect("a network makes a socket");
-            guest
-                .udp_udp_socket_start_bind(socket, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?
-                .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(socket)
-                .into_answer()?
-                .expect("the bind settles");
-            let (_, outgoing) = guest
-                .udp_udp_socket_stream(socket, Some(ipv4((127, 0, 0, 1), port)))
-                .into_answer()?
-                .expect("the udp endpoint names the peer");
-            Ok::<_, wasmtime::Error>(outgoing)
+        let port = i32::from(port);
+        let (stream,) = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let (network,) = call::<(), (i32,)>(&mut store, &instance, "network", ())?;
+            call::<(i32, i32), (i32,)>(&mut store, &instance, "udp_stream", (network, port))
         })
         .expect("the stream is made");
-        let memory = instance.get_memory(&mut store, "memory").expect("memory");
-        memory.grow(&mut store, 3).expect("four pages");
+        grow(&mut store, &instance, 3);
         // Each datagram's data names the same 60000 bytes at 0, so 2400 of
         // them name 144 MB while the guest holds 256 KiB.
         const RECORDS_AT: usize = 65536;
         for i in 0..2400 {
-            let record = RECORDS_AT + i * 44;
-            memory.data_mut(&mut store)[record + 4..record + 8]
-                .copy_from_slice(&60_000u32.to_le_bytes());
+            write(
+                &mut store,
+                &instance,
+                RECORDS_AT + i * 44 + 4,
+                &60_000u32.to_le_bytes(),
+            );
         }
         // No send was permitted, so a call the lift lets through traps there.
-        let stream = outgoing.0;
-        let answer = |store: &mut Store<Invocation>, count: u32| {
-            call::<(u32, u32, u32), ()>(
-                store,
-                &instance,
-                "send",
-                (
-                    stream,
-                    u32::try_from(RECORDS_AT).expect("an address"),
-                    count,
-                ),
-            )
+        let records = i32::try_from(RECORDS_AT).expect("an address");
+        call::<(i32, i32, i32), ()>(&mut store, &instance, "send", (stream, records, count))
             .map_err(|trap| trap.root_cause().to_string())
-        };
-        counts.map(|count| answer(&mut store, count))
     }
 
     // @behavior RT-373
     #[test]
     fn an_answer_into_a_misplaced_return_area_traps() {
-        let (mut store, instance) = guest(Profile::Hermetic, None);
-        let network = call::<(), i32>(&mut store, &instance, "network", ()).expect("a handle");
-        let memory = instance.get_memory(&mut store, "memory").expect("memory");
-        let last = memory.data_size(&store) - 4;
-        memory.data_mut(&mut store)[last..].fill(0xAA);
-        let misaligned =
-            call::<(i32, i32), ()>(&mut store, &instance, "resolve_into", (network, 33));
-        let past_memory = call::<(i32, i32), ()>(
-            &mut store,
-            &instance,
-            "resolve_into",
-            (network, i32::try_from(last).expect("an address")),
+        // A trapped instance takes no further call, so each area has its own.
+        let answer_into = |at: Option<i32>| {
+            let (mut store, instance) = guest(Profile::Hermetic, None);
+            let (network,) =
+                call::<(), (i32,)>(&mut store, &instance, "network", ()).expect("a handle");
+            let last = i32::try_from(grow(&mut store, &instance, 0) - 4).expect("an address");
+            let at = at.unwrap_or(last);
+            call::<(i32, i32), ()>(&mut store, &instance, "resolve_into", (network, at))
+        };
+        let (misaligned, past_memory, inside) = (
+            answer_into(Some(33)),
+            answer_into(None),
+            answer_into(Some(32)),
         );
-        let untouched = memory.data(&store)[last..] == [0xAA; 4];
-        let inside = call::<(i32, i32), ()>(&mut store, &instance, "resolve_into", (network, 32));
         assert!(
-            misaligned.is_err() && past_memory.is_err() && untouched && inside.is_ok(),
+            misaligned.is_err() && past_memory.is_err() && inside.is_ok(),
             "resolve-addresses answering into a return area off its 4-byte alignment, or running \
-             past the guest's memory, must trap before writing any part of the answer, as the \
-             Canonical ABI does, and answer into one wholly inside"
+             past the guest's memory, must trap, as the Canonical ABI does, and answer into one \
+             wholly inside"
         );
     }
 
@@ -1684,10 +1848,11 @@ mod tests {
     #[test]
     fn a_clock_wait_on_the_hermetic_profile_ends_at_once() {
         let (mut store, instance) = guest(Profile::Hermetic, None);
-        let pollable = call::<i64, i32>(&mut store, &instance, "subscribe", 10_000_000_000)
-            .expect("a pollable");
+        let pollable =
+            call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (10_000_000_000,))
+                .expect("a pollable");
         let waits = crate::waits::count_waits();
-        call::<i32, ()>(&mut store, &instance, "block", pollable).expect("the wait answers");
+        call::<(i32,), ()>(&mut store, &instance, "block", pollable).expect("the wait answers");
         assert_eq!(
             waits.load(std::sync::atomic::Ordering::SeqCst),
             0,
@@ -1735,8 +1900,8 @@ mod tests {
     fn a_poll_on_a_clock_waits_until_it_is_due() {
         let (mut store, instance) = guest(Profile::Permissive, None);
         let started = Instant::now();
-        let pollable =
-            call::<i64, i32>(&mut store, &instance, "subscribe", 50_000_000).expect("a pollable");
+        let (pollable,) = call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (50_000_000,))
+            .expect("a pollable");
         run_task(Some(started + MAX_WAIT), || {
             call::<(i32, i32), ()>(&mut store, &instance, "poll", (pollable, 1))
         })
@@ -1766,8 +1931,9 @@ mod tests {
         // Read before the pollable sets its deadline, so the poll's wait
         // lies wholly inside what is measured.
         let started = Instant::now();
-        let pollable =
-            call::<i64, i32>(&mut store, &instance, "subscribe", 300_000_000).expect("a pollable");
+        let (pollable,) =
+            call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (300_000_000,))
+                .expect("a pollable");
         let answered = run_task(Some(started + MAX_WAIT), || {
             let task = Task::current();
             let signaller = std::thread::spawn(move || {
@@ -3620,8 +3786,11 @@ mod tests {
         })
         .expect("the bytes arrive");
         store.data().memory_budget().arm(0);
-        let memory = instance.get_memory(&mut store, "memory").expect("memory");
-        let grown = memory.grow(&mut store, (limit / 65536) as u64).is_ok();
+        let pages = i32::try_from(limit / 65536).expect("a page count");
+        let grown = matches!(
+            call::<(i32,), (i32,)>(&mut store, &instance, "grow", (pages,)),
+            Ok((before,)) if before >= 0
+        );
         let held = store
             .data_mut()
             .streams_input_stream_read(input, 64 * 1024)
@@ -4244,7 +4413,7 @@ mod tests {
         config.limits.open_file_limit = Some(3);
         config.limits.memory_limit = None;
         let (mut store, instance) = guest_of(&config);
-        let first = call::<i64, i32>(&mut store, &instance, "subscribe", 0);
+        let first = call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (0,));
         let guest = store.data_mut();
         let held = (1..crate::preview2::table::MAX_TABLE_ENTRIES)
             .map(|_| guest.monotonic_clock_subscribe_duration(0))
@@ -4399,9 +4568,9 @@ mod tests {
     /// them, each beside the test that holds the answer.
     const UNIMPORTED_ANSWERS: [(&str, &str, &str); 5] = [
         (
-            "wasi:io/streams@0.2.12",
-            "[method]output-stream.blocking-write-and-flush",
-            "a_blocking_flush_after_the_send_side_shut_answers_closed",
+            "wasi:random/insecure-seed@0.2.12",
+            "insecure-seed",
+            "hermetic_denies_ambient_time_and_entropy",
         ),
         (
             "wasi:http/types@0.2.12",
@@ -4425,11 +4594,11 @@ mod tests {
         ),
     ];
 
-    /// A core module links only the preview2 functions a Guest Binary
-    /// imports or a scenario answers ahead of it; a Guest Binary, being a
-    /// component, imports more, which the component linker answers.
+    /// The Wasm Driver links only the preview2 functions a Guest Binary or
+    /// the preview1 adapter imports, or a scenario answers ahead of them, so
+    /// a call no answer was written for fails to link rather than to run.
     #[test]
-    fn a_core_module_links_only_the_preview2_functions_a_guest_or_a_scenario_calls() {
+    fn the_driver_links_only_the_preview2_functions_a_guest_or_a_scenario_calls() {
         let data = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
         let binaries = std::fs::read_dir(data)
             .map(|dir| {
@@ -4444,9 +4613,15 @@ mod tests {
         }
         let preview2 = |module: &str| module.starts_with("wasi:") && module.contains("@0.2");
         let mut imported = std::collections::BTreeSet::new();
+        let adapters = [
+            wasi_preview1_component_adapter_provider::WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER,
+            wasi_preview1_component_adapter_provider::WASI_SNAPSHOT_PREVIEW1_REACTOR_ADAPTER,
+        ];
+        let read = binaries
+            .iter()
+            .map(|binary| std::fs::read(binary).expect("a Guest Binary reads"));
         // Read without compiling, as the import section alone answers.
-        for binary in &binaries {
-            let bytes = std::fs::read(binary).expect("a Guest Binary reads");
+        for bytes in read.chain(adapters.map(<[u8]>::to_vec)) {
             for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
                 let wasmparser::Payload::ImportSection(section) =
                     payload.expect("the Guest Binary parses")
@@ -4461,12 +4636,13 @@ mod tests {
                 }
             }
         }
-        let (mut store, _) = guest(Profile::Hermetic, None);
-        let linker = imports::linker().expect("host imports must link");
-        let linked = linker
-            .iter(&mut store)
-            .filter(|(module, _, _)| preview2(module))
-            .map(|(module, name, _)| (module.to_string(), name.to_string()))
+        let linked = super::super::bindings::LINKED
+            .iter()
+            .flat_map(|(interface, names)| {
+                names
+                    .iter()
+                    .map(|name| (interface.to_string(), name.to_string()))
+            })
             .collect::<std::collections::BTreeSet<_>>();
         let unimported = UNIMPORTED_ANSWERS
             .iter()
@@ -4480,8 +4656,8 @@ mod tests {
         assert_eq!(
             (beyond, now_imported),
             (vec![], vec![]),
-            "the Wasm Driver must link for a core module only preview2 functions some data/*.wasm \
-             imports or a scenario answers ahead of the guest, and list none a guest now imports"
+            "the Wasm Driver must link only preview2 functions some data/*.wasm or the preview1 \
+             adapter imports or a scenario answers ahead of them, and list none they now import"
         );
     }
 
@@ -4504,46 +4680,6 @@ mod tests {
         );
     }
 
-    // @behavior RT-347
-    #[test]
-    fn a_handle_numbers_apart_from_the_descriptors() {
-        let (mut store, _) = guest(Profile::Hermetic, None);
-        let guest = store.data_mut();
-        let first = guest.instance_network_instance_network().unwrap();
-        let next_descriptor = guest.wasi().descriptors().lowest_unused();
-        guest.network_network_drop(first).unwrap();
-        let again = guest.instance_network_instance_network().unwrap();
-        assert_eq!(
-            (first.0, next_descriptor, again.0),
-            (4, Some(3), 4),
-            "a guest holding only stdin, stdout, and stderr, which the resource table holds as \
-             handles 1 to 3, must take 4 for its first preview2 handle, still find 3 as \
-             preview1's next descriptor, and take 4 again once it is freed"
-        );
-    }
-
-    // @behavior RT-383
-    #[test]
-    fn preview1_reaches_no_socket_and_no_preview2_handle() {
-        let (mut store, instance) = guest(Profile::Hermetic, None);
-        let handles: Vec<i32> = (0..3)
-            .map(|_| call::<(), i32>(&mut store, &instance, "network", ()).expect("a network"))
-            .collect();
-        let mut on = |name: &str, fd: i32| {
-            call::<i32, i32>(&mut store, &instance, name, fd).expect("the call answers")
-        };
-        let calls = ["sock_accept", "sock_recv", "sock_send", "sock_shutdown"];
-        let on_stdout = calls.map(|name| on(name, 1));
-        let on_handle = (on("fdstat", handles[0]), on("sock_shutdown", handles[0]));
-        assert_eq!(
-            (handles, on_stdout, on_handle),
-            (vec![4, 5, 6], [57; 4], (8, 8)),
-            "sock_accept, sock_recv, sock_send, and sock_shutdown on stdout must answer \
-             ENOTSOCK, as a preview1 descriptor is always a file, and preview1 calls on 4, a \
-             number only a preview2 handle holds, must answer EBADF"
-        );
-    }
-
     // @behavior RT-348
     #[test]
     fn a_drop_of_a_handle_as_another_kind_traps() {
@@ -4562,7 +4698,8 @@ mod tests {
     #[test]
     fn a_handle_of_another_kind_where_a_network_is_taken_traps() {
         let (mut store, instance) = guest(Profile::Hermetic, None);
-        let pollable = call::<i64, i32>(&mut store, &instance, "subscribe", 0).expect("a pollable");
+        let (pollable,) =
+            call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (0,)).expect("a pollable");
         let answer = call::<(i32, i32), ()>(&mut store, &instance, "resolve", (pollable, 0));
         assert!(
             answer.is_err(),
@@ -4605,6 +4742,82 @@ mod tests {
             "wall-clock.now for a permissive guest must read live host time, not {} seconds \
              past the epoch against the host's {host}",
             now.seconds
+        );
+    }
+
+    // @behavior RT-047 RT-048
+    #[test]
+    fn hermetic_denies_ambient_time_and_entropy() {
+        let mut guest = invocation(Profile::Hermetic);
+        let now = guest.wall_clock_now().expect("the clock answers");
+        let seed = guest
+            .insecure_seed_insecure_seed()
+            .expect("the seed answers");
+        assert_eq!(
+            ((now.seconds, now.nanoseconds), seed),
+            ((0, 0), (0, 0)),
+            "a hermetic guest's wall-clock.now must read the Unix epoch, and its insecure-seed \
+             the constant stream, not host time or entropy"
+        );
+    }
+
+    // @behavior RT-050
+    #[test]
+    fn permissive_grants_host_entropy() {
+        let seed = invocation(Profile::Permissive)
+            .insecure_seed_insecure_seed()
+            .expect("the seed answers");
+        assert_ne!(
+            seed,
+            (0, 0),
+            "a permissive guest's insecure-seed must be drawn from host entropy, not the \
+             constant stream"
+        );
+    }
+
+    // One page fits the limit and two do not, so only a check of the whole
+    // length before drawing tells them apart.
+    // @behavior RT-416
+    #[test]
+    fn entropy_asked_for_past_the_memory_limit_traps_before_any_is_drawn() {
+        let mut guest = Invocation::hermetic(None, |config| {
+            config.limits.memory_limit = Some(4096);
+        });
+        let (fits, past) = (
+            guest.random_get_random_bytes(4096).map(|bytes| bytes.len()),
+            guest.random_get_random_bytes(8192).map(|bytes| bytes.len()),
+        );
+        assert!(
+            matches!(fits, Ok(4096)) && past.is_err(),
+            "get-random-bytes of a guest whose memory_limit is one page must answer one page, \
+             and trap for two before drawing any; got {:?} and {:?}",
+            fits.map_err(|trap| trap.to_string()),
+            past.map_err(|trap| trap.to_string())
+        );
+    }
+
+    // A page is drawn before any check, so one page answers past the
+    // deadline and only a check between pages ends a run of two.
+    // @behavior RT-417
+    #[test]
+    fn a_run_reading_entropy_stops_at_its_deadline_between_pages() {
+        let mut guest = invocation(Profile::Permissive);
+        let (one, two) = run_task(Some(Instant::now()), || {
+            (
+                guest.random_get_random_bytes(4096).map(|bytes| bytes.len()),
+                guest.random_get_random_bytes(8192).map(|bytes| bytes.len()),
+            )
+        });
+        assert!(
+            matches!(one, Ok(4096))
+                && two
+                    .as_ref()
+                    .err()
+                    .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Deadline)),
+            "get-random-bytes by a permissive guest whose run's deadline passed must draw one \
+             page, and end a draw of two as timed out between them; got {:?} and {:?}",
+            one.map_err(|trap| trap.to_string()),
+            two.map_err(|trap| trap.to_string())
         );
     }
 

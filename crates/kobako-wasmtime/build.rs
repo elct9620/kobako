@@ -1,6 +1,5 @@
-//! Generates the host side of the WASI 0.2 imports a Guest Binary links as a
-//! core module, from the vendored WIT, as wiggle generates preview1's from
-//! `witx/`.
+//! Generates the host side of the WASI 0.2 imports a Guest Binary links,
+//! from the vendored WIT.
 
 #[path = "build/preview2.rs"]
 mod preview2;

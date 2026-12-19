@@ -148,7 +148,7 @@ directory. Where they differ, they only refuse more.
 
 ### File Reports
 
-`File::Stat` answers as CRuby does on Linux, for what preview1 hands the guest.
+`File::Stat` answers as CRuby does on Linux, for what WASI hands the guest.
 What it could only answer wrongly stays undefined, so a script fails rather
 than read a wrong answer.
 

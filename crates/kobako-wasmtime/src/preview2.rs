@@ -1,9 +1,7 @@
-//! The WASI 0.2 imports a Guest Binary links as a core module, encoded onto
-//! `kobako-runtime` as preview1's are. `build.rs` generates each import's
-//! glue from the vendored WIT; the Wasm Driver answers one host trait per WIT
-//! package.
+//! The WASI 0.2 imports a Guest Binary links, encoded onto `kobako-runtime`.
+//! `build.rs` generates each import's glue from the vendored WIT; the Wasm
+//! Driver answers one host trait per WIT package.
 
-pub(crate) mod abi;
 mod cli;
 mod error;
 pub(crate) mod filesystem;
@@ -15,11 +13,9 @@ mod mount_view;
 mod sockets;
 pub(crate) mod table;
 
-pub(crate) use bindings::{add_to_component_linker, add_to_linker};
+pub(crate) use bindings::add_to_component_linker;
 #[cfg(test)]
 pub(crate) use error::IntoAnswer;
-pub(crate) use error::RestartCall;
-pub(crate) use io::Pollable;
 pub(crate) use table::Table;
 
 /// The most bytes one read hands the guest, one `check-write` offers a file,
@@ -27,8 +23,8 @@ pub(crate) use table::Table;
 /// one read allocation limit bounds each.
 const MAX_READ_SIZE_ALLOC: usize = 64 * 1024;
 
-/// `duration` as the nanoseconds a WASI `duration`, `instant`, or preview1
-/// `timestamp` counts, refused for a time past what it holds.
+/// `duration` as the nanoseconds a WASI `duration` or `instant` counts,
+/// refused for a time past what it holds.
 pub(crate) fn try_to_nanos(
     duration: std::time::Duration,
 ) -> Result<u64, std::num::TryFromIntError> {

@@ -3,7 +3,7 @@
 #
 # The engine half of a kobako host: `Driver` implements
 # `kobako_runtime::runtime::Runtime` over wasmtime, owning every
-# engine-bound mechanic — the process-wide Engine + compiled-Module
+# engine-bound mechanic — the process-wide Engine + compiled-component
 # caches, the pre-linked `InstancePre`, the epoch wall-clock timeout,
 # the linear-memory cap, and the frozen-clock / constant-RNG ambient
 # denial. Frontends (the kobako Ruby gem's native ext) construct a
@@ -40,12 +40,11 @@ kobako-runtime = { version = "0.26.0", path = "../kobako-runtime" }
 kobako-transport = { version = "0.26.0", path = "../kobako-transport" }
 # wasmtime — host-side embedder for kobako.wasm. We disable default-features
 # and opt back in only what kobako needs: a Cranelift-backed runtime that can
-# compile a pre-built Guest Binary on the host triple, as a core module or a
-# component, plus the `wat` feature so test fixtures can be expressed as text.
+# compile a pre-built Guest Binary on the host triple as a component, plus the
+# `wat` feature so test fixtures can be expressed as text.
 # `cache` / `parallel-compilation` / `pooling` are intentionally off —
 # kobako runs short-lived synchronous sandboxes. `async` still arrives
-# through wasmtime-wasi's `p1`, which builds on `p2`; no call kobako makes
-# reaches it.
+# through wasmtime-wasi's `p2`; no call kobako makes reaches it.
 wasmtime = { version = "51.0.0", default-features = false, features = [
     "cranelift",
     "runtime",
@@ -57,23 +56,27 @@ wasmtime = { version = "51.0.0", default-features = false, features = [
     "wat",
 ] }
 # wat turns a text-format Guest Binary into its binary, and wasmparser reads
-# from that binary whether it is a core module or a component, so each loads
-# as its own kind. Both are the versions wasmtime already builds.
+# from that binary whether it is a core module or a component. Both are the
+# versions wasmtime already builds.
 wat = "1.263.0"
 wasmparser = "0.263.0"
-# wasmtime-wasi answers the preview1 calls that read no descriptor
-# (args, environ, clocks, random); kobako answers every call that reads
-# its own descriptor table. `p1` is the only feature kobako asks for; it
-# enables `p2` itself, while `p0` and `p3` stay off.
-wasmtime-wasi = { version = "51.0.0", default-features = false, features = ["p1"] }
+# wit-component wraps a core module built for preview1 in the preview1
+# adapter the provider carries, after wit-parser reads the `kobako:abi` world
+# such a toolchain leaves out, so the module loads as a component. The
+# provider rides wasmtime's release train; wit-component and wit-parser are
+# the versions wasmparser is.
+wit-component = "0.263.0"
+wit-parser = "0.263.0"
+wasi-preview1-component-adapter-provider = "51.0.1"
+# wasmtime-wasi holds what a guest reads of its process: its arguments,
+# environment, and working directory, its clocks, and its entropy, which
+# kobako's WASI 0.2 hosts answer from. `p2` is the only feature kobako asks
+# for, while `p0`, `p1`, and `p3` stay off.
+wasmtime-wasi = { version = "51.0.0", default-features = false, features = ["p2"] }
 # rand names the generator wasmtime-wasi takes for a guest's entropy;
 # `sys_rng` asks the OS on each draw, so a forked child holds no state that
 # repeats its parent's draws, as a thread's ThreadRng does.
 rand = { version = "0.10.1", default-features = false, features = ["sys_rng"] }
-# wiggle generates the preview1 calls kobako answers from `witx/`, as it
-# generates wasmtime-wasi's, so each takes its arguments and writes its answer
-# as wasmtime-wasi does. It rides wasmtime's release train.
-wiggle = { version = "51.0.0", default-features = false, features = ["wasmtime"] }
 # sha2 keys the on-disk compiled-module cache by Guest Binary content
 # (see cache.rs); a collision would load the wrong artifact, so the
 # hash must be cryptographic.
@@ -84,8 +87,8 @@ sha2 = "0.11"
 libc = "0.2.191"
 
 [build-dependencies]
-# build.rs generates the WASI 0.2 imports a Guest Binary links as a core
-# module from `wit/`, as wiggle generates preview1's from `witx/`.
+# build.rs generates the WASI 0.2 imports a Guest Binary links as a
+# component from `wit/`.
 # wit-bindgen-core walks the Canonical ABI and re-exports the wit-parser
 # it was built against.
 wit-bindgen-core = "0.64.0"

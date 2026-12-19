@@ -3,8 +3,8 @@
 
 use std::sync::atomic::Ordering;
 
+use super::support::{file_and_directory, host_entries, CountsChanges};
 use super::*;
-use crate::preview1::mount_view::{file_and_directory, host_entries, CountsChanges};
 
 // A Tmpfs would refuse the bytes for want of space, so only the refusal
 // before the Filesystem is asked answers invalid.
@@ -474,7 +474,7 @@ fn an_absolute_link_leads_from_the_guests_root() {
 #[cfg(unix)]
 #[test]
 fn a_link_swapped_in_after_a_policy_judges_a_path_is_not_followed() {
-    use crate::preview1::mount_view::SwapsWhileAsked;
+    use super::support::SwapsWhileAsked;
 
     let host = HostDir::new("refusals-swapped");
     for dir in ["pub", "secret"] {
