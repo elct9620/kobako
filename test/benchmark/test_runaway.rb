@@ -12,7 +12,7 @@ class KobakoBenchRunawayTest < Minitest::Test
   RUNAWAY = Kobako::Bench::Runaway
 
   def setup
-    require_guest_binary(File.expand_path("../../data/kobako.wasm", __dir__), build: "rake wasm:build")
+    require_guest_binary(TestPaths.data("kobako.wasm"), build: "rake wasm:build")
   end
 
   def test_a_script_that_was_never_stopped_fails_the_row

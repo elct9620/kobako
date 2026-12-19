@@ -12,7 +12,7 @@ class KobakoBenchWorkloadsTest < Minitest::Test
   WORKLOADS = Kobako::Bench::Workloads
 
   def setup
-    require_guest_binary(File.expand_path("../../data/kobako.wasm", __dir__), build: "rake wasm:build")
+    require_guest_binary(TestPaths.data("kobako.wasm"), build: "rake wasm:build")
   end
 
   def test_a_code_mode_step_answers_in_the_sandbox_what_cruby_answers
