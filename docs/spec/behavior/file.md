@@ -1093,3 +1093,15 @@ disable_file flag -> no File constant
 | Given | an invocation handed a Bind Mount holding a block device |
 | When | the script asks a report of it |
 | Then | it reads `"blockSpecial"` and answers `blockdev?` true, as CRuby's does. A Guest Binary built for preview1 reads `"unknown"`, as wasi-libc drops the kind there |
+
+## `FL-112` A write the Filesystem takes none of raises EIO
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a Mount whose files take no byte of a write |
+| When | the script writes to a file with `IO#write` |
+| Then | the write raises `Errno::EIO`, and the run goes on. WASI 0.2's write answers no count. The host writes again past a short write, and fails one taking nothing |
