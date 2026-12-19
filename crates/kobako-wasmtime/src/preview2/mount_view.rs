@@ -32,30 +32,27 @@ use crate::wasi::Wasi;
 
 /// One invocation's guest, handed `grants`, making its calls straight to the
 /// `wasi:filesystem` host as the guest's imports would.
-pub(crate) struct Guest {
+struct Guest {
     store: Store<Invocation>,
 }
 
 impl Guest {
-    pub(crate) fn new(grants: &[Grant]) -> Self {
+    fn new(grants: &[Grant]) -> Self {
         Self::build(None, Profile::Hermetic, Vec::new(), grants)
     }
 
     /// A guest holding at most `open_file_limit` files at once.
-    pub(crate) fn with_open_file_limit(open_file_limit: Option<usize>, grants: &[Grant]) -> Self {
+    fn with_open_file_limit(open_file_limit: Option<usize>, grants: &[Grant]) -> Self {
         Self::build(open_file_limit, Profile::Hermetic, Vec::new(), grants)
     }
 
     /// A guest on `profile`.
-    pub(crate) fn for_profile(profile: Profile, grants: &[Grant]) -> Self {
+    fn for_profile(profile: Profile, grants: &[Grant]) -> Self {
         Self::build(None, profile, Vec::new(), grants)
     }
 
     /// A guest whose Driver was built with `security`.
-    pub(crate) fn with_security(
-        security: Vec<Arc<dyn SecurityOperations>>,
-        grants: &[Grant],
-    ) -> Self {
+    fn with_security(security: Vec<Arc<dyn SecurityOperations>>, grants: &[Grant]) -> Self {
         Self::build(None, Profile::Hermetic, security, grants)
     }
 
@@ -77,19 +74,19 @@ impl Guest {
         Self { store }
     }
 
-    pub(crate) fn host(&mut self) -> &mut Invocation {
+    fn host(&mut self) -> &mut Invocation {
         self.store.data_mut()
     }
 
     /// The directories `wasi:filesystem/preopens` hands the guest, by name.
-    pub(crate) fn preopens(&mut self) -> Vec<(Descriptor, String)> {
+    fn preopens(&mut self) -> Vec<(Descriptor, String)> {
         self.host()
             .preopens_get_directories()
             .expect("the preopens must answer")
     }
 
     /// The guest's root, the one preopen a Mount gives it.
-    pub(crate) fn root(&mut self) -> Descriptor {
+    fn root(&mut self) -> Descriptor {
         let preopens = self.preopens();
         assert_eq!(
             preopens.len(),
@@ -100,7 +97,7 @@ impl Guest {
     }
 
     /// Open `path` from `at`.
-    pub(crate) fn open_at(
+    fn open_at(
         &mut self,
         at: Descriptor,
         path_flags: PathFlags,
@@ -115,7 +112,7 @@ impl Guest {
     }
 
     /// Open `path` from the root, following links.
-    pub(crate) fn open(
+    fn open(
         &mut self,
         path: &str,
         open_flags: OpenFlags,
@@ -126,7 +123,7 @@ impl Guest {
     }
 
     /// Open `path` from the root, following no link at its end.
-    pub(crate) fn open_nofollow(
+    fn open_nofollow(
         &mut self,
         path: &str,
         open_flags: OpenFlags,
@@ -137,23 +134,23 @@ impl Guest {
     }
 
     /// Open `dir` from the root as a directory to read, following no link.
-    pub(crate) fn open_dir(&mut self) -> Result<Descriptor, ErrorCode> {
+    fn open_dir(&mut self) -> Result<Descriptor, ErrorCode> {
         self.open_nofollow("dir", OpenFlags::DIRECTORY, DescriptorFlags::READ)
     }
 
     /// What the file at `path` holds, opened to read from the root.
-    pub(crate) fn read_file(&mut self, path: &str) -> Result<Vec<u8>, ErrorCode> {
+    fn read_file(&mut self, path: &str) -> Result<Vec<u8>, ErrorCode> {
         let file = self.open(path, OpenFlags::empty(), DescriptorFlags::READ)?;
         self.read(file, 4096, 0).map(|(bytes, _)| bytes)
     }
 
     /// Make `path` from the root and write `bytes` to it.
-    pub(crate) fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<u64, ErrorCode> {
+    fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<u64, ErrorCode> {
         let file = self.open(path, OpenFlags::CREATE, DescriptorFlags::WRITE)?;
         self.write(file, bytes, 0)
     }
 
-    pub(crate) fn read(
+    fn read(
         &mut self,
         file: Descriptor,
         length: u64,
@@ -165,45 +162,35 @@ impl Guest {
             .expect("read must answer the guest")
     }
 
-    pub(crate) fn write(
-        &mut self,
-        file: Descriptor,
-        bytes: &[u8],
-        offset: u64,
-    ) -> Result<u64, ErrorCode> {
+    fn write(&mut self, file: Descriptor, bytes: &[u8], offset: u64) -> Result<u64, ErrorCode> {
         self.host()
             .types_descriptor_write(file, bytes.to_vec(), offset)
             .into_answer()
             .expect("write must answer the guest")
     }
 
-    pub(crate) fn set_size(&mut self, file: Descriptor, size: u64) -> Result<(), ErrorCode> {
+    fn set_size(&mut self, file: Descriptor, size: u64) -> Result<(), ErrorCode> {
         self.host()
             .types_descriptor_set_size(file, size)
             .into_answer()
             .expect("set-size must answer the guest")
     }
 
-    pub(crate) fn advise(
-        &mut self,
-        file: Descriptor,
-        offset: u64,
-        length: u64,
-    ) -> Result<(), ErrorCode> {
+    fn advise(&mut self, file: Descriptor, offset: u64, length: u64) -> Result<(), ErrorCode> {
         self.host()
             .types_descriptor_advise(file, offset, length, Advice::Normal)
             .into_answer()
             .expect("advise must answer the guest")
     }
 
-    pub(crate) fn sync(&mut self, file: Descriptor) -> Result<(), ErrorCode> {
+    fn sync(&mut self, file: Descriptor) -> Result<(), ErrorCode> {
         self.host()
             .types_descriptor_sync(file)
             .into_answer()
             .expect("sync must answer the guest")
     }
 
-    pub(crate) fn stat(&mut self, this: Descriptor) -> Result<DescriptorStat, ErrorCode> {
+    fn stat(&mut self, this: Descriptor) -> Result<DescriptorStat, ErrorCode> {
         self.host()
             .types_descriptor_stat(this)
             .into_answer()
@@ -211,12 +198,12 @@ impl Guest {
     }
 
     /// What `path` from the root reports, following no link.
-    pub(crate) fn lstat(&mut self, path: &str) -> Result<DescriptorStat, ErrorCode> {
+    fn lstat(&mut self, path: &str) -> Result<DescriptorStat, ErrorCode> {
         let root = self.root();
         self.stat_at(root, PathFlags::empty(), path)
     }
 
-    pub(crate) fn stat_at(
+    fn stat_at(
         &mut self,
         at: Descriptor,
         path_flags: PathFlags,
@@ -228,36 +215,28 @@ impl Guest {
             .expect("stat-at must answer the guest")
     }
 
-    pub(crate) fn create_directory_at(
-        &mut self,
-        at: Descriptor,
-        path: &str,
-    ) -> Result<(), ErrorCode> {
+    fn create_directory_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
         self.host()
             .types_descriptor_create_directory_at(at, path.to_owned())
             .into_answer()
             .expect("create-directory-at must answer the guest")
     }
 
-    pub(crate) fn remove_directory_at(
-        &mut self,
-        at: Descriptor,
-        path: &str,
-    ) -> Result<(), ErrorCode> {
+    fn remove_directory_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
         self.host()
             .types_descriptor_remove_directory_at(at, path.to_owned())
             .into_answer()
             .expect("remove-directory-at must answer the guest")
     }
 
-    pub(crate) fn unlink_file_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
+    fn unlink_file_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
         self.host()
             .types_descriptor_unlink_file_at(at, path.to_owned())
             .into_answer()
             .expect("unlink-file-at must answer the guest")
     }
 
-    pub(crate) fn rename_at(
+    fn rename_at(
         &mut self,
         at: Descriptor,
         from: &str,
@@ -271,7 +250,7 @@ impl Guest {
     }
 
     /// The names a listing of `dir` hands the guest, in order.
-    pub(crate) fn list(&mut self, dir: Descriptor) -> Result<Vec<String>, ErrorCode> {
+    fn list(&mut self, dir: Descriptor) -> Result<Vec<String>, ErrorCode> {
         let stream = self
             .host()
             .types_descriptor_read_directory(dir)
