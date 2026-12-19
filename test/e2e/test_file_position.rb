@@ -20,7 +20,7 @@ class TestE2EFilePosition < Minitest::Test
     #{OUTCOME}
     dir = File.open("/data")
     [outcome.call { dir.seek(0) }, outcome.call { dir.rewind },
-     outcome.call { dir.pos }, outcome.call { dir.pos = 3 }].map(&:first)
+     outcome.call { dir.pos }, outcome.call { dir.pos = 3 }].map { |answer| answer.is_a?(Array) ? answer.first : answer }
   RUBY
 
   WRITE_ONLY = <<~RUBY.freeze
@@ -34,10 +34,11 @@ class TestE2EFilePosition < Minitest::Test
   end
 
   # @behavior FL-077
-  def test_a_directory_opened_as_a_file_has_no_position
-    assert_equal ["Errno::EISDIR"] * 4, sandbox.eval(DIRECTORY).value,
-                 "File#seek, #rewind, #pos, and #pos= on a directory opened as a File must raise Errno::EISDIR, " \
-                 "since WASI keeps no position for a directory where CRuby's answers one"
+  def test_a_directory_opened_as_a_file_keeps_a_position
+    expected = TestPaths.wasip2? ? [0, 0, 0, 3] : ["Errno::EISDIR"] * 4
+    assert_equal expected, sandbox.eval(DIRECTORY).value,
+                 "File#seek(0), #rewind, #pos, and #pos = 3 on a directory opened as a File must answer " \
+                 "#{expected}"
   end
 
   # @behavior FL-078

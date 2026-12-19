@@ -30,6 +30,18 @@ module TestPaths
     source(*GUEST_DIR, name)
   end
 
+  # Whether the suite drives the Guest Binaries built for WASI 0.2, which
+  # answer as WASI 0.2 lets them where a preview1 build answers otherwise.
+  def wasip2?
+    GUEST_DIR.last == "wasip2"
+  end
+
+  # The class a script rescues for an open past its open-file cap: EMFILE,
+  # which a WASI 0.2 build reads as EIO, as WASI 0.2 names no code for it.
+  def open_file_cap_refusal
+    wasip2? ? Errno::EIO : Errno::EMFILE
+  end
+
   # A test fixture under +test/fixtures/+.
   def fixture(name)
     source("test", "fixtures", name)

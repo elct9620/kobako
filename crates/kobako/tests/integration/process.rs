@@ -250,7 +250,7 @@ fn a_scripts_exit_ends_with_the_status_it_gives() {
 // @behavior PS-020
 #[cfg(feature = "msgpack")]
 #[test]
-fn an_exit_bang_status_the_engine_refuses_traps() {
+fn a_preview1_guest_traps_on_an_exit_bang_status_of_126() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
@@ -267,8 +267,8 @@ fn an_exit_bang_status_the_engine_refuses_traps() {
 
     assert!(
         matches!(status.execution().payload(), Err(Error::Trap(_))) && status.code().is_none(),
-        "Sandbox::open of exit!(126) must fail its status with Trap and leave ExitStatus::code None, \
-         as wasmtime-wasi refuses a status past 125; got {status:?}"
+        "Sandbox::open of exit!(126) on a Guest Binary built for preview1 must fail its status with Trap \
+         and leave ExitStatus::code None; got {status:?}"
     );
 }
 
