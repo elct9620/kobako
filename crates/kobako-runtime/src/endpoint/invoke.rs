@@ -19,7 +19,8 @@ pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, Trap> {
         .map_err(unsendable)
 }
 
-/// The downcall `entry` is.
+/// The downcall `entry` is, held to the 16 MiB cap, so a request past it
+/// fails before the guest's allocator is asked for room.
 pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
     let request = match entry {
         Entry::Eval { source } => Downcall::Eval(source),
@@ -33,7 +34,11 @@ pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
         // A process reads its arguments and its streams through WASI.
         Entry::Main { .. } => Downcall::Main,
     };
-    request.encode().map_err(oversized).map_err(unsendable)
+    request
+        .encode()
+        .map_err(oversized)
+        .and_then(within_cap)
+        .map_err(unsendable)
 }
 
 /// The downcall that asks the guest to compile its Preamble.

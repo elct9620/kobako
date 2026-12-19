@@ -95,7 +95,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/unit/values/test_capture.rb`
 - `crates/kobako-runtime/src/snapshot.rs`
 - `crates/kobako-runtime/src/memcg.rs`
-- `crates/kobako-wasmtime/src/canonical.rs`
 - `crates/kobako-wasmtime/src/trap.rs`
 - `crates/kobako-wasmtime/src/limiter.rs`
 - `crates/kobako-wasmtime/src/preview2/host.rs`
@@ -902,7 +901,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose guest allocator traps for want of room |
 | When | the entrypoint verb reserves the invocation envelope |
-| Then | it fails as a trap saying the input buffer could not be allocated |
+| Then | it fails as a trap carrying the allocator's own fault |
 
 ## `S-099` Both frontends refuse a registration that arrives after the seal
 

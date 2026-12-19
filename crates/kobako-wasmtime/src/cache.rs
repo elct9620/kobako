@@ -4,8 +4,8 @@
 //! Wasm engine types stay hidden from the Host App and downstream
 //! gems. To amortise Engine creation and
 //! JIT compilation across multiple sandbox constructions, the
-//! driver keeps a process-scope shared Engine and a per-path cache of what
-//! it compiled, a core module or a component. Both are transparent to
+//! driver keeps a process-scope shared Engine and a per-path cache of the
+//! component it compiled. Both are transparent to
 //! frontends, which construct a `Driver` via `Driver::from_file` and never
 //! see either.
 //!
@@ -45,55 +45,15 @@ use windows::PrivateDir;
 
 use sha2::{Digest, Sha256};
 use wasmtime::component::Component;
-use wasmtime::{Config as WtConfig, Engine as WtEngine, Module as WtModule};
+use wasmtime::{Config as WtConfig, Engine as WtEngine};
 
 use kobako_runtime::error::SetupError;
 use kobako_runtime::fork::ProcessLocal;
 
+use crate::componentize::componentize;
+
 static SHARED_ENGINE: OnceLock<WtEngine> = OnceLock::new();
-static COMPILED_CACHE: OnceLock<Mutex<HashMap<PathBuf, Compiled>>> = OnceLock::new();
-
-/// A Guest Binary compiled for the shared Engine, as the kind of Wasm its
-/// bytes are.
-#[derive(Clone)]
-pub(crate) enum Compiled {
-    Module(WtModule),
-    Component(Component),
-}
-
-impl Compiled {
-    /// Compile `binary` as `kind`.
-    fn new(engine: &WtEngine, binary: &[u8], kind: Kind) -> wasmtime::Result<Self> {
-        match kind {
-            Kind::Module => WtModule::from_binary(engine, binary).map(Self::Module),
-            Kind::Component => Component::from_binary(engine, binary).map(Self::Component),
-        }
-    }
-
-    fn serialize(&self) -> wasmtime::Result<Vec<u8>> {
-        match self {
-            Self::Module(module) => module.serialize(),
-            Self::Component(component) => component.serialize(),
-        }
-    }
-}
-
-/// Which kind of Wasm a binary is, read from its header.
-#[derive(Clone, Copy)]
-enum Kind {
-    Module,
-    Component,
-}
-
-impl Kind {
-    fn of(binary: &[u8]) -> Self {
-        if wasmparser::Parser::is_component(binary) {
-            Self::Component
-        } else {
-            Self::Module
-        }
-    }
-}
+static COMPILED_CACHE: OnceLock<Mutex<HashMap<PathBuf, Component>>> = OnceLock::new();
 
 /// Ticker cadence for the process-singleton epoch ticker. Bounds the
 /// granularity of the wall-clock timeout: the
@@ -216,10 +176,11 @@ impl Drop for TickedStore {
     }
 }
 
-/// The Guest Binary at `path`, text or binary, compiled as the core module or
-/// component it is. A missing file answers `SetupError::GuestBinaryNotFound`,
-/// the common state of a fresh clone before `rake compile`.
-pub(crate) fn load_compiled(path: &Path) -> Result<Compiled, SetupError> {
+/// The Guest Binary at `path`, text or binary, compiled as a component, a
+/// core module wrapped into one first. A missing file answers
+/// `SetupError::GuestBinaryNotFound`, the common state of a fresh clone
+/// before `rake compile`.
+pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
     let cache = COMPILED_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
 
     if let Some(compiled) = cache
@@ -247,17 +208,16 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Compiled, SetupError> {
     let not_compiled = |e: &dyn std::fmt::Display| {
         SetupError::Dead(format!("failed to compile Sandbox runtime: {e}"))
     };
-    let binary = wat::parse_bytes(&bytes).map_err(|e| not_compiled(&e))?;
-    let kind = Kind::of(&binary);
     let engine = load_engine()?;
-    let artifact = artifact_path(engine, &bytes);
-    let compiled = match artifact
-        .as_deref()
-        .and_then(|p| load_artifact(engine, p, kind))
-    {
+    // Keyed by the component compiled, so a core module wrapped otherwise
+    // than when its artifact was stored compiles anew.
+    let binary = wat::parse_bytes(&bytes).map_err(|e| not_compiled(&e))?;
+    let binary = componentize(binary.into_owned())?;
+    let artifact = artifact_path(engine, &binary);
+    let compiled = match artifact.as_deref().and_then(|p| load_artifact(engine, p)) {
         Some(compiled) => compiled,
         None => {
-            let compiled = Compiled::new(engine, &binary, kind).map_err(|e| not_compiled(&e))?;
+            let compiled = Component::from_binary(engine, &binary).map_err(|e| not_compiled(&e))?;
             if let Some(p) = artifact.as_deref() {
                 store_artifact(&compiled, p);
             }
@@ -276,17 +236,17 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Compiled, SetupError> {
 /// whole window are removed by `prune_stale`.
 const ARTIFACT_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// Content addressing makes a rebuilt Guest Binary a new entry rather than
-/// an invalidation problem. The engine segment names the wasmtime release
+/// Content addressing makes a rebuilt Guest Binary, or one wrapped anew, a
+/// new entry rather than an invalidation problem. The engine segment names the wasmtime release
 /// and Config that compiled the artifact, because wasmtime's own
 /// deserialize check compares only the major version: without it, an
 /// artifact from a release with a since-fixed miscompile would load
 /// under the patched one.
-fn artifact_path(engine: &WtEngine, wasm_bytes: &[u8]) -> Option<PathBuf> {
+fn artifact_path(engine: &WtEngine, component: &[u8]) -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(cache_home)?;
-    let digest = Sha256::digest(wasm_bytes);
+    let digest = Sha256::digest(component);
     let mut name = String::with_capacity(96);
     for byte in digest {
         let _ = write!(name, "{:02x}", byte);
@@ -318,32 +278,22 @@ fn engine_key(engine: &WtEngine) -> u64 {
 }
 
 /// A hit refreshes the file's mtime, so the retention window measures time
-/// since last use rather than since creation. A component's artifact is read
-/// whole before it is deserialized, as wasmtime offers no open-file form for
-/// one.
-fn load_artifact(engine: &WtEngine, artifact: &Path, kind: Kind) -> Option<Compiled> {
+/// since last use rather than since creation. The artifact is read whole
+/// before it is deserialized, as wasmtime offers no open-file form for a
+/// component.
+fn load_artifact(engine: &WtEngine, artifact: &Path) -> Option<Component> {
     use std::io::Read as _;
     let dir = PrivateDir::open(artifact.parent()?)?;
     let mut file = dir.open_entry(artifact.file_name()?)?;
     let _ = file.set_modified(SystemTime::now());
-    // SAFETY: deserializing trusts the artifact bytes, and the open-file form
-    // needs them unchanged while the Module lives. The file was opened
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    // SAFETY: deserializing trusts the artifact bytes. The file was opened
     // through the directory `PrivateDir::open` checked, which no other user
     // can write, so it is an artifact this module stored, addressed by the
-    // content hash of the Guest Binary being constructed — it carries
-    // exactly that binary's trust.
-    match kind {
-        Kind::Module => unsafe { WtModule::deserialize_open_file(engine, file) }
-            .ok()
-            .map(Compiled::Module),
-        Kind::Component => {
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).ok()?;
-            unsafe { Component::deserialize(engine, &bytes) }
-                .ok()
-                .map(Compiled::Component)
-        }
-    }
+    // content hash of the component being constructed — it carries exactly
+    // that binary's trust.
+    unsafe { Component::deserialize(engine, &bytes) }.ok()
 }
 
 /// The temp-file and rename pair keeps concurrent processes from observing
@@ -352,7 +302,7 @@ fn load_artifact(engine: &WtEngine, artifact: &Path, kind: Kind) -> Option<Compi
 /// unsafe deserialize would trust. Failures are swallowed because the
 /// cache is only an optimisation, and pruning on write keeps the
 /// directory bounded across rebuilds.
-fn store_artifact(compiled: &Compiled, artifact: &Path) {
+fn store_artifact(compiled: &Component, artifact: &Path) {
     use std::io::Write as _;
     let (Some(dir), Some(name)) = (artifact.parent(), artifact.file_name()) else {
         return;
@@ -404,7 +354,7 @@ fn is_cache_entry_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preview1::testing::HostDir;
+    use crate::testing::HostDir;
     use wasmtime::ModuleVersionStrategy;
 
     fn engine_with(version: &str) -> WtEngine {
@@ -473,34 +423,25 @@ mod tests {
         );
     }
 
-    /// Whether `binary`, compiled and cached in a private directory, is read
-    /// back from that cache as the kind it is.
-    fn read_back(binary: &[u8], name: &str) -> (bool, Option<bool>) {
-        let root = HostDir::new(name);
-        let artifact = root.join("kobako").join("entry.cwasm");
-        let engine = load_engine().expect("an engine");
-        let kind = Kind::of(binary);
-        let compiled = Compiled::new(engine, binary, kind).expect("an empty binary compiles");
-        store_artifact(&compiled, &artifact);
-        let read = load_artifact(engine, &artifact, kind)
-            .map(|compiled| matches!(compiled, Compiled::Component(_)));
-        (artifact.exists(), read)
-    }
-
     // The in-process cache is keyed by path, so a store and a load through
     // the disk tier alone stand for two processes.
     // @behavior RT-412
     #[test]
     fn an_artifact_one_build_stores_is_the_one_the_next_build_reads() {
+        let root = HostDir::new("reread");
+        let artifact = root.join("kobako").join("entry.cwasm");
+        let engine = load_engine().expect("an engine");
+        let compiled =
+            Component::from_binary(engine, b"\0asm\x0d\0\x01\0").expect("an empty component");
+        store_artifact(&compiled, &artifact);
         assert_eq!(
-            [
-                read_back(b"\0asm\x01\0\0\0", "reread-module"),
-                read_back(b"\0asm\x0d\0\x01\0", "reread-component"),
-            ],
-            [(true, Some(false)), (true, Some(true))],
+            (
+                artifact.exists(),
+                load_artifact(engine, &artifact).is_some()
+            ),
+            (true, true),
             "a Guest Binary one build compiled and cached in a private directory must be read \
-             back from that cache by the next build, a core module as a module and a component \
-             as a component"
+             back from that cache by the next build"
         );
     }
 

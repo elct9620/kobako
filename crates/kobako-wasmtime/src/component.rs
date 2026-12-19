@@ -17,14 +17,12 @@
 use wasmtime::component::{Func, Linker, WasmList};
 use wasmtime::{AsContextMut, StoreContextMut};
 
-use kobako_runtime::endpoint::{self, Calls, DowncallError, GuestInstance, ReadError};
+use kobako_runtime::endpoint::{self, Calls, DowncallError, GuestInstance, ImportEnd, ReadError};
 use kobako_runtime::error::{SetupError, Trap};
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_transport::abi::{HOST_INTERFACE, MAX_MESSAGE_LEN, PREAMBLE, UPCALL};
 
 use crate::cache::load_engine;
-use crate::exports::Exports;
-use crate::imports::to_import_error;
 use crate::invocation::Invocation;
 use crate::preview2;
 use crate::trap;
@@ -82,6 +80,15 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
     Ok(linker)
 }
 
+/// The trap a host import ends the invocation with instead of answering.
+pub(crate) fn to_import_error(end: ImportEnd<wasmtime::Error>) -> wasmtime::Error {
+    match end {
+        ImportEnd::Fault(trap) => trap,
+        ImportEnd::Stopped(signal) => trap::error_of(signal),
+        ImportEnd::Unwritable(reason) => wasmtime::Error::msg(reason),
+    }
+}
+
 /// Call `downcall` with `request`. A fault of the call is the outer `Err`;
 /// an answer past the cap, refused before it is copied, the inner one.
 pub(crate) fn call_downcall(
@@ -120,9 +127,7 @@ impl GuestInstance for ComponentGuest<'_> {
         &mut self,
         request: &[u8],
     ) -> Option<Result<Vec<u8>, DowncallError<wasmtime::Error>>> {
-        let Exports::Component(exports) = self.0.data().exports()? else {
-            return None;
-        };
+        let exports = self.0.data().exports()?;
         let answer = match call_downcall(&exports.downcall?, &mut self.0, request) {
             Ok(Ok(answer)) => Ok(answer),
             Ok(Err(err)) => Err(DowncallError::Unread(err)),

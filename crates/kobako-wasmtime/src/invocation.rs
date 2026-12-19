@@ -44,7 +44,6 @@ pub(crate) struct Invocation {
     wall_entry: Option<Instant>,
     wall_time: Duration,
     exports: Option<Exports>,
-    hostcall_fuel: usize,
     preamble: Arc<[u8]>,
 }
 
@@ -61,7 +60,6 @@ impl Invocation {
             wall_entry: None,
             wall_time: Duration::ZERO,
             exports: None,
-            hostcall_fuel: 0,
             preamble: Arc::from([]),
         }
     }
@@ -87,16 +85,6 @@ impl Invocation {
 
     pub(crate) fn set_preamble(&mut self, preamble: Vec<u8>) {
         self.preamble = Arc::from(preamble);
-    }
-
-    /// How much of the guest's memory the call under way may have the host
-    /// copy or walk, as wasmtime hands each host call.
-    pub(crate) fn hostcall_fuel(&self) -> usize {
-        self.hostcall_fuel
-    }
-
-    pub(crate) fn set_hostcall_fuel(&mut self, fuel: usize) {
-        self.hostcall_fuel = fuel;
     }
 
     pub(crate) fn set_exports(&mut self, exports: Exports) {

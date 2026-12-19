@@ -282,7 +282,7 @@ pub(super) fn write_lowered(resolve: &Resolve, id: InterfaceId, out: &mut String
 
 /// `add_to_component_linker`, linking every import under its interface's
 /// instance, and each resource the guest may drop with the `Host`'s drop as
-/// its destructor.
+/// its destructor; and `LINKED`, naming what it links for a test to compare.
 pub(super) fn write_component_linker(resolve: &Resolve, imports: &[Import], out: &mut String) {
     out.push_str(
         "#[allow(unused_mut, unused_variables, clippy::all)]\n\
@@ -310,6 +310,13 @@ pub(super) fn write_component_linker(resolve: &Resolve, imports: &[Import], out:
         out.push_str("}\n");
     }
     out.push_str("Ok(())\n}\n");
+    out.push_str("/// Each interface's functions the linker links, resource drops included.\n");
+    out.push_str("#[cfg(test)]\npub const LINKED: &[(&str, &[&str])] = &[\n");
+    for (id, names) in imports {
+        let instance = resolve.id_of(*id).expect("a named interface");
+        let _ = writeln!(out, "({instance:?}, &{names:?}),");
+    }
+    out.push_str("];\n");
 }
 
 fn write_function(resolve: &Resolve, id: InterfaceId, func: &Function, out: &mut String) {

@@ -1,7 +1,8 @@
 #!/bin/bash
-# pre-push: run the tests only Linux compiles — the Mount differential probe
-# against wasmtime-wasi — in a Linux container, as CI runs on ubuntu, since
-# a macOS gate never builds them. `rake hooks:install` registers it.
+# pre-push: run the tests that reach what only Linux compiles — a Bind's own
+# walk, and a Mount reached through wasi:filesystem — in a Linux container,
+# as CI runs on ubuntu, since a macOS gate never builds that walk.
+# `rake hooks:install` registers it.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -26,7 +27,8 @@ if ! docker run --rm -v "$root":/src:ro -v kobako-linux-target:/target \
   -v kobako-linux-cargo:/usr/local/cargo/registry \
   -v kobako-linux-rustup:/usr/local/rustup -e CARGO_TARGET_DIR=/target \
   -w /src/crates "rust:${toolchain}-slim" \
-  cargo test -p kobako-wasmtime --lib differential >"$log" 2>&1; then
+  cargo test -p kobako-runtime -p kobako-wasmtime --lib \
+  -- filesystem::bind preview2::mount_view >"$log" 2>&1; then
   grep -E 'FAILED|panicked|left:|right:|error' "$log" | head -n 40 >&2
   echo "[linux-tests] failed; full output: $log" >&2
   exit 1

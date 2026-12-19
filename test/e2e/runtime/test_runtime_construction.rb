@@ -19,7 +19,8 @@ class TestRuntimeConstruction < Minitest::Test
   # failing earlier than the step it stands for does not pass for it.
   UNCONSTRUCTABLE = {
     "an artifact that cannot be read" => [TestPaths.fixture(""), /failed to read/],
-    "an artifact the engine cannot link" => [TestPaths.fixture("minimal_unlinkable.wat"), /unknown import/],
+    "an artifact the engine cannot link" => [TestPaths.fixture("minimal_unlinkable.wat"),
+                                             /failed to resolve import/],
     "an artifact the engine cannot instantiate" => [TestPaths.fixture("minimal_uninstantiable.wat"),
                                                     /error while executing/]
   }.freeze
@@ -39,7 +40,7 @@ class TestRuntimeConstruction < Minitest::Test
   # mean the guest can reach something besides WASI and those imports.
   # @behavior RT-064
   def test_the_host_links_nothing_beyond_the_abi_import_on_either_profile
-    unlinkable = { "minimal_unlinkable.wat" => /unknown import/,
+    unlinkable = { "minimal_unlinkable.wat" => /failed to resolve import/,
                    "component_unlinkable.wat" => /matching implementation was not found/ }
     unlinkable.to_a.product(%i[permissive hermetic]) do |(artifact, refusal), profile|
       err = assert_raises(Kobako::SetupError) do

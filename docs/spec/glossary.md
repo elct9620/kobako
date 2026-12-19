@@ -31,6 +31,10 @@ The compiled artifact untrusted code runs inside. It is the isolation boundary: 
 
 A Guest Binary is built for WASI 0.2, as a component.
 
+### preview1 adapter
+
+The component wasmtime ships that encodes WASI preview1 onto WASI 0.2. A Wasm Driver wraps a core module in it at load, so one built for preview1 runs as a component.
+
 ### Guest
 
 The contract a Guest Binary implements toward the host. mruby is one implementation of it, and any other that keeps it is indistinguishable to the host.
@@ -367,7 +371,9 @@ The three streams guest code reads from and writes to, as POSIX and WASI's `wasi
 - `crates/kobako-runtime/src/security.rs`
 - `crates/kobako-runtime/src/vfs.rs`
 - `crates/kobako-runtime/src/vfs/**/*.rs`
-- `crates/kobako-wasmtime/src/preview1/**/*.rs`
+- `crates/kobako-wasmtime/src/preview2/filesystem.rs`
+- `crates/kobako-wasmtime/src/preview2/mount_view.rs`
+- `crates/kobako-wasmtime/src/preview2/mount_view/*.rs`
 - `ext/kobako/src/filesystem.rs`
 - `ext/kobako/src/filesystem/**/*.rs`
 - `lib/kobako/filesystem.rb`

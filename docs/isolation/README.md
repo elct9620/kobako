@@ -7,7 +7,7 @@ The Isolation Context owns the Engine, the Wasm Driver that drives it, and the A
 | this one | the Wasm Driver's role, its replacement layer, the Engines, standard bridging |
 | [`architecture.md`](../architecture.md) | the parts, the seams, capability negotiation |
 | [`filesystem/README.md`](../filesystem/README.md) | the VFS beneath the Wasm Driver |
-| [`filesystem/preview1.md`](../filesystem/preview1.md) | every preview1 judgment, classified |
+| [`filesystem/preview2.md`](../filesystem/preview2.md) | how the Wasm Driver answers WASI 0.2, and where it decides otherwise than Linux |
 | [`guides/customization.md`](../guides/customization.md) | bringing another Engine |
 
 ## Name Map
@@ -32,7 +32,7 @@ kobako's layers line up with gVisor's and Linux's. The table is an analogy only;
 |---|---|---|---|
 | program | Guest Binary | application | process |
 | libc | wasi-libc | libc | glibc |
-| boundary | WASI preview1, kobako ABI | syscall ABI | syscall ABI |
+| boundary | WASI 0.2, kobako ABI | syscall ABI | syscall ABI |
 | decides answers | `kobako-runtime` | Sentry | kernel VFS |
 | encodes | Wasm Driver | syscall table | syscall entry |
 | executes | Engine | Platform | CPU |
@@ -41,14 +41,14 @@ The rows run in the order one system call passes through them. The boundary row 
 
 ## Driver Role
 
-`kobako-runtime` decides the answers, and the Wasm Driver encodes them. A judgment belongs to the Wasm Driver in two cases. One is a step only its ABI has, such as preview2's `start-*` and `finish-*`. The other is a check a syscall entry makes itself, such as which descriptor a call takes. Every other judgment belongs to `kobako-runtime`. Reading a clock, the environment, and random bytes are answered by native WASI instead, with the frozen sources wired in by the Wasm Driver. A clock's `subscribe-duration` is kobako's, since its pollable waits beside a socket's.
+`kobako-runtime` decides the answers, and the Wasm Driver encodes them. A judgment belongs to the Wasm Driver in two cases. One is a step only its ABI has, such as preview2's `start-*` and `finish-*`. The other is a check a syscall entry makes itself, such as which descriptor a call takes. Every other judgment belongs to `kobako-runtime`. Reading a clock, the environment, or random bytes reads the sources `wasmtime-wasi` holds, the frozen ones wired in by the Wasm Driver. A clock's `subscribe-duration` is kobako's, since its pollable waits beside a socket's.
 
 ```
 +- Wasm Driver: encode ----------------+
 |   decode arguments                   |
-|   errno codes                        |
-|   fd table                           |
-|   rights, prestat                    |
+|   error codes                        |
+|   resource table                     |
+|   preopens                           |
 |   syscall-entry checks, Cred         |
 |   frozen ambient sources             |
 +------------------+-------------------+
@@ -61,7 +61,7 @@ The rows run in the order one system call passes through them. The boundary row 
 +--------------------------------------+
 ```
 
-Errors follow the same split. `kobako-runtime` names each failure in POSIX terms through `Errno::posix_name`, and the Wasm Driver turns that name into a WASI code. Where each preview1 judgment lands is in [`filesystem/preview1.md`](../filesystem/preview1.md).
+Errors follow the same split. `kobako-runtime` names each failure in POSIX terms through `Errno::posix_name`, and the Wasm Driver turns that name into a WASI error code. Where WASI 0.2 decides an answer otherwise than Linux is in [`filesystem/preview2.md`](../filesystem/preview2.md).
 
 ## Kernel Assembly
 
@@ -71,7 +71,7 @@ The kernel is the whole the Wasm Driver assembles from `kobako-runtime`'s subsys
 |---|---|---|
 | Kconfig, boot `lsm=` | Wasm Driver and its `Config` | assembles |
 | syscall entry | Wasm Driver | encodes |
-| task's `cred`, `files_struct` | Wasm Driver's Cred, fd table | holds per caller |
+| task's `cred`, `files_struct` | Wasm Driver's Cred, resource table | holds per caller |
 | `fs/`, `security/` | `kobako-runtime` | decides answers |
 | CPU | Engine | executes |
 
@@ -89,8 +89,8 @@ The WASI ecosystem has eight layers where a filesystem can be replaced. The uppe
 |   L4  composition    WASI-Virt      |
 +-------------------------------------+
 
-====  L5  core-module imports  ====  <-- kobako
-====  L6  WIT interfaces       ====
+====  L5  core-module imports  ====
+====  L6  WIT interfaces       ====  <-- kobako
 
 +- host trust domain -----------------+
 |   L7  backend trait  virtual_fs     |
@@ -98,13 +98,13 @@ The WASI ecosystem has eight layers where a filesystem can be replaced. The uppe
 +-------------------------------------+
 ```
 
-kobako replaces the filesystem imports at L5. Every Engine compared can register imports there.
+kobako replaces the filesystem interfaces at L6, answering each WIT import a component makes. A core module reaches L6 through the preview1 adapter the Wasm Driver wraps it in.
 
 | Layer | Engines | For kobako |
 |---|---|---|
 | L1-L4 | all | can only add on top |
-| L5 | every Engine compared | the current place |
-| L6 | wasmtime, jco | needs a component guest; boundary cost |
+| L5 | every Engine compared | what the preview1 adapter encodes onto L6 |
+| L6 | wasmtime, jco | the current place |
 | L7 | wasmer, wazero | path interface tied to one Engine |
 | L8 | wasmi | its underlying crate is frozen |
 
@@ -122,7 +122,7 @@ A Wasm Driver for each Engine builds on what that Engine offers for host functio
 | WasmEdge 0.18.1 | `fn` pointer | no | no |
 | WAMR 2.4 | Rust SDK `wamr-rust-sdk` 1.1 | global registration | no |
 
-Shadowing lets kobako answer its calls and leave the rest to the Engine's native WASI. WAMR's Rust SDK still registers natives once for the whole process, at runtime init. WasmEdge lets only one provider own a module name, so its Wasm Driver would answer all 46 preview1 imports itself. An Engine that cannot freeze its clock declares the permissive Profile, as [`architecture.md`](../architecture.md) § Capability Negotiation sets out.
+Shadowing lets a Wasm Driver answer its calls and leave the rest to the Engine's native WASI. WAMR's Rust SDK still registers natives once for the whole process, at runtime init. WasmEdge lets only one provider own a module name, so its Wasm Driver would answer all 46 preview1 imports itself. An Engine that cannot freeze its clock declares the permissive Profile, as [`architecture.md`](../architecture.md) § Capability Negotiation sets out.
 
 ## Native Delegation
 
@@ -130,63 +130,53 @@ The same test applies beyond the filesystem. kobako answers only what native WAS
 
 | Concern | Answered by | Reason |
 |---|---|---|
-| reading a clock, environment, random | native WASI | the Wasm Driver wires in the frozen sources |
+| reading a clock, environment, random | `wasmtime-wasi`'s sources | the Wasm Driver wires in the frozen sources |
 | a clock's `subscribe-duration` | `kobako-runtime` | its pollable waits beside a socket's |
 | Preamble, standard output and standard error | `kobako-runtime` | kobako's own concepts |
 | kobako ABI host side | `kobako-runtime` | no Engine supports it |
 | memory budget accounting | `kobako-runtime` | the growth hook stays in the Wasm Driver |
 | networking | `kobako-runtime` | a new kind of Grant |
 
-Preview1 has `sock_accept`, `sock_recv`, `sock_send`, and `sock_shutdown`, but no connect. Networking is therefore encoded as WASI 0.2's `wasi:sockets`, `wasi:http`, and `wasi:io`, as imports a core module links.
+Preview1 has `sock_accept`, `sock_recv`, `sock_send`, and `sock_shutdown`, but no connect. Networking is therefore WASI 0.2's `wasi:sockets`, `wasi:http`, and `wasi:io`, which a guest imports itself.
 
 ## Standard Bridging
 
-Each ABI version gets its own syscall table, and every table asks the same `kobako-runtime` for answers. As WASI evolves, kobako adds an entry and rewrites nothing beneath it.
+Every WASI version asks the same `kobako-runtime` for answers. An older version adapts to a newer one, never the reverse, so the Wasm Driver answers WASI 0.2 alone. A newer WASI adds an encoding and rewrites nothing beneath it.
 
 ```
-          one core module
-         |               |
-         v               v
-+-----------------+  +-------------------+
-| p1 fd table     |->| p2 resource table |
-| numbers,        |  | files, sockets,   |
-| preopens        |  | http, io          |
-+-----------------+  +---------+---------+
-                               |
-                               v
-          +-----------------------+
-          | kobako-runtime        |
-          | Open File, VFS,       |
-          | OpenFiles             |
-          +-----------------------+
++------------------+  +------------------+
+| core module (a)  |  | component        |
++--------+---------+  +--------+---------+
+         | wasi:*              | wasi:*
+         v                     v
++----------------------------------------+
+| resource table (b)                     |
++-------------------+--------------------+
+                    | asks
+                    v
++----------------------------------------+
+| kobako-runtime (c)                     |
++----------------------------------------+
 ```
 
-Each ABI's encoding keeps its own table and numbers its own. preview1's fd table holds each number over a preview2 handle: a file, or a stream for the standard streams. preview2's resource table holds everything preview2 hands out. The resource table counts each file against one `OpenFiles`, as `RLIMIT_NOFILE` counts every descriptor a process holds. A header list and a request the guest has not sent count as files too, since the host holds their content. The descriptors open before the guest runs count as files. Every table refers to the same Open File, which `kobako-runtime` holds. Precedents take this shape:
+- (a) Built for preview1 and wrapped in the preview1 adapter at load, which numbers its own descriptors over WASI 0.2 handles inside the guest.
+- (b) The WASI 0.2 table: files, sockets, http, and io, everything WASI 0.2 hands out.
+- (c) The Open File, the VFS, and `OpenFiles`.
+
+The resource table counts each file against one `OpenFiles`, as `RLIMIT_NOFILE` counts every descriptor a process holds. A header list and a request the guest has not sent count as files too, since the host holds their content. The descriptors open before the guest runs count as files. Every handle refers to the Open File `kobako-runtime` holds. Precedents take this shape:
 
 | Precedent | Shape |
 |---|---|
-| `wasmtime-wasi` | preview1 built on preview2 |
+| wasmtime's preview1 adapter | preview1 built on WASI 0.2, inside the guest |
 | Linux compat syscalls | a second table, one kernel |
 | io_uring | the syscalls' VFS entry points (`io_uring/fs.c`) |
 
-### Shared Calls
-
-An older encoding adapts to a newer one, never the reverse, as `wasmtime-wasi`'s preview1 adapts to preview2; preview2 takes no shape for preview1. `poll_oneoff` turns each subscription into a preview2 pollable and waits through preview2's poll, so one rule decides when a clock is due. A call that walks a path asks the `wasi:filesystem` host, so one host judges each walk whichever encoding makes it. A call on an open file asks the Open File the preview2 entry holds, as `wasmtime-wasi`'s preview1 reads the file its preview2 entry holds. preview1 reaches no socket, so its `sock_*` calls answer `NOTSOCK`, as `wasmtime-wasi`'s do.
-
-| Call | preview1 | Answered by |
-|---|---|---|
-| waiting | `poll_oneoff` | preview2's poll |
-| a socket's own call | `sock_recv`, `sock_send`, `sock_shutdown` | `NOTSOCK` |
-| a path's call | `path_*`, `fd_filestat_set_times` | preview2's `wasi:filesystem` host |
-| an open file's call | the other `fd_*` | the Open File in preview2's table |
-| a standard stream's call | `fd_*` on 0 to 2 | the pipe's end behind preview2's stream |
-
 ## Trigger Conditions
 
-kobako stays at L5 until one of these holds; then L6 or the bridging is reconsidered.
+kobako stays at L6 until one of these holds; then the layer or the bridging is reconsidered.
 
 | Condition | Action |
 |---|---|
 | `wasmtime-wasi` opens a filesystem backend | weigh moving onto it |
 
-kobako's Guest Binary is a WASI 0.2 component, so it links the `wasi:filesystem` host preview1 adapts to. A core module links preview2 only where preview1 has no call, as networking. Every other Engine speaks preview1, so none of them is a condition.
+kobako's Guest Binary is a WASI 0.2 component, and a core module is wrapped into one, so the Wasm Driver links WASI 0.2 alone.

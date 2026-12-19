@@ -4,12 +4,12 @@
 use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs;
 
-use super::*;
-use crate::preview1::mount_view::wrap::Wrap;
-use crate::preview1::mount_view::{
-    directory_with_key, file_and_directory, write_key, ChangesNothing, FailsLookingUpDir,
-    LinkedHost, RecordsAsks, RefusesMkdir, RefusesTheRoot,
+use super::support::{
+    directory_with_key, file_and_directory, host_entries, tmpfs_with, write_key, ChangesNothing,
+    FailsLookingUpDir, LinkedHost, MakesLinks, RecordsAsks, RefusesMkdir, RefusesTheRoot,
 };
+use super::wrap::Wrap;
+use super::*;
 use crate::preview2::bindings::wasi_filesystem_types_0_2_12::DescriptorType;
 
 /// Whether `path` stands in `filesystem`, as the host walks it.
@@ -706,5 +706,108 @@ fn the_runtime_answers_for_an_operation_a_filesystem_lacks() {
         "create-directory-at, open-at with create, remove-directory-at, unlink-file-at, and \
          rename-at through wasi:filesystem, of a Filesystem lacking each operation, must answer \
          not-permitted, access, not-permitted, not-permitted, and not-permitted"
+    );
+}
+
+// @behavior RT-188
+#[test]
+fn a_link_no_filesystem_makes_is_answered_by_what_stands() {
+    let tmpfs = tmpfs_with("file.txt", "granted");
+    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let root = guest.root();
+    assert_eq!(
+        (
+            guest.link_at(root, "missing", "new"),
+            guest.link_at(root, "file.txt", "file.txt"),
+            guest.link_at(root, "file.txt", "new"),
+            guest.symlink_at(root, "target", "file.txt"),
+            guest.symlink_at(root, "target", "new"),
+            host_entries(&tmpfs),
+        ),
+        (
+            Err(ErrorCode::NoEntry),
+            Err(ErrorCode::Exist),
+            Err(ErrorCode::NotPermitted),
+            Err(ErrorCode::Exist),
+            Err(ErrorCode::NotPermitted),
+            Ok(vec!["file.txt".to_string()]),
+        ),
+        "link-at and symlink-at through wasi:filesystem, of a Tmpfs making no links, must answer \
+         no-entry for a missing source, exist for a name that stands, and otherwise \
+         not-permitted, making nothing"
+    );
+}
+
+// No built-in Filesystem makes a link, so only one that would shows the
+// call stopped before it.
+// @behavior RT-202
+#[test]
+fn a_link_to_an_absolute_path_is_not_made() {
+    let mut guest = Guest::new(&[mounted(Arc::new(MakesLinks), Access::ReadWrite)]);
+    let root = guest.root();
+    assert_eq!(
+        (
+            guest.symlink_at(root, "/target", "name"),
+            guest.symlink_at(root, "target", "name"),
+        ),
+        (Err(ErrorCode::NotPermitted), Ok(())),
+        "symlink-at through wasi:filesystem to an absolute target must answer not-permitted, as \
+         wasi-testsuite requires, and to a relative one must reach the Filesystem"
+    );
+}
+
+// The trailing `/` follows the link, so what is read stands at the
+// directory, where a walk reporting the link as itself would reach the hook.
+// @behavior RT-221
+#[test]
+fn a_trailing_slash_on_a_link_to_a_directory_reads_no_link() {
+    let host = LinkedHost::new("p2-readlink-slash");
+    let mut guest = bind_guest(&host.0, Access::ReadWrite, None);
+    let root = guest.root();
+    assert_eq!(
+        (
+            guest.readlink_at(root, "dir"),
+            guest.readlink_at(root, "dir/")
+        ),
+        (Err(ErrorCode::Unsupported), Err(ErrorCode::Invalid)),
+        "readlink-at through wasi:filesystem of dir, a host link to a directory beneath a Bind \
+         Mount, must be refused by kobako's readlink hook, and of dir/ must answer invalid \
+         before the hook is asked, as Linux follows the link first"
+    );
+}
+
+// The Mount is read-only, so only a call that returns before asking the
+// Mount answers success where setting a time answers read-only.
+// @behavior RT-187
+#[test]
+fn a_call_asking_no_time_succeeds() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let root = guest.root();
+    assert_eq!(
+        (
+            guest.touch_at(root, "missing", false),
+            guest.touch(root, false),
+            guest.touch(root, true),
+        ),
+        (Ok(()), Ok(()), Err(ErrorCode::ReadOnly)),
+        "set-times-at and set-times through wasi:filesystem asking no time, of a missing path and \
+         of the root of a read-only Mount, must succeed, as utimensat returns before it looks; \
+         asking now of the root must answer read-only"
+    );
+}
+
+// @behavior RT-289
+#[test]
+fn a_readlink_of_an_empty_path_answers_enoent() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let root = guest.root();
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
+        .expect("the file must open");
+    assert_eq!(
+        (guest.readlink_at(root, ""), guest.readlink_at(file, "")),
+        (Err(ErrorCode::NoEntry), Err(ErrorCode::NoEntry)),
+        "readlink-at through wasi:filesystem of an empty path, from the root or from a file, must \
+         answer no-entry, as Linux's readlinkat does without AT_EMPTY_PATH"
     );
 }

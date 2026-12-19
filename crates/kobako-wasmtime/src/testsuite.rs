@@ -1,8 +1,8 @@
-//! Runs wasi-testsuite's prebuilt preview1 tests against kobako's linker, over a
-//! Bind of each test's own copy of the directory it is handed. The suite is
-//! the second of what decides a preview1 answer, after the witx, so only the
-//! calls kobako deliberately refuses may fail, and `testsuite-expected.txt`
-//! names them.
+//! Runs wasi-testsuite's prebuilt preview1 tests as a preview1 Guest Binary
+//! runs, wrapped in the preview1 adapter over kobako's WASI 0.2 host, each
+//! over a Bind of its own copy of the directory it is handed. Only what kobako
+//! deliberately does not answer may fail, and `testsuite-expected.txt` names
+//! it.
 //!
 //! `rake crates:testsuite` fetches the suite at the version it pins, so no
 //! test reaches the network. Where the suite was never fetched the test has
@@ -21,16 +21,22 @@ use kobako_runtime::filesystem::Filesystem;
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount};
 use kobako_runtime::profile::Profile;
-use wasmtime::{Module, Store};
+use wasi_preview1_component_adapter_provider::WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER;
+use wasmtime::component::Component;
+use wasmtime::Store;
 use wasmtime_wasi::I32Exit;
 
 use crate::cache::load_engine;
+use crate::component;
+use crate::componentize::wrap;
 use crate::config::Config;
-use crate::imports;
 use crate::invocation::Invocation;
-use crate::preview1::testing::HostDir;
+use crate::testing::HostDir;
 use crate::trap::arm_ticks;
 use crate::wasi::Wasi;
+
+/// The export a command runs, as `wasi:cli/run` names it at any version.
+const RUN: &str = "wasi:cli/run@";
 
 const SUITE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -66,20 +72,35 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     let mut store = Store::new(engine, Invocation::new(wasi));
     arm_ticks(&mut store);
     let deadline = Instant::now() + Duration::from_secs(30);
-    let module = Module::from_file(engine, wasm).map_err(|err| err.to_string())?;
-    let linker = imports::linker().map_err(|err| err.to_string())?;
+    let module = fs::read(wasm).map_err(|err| err.to_string())?;
+    let wrapped = wrap(&module, WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER)?;
+    let component = Component::from_binary(engine, &wrapped).map_err(|err| err.to_string())?;
+    let run = component
+        .component_type()
+        .exports(engine)
+        .map(|(name, _)| name.to_string())
+        .find(|name| name.starts_with(RUN))
+        .ok_or("the wrapped test exports no wasi:cli/run")?;
+    let linker = component::linker().map_err(|err| err.to_string())?;
     let started = kobako_runtime::sched::run_task(Some(deadline), None, None, || {
         let instance = linker
-            .instantiate(&mut store, &module)
-            .map_err(|err| err.to_string())?;
+            .instantiate(&mut store, &component)
+            .map_err(|err| format!("{err:#}"))?;
         let start = instance
-            .get_typed_func::<(), ()>(&mut store, "_start")
-            .map_err(|err| err.to_string())?;
+            .get_export_index(&mut store, None, &run)
+            .and_then(|interface| instance.get_export_index(&mut store, Some(&interface), "run"))
+            .and_then(|index| {
+                instance
+                    .get_typed_func::<(), (Result<(), ()>,)>(&mut store, index)
+                    .ok()
+            })
+            .ok_or("the wrapped test's run takes no typed call")?;
         Ok::<_, String>(start.call(&mut store, ()))
     })
     .0?;
     match started {
-        Ok(()) => Ok(0),
+        Ok((Ok(()),)) => Ok(0),
+        Ok((Err(()),)) => Ok(1),
         Err(err) => match err.downcast_ref::<I32Exit>() {
             Some(exit) => Ok(exit.0),
             // A test aborts on its first failed assertion, which it wrote to
@@ -166,7 +187,8 @@ fn only_what_kobako_refuses_fails_wasi_testsuite() {
         .collect();
     assert!(
         unexpected.is_empty() && passing.is_empty(),
-        "wasi-testsuite through kobako's preview1 imports must fail only what \
+        "wasi-testsuite through the preview1 adapter over kobako's WASI 0.2 host must fail \
+         only what \
          testsuite-expected.txt names; unexpected failures: {unexpected:#?}; now passing: \
          {passing:?}"
     );

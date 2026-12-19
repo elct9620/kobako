@@ -5,7 +5,9 @@
 mod descriptors;
 mod files;
 mod refusals;
+mod support;
 mod walks;
+mod wrap;
 
 use std::sync::Arc;
 
@@ -18,17 +20,18 @@ use kobako_runtime::security::SecurityOperations;
 use wasmtime::Store;
 
 use super::bindings::wasi_filesystem_types_0_2_12::{
-    Advice, Descriptor, DescriptorFlags, DescriptorStat, ErrorCode, OpenFlags, PathFlags,
+    Advice, Descriptor, DescriptorFlags, DescriptorStat, ErrorCode, NewTimestamp, OpenFlags,
+    PathFlags,
 };
 use super::bindings::FilesystemHost;
 use super::IntoAnswer;
 use crate::cache::load_engine;
 use crate::config::Config;
 use crate::invocation::Invocation;
-use crate::preview1::mount_view::{contents, grant, host, AllowsAll, LinkedBeneath, Refuses};
-use crate::preview1::testing::{symlink, HostDir};
+use crate::testing::{symlink, HostDir};
 use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 use crate::wasi::Wasi;
+use support::{contents, grant, host, AllowsAll, LinkedBeneath, Refuses};
 
 /// One invocation's guest, handed `grants`, making its calls straight to the
 /// `wasi:filesystem` host as the guest's imports would.
@@ -249,6 +252,46 @@ impl Guest {
             .expect("rename-at must answer the guest")
     }
 
+    /// Give what `from` names, following no link, the name `to`.
+    fn link_at(&mut self, at: Descriptor, from: &str, to: &str) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_link_at(at, PathFlags::empty(), from.to_owned(), at, to.to_owned())
+            .into_answer()
+            .expect("link-at must answer the guest")
+    }
+
+    /// Make a link at `path` pointing at `target`.
+    fn symlink_at(&mut self, at: Descriptor, target: &str, path: &str) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_symlink_at(at, target.to_owned(), path.to_owned())
+            .into_answer()
+            .expect("symlink-at must answer the guest")
+    }
+
+    fn readlink_at(&mut self, at: Descriptor, path: &str) -> Result<String, ErrorCode> {
+        self.host()
+            .types_descriptor_readlink_at(at, path.to_owned())
+            .into_answer()
+            .expect("readlink-at must answer the guest")
+    }
+
+    /// Set the times of `path` to now where `now`, or leave them.
+    fn touch_at(&mut self, at: Descriptor, path: &str, now: bool) -> Result<(), ErrorCode> {
+        let path = path.to_owned();
+        self.host()
+            .types_descriptor_set_times_at(at, PathFlags::empty(), path, time(now), time(now))
+            .into_answer()
+            .expect("set-times-at must answer the guest")
+    }
+
+    /// Set the times of `this` to now where `now`, or leave them.
+    fn touch(&mut self, this: Descriptor, now: bool) -> Result<(), ErrorCode> {
+        self.host()
+            .types_descriptor_set_times(this, time(now), time(now))
+            .into_answer()
+            .expect("set-times must answer the guest")
+    }
+
     /// The names a listing of `dir` hands the guest, in order.
     fn list(&mut self, dir: Descriptor) -> Result<Vec<String>, ErrorCode> {
         let stream = self
@@ -266,6 +309,15 @@ impl Guest {
             names.push(entry.name);
         }
         Ok(names)
+    }
+}
+
+/// A time set to now where `now`, or left.
+fn time(now: bool) -> NewTimestamp {
+    if now {
+        NewTimestamp::Now
+    } else {
+        NewTimestamp::NoChange
     }
 }
 

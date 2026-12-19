@@ -1,8 +1,7 @@
-//! The `wasi:cli` host: what a process starts with. Its arguments and
-//! environment are the ones preview1's `args_get` and `environ_get` read, its
-//! exit ends the run as `proc_exit` does, and each standard stream is another
-//! view of the pipe's end preview1's descriptor stands over, so both
-//! encodings write into one capture.
+//! The `wasi:cli` host: what a process starts with. wasmtime-wasi answers
+//! its arguments and environment, its exit ends the run, and each standard
+//! stream is another view of the pipe's end the guest inherited, so every
+//! view writes into one capture.
 
 use wasmtime_wasi::p2::bindings::cli::environment::Host as _;
 use wasmtime_wasi::I32Exit;
@@ -19,7 +18,7 @@ use crate::invocation::Invocation;
 pub(crate) enum Terminal {}
 
 impl Invocation {
-    /// The stream standard descriptor `fd` stands over.
+    /// The stream standard stream `fd` stands over.
     fn standard_stream(&self, fd: u32) -> wasmtime::Result<Stream> {
         self.wasi()
             .standard_stream(fd)
@@ -29,15 +28,15 @@ impl Invocation {
 
 impl CliHost for Invocation {
     fn environment_get_environment(&mut self) -> wasmtime::Result<Vec<(String, String)>> {
-        wasmtime_wasi::cli::WasiCliView::cli(self.wasi_mut().ctx_mut()).get_environment()
+        wasmtime_wasi::cli::WasiCliView::cli(self.wasi_mut().ambient_mut()).get_environment()
     }
 
     fn environment_get_arguments(&mut self) -> wasmtime::Result<Vec<String>> {
-        wasmtime_wasi::cli::WasiCliView::cli(self.wasi_mut().ctx_mut()).get_arguments()
+        wasmtime_wasi::cli::WasiCliView::cli(self.wasi_mut().ambient_mut()).get_arguments()
     }
 
     fn environment_initial_cwd(&mut self) -> wasmtime::Result<Option<String>> {
-        wasmtime_wasi::cli::WasiCliView::cli(self.wasi_mut().ctx_mut()).initial_cwd()
+        wasmtime_wasi::cli::WasiCliView::cli(self.wasi_mut().ambient_mut()).initial_cwd()
     }
 
     /// End the run with status 0 or 1, as wasmtime-wasi traps with `I32Exit`.
@@ -45,7 +44,7 @@ impl CliHost for Invocation {
         Err(I32Exit(i32::from(status.is_err())).into())
     }
 
-    /// End the run with `status_code`, as `proc_exit` does.
+    /// End the run with `status_code`.
     fn exit_exit_with_code(&mut self, status_code: u8) -> wasmtime::Result<()> {
         Err(I32Exit(status_code.into()).into())
     }

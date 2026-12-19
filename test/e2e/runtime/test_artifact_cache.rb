@@ -2,9 +2,7 @@
 
 require "test_helper"
 
-require "digest"
 require "fileutils"
-require "tmpdir"
 
 # Compiled-artifact disk cache behaviour through +Kobako::Runtime.from_path+:
 # the cache is best-effort — corrupt entries fall back to in-process
@@ -13,14 +11,18 @@ require "tmpdir"
 class TestRuntimeArtifactCache < Minitest::Test
   include GuestGuard
   include RuntimeOptions
+  include PrivateCacheRoot
 
   FIXTURE_PATH = TestPaths.fixture("minimal_abi_ok.wat")
+  # A Guest Binary unlike the fixture, so it compiles to an artifact of its own.
+  UNLIKE_FIXTURE_PATH = TestPaths.fixture("minimal_unframed_outcome.wat")
 
   # The SID Windows names everyone by, whatever the system's language.
   EVERYONE = "*S-1-1-0"
 
   def setup
     require_fixture(FIXTURE_PATH)
+    require_fixture(UNLIKE_FIXTURE_PATH)
   end
 
   # A corrupt cache entry falls back to in-process compilation rather than
@@ -91,32 +93,17 @@ class TestRuntimeArtifactCache < Minitest::Test
 
   private
 
-  # Redirect the compiled-artifact cache root (XDG_CACHE_HOME) to a
-  # private tmpdir for the block, so the test owns every cache entry
-  # and never touches the developer's real cache.
-  def with_private_cache_root
-    original = ENV.fetch("XDG_CACHE_HOME", nil)
-    Dir.mktmpdir do |dir|
-      ENV["XDG_CACHE_HOME"] = dir
-      yield dir
-    end
-  ensure
-    ENV["XDG_CACHE_HOME"] = original
-  end
-
   # Let a first build cache the fixture, then overwrite that entry with
   # garbage and hand back a fresh copy of the fixture, so the next build
   # misses the in-process cache and reaches the corrupt entry on disk.
-  # The entry is found by the content digest the test derives itself; the
-  # engine segment beside it is wasmtime's to name. Returns the wasm path
-  # and the planted entry.
+  # The entry is the one the first build stored in the private cache.
+  # Returns the wasm path and the planted entry.
   def plant_corrupt_artifact(dir)
     seed = File.join(dir, "seed_probe.wat")
     FileUtils.cp(FIXTURE_PATH, seed)
     Kobako::Runtime.from_path(seed, **runtime_options)
-    digest = Digest::SHA256.hexdigest(File.binread(seed))
-    entries = Dir.glob(File.join(dir, "kobako", "#{digest}-*.cwasm"))
-    assert_equal 1, entries.size, "a first build must cache the fixture under its content digest"
+    entries = cached_artifacts(dir)
+    assert_equal 1, entries.size, "a first build must cache the fixture as one entry"
 
     File.write(entries.first, "not a serialized wasmtime artifact")
     wasm_path = File.join(dir, "corrupt_probe.wat")
@@ -153,7 +140,7 @@ class TestRuntimeArtifactCache < Minitest::Test
   # retention window, so the next artifact write must remove it.
   def plant_stale_artifact(dir)
     seed = File.join(dir, "seed_probe.wat")
-    File.write(seed, "#{File.read(FIXTURE_PATH)}\n;; a Guest Binary unlike the fixture\n")
+    FileUtils.cp(UNLIKE_FIXTURE_PATH, seed)
     Kobako::Runtime.from_path(seed, **runtime_options)
     stale = File.join(dir, "kobako", "stale.cwasm")
     FileUtils.touch(stale, mtime: Time.now - (40 * 86_400))

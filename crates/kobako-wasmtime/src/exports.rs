@@ -8,67 +8,34 @@
 //! process-wide Engine and compiled cache): this carries *which guest
 //! function to call*, per invocation.
 
-use wasmtime::component::{Func as ComponentFunc, Instance as ComponentInstance, WasmList};
-use wasmtime::{AsContextMut, Instance as WtInstance, Memory, TypedFunc};
+use wasmtime::component::{Func, Instance, WasmList};
+use wasmtime::AsContextMut;
 
 use kobako_runtime::endpoint::INCOMPATIBLE_RUNTIME_MESSAGE;
 use kobako_runtime::error::Trap;
-use kobako_transport::abi::{DOWNCALL, DOWNCALL_EXPORT, GUEST_INTERFACE};
+use kobako_transport::abi::{DOWNCALL, GUEST_INTERFACE};
 
-/// The resolved host-driven export handles of one instance, as the kind of
-/// Wasm the Guest Binary is.
+/// The resolved host-driven export handles of one instance: its downcall,
+/// kept only when it takes and answers the ABI's `list<u8>`, so one of
+/// another type is as absent as a missing one.
 ///
 /// The handles are indices into the owning Store, not borrows of the
 /// `Instance` — they stay valid for the Store's lifetime, which is why
 /// no `Instance` field is kept, and why a clone can ride in the Store's
 /// own data for the host imports to reach.
 #[derive(Clone)]
-pub(crate) enum Exports {
-    Module(ModuleExports),
-    Component(ComponentExports),
+pub(crate) struct Exports {
+    pub(crate) downcall: Option<Func>,
 }
 
-/// A core module's handles. Each is `Option` because test fixtures (a
-/// minimal "ping" module) need not provide them; real `kobako.wasm` always
-/// does, and the run path surfaces a `Trap` when a handle is `None`.
-#[derive(Clone)]
-pub(crate) struct ModuleExports {
-    pub(crate) downcall: Option<TypedFunc<(u32, u32), u32>>,
-    pub(crate) realloc: Option<TypedFunc<(u32, u32, u32, u32), u32>>,
-    pub(crate) memory: Option<Memory>,
-}
-
-/// A component's downcall, kept only when it takes and answers the ABI's
-/// `list<u8>`, so one of another type is as absent as a missing one.
-#[derive(Clone)]
-pub(crate) struct ComponentExports {
-    pub(crate) downcall: Option<ComponentFunc>,
-}
-
-impl ComponentExports {
-    pub(crate) fn resolve(instance: &ComponentInstance, mut ctx: impl AsContextMut) -> Self {
+impl Exports {
+    pub(crate) fn resolve(instance: &Instance, mut ctx: impl AsContextMut) -> Self {
         let downcall = instance
             .get_export_index(&mut ctx, None, GUEST_INTERFACE)
             .and_then(|guest| instance.get_export_index(&mut ctx, Some(&guest), DOWNCALL))
             .and_then(|index| instance.get_func(&mut ctx, index))
             .filter(|func| func.typed::<(&[u8],), (WasmList<u8>,)>(&ctx).is_ok());
         Self { downcall }
-    }
-}
-
-impl ModuleExports {
-    /// A missing export is not an error here, because the test fixture is a
-    /// bare module; presence is enforced at invocation time.
-    pub(crate) fn resolve(instance: &WtInstance, mut ctx: impl AsContextMut) -> Self {
-        Self {
-            downcall: instance
-                .get_typed_func::<(u32, u32), u32>(&mut ctx, DOWNCALL_EXPORT)
-                .ok(),
-            realloc: instance
-                .get_typed_func::<(u32, u32, u32, u32), u32>(&mut ctx, "cabi_realloc")
-                .ok(),
-            memory: instance.get_memory(&mut ctx, "memory"),
-        }
     }
 }
 
@@ -91,7 +58,7 @@ mod tests {
     use wasmtime::{Linker, Module, Store};
 
     use crate::abi;
-    use crate::cache::{load_compiled, load_engine, Compiled};
+    use crate::cache::{load_compiled, load_engine};
     use crate::guest_binary;
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 
@@ -152,11 +119,7 @@ mod tests {
         if !guest_binary::built(path.exists(), "data/kobako.wasm") {
             return;
         }
-        let Compiled::Component(component) =
-            load_compiled(path).expect("the Guest Binary must load")
-        else {
-            panic!("data/kobako.wasm must be a component");
-        };
+        let component = load_compiled(path).expect("the Guest Binary must load");
 
         assert_eq!(
             abi::component_export_names(&component, load_engine().expect("the engine builds")),

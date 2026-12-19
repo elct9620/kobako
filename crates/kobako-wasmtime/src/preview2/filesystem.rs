@@ -1,5 +1,5 @@
-//! The `wasi:filesystem` host, and what every encoding judges once a call
-//! walks from a descriptor; preview1 adapts to those judgments. A descriptor
+//! The `wasi:filesystem` host, and what it judges once a call walks from a
+//! descriptor. A descriptor
 //! is a shared Open File, so a stream over it keeps the file open as a
 //! reference to one `struct file` does. A call on an open file asks the Open
 //! File itself. Setting its times is the exception: Linux's `do_utimes_fd`
@@ -8,10 +8,9 @@
 use std::collections::VecDeque;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kobako_runtime::cred::Cred;
-use kobako_runtime::filesystem::{FileType, Iattr, Kstat};
+use kobako_runtime::filesystem::{FileType, Iattr, Kstat, SetTime};
 use kobako_runtime::security::WalkGuard;
 use kobako_runtime::vfs::{self, DirContext, DirEmit, File, OpenHow, Whence};
 use kobako_runtime::Errno;
@@ -19,7 +18,7 @@ use kobako_runtime::Errno;
 use super::bindings::wasi_clocks_wall_clock_0_2_12::Datetime;
 use super::bindings::wasi_filesystem_types_0_2_12::{
     self as types, Advice, Descriptor, DescriptorFlags, DescriptorStat, DescriptorType,
-    DirectoryEntry, ErrorCode, Filesize, MetadataHashValue, OpenFlags, PathFlags,
+    DirectoryEntry, ErrorCode, Filesize, MetadataHashValue, NewTimestamp, OpenFlags, PathFlags,
 };
 use super::bindings::wasi_io_streams_0_2_12::{InputStream, OutputStream};
 use super::bindings::FilesystemHost;
@@ -64,40 +63,6 @@ pub(crate) fn start_at<'a, F: Deref<Target = File>>(
     }
 }
 
-/// Set `file`'s times, once `guard` answered for where it stands.
-pub(crate) fn set_times(
-    cred: &Arc<Cred>,
-    guard: &WalkGuard,
-    file: &File,
-    times: &Iattr,
-) -> Result<(), Errno> {
-    retry_eagain(|| {
-        guard.check(file.path())?;
-        vfs::do_utimes_fd(cred, file.path(), times)
-    })
-}
-
-/// Make a link at `path` from `start` to `target`. A link to an absolute
-/// path is refused once the start is found, as cap-std refuses one beneath
-/// wasmtime's filesystem host, so no program outside the guest follows it
-/// out of the Mount.
-pub(crate) fn symlink(
-    cred: &Arc<Cred>,
-    target: &str,
-    start: &impl vfs::Start,
-    path: &str,
-) -> Result<(), Errno> {
-    let start = || -> Result<vfs::Path, Errno> {
-        let start = start.path_init()?;
-        if target.starts_with('/') {
-            Err(Errno::NotPermitted)
-        } else {
-            Ok(start)
-        }
-    };
-    retry_eagain(|| vfs::filename_symlinkat(cred, target, &start, path))
-}
-
 /// The entries of a directory as `read-directory` found them, `.` and `..`
 /// left out, as `filesystem.wit` omits them.
 pub(crate) struct DirectoryEntryStream(VecDeque<DirectoryEntry>);
@@ -108,7 +73,7 @@ type StartAt<'a> = &'a dyn Fn() -> Result<vfs::Path, Errno>;
 impl Invocation {
     /// Make `call` once more each time a signal that is not fatal ended it,
     /// ending the run where the host gave the invocation up as it returns, as
-    /// preview1 makes each of its calls.
+    /// Linux restarts a syscall a signal interrupted.
     fn syscall<T>(
         &mut self,
         mut call: impl FnMut(&mut Self) -> Result<T, FsError>,
@@ -172,7 +137,7 @@ impl Invocation {
     /// The hash `metadata-hash` answers for `stat`: the inode number the guest
     /// sees in its lower half, which wasi-libc reads as `st_ino`, and the
     /// device number in its upper. The inode number already tells every
-    /// entry apart, device included, so it stands as preview1 hands it out.
+    /// entry apart, device included, so it stands as `stat` reports it.
     fn to_metadata_hash(&self, stat: Kstat) -> Result<MetadataHashValue, Errno> {
         let stat = vfs::cp_new_stat(self.wasi().cred(), stat)?;
         Ok(MetadataHashValue {
@@ -203,6 +168,23 @@ fn to_datetime(time: SystemTime) -> Datetime {
         seconds: since.as_secs(),
         nanoseconds: since.subsec_nanos(),
     }
+}
+
+/// The times a `set-times` asks to set, `None` where it asks none, which
+/// Linux's `utimensat` answers before it looks at the name or the
+/// descriptor. A time past what the host's clock holds is invalid, as a
+/// `timespec` past its range is.
+fn to_iattr(atime: NewTimestamp, mtime: NewTimestamp) -> Result<Option<Iattr<'static>>, Errno> {
+    let time = |new| match new {
+        NewTimestamp::NoChange => Ok(None),
+        NewTimestamp::Now => Ok(Some(SetTime::Now)),
+        NewTimestamp::Timestamp(at) => UNIX_EPOCH
+            .checked_add(Duration::new(at.seconds, at.nanoseconds))
+            .map(|at| Some(SetTime::At(at)))
+            .ok_or(Errno::InvalidInput),
+    };
+    let (atime, mtime) = (time(atime)?, time(mtime)?);
+    Ok((atime.is_some() || mtime.is_some()).then(|| Iattr::for_times(atime, mtime)))
 }
 
 /// How an `open-at` asks to open, as Linux's `openat2` takes a `struct
@@ -365,12 +347,35 @@ impl FilesystemHost for Invocation {
         })
     }
 
+    fn types_descriptor_get_type(&mut self, this: Descriptor) -> Result<DescriptorType, FsError> {
+        self.on_file(this, |_, file| Ok(to_descriptor_type(file.file_type())))
+    }
+
     fn types_descriptor_set_size(
         &mut self,
         this: Descriptor,
         size: Filesize,
     ) -> Result<(), FsError> {
         self.on_file(this, |_, file| file.truncate(size))
+    }
+
+    /// Set the file's times through its path, as Linux's `do_utimes_fd`
+    /// does, once the guard answered for where it stands.
+    fn types_descriptor_set_times(
+        &mut self,
+        this: Descriptor,
+        data_access_timestamp: NewTimestamp,
+        data_modification_timestamp: NewTimestamp,
+    ) -> Result<(), FsError> {
+        let Some(times) = to_iattr(data_access_timestamp, data_modification_timestamp)? else {
+            return Ok(());
+        };
+        self.on_file(this, |host, file| {
+            retry_eagain(|| {
+                host.wasi().walk_guard().check(file.path())?;
+                vfs::do_utimes_fd(host.wasi().cred(), file.path(), &times)
+            })
+        })
     }
 
     /// Up to `length` bytes from `offset`, and whether the file ended there,
@@ -408,6 +413,10 @@ impl FilesystemHost for Invocation {
         Ok(self.table_mut().push(DirectoryEntryStream(entries))?)
     }
 
+    fn types_descriptor_sync_data(&mut self, this: Descriptor) -> Result<(), FsError> {
+        self.on_file(this, |_, file| file.fsync(true))
+    }
+
     fn types_descriptor_sync(&mut self, this: Descriptor) -> Result<(), FsError> {
         self.on_file(this, |_, file| file.fsync(false))
     }
@@ -436,6 +445,72 @@ impl FilesystemHost for Invocation {
         self.walk(this, |host, start| {
             let stat = vfs::vfs_fstatat(host.wasi().cred(), &start, &path, follow)?;
             host.to_descriptor_stat(stat)
+        })
+    }
+
+    fn types_descriptor_set_times_at(
+        &mut self,
+        this: Descriptor,
+        path_flags: PathFlags,
+        path: String,
+        data_access_timestamp: NewTimestamp,
+        data_modification_timestamp: NewTimestamp,
+    ) -> Result<(), FsError> {
+        let Some(times) = to_iattr(data_access_timestamp, data_modification_timestamp)? else {
+            return Ok(());
+        };
+        let follow = path_flags.contains(PathFlags::SYMLINK_FOLLOW);
+        self.walk(this, |host, start| {
+            vfs::do_utimes_path(host.wasi().cred(), &start, &path, follow, &times)
+        })
+    }
+
+    fn types_descriptor_link_at(
+        &mut self,
+        this: Descriptor,
+        old_path_flags: PathFlags,
+        old_path: String,
+        new_descriptor: Descriptor,
+        new_path: String,
+    ) -> Result<(), FsError> {
+        let follow = old_path_flags.contains(PathFlags::SYMLINK_FOLLOW);
+        let to = self.descriptor(new_descriptor)?;
+        self.walk(this, |host, from| {
+            let to = start_at(host.wasi().walk_guard(), || Ok(lock(&to)));
+            vfs::filename_linkat(host.wasi().cred(), &from, &old_path, &to, &new_path, follow)
+        })
+    }
+
+    fn types_descriptor_readlink_at(
+        &mut self,
+        this: Descriptor,
+        path: String,
+    ) -> Result<String, FsError> {
+        self.walk(this, |host, start| {
+            vfs::do_readlinkat(host.wasi().cred(), &start, &path)
+        })
+    }
+
+    /// Make a link at `new_path` pointing at `old_path`. A link to an
+    /// absolute path is refused once the start is found, as cap-std refuses
+    /// one beneath wasmtime's filesystem host, so no program outside the
+    /// guest follows it out of the Mount.
+    fn types_descriptor_symlink_at(
+        &mut self,
+        this: Descriptor,
+        old_path: String,
+        new_path: String,
+    ) -> Result<(), FsError> {
+        self.walk(this, |host, start| {
+            let start = || {
+                let start = start()?;
+                if old_path.starts_with('/') {
+                    Err(Errno::NotPermitted)
+                } else {
+                    Ok(start)
+                }
+            };
+            vfs::filename_symlinkat(host.wasi().cred(), &old_path, &start, &new_path)
         })
     }
 
