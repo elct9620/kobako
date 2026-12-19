@@ -50,9 +50,9 @@ pub(crate) enum Readiness {
     Inert,
 }
 
-/// How far above its preview2 handle a socket's `fileno` sits. A guest built
-/// for preview1 numbers its files through preview1, which never reaches this
-/// many, so no socket's number names a file.
+/// How far above its WASI 0.2 handle a socket's `fileno` sits. The guest
+/// numbers its files through wasi-libc, which never reaches this many, so no
+/// socket's number names a file.
 const SOCKET_FILENO_OFFSET: i64 = 1 << 20;
 
 /// What CRuby's `rb_io_t` keeps beside a socket: the read buffer, whose

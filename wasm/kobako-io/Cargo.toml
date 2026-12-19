@@ -7,9 +7,9 @@
 # kobako mruby guest. Pure
 # Rust over beni — the whole Ruby-level surface is defined through the
 # typed wrapper; no mrblib, no mrbc / RITE pipeline. kobako-free by
-# design: it reaches the host only through WASI, preview1 through
-# wasi-libc and the sockets through WASI 0.2, so any guest shell exporting
-# `cabi_realloc` can compose it.
+# design: it reaches the host only through WASI 0.2, files through
+# wasi-libc and the sockets through its own bindings, so any guest shell
+# exporting `cabi_realloc` can compose it.
 
 [package]
 name = "kobako-io"
@@ -29,8 +29,8 @@ beni = "0.31.0"
 # RFC 3986 parsing and component validation behind `URI`, as CRuby's
 # default parser follows RFC 3986; it depends on nothing.
 iri-string = { version = "0.7.15", default-features = false }
-# Generates the WASI 0.2 interfaces the guest imports from `wit/`, as
-# wasi-libc imports preview1. Its runtime is `wasi::rt`, not the `wit-bindgen`
+# Generates the WASI 0.2 interfaces the guest imports itself, beside
+# wasi-libc's. Its runtime is `wasi::rt`, not the `wit-bindgen`
 # crate's, so the Guest Binary exports only the ABI's own `cabi_realloc`.
 wit-bindgen-rust-macro = "0.64.0"
 # The flags types the WASI 0.2 interfaces carry, which the generated bindings

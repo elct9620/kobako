@@ -1,5 +1,5 @@
-//! The WASI 0.2 interfaces the guest imports as a core module, as wasi-libc
-//! imports preview1: one world, so each WIT resource has one Rust type.
+//! The WASI 0.2 interfaces the guest imports itself, beside wasi-libc's: one
+//! world, so each WIT resource has one Rust type.
 
 wit_bindgen_rust_macro::generate!({
     inline: "

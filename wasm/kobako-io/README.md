@@ -27,8 +27,8 @@ A `beni::Gem` installing the Ruby IO and File surface.
 Pure Rust over [beni](https://crates.io/crates/beni) — the whole
 Ruby-level surface is defined through the typed wrapper; no mrblib,
 no mrbc / RITE pipeline. The gem is kobako-free: it reaches the host
-only through WASI, preview1 through wasi-libc and the sockets and HTTP
-through WASI 0.2. Any guest shell exporting `cabi_realloc` can compose it.
+only through WASI 0.2, files through wasi-libc and the sockets and HTTP
+through its own bindings. Any guest shell exporting `cabi_realloc` can compose it.
 
 ## Usage
 

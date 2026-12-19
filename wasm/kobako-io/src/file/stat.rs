@@ -2,11 +2,10 @@
 //!
 //! It answers what a WASI `filestat` holds and wasi-libc passes on. It
 //! defines no method for the rest, so a script fails where it would otherwise
-//! read a wrong answer: wasi-libc fills in no owner or permission, a build
-//! for preview1 reaches a FIFO and a block device as no kind at all, the
-//! guest has no `Time` to give a time in, and the host shows every entry on
-//! one device. A build for WASI 0.2 asks `wasi:filesystem` for a kind
-//! wasi-libc's `stat` drops, so a FIFO there reads as itself.
+//! read a wrong answer: wasi-libc fills in no owner or permission, the guest
+//! has no `Time` to give a time in, and the host shows every entry on one
+//! device. The guest asks `wasi:filesystem` for a kind wasi-libc's `stat`
+//! drops, so a FIFO reads as itself.
 
 use std::ffi::CStr;
 use std::io;
@@ -52,7 +51,7 @@ impl Stat {
     }
 
     /// `File::Stat#ftype`'s name for the kind, which reads `"unknown"` where
-    /// none reaches the guest: a FIFO and a block device built for preview1.
+    /// none reaches the guest.
     fn ftype(self) -> &'static str {
         match self.mode & S_IFMT {
             S_IFREG => "file",
@@ -154,7 +153,6 @@ mod raw {
     /// The kind WASI 0.2 names for an entry wasi-libc's `stat` reports with
     /// none, as its `stat` has no case for a FIFO though `wasi:filesystem`
     /// names one; the guest asks the root preopen for it itself.
-    #[cfg(target_env = "p2")]
     mod dropped_kind {
         use std::ffi::CStr;
 
@@ -185,18 +183,6 @@ mod raw {
             };
             let stat = root.stat_at(flags, beneath_root).ok()?;
             Some(stat.type_ == DescriptorType::Fifo)
-        }
-    }
-
-    /// A build for preview1 has no code for a FIFO to ask for.
-    #[cfg(not(target_env = "p2"))]
-    mod dropped_kind {
-        use std::ffi::CStr;
-
-        use super::super::Stat;
-
-        pub(super) fn fill(stat: Stat, _path: &CStr, _follow: bool) -> Stat {
-            stat
         }
     }
 
@@ -276,9 +262,6 @@ pub(super) fn init(mrb: &Mrb, file: RClass) -> Result<(), Error> {
     stat.define_method(mrb, c"symlink?", beni::method!(stat_symlink_p, 0))?;
     stat.define_method(mrb, c"chardev?", beni::method!(stat_chardev_p, 0))?;
     stat.define_method(mrb, c"blockdev?", beni::method!(stat_blockdev_p, 0))?;
-    // A build for preview1 reads a FIFO as no kind, so `pipe?` could only
-    // answer it wrongly there.
-    #[cfg(not(target_env = "p1"))]
     stat.define_method(mrb, c"pipe?", beni::method!(stat_pipe_p, 0))?;
     stat.define_method(mrb, c"socket?", beni::method!(stat_socket_p, 0))?;
     // CRuby orders and equates reports by their modified time, which a guest
@@ -383,7 +366,6 @@ fn stat_chardev_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     Ok(Stat::of(mrb, self_)?.is(S_IFCHR))
 }
 
-#[cfg(not(target_env = "p1"))]
 fn stat_pipe_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     Ok(Stat::of(mrb, self_)?.is(S_IFIFO))
 }

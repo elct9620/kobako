@@ -1,5 +1,5 @@
 # Pin the Rust toolchain so local builds and CI stay byte-identical.
-# The wasm32-wasip1 crt1-command.o references __wasi_init_tp from 1.96 onward;
+# The wasm32-wasip2 crt1-command.o references __wasi_init_tp from 1.96 onward;
 # the vendored wasi-sdk's libc.a supplies that symbol, so the two move together.
 # Bump this in lockstep with the wasi-sdk version the Rakefile's Beni::Tasks
 # block pins (`rake beni:build` vendors it).
@@ -11,5 +11,5 @@
 [toolchain]
 channel = "1.98.0"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-wasip1"]
+targets = ["wasm32-wasip2"]
 profile = "minimal"
