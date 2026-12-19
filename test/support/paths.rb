@@ -20,9 +20,14 @@ module TestPaths
     File.expand_path(File.join(ROOT, *segments))
   end
 
-  # A built Guest Binary or other artifact under +data/+.
+  # Where the Guest Binaries the suite drives stand: +data/+, or the build
+  # under +data/<KOBAKO_TEST_GUEST>/+ one run of the suite drives in their
+  # place, as +rake test:wasip2+ drives the WASI 0.2 components.
+  GUEST_DIR = ["data", ENV.fetch("KOBAKO_TEST_GUEST", nil)].compact.freeze
+
+  # A built Guest Binary under the directory the suite drives.
   def data(name)
-    source("data", name)
+    source(*GUEST_DIR, name)
   end
 
   # A test fixture under +test/fixtures/+.

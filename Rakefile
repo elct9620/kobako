@@ -37,6 +37,15 @@ namespace :test do
     CargoOracle.build_all(File.join(__dir__, "crates", "kobako-parity"))
   end
 
+  # The same suite on the WASI 0.2 components in place of the core modules,
+  # every Guest Binary it drives moved at once; the gem itself still ships
+  # the core modules.
+  desc "Run the Ruby suite on the WASI 0.2 Guest Binaries (data/wasip2/)"
+  task :wasip2 do
+    ENV["KOBAKO_TEST_GUEST"] = "wasip2"
+    Rake::Task[:test].invoke
+  end
+
   desc "Run only the release-tooling suites (test/tasks/)."
   task :tasks do
     ruby "-Ilib", "-Itest", "-e", %(Dir["test/tasks/test_*.rb"].each { |f| require File.expand_path(f) })

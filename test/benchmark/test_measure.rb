@@ -11,11 +11,9 @@ class KobakoBenchMeasureTest < Minitest::Test
   include GuestGuard
 
   MEASURE = Kobako::Bench::Measure
-  ROOT = File.expand_path("../..", __dir__)
-
   # Samples as short as their iterations, so each row takes milliseconds.
   def setup
-    require_guest_binary(File.join(ROOT, "data", "kobako.wasm"), build: "rake wasm:build")
+    require_guest_binary(TestPaths.data("kobako.wasm"), build: "rake wasm:build")
     @duration = Kobako::Bench::Timing.run_duration
     Kobako::Bench::Timing.run_duration = 0
   end

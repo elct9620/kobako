@@ -12,10 +12,8 @@ class KobakoBenchFeaturesTest < Minitest::Test
 
   FEATURES = Kobako::Bench::Features
   WORKLOADS = Kobako::Bench::Workloads
-  DATA = File.expand_path("../../data", __dir__)
-
   def setup
-    require_guest_binary(File.join(DATA, "kobako.wasm"), build: "rake wasm:build")
+    require_guest_binary(TestPaths.data("kobako.wasm"), build: "rake wasm:build")
   end
 
   def test_a_preloaded_entry_point_counts_the_words_of_the_text_it_is_run_with
@@ -43,7 +41,7 @@ class KobakoBenchFeaturesTest < Minitest::Test
   end
 
   def test_the_regexp_and_json_scripts_answer_in_the_full_variant_what_cruby_answers
-    require_guest_binary(File.join(DATA, "kobako+full.wasm"), build: "rake wasm:build:full")
+    require_guest_binary(TestPaths.data("kobako+full.wasm"), build: "rake wasm:build:full")
     sandbox = FEATURES.full_sandbox(0)
 
     [FEATURES::MATCH, FEATURES::GENERATE, FEATURES::PARSE].each do |script|
