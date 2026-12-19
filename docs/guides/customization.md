@@ -238,6 +238,11 @@ fn hello(mrb: &Mrb, _self: Value, name: Value) -> Result<Value, beni::Error> {
 That is the whole of a gem. It ships no Ruby source and needs no `mrbc` pipeline, so
 the surface a guest sees is the one the Rust file registers.
 
+A gem reaching the host goes through wasi-libc, or Rust's `std` over it. Its files
+and sockets then share one descriptor table with `kobako-io`'s, so `IO.select` waits
+on either. Binding `wasi:*` directly adds only what wasi-libc cannot give, such as a
+bounded name lookup; a socket opened that way stands outside the table.
+
 ### Carrying Rust Data
 
 A class that carries Rust data rather than Ruby state is declared with
