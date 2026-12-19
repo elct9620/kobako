@@ -1,12 +1,15 @@
 //! The WASI 0.2 interfaces the guest imports itself, beside wasi-libc's: one
-//! world, so each WIT resource has one Rust type.
+//! world, so each WIT resource has one Rust type. A socket is wasi-libc's;
+//! the guest looks a name up itself, since wasi-libc's `getaddrinfo` waits
+//! without the limit `resolv_timeout` sets.
 
 wit_bindgen_rust_macro::generate!({
     inline: "
         package kobako:io;
 
         world guest {
-            include wasi:sockets/imports@0.2.12;
+            import wasi:sockets/instance-network@0.2.12;
+            import wasi:sockets/ip-name-lookup@0.2.12;
             include wasi:http/imports@0.2.12;
             import wasi:filesystem/preopens@0.2.12;
         }

@@ -14,9 +14,7 @@ use crate::errno::argument_error;
 use crate::wasi::wait_within;
 use crate::wasi::wasi::sockets::instance_network::instance_network;
 use crate::wasi::wasi::sockets::ip_name_lookup::resolve_addresses;
-use crate::wasi::wasi::sockets::network::{
-    ErrorCode, IpAddress, IpSocketAddress, Ipv4SocketAddress,
-};
+use crate::wasi::wasi::sockets::network::{ErrorCode, IpAddress};
 
 /// The words CRuby's `Errno` carries for a call on `host` and `port`, as
 /// `rsock_syserr_fail_host_port` inspects the host the script passed.
@@ -398,23 +396,4 @@ fn socket_s_unpack_sockaddr_in(mrb: &Mrb, _self: Value, sockaddr: Value) -> Resu
     answer.push(mrb, port.into_value(mrb))?;
     answer.push(mrb, mrb.str_new(ip.to_string().as_bytes())?.as_value())?;
     Ok(answer.as_value())
-}
-
-/// The `(ip, port)` an IPv4 socket address names, `None` for an IPv6 one.
-pub(super) fn ipv4_end_of(address: &IpSocketAddress) -> Option<(Ipv4Addr, u16)> {
-    match *address {
-        IpSocketAddress::Ipv4(Ipv4SocketAddress {
-            port,
-            address: (a, b, c, d),
-        }) => Some((Ipv4Addr::new(a, b, c, d), port)),
-        IpSocketAddress::Ipv6(_) => None,
-    }
-}
-
-/// `(ip, port)` as WASI names a socket address.
-pub(super) fn to_ip_socket_address((ip, port): (Ipv4Addr, u16)) -> IpSocketAddress {
-    IpSocketAddress::Ipv4(Ipv4SocketAddress {
-        port,
-        address: ip.octets().into(),
-    })
 }

@@ -85,12 +85,13 @@ class TestE2ENetworkSocketIo < Minitest::Test
 
   # @behavior NW-097
   # @behavior NW-230
-  def test_a_reset_stream_read_raises_econnreset
+  def test_a_reset_stream_read_raises_eio
     with_resetting_peer do |port, mock|
       value = loopback_sandbox(port, network: mock).eval(format(RESET_READ, port: port)).value
 
-      assert_equal "Errno::ECONNRESET", value,
-                   "TCPSocket#read from a server that resets the connection must raise Errno::ECONNRESET"
+      assert_equal "Errno::EIO", value,
+                   "TCPSocket#read from a server that resets the connection must raise Errno::EIO, as " \
+                   "wasi-libc maps a stream failure no filesystem code names"
     end
   end
 

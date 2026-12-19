@@ -1,64 +1,52 @@
-//! `UDPSocket` over `wasi:sockets/udp`. The guest only sends to a peer it
-//! names: a socket binds to any address on an ephemeral port, then streams
+//! `UDPSocket` over wasi-libc's UDP socket. The guest only sends to a peer
+//! it names: a socket binds to any address on an ephemeral port, then streams
 //! with the one peer a `connect` names, as Linux's connected UDP socket does.
 
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::net::{IpAddr, Ipv4Addr, Shutdown};
+use std::os::fd::{AsRawFd, RawFd};
 use std::task::Poll;
 
 use beni::prelude::*;
 use beni::{Error, IntoValue, Mrb, RClass, TryConvert, TypedData, Value};
 
-use super::address::{end_of, ends_of, ipv4_end_of, local_of, no_timeout, to_ip_socket_address};
+use super::address::{end_of, ends_of, local_of, no_timeout};
 use super::addrinfo::{IPPROTO_UDP, SOCK_DGRAM};
 use super::basic::{
     exception_option_of, ready_of, receive_past_buffer, send_args_of, IoState, PastBuffer,
     Readiness, ReceivedBytes, SocketIo, Wait,
 };
 use super::ip::local_end_of;
-use super::option::{set_udp_option, udp_option, Refusal};
-use super::{bind, family_of, to_error, AF_INET};
+use super::{family_of, sys, AF_INET};
+use crate::descriptors::Held;
 use crate::errno;
 use crate::io::Direction;
-use crate::wasi::wait_within;
-use crate::wasi::wasi::sockets::network::{ErrorCode, IpAddressFamily};
-use crate::wasi::wasi::sockets::udp::{
-    IncomingDatagramStream, OutgoingDatagram, OutgoingDatagramStream, UdpSocket,
-};
-use crate::wasi::wasi::sockets::udp_create_socket::create_udp_socket;
 
 /// A datagram received, and the end that sent it.
 type Datagram = (Vec<u8>, (Ipv4Addr, u16));
 
-/// The streams with one peer, dropped before their socket, as WASI asks of a
-/// child resource.
-struct Streams {
-    incoming: IncomingDatagramStream,
-    outgoing: OutgoingDatagramStream,
-    peer: (Ipv4Addr, u16),
-}
-
 struct OpenSocket {
-    streams: Option<Streams>,
-    socket: UdpSocket,
+    fd: Held,
+    /// The peer the last `connect` reached, as the guest named it.
+    peer: Option<(Ipv4Addr, u16)>,
     /// `shutdown` shut the sending side, so a send answers `EPIPE`. WASI 0.2
     /// names no shutdown for UDP, so the guest keeps it itself.
     send_shut: bool,
 }
 
 impl OpenSocket {
-    /// The streams a send reaches its peer through, or the `Errno` name that
-    /// refuses it: an address other than the peer first, as the socket hooks
-    /// judge before the protocol; then no peer, then a shut sending side, in
-    /// `udp_sendmsg`'s order. `names_peer` says whether the address a send
-    /// names is the peer, `None` when it names none.
-    fn streams_for_send(&self, names_peer: Option<bool>) -> Result<&Streams, &'static CStr> {
-        match (&self.streams, names_peer) {
+    /// Refuse a send with the `Errno` name Linux answers: an address other
+    /// than the peer first, as the socket hooks judge before the protocol;
+    /// then no peer, then a shut sending side, in `udp_sendmsg`'s order.
+    /// `names_peer` says whether the address a send names is the peer,
+    /// `None` when it names none.
+    fn ensure_sends(&self, names_peer: Option<bool>) -> Result<RawFd, &'static CStr> {
+        match (self.peer, names_peer) {
             (_, Some(false)) => Err(c"EACCES"),
             (None, _) => Err(c"EDESTADDRREQ"),
             _ if self.send_shut => Err(c"EPIPE"),
-            (Some(streams), _) => Ok(streams),
+            (Some(_), _) => Ok(self.fd.as_raw_fd()),
         }
     }
 }
@@ -108,8 +96,8 @@ impl SocketIo for Datagrams {
         wait: Wait,
         _call: Option<&str>,
     ) -> Result<Poll<usize>, Error> {
-        let poll = self.with(mrb, |open| match open.streams_for_send(None) {
-            Ok(streams) => send_datagram(mrb, streams, bytes.to_vec(), "write(2)", wait),
+        let poll = self.with(mrb, |open| match open.ensure_sends(None) {
+            Ok(fd) => send_datagram(mrb, fd, bytes, "write(2)", wait),
             Err(name) => Err(errno::error_alone(mrb, name)),
         })?;
         Ok(poll.map(|()| bytes.len()))
@@ -122,7 +110,7 @@ impl SocketIo for Datagrams {
     fn protocol_shutdown(&self, mrb: &Mrb, how: Shutdown) -> Result<(), Error> {
         self.with(mrb, |open| {
             open.send_shut |= how != Shutdown::Read;
-            match open.streams {
+            match open.peer {
                 Some(_) => Ok(()),
                 None => Err(errno::error_by_name(mrb, c"ENOTCONN", "shutdown(2)")),
             }
@@ -132,49 +120,33 @@ impl SocketIo for Datagrams {
     /// The socket's own end; one not bound yet answers the unspecified
     /// address.
     fn local_end(&self, mrb: &Mrb) -> Result<(Ipv4Addr, u16), Error> {
-        let local = self.with(mrb, |open| Ok(open.socket.local_address()))?;
-        local_end_of(mrb, local)
+        local_end_of(mrb, sys::local_end(self.fd(mrb)?))
     }
 
     fn peer_end(&self, mrb: &Mrb) -> Result<(Ipv4Addr, u16), Error> {
-        self.with(mrb, |open| match &open.streams {
-            Some(streams) => Ok(streams.peer),
+        self.with(mrb, |open| match open.peer {
+            Some(peer) => Ok(peer),
             None => Err(errno::error_by_name(mrb, c"ENOTCONN", "getpeername(2)")),
         })
-    }
-
-    fn option_of(&self, mrb: &Mrb, option: (i32, i32)) -> Result<Result<i32, Refusal>, Error> {
-        self.with(mrb, |open| Ok(udp_option(&open.socket, option)))
-    }
-
-    fn set_option(
-        &self,
-        mrb: &Mrb,
-        option: (i32, i32),
-        int: i32,
-    ) -> Result<Result<(), Refusal>, Error> {
-        self.with(mrb, |open| Ok(set_udp_option(&open.socket, option, int)))
     }
 
     fn kind(&self) -> (i32, i32) {
         (SOCK_DGRAM, IPPROTO_UDP)
     }
 
-    fn handle(&self, mrb: &Mrb) -> Result<u32, Error> {
-        self.with(mrb, |open| Ok(open.socket.handle()))
+    fn fd(&self, mrb: &Mrb) -> Result<RawFd, Error> {
+        self.with(mrb, |open| Ok(open.fd.as_raw_fd()))
     }
 
     /// A socket with no peer never reads and answers a write at once, as a
     /// write raises `Errno::EDESTADDRREQ` without waiting.
     fn protocol_readiness(&self, mrb: &Mrb, direction: Direction) -> Result<Readiness, Error> {
         self.with(mrb, |open| {
-            Ok(match (direction, &open.streams) {
-                (Direction::Read, Some(streams)) => {
-                    Readiness::Pending(streams.incoming.subscribe())
-                }
+            Ok(match (direction, open.peer) {
+                (Direction::Read, Some(_)) => Readiness::Pending(open.fd.as_raw_fd()),
                 (Direction::Read, None) => Readiness::Inert,
-                (Direction::Write, Some(streams)) if !open.send_shut => {
-                    Readiness::Pending(streams.outgoing.subscribe())
+                (Direction::Write, Some(_)) if !open.send_shut => {
+                    Readiness::Pending(open.fd.as_raw_fd())
                 }
                 (Direction::Write, _) => Readiness::Ready,
             })
@@ -247,12 +219,13 @@ fn udp_socket_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, E
             ));
         }
     }
-    let socket = create_udp_socket(IpAddressFamily::Ipv4)
-        .map_err(|code| to_error(mrb, code, "socket(2) - udp"))?;
+    let fd = sys::open_udp()
+        .map(Held::new)
+        .map_err(|err| errno::from_io(mrb, &err, "socket(2) - udp"))?;
     let datagrams = Datagrams {
         open: RefCell::new(Some(OpenSocket {
-            streams: None,
-            socket,
+            fd,
+            peer: None,
             send_shut: false,
         })),
         io: IoState::new(),
@@ -273,10 +246,7 @@ fn udp_socket_bind(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Result<
     ensure_open(mrb, self_)?;
     let (ip, port, call) = local_of(mrb, host, port)?;
     Datagrams::of(mrb, self_)?.with(mrb, |open| {
-        bind(&open.socket, (ip, port)).map_err(|code| match code {
-            ErrorCode::InvalidState => errno::error_by_name(mrb, c"EINVAL", &call),
-            code => to_error(mrb, code, &call),
-        })
+        sys::bind(open.fd.as_raw_fd(), (ip, port)).map_err(|err| errno::from_io(mrb, &err, &call))
     })?;
     Ok(0.into_value(mrb))
 }
@@ -284,34 +254,25 @@ fn udp_socket_bind(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Result<
 /// `connect(host, port)` streams with the peer `host` and `port` name, or the
 /// first address its name leads to the host lets it stream with, as CRuby's
 /// `udp_connect` tries each; the last refusal raises. It binds first if no
-/// bind came before, as Linux's autobind does; the host answers a socket
-/// bound already, by `bind` or an earlier `connect`, `invalid-state` and
-/// keeps its end.
+/// bind came before, as Linux's autobind does; a socket bound already, by
+/// `bind` or an earlier `connect`, keeps its end.
 fn udp_socket_connect(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Result<Value, Error> {
     ensure_open(mrb, self_)?;
     let (ips, port, call) = ends_of(mrb, host, port, &no_timeout, "connect(2)")?;
-    let error = |code| to_error(mrb, code, &call);
     Datagrams::of(mrb, self_)?.with(mrb, |open| {
-        match bind(&open.socket, (Ipv4Addr::UNSPECIFIED, 0)) {
-            Ok(()) | Err(ErrorCode::InvalidState) => {}
-            Err(code) => return Err(error(code)),
-        }
-        open.streams = None;
+        open.peer = None;
         let mut last = None;
         for ip in ips {
-            match open.socket.stream(Some(to_ip_socket_address((ip, port)))) {
-                Ok((incoming, outgoing)) => {
-                    open.streams = Some(Streams {
-                        incoming,
-                        outgoing,
-                        peer: (ip, port),
-                    });
+            match sys::connect(open.fd.as_raw_fd(), (ip, port)) {
+                Ok(()) => {
+                    open.peer = Some((ip, port));
                     return Ok(());
                 }
-                Err(code) => last = Some(code),
+                Err(err) => last = Some(err),
             }
         }
-        Err(error(last.expect("a peer names at least one address")))
+        let last = last.expect("a peer names at least one address");
+        Err(errno::from_io(mrb, &last, &call))
     })?;
     Ok(0.into_value(mrb))
 }
@@ -320,7 +281,7 @@ fn udp_socket_connect(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Resu
 /// waiting for room; `dest`, a `sockaddr` String or an `Addrinfo`, names an
 /// address as CRuby's `sendto` takes one, and `host` is looked up, its name
 /// keeping the address `connect` was given, so the peer is judged by
-/// address, as `wasi:sockets` compares one. One to another address raises
+/// address, as WASI 0.2's UDP compares one. One to another address raises
 /// `Errno::EACCES`, and one with no peer at all `Errno::EDESTADDRREQ`, as
 /// Linux's.
 fn udp_socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
@@ -349,57 +310,39 @@ fn udp_socket_send(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
         Some((ips, number, call)) => {
             let names_peer = Datagrams::of(mrb, self_)?.with(mrb, |open| {
                 Ok(open
-                    .streams
-                    .as_ref()
-                    .is_some_and(|streams| ips.iter().any(|ip| streams.peer == (*ip, number))))
+                    .peer
+                    .is_some_and(|peer| ips.iter().any(|ip| peer == (*ip, number))))
             })?;
             (Some(names_peer), call)
         }
         None => (None, call.to_string()),
     };
-    let len = data.len();
-    Datagrams::of(mrb, self_)?.with(mrb, |open| match open.streams_for_send(names_peer) {
-        Ok(streams) => send_datagram(mrb, streams, data, &call, Wait::Blocking).map(ready_of),
+    Datagrams::of(mrb, self_)?.with(mrb, |open| match open.ensure_sends(names_peer) {
+        Ok(fd) => send_datagram(mrb, fd, &data, &call, Wait::Blocking).map(ready_of),
         Err(name) => Err(errno::error_by_name(mrb, name, &call)),
     })?;
-    Ok(len.into_value(mrb))
+    Ok(data.len().into_value(mrb))
 }
 
-/// Send `data` to the peer `streams` reach, waiting for room unless `wait`
+/// Send `data` to the peer as one datagram, waiting for room unless `wait`
 /// does not wait.
 fn send_datagram(
     mrb: &Mrb,
-    streams: &Streams,
-    data: Vec<u8>,
+    fd: RawFd,
+    data: &[u8],
     call: &str,
     wait: Wait,
 ) -> Result<Poll<()>, Error> {
-    let datagram = [OutgoingDatagram {
-        data,
-        remote_address: None,
-    }];
-    let pollable = streams.outgoing.subscribe();
-    loop {
-        let sent = match streams.outgoing.check_send() {
-            Ok(0) => 0,
-            Ok(_) => streams
-                .outgoing
-                .send(&datagram)
-                .map_err(|code| to_error(mrb, code, call))?,
-            Err(code) => return Err(to_error(mrb, code, call)),
-        };
-        if sent > 0 {
-            return Ok(Poll::Ready(()));
-        }
-        if !wait_within(&pollable, wait.timeout()) {
-            return Ok(Poll::Pending);
-        }
+    match sys::send(fd, data, wait) {
+        Ok(_) => Ok(Poll::Ready(())),
+        Err(err) if errno::names(&err, c"EAGAIN") => Ok(Poll::Pending),
+        Err(err) => Err(errno::from_io(mrb, &err, call)),
     }
 }
 
-/// The next datagram `open` streams, cut to `maxlen`, and who sent it,
-/// waiting for one unless `wait` does not wait; with no peer nothing can
-/// arrive, so `call` raises `Errno::EACCES`.
+/// The next datagram `open` reads from its peer, cut to `maxlen`, and who
+/// sent it, waiting for one unless `wait` does not wait; with no peer
+/// nothing can arrive, so `call` raises `Errno::EACCES`.
 fn receive_from(
     mrb: &Mrb,
     open: &mut OpenSocket,
@@ -407,23 +350,13 @@ fn receive_from(
     call: &str,
     wait: Wait,
 ) -> Result<Poll<Datagram>, Error> {
-    let Some(streams) = &open.streams else {
+    let Some(peer) = open.peer else {
         return Err(errno::error_by_name(mrb, c"EACCES", call));
     };
-    let pollable = streams.incoming.subscribe();
-    loop {
-        match streams.incoming.receive(1) {
-            Ok(mut datagrams) if !datagrams.is_empty() => {
-                let datagram = datagrams.swap_remove(0);
-                let mut data = datagram.data;
-                data.truncate(maxlen);
-                let from = ipv4_end_of(&datagram.remote_address).unwrap_or(streams.peer);
-                return Ok(Poll::Ready((data, from)));
-            }
-            Ok(_) if !wait_within(&pollable, wait.timeout()) => return Ok(Poll::Pending),
-            Ok(_) => {}
-            Err(code) => return Err(to_error(mrb, code, call)),
-        }
+    match sys::receive(open.fd.as_raw_fd(), maxlen, wait) {
+        Ok((data, from)) => Ok(Poll::Ready((data, from.unwrap_or(peer)))),
+        Err(err) if errno::names(&err, c"EAGAIN") => Ok(Poll::Pending),
+        Err(err) => Err(errno::from_io(mrb, &err, call)),
     }
 }
 

@@ -1,18 +1,17 @@
 //! `IO.select`, which waits on any IO the guest holds, a file's and a
-//! socket's alike, as CRuby's `select(2)` takes every descriptor. A file is
-//! asked through wasi-libc's `poll`; a socket is waited on through
-//! `wasi:io/poll`, so its wait sleeps on the host until its peer moves it.
+//! socket's alike, as CRuby's `select(2)` takes every descriptor: each is
+//! asked through wasi-libc's `poll`, so a socket's wait sleeps on the host
+//! until its peer moves it.
 
 use beni::prelude::*;
 use beni::scan_args::scan_args;
 use beni::value::qnil;
 use beni::{Error, Integer, IntoValue, Mrb, RArray, RClass, Symbol, TryConvert, Value};
 use core::ffi::{c_int, c_short};
+use std::time::Duration;
 
 use crate::io::{time_interval_of, Direction};
 use crate::socket::Readiness;
-use crate::wasi::wasi::clocks::monotonic_clock::subscribe_duration;
-use crate::wasi::wasi::io::poll::{self as io_poll, Pollable};
 use crate::{descriptors, errno, socket};
 
 /// wasi-libc's `struct pollfd`.
@@ -46,16 +45,12 @@ pub(crate) fn init(mrb: &Mrb, io: RClass) -> Result<(), Error> {
     Ok(())
 }
 
-/// Ask files through wasi-libc's `poll` at most `timeout` milliseconds, `-1`
+/// Ask `fds` through wasi-libc's `poll` at most `timeout` milliseconds, `-1`
 /// without end.
-fn poll_fds(mrb: &Mrb, fds: &mut [PollFd], timeout: c_int) -> Result<(), Error> {
+fn poll_fds(fds: &mut [PollFd], timeout: c_int) -> std::io::Result<()> {
     // SAFETY: `fds` holds `fds.len()` initialised entries poll writes back.
     if unsafe { poll(fds.as_mut_ptr(), fds.len(), timeout) } < 0 {
-        return Err(errno::from_io(
-            mrb,
-            &std::io::Error::last_os_error(),
-            "select(2)",
-        ));
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
@@ -65,34 +60,56 @@ fn is_ready(fd: &PollFd) -> bool {
     fd.revents & (fd.events | POLLERR | POLLHUP) != 0
 }
 
-/// What a wait on one IO watches: a file's descriptor, or a socket's
-/// readiness.
-enum WaitTarget {
-    File(c_int),
-    Socket(Readiness),
+/// The events a wait for `direction` asks `poll` for.
+fn events_of(direction: Direction) -> c_short {
+    match direction {
+        Direction::Read => POLLRDNORM,
+        Direction::Write => POLLWRNORM,
+    }
+}
+
+/// Whether `fd` comes ready for `direction` within `limit`; no limit waits
+/// until it does.
+pub(crate) fn is_ready_within(
+    fd: c_int,
+    direction: Direction,
+    limit: Option<Duration>,
+) -> std::io::Result<bool> {
+    let mut request = [PollFd {
+        fd,
+        events: events_of(direction),
+        revents: 0,
+    }];
+    poll_fds(&mut request, millis_of(limit))?;
+    Ok(is_ready(&request[0]))
+}
+
+/// `limit` as poll's milliseconds, rounded up so a short one still waits;
+/// no limit is `-1`, which waits without end.
+fn millis_of(limit: Option<Duration>) -> c_int {
+    match limit {
+        Some(wait) => c_int::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(c_int::MAX),
+        None => -1,
+    }
 }
 
 /// Wait at most `timeout` milliseconds, `-1` without end, until any of
-/// `targets` is ready, answering which are. A file never waits on the host,
-/// so files alone are asked through wasi-libc's `poll`; beside a socket they
-/// are asked at once and the wait goes through `wasi:io/poll`, which holds
-/// the socket's pollable wasi-libc never sees. A socket that can never become ready waits as
-/// a clock with no end: a live clock lasts until the deadline, as Linux's
-/// blocks, and a hermetic one is due at once, as any clock without a
-/// host-side producer beside it is.
+/// `targets` is ready, answering which are. A socket that can never become
+/// ready waits as the longest clock `poll` takes: a live clock lasts until
+/// the deadline, as Linux's blocks, and a hermetic one is due at once, as
+/// any clock without a host-side producer beside it is.
 fn wait_any(
     mrb: &Mrb,
-    targets: &[(WaitTarget, c_short)],
+    targets: &[(Readiness, c_short)],
     timeout: c_int,
 ) -> Result<Vec<bool>, Error> {
     let mut ready = vec![false; targets.len()];
     let mut fds = Vec::new();
-    let mut pollables = Vec::new();
-    let mut has_socket = false;
+    let mut inert = false;
     for (i, (target, events)) in targets.iter().enumerate() {
-        has_socket |= matches!(target, WaitTarget::Socket(_));
         match target {
-            WaitTarget::File(fd) => fds.push((
+            Readiness::Ready => ready[i] = true,
+            Readiness::Pending(fd) => fds.push((
                 i,
                 PollFd {
                     fd: *fd,
@@ -100,35 +117,21 @@ fn wait_any(
                     revents: 0,
                 },
             )),
-            WaitTarget::Socket(Readiness::Ready) => ready[i] = true,
-            WaitTarget::Socket(Readiness::Pending(pollable)) => pollables.push((i, pollable)),
-            WaitTarget::Socket(Readiness::Inert) => {}
+            Readiness::Inert => inert = true,
         }
     }
-    if !fds.is_empty() || !has_socket {
-        let mut requests: Vec<PollFd> = fds.iter().map(|(_, fd)| *fd).collect();
-        poll_fds(mrb, &mut requests, if has_socket { 0 } else { timeout })?;
-        for ((i, _), fd) in fds.iter().zip(&requests) {
-            ready[*i] |= is_ready(fd);
-        }
-    }
-    let any_ready = ready.contains(&true);
-    if !has_socket || (any_ready && pollables.is_empty()) {
+    let timeout = match timeout {
+        _ if ready.contains(&true) => 0,
+        -1 if inert && fds.is_empty() => c_int::MAX,
+        timeout => timeout,
+    };
+    if fds.is_empty() && ready.contains(&true) {
         return Ok(ready);
     }
-    let clock = match (any_ready, timeout) {
-        (true, _) => Some(0),
-        (false, -1) if pollables.is_empty() => Some(u64::MAX),
-        (false, -1) => None,
-        (false, millis) => Some(u64::try_from(millis).unwrap_or(0) * 1_000_000),
-    }
-    .map(subscribe_duration);
-    let mut list: Vec<&Pollable> = pollables.iter().map(|(_, pollable)| *pollable).collect();
-    list.extend(clock.as_ref());
-    for fired in io_poll::poll(&list) {
-        if let Some((i, _)) = pollables.get(fired as usize) {
-            ready[*i] = true;
-        }
+    let mut requests: Vec<PollFd> = fds.iter().map(|(_, fd)| *fd).collect();
+    poll_fds(&mut requests, timeout).map_err(|err| errno::from_io(mrb, &err, "select(2)"))?;
+    for ((i, _), fd) in fds.iter().zip(&requests) {
+        ready[*i] |= is_ready(fd);
     }
     Ok(ready)
 }
@@ -248,7 +251,7 @@ fn wait_for(mrb: &Mrb, self_: Value, args: &[Value], event: i64) -> Result<Value
 
 /// What a wait on `io` watches for each of `events`, `IO::READABLE` and
 /// `IO::WRITABLE`, beside the bit it answers for.
-fn targets_of(mrb: &Mrb, io: Value, events: i64) -> Result<Vec<(i64, WaitTarget, c_short)>, Error> {
+fn targets_of(mrb: &Mrb, io: Value, events: i64) -> Result<Vec<(i64, Readiness, c_short)>, Error> {
     [(IO_READABLE, POLLRDNORM), (IO_WRITABLE, POLLWRNORM)]
         .into_iter()
         .filter(|(bit, _)| events & bit != 0)
@@ -260,10 +263,10 @@ fn targets_of(mrb: &Mrb, io: Value, events: i64) -> Result<Vec<(i64, WaitTarget,
 /// of those that came ready, 0 at the timeout.
 fn wait_for_ready(
     mrb: &Mrb,
-    targets: Vec<(i64, WaitTarget, c_short)>,
+    targets: Vec<(i64, Readiness, c_short)>,
     timeout: Option<Value>,
 ) -> Result<i64, Error> {
-    let (bits, targets): (Vec<i64>, Vec<(WaitTarget, c_short)>) = targets
+    let (bits, targets): (Vec<i64>, Vec<(Readiness, c_short)>) = targets
         .into_iter()
         .map(|(bit, target, poll)| (bit, (target, poll)))
         .unzip();
@@ -275,7 +278,7 @@ fn wait_for_ready(
         .fold(0, |mask, (bit, _)| mask | bit))
 }
 
-/// The way a wait for `events` watches a socket.
+/// The way a wait for `events` watches a socket, as `events_of` asks it.
 fn direction_of(events: c_short) -> Direction {
     match events {
         POLLRDNORM => Direction::Read,
@@ -285,9 +288,9 @@ fn direction_of(events: c_short) -> Direction {
 
 /// What a wait on `io` watches, refusing a stream not opened for the way it
 /// waits, as CRuby's `IOError` does: a captured stream only writes.
-fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<WaitTarget, Error> {
+fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<Readiness, Error> {
     if let Some(readiness) = socket::readiness_of(mrb, io, direction_of(events))? {
-        return Ok(WaitTarget::Socket(readiness));
+        return Ok(readiness);
     }
     let fd = crate::io::checked_fd(mrb, io, crate::stream::REACH_REFUSAL)?;
     let (opened, refusal) = match events {
@@ -301,7 +304,7 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<WaitTarget, E
         ),
     };
     if opened {
-        Ok(WaitTarget::File(fd))
+        Ok(Readiness::Pending(fd))
     } else {
         Err(errno::io_error(mrb, refusal))
     }
@@ -380,8 +383,8 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         .any(|w| w.events == POLLRDNORM && socket::holds_buffered(mrb, w.io));
     let timeout = if buffered { 0 } else { millis };
     // Every call into the script, a `fileno` it defined among them, runs
-    // before any socket subscribes, so none can drop a stream whose pollable
-    // is out, which the host would trap.
+    // before any socket is read for its descriptor, so a socket one closed
+    // raises `IOError` rather than poll a descriptor it gave back.
     let fds = watched_ios
         .iter()
         .map(|w| {
@@ -398,12 +401,8 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         .zip(fds)
         .map(|(w, fd)| {
             let target = match fd {
-                Some(fd) => WaitTarget::File(fd),
-                None => WaitTarget::Socket(socket::select_readiness_of(
-                    mrb,
-                    w.io,
-                    direction_of(w.events),
-                )?),
+                Some(fd) => Readiness::Pending(fd),
+                None => socket::select_readiness_of(mrb, w.io, direction_of(w.events))?,
             };
             Ok((target, w.events))
         })
@@ -431,14 +430,11 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     Ok(answer.as_value())
 }
 
-/// A timeout in seconds as poll's milliseconds, rounded up so a short one
-/// still waits; `nil` waits without end, as `-1` asks.
+/// A timeout in seconds as poll's milliseconds, as `millis_of` reads it;
+/// `nil` waits without end.
 fn to_millis(mrb: &Mrb, timeout: Option<Value>) -> Result<c_int, Error> {
     let Some(timeout) = timeout else {
         return Ok(-1);
     };
-    Ok(match time_interval_of(mrb, timeout)? {
-        Some(wait) => c_int::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(c_int::MAX),
-        None => -1,
-    })
+    Ok(millis_of(time_interval_of(mrb, timeout)?))
 }

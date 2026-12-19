@@ -532,6 +532,50 @@ impl SocketsHost for Invocation {
         }
     }
 
+    /// A Sandbox reaches its peers only outward, so no socket listens: every
+    /// listen is refused, as a WASI host denies what its policy forbids.
+    fn tcp_tcp_socket_start_listen(&mut self, this: TcpSocket) -> Result<(), SocketError> {
+        self.tcp_mut(this)?;
+        Err(ErrorCode::AccessDenied.into())
+    }
+
+    /// No listen ever starts, so none is in progress to finish.
+    fn tcp_tcp_socket_finish_listen(&mut self, this: TcpSocket) -> Result<(), SocketError> {
+        self.tcp_mut(this)?;
+        Err(ErrorCode::NotInProgress.into())
+    }
+
+    /// No socket listens, so none accepts, as `tcp.wit` answers a socket not
+    /// in the listening state.
+    fn tcp_tcp_socket_accept(
+        &mut self,
+        this: TcpSocket,
+    ) -> Result<(TcpSocket, InputStream, OutputStream), SocketError> {
+        self.tcp_mut(this)?;
+        Err(ErrorCode::InvalidState.into())
+    }
+
+    fn tcp_tcp_socket_is_listening(&mut self, this: TcpSocket) -> wasmtime::Result<bool> {
+        self.tcp_mut(this).map(|_| false)
+    }
+
+    /// A backlog is taken as wasmtime takes one ahead of a listen: zero is
+    /// refused, and only an unbound socket takes one. No socket listens, so
+    /// it changes nothing.
+    fn tcp_tcp_socket_set_listen_backlog_size(
+        &mut self,
+        this: TcpSocket,
+        value: u64,
+    ) -> Result<(), SocketError> {
+        let socket = self.tcp_mut(this)?;
+        match (value, socket.state) {
+            (0, _) => Err(ErrorCode::InvalidArgument.into()),
+            (_, TcpState::Unbound) => Ok(()),
+            (_, TcpState::Closed(code)) => Err(code.into()),
+            _ => Err(ErrorCode::InvalidState.into()),
+        }
+    }
+
     /// Waits on a connect under way whenever it is polled, and is ready
     /// otherwise, as wasmtime's socket pollable waits only on an operation in
     /// progress.
@@ -757,6 +801,19 @@ impl SocketsHost for Invocation {
             return Err(ErrorCode::InvalidState.into());
         }
         Ok(socket.socket.sock.getname(false)?.into())
+    }
+
+    /// The peer the socket's streams reach; a socket streaming with none
+    /// answers `invalid-state`, as wasmtime's answers one not connected.
+    fn udp_udp_socket_remote_address(
+        &mut self,
+        this: UdpSocket,
+    ) -> Result<IpSocketAddress, SocketError> {
+        let socket = self.udp_mut(this)?;
+        match socket.socket.sock.getname(true) {
+            Ok(peer) if socket.state.is_bound() => Ok(peer.into()),
+            _ => Err(ErrorCode::InvalidState.into()),
+        }
     }
 
     /// The hop limit, from the socket's own setting; a UDP socket takes an
@@ -2360,6 +2417,102 @@ mod tests {
             "local-address of a TCP socket still connecting must answer invalid-state, and \
              local-address and remote-address of one whose connect was refused the connect's \
              error, as wasmtime-wasi answers each"
+        );
+    }
+
+    // @behavior NW-283
+    #[test]
+    fn a_tcp_socket_never_listens() {
+        let mut guest = network_guest(
+            egress::Endpoint::new("127.0.0.1", 1)
+                .unwrap()
+                .with_protocol(egress::Protocol::Tcp),
+        );
+        let answers = (|| {
+            let tcp = guest
+                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .into_answer()?
+                .expect("a network makes a socket");
+            Ok::<_, wasmtime::Error>((
+                guest
+                    .tcp_tcp_socket_set_listen_backlog_size(tcp, 0)
+                    .into_answer()?,
+                guest
+                    .tcp_tcp_socket_set_listen_backlog_size(tcp, 128)
+                    .into_answer()?,
+                guest.tcp_tcp_socket_start_listen(tcp).into_answer()?,
+                guest.tcp_tcp_socket_finish_listen(tcp).into_answer()?,
+                guest.tcp_tcp_socket_accept(tcp).into_answer()?.err(),
+                guest.tcp_tcp_socket_is_listening(tcp)?,
+            ))
+        })()
+        .expect("each call answers");
+        assert_eq!(
+            answers,
+            (
+                Err(ErrorCode::InvalidArgument),
+                Ok(()),
+                Err(ErrorCode::AccessDenied),
+                Err(ErrorCode::NotInProgress),
+                Some(ErrorCode::InvalidState),
+                false
+            ),
+            "a TCP socket must take a nonzero backlog as wasmtime-wasi does, refuse a listen with \
+             access-denied, answer finish-listen not-in-progress and accept invalid-state, and \
+             never read as listening"
+        );
+    }
+
+    // @behavior NW-284
+    #[test]
+    fn a_udp_socket_answers_the_peer_it_streams_to_as_its_remote_end() {
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = peer.local_addr().unwrap().port();
+        let mut guest = network_guest(
+            egress::Endpoint::new("127.0.0.1", port)
+                .unwrap()
+                .with_protocol(egress::Protocol::Udp),
+        );
+        let answers = (|| {
+            let network = guest.instance_network_instance_network()?;
+            let udp = guest
+                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .into_answer()?
+                .expect("a network makes a socket");
+            let unbound = guest
+                .udp_udp_socket_remote_address(udp)
+                .into_answer()?
+                .err();
+            guest
+                .udp_udp_socket_start_bind(udp, network, ipv4((0, 0, 0, 0), 0))
+                .into_answer()?
+                .expect("an ephemeral bind is the implicit one");
+            guest
+                .udp_udp_socket_finish_bind(udp)
+                .into_answer()?
+                .expect("the bind settles");
+            let bound = guest
+                .udp_udp_socket_remote_address(udp)
+                .into_answer()?
+                .err();
+            guest
+                .udp_udp_socket_stream(udp, Some(ipv4((127, 0, 0, 1), port)))
+                .into_answer()?
+                .expect("the udp endpoint names the peer");
+            let streaming = guest.udp_udp_socket_remote_address(udp).into_answer()?.ok();
+            Ok::<_, wasmtime::Error>((unbound, bound, streaming))
+        })()
+        .expect("each call answers");
+        assert_eq!(
+            answers,
+            (
+                Some(ErrorCode::InvalidState),
+                Some(ErrorCode::InvalidState),
+                Some(ipv4((127, 0, 0, 1), port))
+            ),
+            "remote-address of a UDP socket must answer invalid-state unbound and bound, and the \
+             peer its streams reach once streaming, as wasmtime-wasi answers a socket with and \
+             without a peer"
         );
     }
 
@@ -4244,7 +4397,12 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 4] = [
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 5] = [
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]output-stream.blocking-write-and-flush",
+            "a_blocking_flush_after_the_send_side_shut_answers_closed",
+        ),
         (
             "wasi:http/types@0.2.12",
             "[method]request-options.connect-timeout",
