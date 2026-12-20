@@ -9,13 +9,15 @@ STOP_LOG_DIR="${STOP_LOG_DIR%/}/kobako-stop-hook"
 SUMMARY_LINES=80
 
 # The tree a gate judges: HEAD, every tracked change, and each untracked file
-# git would not ignore.
+# git would not ignore. A file gone or unreadable by the time it is hashed
+# counts as absent, as the gate's own tools would find it, rather than
+# stopping the hook.
 tree_key() {
   {
     git -C "$CLAUDE_PROJECT_DIR" rev-parse HEAD
     git -C "$CLAUDE_PROJECT_DIR" diff HEAD
     git -C "$CLAUDE_PROJECT_DIR" ls-files --others --exclude-standard -z |
-      (cd "$CLAUDE_PROJECT_DIR" && xargs -0 shasum 2>/dev/null)
+      (cd "$CLAUDE_PROJECT_DIR" && xargs -0 shasum 2>/dev/null || true)
   } | shasum | cut -d' ' -f1
 }
 
