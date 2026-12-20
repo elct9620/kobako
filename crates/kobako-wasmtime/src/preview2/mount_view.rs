@@ -17,13 +17,16 @@ use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::security::SecurityOperations;
+use wasmtime::component::Resource;
 use wasmtime::Store;
 
-use super::bindings::wasi_filesystem_types_0_2_12::{
-    Advice, Descriptor, DescriptorFlags, DescriptorStat, ErrorCode, NewTimestamp, OpenFlags,
-    PathFlags,
+use super::bindings::wasi::filesystem::preopens::Host as _;
+use super::bindings::wasi::filesystem::types::{
+    Advice, DescriptorFlags, DescriptorStat, ErrorCode, HostDescriptor as _,
+    HostDirectoryEntryStream as _, NewTimestamp, OpenFlags, PathFlags,
 };
-use super::bindings::FilesystemHost;
+use super::io::SharedFile;
+use super::table::again;
 use super::IntoAnswer;
 use crate::cache::load_engine;
 use crate::config::Config;
@@ -32,6 +35,21 @@ use crate::testing::{symlink, HostDir};
 use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 use crate::wasi::Wasi;
 use support::{contents, grant, host, AllowsAll, LinkedBeneath, Refuses};
+
+/// A descriptor the guest holds, by the handle it names the descriptor by in
+/// each call.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Descriptor(u32);
+
+impl Descriptor {
+    fn of(handle: &Resource<SharedFile>) -> Self {
+        Self(handle.rep())
+    }
+
+    fn handle(self) -> Resource<SharedFile> {
+        Resource::new_borrow(self.0)
+    }
+}
 
 /// One invocation's guest, handed `grants`, making its calls straight to the
 /// `wasi:filesystem` host as the guest's imports would.
@@ -84,8 +102,11 @@ impl Guest {
     /// The directories `wasi:filesystem/preopens` hands the guest, by name.
     fn preopens(&mut self) -> Vec<(Descriptor, String)> {
         self.host()
-            .preopens_get_directories()
+            .get_directories()
             .expect("the preopens must answer")
+            .iter()
+            .map(|(dir, name)| (Descriptor::of(dir), name.clone()))
+            .collect()
     }
 
     /// The guest's root, the one preopen a Mount gives it.
@@ -109,9 +130,10 @@ impl Guest {
         flags: DescriptorFlags,
     ) -> Result<Descriptor, ErrorCode> {
         self.host()
-            .types_descriptor_open_at(at, path_flags, path.to_owned(), open_flags, flags)
+            .open_at(at.handle(), path_flags, path.to_owned(), open_flags, flags)
             .into_answer()
             .expect("open-at must answer the guest")
+            .map(|file| Descriptor::of(&file))
     }
 
     /// Open `path` from the root, following links.
@@ -160,42 +182,42 @@ impl Guest {
         offset: u64,
     ) -> Result<(Vec<u8>, bool), ErrorCode> {
         self.host()
-            .types_descriptor_read(file, length, offset)
+            .read(file.handle(), length, offset)
             .into_answer()
             .expect("read must answer the guest")
     }
 
     fn write(&mut self, file: Descriptor, bytes: &[u8], offset: u64) -> Result<u64, ErrorCode> {
         self.host()
-            .types_descriptor_write(file, bytes.to_vec(), offset)
+            .write(file.handle(), bytes.to_vec(), offset)
             .into_answer()
             .expect("write must answer the guest")
     }
 
     fn set_size(&mut self, file: Descriptor, size: u64) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_set_size(file, size)
+            .set_size(file.handle(), size)
             .into_answer()
             .expect("set-size must answer the guest")
     }
 
     fn advise(&mut self, file: Descriptor, offset: u64, length: u64) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_advise(file, offset, length, Advice::Normal)
+            .advise(file.handle(), offset, length, Advice::Normal)
             .into_answer()
             .expect("advise must answer the guest")
     }
 
     fn sync(&mut self, file: Descriptor) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_sync(file)
+            .sync(file.handle())
             .into_answer()
             .expect("sync must answer the guest")
     }
 
     fn stat(&mut self, this: Descriptor) -> Result<DescriptorStat, ErrorCode> {
         self.host()
-            .types_descriptor_stat(this)
+            .stat(this.handle())
             .into_answer()
             .expect("stat must answer the guest")
     }
@@ -213,28 +235,28 @@ impl Guest {
         path: &str,
     ) -> Result<DescriptorStat, ErrorCode> {
         self.host()
-            .types_descriptor_stat_at(at, path_flags, path.to_owned())
+            .stat_at(at.handle(), path_flags, path.to_owned())
             .into_answer()
             .expect("stat-at must answer the guest")
     }
 
     fn create_directory_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_create_directory_at(at, path.to_owned())
+            .create_directory_at(at.handle(), path.to_owned())
             .into_answer()
             .expect("create-directory-at must answer the guest")
     }
 
     fn remove_directory_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_remove_directory_at(at, path.to_owned())
+            .remove_directory_at(at.handle(), path.to_owned())
             .into_answer()
             .expect("remove-directory-at must answer the guest")
     }
 
     fn unlink_file_at(&mut self, at: Descriptor, path: &str) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_unlink_file_at(at, path.to_owned())
+            .unlink_file_at(at.handle(), path.to_owned())
             .into_answer()
             .expect("unlink-file-at must answer the guest")
     }
@@ -247,7 +269,7 @@ impl Guest {
         to: &str,
     ) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_rename_at(at, from.to_owned(), to_at, to.to_owned())
+            .rename_at(at.handle(), from.to_owned(), to_at.handle(), to.to_owned())
             .into_answer()
             .expect("rename-at must answer the guest")
     }
@@ -255,7 +277,13 @@ impl Guest {
     /// Give what `from` names, following no link, the name `to`.
     fn link_at(&mut self, at: Descriptor, from: &str, to: &str) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_link_at(at, PathFlags::empty(), from.to_owned(), at, to.to_owned())
+            .link_at(
+                at.handle(),
+                PathFlags::empty(),
+                from.to_owned(),
+                at.handle(),
+                to.to_owned(),
+            )
             .into_answer()
             .expect("link-at must answer the guest")
     }
@@ -263,14 +291,14 @@ impl Guest {
     /// Make a link at `path` pointing at `target`.
     fn symlink_at(&mut self, at: Descriptor, target: &str, path: &str) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_symlink_at(at, target.to_owned(), path.to_owned())
+            .symlink_at(at.handle(), target.to_owned(), path.to_owned())
             .into_answer()
             .expect("symlink-at must answer the guest")
     }
 
     fn readlink_at(&mut self, at: Descriptor, path: &str) -> Result<String, ErrorCode> {
         self.host()
-            .types_descriptor_readlink_at(at, path.to_owned())
+            .readlink_at(at.handle(), path.to_owned())
             .into_answer()
             .expect("readlink-at must answer the guest")
     }
@@ -279,7 +307,7 @@ impl Guest {
     fn touch_at(&mut self, at: Descriptor, path: &str, now: bool) -> Result<(), ErrorCode> {
         let path = path.to_owned();
         self.host()
-            .types_descriptor_set_times_at(at, PathFlags::empty(), path, time(now), time(now))
+            .set_times_at(at.handle(), PathFlags::empty(), path, time(now), time(now))
             .into_answer()
             .expect("set-times-at must answer the guest")
     }
@@ -287,7 +315,7 @@ impl Guest {
     /// Set the times of `this` to now where `now`, or leave them.
     fn touch(&mut self, this: Descriptor, now: bool) -> Result<(), ErrorCode> {
         self.host()
-            .types_descriptor_set_times(this, time(now), time(now))
+            .set_times(this.handle(), time(now), time(now))
             .into_answer()
             .expect("set-times must answer the guest")
     }
@@ -296,13 +324,13 @@ impl Guest {
     fn list(&mut self, dir: Descriptor) -> Result<Vec<String>, ErrorCode> {
         let stream = self
             .host()
-            .types_descriptor_read_directory(dir)
+            .read_directory(dir.handle())
             .into_answer()
             .expect("read-directory must answer the guest")?;
         let mut names = Vec::new();
         while let Some(entry) = self
             .host()
-            .types_directory_entry_stream_read_directory_entry(stream)
+            .read_directory_entry(again(&stream))
             .into_answer()
             .expect("read-directory-entry must answer the guest")?
         {

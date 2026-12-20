@@ -9,14 +9,14 @@ use std::sync::Arc;
 use kobako_runtime::net::{LookupError, NameLookup, TcpSock, UdpSock};
 use kobako_runtime::Errno;
 
-use super::bindings::wasi_sockets_network_0_2_12::{
+use super::bindings::wasi::sockets::network::{
     ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4SocketAddress, Ipv6SocketAddress,
 };
 use super::io::{SharedFile, SocketFile};
 
 /// A UDP socket, its file made as the socket is, and where WASI's state
 /// machine has walked it.
-pub(crate) struct UdpSocket {
+pub struct UdpSocket {
     pub(crate) socket: SocketFile<UdpSock>,
     pub(crate) state: UdpState,
 }
@@ -41,11 +41,11 @@ impl UdpState {
 
 /// The one network a Sandbox's Grants make, as `instance-network` hands it
 /// out.
-pub(crate) struct Network;
+pub struct Network;
 
 /// A lookup, the file made for it as it starts, and how many of its
 /// addresses were handed out.
-pub(crate) struct ResolveAddressStream {
+pub struct ResolveAddressStream {
     pub(crate) lookup: Arc<NameLookup>,
     pub(crate) file: SharedFile,
     pub(crate) handed: usize,
@@ -54,21 +54,21 @@ pub(crate) struct ResolveAddressStream {
 /// An incoming datagram stream and the peer it was made with, the only one
 /// whose datagrams it hands out, as wasmtime keeps a stream's connected
 /// address.
-pub(crate) struct IncomingDatagramStream {
+pub struct IncomingDatagramStream {
     pub(crate) socket: SocketFile<UdpSock>,
     pub(crate) peer: Option<SocketAddr>,
 }
 
 /// An outgoing datagram stream, and how many datagrams its last `check-send`
 /// permitted, as wasmtime keeps the permit a send spends.
-pub(crate) struct OutgoingDatagramStream {
+pub struct OutgoingDatagramStream {
     pub(crate) socket: SocketFile<UdpSock>,
     pub(crate) permit: u64,
 }
 
 /// A TCP socket, its file made as the socket is, and where WASI's state
 /// machine has walked it.
-pub(crate) struct TcpSocket {
+pub struct TcpSocket {
     pub(crate) socket: SocketFile<TcpSock>,
     pub(crate) state: TcpState,
     /// The end of the input stream a connect hands out, which a shutdown of

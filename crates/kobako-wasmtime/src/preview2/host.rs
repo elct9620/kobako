@@ -5,6 +5,7 @@
 //! its network stack. The clock subscriptions, the streams, and `poll` wait
 //! on the runtime's wait primitive.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::net::{Shutdown, SocketAddr};
 use std::sync::atomic::Ordering;
@@ -18,30 +19,34 @@ use kobako_runtime::net::{
 use kobako_runtime::vfs::PollMask;
 use kobako_runtime::wait::{do_poll, PollTable};
 use kobako_runtime::Errno;
+use wasmtime::component::Resource;
 
-use super::bindings::wasi_clocks_monotonic_clock_0_2_12 as monotonic_clock;
-use super::bindings::wasi_clocks_wall_clock_0_2_12 as wall_clock;
-use super::bindings::wasi_io_error_0_2_12::Error;
-use super::bindings::wasi_io_poll_0_2_12::Pollable;
-use super::bindings::wasi_io_streams_0_2_12::{self as streams, InputStream, OutputStream};
-use super::bindings::wasi_sockets_ip_name_lookup_0_2_12::ResolveAddressStream;
-use super::bindings::wasi_sockets_network_0_2_12::{
-    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Network,
+use super::bindings::wasi::clocks::{monotonic_clock, timezone, wall_clock};
+use super::bindings::wasi::io::{error, poll, streams};
+use super::bindings::wasi::random::{insecure, insecure_seed, random};
+use super::bindings::wasi::sockets::network::{
+    self, ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress,
 };
-use super::bindings::wasi_sockets_tcp_0_2_12::{ShutdownType, TcpSocket};
-use super::bindings::wasi_sockets_udp_0_2_12::{
-    IncomingDatagram, IncomingDatagramStream, OutgoingDatagram, OutgoingDatagramStream, UdpSocket,
+use super::bindings::wasi::sockets::tcp::{self, ShutdownType};
+use super::bindings::wasi::sockets::udp::{self, IncomingDatagram, OutgoingDatagram};
+use super::bindings::wasi::sockets::{
+    instance_network, ip_name_lookup, tcp_create_socket, udp_create_socket,
 };
-use super::bindings::{ClocksHost, IoHost, RandomHost, SocketsHost};
 use super::error::{SocketError, StreamError};
-use super::io::{self, EndingStream, SharedFile, SocketFile, Stream};
-use super::sockets::{self, TcpState, UdpState};
+use super::io::{
+    self, EndingStream, Error, InputStream, OutputStream, Pollable, SharedFile, SocketFile, Stream,
+};
+use super::sockets::{
+    self, IncomingDatagramStream, Network, OutgoingDatagramStream, ResolveAddressStream, TcpSocket,
+    TcpState, UdpSocket, UdpState,
+};
 use super::sockets::{
     is_valid_unicast_address, to_asked_size, to_buffer_size, to_hop_limit, to_keepalive_secs,
     to_remote_addr, to_socket_addr,
 };
 use super::table;
 use super::to_nanos;
+use super::unoffered;
 use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
 use crate::trap::fatal_signal_trap;
@@ -67,7 +72,7 @@ enum BindStanding {
 impl Invocation {
     /// A pollable on the guest's own clocks, `nanos` of host time from now;
     /// the wait holding it decides when it is due.
-    fn subscribe_clock(&mut self, nanos: u64) -> wasmtime::Result<Pollable> {
+    fn subscribe_clock(&mut self, nanos: u64) -> wasmtime::Result<Resource<Pollable>> {
         self.table_mut().push(io::Pollable::Clock {
             at: Instant::now() + Duration::from_nanos(nanos),
         })
@@ -79,7 +84,7 @@ impl Invocation {
 
     /// What `opt` reads of the TCP socket `this`, in a state that takes an
     /// option.
-    fn tcp_option(&mut self, this: TcpSocket, opt: SockOpt) -> Result<u32, SocketError> {
+    fn tcp_option(&mut self, this: &Resource<TcpSocket>, opt: SockOpt) -> Result<u32, SocketError> {
         let socket = self.tcp_mut(this)?;
         socket.state.ensure_takes_options()?;
         Ok(socket.socket.sock.getsockopt(opt)?)
@@ -89,7 +94,7 @@ impl Invocation {
     /// an option.
     fn set_tcp_option(
         &mut self,
-        this: TcpSocket,
+        this: &Resource<TcpSocket>,
         opt: SockOpt,
         value: u32,
     ) -> Result<(), SocketError> {
@@ -103,7 +108,7 @@ impl Invocation {
     /// reads the socket before the size.
     fn set_tcp_buffer_size(
         &mut self,
-        this: TcpSocket,
+        this: &Resource<TcpSocket>,
         opt: SockOpt,
         value: u64,
     ) -> Result<(), SocketError> {
@@ -115,14 +120,14 @@ impl Invocation {
 
     /// What `opt` reads of the UDP socket `this`, which takes an option in
     /// any state, as wasmtime's does.
-    fn udp_option(&mut self, this: UdpSocket, opt: SockOpt) -> Result<u32, SocketError> {
+    fn udp_option(&mut self, this: &Resource<UdpSocket>, opt: SockOpt) -> Result<u32, SocketError> {
         Ok(self.udp_mut(this)?.socket.sock.getsockopt(opt)?)
     }
 
     /// Set `opt` of the UDP socket `this` to `value`.
     fn set_udp_option(
         &mut self,
-        this: UdpSocket,
+        this: &Resource<UdpSocket>,
         opt: SockOpt,
         value: u32,
     ) -> Result<(), SocketError> {
@@ -191,12 +196,12 @@ impl Invocation {
     /// sockets disallowed answers; past the open file limit
     /// `new-socket-limit`, once the socket was made, as wasmtime pushes the
     /// socket it made.
-    fn create_socket<S: ProtoOps + 'static, H: table::Handle>(
+    fn create_socket<S: ProtoOps + 'static, T: Any + Send>(
         &mut self,
         family: IpAddressFamily,
         create: impl FnOnce(&Namespace, AddressFamily) -> Result<Arc<S>, Errno>,
-        resource: impl FnOnce(SocketFile<S>) -> H::Host,
-    ) -> Result<H, SocketError> {
+        resource: impl FnOnce(SocketFile<S>) -> T,
+    ) -> Result<Resource<T>, SocketError> {
         if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::AccessDenied.into());
         }
@@ -215,12 +220,12 @@ impl Invocation {
 
     /// A pollable ready once `file`'s poll finds `mask`, a child `parent` must
     /// outlive, as every pollable on a resource is.
-    pub(super) fn subscribe_file(
+    pub(super) fn subscribe_file<P: 'static>(
         &mut self,
         file: SharedFile,
         mask: PollMask,
-        parent: impl table::Handle,
-    ) -> wasmtime::Result<Pollable> {
+        parent: &Resource<P>,
+    ) -> wasmtime::Result<Resource<Pollable>> {
         self.table_mut()
             .push_child(io::Pollable::File(file, mask), parent)
     }
@@ -256,16 +261,19 @@ impl Invocation {
         )?)
     }
 
-    fn tcp_mut(&mut self, handle: TcpSocket) -> wasmtime::Result<&mut sockets::TcpSocket> {
+    fn tcp_mut(&mut self, handle: &Resource<TcpSocket>) -> wasmtime::Result<&mut TcpSocket> {
         self.table_mut().get_mut(handle)
     }
 
-    fn udp_mut(&mut self, handle: UdpSocket) -> wasmtime::Result<&mut sockets::UdpSocket> {
+    fn udp_mut(&mut self, handle: &Resource<UdpSocket>) -> wasmtime::Result<&mut UdpSocket> {
         self.table_mut().get_mut(handle)
     }
 
     /// The permit an outgoing datagram stream's last `check-send` gave.
-    fn permit_mut(&mut self, stream: OutgoingDatagramStream) -> wasmtime::Result<&mut u64> {
+    fn permit_mut(
+        &mut self,
+        stream: &Resource<OutgoingDatagramStream>,
+    ) -> wasmtime::Result<&mut u64> {
         Ok(&mut self.table_mut().get_mut(stream)?.permit)
     }
 
@@ -300,7 +308,11 @@ impl Invocation {
     /// before a write of nothing answers so before any wait. A stream that
     /// closed once every byte was taken answers success, as
     /// wasmtime-wasi-io's does; a failure still answers.
-    fn write_and_flush(&mut self, this: OutputStream, contents: &[u8]) -> Result<(), StreamError> {
+    fn write_and_flush(
+        &mut self,
+        this: &Resource<OutputStream>,
+        contents: &[u8],
+    ) -> Result<(), StreamError> {
         self.within_open(this, |host| {
             let stream = host.table_mut().get(this)?.stream.clone();
             let mut rest = contents;
@@ -321,7 +333,7 @@ impl Invocation {
 
     /// What an output stream's pollable waits on: the stream, its flush, and
     /// whether it closed.
-    fn output_pollable(&mut self, this: OutputStream) -> wasmtime::Result<io::Pollable> {
+    fn output_pollable(&mut self, this: &Resource<OutputStream>) -> wasmtime::Result<io::Pollable> {
         let output = self.table_mut().get(this)?;
         Ok(io::Pollable::Output(
             output.stream.clone(),
@@ -333,15 +345,11 @@ impl Invocation {
     /// `call` on a stream still open: one closed answers `closed`, and a call
     /// that fails or answers `closed` closes it, as `io.wit` has every
     /// operation past `last-operation-failed` answer `closed`.
-    fn within_open<H, T>(
+    fn within_open<S: EndingStream + 'static, T>(
         &mut self,
-        this: H,
+        this: &Resource<S>,
         call: impl FnOnce(&mut Self) -> Result<T, StreamError>,
-    ) -> Result<T, StreamError>
-    where
-        H: table::Handle,
-        H::Host: EndingStream,
-    {
+    ) -> Result<T, StreamError> {
         if self.table_mut().get(this)?.closed().load(Ordering::Acquire) {
             return Err(StreamError::Closed);
         }
@@ -356,34 +364,40 @@ impl Invocation {
     }
 }
 
-impl SocketsHost for Invocation {
-    fn network_convert_error_code(&mut self, err: SocketError) -> wasmtime::Result<ErrorCode> {
+impl network::Host for Invocation {
+    fn convert_error_code(&mut self, err: SocketError) -> wasmtime::Result<ErrorCode> {
         err.downcast()
-    }
-
-    fn instance_network_instance_network(&mut self) -> wasmtime::Result<Network> {
-        self.table_mut().push(sockets::Network)
-    }
-
-    fn network_network_drop(&mut self, handle: Network) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
     }
 
     /// The error code a stream's failure maps to, as a socket call's would,
     /// so the guest reads it without parsing `to-debug-string`.
-    fn network_network_error_code(&mut self, err: Error) -> wasmtime::Result<Option<ErrorCode>> {
-        let err = &self.table_mut().get(err)?.0;
+    fn network_error_code(&mut self, err: Resource<Error>) -> wasmtime::Result<Option<ErrorCode>> {
+        let err = &self.table_mut().get(&err)?.0;
         Ok(Some(err.into()))
     }
+}
 
+impl network::HostNetwork for Invocation {
+    fn drop(&mut self, handle: Resource<Network>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
+    }
+}
+
+impl instance_network::Host for Invocation {
+    fn instance_network(&mut self) -> wasmtime::Result<Resource<Network>> {
+        self.table_mut().push(Network)
+    }
+}
+
+impl ip_name_lookup::Host for Invocation {
     /// A lookup of `name`, answered through the stream it hands out. Without an
     /// egress Grant no resolver answers, as WASI's `permanent-resolver-failure`
     /// says of a host without one.
-    fn ip_name_lookup_resolve_addresses(
+    fn resolve_addresses(
         &mut self,
-        _network: Network,
+        _network: Resource<Network>,
         name: String,
-    ) -> Result<ResolveAddressStream, SocketError> {
+    ) -> Result<Resource<ResolveAddressStream>, SocketError> {
         if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::PermanentResolverFailure.into());
         }
@@ -401,15 +415,17 @@ impl SocketsHost for Invocation {
             },
         ))
     }
+}
 
+impl ip_name_lookup::HostResolveAddressStream for Invocation {
     /// The name's virtual addresses one by one, in the order its lookup
     /// answered, then the end; a lookup still under way answers
     /// `would-block`.
-    fn ip_name_lookup_resolve_address_stream_resolve_next_address(
+    fn resolve_next_address(
         &mut self,
-        this: ResolveAddressStream,
+        this: Resource<ResolveAddressStream>,
     ) -> Result<Option<IpAddress>, SocketError> {
-        let stream = self.table_mut().get(this)?;
+        let stream = self.table_mut().get(&this)?;
         let (lookup, handed) = (stream.lookup.clone(), stream.handed);
         let all = match self
             .wasi()
@@ -423,32 +439,31 @@ impl SocketsHost for Invocation {
         let Some(at) = all.get(handed) else {
             return Ok(None);
         };
-        self.table_mut().get_mut(this)?.handed = handed + 1;
+        self.table_mut().get_mut(&this)?.handed = handed + 1;
         Ok(Some((*at).into()))
     }
 
-    fn ip_name_lookup_resolve_address_stream_subscribe(
+    fn subscribe(
         &mut self,
-        this: ResolveAddressStream,
-    ) -> wasmtime::Result<Pollable> {
-        let file = self.table_mut().get(this)?.file.clone();
-        self.subscribe_file(file, PollMask::IN, this)
+        this: Resource<ResolveAddressStream>,
+    ) -> wasmtime::Result<Resource<Pollable>> {
+        let file = self.table_mut().get(&this)?.file.clone();
+        self.subscribe_file(file, PollMask::IN, &this)
     }
 
-    fn ip_name_lookup_resolve_address_stream_drop(
-        &mut self,
-        handle: ResolveAddressStream,
-    ) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<ResolveAddressStream>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl tcp_create_socket::Host for Invocation {
     /// Without an egress Grant no socket is made, answered `access-denied` as
     /// wasmtime-wasi's host with sockets disallowed answers; a family the
     /// runtime makes no socket of answers `not-supported`.
-    fn tcp_create_socket_create_tcp_socket(
+    fn create_tcp_socket(
         &mut self,
         address_family: IpAddressFamily,
-    ) -> Result<TcpSocket, SocketError> {
+    ) -> Result<Resource<TcpSocket>, SocketError> {
         self.create_socket(address_family, TcpSock::create, |socket| {
             sockets::TcpSocket {
                 socket,
@@ -457,25 +472,26 @@ impl SocketsHost for Invocation {
             }
         })
     }
+}
 
+impl tcp::Host for Invocation {}
+
+impl tcp::HostTcpSocket for Invocation {
     /// The family the socket was made for, as Linux's `SO_DOMAIN` reads it.
-    fn tcp_tcp_socket_address_family(
-        &mut self,
-        this: TcpSocket,
-    ) -> wasmtime::Result<IpAddressFamily> {
-        Ok(self.table_mut().get(this)?.socket.family)
+    fn address_family(&mut self, this: Resource<TcpSocket>) -> wasmtime::Result<IpAddressFamily> {
+        Ok(self.table_mut().get(&this)?.socket.family)
     }
 
     /// A bind the socket hooks pass, as `tcp-socket.start-bind` asks; the
     /// host socket takes its own address as it connects, so a bind settles
     /// at once.
-    fn tcp_tcp_socket_start_bind(
+    fn start_bind(
         &mut self,
-        this: TcpSocket,
-        _network: Network,
+        this: Resource<TcpSocket>,
+        _network: Resource<Network>,
         local_address: IpSocketAddress,
     ) -> Result<(), SocketError> {
-        let socket = self.tcp_mut(this)?;
+        let socket = self.tcp_mut(&this)?;
         let standing = match socket.state {
             TcpState::Unbound => BindStanding::Unbound,
             state if state.is_in_progress() => BindStanding::Busy,
@@ -489,12 +505,12 @@ impl SocketsHost for Invocation {
             standing,
             is_valid_unicast_address,
         )?;
-        self.tcp_mut(this)?.state = TcpState::Binding;
+        self.tcp_mut(&this)?.state = TcpState::Binding;
         Ok(())
     }
 
-    fn tcp_tcp_socket_finish_bind(&mut self, this: TcpSocket) -> Result<(), SocketError> {
-        let socket = self.tcp_mut(this)?;
+    fn finish_bind(&mut self, this: Resource<TcpSocket>) -> Result<(), SocketError> {
+        let socket = self.tcp_mut(&this)?;
         if socket.state != TcpState::Binding {
             return Err(ErrorCode::NotInProgress.into());
         }
@@ -505,13 +521,13 @@ impl SocketsHost for Invocation {
     /// A connect passes the Invocation's namespace on what the guest named,
     /// which dials that exact address without blocking, so this answers at
     /// once.
-    fn tcp_tcp_socket_start_connect(
+    fn start_connect(
         &mut self,
-        this: TcpSocket,
-        _network: Network,
+        this: Resource<TcpSocket>,
+        _network: Resource<Network>,
         remote_address: IpSocketAddress,
     ) -> Result<(), SocketError> {
-        let socket = self.tcp_mut(this)?;
+        let socket = self.tcp_mut(&this)?;
         match socket.state {
             TcpState::Unbound | TcpState::Bound => {}
             state if state.is_in_progress() => return Err(ErrorCode::ConcurrencyConflict.into()),
@@ -526,10 +542,10 @@ impl SocketsHost for Invocation {
         // checks permission and dials, and then closes the socket. A full
         // connection count is refused at once, as `would-block` from
         // `finish-connect` would read as a connect still under way.
-        self.tcp_mut(this)?.state = match self.wasi().connect(sock.as_ref(), Some(addr)) {
+        self.tcp_mut(&this)?.state = match self.wasi().connect(sock.as_ref(), Some(addr)) {
             Ok(()) => TcpState::Connecting,
             Err(Errno::WouldBlock) => {
-                self.tcp_mut(this)?.state = TcpState::Closed(ErrorCode::WouldBlock);
+                self.tcp_mut(&this)?.state = TcpState::Closed(ErrorCode::WouldBlock);
                 return Err(ErrorCode::WouldBlock.into());
             }
             Err(err) => TcpState::ConnectFailed((&err).into()),
@@ -540,11 +556,11 @@ impl SocketsHost for Invocation {
     /// The streams of a connect that landed, as WASI hands them out once; one
     /// still under way answers `would-block`, and a failed one closes the
     /// socket.
-    fn tcp_tcp_socket_finish_connect(
+    fn finish_connect(
         &mut self,
-        this: TcpSocket,
-    ) -> Result<(InputStream, OutputStream), SocketError> {
-        let socket = self.tcp_mut(this)?;
+        this: Resource<TcpSocket>,
+    ) -> Result<(Resource<InputStream>, Resource<OutputStream>), SocketError> {
+        let socket = self.tcp_mut(&this)?;
         let outcome = match socket.state {
             TcpState::Connecting => socket.socket.sock.take_connect_outcome(),
             TcpState::ConnectFailed(code) => {
@@ -556,21 +572,21 @@ impl SocketsHost for Invocation {
         let (socket, input_closed) = (socket.socket.clone(), socket.input_closed.clone());
         match outcome {
             Ok(()) => {
-                self.tcp_mut(this)?.state = TcpState::Connected;
+                self.tcp_mut(&this)?.state = TcpState::Connected;
                 let stream = Stream::Socket(socket);
                 let input = self.table_mut().push_child(
                     io::InputStream::with_closed(stream.clone(), input_closed),
-                    this,
+                    &this,
                 )?;
                 let output = self
                     .table_mut()
-                    .push_child(io::OutputStream::new(stream), this)?;
+                    .push_child(io::OutputStream::new(stream), &this)?;
                 Ok((input, output))
             }
             Err(Errno::WouldBlock) => Err(ErrorCode::WouldBlock.into()),
             Err(err) => {
                 let code = ErrorCode::from(&err);
-                self.tcp_mut(this)?.state = TcpState::Closed(code);
+                self.tcp_mut(&this)?.state = TcpState::Closed(code);
                 Err(code.into())
             }
         }
@@ -578,40 +594,47 @@ impl SocketsHost for Invocation {
 
     /// A Sandbox reaches its peers only outward, so no socket listens: every
     /// listen is refused, as a WASI host denies what its policy forbids.
-    fn tcp_tcp_socket_start_listen(&mut self, this: TcpSocket) -> Result<(), SocketError> {
-        self.tcp_mut(this)?;
+    fn start_listen(&mut self, this: Resource<TcpSocket>) -> Result<(), SocketError> {
+        self.tcp_mut(&this)?;
         Err(ErrorCode::AccessDenied.into())
     }
 
     /// No listen ever starts, so none is in progress to finish.
-    fn tcp_tcp_socket_finish_listen(&mut self, this: TcpSocket) -> Result<(), SocketError> {
-        self.tcp_mut(this)?;
+    fn finish_listen(&mut self, this: Resource<TcpSocket>) -> Result<(), SocketError> {
+        self.tcp_mut(&this)?;
         Err(ErrorCode::NotInProgress.into())
     }
 
     /// No socket listens, so none accepts, as `tcp.wit` answers a socket not
     /// in the listening state.
-    fn tcp_tcp_socket_accept(
+    fn accept(
         &mut self,
-        this: TcpSocket,
-    ) -> Result<(TcpSocket, InputStream, OutputStream), SocketError> {
-        self.tcp_mut(this)?;
+        this: Resource<TcpSocket>,
+    ) -> Result<
+        (
+            Resource<TcpSocket>,
+            Resource<InputStream>,
+            Resource<OutputStream>,
+        ),
+        SocketError,
+    > {
+        self.tcp_mut(&this)?;
         Err(ErrorCode::InvalidState.into())
     }
 
-    fn tcp_tcp_socket_is_listening(&mut self, this: TcpSocket) -> wasmtime::Result<bool> {
-        self.tcp_mut(this).map(|_| false)
+    fn is_listening(&mut self, this: Resource<TcpSocket>) -> wasmtime::Result<bool> {
+        self.tcp_mut(&this).map(|_| false)
     }
 
     /// A backlog is taken as wasmtime takes one ahead of a listen: zero is
     /// refused, and only an unbound socket takes one. No socket listens, so
     /// it changes nothing.
-    fn tcp_tcp_socket_set_listen_backlog_size(
+    fn set_listen_backlog_size(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
-        let socket = self.tcp_mut(this)?;
+        let socket = self.tcp_mut(&this)?;
         match (value, socket.state) {
             (0, _) => Err(ErrorCode::InvalidArgument.into()),
             (_, TcpState::Unbound) => Ok(()),
@@ -623,18 +646,18 @@ impl SocketsHost for Invocation {
     /// Waits on a connect under way whenever it is polled, and is ready
     /// otherwise, as wasmtime's socket pollable waits only on an operation in
     /// progress.
-    fn tcp_tcp_socket_subscribe(&mut self, this: TcpSocket) -> wasmtime::Result<Pollable> {
-        let socket = self.tcp_mut(this)?.socket.clone();
+    fn subscribe(&mut self, this: Resource<TcpSocket>) -> wasmtime::Result<Resource<Pollable>> {
+        let socket = self.tcp_mut(&this)?.socket.clone();
         self.table_mut()
-            .push_child(io::Pollable::TcpSocket(socket), this)
+            .push_child(io::Pollable::TcpSocket(socket), &this)
     }
 
-    fn tcp_tcp_socket_shutdown(
+    fn shutdown(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         shutdown_type: ShutdownType,
     ) -> Result<(), SocketError> {
-        let socket = self.tcp_mut(this)?;
+        let socket = self.tcp_mut(&this)?;
         if socket.state != TcpState::Connected {
             return Err(ErrorCode::InvalidState.into());
         }
@@ -655,11 +678,8 @@ impl SocketsHost for Invocation {
     /// gave it, and the unspecified end it bound before that. As wasmtime's,
     /// a socket unbound or still connecting answers `invalid-state`, and one
     /// whose connect failed answers its error.
-    fn tcp_tcp_socket_local_address(
-        &mut self,
-        this: TcpSocket,
-    ) -> Result<IpSocketAddress, SocketError> {
-        let socket = self.tcp_mut(this)?;
+    fn local_address(&mut self, this: Resource<TcpSocket>) -> Result<IpSocketAddress, SocketError> {
+        let socket = self.tcp_mut(&this)?;
         match socket.state {
             TcpState::Connected | TcpState::Binding | TcpState::Bound => {
                 Ok(socket.socket.sock.getname(false)?.into())
@@ -672,11 +692,11 @@ impl SocketsHost for Invocation {
     }
 
     /// The peer as the guest named it.
-    fn tcp_tcp_socket_remote_address(
+    fn remote_address(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
     ) -> Result<IpSocketAddress, SocketError> {
-        let socket = self.tcp_mut(this)?;
+        let socket = self.tcp_mut(&this)?;
         match (socket.state, socket.socket.sock.getname(true)) {
             (TcpState::Connected, Ok(peer)) => Ok(peer.into()),
             (TcpState::Closed(code), _) => Err(code.into()),
@@ -686,113 +706,111 @@ impl SocketsHost for Invocation {
 
     /// Whether the socket sends keepalive probes, from the socket's own
     /// setting.
-    fn tcp_tcp_socket_keep_alive_enabled(&mut self, this: TcpSocket) -> Result<bool, SocketError> {
-        Ok(self.tcp_option(this, SockOpt::KeepAlive)? != 0)
+    fn keep_alive_enabled(&mut self, this: Resource<TcpSocket>) -> Result<bool, SocketError> {
+        Ok(self.tcp_option(&this, SockOpt::KeepAlive)? != 0)
     }
 
-    fn tcp_tcp_socket_set_keep_alive_enabled(
+    fn set_keep_alive_enabled(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: bool,
     ) -> Result<(), SocketError> {
-        self.set_tcp_option(this, SockOpt::KeepAlive, u32::from(value))
+        self.set_tcp_option(&this, SockOpt::KeepAlive, u32::from(value))
     }
 
-    fn tcp_tcp_socket_keep_alive_idle_time(&mut self, this: TcpSocket) -> Result<u64, SocketError> {
-        let secs = self.tcp_option(this, SockOpt::KeepIdle)?;
+    fn keep_alive_idle_time(&mut self, this: Resource<TcpSocket>) -> Result<u64, SocketError> {
+        let secs = self.tcp_option(&this, SockOpt::KeepIdle)?;
         Ok(to_nanos(Duration::from_secs(u64::from(secs))))
     }
 
     /// As wasmtime's, zero answers `invalid-argument` and any other time is
     /// clamped to what Linux takes.
-    fn tcp_tcp_socket_set_keep_alive_idle_time(
+    fn set_keep_alive_idle_time(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
         let secs = to_keepalive_secs(value, MAX_TCP_KEEPIDLE).ok_or(ErrorCode::InvalidArgument)?;
-        self.set_tcp_option(this, SockOpt::KeepIdle, secs)
+        self.set_tcp_option(&this, SockOpt::KeepIdle, secs)
     }
 
-    fn tcp_tcp_socket_keep_alive_interval(&mut self, this: TcpSocket) -> Result<u64, SocketError> {
-        let secs = self.tcp_option(this, SockOpt::KeepIntvl)?;
+    fn keep_alive_interval(&mut self, this: Resource<TcpSocket>) -> Result<u64, SocketError> {
+        let secs = self.tcp_option(&this, SockOpt::KeepIntvl)?;
         Ok(to_nanos(Duration::from_secs(u64::from(secs))))
     }
 
-    fn tcp_tcp_socket_set_keep_alive_interval(
+    fn set_keep_alive_interval(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
         let secs = to_keepalive_secs(value, MAX_TCP_KEEPINTVL).ok_or(ErrorCode::InvalidArgument)?;
-        self.set_tcp_option(this, SockOpt::KeepIntvl, secs)
+        self.set_tcp_option(&this, SockOpt::KeepIntvl, secs)
     }
 
-    fn tcp_tcp_socket_keep_alive_count(&mut self, this: TcpSocket) -> Result<u32, SocketError> {
-        self.tcp_option(this, SockOpt::KeepCnt)
+    fn keep_alive_count(&mut self, this: Resource<TcpSocket>) -> Result<u32, SocketError> {
+        self.tcp_option(&this, SockOpt::KeepCnt)
     }
 
     /// As wasmtime's, zero answers `invalid-argument` and any other count is
     /// clamped to Linux's ceiling.
-    fn tcp_tcp_socket_set_keep_alive_count(
+    fn set_keep_alive_count(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: u32,
     ) -> Result<(), SocketError> {
         if value == 0 {
             return Err(ErrorCode::InvalidArgument.into());
         }
-        self.set_tcp_option(this, SockOpt::KeepCnt, value.min(MAX_TCP_KEEPCNT))
+        self.set_tcp_option(&this, SockOpt::KeepCnt, value.min(MAX_TCP_KEEPCNT))
     }
 
     /// Half what the receive queue holds, as wasmtime answers it on Linux,
     /// so a guest reads back about the size it asked for.
-    fn tcp_tcp_socket_receive_buffer_size(&mut self, this: TcpSocket) -> Result<u64, SocketError> {
-        Ok(to_asked_size(self.tcp_option(this, SockOpt::RcvBuf)?))
+    fn receive_buffer_size(&mut self, this: Resource<TcpSocket>) -> Result<u64, SocketError> {
+        Ok(to_asked_size(self.tcp_option(&this, SockOpt::RcvBuf)?))
     }
 
-    fn tcp_tcp_socket_set_receive_buffer_size(
+    fn set_receive_buffer_size(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
-        self.set_tcp_buffer_size(this, SockOpt::RcvBuf, value)
+        self.set_tcp_buffer_size(&this, SockOpt::RcvBuf, value)
     }
 
-    fn tcp_tcp_socket_send_buffer_size(&mut self, this: TcpSocket) -> Result<u64, SocketError> {
-        Ok(to_asked_size(self.tcp_option(this, SockOpt::SndBuf)?))
+    fn send_buffer_size(&mut self, this: Resource<TcpSocket>) -> Result<u64, SocketError> {
+        Ok(to_asked_size(self.tcp_option(&this, SockOpt::SndBuf)?))
     }
 
-    fn tcp_tcp_socket_set_send_buffer_size(
+    fn set_send_buffer_size(
         &mut self,
-        this: TcpSocket,
+        this: Resource<TcpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
-        self.set_tcp_buffer_size(this, SockOpt::SndBuf, value)
+        self.set_tcp_buffer_size(&this, SockOpt::SndBuf, value)
     }
 
-    fn tcp_tcp_socket_hop_limit(&mut self, this: TcpSocket) -> Result<u8, SocketError> {
-        Ok(to_hop_limit(self.tcp_option(this, SockOpt::Ttl)?))
+    fn hop_limit(&mut self, this: Resource<TcpSocket>) -> Result<u8, SocketError> {
+        Ok(to_hop_limit(self.tcp_option(&this, SockOpt::Ttl)?))
     }
 
     /// Zero answers `invalid-argument`, as the runtime refuses it.
-    fn tcp_tcp_socket_set_hop_limit(
-        &mut self,
-        this: TcpSocket,
-        value: u8,
-    ) -> Result<(), SocketError> {
-        self.set_tcp_option(this, SockOpt::Ttl, u32::from(value))
+    fn set_hop_limit(&mut self, this: Resource<TcpSocket>, value: u8) -> Result<(), SocketError> {
+        self.set_tcp_option(&this, SockOpt::Ttl, u32::from(value))
     }
 
-    fn tcp_tcp_socket_drop(&mut self, handle: TcpSocket) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<TcpSocket>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl udp_create_socket::Host for Invocation {
     /// Made as a TCP socket's creation makes one.
-    fn udp_create_socket_create_udp_socket(
+    fn create_udp_socket(
         &mut self,
         address_family: IpAddressFamily,
-    ) -> Result<UdpSocket, SocketError> {
+    ) -> Result<Resource<UdpSocket>, SocketError> {
         self.create_socket(address_family, UdpSock::create, |socket| {
             sockets::UdpSocket {
                 socket,
@@ -800,25 +818,26 @@ impl SocketsHost for Invocation {
             }
         })
     }
+}
 
+impl udp::Host for Invocation {}
+
+impl udp::HostUdpSocket for Invocation {
     /// The family the socket was made for, as Linux's `SO_DOMAIN` reads it.
-    fn udp_udp_socket_address_family(
-        &mut self,
-        this: UdpSocket,
-    ) -> wasmtime::Result<IpAddressFamily> {
-        Ok(self.table_mut().get(this)?.socket.family)
+    fn address_family(&mut self, this: Resource<UdpSocket>) -> wasmtime::Result<IpAddressFamily> {
+        Ok(self.table_mut().get(&this)?.socket.family)
     }
 
     /// The guest only sends to a peer it names, so the one bind it makes is
     /// the implicit one, to any address on an ephemeral port; any other is
     /// refused, as Landlock's `BIND_*` rights refuse one.
-    fn udp_udp_socket_start_bind(
+    fn start_bind(
         &mut self,
-        this: UdpSocket,
-        _network: Network,
+        this: Resource<UdpSocket>,
+        _network: Resource<Network>,
         local_address: IpSocketAddress,
     ) -> Result<(), SocketError> {
-        let socket = self.udp_mut(this)?;
+        let socket = self.udp_mut(&this)?;
         let standing = match socket.state {
             UdpState::Unbound => BindStanding::Unbound,
             UdpState::Binding => BindStanding::Busy,
@@ -828,12 +847,12 @@ impl SocketsHost for Invocation {
         // UDP binds any address WASI takes, as wasmtime asks UDP of its family
         // alone; the socket hooks refuse all but the implicit one.
         self.start_bind(sock.as_ref(), family, &local_address, standing, |_| true)?;
-        self.udp_mut(this)?.state = UdpState::Binding;
+        self.udp_mut(&this)?.state = UdpState::Binding;
         Ok(())
     }
 
-    fn udp_udp_socket_finish_bind(&mut self, this: UdpSocket) -> Result<(), SocketError> {
-        let socket = self.udp_mut(this)?;
+    fn finish_bind(&mut self, this: Resource<UdpSocket>) -> Result<(), SocketError> {
+        let socket = self.udp_mut(&this)?;
         if socket.state != UdpState::Binding {
             return Err(ErrorCode::NotInProgress.into());
         }
@@ -844,11 +863,8 @@ impl SocketsHost for Invocation {
     /// The guest's own end, once bound, at the virtual port the namespace gave
     /// it as it connected; an unbound socket answers `invalid-state`, as
     /// wasmtime's.
-    fn udp_udp_socket_local_address(
-        &mut self,
-        this: UdpSocket,
-    ) -> Result<IpSocketAddress, SocketError> {
-        let socket = self.udp_mut(this)?;
+    fn local_address(&mut self, this: Resource<UdpSocket>) -> Result<IpSocketAddress, SocketError> {
+        let socket = self.udp_mut(&this)?;
         if !socket.state.is_bound() {
             return Err(ErrorCode::InvalidState.into());
         }
@@ -857,11 +873,11 @@ impl SocketsHost for Invocation {
 
     /// The peer the socket's streams reach; a socket streaming with none
     /// answers `invalid-state`, as wasmtime's answers one not connected.
-    fn udp_udp_socket_remote_address(
+    fn remote_address(
         &mut self,
-        this: UdpSocket,
+        this: Resource<UdpSocket>,
     ) -> Result<IpSocketAddress, SocketError> {
-        let socket = self.udp_mut(this)?;
+        let socket = self.udp_mut(&this)?;
         match socket.socket.sock.getname(true) {
             Ok(peer) if socket.state.is_bound() => Ok(peer.into()),
             _ => Err(ErrorCode::InvalidState.into()),
@@ -870,59 +886,65 @@ impl SocketsHost for Invocation {
 
     /// The hop limit, from the socket's own setting; a UDP socket takes an
     /// option in any state, as wasmtime's does.
-    fn udp_udp_socket_unicast_hop_limit(&mut self, this: UdpSocket) -> Result<u8, SocketError> {
-        Ok(to_hop_limit(self.udp_option(this, SockOpt::Ttl)?))
+    fn unicast_hop_limit(&mut self, this: Resource<UdpSocket>) -> Result<u8, SocketError> {
+        Ok(to_hop_limit(self.udp_option(&this, SockOpt::Ttl)?))
     }
 
-    fn udp_udp_socket_set_unicast_hop_limit(
+    fn set_unicast_hop_limit(
         &mut self,
-        this: UdpSocket,
+        this: Resource<UdpSocket>,
         value: u8,
     ) -> Result<(), SocketError> {
-        self.set_udp_option(this, SockOpt::Ttl, u32::from(value))
+        self.set_udp_option(&this, SockOpt::Ttl, u32::from(value))
     }
 
-    fn udp_udp_socket_receive_buffer_size(&mut self, this: UdpSocket) -> Result<u64, SocketError> {
-        Ok(to_asked_size(self.udp_option(this, SockOpt::RcvBuf)?))
+    fn receive_buffer_size(&mut self, this: Resource<UdpSocket>) -> Result<u64, SocketError> {
+        Ok(to_asked_size(self.udp_option(&this, SockOpt::RcvBuf)?))
     }
 
-    fn udp_udp_socket_set_receive_buffer_size(
+    fn set_receive_buffer_size(
         &mut self,
-        this: UdpSocket,
+        this: Resource<UdpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
         let bytes = to_buffer_size(value).ok_or(ErrorCode::InvalidArgument)?;
-        self.set_udp_option(this, SockOpt::RcvBuf, bytes)
+        self.set_udp_option(&this, SockOpt::RcvBuf, bytes)
     }
 
-    fn udp_udp_socket_send_buffer_size(&mut self, this: UdpSocket) -> Result<u64, SocketError> {
-        Ok(to_asked_size(self.udp_option(this, SockOpt::SndBuf)?))
+    fn send_buffer_size(&mut self, this: Resource<UdpSocket>) -> Result<u64, SocketError> {
+        Ok(to_asked_size(self.udp_option(&this, SockOpt::SndBuf)?))
     }
 
-    fn udp_udp_socket_set_send_buffer_size(
+    fn set_send_buffer_size(
         &mut self,
-        this: UdpSocket,
+        this: Resource<UdpSocket>,
         value: u64,
     ) -> Result<(), SocketError> {
         let bytes = to_buffer_size(value).ok_or(ErrorCode::InvalidArgument)?;
-        self.set_udp_option(this, SockOpt::SndBuf, bytes)
+        self.set_udp_option(&this, SockOpt::SndBuf, bytes)
     }
 
     /// The streams to the one peer the guest names, which passes the
     /// Invocation's namespace as a connect does. A stream with no peer would
     /// send each datagram anywhere, so it is refused.
-    fn udp_udp_socket_stream(
+    fn stream(
         &mut self,
-        this: UdpSocket,
+        this: Resource<UdpSocket>,
         remote_address: Option<IpSocketAddress>,
-    ) -> Result<(IncomingDatagramStream, OutgoingDatagramStream), SocketError> {
+    ) -> Result<
+        (
+            Resource<IncomingDatagramStream>,
+            Resource<OutgoingDatagramStream>,
+        ),
+        SocketError,
+    > {
         let table = self.table_mut();
-        if table.has_child::<IncomingDatagramStream>(this)
-            || table.has_child::<OutgoingDatagramStream>(this)
+        if table.has_child::<IncomingDatagramStream, _>(&this)
+            || table.has_child::<OutgoingDatagramStream, _>(&this)
         {
             return Err(wasmtime::Error::msg("UDP streams not dropped yet").into());
         }
-        let socket = self.udp_mut(this)?;
+        let socket = self.udp_mut(&this)?;
         if !socket.state.is_bound() {
             return Err(ErrorCode::InvalidState.into());
         }
@@ -942,39 +964,41 @@ impl SocketsHost for Invocation {
                 socket: socket_file.clone(),
                 peer,
             },
-            this,
+            &this,
         )?;
         let output = self.table_mut().push_child(
             sockets::OutgoingDatagramStream {
                 socket: socket_file,
                 permit: 0,
             },
-            this,
+            &this,
         )?;
         Ok((input, output))
     }
 
     /// Ready at once, since a bind settles as it starts.
-    fn udp_udp_socket_subscribe(&mut self, this: UdpSocket) -> wasmtime::Result<Pollable> {
-        self.table_mut().push_child(io::Pollable::Ready, this)
+    fn subscribe(&mut self, this: Resource<UdpSocket>) -> wasmtime::Result<Resource<Pollable>> {
+        self.table_mut().push_child(io::Pollable::Ready, &this)
     }
 
-    fn udp_udp_socket_drop(&mut self, handle: UdpSocket) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<UdpSocket>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl udp::HostIncomingDatagramStream for Invocation {
     /// Up to `max_results` datagrams the stream's peer sent, without waiting,
     /// never past `MAX_DATAGRAMS` or about `MAX_READ_SIZE_ALLOC` bytes, each
     /// datagram counting one more for its record; none yet is an empty list.
     /// One an earlier peer sent before the socket moved to this one is
     /// dropped, as wasmtime drops it: a stream is limited to the peer it was
     /// made with, where Linux's socket would still read it.
-    fn udp_incoming_datagram_stream_receive(
+    fn receive(
         &mut self,
-        this: IncomingDatagramStream,
+        this: Resource<IncomingDatagramStream>,
         max_results: u64,
     ) -> Result<Vec<IncomingDatagram>, SocketError> {
-        let stream = self.table_mut().get(this)?;
+        let stream = self.table_mut().get(&this)?;
         let (socket_file, peer) = (stream.socket.clone(), stream.peer);
         let max_results =
             usize::try_from(max_results).map_or(MAX_DATAGRAMS, |max| max.min(MAX_DATAGRAMS));
@@ -1000,37 +1024,33 @@ impl SocketsHost for Invocation {
         Ok(datagrams)
     }
 
-    fn udp_incoming_datagram_stream_subscribe(
+    fn subscribe(
         &mut self,
-        this: IncomingDatagramStream,
-    ) -> wasmtime::Result<Pollable> {
-        let file = self.table_mut().get(this)?.socket.shared_file();
-        self.subscribe_file(file, PollMask::IN, this)
+        this: Resource<IncomingDatagramStream>,
+    ) -> wasmtime::Result<Resource<Pollable>> {
+        let file = self.table_mut().get(&this)?.socket.shared_file();
+        self.subscribe_file(file, PollMask::IN, &this)
     }
 
-    fn udp_incoming_datagram_stream_drop(
-        &mut self,
-        handle: IncomingDatagramStream,
-    ) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<IncomingDatagramStream>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl udp::HostOutgoingDatagramStream for Invocation {
     /// `MAX_DATAGRAMS` whenever the stream's pollable is ready, none
     /// otherwise, as wasmtime-wasi's answers both from one readiness; a
     /// pending failure permits, so the `send` it permits answers it, and a
     /// `send` stops where the queue fills.
-    fn udp_outgoing_datagram_stream_check_send(
-        &mut self,
-        this: OutgoingDatagramStream,
-    ) -> Result<u64, SocketError> {
-        let socket_file = self.table_mut().get(this)?.socket.clone();
+    fn check_send(&mut self, this: Resource<OutgoingDatagramStream>) -> Result<u64, SocketError> {
+        let socket_file = self.table_mut().get(&this)?.socket.clone();
         let events = socket_file.file().poll(None);
         let permitted = if events.is_ready_for(PollMask::OUT) {
             MAX_DATAGRAMS as u64
         } else {
             0
         };
-        *self.permit_mut(this)? = permitted;
+        *self.permit_mut(&this)? = permitted;
         Ok(permitted)
     }
 
@@ -1038,22 +1058,22 @@ impl SocketsHost for Invocation {
     /// another peer, or past what UDP carries, is refused. More than the last
     /// `check-send` permitted traps, as `udp.wit` says it must, and a send
     /// spends the permit.
-    fn udp_outgoing_datagram_stream_send(
+    fn send(
         &mut self,
-        this: OutgoingDatagramStream,
+        this: Resource<OutgoingDatagramStream>,
         datagrams: Vec<OutgoingDatagram>,
     ) -> Result<u64, SocketError> {
         if datagrams.is_empty() {
             return Ok(0);
         }
-        let permit = std::mem::take(self.permit_mut(this)?);
+        let permit = std::mem::take(self.permit_mut(&this)?);
         if datagrams.len() as u64 > permit {
             return Err(wasmtime::Error::msg(
                 "the guest sent more datagrams than check-send permitted",
             )
             .into());
         }
-        let socket_file = self.table_mut().get(this)?.socket.clone();
+        let socket_file = self.table_mut().get(&this)?.socket.clone();
         let mut sent = 0;
         for datagram in datagrams {
             let remote = datagram
@@ -1081,29 +1101,23 @@ impl SocketsHost for Invocation {
         Ok(sent)
     }
 
-    fn udp_outgoing_datagram_stream_subscribe(
+    fn subscribe(
         &mut self,
-        this: OutgoingDatagramStream,
-    ) -> wasmtime::Result<Pollable> {
-        let file = self.table_mut().get(this)?.socket.shared_file();
-        self.subscribe_file(file, PollMask::OUT, this)
+        this: Resource<OutgoingDatagramStream>,
+    ) -> wasmtime::Result<Resource<Pollable>> {
+        let file = self.table_mut().get(&this)?.socket.shared_file();
+        self.subscribe_file(file, PollMask::OUT, &this)
     }
 
-    fn udp_outgoing_datagram_stream_drop(
-        &mut self,
-        handle: OutgoingDatagramStream,
-    ) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<OutgoingDatagramStream>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
 }
 
-impl IoHost for Invocation {
+impl streams::Host for Invocation {
     /// The end as `closed`, a trap as itself, and any other failure as an
     /// error the guest may read, as wasmtime-wasi-io hands one out.
-    fn streams_convert_stream_error(
-        &mut self,
-        err: StreamError,
-    ) -> wasmtime::Result<streams::StreamError> {
+    fn convert_stream_error(&mut self, err: StreamError) -> wasmtime::Result<streams::StreamError> {
         match err {
             StreamError::Closed => Ok(streams::StreamError::Closed),
             StreamError::LastOperationFailed(err) => Ok(streams::StreamError::LastOperationFailed(
@@ -1112,16 +1126,14 @@ impl IoHost for Invocation {
             StreamError::Trap(trap) => Err(trap),
         }
     }
+}
 
+impl streams::HostInputStream for Invocation {
     /// What the stream holds now, up to `len`, without waiting: nothing yet
     /// reads as an empty list, and the end as `closed`.
-    fn streams_input_stream_read(
-        &mut self,
-        this: InputStream,
-        len: u64,
-    ) -> Result<Vec<u8>, StreamError> {
-        self.within_open(this, |host| {
-            let stream = host.table_mut().get(this)?.stream.clone();
+    fn read(&mut self, this: Resource<InputStream>, len: u64) -> Result<Vec<u8>, StreamError> {
+        self.within_open(&this, |host| {
+            let stream = host.table_mut().get(&this)?.stream.clone();
             let len = usize::try_from(len)
                 .map_or(MAX_READ_SIZE_ALLOC, |len| len.min(MAX_READ_SIZE_ALLOC));
             let mut buf = vec![0; len];
@@ -1139,13 +1151,13 @@ impl IoHost for Invocation {
 
     /// What the stream holds, up to `len`, once it holds something or ends:
     /// the end as `closed`, as `read` answers it.
-    fn streams_input_stream_blocking_read(
+    fn blocking_read(
         &mut self,
-        this: InputStream,
+        this: Resource<InputStream>,
         len: u64,
     ) -> Result<Vec<u8>, StreamError> {
-        self.within_open(this, |host| {
-            let stream = host.table_mut().get(this)?.stream.clone();
+        self.within_open(&this, |host| {
+            let stream = host.table_mut().get(&this)?.stream.clone();
             let len = usize::try_from(len)
                 .map_or(MAX_READ_SIZE_ALLOC, |len| len.min(MAX_READ_SIZE_ALLOC));
             let mut buf = vec![0; len];
@@ -1165,41 +1177,33 @@ impl IoHost for Invocation {
     }
 
     /// How many bytes `read` would answer, which it reads and discards.
-    fn streams_input_stream_skip(
-        &mut self,
-        this: InputStream,
-        len: u64,
-    ) -> Result<u64, StreamError> {
-        self.streams_input_stream_read(this, len)
-            .map(|bytes| bytes.len() as u64)
+    fn skip(&mut self, this: Resource<InputStream>, len: u64) -> Result<u64, StreamError> {
+        streams::HostInputStream::read(self, this, len).map(|bytes| bytes.len() as u64)
     }
 
     /// How many bytes `blocking-read` would answer, which it reads and
     /// discards.
-    fn streams_input_stream_blocking_skip(
-        &mut self,
-        this: InputStream,
-        len: u64,
-    ) -> Result<u64, StreamError> {
-        self.streams_input_stream_blocking_read(this, len)
-            .map(|bytes| bytes.len() as u64)
+    fn blocking_skip(&mut self, this: Resource<InputStream>, len: u64) -> Result<u64, StreamError> {
+        streams::HostInputStream::blocking_read(self, this, len).map(|bytes| bytes.len() as u64)
     }
 
     /// A pollable the stream must outlive, as `io.wit` makes it a child.
-    fn streams_input_stream_subscribe(&mut self, this: InputStream) -> wasmtime::Result<Pollable> {
-        let pollable = self.table_mut().get(this)?.pollable();
-        self.table_mut().push_child(pollable, this)
+    fn subscribe(&mut self, this: Resource<InputStream>) -> wasmtime::Result<Resource<Pollable>> {
+        let pollable = self.table_mut().get(&this)?.pollable();
+        self.table_mut().push_child(pollable, &this)
     }
 
-    fn streams_input_stream_drop(&mut self, handle: InputStream) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<InputStream>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl streams::HostOutputStream for Invocation {
     /// Write every byte, at most 4096, waiting for room as it goes, then until
     /// what was written has left for the host.
-    fn streams_output_stream_blocking_write_and_flush(
+    fn blocking_write_and_flush(
         &mut self,
-        this: OutputStream,
+        this: Resource<OutputStream>,
         contents: Vec<u8>,
     ) -> Result<(), StreamError> {
         if contents.len() > MAX_BLOCKING_WRITE {
@@ -1208,13 +1212,13 @@ impl IoHost for Invocation {
             )
             .into());
         }
-        self.write_and_flush(this, &contents)
+        self.write_and_flush(&this, &contents)
     }
 
     /// `len` zeroes, written as `blocking-write-and-flush` writes bytes.
-    fn streams_output_stream_blocking_write_zeroes_and_flush(
+    fn blocking_write_zeroes_and_flush(
         &mut self,
-        this: OutputStream,
+        this: Resource<OutputStream>,
         len: u64,
     ) -> Result<(), StreamError> {
         // One past the cap is enough to refuse, so a vast `len` allocates no
@@ -1222,31 +1226,25 @@ impl IoHost for Invocation {
         let len = usize::try_from(len).map_or(MAX_BLOCKING_WRITE + 1, |len| {
             len.min(MAX_BLOCKING_WRITE + 1)
         });
-        self.streams_output_stream_blocking_write_and_flush(this, vec![0; len])
+        streams::HostOutputStream::blocking_write_and_flush(self, this, vec![0; len])
     }
 
     /// Wait until what was written has left, as the flush of
     /// `blocking-write-and-flush` does.
-    fn streams_output_stream_blocking_flush(
-        &mut self,
-        this: OutputStream,
-    ) -> Result<(), StreamError> {
-        self.within_open(this, |host| {
-            let stream = host.table_mut().get(this)?.stream.clone();
+    fn blocking_flush(&mut self, this: Resource<OutputStream>) -> Result<(), StreamError> {
+        self.within_open(&this, |host| {
+            let stream = host.table_mut().get(&this)?.stream.clone();
             host.drain(&stream)
         })
     }
 
     /// How many bytes a write takes now, zero while the stream is full or a
     /// flush is under way; a failed stream answers its failure.
-    fn streams_output_stream_check_write(
-        &mut self,
-        this: OutputStream,
-    ) -> Result<u64, StreamError> {
-        self.within_open(this, |host| {
-            let stream = host.table_mut().get(this)?.stream.clone();
+    fn check_write(&mut self, this: Resource<OutputStream>) -> Result<u64, StreamError> {
+        self.within_open(&this, |host| {
+            let stream = host.table_mut().get(&this)?.stream.clone();
             stream.write(&[])?;
-            let output = host.table_mut().get_mut(this)?;
+            let output = host.table_mut().get_mut(&this)?;
             if io::OutputStream::is_flushing(&stream, &output.flushing) {
                 output.permit = 0;
                 return Ok(0);
@@ -1261,13 +1259,13 @@ impl IoHost for Invocation {
     /// `io.wit` says a write past the permit must. The permit is for the next
     /// write only, so a write spends all of it; an empty one leaves it, as
     /// wasmtime's does.
-    fn streams_output_stream_write(
+    fn write(
         &mut self,
-        this: OutputStream,
+        this: Resource<OutputStream>,
         contents: Vec<u8>,
     ) -> Result<(), StreamError> {
-        self.within_open(this, |host| {
-            let output = host.table_mut().get_mut(this)?;
+        self.within_open(&this, |host| {
+            let output = host.table_mut().get_mut(&this)?;
             if contents.len() > output.permit {
                 return Err(wasmtime::Error::msg(
                     "the guest wrote past what check-write permitted",
@@ -1285,54 +1283,51 @@ impl IoHost for Invocation {
 
     /// `len` zeroes, written as `write` writes bytes, so more than
     /// `check-write` permits traps.
-    fn streams_output_stream_write_zeroes(
-        &mut self,
-        this: OutputStream,
-        len: u64,
-    ) -> Result<(), StreamError> {
+    fn write_zeroes(&mut self, this: Resource<OutputStream>, len: u64) -> Result<(), StreamError> {
         // One past the permit is enough to trap, so a vast `len` allocates no
         // more than that.
-        let past = self.table_mut().get(this)?.permit.saturating_add(1);
+        let past = self.table_mut().get(&this)?.permit.saturating_add(1);
         let len = usize::try_from(len).map_or(past, |len| len.min(past));
-        self.streams_output_stream_write(this, vec![0; len])
+        streams::HostOutputStream::write(self, this, vec![0; len])
     }
 
     /// What `src` holds now, as much as `dst` takes now and at most `len`,
     /// moved without waiting, answering how many bytes moved; as
     /// wasmtime-wasi-io's does, nothing is read while `dst` takes nothing.
-    fn streams_output_stream_splice(
+    fn splice(
         &mut self,
-        this: OutputStream,
-        src: InputStream,
+        this: Resource<OutputStream>,
+        src: Resource<InputStream>,
         len: u64,
     ) -> Result<u64, StreamError> {
-        let permit = self.streams_output_stream_check_write(this)?;
+        let permit =
+            streams::HostOutputStream::check_write(self, Resource::new_borrow(this.rep()))?;
         let len = len.min(permit);
         if len == 0 {
             return Ok(0);
         }
-        let contents = self.streams_input_stream_read(src, len)?;
+        let contents = streams::HostInputStream::read(self, src, len)?;
         if contents.is_empty() {
             return Ok(0);
         }
         let moved = contents.len() as u64;
-        self.streams_output_stream_write(this, contents)?;
+        streams::HostOutputStream::write(self, this, contents)?;
         Ok(moved)
     }
 
     /// As `splice`, waiting first for `dst` to take something and then for
     /// `src` to hold something, and writing as `blocking-write-and-flush`
     /// does, as wasmtime-wasi-io's does.
-    fn streams_output_stream_blocking_splice(
+    fn blocking_splice(
         &mut self,
-        this: OutputStream,
-        src: InputStream,
+        this: Resource<OutputStream>,
+        src: Resource<InputStream>,
         len: u64,
     ) -> Result<u64, StreamError> {
         let permit = loop {
-            let pollable = self.output_pollable(this)?;
+            let pollable = self.output_pollable(&this)?;
             self.poll_ready(vec![pollable])?;
-            match self.streams_output_stream_check_write(this)? {
+            match streams::HostOutputStream::check_write(self, Resource::new_borrow(this.rep()))? {
                 0 => {}
                 permit => break permit,
             }
@@ -1341,22 +1336,22 @@ impl IoHost for Invocation {
         if len == 0 {
             return Ok(0);
         }
-        let contents = self.streams_input_stream_blocking_read(src, len)?;
+        let contents = streams::HostInputStream::blocking_read(self, src, len)?;
         if contents.is_empty() {
             return Ok(0);
         }
-        self.write_and_flush(this, &contents)?;
+        self.write_and_flush(&this, &contents)?;
         Ok(contents.len() as u64)
     }
 
     /// Start a flush, which completes once what was written has left for the
     /// host; `check-write` answers zero until then, as `io.wit` asks.
-    fn streams_output_stream_flush(&mut self, this: OutputStream) -> Result<(), StreamError> {
-        self.within_open(this, |host| {
-            let stream = host.table_mut().get(this)?.stream.clone();
+    fn flush(&mut self, this: Resource<OutputStream>) -> Result<(), StreamError> {
+        self.within_open(&this, |host| {
+            let stream = host.table_mut().get(&this)?.stream.clone();
             stream.write(&[])?;
             host.table_mut()
-                .get(this)?
+                .get(&this)?
                 .flushing
                 .store(true, Ordering::Release);
             Ok(())
@@ -1366,60 +1361,71 @@ impl IoHost for Invocation {
     /// A pollable ready once the stream polls writable and no flush is still
     /// under way, or at once on a closed stream, the stream its parent, as
     /// `io.wit` makes it a child.
-    fn streams_output_stream_subscribe(
-        &mut self,
-        this: OutputStream,
-    ) -> wasmtime::Result<Pollable> {
-        let pollable = self.output_pollable(this)?;
-        self.table_mut().push_child(pollable, this)
+    fn subscribe(&mut self, this: Resource<OutputStream>) -> wasmtime::Result<Resource<Pollable>> {
+        let pollable = self.output_pollable(&this)?;
+        self.table_mut().push_child(pollable, &this)
     }
 
-    fn streams_output_stream_drop(&mut self, handle: OutputStream) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<OutputStream>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl error::Host for Invocation {}
+
+impl error::HostError for Invocation {
     /// The failure's POSIX name, so no host text reaches the guest.
-    fn error_error_to_debug_string(&mut self, this: Error) -> wasmtime::Result<String> {
-        let err = &self.table_mut().get(this)?.0;
+    fn to_debug_string(&mut self, this: Resource<Error>) -> wasmtime::Result<String> {
+        let err = &self.table_mut().get(&this)?.0;
         Ok(err.answered_posix_name().to_string())
     }
 
-    fn error_error_drop(&mut self, handle: Error) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<Error>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl poll::HostPollable for Invocation {
     /// Whether `poll` of it alone would answer at once, as Linux's `poll`
     /// with no timeout answers; nothing waits.
-    fn poll_pollable_ready(&mut self, this: Pollable) -> wasmtime::Result<bool> {
-        let pollable = self.table_mut().get(this)?.clone();
-        let pollable = pollable
-            .clone()
-            .for_wait(self.profile(), pollable.is_producer());
-        Ok(pollable.is_ready(None))
+    fn ready(&mut self, this: Resource<Pollable>) -> wasmtime::Result<bool> {
+        let pollable = self.table_mut().get(&this)?.clone();
+        let producer = pollable.is_producer();
+        Ok(pollable.for_wait(self.profile(), producer).is_ready(None))
     }
 
-    fn poll_pollable_block(&mut self, this: Pollable) -> wasmtime::Result<()> {
-        let pollable = self.table_mut().get(this)?.clone();
+    fn block(&mut self, this: Resource<Pollable>) -> wasmtime::Result<()> {
+        let pollable = self.table_mut().get(&this)?.clone();
         self.poll_ready(vec![pollable]).map(drop)
     }
 
+    fn drop(&mut self, handle: Resource<Pollable>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
+    }
+}
+
+impl poll::Host for Invocation {
     /// The indices of the pollables ready, once one is, in the order the
     /// guest listed them, as WASI's `poll` answers; an empty list traps, as
     /// WASI says it does. A handle listed more than once waits once and
     /// answers at each of its indices, as wasmtime waits once per resource,
     /// so a long list of one handle costs no more waiters than the handle
     /// alone.
-    fn poll_poll(&mut self, r#in: Vec<Pollable>) -> wasmtime::Result<Vec<u32>> {
+    fn poll(&mut self, r#in: Vec<Resource<Pollable>>) -> wasmtime::Result<Vec<u32>> {
         if r#in.is_empty() {
             return Err(wasmtime::Error::msg("poll was handed no pollable"));
         }
         let mut indices_of = BTreeMap::<u32, Vec<u32>>::new();
         for (index, handle) in (0u32..).zip(&r#in) {
-            indices_of.entry(handle.0).or_default().push(index);
+            indices_of.entry(handle.rep()).or_default().push(index);
         }
         let pollables = indices_of
             .keys()
-            .map(|handle| self.table_mut().get(Pollable(*handle)).cloned())
+            .map(|handle| {
+                self.table_mut()
+                    .get(&Resource::<Pollable>::new_borrow(*handle))
+                    .cloned()
+            })
             .collect::<wasmtime::Result<Vec<_>>>()?;
         let ready = self.poll_ready(pollables)?;
         let lists = indices_of.into_values().collect::<Vec<_>>();
@@ -1430,41 +1436,39 @@ impl IoHost for Invocation {
         answer.sort_unstable();
         Ok(answer)
     }
-
-    fn poll_pollable_drop(&mut self, handle: Pollable) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
-    }
 }
 
 /// Each clock reads the clocks the purpose grants, which the guest's waits
 /// pass on too.
-impl ClocksHost for Invocation {
-    fn monotonic_clock_now(&mut self) -> wasmtime::Result<monotonic_clock::Instant> {
+impl monotonic_clock::Host for Invocation {
+    fn now(&mut self) -> wasmtime::Result<monotonic_clock::Instant> {
         Ok(self.wasi().clocks().monotonic_now())
     }
 
     /// A pollable ready once the monotonic clock reads `when`, at once where
     /// it already does.
-    fn monotonic_clock_subscribe_instant(
+    fn subscribe_instant(
         &mut self,
         when: monotonic_clock::Instant,
-    ) -> wasmtime::Result<Pollable> {
+    ) -> wasmtime::Result<Resource<Pollable>> {
         let now = self.wasi().clocks().monotonic_now();
         self.subscribe_clock(when.saturating_sub(now))
     }
 
-    fn monotonic_clock_subscribe_duration(
+    fn subscribe_duration(
         &mut self,
         when: monotonic_clock::Duration,
-    ) -> wasmtime::Result<Pollable> {
+    ) -> wasmtime::Result<Resource<Pollable>> {
         self.subscribe_clock(when)
     }
 
-    fn monotonic_clock_resolution(&mut self) -> wasmtime::Result<monotonic_clock::Duration> {
+    fn resolution(&mut self) -> wasmtime::Result<monotonic_clock::Duration> {
         Ok(self.wasi().clocks().monotonic_resolution())
     }
+}
 
-    fn wall_clock_now(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
+impl wall_clock::Host for Invocation {
+    fn now(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
         let nanos = self.wasi().clocks().wall_now();
         Ok(wall_clock::Datetime {
             seconds: nanos / 1_000_000_000,
@@ -1472,7 +1476,7 @@ impl ClocksHost for Invocation {
         })
     }
 
-    fn wall_clock_resolution(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
+    fn resolution(&mut self) -> wasmtime::Result<wall_clock::Datetime> {
         let resolution = self.wasi().clocks().wall_resolution();
         Ok(wall_clock::Datetime {
             seconds: resolution.as_secs(),
@@ -1481,9 +1485,23 @@ impl ClocksHost for Invocation {
     }
 }
 
+/// `@unstable`, so the linker leaves it out and no guest reaches it.
+impl timezone::Host for Invocation {
+    fn display(&mut self, _: wall_clock::Datetime) -> wasmtime::Result<timezone::TimezoneDisplay> {
+        Err(unoffered("timezone.display"))
+    }
+
+    fn utc_offset(&mut self, _: wall_clock::Datetime) -> wasmtime::Result<i32> {
+        Err(unoffered("timezone.utc-offset"))
+    }
+}
+
 /// What one step of drawing entropy draws, Linux's `PAGE_SIZE`.
 const PAGE_SIZE: usize = 4096;
 
+/// Entropy, insecure or not, and the seed are drawn from what the purpose
+/// grants, so a hermetic run reads the same bytes each time; Linux has one
+/// `getrandom` for both.
 impl Invocation {
     /// `len` bytes drawn a page at a time, as Linux's `getrandom` copies a
     /// page at a time: a run past its deadline or interrupted stops between
@@ -1524,27 +1542,28 @@ impl Invocation {
     }
 }
 
-/// Entropy, insecure or not, and the seed are drawn from what the purpose
-/// grants, so a hermetic run reads the same bytes each time; Linux has one
-/// `getrandom` for both.
-impl RandomHost for Invocation {
-    fn random_get_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
+impl random::Host for Invocation {
+    fn get_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
         self.draw_entropy(len)
     }
 
-    fn random_get_random_u64(&mut self) -> wasmtime::Result<u64> {
+    fn get_random_u64(&mut self) -> wasmtime::Result<u64> {
         self.draw_u64()
     }
+}
 
-    fn insecure_get_insecure_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
+impl insecure::Host for Invocation {
+    fn get_insecure_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
         self.draw_entropy(len)
     }
 
-    fn insecure_get_insecure_random_u64(&mut self) -> wasmtime::Result<u64> {
+    fn get_insecure_random_u64(&mut self) -> wasmtime::Result<u64> {
         self.draw_u64()
     }
+}
 
-    fn insecure_seed_insecure_seed(&mut self) -> wasmtime::Result<(u64, u64)> {
+impl insecure_seed::Host for Invocation {
+    fn insecure_seed(&mut self) -> wasmtime::Result<(u64, u64)> {
         Ok((self.draw_u64()?, self.draw_u64()?))
     }
 }
@@ -1565,11 +1584,36 @@ mod tests {
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
     use std::sync::Arc;
 
-    use super::super::bindings::wasi_sockets_network_0_2_12::{
-        Ipv4SocketAddress, Ipv6SocketAddress,
+    use super::super::bindings::wasi::cli::{
+        environment::Host as _, stdin::Host as _, stdout::Host as _,
     };
-    use super::super::bindings::Host as _;
+    use super::super::bindings::wasi::clocks::monotonic_clock::Host as _;
+    use super::super::bindings::wasi::filesystem::preopens::Host as _;
+    use super::super::bindings::wasi::http::outgoing_handler::Host as _;
+    use super::super::bindings::wasi::http::types::{
+        HostFields, HostFutureIncomingResponse, HostOutgoingBody, HostOutgoingRequest, Scheme,
+    };
+    use super::super::bindings::wasi::io::error::HostError as _;
+    use super::super::bindings::wasi::io::poll::{Host as _, HostPollable};
+    use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
+    use super::super::bindings::wasi::random::{
+        insecure::Host as _, insecure_seed::Host as _, random::Host as _,
+    };
+    use super::super::bindings::wasi::sockets::ip_name_lookup::{
+        Host as _, HostResolveAddressStream,
+    };
+    use super::super::bindings::wasi::sockets::network::{
+        Host as _, Ipv4SocketAddress, Ipv6SocketAddress,
+    };
+    use super::super::bindings::wasi::sockets::tcp::HostTcpSocket;
+    use super::super::bindings::wasi::sockets::udp::{
+        HostIncomingDatagramStream, HostOutgoingDatagramStream, HostUdpSocket,
+    };
+    use super::super::bindings::wasi::sockets::{
+        instance_network::Host as _, tcp_create_socket::Host as _, udp_create_socket::Host as _,
+    };
     use super::super::error::IntoAnswer;
+    use super::super::table::again;
     use super::*;
     use crate::run_task;
     use crate::waits::{count_waits, wait_until, INTERRUPTIBLE, MAX_WAIT};
@@ -2029,9 +2073,9 @@ mod tests {
     fn a_hermetic_poll_on_two_clocks_finds_both_ready() {
         let (mut store, _) = guest(Profile::Hermetic, None);
         let guest = store.data_mut();
-        let clocks = [1_000_000_000, 2_000_000_000]
-            .map(|nanos| guest.monotonic_clock_subscribe_duration(nanos).unwrap());
-        let ready = guest.poll_poll(clocks.to_vec()).unwrap();
+        let clocks =
+            [1_000_000_000, 2_000_000_000].map(|nanos| guest.subscribe_duration(nanos).unwrap());
+        let ready = guest.poll(clocks.iter().map(again).collect()).unwrap();
         assert_eq!(
             ready,
             [0, 1],
@@ -2081,16 +2125,81 @@ mod tests {
         );
     }
 
+    // @behavior RT-457
+    #[test]
+    fn a_guest_links_any_stable_function_of_an_offered_interface() {
+        let engine = load_engine().expect("shared engine must be constructible");
+        let server = Component::new(
+            engine,
+            r#"(component
+              (import "wasi:http/types@0.2.12" (instance $types
+                (export "fields" (type $fields (sub resource)))
+                (export "outgoing-response" (type $response (sub resource)))
+                (export "[constructor]fields" (func (result (own $fields))))
+                (export "[constructor]outgoing-response"
+                  (func (param "headers" (own $fields)) (result (own $response))))))
+              (core func $fields (canon lower (func $types "[constructor]fields")))
+              (core func $response (canon lower (func $types "[constructor]outgoing-response")))
+              (core module $m
+                (import "http" "fields" (func $fields (result i32)))
+                (import "http" "response" (func $response (param i32) (result i32)))
+                (func (export "respond") (drop (call $response (call $fields)))))
+              (core instance $i (instantiate $m
+                (with "http" (instance
+                  (export "fields" (func $fields))
+                  (export "response" (func $response))))))
+              (func (export "respond") (canon lift (core func $i "respond"))))"#,
+        )
+        .expect("the server guest compiles");
+        let unstable = Component::new(
+            engine,
+            r#"(component
+              (import "wasi:clocks/wall-clock@0.2.12" (instance $wall
+                (type $record (record (field "seconds" u64) (field "nanoseconds" u32)))
+                (export "datetime" (type (eq $record)))))
+              (alias export $wall "datetime" (type $datetime))
+              (import "wasi:clocks/timezone@0.2.12" (instance
+                (export "datetime" (type $local (eq $datetime)))
+                (export "utc-offset" (func (param "when" $local) (result s32))))))"#,
+        )
+        .expect("the unstable guest compiles");
+        let wasi = Wasi::for_invocation(&Config::for_profile(Profile::Hermetic), &[], None)
+            .expect("WASI context must build");
+        let mut store = Invocation::new(wasi)
+            .into_store(engine)
+            .expect("the Store must open");
+        store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
+        let linker = component::linker().expect("host imports must link");
+        let served = linker
+            .instantiate(&mut store, &server)
+            .map_err(|err| format!("link: {err:#}"))
+            .and_then(|instance| {
+                instance
+                    .get_typed_func::<(), ()>(&mut store, "respond")
+                    .and_then(|respond| respond.call(&mut store, ()))
+                    .map_err(|err| format!("{err:#}"))
+            });
+        let unlinked = linker.instantiate(&mut store, &unstable).is_err();
+        assert_eq!(
+            (
+                served.is_err_and(|err| !err.starts_with("link: ")
+                    && err.contains("does not offer outgoing-response")),
+                unlinked,
+            ),
+            (true, true),
+            "a guest importing an HTTP server's function must link and trap naming it when \
+             called, and one importing the @unstable wasi:clocks/timezone must fail to link"
+        );
+    }
+
     // @behavior RT-454
     #[test]
     fn a_pollable_answers_whether_it_is_ready_without_waiting() {
         let ready_in_a_minute = |profile| {
             let (mut store, _) = guest(profile, None);
             let guest = store.data_mut();
-            let clock = guest
-                .monotonic_clock_subscribe_duration(60_000_000_000)
-                .unwrap();
-            guest.poll_pollable_ready(clock).unwrap()
+            let clock = guest.subscribe_duration(60_000_000_000).unwrap();
+            guest.ready(clock).unwrap()
         };
         let started = Instant::now();
         let answers = (
@@ -2111,11 +2220,11 @@ mod tests {
     fn a_pollable_listed_twice_answers_at_each_index() {
         let (mut store, _) = guest(Profile::Permissive, None);
         let guest = store.data_mut();
-        let far = guest
-            .monotonic_clock_subscribe_duration(60_000_000_000)
+        let far = guest.subscribe_duration(60_000_000_000).unwrap();
+        let near = guest.subscribe_duration(1_000_000).unwrap();
+        let ready = guest
+            .poll(vec![again(&far), again(&near), far, near])
             .unwrap();
-        let near = guest.monotonic_clock_subscribe_duration(1_000_000).unwrap();
-        let ready = guest.poll_poll(vec![far, near, far, near]).unwrap();
         assert_eq!(
             ready,
             [1, 3],
@@ -2214,11 +2323,11 @@ mod tests {
     fn without_the_network_a_lookup_answers_permanent_resolver_failure() {
         let (mut store, _instance) = guest(Profile::Hermetic, None);
         let guest = store.data_mut();
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         assert!(
             matches!(
                 guest
-                    .ip_name_lookup_resolve_addresses(network, "example.com".to_string())
+                    .resolve_addresses(again(&network), "example.com".to_string())
                     .into_answer(),
                 Ok(Err(ErrorCode::PermanentResolverFailure))
             ),
@@ -2230,7 +2339,7 @@ mod tests {
     #[test]
     fn a_name_no_url_host_spells_is_refused_as_an_invalid_argument() {
         let mut guest = network_guest(egress::Endpoint::new("*.example.com", 443).unwrap());
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         let answers = [
             "xn--a",
             "a\\.example.com",
@@ -2240,7 +2349,7 @@ mod tests {
         .map(|name| {
             matches!(
                 guest
-                    .ip_name_lookup_resolve_addresses(network, name.to_string())
+                    .resolve_addresses(again(&network), name.to_string())
                     .into_answer(),
                 Ok(Err(ErrorCode::InvalidArgument))
             )
@@ -2285,9 +2394,9 @@ mod tests {
             Some(vec![egress::Endpoint::new("slow.test", 443).unwrap()]),
             |config| config.resolver = resolver,
         );
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         guest
-            .ip_name_lookup_resolve_addresses(network, "slow.test".to_string())
+            .resolve_addresses(again(&network), "slow.test".to_string())
             .into_answer()
             .unwrap()
             .expect("the endpoint names slow.test");
@@ -2307,21 +2416,21 @@ mod tests {
     #[test]
     fn a_lookup_of_an_address_answers_the_address_itself() {
         let mut guest = network_guest(egress::Endpoint::new("example.com", 443).unwrap());
-        let network = guest.instance_network_instance_network().unwrap();
-        let mut answer_of = |name: &str| -> Vec<IpAddress> {
+        let network = guest.instance_network().unwrap();
+        let mut answer_of = |name: &str| -> Vec<std::net::IpAddr> {
             let stream = guest
-                .ip_name_lookup_resolve_addresses(network, name.to_string())
+                .resolve_addresses(again(&network), name.to_string())
                 .into_answer()
                 .unwrap()
                 .expect("an address needs no endpoint to be looked up");
             let mut answered = Vec::new();
             while let Some(address) = guest
-                .ip_name_lookup_resolve_address_stream_resolve_next_address(stream)
+                .resolve_next_address(again(&stream))
                 .into_answer()
                 .unwrap()
                 .expect("an address answers at once, with no query")
             {
-                answered.push(address);
+                answered.push(ip_addr(address));
             }
             answered
         };
@@ -2334,11 +2443,11 @@ mod tests {
                 answer_of("::ffff:10.1.2.3"),
             ],
             [
-                vec![IpAddress::Ipv4((10, 1, 2, 3))],
-                vec![IpAddress::Ipv4((127, 0, 0, 1))],
-                vec![IpAddress::Ipv4((127, 0, 0, 1))],
-                vec![IpAddress::Ipv6((0, 0, 0, 0, 0, 0, 0, 1))],
-                vec![IpAddress::Ipv4((10, 1, 2, 3))],
+                vec![std::net::IpAddr::from([10, 1, 2, 3])],
+                vec![std::net::IpAddr::from([127, 0, 0, 1])],
+                vec![std::net::IpAddr::from([127, 0, 0, 1])],
+                vec![std::net::IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1u16])],
+                vec![std::net::IpAddr::from([10, 1, 2, 3])],
             ],
             "resolve-addresses of an IPv4 address in full and in a short form, and of a bare \
              IPv6 address, must each answer the address it spells, and an IPv4-mapped IPv6 \
@@ -2359,16 +2468,16 @@ mod tests {
         );
         let started = Instant::now();
         let (handed, connected) = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let stream = guest
-                .ip_name_lookup_resolve_addresses(network, "localhost".to_string())
+                .resolve_addresses(again(&network), "localhost".to_string())
                 .into_answer()?
                 .expect("an endpoint names the name");
-            let answered = guest.ip_name_lookup_resolve_address_stream_subscribe(stream)?;
-            guest.poll_pollable_block(answered)?;
+            let answered = HostResolveAddressStream::subscribe(&mut guest, again(&stream))?;
+            guest.block(answered)?;
             let mut handed = Vec::new();
             while let Some(IpAddress::Ipv4(address)) = guest
-                .ip_name_lookup_resolve_address_stream_resolve_next_address(stream)
+                .resolve_next_address(again(&stream))
                 .into_answer()?
                 .expect("localhost resolves")
             {
@@ -2378,25 +2487,22 @@ mod tests {
             // reaches the IPv4 listener.
             for address in handed.clone() {
                 let socket = guest
-                    .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                    .create_tcp_socket(IpAddressFamily::Ipv4)
                     .into_answer()?
                     .expect("a network makes a socket");
                 let remote = ipv4(address, port);
                 if guest
-                    .tcp_tcp_socket_start_connect(socket, network, remote)
+                    .start_connect(again(&socket), again(&network), remote)
                     .into_answer()?
                     .is_err()
                 {
                     continue;
                 }
-                let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-                guest.poll_pollable_block(connecting)?;
-                if guest
-                    .tcp_tcp_socket_finish_connect(socket)
-                    .into_answer()?
-                    .is_ok()
-                {
-                    let peer = guest.tcp_tcp_socket_remote_address(socket).into_answer()?;
+                let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+                guest.block(again(&connecting))?;
+                if guest.finish_connect(again(&socket)).into_answer()?.is_ok() {
+                    let peer =
+                        HostTcpSocket::remote_address(&mut guest, again(&socket)).into_answer()?;
                     return Ok((handed, Some((address, peer))));
                 }
             }
@@ -2440,63 +2546,61 @@ mod tests {
         );
         let at = |port| ipv4((127, 0, 0, 1), port);
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let tcp = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(tcp, network, at(tcp_port))
+                .start_connect(again(&tcp), again(&network), at(tcp_port))
                 .into_answer()?
                 .expect("an endpoint names the address");
-            let connecting = guest.tcp_tcp_socket_subscribe(tcp)?;
-            guest.poll_pollable_block(connecting)?;
-            guest.poll_pollable_drop(connecting)?;
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
+            guest.block(again(&connecting))?;
+            HostPollable::drop(&mut guest, again(&connecting))?;
             let (input, output) = guest
-                .tcp_tcp_socket_finish_connect(tcp)
+                .finish_connect(again(&tcp))
                 .into_answer()?
                 .expect("the listener accepts");
-            let streams_held = guest.tcp_tcp_socket_drop(tcp).is_err();
-            guest.streams_input_stream_drop(input)?;
-            guest.streams_output_stream_drop(output)?;
-            let ready = guest.tcp_tcp_socket_subscribe(tcp)?;
-            let pollable_held = guest.tcp_tcp_socket_drop(tcp).is_err();
-            guest.poll_pollable_drop(ready)?;
-            let tcp_late = guest.tcp_tcp_socket_drop(tcp).is_ok();
+            let streams_held = HostTcpSocket::drop(&mut guest, again(&tcp)).is_err();
+            HostInputStream::drop(&mut guest, again(&input))?;
+            HostOutputStream::drop(&mut guest, again(&output))?;
+            let ready = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
+            let pollable_held = HostTcpSocket::drop(&mut guest, again(&tcp)).is_err();
+            HostPollable::drop(&mut guest, ready)?;
+            let tcp_late = HostTcpSocket::drop(&mut guest, again(&tcp)).is_ok();
 
             let udp = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             let any = ipv4((0, 0, 0, 0), 0);
-            guest
-                .udp_udp_socket_start_bind(udp, network, any)
+            HostUdpSocket::start_bind(&mut guest, again(&udp), again(&network), any)
                 .into_answer()?
                 .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(udp)
+            HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
             let (incoming, outgoing) = guest
-                .udp_udp_socket_stream(udp, Some(at(udp_port)))
+                .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
             let again_early = guest
-                .udp_udp_socket_stream(udp, Some(at(udp_port)))
+                .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()
                 .is_err();
-            let udp_early = guest.udp_udp_socket_drop(udp).is_err();
-            guest.udp_incoming_datagram_stream_drop(incoming)?;
-            guest.udp_outgoing_datagram_stream_drop(outgoing)?;
+            let udp_early = HostUdpSocket::drop(&mut guest, again(&udp)).is_err();
+            HostIncomingDatagramStream::drop(&mut guest, again(&incoming))?;
+            HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing))?;
             let again_late = guest
-                .udp_udp_socket_stream(udp, Some(at(udp_port)))
+                .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()?
                 .map(|(incoming, outgoing)| {
-                    guest.udp_incoming_datagram_stream_drop(incoming)?;
-                    guest.udp_outgoing_datagram_stream_drop(outgoing)
+                    HostIncomingDatagramStream::drop(&mut guest, again(&incoming))?;
+                    HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing))
                 })
                 .is_ok_and(|dropped| dropped.is_ok());
-            let udp_late = guest.udp_udp_socket_drop(udp).is_ok();
+            let udp_late = HostUdpSocket::drop(&mut guest, again(&udp)).is_ok();
             Ok::<_, wasmtime::Error>([
                 streams_held,
                 pollable_held,
@@ -2521,47 +2625,57 @@ mod tests {
     fn a_bind_to_port_zero_takes_a_free_virtual_port() {
         let mut guest = network_guest(egress::Endpoint::new("127.0.0.1", 9).unwrap());
         let answers = (|| {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             // A TCP socket's local-address once bound to 0.0.0.0 port 0.
             let bound_tcp = |guest: &mut Invocation| {
                 let tcp = guest
-                    .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                    .create_tcp_socket(IpAddressFamily::Ipv4)
                     .into_answer()?
                     .expect("a network makes a socket");
-                guest
-                    .tcp_tcp_socket_start_bind(tcp, network, ipv4((0, 0, 0, 0), 0))
-                    .into_answer()?
-                    .expect("a bind to port 0 takes a free port");
-                guest
-                    .tcp_tcp_socket_finish_bind(tcp)
+                HostTcpSocket::start_bind(
+                    guest,
+                    again(&tcp),
+                    again(&network),
+                    ipv4((0, 0, 0, 0), 0),
+                )
+                .into_answer()?
+                .expect("a bind to port 0 takes a free port");
+                HostTcpSocket::finish_bind(guest, again(&tcp))
                     .into_answer()?
                     .expect("the bind settles");
-                guest.tcp_tcp_socket_local_address(tcp).into_answer()
+                HostTcpSocket::local_address(guest, again(&tcp)).into_answer()
             };
             let tcp_end = bound_tcp(&mut guest)?;
             let udp = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .udp_udp_socket_start_bind(udp, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?
-                .expect("a bind to port 0 takes a free port");
-            guest
-                .udp_udp_socket_finish_bind(udp)
+            HostUdpSocket::start_bind(
+                &mut guest,
+                again(&udp),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?
+            .expect("a bind to port 0 takes a free port");
+            HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
-            let udp_end = guest.udp_udp_socket_local_address(udp).into_answer()?;
+            let udp_end = HostUdpSocket::local_address(&mut guest, again(&udp)).into_answer()?;
             let other_end = bound_tcp(&mut guest)?;
-            Ok::<_, wasmtime::Error>((tcp_end, udp_end, other_end))
+            Ok::<_, wasmtime::Error>((
+                tcp_end.map(socket_addr),
+                udp_end.map(socket_addr),
+                other_end.map(socket_addr),
+            ))
         })()
         .unwrap();
         assert_eq!(
             answers,
             (
-                Ok(ipv4((0, 0, 0, 0), 32768)),
-                Ok(ipv4((0, 0, 0, 0), 32768)),
-                Ok(ipv4((0, 0, 0, 0), 32769))
+                Ok(socket_addr(ipv4((0, 0, 0, 0), 32768))),
+                Ok(socket_addr(ipv4((0, 0, 0, 0), 32768))),
+                Ok(socket_addr(ipv4((0, 0, 0, 0), 32769)))
             ),
             "a TCP and a UDP socket bound to 0.0.0.0 port 0 must each read 0.0.0.0 and the first \
              virtual port as their local-address, each protocol holding its own ports, and a \
@@ -2580,60 +2694,67 @@ mod tests {
                 .with_protocol(egress::Protocol::Udp),
         );
         let answers = (|| {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let udp = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .udp_udp_socket_start_bind(udp, network, ipv4((0, 0, 0, 0), 0))
+            HostUdpSocket::start_bind(
+                &mut guest,
+                again(&udp),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?
+            .expect("an ephemeral bind is the implicit one");
+            let binding = HostUdpSocket::local_address(&mut guest, again(&udp))
                 .into_answer()?
-                .expect("an ephemeral bind is the implicit one");
-            let binding = guest.udp_udp_socket_local_address(udp).into_answer()?.ok();
-            guest
-                .udp_udp_socket_finish_bind(udp)
+                .ok();
+            HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
-            let bound = guest
-                .udp_udp_socket_local_address(udp)
+            let bound = HostUdpSocket::local_address(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("a bound socket answers its address");
             let (_, outgoing) = guest
-                .udp_udp_socket_stream(udp, Some(ipv4((127, 0, 0, 1), port)))
+                .stream(again(&udp), Some(ipv4((127, 0, 0, 1), port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
             let permitted = guest
-                .udp_outgoing_datagram_stream_check_send(outgoing)
+                .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("a streaming socket permits");
-            let empty = guest
-                .udp_outgoing_datagram_stream_send(outgoing, Vec::new())
+            let empty = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), Vec::new())
                 .into_answer()?
                 .ok();
-            let kept = guest
-                .udp_outgoing_datagram_stream_send(
-                    outgoing,
-                    vec![OutgoingDatagram {
-                        data: b"x".to_vec(),
-                        remote_address: None,
-                    }],
-                )
-                .into_answer()?
-                .ok();
-            let ephemeral = match bound {
-                IpSocketAddress::Ipv4(Ipv4SocketAddress { port, .. }) => port,
-                IpSocketAddress::Ipv6(_) => 0,
-            };
-            Ok::<_, wasmtime::Error>((binding, ephemeral, bound, permitted > 0, empty, kept))
+            let kept = HostOutgoingDatagramStream::send(
+                &mut guest,
+                again(&outgoing),
+                vec![OutgoingDatagram {
+                    data: b"x".to_vec(),
+                    remote_address: None,
+                }],
+            )
+            .into_answer()?
+            .ok();
+            let bound = socket_addr(bound);
+            Ok::<_, wasmtime::Error>((
+                binding.map(socket_addr),
+                bound.port(),
+                bound,
+                permitted > 0,
+                empty,
+                kept,
+            ))
         })()
         .expect("the socket streams");
         let (binding, ephemeral, bound, permitted, empty, kept) = answers;
         assert_eq!(
             (binding, ephemeral > 0, bound, permitted, empty, kept),
             (
-                Some(ipv4((0, 0, 0, 0), ephemeral)),
+                Some(socket_addr(ipv4((0, 0, 0, 0), ephemeral))),
                 true,
-                ipv4((0, 0, 0, 0), ephemeral),
+                socket_addr(ipv4((0, 0, 0, 0), ephemeral)),
                 true,
                 Some(0),
                 Some(1)
@@ -2647,8 +2768,6 @@ mod tests {
     // @behavior NW-147
     #[test]
     fn a_producer_dropped_while_its_pollable_lives_traps() {
-        use super::super::bindings::wasi_http_types_0_2_12::Scheme;
-        use super::super::bindings::HttpHost;
         let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let udp_port = peer.local_addr().unwrap().port();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2666,72 +2785,63 @@ mod tests {
             None,
         );
         let answers = (|| {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let udp = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             let any = ipv4((0, 0, 0, 0), 0);
-            guest
-                .udp_udp_socket_start_bind(udp, network, any)
+            HostUdpSocket::start_bind(&mut guest, again(&udp), again(&network), any)
                 .into_answer()?
                 .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(udp)
+            HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
             let peer_at = ipv4((127, 0, 0, 1), udp_port);
             let (incoming, outgoing) = guest
-                .udp_udp_socket_stream(udp, Some(peer_at))
+                .stream(again(&udp), Some(peer_at))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let readable = guest.udp_incoming_datagram_stream_subscribe(incoming)?;
-            let writable = guest.udp_outgoing_datagram_stream_subscribe(outgoing)?;
-            let datagrams_held = guest.udp_incoming_datagram_stream_drop(incoming).is_err()
-                && guest.udp_outgoing_datagram_stream_drop(outgoing).is_err();
-            guest.poll_pollable_drop(readable)?;
-            guest.poll_pollable_drop(writable)?;
-            let datagrams_late = guest.udp_incoming_datagram_stream_drop(incoming).is_ok()
-                && guest.udp_outgoing_datagram_stream_drop(outgoing).is_ok();
+            let readable = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+            let writable = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
+            let datagrams_held = HostIncomingDatagramStream::drop(&mut guest, again(&incoming))
+                .is_err()
+                && HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing)).is_err();
+            HostPollable::drop(&mut guest, again(&readable))?;
+            HostPollable::drop(&mut guest, again(&writable))?;
+            let datagrams_late = HostIncomingDatagramStream::drop(&mut guest, again(&incoming))
+                .is_ok()
+                && HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing)).is_ok();
 
             let lookup = guest
-                .ip_name_lookup_resolve_addresses(network, "localhost".to_string())
+                .resolve_addresses(again(&network), "localhost".to_string())
                 .into_answer()?
                 .expect("an endpoint names localhost");
-            let resolved = guest.ip_name_lookup_resolve_address_stream_subscribe(lookup)?;
-            let lookup_held = guest
-                .ip_name_lookup_resolve_address_stream_drop(lookup)
-                .is_err();
-            guest.poll_pollable_drop(resolved)?;
-            let lookup_late = guest
-                .ip_name_lookup_resolve_address_stream_drop(lookup)
-                .is_ok();
+            let resolved = HostResolveAddressStream::subscribe(&mut guest, again(&lookup))?;
+            let lookup_held = HostResolveAddressStream::drop(&mut guest, again(&lookup)).is_err();
+            HostPollable::drop(&mut guest, resolved)?;
+            let lookup_late = HostResolveAddressStream::drop(&mut guest, again(&lookup)).is_ok();
 
-            let headers = guest.types_fields_new()?;
-            let headers = guest.take_handle(headers)?;
-            let request = guest.types_outgoing_request_new(headers)?;
+            let headers = HostFields::new(&mut guest)?;
+            let request = HostOutgoingRequest::new(&mut guest, headers)?;
             guest
-                .types_outgoing_request_set_scheme(request, Some(Scheme::HTTP))?
+                .set_scheme(again(&request), Some(Scheme::Http))?
                 .expect("http is a scheme");
             guest
-                .types_outgoing_request_set_authority(
-                    request,
-                    Some(format!("127.0.0.1:{http_port}")),
-                )?
+                .set_authority(again(&request), Some(format!("127.0.0.1:{http_port}")))?
                 .expect("an authority");
             let body = guest
-                .types_outgoing_request_body(request)?
+                .body(again(&request))?
                 .expect("a request hands out its body once");
-            let request = guest.take_handle(request)?;
             let future = guest
-                .outgoing_handler_handle(request, None)
+                .handle(again(&request), None)
                 .into_answer()?
                 .expect("an http endpoint names the authority");
-            guest.types_outgoing_body_drop(body)?;
-            let arrived = guest.types_future_incoming_response_subscribe(future)?;
-            let future_held = guest.types_future_incoming_response_drop(future).is_err();
-            guest.poll_pollable_drop(arrived)?;
-            let future_late = guest.types_future_incoming_response_drop(future).is_ok();
+            HostOutgoingBody::drop(&mut guest, again(&body))?;
+            let arrived = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            let future_held = HostFutureIncomingResponse::drop(&mut guest, again(&future)).is_err();
+            HostPollable::drop(&mut guest, again(&arrived))?;
+            let future_late = HostFutureIncomingResponse::drop(&mut guest, future).is_ok();
             Ok::<_, wasmtime::Error>([
                 datagrams_held,
                 datagrams_late,
@@ -2763,40 +2873,45 @@ mod tests {
         };
         let mut guest = limited_network_guest([tcp(open), tcp(closed)], None);
         let (during, failure, after) = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let connecting = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(connecting, network, ipv4((127, 0, 0, 1), open))
+                .start_connect(
+                    again(&connecting),
+                    again(&network),
+                    ipv4((127, 0, 0, 1), open),
+                )
                 .into_answer()?
                 .expect("an endpoint names the listener");
-            let during = guest
-                .tcp_tcp_socket_local_address(connecting)
-                .into_answer()?;
+            let during =
+                HostTcpSocket::local_address(&mut guest, again(&connecting)).into_answer()?;
             let refused = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(refused, network, ipv4((127, 0, 0, 1), closed))
+                .start_connect(
+                    again(&refused),
+                    again(&network),
+                    ipv4((127, 0, 0, 1), closed),
+                )
                 .into_answer()?
                 .expect("an endpoint names the closed port");
-            let settled = guest.tcp_tcp_socket_subscribe(refused)?;
-            guest.poll_pollable_block(settled)?;
-            let failure = guest
-                .tcp_tcp_socket_finish_connect(refused)
-                .into_answer()?
-                .err();
+            let settled = HostTcpSocket::subscribe(&mut guest, again(&refused))?;
+            guest.block(settled)?;
+            let failure = guest.finish_connect(again(&refused)).into_answer()?.err();
             let after = (
-                guest.tcp_tcp_socket_local_address(refused).into_answer()?,
-                guest
-                    .tcp_tcp_socket_remote_address(refused)
+                HostTcpSocket::local_address(&mut guest, again(&refused))
+                    .into_answer()?
+                    .map(socket_addr),
+                HostTcpSocket::remote_address(&mut guest, again(&refused))
                     .into_answer()?
                     .err(),
             );
-            Ok::<_, wasmtime::Error>((during, failure, after))
+            Ok::<_, wasmtime::Error>((during.map(socket_addr), failure, after))
         })
         .expect("the connects answer");
         assert_eq!(
@@ -2825,20 +2940,20 @@ mod tests {
         );
         let answers = (|| {
             let tcp = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             Ok::<_, wasmtime::Error>((
                 guest
-                    .tcp_tcp_socket_set_listen_backlog_size(tcp, 0)
+                    .set_listen_backlog_size(again(&tcp), 0)
                     .into_answer()?,
                 guest
-                    .tcp_tcp_socket_set_listen_backlog_size(tcp, 128)
+                    .set_listen_backlog_size(again(&tcp), 128)
                     .into_answer()?,
-                guest.tcp_tcp_socket_start_listen(tcp).into_answer()?,
-                guest.tcp_tcp_socket_finish_listen(tcp).into_answer()?,
-                guest.tcp_tcp_socket_accept(tcp).into_answer()?.err(),
-                guest.tcp_tcp_socket_is_listening(tcp)?,
+                guest.start_listen(again(&tcp)).into_answer()?,
+                guest.finish_listen(again(&tcp)).into_answer()?,
+                guest.accept(again(&tcp)).into_answer()?.err(),
+                guest.is_listening(again(&tcp))?,
             ))
         })()
         .expect("each call answers");
@@ -2869,32 +2984,36 @@ mod tests {
                 .with_protocol(egress::Protocol::Udp),
         );
         let answers = (|| {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let udp = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let unbound = guest
-                .udp_udp_socket_remote_address(udp)
+            let unbound = HostUdpSocket::remote_address(&mut guest, again(&udp))
                 .into_answer()?
                 .err();
-            guest
-                .udp_udp_socket_start_bind(udp, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?
-                .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(udp)
+            HostUdpSocket::start_bind(
+                &mut guest,
+                again(&udp),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?
+            .expect("an ephemeral bind is the implicit one");
+            HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
-            let bound = guest
-                .udp_udp_socket_remote_address(udp)
+            let bound = HostUdpSocket::remote_address(&mut guest, again(&udp))
                 .into_answer()?
                 .err();
             guest
-                .udp_udp_socket_stream(udp, Some(ipv4((127, 0, 0, 1), port)))
+                .stream(again(&udp), Some(ipv4((127, 0, 0, 1), port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let streaming = guest.udp_udp_socket_remote_address(udp).into_answer()?.ok();
+            let streaming = HostUdpSocket::remote_address(&mut guest, again(&udp))
+                .into_answer()?
+                .ok()
+                .map(socket_addr);
             Ok::<_, wasmtime::Error>((unbound, bound, streaming))
         })()
         .expect("each call answers");
@@ -2903,7 +3022,7 @@ mod tests {
             (
                 Some(ErrorCode::InvalidState),
                 Some(ErrorCode::InvalidState),
-                Some(ipv4((127, 0, 0, 1), port))
+                Some(socket_addr(ipv4((127, 0, 0, 1), port)))
             ),
             "remote-address of a UDP socket must answer invalid-state unbound and bound, and the \
              peer its streams reach once streaming, as wasmtime-wasi answers a socket with and \
@@ -2918,22 +3037,26 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let mut guest = network_guest(egress::Endpoint::new("127.0.0.1", port).unwrap());
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             let started = guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port ^ 1))
+                .start_connect(
+                    again(&socket),
+                    again(&network),
+                    ipv4((127, 0, 0, 1), port ^ 1),
+                )
                 .into_answer()?;
             let refused = guest
-                .tcp_tcp_socket_finish_connect(socket)
+                .finish_connect(again(&socket))
                 .into_answer()?
                 .map(drop);
-            let again = guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+            let later = guest
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?;
-            Ok::<_, wasmtime::Error>((started, refused, again))
+            Ok::<_, wasmtime::Error>((started, refused, later))
         })
         .expect("the calls answer");
         assert_eq!(
@@ -2961,24 +3084,32 @@ mod tests {
                 .with_protocol(egress::Protocol::Udp),
         );
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
+            HostUdpSocket::start_bind(
+                &mut guest,
+                again(&socket),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?
+            .expect("an ephemeral bind is the implicit one");
             guest
-                .udp_udp_socket_start_bind(socket, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?
-                .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_stream(socket, Some(ipv4((127, 0, 0, 1), port)))
+                .stream(again(&socket), Some(ipv4((127, 0, 0, 1), port)))
                 .into_answer()?
                 .expect("a socket whose bind began streams");
-            let again = guest
-                .udp_udp_socket_start_bind(socket, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?;
-            let finished = guest.udp_udp_socket_finish_bind(socket).into_answer()?;
-            Ok::<_, wasmtime::Error>((again, finished))
+            let rebind = HostUdpSocket::start_bind(
+                &mut guest,
+                again(&socket),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?;
+            let finished = HostUdpSocket::finish_bind(&mut guest, again(&socket)).into_answer()?;
+            Ok::<_, wasmtime::Error>((rebind, finished))
         })
         .expect("the calls answer");
         assert_eq!(
@@ -3001,56 +3132,59 @@ mod tests {
                 .with_protocol(egress::Protocol::Udp),
         );
         let batches = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .udp_udp_socket_start_bind(socket, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?
-                .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(socket)
+            HostUdpSocket::start_bind(
+                &mut guest,
+                again(&socket),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?
+            .expect("an ephemeral bind is the implicit one");
+            HostUdpSocket::finish_bind(&mut guest, again(&socket))
                 .into_answer()?
                 .expect("the bind settles");
             let (incoming, outgoing) = guest
-                .udp_udp_socket_stream(socket, Some(ipv4((127, 0, 0, 1), port)))
+                .stream(again(&socket), Some(ipv4((127, 0, 0, 1), port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let room = guest.udp_outgoing_datagram_stream_subscribe(outgoing)?;
-            guest.poll_pollable_block(room)?;
+            let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
+            guest.block(again(&room))?;
             guest
-                .udp_outgoing_datagram_stream_check_send(outgoing)
+                .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            guest
-                .udp_outgoing_datagram_stream_send(
-                    outgoing,
-                    vec![OutgoingDatagram {
-                        data: b"hi".to_vec(),
-                        remote_address: None,
-                    }],
-                )
-                .into_answer()?
-                .expect("the datagram is sent");
+            HostOutgoingDatagramStream::send(
+                &mut guest,
+                again(&outgoing),
+                vec![OutgoingDatagram {
+                    data: b"hi".to_vec(),
+                    remote_address: None,
+                }],
+            )
+            .into_answer()?
+            .expect("the datagram is sent");
             let mut buf = [0; 16];
             let (_, guest_end) = peer.recv_from(&mut buf)?;
             for _ in 0..20 {
                 peer.send_to(b"ping", guest_end)?;
             }
-            let socket = guest.table_mut().get(incoming)?.socket.clone();
+            let socket = guest.table_mut().get(&incoming)?.socket.clone();
             crate::waits::wait_until("the twenty datagrams queued", || {
                 socket.sock.receive_queue_len() == 20
             });
             let mut batches = Vec::new();
             while batches.iter().sum::<usize>() < 20 {
-                let arrived = guest.udp_incoming_datagram_stream_subscribe(incoming)?;
-                guest.poll_pollable_block(arrived)?;
-                guest.poll_pollable_drop(arrived)?;
+                let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+                guest.block(again(&arrived))?;
+                HostPollable::drop(&mut guest, again(&arrived))?;
                 batches.push(
                     guest
-                        .udp_incoming_datagram_stream_receive(incoming, 100)
+                        .receive(again(&incoming), 100)
                         .into_answer()?
                         .expect("the peer's datagrams are received")
                         .len(),
@@ -3082,61 +3216,65 @@ mod tests {
             None,
         );
         let received = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .udp_udp_socket_start_bind(socket, network, ipv4((0, 0, 0, 0), 0))
-                .into_answer()?
-                .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(socket)
+            HostUdpSocket::start_bind(
+                &mut guest,
+                again(&socket),
+                again(&network),
+                ipv4((0, 0, 0, 0), 0),
+            )
+            .into_answer()?
+            .expect("an ephemeral bind is the implicit one");
+            HostUdpSocket::finish_bind(&mut guest, again(&socket))
                 .into_answer()?
                 .expect("the bind settles");
             let mut received = Vec::new();
             for (peer, port) in [&first, &second].into_iter().zip(ports) {
                 let (incoming, outgoing) = guest
-                    .udp_udp_socket_stream(socket, Some(ipv4((127, 0, 0, 1), port)))
+                    .stream(again(&socket), Some(ipv4((127, 0, 0, 1), port)))
                     .into_answer()?
                     .expect("the udp endpoint names the peer");
-                let room = guest.udp_outgoing_datagram_stream_subscribe(outgoing)?;
-                guest.poll_pollable_block(room)?;
-                guest.poll_pollable_drop(room)?;
+                let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
+                guest.block(again(&room))?;
+                HostPollable::drop(&mut guest, again(&room))?;
                 guest
-                    .udp_outgoing_datagram_stream_check_send(outgoing)
+                    .check_send(again(&outgoing))
                     .into_answer()?
                     .expect("the stream with room permits a datagram");
-                guest
-                    .udp_outgoing_datagram_stream_send(
-                        outgoing,
-                        vec![OutgoingDatagram {
-                            data: b"hi".to_vec(),
-                            remote_address: None,
-                        }],
-                    )
-                    .into_answer()?
-                    .expect("the datagram is sent");
+                HostOutgoingDatagramStream::send(
+                    &mut guest,
+                    again(&outgoing),
+                    vec![OutgoingDatagram {
+                        data: b"hi".to_vec(),
+                        remote_address: None,
+                    }],
+                )
+                .into_answer()?
+                .expect("the datagram is sent");
                 let mut buf = [0; 16];
                 let (_, guest_end) = peer.recv_from(&mut buf)?;
                 peer.send_to(&port.to_be_bytes(), guest_end)?;
                 // The first peer's datagram is left unread as the socket
                 // moves on; the second stream reads until its own arrives.
-                let arrived = guest.udp_incoming_datagram_stream_subscribe(incoming)?;
-                guest.poll_pollable_block(arrived)?;
-                guest.poll_pollable_drop(arrived)?;
+                let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+                guest.block(again(&arrived))?;
+                HostPollable::drop(&mut guest, again(&arrived))?;
                 while port == ports[1] && received.is_empty() {
-                    let arrived = guest.udp_incoming_datagram_stream_subscribe(incoming)?;
-                    guest.poll_pollable_block(arrived)?;
-                    guest.poll_pollable_drop(arrived)?;
+                    let arrived =
+                        HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+                    guest.block(again(&arrived))?;
+                    HostPollable::drop(&mut guest, again(&arrived))?;
                     received = guest
-                        .udp_incoming_datagram_stream_receive(incoming, 100)
+                        .receive(again(&incoming), 100)
                         .into_answer()?
                         .expect("the stream's peer is read");
                 }
-                guest.udp_incoming_datagram_stream_drop(incoming)?;
-                guest.udp_outgoing_datagram_stream_drop(outgoing)?;
+                HostIncomingDatagramStream::drop(&mut guest, again(&incoming))?;
+                HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing))?;
             }
             Ok::<_, wasmtime::Error>(received)
         })
@@ -3174,42 +3312,42 @@ mod tests {
         let any = |port| ipv4((0, 0, 0, 0), port);
         let started = Instant::now();
         let (fixed, peerless, answer) = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let fixed_socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let fixed = guest
-                .udp_udp_socket_start_bind(fixed_socket, network, any(4000))
-                .into_answer()?;
+            let fixed = HostUdpSocket::start_bind(
+                &mut guest,
+                again(&fixed_socket),
+                again(&network),
+                any(4000),
+            )
+            .into_answer()?;
             let socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .udp_udp_socket_start_bind(socket, network, any(0))
+            HostUdpSocket::start_bind(&mut guest, again(&socket), again(&network), any(0))
                 .into_answer()?
                 .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(socket)
+            HostUdpSocket::finish_bind(&mut guest, again(&socket))
                 .into_answer()?
                 .expect("the bind settles");
-            let peerless = guest
-                .udp_udp_socket_stream(socket, None)
-                .into_answer()?
-                .map(drop);
+            let peerless = guest.stream(again(&socket), None).into_answer()?.map(drop);
             let (incoming, outgoing) = guest
-                .udp_udp_socket_stream(socket, Some(at(port)))
+                .stream(again(&socket), Some(at(port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let room = guest.udp_outgoing_datagram_stream_subscribe(outgoing)?;
-            guest.poll_pollable_block(room)?;
+            let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
+            guest.block(again(&room))?;
             guest
-                .udp_outgoing_datagram_stream_check_send(outgoing)
+                .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            let sent = guest.udp_outgoing_datagram_stream_send(
-                outgoing,
+            let sent = HostOutgoingDatagramStream::send(
+                &mut guest,
+                again(&outgoing),
                 vec![OutgoingDatagram {
                     data: b"ping".to_vec(),
                     remote_address: None,
@@ -3221,10 +3359,10 @@ mod tests {
             let mut buf = [0; 16];
             let (n, from) = peer.recv_from(&mut buf)?;
             peer.send_to(&buf[..n].to_ascii_uppercase(), from)?;
-            let arrived = guest.udp_incoming_datagram_stream_subscribe(incoming)?;
-            guest.poll_pollable_block(arrived)?;
+            let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+            guest.block(again(&arrived))?;
             let answer = guest
-                .udp_incoming_datagram_stream_receive(incoming, 4)
+                .receive(again(&incoming), 4)
                 .into_answer()?
                 .expect("the peer's datagram is received");
             Ok((fixed, peerless, answer))
@@ -3251,6 +3389,36 @@ mod tests {
 
     fn ipv4(address: (u8, u8, u8, u8), port: u16) -> IpSocketAddress {
         IpSocketAddress::Ipv4(Ipv4SocketAddress { port, address })
+    }
+
+    /// `address` as std names it, so that two compare.
+    fn socket_addr(address: IpSocketAddress) -> std::net::SocketAddr {
+        match address {
+            IpSocketAddress::Ipv4(Ipv4SocketAddress {
+                port,
+                address: (a, b, c, d),
+            }) => (std::net::Ipv4Addr::new(a, b, c, d), port).into(),
+            IpSocketAddress::Ipv6(v6) => {
+                let (a, b, c, d, e, f, g, h) = v6.address;
+                std::net::SocketAddrV6::new(
+                    std::net::Ipv6Addr::new(a, b, c, d, e, f, g, h),
+                    v6.port,
+                    v6.flow_info,
+                    v6.scope_id,
+                )
+                .into()
+            }
+        }
+    }
+
+    /// `address` as std names it, so that two compare.
+    fn ip_addr(address: IpAddress) -> std::net::IpAddr {
+        match address {
+            IpAddress::Ipv4((a, b, c, d)) => std::net::Ipv4Addr::new(a, b, c, d).into(),
+            IpAddress::Ipv6((a, b, c, d, e, f, g, h)) => {
+                std::net::Ipv6Addr::new(a, b, c, d, e, f, g, h).into()
+            }
+        }
     }
 
     /// A guest whose network reaches a loopback listener over TCP and UDP,
@@ -3322,18 +3490,21 @@ mod tests {
     }
 
     /// Write to `output` until it permits no more, the host taking nothing.
-    fn fill_output(guest: &mut Invocation, output: OutputStream) -> wasmtime::Result<()> {
+    fn fill_output(
+        guest: &mut Invocation,
+        output: &Resource<OutputStream>,
+    ) -> wasmtime::Result<()> {
         loop {
-            match guest
-                .streams_output_stream_check_write(output)
-                .into_answer()?
-            {
+            match guest.check_write(again(output)).into_answer()? {
                 Ok(0) => return Ok(()),
                 Ok(room) => {
-                    guest
-                        .streams_output_stream_write(output, vec![b'x'; room.min(4096) as usize])
-                        .into_answer()?
-                        .expect("the stream takes what it permitted");
+                    HostOutputStream::write(
+                        guest,
+                        again(output),
+                        vec![b'x'; room.min(4096) as usize],
+                    )
+                    .into_answer()?
+                    .expect("the stream takes what it permitted");
                 }
                 Err(err) => {
                     return Err(wasmtime::Error::msg(format!(
@@ -3359,21 +3530,25 @@ mod tests {
     /// `port`, and its streams.
     fn connect_loopback(
         guest: &mut Invocation,
-        network: Network,
+        network: &Resource<Network>,
         port: u16,
-    ) -> wasmtime::Result<(TcpSocket, InputStream, OutputStream)> {
+    ) -> wasmtime::Result<(
+        Resource<TcpSocket>,
+        Resource<InputStream>,
+        Resource<OutputStream>,
+    )> {
         let socket = guest
-            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .create_tcp_socket(IpAddressFamily::Ipv4)
             .into_answer()?
             .expect("a network makes a socket");
         guest
-            .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+            .start_connect(again(&socket), again(network), ipv4((127, 0, 0, 1), port))
             .into_answer()?
             .expect("the endpoint names the listener");
-        let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-        guest.poll_pollable_block(connecting)?;
+        let connecting = HostTcpSocket::subscribe(guest, again(&socket))?;
+        guest.block(again(&connecting))?;
         let (input, output) = guest
-            .tcp_tcp_socket_finish_connect(socket)
+            .finish_connect(again(&socket))
             .into_answer()?
             .expect("the listener accepts");
         Ok((socket, input, output))
@@ -3385,40 +3560,37 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let sizes = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let mut sizes = Vec::new();
             for set in [None, Some(1000)] {
                 let socket = guest
-                    .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                    .create_tcp_socket(IpAddressFamily::Ipv4)
                     .into_answer()?
                     .expect("a network makes a socket");
                 if let Some(size) = set {
-                    guest
-                        .tcp_tcp_socket_set_send_buffer_size(socket, size)
+                    HostTcpSocket::set_send_buffer_size(&mut guest, again(&socket), size)
                         .into_answer()?
                         .expect("a send buffer size is set");
                 }
                 let read = |guest: &mut Invocation| -> wasmtime::Result<(u64, u64)> {
                     Ok((
-                        guest
-                            .tcp_tcp_socket_send_buffer_size(socket)
+                        HostTcpSocket::send_buffer_size(guest, again(&socket))
                             .into_answer()?
                             .expect("the size reads"),
-                        guest
-                            .tcp_tcp_socket_receive_buffer_size(socket)
+                        HostTcpSocket::receive_buffer_size(guest, again(&socket))
                             .into_answer()?
                             .expect("the size reads"),
                     ))
                 };
                 let before = read(&mut guest)?;
                 guest
-                    .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+                    .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                     .into_answer()?
                     .expect("the endpoint names the listener");
-                let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-                guest.poll_pollable_block(connecting)?;
+                let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+                guest.block(again(&connecting))?;
                 guest
-                    .tcp_tcp_socket_finish_connect(socket)
+                    .finish_connect(again(&socket))
                     .into_answer()?
                     .expect("the listener accepts");
                 sizes.push((before, read(&mut guest)?));
@@ -3445,12 +3617,12 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (_, input, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, input, output) = connect_loopback(&mut guest, &network, port)?;
             let (peer, _) = listener.accept().unwrap();
             // The peer closes with these bytes unread, so it resets.
             guest
-                .streams_output_stream_blocking_write_and_flush(output, b"unread".to_vec())
+                .blocking_write_and_flush(again(&output), b"unread".to_vec())
                 .into_answer()?
                 .expect("the bytes leave");
             peer.set_read_timeout(Some(MAX_WAIT))?;
@@ -3461,16 +3633,16 @@ mod tests {
             );
             drop(peer);
             let failed = loop {
-                let readable = guest.streams_input_stream_subscribe(input)?;
-                guest.poll_pollable_block(readable)?;
-                guest.poll_pollable_drop(readable)?;
-                match guest.streams_input_stream_read(input, 8).into_answer()? {
+                let readable = HostInputStream::subscribe(&mut guest, again(&input))?;
+                guest.block(again(&readable))?;
+                HostPollable::drop(&mut guest, again(&readable))?;
+                match guest.read(again(&input), 8).into_answer()? {
                     Ok(bytes) if bytes.is_empty() => continue,
                     answer => break answer.is_err(),
                 }
             };
             let nothing = matches!(
-                guest.streams_input_stream_read(input, 0).into_answer()?,
+                guest.read(again(&input), 0).into_answer()?,
                 Err(crate::preview2::error::StreamError::Closed)
             );
             Ok::<_, wasmtime::Error>((failed, nothing))
@@ -3520,41 +3692,37 @@ mod tests {
         let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .tcp_tcp_socket_set_send_buffer_size(socket, 4096)
+            HostTcpSocket::set_send_buffer_size(&mut guest, again(&socket), 4096)
                 .into_answer()?
                 .expect("a socket takes a send buffer");
             guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connecting)?;
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connecting))?;
             let (_, output) = guest
-                .tcp_tcp_socket_finish_connect(socket)
+                .finish_connect(again(&socket))
                 .into_answer()?
                 .expect("the listener accepts");
             let (mut peer, _) = listener.accept().unwrap();
             // The host takes nothing more and the peer reads nothing, so
             // what a flush holds cannot leave.
             stack.fill();
-            fill_output(&mut guest, output)?;
+            fill_output(&mut guest, &output)?;
             guest
-                .streams_output_stream_flush(output)
+                .flush(again(&output))
                 .into_answer()?
                 .expect("a connected stream flushes");
-            let writable = guest.streams_output_stream_subscribe(output)?;
-            let now = guest.monotonic_clock_subscribe_duration(0)?;
-            let while_held = guest.poll_poll(vec![writable, now])?;
-            let room_then = guest
-                .streams_output_stream_check_write(output)
-                .into_answer()?
-                .ok();
+            let writable = HostOutputStream::subscribe(&mut guest, again(&output))?;
+            let now = guest.subscribe_duration(0)?;
+            let while_held = guest.poll(vec![again(&writable), again(&now)])?;
+            let room_then = guest.check_write(again(&output)).into_answer()?.ok();
             if while_held.contains(&0) {
                 return Ok::<_, wasmtime::Error>((while_held, room_then, None, None));
             }
@@ -3562,11 +3730,8 @@ mod tests {
                 let mut sink = [0u8; 65536];
                 while std::io::Read::read(&mut peer, &mut sink).is_ok_and(|n| n > 0) {}
             });
-            guest.poll_pollable_block(writable)?;
-            let after = guest
-                .streams_output_stream_check_write(output)
-                .into_answer()?
-                .ok();
+            guest.block(again(&writable))?;
+            let after = guest.check_write(again(&output)).into_answer()?.ok();
             Ok((while_held, room_then, after, Some(reader)))
         })
         .expect("the stream fills and drains");
@@ -3578,15 +3743,15 @@ mod tests {
     #[test]
     fn an_address_wasi_calls_invalid_answers_invalid_argument() {
         let (mut guest, _listener) = guest_and_listener();
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         let connect = |guest: &mut Invocation, to| {
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()
                 .unwrap()
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(socket, network, to)
+                .start_connect(again(&socket), again(&network), to)
                 .into_answer()
                 .unwrap()
         };
@@ -3597,43 +3762,54 @@ mod tests {
             connect(&mut guest, ipv4((224, 0, 0, 1), 80)),
         ];
         let udp = guest
-            .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+            .create_udp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
         let tcp_bind = {
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()
                 .unwrap()
                 .expect("a network makes a socket");
-            guest
-                .tcp_tcp_socket_start_bind(socket, network, ipv4((224, 0, 0, 1), 0))
-                .into_answer()
-                .unwrap()
-        };
-        let udp_bind = guest
-            .udp_udp_socket_start_bind(udp, network, ipv4((224, 0, 0, 1), 0))
+            HostTcpSocket::start_bind(
+                &mut guest,
+                again(&socket),
+                again(&network),
+                ipv4((224, 0, 0, 1), 0),
+            )
             .into_answer()
-            .unwrap();
+            .unwrap()
+        };
+        let udp_bind = HostUdpSocket::start_bind(
+            &mut guest,
+            again(&udp),
+            again(&network),
+            ipv4((224, 0, 0, 1), 0),
+        )
+        .into_answer()
+        .unwrap();
         let bound = guest
-            .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+            .create_udp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
-        guest
-            .udp_udp_socket_start_bind(bound, network, ipv4((0, 0, 0, 0), 0))
-            .into_answer()
-            .unwrap()
-            .expect("an ephemeral bind is the implicit one");
-        guest
-            .udp_udp_socket_finish_bind(bound)
+        HostUdpSocket::start_bind(
+            &mut guest,
+            again(&bound),
+            again(&network),
+            ipv4((0, 0, 0, 0), 0),
+        )
+        .into_answer()
+        .unwrap()
+        .expect("an ephemeral bind is the implicit one");
+        HostUdpSocket::finish_bind(&mut guest, again(&bound))
             .into_answer()
             .unwrap()
             .expect("the bind settles");
         let mut stream = |to| {
             guest
-                .udp_udp_socket_stream(bound, Some(to))
+                .stream(again(&bound), Some(to))
                 .into_answer()
                 .unwrap()
                 .map(drop)
@@ -3668,7 +3844,7 @@ mod tests {
     #[test]
     fn an_address_of_another_family_answers_invalid_argument() {
         let (mut guest, _listener) = guest_and_listener();
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         let loopback = || {
             IpSocketAddress::Ipv6(Ipv6SocketAddress {
                 port: 80,
@@ -3679,44 +3855,47 @@ mod tests {
         };
         let mut tcp = || {
             guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()
                 .unwrap()
                 .expect("a network makes a socket")
         };
         let (bound, connected) = (tcp(), tcp());
-        let tcp_bind = guest
-            .tcp_tcp_socket_start_bind(bound, network, loopback())
-            .into_answer()
-            .unwrap();
+        let tcp_bind =
+            HostTcpSocket::start_bind(&mut guest, again(&bound), again(&network), loopback())
+                .into_answer()
+                .unwrap();
         let tcp_connect = guest
-            .tcp_tcp_socket_start_connect(connected, network, loopback())
+            .start_connect(again(&connected), again(&network), loopback())
             .into_answer()
             .unwrap();
         let mut udp = || {
             guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()
                 .unwrap()
                 .expect("a network makes a socket")
         };
         let (unbound, streaming) = (udp(), udp());
-        let udp_bind = guest
-            .udp_udp_socket_start_bind(unbound, network, loopback())
-            .into_answer()
-            .unwrap();
-        guest
-            .udp_udp_socket_start_bind(streaming, network, ipv4((0, 0, 0, 0), 0))
-            .into_answer()
-            .unwrap()
-            .expect("an ephemeral bind is the implicit one");
-        guest
-            .udp_udp_socket_finish_bind(streaming)
+        let udp_bind =
+            HostUdpSocket::start_bind(&mut guest, again(&unbound), again(&network), loopback())
+                .into_answer()
+                .unwrap();
+        HostUdpSocket::start_bind(
+            &mut guest,
+            again(&streaming),
+            again(&network),
+            ipv4((0, 0, 0, 0), 0),
+        )
+        .into_answer()
+        .unwrap()
+        .expect("an ephemeral bind is the implicit one");
+        HostUdpSocket::finish_bind(&mut guest, again(&streaming))
             .into_answer()
             .unwrap()
             .expect("the bind settles");
         let udp_stream = guest
-            .udp_udp_socket_stream(streaming, Some(loopback()))
+            .stream(again(&streaming), Some(loopback()))
             .into_answer()
             .unwrap()
             .map(drop);
@@ -3733,37 +3912,49 @@ mod tests {
     fn a_second_start_while_one_is_under_way_answers_concurrency_conflict() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         let socket = guest
-            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .create_tcp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
         let to = ipv4((127, 0, 0, 1), port);
         let first = guest
-            .tcp_tcp_socket_start_connect(socket, network, to.clone())
+            .start_connect(again(&socket), again(&network), to)
             .into_answer();
-        let again = guest
-            .tcp_tcp_socket_start_connect(socket, network, to)
+        let second = guest
+            .start_connect(again(&socket), again(&network), to)
             .into_answer();
-        let bound_while_connecting = guest
-            .tcp_tcp_socket_start_bind(socket, network, ipv4((0, 0, 0, 0), 0))
-            .into_answer();
+        let bound_while_connecting = HostTcpSocket::start_bind(
+            &mut guest,
+            again(&socket),
+            again(&network),
+            ipv4((0, 0, 0, 0), 0),
+        )
+        .into_answer();
         let udp = guest
-            .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+            .create_udp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
-        let bound = guest
-            .udp_udp_socket_start_bind(udp, network, ipv4((0, 0, 0, 0), 0))
-            .into_answer();
-        let rebound = guest
-            .udp_udp_socket_start_bind(udp, network, ipv4((0, 0, 0, 0), 0))
-            .into_answer();
+        let bound = HostUdpSocket::start_bind(
+            &mut guest,
+            again(&udp),
+            again(&network),
+            ipv4((0, 0, 0, 0), 0),
+        )
+        .into_answer();
+        let rebound = HostUdpSocket::start_bind(
+            &mut guest,
+            again(&udp),
+            again(&network),
+            ipv4((0, 0, 0, 0), 0),
+        )
+        .into_answer();
         assert_eq!(
             (
                 first.unwrap(),
-                again.unwrap(),
+                second.unwrap(),
                 bound_while_connecting.unwrap(),
                 bound.unwrap(),
                 rebound.unwrap()
@@ -3786,38 +3977,38 @@ mod tests {
         let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
         let answered = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let fresh = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let idle = guest.tcp_tcp_socket_subscribe(fresh)?;
+            let idle = HostTcpSocket::subscribe(&mut guest, fresh)?;
             let waits = crate::waits::count_waits();
-            guest.poll_pollable_block(idle)?;
+            guest.block(idle)?;
             let idle_waits = waits.load(std::sync::atomic::Ordering::SeqCst);
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connecting)?;
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connecting))?;
             let (_, output) = guest
-                .tcp_tcp_socket_finish_connect(socket)
+                .finish_connect(again(&socket))
                 .into_answer()?
                 .expect("the listener accepts");
             // The host takes nothing more, so the stream stays without room and
             // a wait for room would hold; the pollable answers anyway once
             // connected.
             stack.fill();
-            fill_output(&mut guest, output)?;
+            fill_output(&mut guest, &output)?;
             let waits = crate::waits::count_waits();
-            let connected = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connected)?;
-            guest.poll_pollable_block(connecting)?;
+            let connected = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connected))?;
+            guest.block(again(&connecting))?;
             Ok::<_, wasmtime::Error>((idle_waits, waits.load(std::sync::atomic::Ordering::SeqCst)))
         });
         assert!(
@@ -3833,28 +4024,28 @@ mod tests {
     fn a_keepalive_time_rounds_a_part_of_a_second_up() {
         let (mut guest, _listener) = guest_and_listener();
         let socket = guest
-            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .create_tcp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
         let mut set_and_read = |idle: u64, interval: u64| {
             guest
-                .tcp_tcp_socket_set_keep_alive_idle_time(socket, idle)
+                .set_keep_alive_idle_time(again(&socket), idle)
                 .into_answer()
                 .unwrap()
                 .expect("a fresh socket takes the idle time");
             guest
-                .tcp_tcp_socket_set_keep_alive_interval(socket, interval)
+                .set_keep_alive_interval(again(&socket), interval)
                 .into_answer()
                 .unwrap()
                 .expect("a fresh socket takes the interval");
             (
                 guest
-                    .tcp_tcp_socket_keep_alive_idle_time(socket)
+                    .keep_alive_idle_time(again(&socket))
                     .into_answer()
                     .unwrap(),
                 guest
-                    .tcp_tcp_socket_keep_alive_interval(socket)
+                    .keep_alive_interval(again(&socket))
                     .into_answer()
                     .unwrap(),
             )
@@ -3881,18 +4072,16 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let started = Instant::now();
         let (permitted, within, past) = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (_, _, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, _, output) = connect_loopback(&mut guest, &network, port)?;
             let permitted = guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
-            let within = guest
-                .streams_output_stream_write(output, vec![b'x'])
-                .into_answer();
-            let past = guest
-                .streams_output_stream_write(output, vec![b'x'])
-                .into_answer();
+            let within =
+                HostOutputStream::write(&mut guest, again(&output), vec![b'x']).into_answer();
+            let past =
+                HostOutputStream::write(&mut guest, again(&output), vec![b'x']).into_answer();
             Ok::<_, wasmtime::Error>((permitted, within.is_ok(), past.is_err()))
         })
         .expect("the connect answers");
@@ -3909,18 +4098,18 @@ mod tests {
     fn a_socket_answers_the_family_it_was_made_for() {
         let (mut guest, _listener) = guest_and_listener();
         let tcp = guest
-            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .create_tcp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .expect("create-tcp-socket answers the guest")
             .expect("a network makes a socket");
         let udp = guest
-            .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+            .create_udp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .expect("create-udp-socket answers the guest")
             .expect("a network makes a socket");
         let families = (
-            guest.tcp_tcp_socket_address_family(tcp).unwrap(),
-            guest.udp_udp_socket_address_family(udp).unwrap(),
+            HostTcpSocket::address_family(&mut guest, again(&tcp)).unwrap(),
+            HostUdpSocket::address_family(&mut guest, again(&udp)).unwrap(),
         );
         assert!(
             matches!(families, (IpAddressFamily::Ipv4, IpAddressFamily::Ipv4)),
@@ -3935,14 +4124,14 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let (skipped, rest) = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (_, input, _) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, input, _) = connect_loopback(&mut guest, &network, port)?;
             let (mut peer, _) = listener.accept().unwrap();
             std::io::Write::write_all(&mut peer, b"hello")?;
             let mut skipped = 0;
             while skipped < 3 {
                 skipped += guest
-                    .streams_input_stream_blocking_skip(input, 3 - skipped)
+                    .blocking_skip(again(&input), 3 - skipped)
                     .into_answer()?
                     .expect("the bytes arrive");
             }
@@ -3950,7 +4139,7 @@ mod tests {
             while rest.len() < 2 {
                 rest.extend(
                     guest
-                        .streams_input_stream_blocking_read(input, 8)
+                        .blocking_read(again(&input), 8)
                         .into_answer()?
                         .expect("the bytes arrive"),
                 );
@@ -3972,14 +4161,14 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let (moved, echoed) = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (_, input, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, input, output) = connect_loopback(&mut guest, &network, port)?;
             let (mut peer, _) = listener.accept().unwrap();
             std::io::Write::write_all(&mut peer, b"abc")?;
             let mut moved = 0;
             while moved < 3 {
                 moved += guest
-                    .streams_output_stream_blocking_splice(output, input, 64)
+                    .blocking_splice(again(&output), again(&input), 64)
                     .into_answer()?
                     .expect("the bytes move");
             }
@@ -4003,23 +4192,23 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let (past_permit, past_cap, read) = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (_, _, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, _, output) = connect_loopback(&mut guest, &network, port)?;
             let (mut peer, _) = listener.accept().unwrap();
             let permit = guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
             let past_permit = guest
-                .streams_output_stream_write_zeroes(output, permit + 1)
+                .write_zeroes(again(&output), permit + 1)
                 .into_answer()
                 .is_err();
             let past_cap = guest
-                .streams_output_stream_blocking_write_zeroes_and_flush(output, u64::MAX)
+                .blocking_write_zeroes_and_flush(again(&output), u64::MAX)
                 .into_answer()
                 .is_err();
             guest
-                .streams_output_stream_blocking_write_zeroes_and_flush(output, 3)
+                .blocking_write_zeroes_and_flush(again(&output), 3)
                 .into_answer()?
                 .expect("the zeroes leave");
             peer.set_read_timeout(Some(MAX_WAIT))?;
@@ -4044,18 +4233,16 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let started = Instant::now();
         let (empty, byte) = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (_, _, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, _, output) = connect_loopback(&mut guest, &network, port)?;
             guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
-            let empty = guest
-                .streams_output_stream_write(output, Vec::new())
-                .into_answer();
-            let byte = guest
-                .streams_output_stream_write(output, vec![b'x'])
-                .into_answer();
+            let empty =
+                HostOutputStream::write(&mut guest, again(&output), Vec::new()).into_answer();
+            let byte =
+                HostOutputStream::write(&mut guest, again(&output), vec![b'x']).into_answer();
             Ok::<_, wasmtime::Error>((empty.is_ok(), byte.is_ok()))
         })
         .expect("the connect answers");
@@ -4074,25 +4261,22 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let started = Instant::now();
         let written = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (socket, _, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             let permit = guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
-            guest
-                .tcp_tcp_socket_set_send_buffer_size(socket, 1)
+            HostTcpSocket::set_send_buffer_size(&mut guest, again(&socket), 1)
                 .into_answer()?
                 .expect("a connected socket takes a send buffer size");
-            let written = guest
-                .streams_output_stream_write(
-                    output,
-                    vec![0; usize::try_from(permit).expect("a permit fits memory")],
-                )
-                .into_answer()?;
-            let after = guest
-                .streams_output_stream_check_write(output)
-                .into_answer()?;
+            let written = HostOutputStream::write(
+                &mut guest,
+                again(&output),
+                vec![0; usize::try_from(permit).expect("a permit fits memory")],
+            )
+            .into_answer()?;
+            let after = guest.check_write(again(&output)).into_answer()?;
             Ok::<_, wasmtime::Error>((written.is_ok(), matches!(after, Err(StreamError::Closed))))
         })
         .expect("the calls answer");
@@ -4133,8 +4317,8 @@ mod tests {
         let deadline = Instant::now() + MAX_WAIT;
         let input = run_task(Some(deadline), || {
             let guest = store.data_mut();
-            let network = guest.instance_network_instance_network()?;
-            let (_, input, _) = connect_loopback(guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (_, input, _) = connect_loopback(guest, &network, port)?;
             Ok::<_, wasmtime::Error>(input)
         })
         .expect("the socket connects");
@@ -4142,9 +4326,9 @@ mod tests {
         std::io::Write::write_all(&mut peer, &offset_pattern(0, 64 * 1024)).unwrap();
         run_task(Some(deadline), || {
             let guest = store.data_mut();
-            let readable = guest.streams_input_stream_subscribe(input)?;
-            guest.poll_pollable_block(readable)?;
-            guest.poll_pollable_drop(readable)
+            let readable = HostInputStream::subscribe(guest, again(&input))?;
+            guest.block(again(&readable))?;
+            HostPollable::drop(guest, again(&readable))
         })
         .expect("the bytes arrive");
         store.data().memory_budget().arm(0);
@@ -4155,7 +4339,7 @@ mod tests {
         );
         let held = store
             .data_mut()
-            .streams_input_stream_read(input, 64 * 1024)
+            .read(again(&input), 64 * 1024)
             .into_answer()
             .unwrap()
             .map_or(0, |bytes| bytes.len());
@@ -4185,24 +4369,22 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let sndbuf = kobako_runtime::net::MAX_SOCKET_BUFFER as u64;
         let sent = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (socket, _, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             let first = offset_pattern(0, 1024);
-            guest
-                .streams_output_stream_write(output, Vec::new())
+            HostOutputStream::write(&mut guest, again(&output), Vec::new())
                 .into_answer()?
                 .expect("an empty write succeeds");
             let permit = guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
             let mut sent = first.clone();
-            guest
-                .streams_output_stream_write(output, first)
+            HostOutputStream::write(&mut guest, again(&output), first)
                 .into_answer()?
                 .expect("a write within the permit succeeds");
             let rest = guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
             let more = offset_pattern(
@@ -4210,12 +4392,11 @@ mod tests {
                 usize::try_from(rest).expect("a permit fits memory"),
             );
             sent.extend_from_slice(&more);
-            guest
-                .streams_output_stream_write(output, more)
+            HostOutputStream::write(&mut guest, again(&output), more)
                 .into_answer()?
                 .expect("a write of the permit succeeds");
             guest
-                .tcp_tcp_socket_shutdown(socket, ShutdownType::Send)
+                .shutdown(again(&socket), ShutdownType::Send)
                 .into_answer()?
                 .expect("a connected socket shuts its send side");
             assert!(
@@ -4244,26 +4425,29 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let deadline = Instant::now() + MAX_WAIT;
         let (socket, output, writable, mut written) = run_task(Some(deadline), || {
-            let network = guest.instance_network_instance_network()?;
-            let (socket, _, output) = connect_loopback(&mut guest, network, port)?;
-            let writable = guest.streams_output_stream_subscribe(output)?;
-            let now = guest.monotonic_clock_subscribe_duration(0)?;
+            let network = guest.instance_network()?;
+            let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
+            let writable = HostOutputStream::subscribe(&mut guest, again(&output))?;
+            let now = guest.subscribe_duration(0)?;
             let mut written = 0;
             while Instant::now() < deadline {
                 let permit = guest
-                    .streams_output_stream_check_write(output)
+                    .check_write(again(&output))
                     .into_answer()?
                     .expect("an open stream permits");
                 let permit = usize::try_from(permit).expect("a permit fits memory");
                 if permit > 0 {
-                    guest
-                        .streams_output_stream_write(output, offset_pattern(written, permit))
-                        .into_answer()?
-                        .expect("a write of the permit succeeds");
+                    HostOutputStream::write(
+                        &mut guest,
+                        again(&output),
+                        offset_pattern(written, permit),
+                    )
+                    .into_answer()?
+                    .expect("a write of the permit succeeds");
                     written += permit;
                     continue;
                 }
-                let ready = guest.poll_poll(vec![writable, now])?;
+                let ready = guest.poll(vec![again(&writable), again(&now)])?;
                 if !ready.contains(&0) {
                     return Ok::<_, wasmtime::Error>((socket, output, writable, written));
                 }
@@ -4279,31 +4463,30 @@ mod tests {
             read_to_end(&mut peer)
         });
         let resumed = run_task(Some(deadline), || {
-            guest.poll_pollable_block(writable)?;
+            guest.block(again(&writable))?;
             let resumed = guest
-                .streams_output_stream_check_write(output)
+                .check_write(again(&output))
                 .into_answer()?
                 .expect("an open stream permits");
             let end = written + 200_000;
             while written < end {
                 let permit = guest
-                    .streams_output_stream_check_write(output)
+                    .check_write(again(&output))
                     .into_answer()?
                     .expect("an open stream permits");
                 let permit = usize::try_from(permit).expect("a permit fits memory");
                 if permit == 0 {
-                    guest.poll_pollable_block(writable)?;
+                    guest.block(again(&writable))?;
                     continue;
                 }
                 let take = permit.min(end - written);
-                guest
-                    .streams_output_stream_write(output, offset_pattern(written, take))
+                HostOutputStream::write(&mut guest, again(&output), offset_pattern(written, take))
                     .into_answer()?
                     .expect("a write of the permit succeeds");
                 written += take;
             }
             guest
-                .tcp_tcp_socket_shutdown(socket, ShutdownType::Send)
+                .shutdown(again(&socket), ShutdownType::Send)
                 .into_answer()?
                 .expect("a connected socket shuts its send side");
             Ok::<_, wasmtime::Error>(resumed)
@@ -4326,14 +4509,14 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let started = Instant::now();
         let answers = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
-            let (socket, _, output) = connect_loopback(&mut guest, network, port)?;
+            let network = guest.instance_network()?;
+            let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             guest
-                .tcp_tcp_socket_shutdown(socket, ShutdownType::Send)
+                .shutdown(again(&socket), ShutdownType::Send)
                 .into_answer()?
                 .expect("a connected socket shuts its send side");
             let nothing = guest
-                .streams_output_stream_blocking_write_and_flush(output, Vec::new())
+                .blocking_write_and_flush(again(&output), Vec::new())
                 .into_answer()?;
             Ok::<_, wasmtime::Error>(matches!(nothing, Err(StreamError::Closed)))
         });
@@ -4351,37 +4534,36 @@ mod tests {
         let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
         let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            guest
-                .tcp_tcp_socket_set_send_buffer_size(socket, 4096)
+            HostTcpSocket::set_send_buffer_size(&mut guest, again(&socket), 4096)
                 .into_answer()?
                 .expect("a socket takes a send buffer");
             guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connecting)?;
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connecting))?;
             let (_, output) = guest
-                .tcp_tcp_socket_finish_connect(socket)
+                .finish_connect(again(&socket))
                 .into_answer()?
                 .expect("the listener accepts");
             let (_peer, _) = listener.accept().unwrap();
             // The host takes nothing more and the peer reads nothing, so
             // what the socket queues cannot leave.
             stack.fill();
-            fill_output(&mut guest, output)?;
+            fill_output(&mut guest, &output)?;
             guest
-                .tcp_tcp_socket_shutdown(socket, ShutdownType::Send)
+                .shutdown(again(&socket), ShutdownType::Send)
                 .into_answer()?
                 .expect("a connected socket shuts its send side");
             let waits = crate::waits::count_waits();
             let nothing = guest
-                .streams_output_stream_blocking_write_and_flush(output, Vec::new())
+                .blocking_write_and_flush(again(&output), Vec::new())
                 .into_answer()?;
             Ok::<_, wasmtime::Error>((
                 matches!(nothing, Err(StreamError::Closed)),
@@ -4404,30 +4586,30 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let started = Instant::now();
         let answers = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connecting)?;
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connecting))?;
             let (input, _) = guest
-                .tcp_tcp_socket_finish_connect(socket)
+                .finish_connect(again(&socket))
                 .into_answer()?
                 .expect("the listener accepts");
             let (mut peer, _) = listener.accept().expect("the listener accepts");
             std::io::Write::write_all(&mut peer, b"queued").expect("the peer sends");
-            let readable = guest.streams_input_stream_subscribe(input)?;
-            guest.poll_pollable_block(readable)?;
+            let readable = HostInputStream::subscribe(&mut guest, again(&input))?;
+            guest.block(again(&readable))?;
             guest
-                .tcp_tcp_socket_shutdown(socket, ShutdownType::Receive)
+                .shutdown(again(&socket), ShutdownType::Receive)
                 .into_answer()?
                 .expect("a connected socket shuts its receive side");
-            let read = guest.streams_input_stream_read(input, 16).into_answer()?;
+            let read = guest.read(again(&input), 16).into_answer()?;
             Ok::<_, wasmtime::Error>(matches!(read, Err(StreamError::Closed)))
         });
         assert!(
@@ -4449,17 +4631,17 @@ mod tests {
             .resolve("unnamed.test")
             .expect("the lookup answers");
         let file = Arc::new(Mutex::new(lookup.alloc_file(guest.wasi().cred())));
-        let output: OutputStream = guest
+        let output: Resource<OutputStream> = guest
             .table_mut()
             .push(io::OutputStream::new(io::Stream::File(file)))
             .unwrap();
-        let pollable = guest.streams_output_stream_subscribe(output).unwrap();
+        let pollable = HostOutputStream::subscribe(&mut guest, again(&output)).unwrap();
         let ready =
-            |guest: &mut Invocation| guest.table_mut().get(pollable).unwrap().is_ready(None);
+            |guest: &mut Invocation| guest.table_mut().get(&pollable).unwrap().is_ready(None);
         let open = ready(&mut guest);
         guest
             .table_mut()
-            .get(output)
+            .get(&output)
             .unwrap()
             .closed
             .store(true, Ordering::Release);
@@ -4478,22 +4660,19 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let answers = (|| {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .tcp_tcp_socket_start_connect(socket, network, ipv4((127, 0, 0, 1), port))
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
             Ok::<_, wasmtime::Error>((
-                guest
-                    .tcp_tcp_socket_set_receive_buffer_size(socket, 0)
+                HostTcpSocket::set_receive_buffer_size(&mut guest, again(&socket), 0)
                     .into_answer()?,
-                guest
-                    .tcp_tcp_socket_set_send_buffer_size(socket, 0)
-                    .into_answer()?,
+                HostTcpSocket::set_send_buffer_size(&mut guest, again(&socket), 0).into_answer()?,
             ))
         })()
         .expect("the connect starts");
@@ -4518,54 +4697,52 @@ mod tests {
         );
         let started = Instant::now();
         let sent = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             let any = ipv4((0, 0, 0, 0), 0);
-            guest
-                .udp_udp_socket_start_bind(socket, network, any)
+            HostUdpSocket::start_bind(&mut guest, again(&socket), again(&network), any)
                 .into_answer()?
                 .expect("an ephemeral bind is the implicit one");
-            guest
-                .udp_udp_socket_finish_bind(socket)
+            HostUdpSocket::finish_bind(&mut guest, again(&socket))
                 .into_answer()?
                 .expect("the bind settles");
             let peer_address = ipv4((127, 0, 0, 1), port);
             let (_, outgoing) = guest
-                .udp_udp_socket_stream(socket, Some(peer_address))
+                .stream(again(&socket), Some(peer_address))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let room = guest.udp_outgoing_datagram_stream_subscribe(outgoing)?;
-            guest.poll_pollable_block(room)?;
+            let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
+            guest.block(again(&room))?;
             guest
-                .udp_outgoing_datagram_stream_check_send(outgoing)
+                .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            let sent = guest
-                .udp_outgoing_datagram_stream_send(
-                    outgoing,
-                    vec![OutgoingDatagram {
-                        data: vec![0; MAX_DATAGRAM + 1],
-                        remote_address: None,
-                    }],
-                )
-                .into_answer()?;
+            let sent = HostOutgoingDatagramStream::send(
+                &mut guest,
+                again(&outgoing),
+                vec![OutgoingDatagram {
+                    data: vec![0; MAX_DATAGRAM + 1],
+                    remote_address: None,
+                }],
+            )
+            .into_answer()?;
             let elsewhere = ipv4((127, 0, 0, 2), port);
             guest
-                .udp_outgoing_datagram_stream_check_send(outgoing)
+                .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            let misaddressed = guest
-                .udp_outgoing_datagram_stream_send(
-                    outgoing,
-                    vec![OutgoingDatagram {
-                        data: vec![0; MAX_DATAGRAM + 1],
-                        remote_address: Some(elsewhere),
-                    }],
-                )
-                .into_answer()?;
+            let misaddressed = HostOutgoingDatagramStream::send(
+                &mut guest,
+                again(&outgoing),
+                vec![OutgoingDatagram {
+                    data: vec![0; MAX_DATAGRAM + 1],
+                    remote_address: Some(elsewhere),
+                }],
+            )
+            .into_answer()?;
             Ok::<_, wasmtime::Error>((sent, misaddressed))
         })
         .expect("the send answers");
@@ -4602,29 +4779,28 @@ mod tests {
         let (unpermitted, permit, sent, spent) = run_task(
             Some(Instant::now() + MAX_WAIT),
             || -> wasmtime::Result<_> {
-                let network = guest.instance_network_instance_network()?;
+                let network = guest.instance_network()?;
                 let socket = guest
-                    .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                    .create_udp_socket(IpAddressFamily::Ipv4)
                     .into_answer()?
                     .expect("a network makes a socket");
-                guest
-                    .udp_udp_socket_start_bind(
-                        socket,
-                        network,
-                        IpSocketAddress::Ipv4(Ipv4SocketAddress {
-                            port: 0,
-                            address: (0, 0, 0, 0),
-                        }),
-                    )
-                    .into_answer()?
-                    .expect("an ephemeral bind is the implicit one");
-                guest
-                    .udp_udp_socket_finish_bind(socket)
+                HostUdpSocket::start_bind(
+                    &mut guest,
+                    again(&socket),
+                    again(&network),
+                    IpSocketAddress::Ipv4(Ipv4SocketAddress {
+                        port: 0,
+                        address: (0, 0, 0, 0),
+                    }),
+                )
+                .into_answer()?
+                .expect("an ephemeral bind is the implicit one");
+                HostUdpSocket::finish_bind(&mut guest, again(&socket))
                     .into_answer()?
                     .expect("the bind settles");
                 let (_incoming, outgoing) = guest
-                    .udp_udp_socket_stream(
-                        socket,
+                    .stream(
+                        again(&socket),
                         Some(IpSocketAddress::Ipv4(Ipv4SocketAddress {
                             port,
                             address: (127, 0, 0, 1),
@@ -4632,20 +4808,16 @@ mod tests {
                     )
                     .into_answer()?
                     .expect("the udp endpoint names the peer");
-                let room = guest.udp_outgoing_datagram_stream_subscribe(outgoing)?;
-                guest.poll_pollable_block(room)?;
-                let unpermitted = guest
-                    .udp_outgoing_datagram_stream_send(outgoing, ping())
-                    .into_answer()
-                    .is_err();
-                let permit = guest
-                    .udp_outgoing_datagram_stream_check_send(outgoing)
+                let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
+                guest.block(again(&room))?;
+                let unpermitted =
+                    HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
+                        .into_answer()
+                        .is_err();
+                let permit = guest.check_send(again(&outgoing)).into_answer()?;
+                let sent = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
                     .into_answer()?;
-                let sent = guest
-                    .udp_outgoing_datagram_stream_send(outgoing, ping())
-                    .into_answer()?;
-                let spent = guest
-                    .udp_outgoing_datagram_stream_send(outgoing, ping())
+                let spent = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
                     .into_answer()
                     .is_err();
                 wasmtime::Result::Ok((unpermitted, permit, sent, spent))
@@ -4669,27 +4841,27 @@ mod tests {
             Some(Instant::now() + MAX_WAIT),
             || -> wasmtime::Result<_> {
                 let socket = guest
-                    .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                    .create_tcp_socket(IpAddressFamily::Ipv4)
                     .into_answer()?
                     .expect("a network makes a socket");
-                let network = guest.instance_network_instance_network()?;
+                let network = guest.instance_network()?;
                 let remote = ipv4((127, 0, 0, 1), listener.local_addr().unwrap().port());
                 guest
-                    .tcp_tcp_socket_start_connect(socket, network, remote)
+                    .start_connect(again(&socket), again(&network), remote)
                     .into_answer()?
                     .expect("an endpoint names the address");
-                let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-                guest.poll_pollable_block(connecting)?;
+                let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+                guest.block(again(&connecting))?;
                 let (_input, output) = guest
-                    .tcp_tcp_socket_finish_connect(socket)
+                    .finish_connect(again(&socket))
                     .into_answer()?
                     .expect("the listener accepts");
                 let past = guest
-                    .streams_output_stream_blocking_write_and_flush(output, vec![0; 4097])
+                    .blocking_write_and_flush(again(&output), vec![0; 4097])
                     .into_answer()
                     .is_err();
                 let within = guest
-                    .streams_output_stream_blocking_write_and_flush(output, vec![0; 4096])
+                    .blocking_write_and_flush(again(&output), vec![0; 4096])
                     .into_answer()
                     .map(|answer| answer.is_ok())?;
                 wasmtime::Result::Ok((past, within))
@@ -4712,24 +4884,24 @@ mod tests {
         let started = Instant::now();
         let answer = run_task(Some(started + MAX_WAIT), || {
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let remote = ipv4((127, 0, 0, 1), listener.local_addr().unwrap().port());
             guest
-                .tcp_tcp_socket_start_connect(socket, network, remote)
+                .start_connect(again(&socket), again(&network), remote)
                 .into_answer()?
                 .expect("an endpoint names the address");
-            let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connecting)?;
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connecting))?;
             let (input, _output) = guest
-                .tcp_tcp_socket_finish_connect(socket)
+                .finish_connect(again(&socket))
                 .into_answer()?
                 .expect("the listener accepts");
-            let silent = guest.streams_input_stream_subscribe(input)?;
-            let clock = guest.monotonic_clock_subscribe_duration(50_000_000)?;
-            guest.poll_poll(vec![silent, clock])
+            let silent = HostInputStream::subscribe(&mut guest, again(&input))?;
+            let clock = guest.subscribe_duration(50_000_000)?;
+            guest.poll(vec![silent, clock])
         })
         .expect("the poll answers");
         let spent = started.elapsed();
@@ -4748,8 +4920,8 @@ mod tests {
         let guest = store.data_mut();
         let started = Instant::now();
         let waited = run_task(Some(started + Duration::from_millis(100)), || {
-            let clock = guest.monotonic_clock_subscribe_duration(u64::MAX)?;
-            guest.poll_pollable_block(clock)
+            let clock = guest.subscribe_duration(u64::MAX)?;
+            guest.block(clock)
         });
         assert!(
             waited.is_err() && started.elapsed() >= Duration::from_millis(100),
@@ -4778,10 +4950,10 @@ mod tests {
         let first = call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (0,));
         let guest = store.data_mut();
         let held = (1..crate::preview2::table::MAX_TABLE_ENTRIES)
-            .map(|_| guest.monotonic_clock_subscribe_duration(0))
+            .map(|_| guest.subscribe_duration(0))
             .take_while(Result::is_ok)
             .count();
-        let past = guest.monotonic_clock_subscribe_duration(0);
+        let past = guest.subscribe_duration(0);
         assert_eq!(
             (first.is_ok(), held, past.is_err()),
             (true, crate::preview2::table::MAX_TABLE_ENTRIES - 4, true),
@@ -4801,12 +4973,12 @@ mod tests {
         assert_eq!(
             (
                 guest
-                    .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                    .create_tcp_socket(IpAddressFamily::Ipv4)
                     .into_answer()
                     .ok()
                     .and_then(|answer| answer.err()),
                 guest
-                    .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+                    .create_udp_socket(IpAddressFamily::Ipv4)
                     .into_answer()
                     .ok()
                     .and_then(|answer| answer.err()),
@@ -4825,9 +4997,9 @@ mod tests {
     fn a_lookup_past_the_open_file_limit_answers_an_error() {
         let endpoint = egress::Endpoint::new("example.com", 80).unwrap();
         let mut guest = limited_network_guest([endpoint], Some(3));
-        let network = guest.instance_network_instance_network().unwrap();
+        let network = guest.instance_network().unwrap();
         let lookup = guest
-            .ip_name_lookup_resolve_addresses(network, "example.com".to_string())
+            .resolve_addresses(again(&network), "example.com".to_string())
             .into_answer()
             .ok()
             .and_then(|answer| answer.err());
@@ -4842,40 +5014,29 @@ mod tests {
     // @behavior NW-252
     #[test]
     fn a_header_list_and_an_unsent_request_each_take_an_open_file() {
-        use super::super::bindings::wasi_http_types_0_2_12::Scheme;
-        use super::super::bindings::HttpHost;
         let endpoint = egress::Endpoint::new("example.com", 80).unwrap();
         let mut guest = limited_network_guest([endpoint], Some(4));
-        let headers = guest
-            .types_fields_new()
-            .expect("one file is left for a list");
-        let full = guest
-            .types_fields_new()
+        let headers = HostFields::new(&mut guest).expect("one file is left for a list");
+        let full = HostFields::new(&mut guest)
             .map(drop)
             .map_err(|trap| trap.to_string());
-        let headers = guest.take_handle(headers).unwrap();
-        let request = guest
-            .types_outgoing_request_new(headers)
-            .expect("the list's place");
-        let still_full = guest
-            .types_fields_new()
+        let request = HostOutgoingRequest::new(&mut guest, headers).expect("the list's place");
+        let still_full = HostFields::new(&mut guest)
             .map(drop)
             .map_err(|trap| trap.to_string());
         guest
-            .types_outgoing_request_set_scheme(request, Some(Scheme::HTTP))
+            .set_scheme(again(&request), Some(Scheme::Http))
             .unwrap()
             .unwrap();
         guest
-            .types_outgoing_request_set_authority(request, Some("example.com".to_string()))
+            .set_authority(again(&request), Some("example.com".to_string()))
             .unwrap()
             .unwrap();
-        let request = guest.take_handle(request).unwrap();
         let handed = guest
-            .outgoing_handler_handle(request, None)
+            .handle(again(&request), None)
             .into_answer()
             .map(|answer| answer.is_ok());
-        let after_handle = guest
-            .types_fields_new()
+        let after_handle = HostFields::new(&mut guest)
             .map(drop)
             .map_err(|trap| trap.to_string());
         let trap = Err("the guest's open files leave no room for what the host holds".to_string());
@@ -4900,261 +5061,24 @@ mod tests {
         let mut guest = limited_network_guest([endpoint], Some(4));
         let started = Instant::now();
         let connected = run_task(Some(started + MAX_WAIT), || {
-            let network = guest.instance_network_instance_network()?;
+            let network = guest.instance_network()?;
             let socket = guest
-                .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+                .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("one file is left for the socket");
             let remote = ipv4((127, 0, 0, 1), port);
             guest
-                .tcp_tcp_socket_start_connect(socket, network, remote)
+                .start_connect(again(&socket), again(&network), remote)
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = guest.tcp_tcp_socket_subscribe(socket)?;
-            guest.poll_pollable_block(connecting)?;
-            Ok::<_, wasmtime::Error>(
-                guest
-                    .tcp_tcp_socket_finish_connect(socket)
-                    .into_answer()?
-                    .is_ok(),
-            )
+            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connecting))?;
+            Ok::<_, wasmtime::Error>(guest.finish_connect(again(&socket)).into_answer()?.is_ok())
         });
         assert!(
             matches!(connected, Ok(true)),
             "a TCP socket made with one file left under the open file limit must connect and \
              hand out its streams, as Linux's connect takes no fd, not {connected:?}"
-        );
-    }
-
-    /// The preview2 functions a test answers before a Guest Binary imports
-    /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 32] = [
-        (
-            "wasi:http/types@0.2.12",
-            "[static]fields.from-list",
-            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]fields.get",
-            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]fields.has",
-            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]fields.set",
-            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]fields.delete",
-            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]fields.clone",
-            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]outgoing-request.method",
-            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]outgoing-request.path-with-query",
-            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]outgoing-request.scheme",
-            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]outgoing-request.authority",
-            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]outgoing-request.headers",
-            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]future-trailers.subscribe",
-            "a_bodys_trailers_are_none_answered_once",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]future-trailers.get",
-            "a_bodys_trailers_are_none_answered_once",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "http-error-code",
-            "a_body_streams_failure_reads_as_the_http_error_behind_it",
-        ),
-        (
-            "wasi:sockets/tcp@0.2.12",
-            "[method]tcp-socket.address-family",
-            "a_socket_answers_the_family_it_was_made_for",
-        ),
-        (
-            "wasi:sockets/udp@0.2.12",
-            "[method]udp-socket.address-family",
-            "a_socket_answers_the_family_it_was_made_for",
-        ),
-        (
-            "wasi:filesystem/types@0.2.12",
-            "[method]descriptor.is-same-object",
-            "two_descriptors_are_the_same_object_when_they_open_one_file",
-        ),
-        (
-            "wasi:io/poll@0.2.12",
-            "[method]pollable.ready",
-            "a_pollable_answers_whether_it_is_ready_without_waiting",
-        ),
-        (
-            "wasi:io/streams@0.2.12",
-            "[method]input-stream.skip",
-            "a_skip_discards_what_a_read_would_answer",
-        ),
-        (
-            "wasi:io/streams@0.2.12",
-            "[method]input-stream.blocking-skip",
-            "a_skip_discards_what_a_read_would_answer",
-        ),
-        (
-            "wasi:io/streams@0.2.12",
-            "[method]output-stream.write-zeroes",
-            "zeroes_are_written_as_bytes_are",
-        ),
-        (
-            "wasi:io/streams@0.2.12",
-            "[method]output-stream.blocking-write-zeroes-and-flush",
-            "zeroes_are_written_as_bytes_are",
-        ),
-        (
-            "wasi:io/streams@0.2.12",
-            "[method]output-stream.splice",
-            "a_splice_moves_what_one_stream_holds_into_another",
-        ),
-        (
-            "wasi:io/streams@0.2.12",
-            "[method]output-stream.blocking-splice",
-            "a_splice_moves_what_one_stream_holds_into_another",
-        ),
-        (
-            "wasi:random/insecure-seed@0.2.12",
-            "insecure-seed",
-            "hermetic_denies_ambient_time_and_entropy",
-        ),
-        (
-            "wasi:random/random@0.2.12",
-            "get-random-u64",
-            "hermetic_denies_ambient_time_and_entropy",
-        ),
-        (
-            "wasi:random/insecure@0.2.12",
-            "get-insecure-random-bytes",
-            "hermetic_denies_ambient_time_and_entropy",
-        ),
-        (
-            "wasi:random/insecure@0.2.12",
-            "get-insecure-random-u64",
-            "hermetic_denies_ambient_time_and_entropy",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]request-options.connect-timeout",
-            "request_options_read_back_their_timeouts_and_bound_the_wait_for_the_head",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]request-options.first-byte-timeout",
-            "request_options_read_back_their_timeouts_and_bound_the_wait_for_the_head",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]request-options.between-bytes-timeout",
-            "request_options_read_back_their_timeouts_and_bound_the_wait_for_the_head",
-        ),
-        (
-            "wasi:http/types@0.2.12",
-            "[method]request-options.set-between-bytes-timeout",
-            "request_options_read_back_their_timeouts_and_bound_the_wait_for_the_head",
-        ),
-    ];
-
-    /// The Wasm Driver links only the preview2 functions a Guest Binary or
-    /// the preview1 adapter imports, or a scenario answers ahead of them, so
-    /// a call no answer was written for fails to link rather than to run.
-    #[test]
-    fn the_driver_links_only_the_preview2_functions_a_guest_or_a_scenario_calls() {
-        let data = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
-        let binaries = std::fs::read_dir(data)
-            .map(|dir| {
-                dir.filter_map(Result::ok)
-                    .map(|entry| entry.path())
-                    .filter(|path| path.extension().is_some_and(|ext| ext == "wasm"))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        if !crate::guest_binary::built(!binaries.is_empty(), "data/*.wasm") {
-            return;
-        }
-        let preview2 = |module: &str| module.starts_with("wasi:") && module.contains("@0.2");
-        let mut imported = std::collections::BTreeSet::new();
-        let adapters = [
-            wasi_preview1_component_adapter_provider::WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER,
-            wasi_preview1_component_adapter_provider::WASI_SNAPSHOT_PREVIEW1_REACTOR_ADAPTER,
-        ];
-        let read = binaries
-            .iter()
-            .map(|binary| std::fs::read(binary).expect("a Guest Binary reads"));
-        // Read without compiling, as the import section alone answers.
-        for bytes in read.chain(adapters.map(<[u8]>::to_vec)) {
-            for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
-                let wasmparser::Payload::ImportSection(section) =
-                    payload.expect("the Guest Binary parses")
-                else {
-                    continue;
-                };
-                for import in section.into_imports() {
-                    let import = import.expect("an import parses");
-                    if preview2(import.module) {
-                        imported.insert((import.module.to_string(), import.name.to_string()));
-                    }
-                }
-            }
-        }
-        let linked = super::super::bindings::LINKED
-            .iter()
-            .flat_map(|(interface, names)| {
-                names
-                    .iter()
-                    .map(|name| (interface.to_string(), name.to_string()))
-            })
-            .collect::<std::collections::BTreeSet<_>>();
-        let unimported = UNIMPORTED_ANSWERS
-            .iter()
-            .map(|(module, name, _)| (module.to_string(), name.to_string()))
-            .collect::<std::collections::BTreeSet<_>>();
-        let beyond = linked
-            .iter()
-            .filter(|function| !imported.contains(*function) && !unimported.contains(*function))
-            .collect::<Vec<_>>();
-        let now_imported = unimported.intersection(&imported).collect::<Vec<_>>();
-        assert_eq!(
-            (beyond, now_imported),
-            (vec![], vec![]),
-            "the Wasm Driver must link only preview2 functions some data/*.wasm or the preview1 \
-             adapter imports or a scenario answers ahead of them, and list none they now import"
         );
     }
 
@@ -5167,8 +5091,8 @@ mod tests {
             .table_mut()
             .push(io::Error(Errno::ConnectionReset))
             .unwrap();
-        let code = guest.network_network_error_code(failure).unwrap();
-        let described = guest.error_error_to_debug_string(failure).unwrap();
+        let code = guest.network_error_code(again(&failure)).unwrap();
+        let described = guest.to_debug_string(failure).unwrap();
         assert_eq!(
             (code, described.as_str()),
             (Some(ErrorCode::ConnectionReset), "ECONNRESET"),
@@ -5182,9 +5106,9 @@ mod tests {
     fn a_drop_of_a_handle_as_another_kind_traps() {
         let (mut store, _) = guest(Profile::Hermetic, None);
         let guest = store.data_mut();
-        let network = guest.instance_network_instance_network().unwrap();
-        let wrong = guest.tcp_tcp_socket_drop(TcpSocket(network.0)).is_err();
-        let kept = guest.table_mut().get(network).is_ok();
+        let network = guest.instance_network().unwrap();
+        let wrong = HostTcpSocket::drop(guest, Resource::new_own(network.rep())).is_err();
+        let kept = guest.table_mut().get(&network).is_ok();
         assert!(
             wrong && kept,
             "tcp-socket's drop of a network handle must trap and leave the network held"
@@ -5227,9 +5151,8 @@ mod tests {
     // @behavior RT-049
     #[test]
     fn permissive_grants_live_ambient_time() {
-        let now = invocation(Profile::Permissive)
-            .wall_clock_now()
-            .expect("the clock answers");
+        let now =
+            wall_clock::Host::now(&mut invocation(Profile::Permissive)).expect("the clock answers");
         let host = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("the host clock reads past the epoch")
@@ -5246,16 +5169,12 @@ mod tests {
     /// `u64`, so one comparison holds every source to the same stream.
     fn every_entropy_source(guest: &mut Invocation) -> [u64; 6] {
         let byte = |bytes: wasmtime::Result<Vec<u8>>| u64::from(bytes.expect("entropy answers")[0]);
-        let seed = guest
-            .insecure_seed_insecure_seed()
-            .expect("the seed answers");
+        let seed = guest.insecure_seed().expect("the seed answers");
         [
-            byte(guest.random_get_random_bytes(1)),
-            guest.random_get_random_u64().expect("entropy answers"),
-            byte(guest.insecure_get_insecure_random_bytes(1)),
-            guest
-                .insecure_get_insecure_random_u64()
-                .expect("entropy answers"),
+            byte(guest.get_random_bytes(1)),
+            guest.get_random_u64().expect("entropy answers"),
+            byte(guest.get_insecure_random_bytes(1)),
+            guest.get_insecure_random_u64().expect("entropy answers"),
             seed.0,
             seed.1,
         ]
@@ -5265,7 +5184,7 @@ mod tests {
     #[test]
     fn hermetic_denies_ambient_time_and_entropy() {
         let mut guest = invocation(Profile::Hermetic);
-        let now = guest.wall_clock_now().expect("the clock answers");
+        let now = wall_clock::Host::now(&mut guest).expect("the clock answers");
         assert_eq!(
             (
                 (now.seconds, now.nanoseconds),
@@ -5305,8 +5224,8 @@ mod tests {
             config.limits.memory_limit = Some(4096);
         });
         let (fits, past) = (
-            guest.random_get_random_bytes(4096).map(|bytes| bytes.len()),
-            guest.random_get_random_bytes(8192).map(|bytes| bytes.len()),
+            guest.get_random_bytes(4096).map(|bytes| bytes.len()),
+            guest.get_random_bytes(8192).map(|bytes| bytes.len()),
         );
         assert!(
             matches!(fits, Ok(4096)) && past.is_err(),
@@ -5325,8 +5244,8 @@ mod tests {
         let mut guest = invocation(Profile::Permissive);
         let (one, two) = run_task(Some(Instant::now()), || {
             (
-                guest.random_get_random_bytes(4096).map(|bytes| bytes.len()),
-                guest.random_get_random_bytes(8192).map(|bytes| bytes.len()),
+                guest.get_random_bytes(4096).map(|bytes| bytes.len()),
+                guest.get_random_bytes(8192).map(|bytes| bytes.len()),
             )
         });
         assert!(
@@ -5345,18 +5264,11 @@ mod tests {
     /// Assert that a guest at `profile` finds no preopened directory, no
     /// environment variable, and no socket it can make.
     fn assert_grants_no_ambient_resource(profile: Profile) {
-        use super::super::bindings::{CliHost as _, FilesystemHost as _};
-
         let mut guest = invocation(profile);
-        let preopens = guest
-            .preopens_get_directories()
-            .expect("the preopens answer")
-            .len();
-        let environment = guest
-            .environment_get_environment()
-            .expect("the environment answers");
+        let preopens = guest.get_directories().expect("the preopens answer").len();
+        let environment = guest.get_environment().expect("the environment answers");
         let socket = guest
-            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .create_tcp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .expect("create-tcp-socket answers the guest");
         assert!(
@@ -5411,7 +5323,7 @@ mod tests {
         }
         let draw = || {
             let (high, low) = invocation(Profile::Permissive)
-                .insecure_seed_insecure_seed()
+                .insecure_seed()
                 .expect("entropy must be drawn");
             let mut bytes = [0u8; 16];
             bytes[..8].copy_from_slice(&high.to_le_bytes());
@@ -5471,9 +5383,9 @@ mod tests {
         let waits = count_waits();
         let mut guest = invocation(Profile::Hermetic);
         let clock = guest
-            .monotonic_clock_subscribe_duration(10_000_000_000)
+            .subscribe_duration(10_000_000_000)
             .expect("a pollable");
-        let ready = guest.poll_poll(vec![clock]).ok();
+        let ready = guest.poll(vec![clock]).ok();
         assert_eq!(
             (ready, waits.load(Ordering::SeqCst)),
             (Some(vec![0]), 0),
@@ -5488,8 +5400,8 @@ mod tests {
         let mut guest = invocation(Profile::Permissive);
         let started = Instant::now();
         let ended = run_task(Some(started + Duration::from_millis(50)), || {
-            let clock = guest.monotonic_clock_subscribe_duration(10_000_000_000)?;
-            guest.poll_poll(vec![clock])
+            let clock = guest.subscribe_duration(10_000_000_000)?;
+            guest.poll(vec![clock])
         });
         let spent = started.elapsed();
         assert!(
@@ -5519,8 +5431,8 @@ mod tests {
                 });
                 task.interrupt();
             });
-            let clock = guest.monotonic_clock_subscribe_duration(10_000_000_000)?;
-            let ended = guest.poll_poll(vec![clock]);
+            let clock = guest.subscribe_duration(10_000_000_000)?;
+            let ended = guest.poll(vec![clock]);
             interrupter
                 .join()
                 .expect("the interrupting thread finishes");
@@ -5545,7 +5457,7 @@ mod tests {
     fn a_host_call_returning_past_its_runs_deadline_ends_the_run_there() {
         let mut guest = invocation(Profile::Hermetic);
         let (answered, exit) = run_task(Some(Instant::now()), || {
-            let answered = guest.wall_clock_now().is_ok();
+            let answered = wall_clock::Host::now(&mut guest).is_ok();
             (answered, guest.syscall_exit_to_user_mode())
         });
         assert!(
@@ -5563,8 +5475,6 @@ mod tests {
     // @behavior RT-442
     #[test]
     fn a_preview2_read_of_an_empty_stdin_pipe_answers_nothing_at_once() {
-        use super::super::bindings::CliHost as _;
-
         let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
         let mut guest = piped(kobako_runtime::ChildPipes {
             stdin: Some(reader),
@@ -5575,8 +5485,8 @@ mod tests {
             std::thread::sleep(MAX_WAIT);
             drop(writer);
         });
-        let stdin = guest.stdin_get_stdin().expect("wasi:cli hands out stdin");
-        let read = guest.streams_input_stream_read(stdin, 16).ok();
+        let stdin = guest.get_stdin().expect("wasi:cli hands out stdin");
+        let read = guest.read(stdin, 16).ok();
         assert_eq!(
             read,
             Some(Vec::new()),
@@ -5589,27 +5499,24 @@ mod tests {
     // @behavior RT-445
     #[test]
     fn a_preview2_write_to_a_full_stdout_pipe_is_offered_nothing_instead_of_waiting() {
-        use super::super::bindings::CliHost as _;
-
         let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
         let mut guest = piped(kobako_runtime::ChildPipes {
             stdout: Some(writer),
             ..Default::default()
         });
-        let stdout = guest
-            .stdout_get_stdout()
-            .expect("wasi:cli hands out stdout");
+        let stdout = guest.get_stdout().expect("wasi:cli hands out stdout");
         // A write that waits holds this thread until the test fails and its
         // unread end drops, which ends the write with EPIPE.
         let offerer = std::thread::spawn(move || {
             let mut offers = Vec::new();
-            while let Ok(offer) = guest.streams_output_stream_check_write(stdout) {
+            while let Ok(offer) = guest.check_write(again(&stdout)) {
                 offers.push(offer);
                 if offer == 0 || offers.len() > 1 << 10 {
                     break;
                 }
-                let written = guest.streams_output_stream_write(
-                    stdout,
+                let written = HostOutputStream::write(
+                    &mut guest,
+                    again(&stdout),
                     vec![7; usize::try_from(offer).expect("an offer fits memory")],
                 );
                 if written.is_err() {

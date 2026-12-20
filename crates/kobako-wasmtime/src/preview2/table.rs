@@ -8,17 +8,7 @@ use std::collections::BTreeMap;
 
 use kobako_runtime::vfs::OpenFiles;
 use kobako_runtime::Errno;
-
-/// A guest's handle to one kind of resource, as wasmtime's `Resource<T>`
-/// names the host type `T` its index stands for. The bindings implement it
-/// for each WIT resource, as `bindgen!` takes `with:`.
-pub(crate) trait Handle: Copy {
-    type Host: Any + Send;
-
-    fn new(index: u32) -> Self;
-
-    fn index(self) -> u32;
-}
+use wasmtime::component::Resource;
 
 /// The most entries the resource table holds, as wasmtime's
 /// `ResourceTable::max_capacity` bounds a table.
@@ -92,33 +82,33 @@ impl Table {
     }
 
     /// Hand out a handle for `resource`, a file opened into `room`.
-    pub(crate) fn install<H: Handle>(&mut self, room: FileRoom, resource: H::Host) -> H {
+    pub(crate) fn install<T: Any + Send>(&mut self, room: FileRoom, resource: T) -> Resource<T> {
         let FileRoom(mut count) = room;
         count.0 = None;
-        H::new(self.place(Box::new(resource), None, true))
+        Resource::new_own(self.place(Box::new(resource), None, true))
     }
 
     /// Hand out a handle for `resource`, a view that holds no file of its
     /// own; refused past `MAX_TABLE_ENTRIES`.
-    pub(crate) fn push<H: Handle>(&mut self, resource: H::Host) -> wasmtime::Result<H> {
-        self.insert(Box::new(resource), None).map(H::new)
+    pub(crate) fn push<T: Any + Send>(&mut self, resource: T) -> wasmtime::Result<Resource<T>> {
+        self.insert(Box::new(resource), None).map(Resource::new_own)
     }
 
     /// Hand out a handle for `resource` as a child of `parent`, which cannot
     /// be dropped while it lives, as the WIT has a parent's drop trap.
-    pub(crate) fn push_child<H: Handle>(
+    pub(crate) fn push_child<T: Any + Send, P: 'static>(
         &mut self,
-        resource: H::Host,
-        parent: impl Handle,
-    ) -> wasmtime::Result<H> {
-        let parent = parent.index();
+        resource: T,
+        parent: &Resource<P>,
+    ) -> wasmtime::Result<Resource<T>> {
+        let parent = parent.rep();
         self.entry(parent)?;
         let handle = self.insert(Box::new(resource), Some(parent))?;
         self.entries
             .get_mut(&parent)
             .expect("the parent was just found")
             .children += 1;
-        Ok(H::new(handle))
+        Ok(Resource::new_own(handle))
     }
 
     /// Number `resource` from the free list, else past every number handed
@@ -161,11 +151,11 @@ impl Table {
 
     /// Whether `parent` still has a child of kind `H`, as wasmtime's
     /// `iter_children` answers.
-    pub(crate) fn has_child<H: Handle>(&self, parent: impl Handle) -> bool {
-        let parent = Some(parent.index());
+    pub(crate) fn has_child<T: Any, P: 'static>(&self, parent: &Resource<P>) -> bool {
+        let parent = Some(parent.rep());
         self.entries
             .values()
-            .any(|entry| entry.parent == parent && entry.resource.is::<H::Host>())
+            .any(|entry| entry.parent == parent && entry.resource.is::<T>())
     }
 
     fn entry(&self, handle: u32) -> wasmtime::Result<&Entry> {
@@ -176,16 +166,16 @@ impl Table {
 
     /// The resource `handle` stands for. A handle of another kind traps, as
     /// the Canonical ABI traps on a handle of the wrong type.
-    pub(crate) fn get<H: Handle>(&self, handle: H) -> wasmtime::Result<&H::Host> {
-        self.entry(handle.index())?
+    pub(crate) fn get<T: Any>(&self, handle: &Resource<T>) -> wasmtime::Result<&T> {
+        self.entry(handle.rep())?
             .resource
             .downcast_ref()
             .ok_or_else(|| wasmtime::Error::msg("the guest named a handle of another kind"))
     }
 
-    pub(crate) fn get_mut<H: Handle>(&mut self, handle: H) -> wasmtime::Result<&mut H::Host> {
+    pub(crate) fn get_mut<T: Any>(&mut self, handle: &Resource<T>) -> wasmtime::Result<&mut T> {
         self.entries
-            .get_mut(&handle.index())
+            .get_mut(&handle.rep())
             .ok_or_else(|| wasmtime::Error::msg("the guest named a handle it does not hold"))?
             .resource
             .downcast_mut()
@@ -195,10 +185,10 @@ impl Table {
     /// Take `handle` out of the table. A handle of another kind or one whose
     /// children still live traps, as the Canonical ABI traps on a handle of
     /// the wrong type, and the WIT on a parent dropped first.
-    pub(crate) fn delete<H: Handle>(&mut self, handle: H) -> wasmtime::Result<H::Host> {
-        let index = handle.index();
+    pub(crate) fn delete<T: Any>(&mut self, handle: &Resource<T>) -> wasmtime::Result<T> {
+        let index = handle.rep();
         let entry = self.entry(index)?;
-        if !entry.resource.is::<H::Host>() {
+        if !entry.resource.is::<T>() {
             return Err(wasmtime::Error::msg(
                 "the guest named a handle of another kind",
             ));
@@ -227,4 +217,11 @@ impl Table {
             .downcast()
             .expect("the entry was just found to be of this kind"))
     }
+}
+
+/// `handle` named once more, as a guest names one handle in each call it
+/// makes on it.
+#[cfg(test)]
+pub(crate) fn again<T: 'static>(handle: &Resource<T>) -> Resource<T> {
+    Resource::new_borrow(handle.rep())
 }

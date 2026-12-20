@@ -5,9 +5,9 @@
 
 use kobako_runtime::Errno;
 
-use super::bindings::wasi_filesystem_types_0_2_12 as filesystem;
-use super::bindings::wasi_http_types_0_2_12 as http;
-use super::bindings::wasi_sockets_network_0_2_12 as network;
+use super::bindings::wasi::filesystem::types as filesystem;
+use super::bindings::wasi::http::types as http;
+use super::bindings::wasi::sockets::network;
 
 /// A call whose interruptible wait a signal that is not fatal ended, to make
 /// again once its return took the signal, as Linux restarts a call that

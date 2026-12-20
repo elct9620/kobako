@@ -9,20 +9,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kobako_runtime::net::{self, Exchange, FieldError, RequestBody};
+use wasmtime::component::Resource;
 
-use super::bindings::wasi_http_types_0_2_12::{
-    DNSErrorPayload, ErrorCode, Fields, FutureIncomingResponse, FutureTrailers, HeaderError,
-    IncomingBody, IncomingResponse, Method, OutgoingBody, OutgoingRequest, RequestOptions, Scheme,
-    TLSAlertReceivedPayload,
+use super::bindings::wasi::http::outgoing_handler;
+use super::bindings::wasi::http::types::{
+    self, DnsErrorPayload, ErrorCode, HeaderError, Method, Scheme, TlsAlertReceivedPayload,
 };
-use super::bindings::wasi_io_error_0_2_12::Error as IoError;
-use super::bindings::wasi_io_poll_0_2_12::Pollable;
-use super::bindings::wasi_io_streams_0_2_12::{InputStream, OutputStream};
-use super::bindings::HttpHost;
 use super::error;
-use super::io::{self, SharedFile, Stream};
+use super::io::{self, InputStream, OutputStream, Pollable, SharedFile, Stream};
 use super::table;
-use super::to_nanos;
+use super::{to_nanos, unoffered};
 use crate::invocation::Invocation;
 
 /// A request's body and whether the guest asked for it, shared between the
@@ -68,52 +64,44 @@ pub(crate) enum FutureState {
     Taken,
 }
 
-/// The host type each `wasi:http` resource the guest holds stands for, named
-/// as its WIT resource is, apart from the bindings' handles of those names.
-pub(crate) mod resource {
-    use std::sync::Arc;
+/// A header or trailer list, which the guest may change only while it is
+/// `mutable`.
+pub struct Fields {
+    pub(crate) entries: Arc<net::Fields>,
+    pub(crate) mutable: bool,
+}
 
-    use kobako_runtime::net::{self, Exchange};
+pub struct OutgoingRequest(pub(crate) Request);
 
-    use super::{BodyLink, FutureState, Request};
+pub struct OutgoingBody {
+    pub(crate) link: Arc<BodyLink>,
+    /// Whether its stream was handed out.
+    pub(crate) stream_handed: bool,
+}
 
-    pub(crate) struct Fields {
-        pub(crate) entries: Arc<net::Fields>,
-        pub(crate) mutable: bool,
-    }
+pub struct FutureIncomingResponse(pub(crate) FutureState);
 
-    pub(crate) struct OutgoingRequest(pub(crate) Request);
+/// The timeouts a request is handled with.
+#[derive(Default)]
+pub struct RequestOptions(pub(crate) net::Timeouts);
 
-    pub(crate) struct OutgoingBody {
-        pub(crate) link: Arc<BodyLink>,
-        /// Whether its stream was handed out.
-        pub(crate) stream_handed: bool,
-    }
+/// A response whose head its exchange holds once.
+pub struct IncomingResponse {
+    pub(crate) status: u16,
+    pub(crate) exchange: Arc<Exchange>,
+    /// Whether its body was handed out.
+    pub(crate) consumed: bool,
+}
 
-    pub(crate) struct FutureIncomingResponse(pub(crate) FutureState);
+pub struct IncomingBody {
+    pub(crate) exchange: Arc<Exchange>,
+    /// Whether its stream was handed out.
+    pub(crate) stream_handed: bool,
+}
 
-    /// The timeouts a request is handled with.
-    #[derive(Default)]
-    pub(crate) struct RequestOptions(pub(crate) net::Timeouts);
-
-    /// A response whose head its exchange holds once.
-    pub(crate) struct IncomingResponse {
-        pub(crate) status: u16,
-        pub(crate) exchange: Arc<Exchange>,
-        /// Whether its body was handed out.
-        pub(crate) consumed: bool,
-    }
-
-    pub(crate) struct IncomingBody {
-        pub(crate) exchange: Arc<Exchange>,
-        /// Whether its stream was handed out.
-        pub(crate) stream_handed: bool,
-    }
-
-    pub(crate) struct FutureTrailers {
-        /// Whether `get` answered.
-        pub(crate) taken: bool,
-    }
+pub struct FutureTrailers {
+    /// Whether `get` answered.
+    pub(crate) taken: bool,
 }
 
 /// The `header-error` a refused header answers.
@@ -130,9 +118,9 @@ impl From<FieldError> for HeaderError {
 impl From<net::HttpError> for ErrorCode {
     fn from(err: net::HttpError) -> Self {
         match err {
-            net::HttpError::Denied => Self::HTTPRequestDenied,
+            net::HttpError::Denied => Self::HttpRequestDenied,
             // wasmtime-wasi-http answers a lookup that failed this way.
-            net::HttpError::DnsError => Self::DNSError(DNSErrorPayload {
+            net::HttpError::DnsError => Self::DnsError(DnsErrorPayload {
                 rcode: Some("address not available".to_string()),
                 info_code: None,
             }),
@@ -141,16 +129,16 @@ impl From<net::HttpError> for ErrorCode {
             net::HttpError::ConnectionTimeout => Self::ConnectionTimeout,
             net::HttpError::ConnectionReadTimeout => Self::ConnectionReadTimeout,
             net::HttpError::ConnectionTerminated => Self::ConnectionTerminated,
-            net::HttpError::ProtocolError => Self::HTTPProtocolError,
+            net::HttpError::ProtocolError => Self::HttpProtocolError,
             net::HttpError::ConnectionLimitReached => Self::ConnectionLimitReached,
-            net::HttpError::TlsCertificate => Self::TLSCertificateError,
+            net::HttpError::TlsCertificate => Self::TlsCertificateError,
             net::HttpError::TlsAlertReceived(alert_id) => {
-                Self::TLSAlertReceived(TLSAlertReceivedPayload {
+                Self::TlsAlertReceived(TlsAlertReceivedPayload {
                     alert_id: Some(alert_id),
                     alert_message: None,
                 })
             }
-            net::HttpError::TlsProtocol => Self::TLSProtocolError,
+            net::HttpError::TlsProtocol => Self::TlsProtocolError,
             _ => Self::InternalError(None),
         }
     }
@@ -158,11 +146,11 @@ impl From<net::HttpError> for ErrorCode {
 
 /// What `future-incoming-response.get` answers: none yet, taken, or the
 /// response or the failure that ended the request.
-type ResponseAnswer = Option<Result<Result<IncomingResponse, ErrorCode>, ()>>;
+type ResponseAnswer = Option<Result<Result<Resource<IncomingResponse>, ErrorCode>, ()>>;
 
 /// What `future-trailers.get` answers: none yet, taken, or the trailers or
 /// the failure that ended the body.
-type TrailersAnswer = Option<Result<Result<Option<Fields>, ErrorCode>, ()>>;
+type TrailersAnswer = Option<Result<Result<Option<Resource<Fields>>, ErrorCode>, ()>>;
 
 /// The `header-error` a refused change answers; a list past `MAX_FIELD_SIZE`
 /// traps, as wasmtime's field limit does.
@@ -200,7 +188,10 @@ fn name_of(method: &Method) -> &str {
 }
 
 impl Invocation {
-    fn request_mut(&mut self, request: OutgoingRequest) -> wasmtime::Result<&mut Request> {
+    fn request_mut(
+        &mut self,
+        request: &Resource<OutgoingRequest>,
+    ) -> wasmtime::Result<&mut Request> {
         self.table_mut()
             .get_mut(request)
             .map(|request| &mut request.0)
@@ -211,7 +202,7 @@ impl Invocation {
     /// does.
     fn change_request(
         &mut self,
-        request: OutgoingRequest,
+        request: &Resource<OutgoingRequest>,
         change: impl FnOnce(&mut Request),
     ) -> wasmtime::Result<()> {
         let request = self.request_mut(request)?;
@@ -234,7 +225,10 @@ impl Invocation {
         })
     }
 
-    fn future_mut(&mut self, future: FutureIncomingResponse) -> wasmtime::Result<&mut FutureState> {
+    fn future_mut(
+        &mut self,
+        future: &Resource<FutureIncomingResponse>,
+    ) -> wasmtime::Result<&mut FutureState> {
         self.table_mut().get_mut(future).map(|future| &mut future.0)
     }
 
@@ -247,16 +241,16 @@ impl Invocation {
         }
         let method = name_of(&request.method).to_string();
         let scheme = match request.scheme.as_ref() {
-            Some(Scheme::HTTP) => net::Scheme::Http,
-            Some(Scheme::HTTPS) | None => net::Scheme::Https,
+            Some(Scheme::Http) => net::Scheme::Http,
+            Some(Scheme::Https) | None => net::Scheme::Https,
             Some(Scheme::Other(other)) => match other.as_str() {
                 "http" => net::Scheme::Http,
                 "https" => net::Scheme::Https,
-                _ => return FutureState::Refused(ErrorCode::HTTPProtocolError),
+                _ => return FutureState::Refused(ErrorCode::HttpProtocolError),
             },
         };
         let Some(authority) = request.authority else {
-            return FutureState::Refused(ErrorCode::HTTPRequestURIInvalid);
+            return FutureState::Refused(ErrorCode::HttpRequestUriInvalid);
         };
         let mut net_request = net::OutgoingRequest::new(method, scheme, authority);
         if let Some(path) = request.path_with_query {
@@ -276,31 +270,30 @@ impl Invocation {
     }
 }
 
-impl HttpHost for Invocation {
-    fn types_convert_error_code(&mut self, err: error::HttpError) -> wasmtime::Result<ErrorCode> {
+impl types::Host for Invocation {
+    fn convert_error_code(&mut self, err: error::HttpError) -> wasmtime::Result<ErrorCode> {
         err.downcast()
     }
 
-    fn types_convert_header_error(
-        &mut self,
-        err: error::HeaderError,
-    ) -> wasmtime::Result<HeaderError> {
+    fn convert_header_error(&mut self, err: error::HeaderError) -> wasmtime::Result<HeaderError> {
         err.downcast()
     }
 
     /// The code a stream's failure maps to, as a body's read and write name
     /// each failure; `None` for one no exchange makes. Any stream's failure
     /// is read so, as `network-error-code` reads it.
-    fn types_http_error_code(&mut self, err: IoError) -> wasmtime::Result<Option<ErrorCode>> {
-        let err = &self.table_mut().get(err)?.0;
+    fn http_error_code(&mut self, err: Resource<io::Error>) -> wasmtime::Result<Option<ErrorCode>> {
+        let err = &self.table_mut().get(&err)?.0;
         Ok(net::HttpError::from_stream_failure(err).map(ErrorCode::from))
     }
+}
 
-    fn types_fields_new(&mut self) -> wasmtime::Result<Fields> {
+impl types::HostFields for Invocation {
+    fn new(&mut self) -> wasmtime::Result<Resource<Fields>> {
         let room = self.reserve_held()?;
         Ok(self.table_mut().install(
             room,
-            resource::Fields {
+            Fields {
                 entries: net::Fields::new(),
                 mutable: true,
             },
@@ -309,13 +302,13 @@ impl HttpHost for Invocation {
 
     /// A header appended, or the `header-error` refusing it; a list past
     /// `MAX_FIELD_SIZE` traps, as wasmtime's field limit does.
-    fn types_fields_append(
+    fn append(
         &mut self,
-        this: Fields,
+        this: Resource<Fields>,
         name: String,
         value: Vec<u8>,
     ) -> Result<(), error::HeaderError> {
-        let fields = self.table_mut().get(this)?;
+        let fields = self.table_mut().get(&this)?;
         if !fields.mutable {
             // The header is read before the list is found immutable, as
             // wasmtime parses one before it asks whether it may change.
@@ -328,10 +321,10 @@ impl HttpHost for Invocation {
     }
 
     /// A list holding `entries`, each appended as `append` takes it.
-    fn types_fields_from_list(
+    fn from_list(
         &mut self,
         entries: Vec<(String, Vec<u8>)>,
-    ) -> Result<Fields, error::HeaderError> {
+    ) -> Result<Resource<Fields>, error::HeaderError> {
         let list = net::Fields::new();
         for (name, value) in entries {
             list.append(&name, value).map_err(to_header_error)?;
@@ -339,31 +332,31 @@ impl HttpHost for Invocation {
         let room = self.reserve_held()?;
         Ok(self.table_mut().install(
             room,
-            resource::Fields {
+            Fields {
                 entries: list,
                 mutable: true,
             },
         ))
     }
 
-    fn types_fields_get(&mut self, this: Fields, name: String) -> wasmtime::Result<Vec<Vec<u8>>> {
-        Ok(self.table_mut().get(this)?.entries.get(&name))
+    fn get(&mut self, this: Resource<Fields>, name: String) -> wasmtime::Result<Vec<Vec<u8>>> {
+        Ok(self.table_mut().get(&this)?.entries.get(&name))
     }
 
-    fn types_fields_has(&mut self, this: Fields, name: String) -> wasmtime::Result<bool> {
-        Ok(!self.table_mut().get(this)?.entries.get(&name).is_empty())
+    fn has(&mut self, this: Resource<Fields>, name: String) -> wasmtime::Result<bool> {
+        Ok(!self.table_mut().get(&this)?.entries.get(&name).is_empty())
     }
 
     /// The entries named `name` replaced by `value`, or the `header-error`
     /// refusing it. The name is read before the list is found immutable,
     /// and the values after, as wasmtime's are.
-    fn types_fields_set(
+    fn set(
         &mut self,
-        this: Fields,
+        this: Resource<Fields>,
         name: String,
         value: Vec<Vec<u8>>,
     ) -> Result<(), error::HeaderError> {
-        let fields = self.table_mut().get(this)?;
+        let fields = self.table_mut().get(&this)?;
         if !fields.mutable {
             return Err(refuse_immutable(&name));
         }
@@ -372,12 +365,8 @@ impl HttpHost for Invocation {
 
     /// The entries named `name` removed, or the `header-error` refusing it,
     /// the name read before the list is found immutable, as wasmtime's is.
-    fn types_fields_delete(
-        &mut self,
-        this: Fields,
-        name: String,
-    ) -> Result<(), error::HeaderError> {
-        let fields = self.table_mut().get(this)?;
+    fn delete(&mut self, this: Resource<Fields>, name: String) -> Result<(), error::HeaderError> {
+        let fields = self.table_mut().get(&this)?;
         if !fields.mutable {
             return Err(refuse_immutable(&name));
         }
@@ -385,32 +374,32 @@ impl HttpHost for Invocation {
     }
 
     /// A list the guest may change, holding what this one holds now.
-    fn types_fields_clone(&mut self, this: Fields) -> wasmtime::Result<Fields> {
-        let entries = self.table_mut().get(this)?.entries.entries();
+    fn clone(&mut self, this: Resource<Fields>) -> wasmtime::Result<Resource<Fields>> {
+        let entries = self.table_mut().get(&this)?.entries.entries();
         let room = self.reserve_held()?;
         Ok(self.table_mut().install(
             room,
-            resource::Fields {
+            Fields {
                 entries: net::Fields::with_entries(entries),
                 mutable: true,
             },
         ))
     }
 
-    fn types_fields_entries(&mut self, this: Fields) -> wasmtime::Result<Vec<(String, Vec<u8>)>> {
-        Ok(self.table_mut().get(this)?.entries.entries())
+    fn entries(&mut self, this: Resource<Fields>) -> wasmtime::Result<Vec<(String, Vec<u8>)>> {
+        Ok(self.table_mut().get(&this)?.entries.entries())
     }
 
-    fn types_fields_drop(&mut self, handle: Fields) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<Fields>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl types::HostOutgoingRequest for Invocation {
     /// A GET with `headers`, which it takes, and a body the guest may ask for.
-    fn types_outgoing_request_new(
-        &mut self,
-        headers: resource::Fields,
-    ) -> wasmtime::Result<OutgoingRequest> {
-        // The list's own place went with its handle, so the request takes it.
+    fn new(&mut self, headers: Resource<Fields>) -> wasmtime::Result<Resource<OutgoingRequest>> {
+        // The list's own place goes with its handle, so the request takes it.
+        let headers = self.table_mut().delete(&headers)?;
         let room = self.reserve_held()?;
         let link = Arc::new(BodyLink {
             body: RequestBody::new(),
@@ -425,58 +414,57 @@ impl HttpHost for Invocation {
             link,
             timeouts: net::Timeouts::default(),
         };
-        Ok(self
-            .table_mut()
-            .install(room, resource::OutgoingRequest(request)))
+        Ok(self.table_mut().install(room, OutgoingRequest(request)))
     }
 
     /// The body, handed out once.
-    fn types_outgoing_request_body(
+    fn body(
         &mut self,
-        this: OutgoingRequest,
-    ) -> wasmtime::Result<Result<OutgoingBody, ()>> {
-        let link = self.request_mut(this)?.link.clone();
+        this: Resource<OutgoingRequest>,
+    ) -> wasmtime::Result<Result<Resource<OutgoingBody>, ()>> {
+        let link = self.request_mut(&this)?.link.clone();
         if link.handed.swap(true, Ordering::AcqRel) {
             return Ok(Err(()));
         }
         self.table_mut()
-            .push(resource::OutgoingBody {
+            .push(OutgoingBody {
                 link,
                 stream_handed: false,
             })
             .map(Ok)
     }
 
-    fn types_outgoing_request_set_method(
+    fn set_method(
         &mut self,
-        this: OutgoingRequest,
+        this: Resource<OutgoingRequest>,
         method: Method,
     ) -> wasmtime::Result<Result<(), ()>> {
         if !net::is_token(name_of(&method)) {
             return Ok(Err(()));
         }
-        self.change_request(this, |request| request.method = method)?;
+        self.change_request(&this, |request| request.method = method)?;
         Ok(Ok(()))
     }
 
-    fn types_outgoing_request_set_path_with_query(
+    fn set_path_with_query(
         &mut self,
-        this: OutgoingRequest,
+        this: Resource<OutgoingRequest>,
         path_with_query: Option<String>,
     ) -> wasmtime::Result<Result<(), ()>> {
         let target = match path_with_query.as_deref().map(net::to_origin_form) {
             Some(None) => return Ok(Err(())),
             target => target.flatten(),
         };
-        self.change_request(this, |request| request.path_with_query = target)?;
+        self.change_request(&this, |request| request.path_with_query = target)?;
         Ok(Ok(()))
     }
 
     /// Any scheme hyper parses, as wasmtime's; one that is neither HTTP nor
-    /// HTTPS answers `HTTP-protocol-error` once the request is sent.
-    fn types_outgoing_request_set_scheme(
+    /// HTTPS answers `HTTP-protocol-error` once the request is sent. Hyper
+    /// parses none past 64 bytes, so a scheme takes no room of the head.
+    fn set_scheme(
         &mut self,
-        this: OutgoingRequest,
+        this: Resource<OutgoingRequest>,
         scheme: Option<Scheme>,
     ) -> wasmtime::Result<Result<(), ()>> {
         if let Some(Scheme::Other(other)) = &scheme {
@@ -484,13 +472,13 @@ impl HttpHost for Invocation {
                 return Ok(Err(()));
             }
         }
-        self.request_mut(this)?.scheme = scheme;
+        self.request_mut(&this)?.scheme = scheme;
         Ok(Ok(()))
     }
 
-    fn types_outgoing_request_set_authority(
+    fn set_authority(
         &mut self,
-        this: OutgoingRequest,
+        this: Resource<OutgoingRequest>,
         authority: Option<String>,
     ) -> wasmtime::Result<Result<(), ()>> {
         if authority
@@ -499,61 +487,54 @@ impl HttpHost for Invocation {
         {
             return Ok(Err(()));
         }
-        self.change_request(this, |request| request.authority = authority)?;
+        self.change_request(&this, |request| request.authority = authority)?;
         Ok(Ok(()))
     }
 
-    fn types_outgoing_request_method(&mut self, this: OutgoingRequest) -> wasmtime::Result<Method> {
-        Ok(self.request_mut(this)?.method.clone())
+    fn method(&mut self, this: Resource<OutgoingRequest>) -> wasmtime::Result<Method> {
+        Ok(self.request_mut(&this)?.method.clone())
     }
 
-    fn types_outgoing_request_path_with_query(
+    fn path_with_query(
         &mut self,
-        this: OutgoingRequest,
+        this: Resource<OutgoingRequest>,
     ) -> wasmtime::Result<Option<String>> {
-        Ok(self.request_mut(this)?.path_with_query.clone())
+        Ok(self.request_mut(&this)?.path_with_query.clone())
     }
 
-    fn types_outgoing_request_scheme(
-        &mut self,
-        this: OutgoingRequest,
-    ) -> wasmtime::Result<Option<Scheme>> {
-        Ok(self.request_mut(this)?.scheme.clone())
+    fn scheme(&mut self, this: Resource<OutgoingRequest>) -> wasmtime::Result<Option<Scheme>> {
+        Ok(self.request_mut(&this)?.scheme.clone())
     }
 
-    fn types_outgoing_request_authority(
-        &mut self,
-        this: OutgoingRequest,
-    ) -> wasmtime::Result<Option<String>> {
-        Ok(self.request_mut(this)?.authority.clone())
+    fn authority(&mut self, this: Resource<OutgoingRequest>) -> wasmtime::Result<Option<String>> {
+        Ok(self.request_mut(&this)?.authority.clone())
     }
 
     /// The request's headers, which the guest cannot change, a child the
     /// request must outlive, as `http.wit` makes it.
-    fn types_outgoing_request_headers(
-        &mut self,
-        this: OutgoingRequest,
-    ) -> wasmtime::Result<Fields> {
-        let entries = self.request_mut(this)?.headers.clone();
+    fn headers(&mut self, this: Resource<OutgoingRequest>) -> wasmtime::Result<Resource<Fields>> {
+        let entries = self.request_mut(&this)?.headers.clone();
         self.table_mut().push_child(
-            resource::Fields {
+            Fields {
                 entries,
                 mutable: false,
             },
-            this,
+            &this,
         )
     }
 
-    fn types_outgoing_request_drop(&mut self, handle: OutgoingRequest) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<OutgoingRequest>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl types::HostOutgoingBody for Invocation {
     /// The stream writing the body, handed out once.
-    fn types_outgoing_body_write(
+    fn write(
         &mut self,
-        this: OutgoingBody,
-    ) -> wasmtime::Result<Result<OutputStream, ()>> {
-        let body = self.table_mut().get_mut(this)?;
+        this: Resource<OutgoingBody>,
+    ) -> wasmtime::Result<Result<Resource<OutputStream>, ()>> {
+        let body = self.table_mut().get_mut(&this)?;
         if std::mem::replace(&mut body.stream_handed, true) {
             return Ok(Err(()));
         }
@@ -561,7 +542,7 @@ impl HttpHost for Invocation {
         let file = link.body.alloc_file(self.wasi().cred());
         let stream = Stream::RequestBody(link.body.clone(), Arc::new(Mutex::new(file)));
         self.table_mut()
-            .push_child(io::OutputStream::new(stream), this)
+            .push_child(OutputStream::new(stream), &this)
             .map(Ok)
     }
 
@@ -570,14 +551,18 @@ impl HttpHost for Invocation {
     /// request: an egress proxy sends none by default, as Envoy drops HTTP/1
     /// trailers, and the request policies never see them, so dropping them
     /// would succeed differently.
-    fn types_outgoing_body_finish(
+    fn finish(
         &mut self,
-        this: resource::OutgoingBody,
-        trailers: Option<resource::Fields>,
+        this: Resource<OutgoingBody>,
+        trailers: Option<Resource<Fields>>,
     ) -> Result<(), error::HttpError> {
+        let this = self.table_mut().delete(&this)?;
+        let trailers = trailers
+            .map(|trailers| self.table_mut().delete(&trailers))
+            .transpose()?;
         if trailers.is_some_and(|trailers| !trailers.entries.entries().is_empty()) {
             this.link.body.fail(net::HttpError::ProtocolError);
-            return Err(ErrorCode::HTTPRequestDenied.into());
+            return Err(ErrorCode::HttpRequestDenied.into());
         }
         this.link.body.finish();
         Ok(())
@@ -585,33 +570,30 @@ impl HttpHost for Invocation {
 
     /// A body dropped unfinished fails its request, as wasmtime-wasi-http aborts
     /// it with an HTTP protocol error.
-    fn types_outgoing_body_drop(&mut self, handle: OutgoingBody) -> wasmtime::Result<()> {
-        let link = self.table_mut().delete(handle)?.link;
+    fn drop(&mut self, handle: Resource<OutgoingBody>) -> wasmtime::Result<()> {
+        let link = self.table_mut().delete(&handle)?.link;
         link.body.fail(net::HttpError::ProtocolError);
         Ok(())
     }
+}
 
+impl types::HostFutureIncomingResponse for Invocation {
     /// Ready once the response's head arrives; one already answered is ready
     /// at once.
-    fn types_future_incoming_response_subscribe(
+    fn subscribe(
         &mut self,
-        this: FutureIncomingResponse,
-    ) -> wasmtime::Result<Pollable> {
-        let pollable = match self.future_mut(this)? {
-            FutureState::Sent(exchange, file) => {
-                io::Pollable::Exchange(file.clone(), exchange.clone())
-            }
-            _ => io::Pollable::Ready,
+        this: Resource<FutureIncomingResponse>,
+    ) -> wasmtime::Result<Resource<Pollable>> {
+        let pollable = match self.future_mut(&this)? {
+            FutureState::Sent(exchange, file) => Pollable::Exchange(file.clone(), exchange.clone()),
+            _ => Pollable::Ready,
         };
-        self.table_mut().push_child(pollable, this)
+        self.table_mut().push_child(pollable, &this)
     }
 
     /// The response once its head arrives, handed out once.
-    fn types_future_incoming_response_get(
-        &mut self,
-        this: FutureIncomingResponse,
-    ) -> wasmtime::Result<ResponseAnswer> {
-        let state = self.future_mut(this)?;
+    fn get(&mut self, this: Resource<FutureIncomingResponse>) -> wasmtime::Result<ResponseAnswer> {
+        let state = self.future_mut(&this)?;
         let answer = match state {
             FutureState::Taken => return Ok(Some(Err(()))),
             FutureState::Refused(code) => Err(code.clone()),
@@ -625,7 +607,7 @@ impl HttpHost for Invocation {
         match answer {
             Ok((status, exchange)) => self
                 .table_mut()
-                .push(resource::IncomingResponse {
+                .push(IncomingResponse {
                     status,
                     exchange,
                     consumed: false,
@@ -635,33 +617,29 @@ impl HttpHost for Invocation {
         }
     }
 
-    fn types_future_incoming_response_drop(
-        &mut self,
-        handle: FutureIncomingResponse,
-    ) -> wasmtime::Result<()> {
+    fn drop(&mut self, handle: Resource<FutureIncomingResponse>) -> wasmtime::Result<()> {
         // A sent future holds its exchange's last reference beside its own
         // child pollable, so dropping it lets the exchange go.
-        self.table_mut().delete(handle).map(drop)
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
-    fn types_incoming_response_status(&mut self, this: IncomingResponse) -> wasmtime::Result<u16> {
-        Ok(self.table_mut().get(this)?.status)
+impl types::HostIncomingResponse for Invocation {
+    fn status(&mut self, this: Resource<IncomingResponse>) -> wasmtime::Result<u16> {
+        Ok(self.table_mut().get(&this)?.status)
     }
 
     /// The response's headers, which the guest cannot change; a copy that
     /// outlives the response, as wasmtime's.
-    fn types_incoming_response_headers(
-        &mut self,
-        this: IncomingResponse,
-    ) -> wasmtime::Result<Fields> {
-        let headers = match self.table_mut().get(this)?.exchange.response() {
+    fn headers(&mut self, this: Resource<IncomingResponse>) -> wasmtime::Result<Resource<Fields>> {
+        let headers = match self.table_mut().get(&this)?.exchange.response() {
             Some(Ok(head)) => head.headers,
             _ => unreachable!("a response is handed out only once its head arrived"),
         };
         let room = self.reserve_held()?;
         Ok(self.table_mut().install(
             room,
-            resource::Fields {
+            Fields {
                 entries: net::Fields::with_entries(headers),
                 mutable: false,
             },
@@ -669,17 +647,17 @@ impl HttpHost for Invocation {
     }
 
     /// The body, handed out once.
-    fn types_incoming_response_consume(
+    fn consume(
         &mut self,
-        this: IncomingResponse,
-    ) -> wasmtime::Result<Result<IncomingBody, ()>> {
-        let response = self.table_mut().get_mut(this)?;
+        this: Resource<IncomingResponse>,
+    ) -> wasmtime::Result<Result<Resource<IncomingBody>, ()>> {
+        let response = self.table_mut().get_mut(&this)?;
         if std::mem::replace(&mut response.consumed, true) {
             return Ok(Err(()));
         }
         let exchange = response.exchange.clone();
         self.table_mut()
-            .push(resource::IncomingBody {
+            .push(IncomingBody {
                 exchange,
                 stream_handed: false,
             })
@@ -687,147 +665,148 @@ impl HttpHost for Invocation {
     }
 
     /// A response dropped with its body never asked for lets the exchange go.
-    fn types_incoming_response_drop(&mut self, handle: IncomingResponse) -> wasmtime::Result<()> {
-        let response = self.table_mut().delete(handle)?;
+    fn drop(&mut self, handle: Resource<IncomingResponse>) -> wasmtime::Result<()> {
+        let response = self.table_mut().delete(&handle)?;
         if !response.consumed {
             response.exchange.release();
         }
         Ok(())
     }
+}
 
+impl types::HostIncomingBody for Invocation {
     /// The stream reading the body, handed out once.
-    fn types_incoming_body_stream(
+    fn stream(
         &mut self,
-        this: IncomingBody,
-    ) -> wasmtime::Result<Result<InputStream, ()>> {
-        let body = self.table_mut().get_mut(this)?;
+        this: Resource<IncomingBody>,
+    ) -> wasmtime::Result<Result<Resource<InputStream>, ()>> {
+        let body = self.table_mut().get_mut(&this)?;
         if std::mem::replace(&mut body.stream_handed, true) {
             return Ok(Err(()));
         }
         let exchange = body.exchange.clone();
         let file = Arc::new(Mutex::new(exchange.alloc_body_file(self.wasi().cred())));
         self.table_mut()
-            .push_child(
-                io::InputStream::for_body(Stream::File(file), exchange),
-                this,
-            )
+            .push_child(InputStream::for_body(Stream::File(file), exchange), &this)
             .map(Ok)
     }
 
     /// The trailers, which the outbound seam never reads, so none arrive.
-    fn types_incoming_body_finish(
+    fn finish(
         &mut self,
-        this: resource::IncomingBody,
-    ) -> wasmtime::Result<FutureTrailers> {
-        this.exchange.release();
-        self.table_mut()
-            .push(resource::FutureTrailers { taken: false })
+        this: Resource<IncomingBody>,
+    ) -> wasmtime::Result<Resource<FutureTrailers>> {
+        self.table_mut().delete(&this)?.exchange.release();
+        self.table_mut().push(FutureTrailers { taken: false })
     }
 
+    fn drop(&mut self, handle: Resource<IncomingBody>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
+    }
+}
+
+impl types::HostFutureTrailers for Invocation {
     /// Ready at once, as no trailers arrive.
-    fn types_future_trailers_subscribe(
+    fn subscribe(
         &mut self,
-        this: FutureTrailers,
-    ) -> wasmtime::Result<Pollable> {
-        self.table_mut().push_child(io::Pollable::Ready, this)
+        this: Resource<FutureTrailers>,
+    ) -> wasmtime::Result<Resource<Pollable>> {
+        self.table_mut().push_child(Pollable::Ready, &this)
     }
 
     /// No trailers, answered once.
-    fn types_future_trailers_get(
-        &mut self,
-        this: FutureTrailers,
-    ) -> wasmtime::Result<TrailersAnswer> {
-        let trailers = self.table_mut().get_mut(this)?;
+    fn get(&mut self, this: Resource<FutureTrailers>) -> wasmtime::Result<TrailersAnswer> {
+        let trailers = self.table_mut().get_mut(&this)?;
         if std::mem::replace(&mut trailers.taken, true) {
             return Ok(Some(Err(())));
         }
         Ok(Some(Ok(Ok(None))))
     }
 
-    fn types_incoming_body_drop(&mut self, handle: IncomingBody) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<FutureTrailers>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
-    fn types_future_trailers_drop(&mut self, handle: FutureTrailers) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
-    }
-
+impl types::HostRequestOptions for Invocation {
     /// Options waiting on at every step until one is set.
-    fn types_request_options_new(&mut self) -> wasmtime::Result<RequestOptions> {
-        self.table_mut().push(resource::RequestOptions::default())
+    fn new(&mut self) -> wasmtime::Result<Resource<RequestOptions>> {
+        self.table_mut().push(RequestOptions::default())
     }
 
-    fn types_request_options_connect_timeout(
-        &mut self,
-        this: RequestOptions,
-    ) -> wasmtime::Result<Option<u64>> {
-        Ok(self.table_mut().get(this)?.0.connect.map(to_nanos))
+    fn connect_timeout(&mut self, this: Resource<RequestOptions>) -> wasmtime::Result<Option<u64>> {
+        Ok(self.table_mut().get(&this)?.0.connect.map(to_nanos))
     }
 
     /// Bound the connect, as wasmtime-wasi-http bounds it, so a request
     /// whose connect outlasts it answers `connection-timeout`.
-    fn types_request_options_set_connect_timeout(
+    fn set_connect_timeout(
         &mut self,
-        this: RequestOptions,
+        this: Resource<RequestOptions>,
         duration: Option<u64>,
     ) -> wasmtime::Result<Result<(), ()>> {
-        self.table_mut().get_mut(this)?.0.connect = duration.map(Duration::from_nanos);
+        self.table_mut().get_mut(&this)?.0.connect = duration.map(Duration::from_nanos);
         Ok(Ok(()))
     }
 
-    fn types_request_options_first_byte_timeout(
+    fn first_byte_timeout(
         &mut self,
-        this: RequestOptions,
+        this: Resource<RequestOptions>,
     ) -> wasmtime::Result<Option<u64>> {
-        Ok(self.table_mut().get(this)?.0.first_byte.map(to_nanos))
+        Ok(self.table_mut().get(&this)?.0.first_byte.map(to_nanos))
     }
 
     /// Bound the wait for the response's head once connected, answered as
     /// `connection-read-timeout`.
-    fn types_request_options_set_first_byte_timeout(
+    fn set_first_byte_timeout(
         &mut self,
-        this: RequestOptions,
+        this: Resource<RequestOptions>,
         duration: Option<u64>,
     ) -> wasmtime::Result<Result<(), ()>> {
-        self.table_mut().get_mut(this)?.0.first_byte = duration.map(Duration::from_nanos);
+        self.table_mut().get_mut(&this)?.0.first_byte = duration.map(Duration::from_nanos);
         Ok(Ok(()))
     }
 
-    fn types_request_options_between_bytes_timeout(
+    fn between_bytes_timeout(
         &mut self,
-        this: RequestOptions,
+        this: Resource<RequestOptions>,
     ) -> wasmtime::Result<Option<u64>> {
-        Ok(self.table_mut().get(this)?.0.between_bytes.map(to_nanos))
+        Ok(self.table_mut().get(&this)?.0.between_bytes.map(to_nanos))
     }
 
     /// Bound each wait for the body's next part, failing the read that
     /// outlasts it.
-    fn types_request_options_set_between_bytes_timeout(
+    fn set_between_bytes_timeout(
         &mut self,
-        this: RequestOptions,
+        this: Resource<RequestOptions>,
         duration: Option<u64>,
     ) -> wasmtime::Result<Result<(), ()>> {
-        self.table_mut().get_mut(this)?.0.between_bytes = duration.map(Duration::from_nanos);
+        self.table_mut().get_mut(&this)?.0.between_bytes = duration.map(Duration::from_nanos);
         Ok(Ok(()))
     }
 
-    fn types_request_options_drop(&mut self, handle: RequestOptions) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+    fn drop(&mut self, handle: Resource<RequestOptions>) -> wasmtime::Result<()> {
+        self.table_mut().delete(&handle).map(drop)
     }
+}
 
+impl outgoing_handler::Host for Invocation {
     /// Send `request`, which it takes. Without an egress Grant it answers
     /// `HTTP-request-denied` at once, doing nothing first. The request leaves
     /// at once, bound by the timeouts `options` sets, and its body streams
     /// after it as the guest writes it, as wasi-http's backpressure asks.
-    fn outgoing_handler_handle(
+    fn handle(
         &mut self,
-        request: resource::OutgoingRequest,
-        options: Option<resource::RequestOptions>,
-    ) -> Result<FutureIncomingResponse, error::HttpError> {
-        let mut request = request.0;
+        request: Resource<OutgoingRequest>,
+        options: Option<Resource<RequestOptions>>,
+    ) -> Result<Resource<FutureIncomingResponse>, error::HttpError> {
+        let mut request = self.table_mut().delete(&request)?.0;
+        let options = options
+            .map(|options| self.table_mut().delete(&options))
+            .transpose()?;
         request.timeouts = options.unwrap_or_default().0;
         if self.wasi().net_ns().is_none() {
-            return Err(ErrorCode::HTTPRequestDenied.into());
+            return Err(ErrorCode::HttpRequestDenied.into());
         }
         let Some(room) = self.wasi().table().reserve_producer() else {
             return Err(ErrorCode::ConnectionLimitReached.into());
@@ -838,7 +817,110 @@ impl HttpHost for Invocation {
         }
         Ok(self
             .table_mut()
-            .install(room, resource::FutureIncomingResponse(future)))
+            .install(room, FutureIncomingResponse(future)))
+    }
+}
+
+/// An HTTP server's resources, which no guest holds: the Wasm Driver
+/// handles no incoming request, so each of their functions traps.
+impl types::HostIncomingRequest for Invocation {
+    fn method(&mut self, _: Resource<types::IncomingRequest>) -> wasmtime::Result<Method> {
+        Err(unoffered("incoming-request.method"))
+    }
+
+    fn path_with_query(
+        &mut self,
+        _: Resource<types::IncomingRequest>,
+    ) -> wasmtime::Result<Option<String>> {
+        Err(unoffered("incoming-request.path-with-query"))
+    }
+
+    fn scheme(&mut self, _: Resource<types::IncomingRequest>) -> wasmtime::Result<Option<Scheme>> {
+        Err(unoffered("incoming-request.scheme"))
+    }
+
+    fn authority(
+        &mut self,
+        _: Resource<types::IncomingRequest>,
+    ) -> wasmtime::Result<Option<String>> {
+        Err(unoffered("incoming-request.authority"))
+    }
+
+    fn headers(
+        &mut self,
+        _: Resource<types::IncomingRequest>,
+    ) -> wasmtime::Result<Resource<Fields>> {
+        Err(unoffered("incoming-request.headers"))
+    }
+
+    fn consume(
+        &mut self,
+        _: Resource<types::IncomingRequest>,
+    ) -> wasmtime::Result<Result<Resource<IncomingBody>, ()>> {
+        Err(unoffered("incoming-request.consume"))
+    }
+
+    fn drop(&mut self, _: Resource<types::IncomingRequest>) -> wasmtime::Result<()> {
+        Err(unoffered("incoming-request"))
+    }
+}
+
+impl types::HostOutgoingResponse for Invocation {
+    fn new(&mut self, _: Resource<Fields>) -> wasmtime::Result<Resource<types::OutgoingResponse>> {
+        Err(unoffered("outgoing-response"))
+    }
+
+    fn status_code(&mut self, _: Resource<types::OutgoingResponse>) -> wasmtime::Result<u16> {
+        Err(unoffered("outgoing-response.status-code"))
+    }
+
+    fn set_status_code(
+        &mut self,
+        _: Resource<types::OutgoingResponse>,
+        _: u16,
+    ) -> wasmtime::Result<Result<(), ()>> {
+        Err(unoffered("outgoing-response.set-status-code"))
+    }
+
+    fn headers(
+        &mut self,
+        _: Resource<types::OutgoingResponse>,
+    ) -> wasmtime::Result<Resource<Fields>> {
+        Err(unoffered("outgoing-response.headers"))
+    }
+
+    fn body(
+        &mut self,
+        _: Resource<types::OutgoingResponse>,
+    ) -> wasmtime::Result<Result<Resource<OutgoingBody>, ()>> {
+        Err(unoffered("outgoing-response.body"))
+    }
+
+    fn drop(&mut self, _: Resource<types::OutgoingResponse>) -> wasmtime::Result<()> {
+        Err(unoffered("outgoing-response"))
+    }
+}
+
+impl types::HostResponseOutparam for Invocation {
+    fn send_informational(
+        &mut self,
+        _: Resource<types::ResponseOutparam>,
+        _: u16,
+        _: Resource<Fields>,
+    ) -> Result<(), error::HttpError> {
+        Err(unoffered("response-outparam.send-informational").into())
+    }
+
+    fn set(
+        &mut self,
+        _: Resource<types::ResponseOutparam>,
+        _: Result<Resource<types::OutgoingResponse>, ErrorCode>,
+    ) -> wasmtime::Result<()> {
+        Err(unoffered("response-outparam.set"))
+    }
+
+    fn drop(&mut self, _: Resource<types::ResponseOutparam>) -> wasmtime::Result<()> {
+        Err(unoffered("response-outparam"))
     }
 }
 
@@ -851,10 +933,28 @@ mod tests {
     use crate::run_task;
     use kobako_runtime::{egress, Errno};
 
+    use super::super::bindings::wasi::clocks::monotonic_clock::Host as _;
+    use super::super::bindings::wasi::http::outgoing_handler::Host as _;
+    use super::super::bindings::wasi::http::types::{
+        Host as _, HostFields, HostFutureIncomingResponse, HostFutureTrailers, HostIncomingBody,
+        HostIncomingResponse, HostOutgoingBody, HostOutgoingRequest, HostRequestOptions,
+    };
+    use super::super::bindings::wasi::io::poll::{Host as _, HostPollable};
+    use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
+    use super::super::table::again;
     use super::super::IntoAnswer;
     use super::*;
-    use crate::preview2::bindings::{ClocksHost, Host as _, IoHost};
     use crate::waits::MAX_WAIT;
+
+    /// `assert_eq!` for the WASI types `bindgen!` generates, which derive no
+    /// `PartialEq`: two of one type compare by the fields their `Debug`
+    /// shows.
+    macro_rules! assert_same {
+        ($left:expr, $right:expr, $($message:tt)+) => {{
+            let [left, right] = [$left, $right];
+            assert_eq!(format!("{left:?}"), format!("{right:?}"), $($message)+)
+        }};
+    }
 
     // @behavior NW-225
     #[test]
@@ -862,7 +962,7 @@ mod tests {
         assert!(
             matches!(
                 ErrorCode::from(net::HttpError::DnsError),
-                ErrorCode::DNSError(DNSErrorPayload { rcode: Some(rcode), info_code: None })
+                ErrorCode::DnsError(DnsErrorPayload { rcode: Some(rcode), info_code: None })
                     if rcode == "address not available"
             ),
             "a request whose name has no address must answer DNS-error with the rcode \
@@ -876,7 +976,7 @@ mod tests {
         assert!(
             matches!(
                 ErrorCode::from(net::HttpError::TlsAlertReceived(40)),
-                ErrorCode::TLSAlertReceived(TLSAlertReceivedPayload {
+                ErrorCode::TlsAlertReceived(TlsAlertReceivedPayload {
                     alert_id: Some(40),
                     alert_message: None
                 })
@@ -905,35 +1005,33 @@ mod tests {
     fn greeting_request(
         guest: &mut Invocation,
         authority: &str,
-    ) -> wasmtime::Result<OutgoingRequest> {
-        let headers = guest.types_fields_new()?;
-        let headers = guest.take_handle(headers)?;
-        let request = guest.types_outgoing_request_new(headers)?;
+    ) -> wasmtime::Result<Resource<OutgoingRequest>> {
+        let headers = HostFields::new(guest)?;
+        let request = HostOutgoingRequest::new(guest, headers)?;
         guest
-            .types_outgoing_request_set_scheme(request, Some(Scheme::HTTP))?
+            .set_scheme(again(&request), Some(Scheme::Http))?
             .expect("http is a scheme");
         guest
-            .types_outgoing_request_set_authority(request, Some(authority.to_string()))?
+            .set_authority(again(&request), Some(authority.to_string()))?
             .expect("an authority");
         guest
-            .types_outgoing_request_set_path_with_query(request, Some("/greeting".to_string()))?
+            .set_path_with_query(again(&request), Some("/greeting".to_string()))?
             .expect("a path");
         Ok(request)
     }
 
     /// A guest holding the header list `incoming-response.headers` hands out
     /// for a head a loopback server answers.
-    fn guest_with_response_headers() -> (Invocation, Fields) {
+    fn guest_with_response_headers() -> (Invocation, Resource<Fields>) {
         let (mut guest, response) = guest_with_response();
-        let headers = guest
-            .types_incoming_response_headers(response)
+        let headers = HostIncomingResponse::headers(&mut guest, again(&response))
             .expect("a response hands out its headers");
         (guest, headers)
     }
 
     /// A guest holding the response a loopback server answers with an empty
     /// body.
-    fn guest_with_response() -> (Invocation, IncomingResponse) {
+    fn guest_with_response() -> (Invocation, Resource<IncomingResponse>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
@@ -952,16 +1050,14 @@ mod tests {
         let started = Instant::now();
         let response = run_task(Some(started + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
-            let request = guest.take_handle(request)?;
             let future = guest
-                .outgoing_handler_handle(request, None)
+                .handle(request, None)
                 .into_answer()?
                 .expect("an endpoint names the authority");
-            let ready = guest.types_future_incoming_response_subscribe(future)?;
-            guest.poll_pollable_block(ready)?;
+            let ready = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            guest.block(again(&ready))?;
             Ok::<_, wasmtime::Error>(
-                guest
-                    .types_future_incoming_response_get(future)?
+                HostFutureIncomingResponse::get(&mut guest, again(&future))?
                     .expect("the head arrived")
                     .expect("handed out once")
                     .expect("the server answered"),
@@ -981,28 +1077,28 @@ mod tests {
         let entries = [("a", "1"), ("B", "2"), ("a", "3")]
             .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()));
         let list = guest
-            .types_fields_from_list(entries.to_vec())
+            .from_list(entries.to_vec())
             .into_answer()
             .unwrap()
             .expect("a list of valid headers builds");
         let read = (
-            guest.types_fields_get(list, "A".to_string()).unwrap(),
-            guest.types_fields_has(list, "b".to_string()).unwrap(),
+            HostFields::get(&mut guest, again(&list), "A".to_string()).unwrap(),
+            guest.has(again(&list), "b".to_string()).unwrap(),
         );
         let changes = [
-            guest.types_fields_set(list, "a".to_string(), vec![b"4".to_vec()]),
-            guest.types_fields_delete(list, "B".to_string()),
+            guest.set(again(&list), "a".to_string(), vec![b"4".to_vec()]),
+            guest.delete(again(&list), "B".to_string()),
         ]
         .map(|answer| answer.into_answer().unwrap());
-        let after = guest.types_fields_entries(list).unwrap();
+        let after = guest.entries(list).unwrap();
         let refused = [("bad name", "x"), ("host", "x")].map(|(name, value)| {
             guest
-                .types_fields_from_list(vec![(name.to_string(), value.as_bytes().to_vec())])
+                .from_list(vec![(name.to_string(), value.as_bytes().to_vec())])
                 .into_answer()
                 .unwrap()
                 .err()
         });
-        assert_eq!(
+        assert_same!(
             (read, changes, after, refused),
             (
                 (vec![b"1".to_vec(), b"3".to_vec()], true),
@@ -1024,57 +1120,54 @@ mod tests {
     fn a_request_reads_back_its_parts_and_its_headers_cannot_change() {
         let mut guest = guest(None);
         let list = guest
-            .types_fields_from_list(vec![("x-kind".to_string(), b"test".to_vec())])
+            .from_list(vec![("x-kind".to_string(), b"test".to_vec())])
             .into_answer()
             .unwrap()
             .unwrap();
-        let list = guest.take_handle(list).unwrap();
-        let request = guest.types_outgoing_request_new(list).unwrap();
+        let request = HostOutgoingRequest::new(&mut guest, list).unwrap();
         guest
-            .types_outgoing_request_set_method(request, Method::Post)
+            .set_method(again(&request), Method::Post)
             .unwrap()
             .unwrap();
         guest
-            .types_outgoing_request_set_scheme(request, Some(Scheme::HTTPS))
+            .set_scheme(again(&request), Some(Scheme::Https))
             .unwrap()
             .unwrap();
         guest
-            .types_outgoing_request_set_authority(request, Some("example.com".to_string()))
+            .set_authority(again(&request), Some("example.com".to_string()))
             .unwrap()
             .unwrap();
         guest
-            .types_outgoing_request_set_path_with_query(request, Some("/a?b".to_string()))
+            .set_path_with_query(again(&request), Some("/a?b".to_string()))
             .unwrap()
             .unwrap();
         let parts = (
-            guest.types_outgoing_request_method(request).unwrap(),
-            guest.types_outgoing_request_scheme(request).unwrap(),
-            guest.types_outgoing_request_authority(request).unwrap(),
-            guest
-                .types_outgoing_request_path_with_query(request)
-                .unwrap(),
+            guest.method(again(&request)).unwrap(),
+            guest.scheme(again(&request)).unwrap(),
+            guest.authority(again(&request)).unwrap(),
+            guest.path_with_query(again(&request)).unwrap(),
         );
-        let headers = guest.types_outgoing_request_headers(request).unwrap();
+        let headers = HostOutgoingRequest::headers(&mut guest, request).unwrap();
         let changes = [
-            guest.types_fields_set(headers, "x-kind".to_string(), vec![]),
-            guest.types_fields_delete(headers, "bad name".to_string()),
+            guest.set(again(&headers), "x-kind".to_string(), vec![]),
+            guest.delete(again(&headers), "bad name".to_string()),
         ]
         .map(|answer| answer.into_answer().unwrap());
-        let copy = guest.types_fields_clone(headers).unwrap();
+        let copy = HostFields::clone(&mut guest, again(&headers)).unwrap();
         let copied = guest
-            .types_fields_delete(copy, "x-kind".to_string())
+            .delete(copy, "x-kind".to_string())
             .into_answer()
             .unwrap();
-        let kept = guest
-            .types_fields_get(headers, "x-kind".to_string())
-            .unwrap();
+        let kept = HostFields::get(&mut guest, headers, "x-kind".to_string()).unwrap();
         assert!(
             matches!(
                 &parts,
-                (Method::Post, Some(Scheme::HTTPS), Some(authority), Some(path))
+                (Method::Post, Some(Scheme::Https), Some(authority), Some(path))
                     if authority == "example.com" && path == "/a?b"
-            ) && changes == [Err(HeaderError::Immutable), Err(HeaderError::InvalidSyntax)]
-                && copied.is_ok()
+            ) && matches!(
+                changes,
+                [Err(HeaderError::Immutable), Err(HeaderError::InvalidSyntax)]
+            ) && copied.is_ok()
                 && kept == [b"test".to_vec()],
             "outgoing-request must read back the method, scheme, authority, and path set on it, \
              and its headers must refuse a change as immutable once the name reads, while a \
@@ -1088,16 +1181,15 @@ mod tests {
     fn a_bodys_trailers_are_none_answered_once() {
         let (mut guest, response) = guest_with_response();
         let body = guest
-            .types_incoming_response_consume(response)
+            .consume(response)
             .unwrap()
             .expect("the body is handed out once");
-        let body = guest.take_handle(body).unwrap();
-        let trailers = guest.types_incoming_body_finish(body).unwrap();
-        let ready = guest.types_future_trailers_subscribe(trailers).unwrap();
+        let trailers = HostIncomingBody::finish(&mut guest, again(&body)).unwrap();
+        let ready = HostFutureTrailers::subscribe(&mut guest, again(&trailers)).unwrap();
         let answers = (
-            guest.poll_pollable_ready(ready).unwrap(),
-            guest.types_future_trailers_get(trailers).unwrap(),
-            guest.types_future_trailers_get(trailers).unwrap(),
+            guest.ready(ready).unwrap(),
+            HostFutureTrailers::get(&mut guest, again(&trailers)).unwrap(),
+            HostFutureTrailers::get(&mut guest, again(&trailers)).unwrap(),
         );
         assert!(
             matches!(answers, (true, Some(Ok(Ok(None))), Some(Err(())))),
@@ -1112,7 +1204,7 @@ mod tests {
         let mut guest = guest(None);
         let mut code_of = |errno| {
             let err = guest.table_mut().push(io::Error(errno)).unwrap();
-            guest.types_http_error_code(err).unwrap()
+            guest.http_error_code(err).unwrap()
         };
         let codes = [
             code_of(Errno::TimedOut),
@@ -1139,11 +1231,10 @@ mod tests {
     fn without_the_network_a_request_answers_http_request_denied() {
         let mut guest = guest(None);
         let request = greeting_request(&mut guest, "example.com").unwrap();
-        let request = guest.take_handle(request).unwrap();
         assert!(
             matches!(
-                guest.outgoing_handler_handle(request, None).into_answer(),
-                Ok(Err(ErrorCode::HTTPRequestDenied))
+                guest.handle(request, None).into_answer(),
+                Ok(Err(ErrorCode::HttpRequestDenied))
             ),
             "outgoing-handler.handle with no egress entry must answer HTTP-request-denied"
         );
@@ -1166,45 +1257,40 @@ mod tests {
         let mut guest = guest(Some(vec![endpoint]));
         let started = Instant::now();
         let (read_back, answer) = run_task(Some(started + MAX_WAIT), || {
-            let options = guest.types_request_options_new()?;
+            let options = HostRequestOptions::new(&mut guest)?;
             let unset = [
-                guest.types_request_options_connect_timeout(options)?,
-                guest.types_request_options_first_byte_timeout(options)?,
-                guest.types_request_options_between_bytes_timeout(options)?,
+                guest.connect_timeout(again(&options))?,
+                guest.first_byte_timeout(again(&options))?,
+                guest.between_bytes_timeout(again(&options))?,
             ];
             let set = [
-                guest.types_request_options_set_connect_timeout(options, Some(7))?,
-                guest.types_request_options_set_first_byte_timeout(options, Some(0))?,
-                guest.types_request_options_set_between_bytes_timeout(options, Some(9))?,
+                guest.set_connect_timeout(again(&options), Some(7))?,
+                guest.set_first_byte_timeout(again(&options), Some(0))?,
+                guest.set_between_bytes_timeout(again(&options), Some(9))?,
             ];
             let read_back = (
                 unset,
                 set,
                 [
-                    guest.types_request_options_connect_timeout(options)?,
-                    guest.types_request_options_first_byte_timeout(options)?,
-                    guest.types_request_options_between_bytes_timeout(options)?,
+                    guest.connect_timeout(again(&options))?,
+                    guest.first_byte_timeout(again(&options))?,
+                    guest.between_bytes_timeout(again(&options))?,
                 ],
             );
-            guest
-                .types_request_options_set_connect_timeout(options, None)?
-                .unwrap();
-            let options = guest.take_handle(options)?;
+            guest.set_connect_timeout(again(&options), None)?.unwrap();
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
-            let request = guest.take_handle(request)?;
             let future = guest
-                .outgoing_handler_handle(request, Some(options))
+                .handle(request, Some(options))
                 .into_answer()?
                 .expect("an endpoint names the authority");
-            let ready = guest.types_future_incoming_response_subscribe(future)?;
-            guest.poll_pollable_block(ready)?;
-            let answer = guest
-                .types_future_incoming_response_get(future)?
+            let ready = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            guest.block(again(&ready))?;
+            let answer = HostFutureIncomingResponse::get(&mut guest, again(&future))?
                 .expect("the wait ended with an answer")
                 .expect("the answer is handed out once")
                 .err();
-            guest.poll_pollable_drop(ready)?;
-            guest.types_future_incoming_response_drop(future)?;
+            HostPollable::drop(&mut guest, ready)?;
+            HostFutureIncomingResponse::drop(&mut guest, again(&future))?;
             Ok::<_, wasmtime::Error>((read_back, answer))
         })
         .expect(
@@ -1212,7 +1298,7 @@ mod tests {
              the timeout passes, not at the run's deadline",
         );
         server.join().unwrap();
-        assert_eq!(
+        assert_same!(
             (read_back, answer),
             (
                 (
@@ -1252,41 +1338,37 @@ mod tests {
         let started = Instant::now();
         let (status, kind, body, nothing) = run_task(Some(started + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
-            let request = guest.take_handle(request)?;
             let future = guest
-                .outgoing_handler_handle(request, None)
+                .handle(request, None)
                 .into_answer()?
                 .expect("an endpoint names the authority");
-            let ready = guest.types_future_incoming_response_subscribe(future)?;
-            guest.poll_pollable_block(ready)?;
-            let response = guest
-                .types_future_incoming_response_get(future)?
+            let ready = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            guest.block(again(&ready))?;
+            let response = HostFutureIncomingResponse::get(&mut guest, again(&future))?
                 .expect("the head arrived")
                 .expect("handed out once")
                 .expect("the server answered");
-            let status = guest.types_incoming_response_status(response)?;
-            let headers = guest.types_incoming_response_headers(response)?;
+            let status = guest.status(again(&response))?;
+            let headers = HostIncomingResponse::headers(&mut guest, again(&response))?;
             let kind = guest
-                .types_fields_entries(headers)?
+                .entries(headers)?
                 .into_iter()
                 .filter(|(name, _)| name == "x-kind")
                 .map(|(_, value)| value)
                 .collect::<Vec<_>>();
-            let body = guest
-                .types_incoming_response_consume(response)?
-                .expect("consumed once");
-            let stream = guest.types_incoming_body_stream(body)?.expect("one stream");
+            let body = guest.consume(response)?.expect("consumed once");
+            let stream = guest.stream(body)?.expect("one stream");
             let mut read = Vec::new();
-            while let Ok(bytes) = guest.streams_input_stream_read(stream, 64).into_answer()? {
+            while let Ok(bytes) = guest.read(again(&stream), 64).into_answer()? {
                 if bytes.is_empty() {
-                    let readable = guest.streams_input_stream_subscribe(stream)?;
-                    guest.poll_pollable_block(readable)?;
-                    guest.poll_pollable_drop(readable)?;
+                    let readable = HostInputStream::subscribe(&mut guest, again(&stream))?;
+                    guest.block(again(&readable))?;
+                    HostPollable::drop(&mut guest, readable)?;
                 }
                 read.extend(bytes);
             }
             let nothing = matches!(
-                guest.streams_input_stream_read(stream, 0).into_answer()?,
+                guest.read(stream, 0).into_answer()?,
                 Err(crate::preview2::error::StreamError::Closed)
             );
             Ok::<_, wasmtime::Error>((status, kind, read, nothing))
@@ -1313,7 +1395,7 @@ mod tests {
     fn an_exchange_the_guest_no_longer_holds_closes_its_connection() {
         // Whether the server reads the connection closed within a few
         // seconds once `leave` lets go of a response whose body stays open.
-        let closes = |leave: fn(&mut Option<Invocation>, IncomingBody)| {
+        let closes = |leave: fn(&mut Option<Invocation>, Resource<IncomingBody>)| {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = std::thread::spawn(move || {
@@ -1336,36 +1418,28 @@ mod tests {
             let body = run_task(Some(started + MAX_WAIT), || {
                 let guest = guest.as_mut().unwrap();
                 let request = greeting_request(guest, &format!("127.0.0.1:{port}"))?;
-                let request = guest.take_handle(request)?;
                 let future = guest
-                    .outgoing_handler_handle(request, None)
+                    .handle(request, None)
                     .into_answer()?
                     .expect("an endpoint names the authority");
-                let ready = guest.types_future_incoming_response_subscribe(future)?;
-                guest.poll_pollable_block(ready)?;
-                guest.poll_pollable_drop(ready)?;
-                let response = guest
-                    .types_future_incoming_response_get(future)?
+                let ready = HostFutureIncomingResponse::subscribe(guest, again(&future))?;
+                guest.block(again(&ready))?;
+                HostPollable::drop(guest, ready)?;
+                let response = HostFutureIncomingResponse::get(guest, again(&future))?
                     .expect("the head arrived")
                     .expect("handed out once")
                     .expect("the server answered");
-                guest.types_future_incoming_response_drop(future)?;
-                let body = guest
-                    .types_incoming_response_consume(response)?
-                    .expect("consumed once");
-                guest.types_incoming_response_drop(response)?;
+                HostFutureIncomingResponse::drop(guest, future)?;
+                let body = guest.consume(again(&response))?.expect("consumed once");
+                HostIncomingResponse::drop(guest, response)?;
                 Ok::<_, wasmtime::Error>(body)
             })
             .expect("the head answers");
-            leave(&mut guest, body);
+            leave(&mut guest, again(&body));
             server.join().unwrap()
         };
         let dropped = closes(|guest, body| {
-            guest
-                .as_mut()
-                .unwrap()
-                .types_incoming_body_drop(body)
-                .unwrap();
+            HostIncomingBody::drop(guest.as_mut().unwrap(), body).unwrap();
         });
         let ended = closes(|guest, _| {
             guest.take();
@@ -1382,22 +1456,22 @@ mod tests {
     #[test]
     fn a_forbidden_header_or_a_response_header_cannot_be_set() {
         let mut guest = guest(None);
-        let fields = guest.types_fields_new().unwrap();
+        let fields = HostFields::new(&mut guest).unwrap();
         let set = |guest: &mut Invocation, fields, name: &str| {
             guest
-                .types_fields_append(fields, name.to_string(), b"x".to_vec())
+                .append(again(&fields), name.to_string(), b"x".to_vec())
                 .into_answer()
                 .unwrap()
         };
         let answers = [
-            set(&mut guest, fields, "Host"),
-            set(&mut guest, fields, "content-length"),
-            set(&mut guest, fields, "bad name"),
-            set(&mut guest, fields, "x-ok"),
+            set(&mut guest, again(&fields), "Host"),
+            set(&mut guest, again(&fields), "content-length"),
+            set(&mut guest, again(&fields), "bad name"),
+            set(&mut guest, again(&fields), "x-ok"),
         ];
         let (mut held, response_headers) = guest_with_response_headers();
         let immutable = set(&mut held, response_headers, "x-ok");
-        assert_eq!(
+        assert_same!(
             (answers, immutable),
             (
                 [
@@ -1417,11 +1491,11 @@ mod tests {
     #[test]
     fn a_header_list_past_its_room_traps() {
         let mut guest = limited_guest(None, Some(16 * 1024));
-        let fields = guest.types_fields_new().unwrap();
+        let fields = HostFields::new(&mut guest).unwrap();
         let mut taken = 0;
         let trap = loop {
             if let Err(trap) = guest
-                .types_fields_append(fields, format!("x-{taken}"), vec![b'v'; 1024])
+                .append(again(&fields), format!("x-{taken}"), vec![b'v'; 1024])
                 .into_answer()
             {
                 break trap.to_string();
@@ -1446,17 +1520,16 @@ mod tests {
         // `path` bytes.
         let set = |headers: usize, path: usize| {
             let mut guest = guest(None);
-            let fields = guest.types_fields_new().unwrap();
+            let fields = HostFields::new(&mut guest).unwrap();
             guest
-                .types_fields_append(fields, "x-pad".to_string(), vec![b'v'; headers])
+                .append(again(&fields), "x-pad".to_string(), vec![b'v'; headers])
                 .into_answer()
                 .unwrap()
                 .expect("a header within the list's room appends");
-            let fields = guest.take_handle(fields).unwrap();
-            let request = guest.types_outgoing_request_new(fields).unwrap();
+            let request = HostOutgoingRequest::new(&mut guest, fields).unwrap();
             let path = format!("/{}", "p".repeat(path - 1));
             guest
-                .types_outgoing_request_set_path_with_query(request, Some(path))
+                .set_path_with_query(again(&request), Some(path))
                 .map(drop)
                 .map_err(|trap| trap.to_string())
         };
@@ -1477,16 +1550,15 @@ mod tests {
     #[test]
     fn a_requests_parts_are_judged_as_they_are_set() {
         let mut guest = guest(None);
-        let fields = guest.types_fields_new().unwrap();
+        let fields = HostFields::new(&mut guest).unwrap();
         let control = guest
-            .types_fields_append(fields, "x-ok".to_string(), b"a\x01b".to_vec())
+            .append(again(&fields), "x-ok".to_string(), b"a\x01b".to_vec())
             .into_answer()
             .unwrap();
-        let fields = guest.take_handle(fields).unwrap();
-        let request = guest.types_outgoing_request_new(fields).unwrap();
+        let request = HostOutgoingRequest::new(&mut guest, fields).unwrap();
         let mut authority = |value: &str| {
             guest
-                .types_outgoing_request_set_authority(request, Some(value.to_string()))
+                .set_authority(again(&request), Some(value.to_string()))
                 .unwrap()
                 .is_ok()
         };
@@ -1497,13 +1569,13 @@ mod tests {
         ];
         let mut path = |value: &str| {
             guest
-                .types_outgoing_request_set_path_with_query(request, Some(value.to_string()))
+                .set_path_with_query(again(&request), Some(value.to_string()))
                 .unwrap()
                 .ok()
-                .map(|()| guest.request_mut(request).unwrap().path_with_query.clone())
+                .map(|()| guest.request_mut(&request).unwrap().path_with_query.clone())
         };
         let paths = [path(""), path("?q"), path("relative")];
-        assert_eq!(
+        assert_same!(
             (control, authorities, paths),
             (
                 Err(HeaderError::InvalidSyntax),
@@ -1533,15 +1605,14 @@ mod tests {
         let mut guest = guest(Some(vec![endpoint]));
         let request = greeting_request(&mut guest, "example.com").unwrap();
         guest
-            .types_outgoing_request_set_path_with_query(request, Some("/admin#x".to_string()))
+            .set_path_with_query(again(&request), Some("/admin#x".to_string()))
             .unwrap()
             .expect("a path with a fragment");
-        let target = guest.request_mut(request).unwrap().path_with_query.clone();
-        let request = guest.take_handle(request).unwrap();
-        let answer = guest.outgoing_handler_handle(request, None).into_answer();
+        let target = guest.request_mut(&request).unwrap().path_with_query.clone();
+        let answer = guest.handle(request, None).into_answer();
         assert!(
             target.as_deref() == Some("/admin")
-                && matches!(answer, Ok(Err(ErrorCode::HTTPRequestDenied))),
+                && matches!(answer, Ok(Err(ErrorCode::HttpRequestDenied))),
             "set-path-with-query must take /admin#x as /admin, the target a request sends, \
              and a rule denying /admin must refuse it; read back {target:?}"
         );
@@ -1551,9 +1622,9 @@ mod tests {
     #[test]
     fn an_immutable_list_reads_a_header_before_refusing_the_change() {
         let (mut guest, response_headers) = guest_with_response_headers();
-        assert_eq!(
+        assert_same!(
             guest
-                .types_fields_append(response_headers, "bad name".to_string(), b"x".to_vec())
+                .append(response_headers, "bad name".to_string(), b"x".to_vec())
                 .into_answer()
                 .unwrap(),
             Err(HeaderError::InvalidSyntax),
@@ -1569,24 +1640,19 @@ mod tests {
         let mut guest = guest(None);
         let request = greeting_request(&mut guest, "example.com").unwrap();
         let body = guest
-            .types_outgoing_request_body(request)
+            .body(again(&request))
             .unwrap()
             .expect("the body is handed out once");
-        let stream = guest
-            .types_outgoing_body_write(body)
+        let stream = HostOutgoingBody::write(&mut guest, again(&body))
             .unwrap()
             .expect("the stream is handed out once");
-        let dropped = guest.types_outgoing_body_drop(body).is_err();
-        // `finish` takes the body as its glue lifts it, so the lift is where
-        // a living child traps.
-        let finished = guest.take_handle(body).is_err();
-        guest.streams_output_stream_drop(stream).unwrap();
-        let taken = guest.take_handle(body).unwrap();
-        let after = guest
-            .types_outgoing_body_finish(taken, None)
+        let dropped = HostOutgoingBody::drop(&mut guest, again(&body)).is_err();
+        let finished = HostOutgoingBody::finish(&mut guest, again(&body), None).is_err();
+        HostOutputStream::drop(&mut guest, again(&stream)).unwrap();
+        let after = HostOutgoingBody::finish(&mut guest, body, None)
             .into_answer()
             .unwrap();
-        assert_eq!(
+        assert_same!(
             (dropped, finished, after),
             (true, true, Ok(())),
             "outgoing-body.drop and finish must trap while the body's output-stream lives, \
@@ -1614,23 +1680,21 @@ mod tests {
         let started = Instant::now();
         let (dropped, kind) = run_task(Some(started + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
-            let request = guest.take_handle(request)?;
             let future = guest
-                .outgoing_handler_handle(request, None)
+                .handle(request, None)
                 .into_answer()?
                 .expect("an endpoint names the authority");
-            let ready = guest.types_future_incoming_response_subscribe(future)?;
-            guest.poll_pollable_block(ready)?;
-            guest.poll_pollable_drop(ready)?;
-            let response = guest
-                .types_future_incoming_response_get(future)?
+            let ready = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            guest.block(again(&ready))?;
+            HostPollable::drop(&mut guest, ready)?;
+            let response = HostFutureIncomingResponse::get(&mut guest, again(&future))?
                 .expect("the head arrived")
                 .expect("handed out once")
                 .expect("the server answered");
-            let headers = guest.types_incoming_response_headers(response)?;
-            let dropped = guest.types_incoming_response_drop(response).is_ok();
+            let headers = HostIncomingResponse::headers(&mut guest, again(&response))?;
+            let dropped = HostIncomingResponse::drop(&mut guest, again(&response)).is_ok();
             let kind = guest
-                .types_fields_entries(headers)?
+                .entries(headers)?
                 .into_iter()
                 .filter(|(name, _)| name == "x-kind")
                 .map(|(_, value)| value)
@@ -1653,20 +1717,15 @@ mod tests {
         guest: &mut Invocation,
         scheme: Scheme,
     ) -> wasmtime::Result<Option<Result<(), ErrorCode>>> {
-        let headers = guest.types_fields_new()?;
-        let headers = guest.take_handle(headers)?;
-        let request = guest.types_outgoing_request_new(headers)?;
-        if guest
-            .types_outgoing_request_set_scheme(request, Some(scheme))?
-            .is_err()
-        {
+        let headers = HostFields::new(guest)?;
+        let request = HostOutgoingRequest::new(guest, headers)?;
+        if guest.set_scheme(again(&request), Some(scheme))?.is_err() {
             return Ok(None);
         }
         guest
-            .types_outgoing_request_set_authority(request, Some("unnamed.example".to_string()))?
+            .set_authority(again(&request), Some("unnamed.example".to_string()))?
             .expect("an authority");
-        let request = guest.take_handle(request)?;
-        let sent = guest.outgoing_handler_handle(request, None).into_answer()?;
+        let sent = guest.handle(request, None).into_answer()?;
         Ok(Some(sent.map(drop)))
     }
 
@@ -1683,12 +1742,12 @@ mod tests {
             send_unnamed(&mut guest, other("http")),
         ]
         .map(|answer| answer.expect("the guest's calls must not trap"));
-        assert_eq!(
+        assert_same!(
             answers,
             [
                 None,
-                Some(Err(ErrorCode::HTTPProtocolError)),
-                Some(Err(ErrorCode::HTTPRequestDenied))
+                Some(Err(ErrorCode::HttpProtocolError)),
+                Some(Err(ErrorCode::HttpRequestDenied))
             ],
             "outgoing-request.set-scheme must refuse only a scheme that does not parse; handle \
              must answer HTTP-protocol-error for ftp and judge http as HTTP, as wasmtime does"
@@ -1707,14 +1766,16 @@ mod tests {
     }
 
     /// The error `future` answers once its request settles.
-    fn settled_error(guest: &mut Invocation, future: FutureIncomingResponse) -> Option<ErrorCode> {
+    fn settled_error(
+        guest: &mut Invocation,
+        future: &Resource<FutureIncomingResponse>,
+    ) -> Option<ErrorCode> {
         run_task(Some(Instant::now() + MAX_WAIT), || {
-            let ready = guest.types_future_incoming_response_subscribe(future)?;
-            guest.poll_pollable_block(ready)?;
-            guest.poll_pollable_drop(ready)?;
+            let ready = HostFutureIncomingResponse::subscribe(guest, again(future))?;
+            guest.block(again(&ready))?;
+            HostPollable::drop(guest, ready)?;
             Ok::<_, wasmtime::Error>(
-                guest
-                    .types_future_incoming_response_get(future)?
+                HostFutureIncomingResponse::get(guest, again(future))?
                     .and_then(|answer| answer.ok())
                     .and_then(|response| response.err()),
             )
@@ -1768,24 +1829,22 @@ mod tests {
         let (most, unready, status) = run_task(Some(deadline), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
             guest
-                .types_outgoing_request_set_method(request, Method::Post)?
+                .set_method(again(&request), Method::Post)?
                 .expect("POST is a method");
             let body = guest
-                .types_outgoing_request_body(request)?
+                .body(again(&request))?
                 .expect("the body is handed out once");
-            let output = guest
-                .types_outgoing_body_write(body)?
+            let output = HostOutgoingBody::write(&mut guest, again(&body))?
                 .expect("the stream is handed out once");
-            let request = guest.take_handle(request)?;
             let future = guest
-                .outgoing_handler_handle(request, None)
+                .handle(request, None)
                 .into_answer()?
                 .expect("an http endpoint names the authority");
-            let writable = guest.streams_output_stream_subscribe(output)?;
+            let writable = HostOutputStream::subscribe(&mut guest, again(&output))?;
             let (mut written, mut most, mut unready) = (0, 0, false);
             while written < sent.len() {
                 let permit = guest
-                    .streams_output_stream_check_write(output)
+                    .check_write(again(&output))
                     .into_answer()?
                     .expect("an open stream permits");
                 let permit = usize::try_from(permit).expect("a permit fits memory");
@@ -1794,46 +1853,44 @@ mod tests {
                     // The seam may still move what is queued into the
                     // host's socket; once that is full too, nothing frees room.
                     if !unready {
-                        let now = guest.monotonic_clock_subscribe_duration(0)?;
-                        unready = !guest.poll_poll(vec![writable, now])?.contains(&0);
-                        guest.poll_pollable_drop(now)?;
+                        let now = guest.subscribe_duration(0)?;
+                        unready = !guest
+                            .poll(vec![again(&writable), again(&now)])?
+                            .contains(&0);
+                        HostPollable::drop(&mut guest, now)?;
                         if !unready {
                             continue;
                         }
                         start_reading.send(()).unwrap();
                     }
-                    guest.poll_pollable_block(writable)?;
+                    guest.block(again(&writable))?;
                     continue;
                 }
                 let take = permit.min(sent.len() - written);
-                guest
-                    .streams_output_stream_write(output, sent[written..written + take].to_vec())
-                    .into_answer()?
-                    .expect("a write of the permit succeeds");
+                HostOutputStream::write(
+                    &mut guest,
+                    again(&output),
+                    sent[written..written + take].to_vec(),
+                )
+                .into_answer()?
+                .expect("a write of the permit succeeds");
                 written += take;
             }
             if !unready {
                 start_reading.send(()).unwrap();
             }
-            guest.poll_pollable_drop(writable)?;
-            guest.streams_output_stream_drop(output)?;
-            let body = guest.take_handle(body)?;
-            guest
-                .types_outgoing_body_finish(body, None)
+            HostPollable::drop(&mut guest, writable)?;
+            HostOutputStream::drop(&mut guest, again(&output))?;
+            HostOutgoingBody::finish(&mut guest, body, None)
                 .into_answer()?
                 .expect("the body ends");
-            let ready = guest.types_future_incoming_response_subscribe(future)?;
-            guest.poll_pollable_block(ready)?;
-            let response = guest
-                .types_future_incoming_response_get(future)?
+            let ready = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            guest.block(again(&ready))?;
+            let response = HostFutureIncomingResponse::get(&mut guest, again(&future))?
                 .expect("the head arrived")
                 .expect("handed out once")
                 .expect("the server answered");
-            Ok::<_, wasmtime::Error>((
-                most,
-                unready,
-                guest.types_incoming_response_status(response)?,
-            ))
+            Ok::<_, wasmtime::Error>((most, unready, guest.status(again(&response))?))
         })
         .expect("the request answers");
         let received = server.join().unwrap();
@@ -1856,40 +1913,36 @@ mod tests {
         let finished_with = |guest: &mut Invocation, trailer: Option<(&str, &[u8])>| {
             let request = greeting_request(guest, &authority).unwrap();
             let body = guest
-                .types_outgoing_request_body(request)
+                .body(again(&request))
                 .unwrap()
                 .expect("the body is handed out once");
-            let request = guest.take_handle(request).unwrap();
             let future = guest
-                .outgoing_handler_handle(request, None)
+                .handle(request, None)
                 .into_answer()
                 .unwrap()
                 .expect("an http endpoint names the authority");
-            let trailers = guest.types_fields_new().unwrap();
+            let trailers = HostFields::new(guest).unwrap();
             if let Some((name, value)) = trailer {
                 guest
-                    .types_fields_append(trailers, name.to_string(), value.to_vec())
+                    .append(again(&trailers), name.to_string(), value.to_vec())
                     .into_answer()
                     .unwrap()
                     .expect("a trailer appends");
             }
-            let trailers = guest.take_handle(trailers).unwrap();
-            let body = guest.take_handle(body).unwrap();
-            let finished = guest
-                .types_outgoing_body_finish(body, Some(trailers))
+            let finished = HostOutgoingBody::finish(guest, body, Some(trailers))
                 .into_answer()
                 .unwrap();
             (finished, future)
         };
         let (refused, refused_future) = finished_with(&mut guest, Some(("cookie", b"session=1")));
-        let refused = (refused, settled_error(&mut guest, refused_future));
+        let refused = (refused, settled_error(&mut guest, &refused_future));
         let empty = finished_with(&mut guest, None);
-        assert_eq!(
+        assert_same!(
             (refused, empty.0),
             (
                 (
-                    Err(ErrorCode::HTTPRequestDenied),
-                    Some(ErrorCode::HTTPProtocolError)
+                    Err(ErrorCode::HttpRequestDenied),
+                    Some(ErrorCode::HttpProtocolError)
                 ),
                 Ok(())
             ),
@@ -1905,24 +1958,22 @@ mod tests {
         let (mut guest, authority, _server) = guest_of_a_silent_server();
         let request = greeting_request(&mut guest, &authority).unwrap();
         let body = guest
-            .types_outgoing_request_body(request)
+            .body(again(&request))
             .unwrap()
             .expect("the body is handed out once");
-        let request = guest.take_handle(request).unwrap();
         let future = guest
-            .outgoing_handler_handle(request, None)
+            .handle(request, None)
             .into_answer()
             .unwrap()
             .expect("an http endpoint names the authority");
-        let waiting = guest
-            .types_future_incoming_response_get(future)
+        let waiting = HostFutureIncomingResponse::get(&mut guest, again(&future))
             .unwrap()
             .is_none();
-        guest.types_outgoing_body_drop(body).unwrap();
-        let answer = settled_error(&mut guest, future);
-        assert_eq!(
+        HostOutgoingBody::drop(&mut guest, again(&body)).unwrap();
+        let answer = settled_error(&mut guest, &future);
+        assert_same!(
             (waiting, answer),
-            (true, Some(ErrorCode::HTTPProtocolError)),
+            (true, Some(ErrorCode::HttpProtocolError)),
             "future-incoming-response.get must wait while the outgoing-body is open, and answer \
              HTTP-protocol-error once the body is dropped unfinished"
         );

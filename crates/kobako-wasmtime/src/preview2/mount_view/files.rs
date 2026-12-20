@@ -52,7 +52,7 @@ fn two_descriptors_are_the_same_object_when_they_open_one_file() {
     let mut same = |a, b| {
         guest
             .host()
-            .types_descriptor_is_same_object(a, b)
+            .is_same_object(Descriptor::handle(a), Descriptor::handle(b))
             .expect("is-same-object must answer the guest")
     };
     assert_eq!(
@@ -76,7 +76,7 @@ fn a_descriptor_reports_how_far_it_was_opened_to_sync() {
             .expect("the file must open");
         guest
             .host()
-            .types_descriptor_get_flags(file)
+            .get_flags(file.handle())
             .into_answer()
             .expect("get-flags must answer the guest")
             .expect("the descriptor must report itself")

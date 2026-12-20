@@ -1,0 +1,8 @@
+package kobako:wasm-driver;
+
+/// What the Wasm Driver offers a Guest Binary: the command imports and the
+/// HTTP client.
+world wasi-imports {
+  include wasi:cli/imports@0.2.12;
+  import wasi:http/outgoing-handler@0.2.12;
+}

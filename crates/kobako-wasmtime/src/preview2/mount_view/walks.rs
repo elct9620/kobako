@@ -10,7 +10,7 @@ use super::support::{
 };
 use super::wrap::Wrap;
 use super::*;
-use crate::preview2::bindings::wasi_filesystem_types_0_2_12::DescriptorType;
+use crate::preview2::bindings::wasi::filesystem::types::DescriptorType;
 
 /// Whether `path` stands in `filesystem`, as the host walks it.
 fn stands(filesystem: &Arc<impl FileSystemType>, path: &str) -> bool {
@@ -207,7 +207,7 @@ fn a_step_out_of_a_link_lands_where_it_leads() {
         (PathFlags::SYMLINK_FOLLOW, "file.txt/."),
         (PathFlags::empty(), "file.txt/../file.txt"),
     ]
-    .map(|(flags, path)| guest.stat_at(root, flags, path).map(|stat| stat.r#type));
+    .map(|(flags, path)| guest.stat_at(root, flags, path).map(|stat| stat.type_));
     assert_eq!(
         kinds,
         [

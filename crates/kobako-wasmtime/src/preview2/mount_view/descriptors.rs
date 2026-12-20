@@ -12,9 +12,9 @@ use super::support::{
 };
 use super::wrap::Wrap;
 use super::*;
-use crate::preview2::bindings::wasi_clocks_wall_clock_0_2_12::Datetime;
-use crate::preview2::bindings::wasi_filesystem_types_0_2_12::DescriptorType;
-use crate::preview2::bindings::IoHost;
+use crate::preview2::bindings::wasi::clocks::wall_clock::Datetime;
+use crate::preview2::bindings::wasi::filesystem::types::DescriptorType;
+use crate::preview2::bindings::wasi::io::streams::HostOutputStream as _;
 
 /// The access, modification, and status-change times `stat` reports.
 fn times(stat: DescriptorStat) -> [Option<(u64, u32)>; 3] {
@@ -44,7 +44,7 @@ fn kinds_of_link(
     let root = guest.root();
     paths
         .iter()
-        .map(|&(path, flags)| guest.stat_at(root, flags, path).map(|stat| stat.r#type))
+        .map(|&(path, flags)| guest.stat_at(root, flags, path).map(|stat| stat.type_))
         .collect()
 }
 
@@ -57,7 +57,7 @@ fn a_listing_goes_on_over_the_entries_it_began_with() {
     let root = guest.root();
     let begun = guest
         .host()
-        .types_descriptor_read_directory(root)
+        .read_directory(root.handle())
         .into_answer()
         .expect("read-directory must answer the guest")
         .expect("the listing must begin");
@@ -65,7 +65,7 @@ fn a_listing_goes_on_over_the_entries_it_began_with() {
     let mut gone_on = Vec::new();
     while let Some(entry) = guest
         .host()
-        .types_directory_entry_stream_read_directory_entry(begun)
+        .read_directory_entry(again(&begun))
         .into_answer()
         .expect("read-directory-entry must answer the guest")
         .expect("the listing must go on")
@@ -459,13 +459,13 @@ fn an_append_lands_after_another_writers_append() {
         .expect("file.txt must open to write");
     let stream = guest
         .host()
-        .types_descriptor_append_via_stream(file)
+        .append_via_stream(file.handle())
         .into_answer()
         .expect("append-via-stream must answer the guest")
         .expect("the stream must open to append");
     let written = guest
         .host()
-        .streams_output_stream_blocking_write_and_flush(stream, b"hello".to_vec())
+        .blocking_write_and_flush(stream, b"hello".to_vec())
         .into_answer()
         .expect("blocking-write-and-flush must answer the guest")
         .is_ok();
@@ -493,7 +493,7 @@ fn a_guest_sees_a_fifo_as_one_and_cannot_open_it() {
     let mut guest = Guest::new(&[grant(Arc::new(directory), Access::Read, None)]);
     let stat = guest
         .lstat("file.txt")
-        .map(|stat| (stat.r#type, stat.link_count));
+        .map(|stat| (stat.type_, stat.link_count));
     let opened = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .map(drop);
@@ -516,7 +516,7 @@ fn a_guest_sees_a_socket_as_one_and_cannot_open_it() {
         .expect("the socket must be bound");
     let directory = Bind::new(&host).expect("the host directory must open");
     let mut guest = Guest::new(&[grant(Arc::new(directory), Access::Read, None)]);
-    let stat = guest.lstat("file.txt").map(|stat| stat.r#type);
+    let stat = guest.lstat("file.txt").map(|stat| stat.type_);
     let opened = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .map(drop);

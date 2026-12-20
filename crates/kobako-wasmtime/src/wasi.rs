@@ -6,18 +6,15 @@
 
 use std::sync::Mutex;
 
-use wasmtime::component::ResourceTable;
+use std::any::Any;
+
+use wasmtime::component::{Resource, ResourceTable};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::ambient::{self, Clocks};
 use crate::config::Config;
 use crate::preview2;
-use crate::preview2::bindings::wasi_filesystem_types_0_2_12::Descriptor as FileHandle;
-use crate::preview2::bindings::wasi_io_streams_0_2_12::{
-    InputStream as InputHandle, OutputStream as OutputHandle,
-};
 use crate::preview2::io::{InputStream, OutputStream, SharedFile, Stream};
-use crate::preview2::table::Handle;
 use kobako_runtime::error::{InvokeError, Trap};
 use kobako_runtime::snapshot::Capture;
 
@@ -76,10 +73,10 @@ impl WasiView for AmbientCtx {
 /// resource table and counted against its open files. The guest is handed
 /// only views of them, so none of these handles reaches it.
 struct Inherited {
-    stdin: InputHandle,
-    stdout: OutputHandle,
-    stderr: OutputHandle,
-    root: Option<FileHandle>,
+    stdin: Resource<InputStream>,
+    stdout: Resource<OutputStream>,
+    stderr: Resource<OutputStream>,
+    root: Option<Resource<SharedFile>>,
 }
 
 impl Inherited {
@@ -115,10 +112,10 @@ impl Inherited {
 
 /// The handle `resource`, opened before the guest runs, takes in `table`;
 /// refused past the open file limit.
-fn install_inherited<H: Handle>(
+fn install_inherited<T: Any + Send>(
     table: &mut preview2::Table,
-    resource: H::Host,
-) -> Result<H, Errno> {
+    resource: T,
+) -> Result<Resource<T>, Errno> {
     let room = table.reserve_file()?;
     Ok(table.install(room, resource))
 }
@@ -391,7 +388,7 @@ impl Wasi {
     /// The Open File of the guest's root, where it has one, shared with every
     /// view of it the guest is handed.
     pub(crate) fn root(&self) -> Option<SharedFile> {
-        self.table.get(self.inherited.root?).ok().cloned()
+        self.table.get(self.inherited.root.as_ref()?).ok().cloned()
     }
 
     /// The stream standard stream `fd` stands over, 0 to 2, for another view
@@ -400,17 +397,17 @@ impl Wasi {
         match fd {
             0 => self
                 .table
-                .get(self.inherited.stdin)
+                .get(&self.inherited.stdin)
                 .ok()
                 .map(|input| &input.stream),
             1 => self
                 .table
-                .get(self.inherited.stdout)
+                .get(&self.inherited.stdout)
                 .ok()
                 .map(|output| &output.stream),
             2 => self
                 .table
-                .get(self.inherited.stderr)
+                .get(&self.inherited.stderr)
                 .ok()
                 .map(|output| &output.stream),
             _ => None,

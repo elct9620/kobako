@@ -12,11 +12,11 @@ use kobako_runtime::vfs::{File, PollMask};
 use kobako_runtime::wait::PollTable;
 use kobako_runtime::Errno;
 
-use super::bindings::wasi_sockets_network_0_2_12::IpAddressFamily;
+use super::bindings::wasi::sockets::network::IpAddressFamily;
 use super::MAX_READ_SIZE_ALLOC;
 
 /// A file every view of it shares, as handles on one `struct file` do.
-pub(crate) type SharedFile = Arc<Mutex<File>>;
+pub type SharedFile = Arc<Mutex<File>>;
 
 /// The shared `file`, which a read or a write takes `&mut`.
 pub(crate) fn lock(file: &SharedFile) -> MutexGuard<'_, File> {
@@ -229,7 +229,7 @@ pub(crate) trait EndingStream {
     fn closed(&self) -> &AtomicBool;
 }
 
-pub(crate) struct InputStream {
+pub struct InputStream {
     pub(crate) stream: Stream,
     /// The stream's end, which its TCP socket shares, so a shutdown of the
     /// receiving side closes the stream, as `tcp.wit` has it.
@@ -277,7 +277,7 @@ impl EndingStream for InputStream {
     }
 }
 
-pub(crate) struct OutputStream {
+pub struct OutputStream {
     pub(crate) stream: Stream,
     /// Whether a flush is under way, as `io.wit` has `check-write` answer zero
     /// until it completes; the stream's pollables read it too.
@@ -313,11 +313,11 @@ impl OutputStream {
 }
 
 /// A stream's failure, as `wasi:io/error` hands one out.
-pub(crate) struct Error(pub(crate) Errno);
+pub struct Error(pub(crate) Errno);
 
 /// What a pollable waits for.
 #[derive(Clone)]
-pub(crate) enum Pollable {
+pub enum Pollable {
     /// A clock, ready once `at` passes in host time.
     Clock { at: Instant },
     /// A file a host-side producer fills, ready once its poll finds

@@ -20,7 +20,7 @@ use kobako_runtime::endpoint::Calls;
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_runtime::profile::Profile;
 
-use wasmtime::{Engine, Store};
+use wasmtime::{CallHook, Engine, Store};
 
 use crate::cache::TickedStore;
 use crate::exports::Exports;
@@ -67,13 +67,21 @@ impl Invocation {
     /// The Store the invocation's guest runs in. Each host call may have the
     /// host copy at most the run's `memory_limit` out of the guest, or
     /// wasmtime's default with no limit, as a one-call lift is overhead the
-    /// limit sizes.
+    /// limit sizes. Each host call that answers ends the run as it returns
+    /// if the run is to stop there, as Linux checks on leaving each syscall.
     pub(crate) fn into_store(self, engine: &Engine) -> wasmtime::Result<Store<Self>> {
         let fuel = self.limiter.budget().limit();
         let mut store = Store::try_new(engine, self)?;
         if let Some(fuel) = fuel {
             store.set_hostcall_fuel(fuel);
         }
+        store.call_hook(|invocation, hook| match hook {
+            CallHook::ReturningFromHost => invocation
+                .data()
+                .syscall_exit_to_user_mode()
+                .map_or(Ok(()), Err),
+            _ => Ok(()),
+        });
         Ok(store)
     }
 

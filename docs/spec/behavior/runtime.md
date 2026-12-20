@@ -4610,3 +4610,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a guest importing `wasi:random/random@0.2.0` |
 | When | a runtime instantiates it |
 | Then | it links to the host's later WASI 0.2, and its draw answers as the host's own does |
+
+## `RT-457` A guest links any stable function of an interface the host offers
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-456` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest importing an HTTP server's function, and one importing the `@unstable` `wasi:clocks/timezone` |
+| When | a runtime instantiates each |
+| Then | the first links and its call traps, naming the function the host does not offer. The second fails to link |
