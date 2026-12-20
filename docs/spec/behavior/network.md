@@ -3634,3 +3634,51 @@ endpoint "api.example.com", port: 443
 | Given | a TCP and a UDP socket made for IPv4 |
 | When | the guest asks each for its `address-family` |
 | Then | each answers IPv4, as Linux's `SO_DOMAIN` reads the family a socket was made for |
+
+## `NW-289` A header list answers lookups and changes as wasi-http's does
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-093` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a header list built from entries naming `a` twice and `B` once |
+| When | the guest reads `A` and `b`, sets `a`, deletes `B`, then builds lists naming an invalid and a forbidden header |
+| Then | the reads find both values of `a` and that `b` is there. The list then holds `a` alone, and the builds are refused |
+
+## `NW-290` A request reads back its parts, and its headers cannot change
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-093` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request whose method, scheme, authority, and path were set |
+| When | the guest reads each, then changes the request's headers and a clone of them |
+| Then | it reads back what was set. The headers refuse the change as immutable, and the clone takes it |
+
+## `NW-291` A body's trailers are none, answered once
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-040` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a response's body the guest finished |
+| When | the guest waits on its trailers and asks for them twice |
+| Then | the wait is ready at once, the first answer holds no trailers, and the second answers an error |
+
+## `NW-292` A body's stream failure reads as the HTTP error behind it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-040` |
+
+| Step | Statement |
+| --- | --- |
+| Given | stream failures for a body part past its timeout, a body cut short, and a failure no exchange makes |
+| When | the guest asks `http-error-code` of each |
+| Then | they answer `connection-read-timeout`, `connection-terminated`, and none |

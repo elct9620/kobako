@@ -4887,7 +4887,77 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 18] = [
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 32] = [
+        (
+            "wasi:http/types@0.2.12",
+            "[static]fields.from-list",
+            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]fields.get",
+            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]fields.has",
+            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]fields.set",
+            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]fields.delete",
+            "a_header_list_answers_lookups_and_changes_as_wasi_http_does",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]fields.clone",
+            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]outgoing-request.method",
+            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]outgoing-request.path-with-query",
+            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]outgoing-request.scheme",
+            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]outgoing-request.authority",
+            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]outgoing-request.headers",
+            "a_request_reads_back_its_parts_and_its_headers_cannot_change",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]future-trailers.subscribe",
+            "a_bodys_trailers_are_none_answered_once",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "[method]future-trailers.get",
+            "a_bodys_trailers_are_none_answered_once",
+        ),
+        (
+            "wasi:http/types@0.2.12",
+            "http-error-code",
+            "a_body_streams_failure_reads_as_the_http_error_behind_it",
+        ),
         (
             "wasi:sockets/tcp@0.2.12",
             "[method]tcp-socket.address-family",

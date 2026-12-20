@@ -15,6 +15,7 @@ use super::bindings::wasi_http_types_0_2_12::{
     IncomingBody, IncomingResponse, Method, OutgoingBody, OutgoingRequest, RequestOptions, Scheme,
     TLSAlertReceivedPayload,
 };
+use super::bindings::wasi_io_error_0_2_12::Error as IoError;
 use super::bindings::wasi_io_poll_0_2_12::Pollable;
 use super::bindings::wasi_io_streams_0_2_12::{InputStream, OutputStream};
 use super::bindings::HttpHost;
@@ -109,7 +110,10 @@ pub(crate) mod resource {
         pub(crate) stream_handed: bool,
     }
 
-    pub(crate) struct FutureTrailers;
+    pub(crate) struct FutureTrailers {
+        /// Whether `get` answered.
+        pub(crate) taken: bool,
+    }
 }
 
 /// The `header-error` a refused header answers.
@@ -150,6 +154,34 @@ impl From<net::HttpError> for ErrorCode {
             _ => Self::InternalError(None),
         }
     }
+}
+
+/// What `future-incoming-response.get` answers: none yet, taken, or the
+/// response or the failure that ended the request.
+type ResponseAnswer = Option<Result<Result<IncomingResponse, ErrorCode>, ()>>;
+
+/// What `future-trailers.get` answers: none yet, taken, or the trailers or
+/// the failure that ended the body.
+type TrailersAnswer = Option<Result<Result<Option<Fields>, ErrorCode>, ()>>;
+
+/// The `header-error` a refused change answers; a list past `MAX_FIELD_SIZE`
+/// traps, as wasmtime's field limit does.
+fn to_header_error(err: FieldError) -> error::HeaderError {
+    match err {
+        FieldError::TooLarge => {
+            wasmtime::Error::msg("the guest's headers outgrow the most one list may hold").into()
+        }
+        err => HeaderError::from(err).into(),
+    }
+}
+
+/// What a change to an immutable list naming `name` answers: the name's own
+/// refusal first, as wasmtime reads the name before it asks whether the list
+/// may change.
+fn refuse_immutable(name: &str) -> error::HeaderError {
+    net::to_field_name(name)
+        .map_or_else(HeaderError::from, |_| HeaderError::Immutable)
+        .into()
 }
 
 fn name_of(method: &Method) -> &str {
@@ -256,6 +288,14 @@ impl HttpHost for Invocation {
         err.downcast()
     }
 
+    /// The code a stream's failure maps to, as a body's read and write name
+    /// each failure; `None` for one no exchange makes. Any stream's failure
+    /// is read so, as `network-error-code` reads it.
+    fn types_http_error_code(&mut self, err: IoError) -> wasmtime::Result<Option<ErrorCode>> {
+        let err = &self.table_mut().get(err)?.0;
+        Ok(net::HttpError::from_stream_failure(err).map(ErrorCode::from))
+    }
+
     fn types_fields_new(&mut self) -> wasmtime::Result<Fields> {
         let room = self.reserve_held()?;
         Ok(self.table_mut().install(
@@ -284,14 +324,77 @@ impl HttpHost for Invocation {
                 .map_or_else(HeaderError::from, |_| HeaderError::Immutable)
                 .into());
         }
-        match fields.entries.append(&name, value) {
-            Ok(()) => Ok(()),
-            Err(FieldError::TooLarge) => Err(wasmtime::Error::msg(
-                "the guest's headers outgrow the most one list may hold",
-            )
-            .into()),
-            Err(err) => Err(HeaderError::from(err).into()),
+        fields.entries.append(&name, value).map_err(to_header_error)
+    }
+
+    /// A list holding `entries`, each appended as `append` takes it.
+    fn types_fields_from_list(
+        &mut self,
+        entries: Vec<(String, Vec<u8>)>,
+    ) -> Result<Fields, error::HeaderError> {
+        let list = net::Fields::new();
+        for (name, value) in entries {
+            list.append(&name, value).map_err(to_header_error)?;
         }
+        let room = self.reserve_held()?;
+        Ok(self.table_mut().install(
+            room,
+            resource::Fields {
+                entries: list,
+                mutable: true,
+            },
+        ))
+    }
+
+    fn types_fields_get(&mut self, this: Fields, name: String) -> wasmtime::Result<Vec<Vec<u8>>> {
+        Ok(self.table_mut().get(this)?.entries.get(&name))
+    }
+
+    fn types_fields_has(&mut self, this: Fields, name: String) -> wasmtime::Result<bool> {
+        Ok(!self.table_mut().get(this)?.entries.get(&name).is_empty())
+    }
+
+    /// The entries named `name` replaced by `value`, or the `header-error`
+    /// refusing it. The name is read before the list is found immutable,
+    /// and the values after, as wasmtime's are.
+    fn types_fields_set(
+        &mut self,
+        this: Fields,
+        name: String,
+        value: Vec<Vec<u8>>,
+    ) -> Result<(), error::HeaderError> {
+        let fields = self.table_mut().get(this)?;
+        if !fields.mutable {
+            return Err(refuse_immutable(&name));
+        }
+        fields.entries.set(&name, value).map_err(to_header_error)
+    }
+
+    /// The entries named `name` removed, or the `header-error` refusing it,
+    /// the name read before the list is found immutable, as wasmtime's is.
+    fn types_fields_delete(
+        &mut self,
+        this: Fields,
+        name: String,
+    ) -> Result<(), error::HeaderError> {
+        let fields = self.table_mut().get(this)?;
+        if !fields.mutable {
+            return Err(refuse_immutable(&name));
+        }
+        fields.entries.delete(&name).map_err(to_header_error)
+    }
+
+    /// A list the guest may change, holding what this one holds now.
+    fn types_fields_clone(&mut self, this: Fields) -> wasmtime::Result<Fields> {
+        let entries = self.table_mut().get(this)?.entries.entries();
+        let room = self.reserve_held()?;
+        Ok(self.table_mut().install(
+            room,
+            resource::Fields {
+                entries: net::Fields::with_entries(entries),
+                mutable: true,
+            },
+        ))
     }
 
     fn types_fields_entries(&mut self, this: Fields) -> wasmtime::Result<Vec<(String, Vec<u8>)>> {
@@ -400,6 +503,47 @@ impl HttpHost for Invocation {
         Ok(Ok(()))
     }
 
+    fn types_outgoing_request_method(&mut self, this: OutgoingRequest) -> wasmtime::Result<Method> {
+        Ok(self.request_mut(this)?.method.clone())
+    }
+
+    fn types_outgoing_request_path_with_query(
+        &mut self,
+        this: OutgoingRequest,
+    ) -> wasmtime::Result<Option<String>> {
+        Ok(self.request_mut(this)?.path_with_query.clone())
+    }
+
+    fn types_outgoing_request_scheme(
+        &mut self,
+        this: OutgoingRequest,
+    ) -> wasmtime::Result<Option<Scheme>> {
+        Ok(self.request_mut(this)?.scheme.clone())
+    }
+
+    fn types_outgoing_request_authority(
+        &mut self,
+        this: OutgoingRequest,
+    ) -> wasmtime::Result<Option<String>> {
+        Ok(self.request_mut(this)?.authority.clone())
+    }
+
+    /// The request's headers, which the guest cannot change, a child the
+    /// request must outlive, as `http.wit` makes it.
+    fn types_outgoing_request_headers(
+        &mut self,
+        this: OutgoingRequest,
+    ) -> wasmtime::Result<Fields> {
+        let entries = self.request_mut(this)?.headers.clone();
+        self.table_mut().push_child(
+            resource::Fields {
+                entries,
+                mutable: false,
+            },
+            this,
+        )
+    }
+
     fn types_outgoing_request_drop(&mut self, handle: OutgoingRequest) -> wasmtime::Result<()> {
         self.table_mut().delete(handle).map(drop)
     }
@@ -463,11 +607,10 @@ impl HttpHost for Invocation {
     }
 
     /// The response once its head arrives, handed out once.
-    #[allow(clippy::type_complexity)]
     fn types_future_incoming_response_get(
         &mut self,
         this: FutureIncomingResponse,
-    ) -> wasmtime::Result<Option<Result<Result<IncomingResponse, ErrorCode>, ()>>> {
+    ) -> wasmtime::Result<ResponseAnswer> {
         let state = self.future_mut(this)?;
         let answer = match state {
             FutureState::Taken => return Ok(Some(Err(()))),
@@ -577,7 +720,28 @@ impl HttpHost for Invocation {
         this: resource::IncomingBody,
     ) -> wasmtime::Result<FutureTrailers> {
         this.exchange.release();
-        self.table_mut().push(resource::FutureTrailers)
+        self.table_mut()
+            .push(resource::FutureTrailers { taken: false })
+    }
+
+    /// Ready at once, as no trailers arrive.
+    fn types_future_trailers_subscribe(
+        &mut self,
+        this: FutureTrailers,
+    ) -> wasmtime::Result<Pollable> {
+        self.table_mut().push_child(io::Pollable::Ready, this)
+    }
+
+    /// No trailers, answered once.
+    fn types_future_trailers_get(
+        &mut self,
+        this: FutureTrailers,
+    ) -> wasmtime::Result<TrailersAnswer> {
+        let trailers = self.table_mut().get_mut(this)?;
+        if std::mem::replace(&mut trailers.taken, true) {
+            return Ok(Some(Err(())));
+        }
+        Ok(Some(Ok(Ok(None))))
     }
 
     fn types_incoming_body_drop(&mut self, handle: IncomingBody) -> wasmtime::Result<()> {
@@ -685,7 +849,7 @@ mod tests {
     use std::time::Instant;
 
     use crate::run_task;
-    use kobako_runtime::egress;
+    use kobako_runtime::{egress, Errno};
 
     use super::super::IntoAnswer;
     use super::*;
@@ -760,6 +924,16 @@ mod tests {
     /// A guest holding the header list `incoming-response.headers` hands out
     /// for a head a loopback server answers.
     fn guest_with_response_headers() -> (Invocation, Fields) {
+        let (mut guest, response) = guest_with_response();
+        let headers = guest
+            .types_incoming_response_headers(response)
+            .expect("a response hands out its headers");
+        (guest, headers)
+    }
+
+    /// A guest holding the response a loopback server answers with an empty
+    /// body.
+    fn guest_with_response() -> (Invocation, IncomingResponse) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
@@ -776,7 +950,7 @@ mod tests {
         let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
         let started = Instant::now();
-        let headers = run_task(Some(started + MAX_WAIT), || {
+        let response = run_task(Some(started + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
             let request = guest.take_handle(request)?;
             let future = guest
@@ -785,16 +959,179 @@ mod tests {
                 .expect("an endpoint names the authority");
             let ready = guest.types_future_incoming_response_subscribe(future)?;
             guest.poll_pollable_block(ready)?;
-            let response = guest
-                .types_future_incoming_response_get(future)?
-                .expect("the head arrived")
-                .expect("handed out once")
-                .expect("the server answered");
-            guest.types_incoming_response_headers(response)
+            Ok::<_, wasmtime::Error>(
+                guest
+                    .types_future_incoming_response_get(future)?
+                    .expect("the head arrived")
+                    .expect("handed out once")
+                    .expect("the server answered"),
+            )
         })
-        .expect("a loopback server's head answers; if not, look at the request before the headers");
+        .expect(
+            "a loopback server's head answers; if not, look at the request before the response",
+        );
         server.join().unwrap();
-        (guest, headers)
+        (guest, response)
+    }
+
+    // @behavior NW-289
+    #[test]
+    fn a_header_list_answers_lookups_and_changes_as_wasi_http_does() {
+        let mut guest = guest(None);
+        let entries = [("a", "1"), ("B", "2"), ("a", "3")]
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()));
+        let list = guest
+            .types_fields_from_list(entries.to_vec())
+            .into_answer()
+            .unwrap()
+            .expect("a list of valid headers builds");
+        let read = (
+            guest.types_fields_get(list, "A".to_string()).unwrap(),
+            guest.types_fields_has(list, "b".to_string()).unwrap(),
+        );
+        let changes = [
+            guest.types_fields_set(list, "a".to_string(), vec![b"4".to_vec()]),
+            guest.types_fields_delete(list, "B".to_string()),
+        ]
+        .map(|answer| answer.into_answer().unwrap());
+        let after = guest.types_fields_entries(list).unwrap();
+        let refused = [("bad name", "x"), ("host", "x")].map(|(name, value)| {
+            guest
+                .types_fields_from_list(vec![(name.to_string(), value.as_bytes().to_vec())])
+                .into_answer()
+                .unwrap()
+                .err()
+        });
+        assert_eq!(
+            (read, changes, after, refused),
+            (
+                (vec![b"1".to_vec(), b"3".to_vec()], true),
+                [Ok(()), Ok(())],
+                vec![("a".to_string(), b"4".to_vec())],
+                [
+                    Some(HeaderError::InvalidSyntax),
+                    Some(HeaderError::Forbidden)
+                ],
+            ),
+            "fields.from-list must build a list whose get and has read a name whatever its \
+             case, whose set replaces a name's values and whose delete removes them, and refuse \
+             an invalid or a forbidden name"
+        );
+    }
+
+    // @behavior NW-290
+    #[test]
+    fn a_request_reads_back_its_parts_and_its_headers_cannot_change() {
+        let mut guest = guest(None);
+        let list = guest
+            .types_fields_from_list(vec![("x-kind".to_string(), b"test".to_vec())])
+            .into_answer()
+            .unwrap()
+            .unwrap();
+        let list = guest.take_handle(list).unwrap();
+        let request = guest.types_outgoing_request_new(list).unwrap();
+        guest
+            .types_outgoing_request_set_method(request, Method::Post)
+            .unwrap()
+            .unwrap();
+        guest
+            .types_outgoing_request_set_scheme(request, Some(Scheme::HTTPS))
+            .unwrap()
+            .unwrap();
+        guest
+            .types_outgoing_request_set_authority(request, Some("example.com".to_string()))
+            .unwrap()
+            .unwrap();
+        guest
+            .types_outgoing_request_set_path_with_query(request, Some("/a?b".to_string()))
+            .unwrap()
+            .unwrap();
+        let parts = (
+            guest.types_outgoing_request_method(request).unwrap(),
+            guest.types_outgoing_request_scheme(request).unwrap(),
+            guest.types_outgoing_request_authority(request).unwrap(),
+            guest
+                .types_outgoing_request_path_with_query(request)
+                .unwrap(),
+        );
+        let headers = guest.types_outgoing_request_headers(request).unwrap();
+        let changes = [
+            guest.types_fields_set(headers, "x-kind".to_string(), vec![]),
+            guest.types_fields_delete(headers, "bad name".to_string()),
+        ]
+        .map(|answer| answer.into_answer().unwrap());
+        let copy = guest.types_fields_clone(headers).unwrap();
+        let copied = guest
+            .types_fields_delete(copy, "x-kind".to_string())
+            .into_answer()
+            .unwrap();
+        let kept = guest
+            .types_fields_get(headers, "x-kind".to_string())
+            .unwrap();
+        assert!(
+            matches!(
+                &parts,
+                (Method::Post, Some(Scheme::HTTPS), Some(authority), Some(path))
+                    if authority == "example.com" && path == "/a?b"
+            ) && changes == [Err(HeaderError::Immutable), Err(HeaderError::InvalidSyntax)]
+                && copied.is_ok()
+                && kept == [b"test".to_vec()],
+            "outgoing-request must read back the method, scheme, authority, and path set on it, \
+             and its headers must refuse a change as immutable once the name reads, while a \
+             clone of them changes and leaves them be; got {parts:?}, {changes:?}, {copied:?}, \
+             {kept:?}"
+        );
+    }
+
+    // @behavior NW-291
+    #[test]
+    fn a_bodys_trailers_are_none_answered_once() {
+        let (mut guest, response) = guest_with_response();
+        let body = guest
+            .types_incoming_response_consume(response)
+            .unwrap()
+            .expect("the body is handed out once");
+        let body = guest.take_handle(body).unwrap();
+        let trailers = guest.types_incoming_body_finish(body).unwrap();
+        let ready = guest.types_future_trailers_subscribe(trailers).unwrap();
+        let answers = (
+            guest.poll_pollable_ready(ready).unwrap(),
+            guest.types_future_trailers_get(trailers).unwrap(),
+            guest.types_future_trailers_get(trailers).unwrap(),
+        );
+        assert!(
+            matches!(answers, (true, Some(Ok(Ok(None))), Some(Err(())))),
+            "future-trailers of a finished body must be ready at once, answer no trailers, and \
+             answer an error once taken; got {answers:?}"
+        );
+    }
+
+    // @behavior NW-292
+    #[test]
+    fn a_body_streams_failure_reads_as_the_http_error_behind_it() {
+        let mut guest = guest(None);
+        let mut code_of = |errno| {
+            let err = guest.table_mut().push(io::Error(errno)).unwrap();
+            guest.types_http_error_code(err).unwrap()
+        };
+        let codes = [
+            code_of(Errno::TimedOut),
+            code_of(Errno::ConnectionReset),
+            code_of(Errno::BadDescriptor),
+        ];
+        assert!(
+            matches!(
+                codes,
+                [
+                    Some(ErrorCode::ConnectionReadTimeout),
+                    Some(ErrorCode::ConnectionTerminated),
+                    None
+                ]
+            ),
+            "http-error-code of a body read past its between-bytes timeout must answer \
+             connection-read-timeout, of one cut short connection-terminated, and of a failure \
+             no exchange makes none; got {codes:?}"
+        );
     }
 
     // @behavior NW-039

@@ -140,6 +140,52 @@ impl Fields {
     pub fn entries(&self) -> Vec<(String, Vec<u8>)> {
         self.list().entries.clone()
     }
+
+    /// The value of each entry named `name`, case aside, in the order
+    /// appended; none for a name no entry has.
+    pub fn get(&self, name: &str) -> Vec<Vec<u8>> {
+        let name = name.to_ascii_lowercase();
+        self.list()
+            .entries
+            .iter()
+            .filter(|(entry, _)| *entry == name)
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    /// Replace the entries named `name` with one for each of `values`, at the
+    /// end of the list, once `to_field_name` and `to_field_value` take them
+    /// and the list keeps within `MAX_FIELD_SIZE`; no values removes them.
+    pub fn set(&self, name: &str, values: Vec<Vec<u8>>) -> Result<(), FieldError> {
+        let name = to_field_name(name)?;
+        let added = values
+            .into_iter()
+            .map(|value| Ok((name.clone(), to_field_value(value)?)))
+            .collect::<Result<Vec<_>, FieldError>>()?;
+        let mut list = self.list();
+        let mut entries = list
+            .entries
+            .iter()
+            .filter(|(entry, _)| *entry != name)
+            .cloned()
+            .collect::<Vec<_>>();
+        entries.extend(added);
+        let room = total_room_of(&entries);
+        if room > MAX_FIELD_SIZE {
+            return Err(FieldError::TooLarge);
+        }
+        *list = List { entries, room };
+        Ok(())
+    }
+
+    /// Remove the entries named `name`, once `to_field_name` takes it.
+    pub fn delete(&self, name: &str) -> Result<(), FieldError> {
+        let name = to_field_name(name)?;
+        let mut list = self.list();
+        list.entries.retain(|(entry, _)| *entry != name);
+        list.room = total_room_of(&list.entries);
+        Ok(())
+    }
 }
 
 /// Whether `text` is an HTTP token, as a method or a header name must be.
@@ -1327,6 +1373,17 @@ impl HttpError {
             }
             Errno::OutOfMemory => Some(Self::Internal),
             _ => None,
+        }
+    }
+
+    /// The code a body's stream failing with `err` answers: a part that waited
+    /// past its timeout as `connection-read-timeout`, and a connection cut
+    /// under it as an open connection's failure; `None` for a failure no
+    /// exchange makes.
+    pub fn from_stream_failure(err: &Errno) -> Option<Self> {
+        match err {
+            Errno::TimedOut => Some(Self::ConnectionReadTimeout),
+            err => Self::from_open_connection(err),
         }
     }
 
