@@ -458,6 +458,14 @@ impl SocketsHost for Invocation {
         })
     }
 
+    /// The family the socket was made for, as Linux's `SO_DOMAIN` reads it.
+    fn tcp_tcp_socket_address_family(
+        &mut self,
+        this: TcpSocket,
+    ) -> wasmtime::Result<IpAddressFamily> {
+        Ok(self.table_mut().get(this)?.socket.family)
+    }
+
     /// A bind the socket hooks pass, as `tcp-socket.start-bind` asks; the
     /// host socket takes its own address as it connects, so a bind settles
     /// at once.
@@ -791,6 +799,14 @@ impl SocketsHost for Invocation {
                 state: UdpState::Unbound,
             }
         })
+    }
+
+    /// The family the socket was made for, as Linux's `SO_DOMAIN` reads it.
+    fn udp_udp_socket_address_family(
+        &mut self,
+        this: UdpSocket,
+    ) -> wasmtime::Result<IpAddressFamily> {
+        Ok(self.table_mut().get(this)?.socket.family)
     }
 
     /// The guest only sends to a peer it names, so the one bind it makes is
@@ -3847,6 +3863,31 @@ mod tests {
         );
     }
 
+    // @behavior NW-288
+    #[test]
+    fn a_socket_answers_the_family_it_was_made_for() {
+        let (mut guest, _listener) = guest_and_listener();
+        let tcp = guest
+            .tcp_create_socket_create_tcp_socket(IpAddressFamily::Ipv4)
+            .into_answer()
+            .expect("create-tcp-socket answers the guest")
+            .expect("a network makes a socket");
+        let udp = guest
+            .udp_create_socket_create_udp_socket(IpAddressFamily::Ipv4)
+            .into_answer()
+            .expect("create-udp-socket answers the guest")
+            .expect("a network makes a socket");
+        let families = (
+            guest.tcp_tcp_socket_address_family(tcp).unwrap(),
+            guest.udp_udp_socket_address_family(udp).unwrap(),
+        );
+        assert!(
+            matches!(families, (IpAddressFamily::Ipv4, IpAddressFamily::Ipv4)),
+            "address-family of a TCP and a UDP socket made for IPv4 must each answer IPv4; got \
+             {families:?}"
+        );
+    }
+
     // @behavior NW-285
     #[test]
     fn a_skip_discards_what_a_read_would_answer() {
@@ -4846,7 +4887,17 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 16] = [
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 18] = [
+        (
+            "wasi:sockets/tcp@0.2.12",
+            "[method]tcp-socket.address-family",
+            "a_socket_answers_the_family_it_was_made_for",
+        ),
+        (
+            "wasi:sockets/udp@0.2.12",
+            "[method]udp-socket.address-family",
+            "a_socket_answers_the_family_it_was_made_for",
+        ),
         (
             "wasi:filesystem/types@0.2.12",
             "[method]descriptor.is-same-object",

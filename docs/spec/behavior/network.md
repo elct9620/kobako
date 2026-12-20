@@ -3622,3 +3622,15 @@ endpoint "api.example.com", port: 443
 | Given | a connected socket's output stream |
 | When | the guest writes zeroes past the permit `check-write` gave, past 4096 blocking, then three blocking |
 | Then | the first two trap, as the same bytes written would. The peer reads three zero bytes |
+
+## `NW-288` A socket answers the family it was made for
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-066` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP and a UDP socket made for IPv4 |
+| When | the guest asks each for its `address-family` |
+| Then | each answers IPv4, as Linux's `SO_DOMAIN` reads the family a socket was made for |

@@ -77,6 +77,7 @@ const IMPORTS: &[(&str, &[&str])] = &[
     (
         "wasi:sockets/tcp@0.2.12",
         &[
+            "[method]tcp-socket.address-family",
             "[method]tcp-socket.start-bind",
             "[method]tcp-socket.finish-bind",
             "[method]tcp-socket.start-connect",
@@ -123,6 +124,7 @@ const IMPORTS: &[(&str, &[&str])] = &[
     (
         "wasi:sockets/udp@0.2.12",
         &[
+            "[method]udp-socket.address-family",
             "[method]udp-socket.start-bind",
             "[method]udp-socket.finish-bind",
             "[method]udp-socket.stream",
