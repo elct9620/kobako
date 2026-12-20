@@ -122,14 +122,13 @@ class TestE2EFileStatIno < Minitest::Test
   end
 
   # @behavior RT-429
-  def test_a_hermetic_listing_reads_every_name_past_an_entry_gone_since
+  def test_a_hermetic_listing_answers_an_entry_gone_since_as_a_permissive_one_does
     children = %i[hermetic permissive].map do |profile|
       Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/m", VanishesAfterListing.new)
-                     .eval('Dir.children("/m")').value
+                     .eval('begin; Dir.children("/m"); rescue SystemCallError => e; e.class.to_s; end').value
     end
-
-    assert_equal [%w[a gone], %w[a gone]], children,
-                 "Dir.children of a directory whose last entry went after the listing named it must read every " \
-                 "listed name through a hermetic guest, as through a permissive one"
+    assert_equal ["Errno::ENOENT"] * 2, children,
+                 "Dir.children of a directory whose last entry went after the listing named it must raise " \
+                 "Errno::ENOENT through a hermetic guest, as through a permissive one"
   end
 end

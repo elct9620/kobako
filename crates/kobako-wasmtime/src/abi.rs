@@ -1,30 +1,34 @@
-//! Reading the Guest Binary's declared ABI version, from its export names,
-//! for the endpoint to accept or refuse, once the artifact has shown it
-//! instantiates.
+//! Whether the Guest Binary speaks the host's ABI, judged as the host will
+//! call it: its imports link against the host's `kobako:abi` interface, and
+//! an instance of it answers the downcall the invocation calls. Both follow
+//! WIT's semver, so a Guest Binary of another ABI version is one the host
+//! cannot call.
 //!
-//! An artifact reports one ABI version, so the answer belongs to the
-//! module and not to the sandbox asking for it. The check therefore runs
-//! alongside the `InstancePre` it guards (`crate::instance_pre`) and is
-//! amortised with it, rather than once per `Driver::from_file`.
+//! The answer belongs to the Guest Binary and not to the sandbox asking for
+//! it, so the check runs alongside the `Template` it guards
+//! (`crate::instance_pre`) and is amortised with it, rather than once per
+//! `Driver::from_file`.
 
 use std::time::{Duration, Instant};
 
-use wasmtime::{AsContextMut, InstancePre, Store as WtStore};
+use wasmtime::{AsContextMut, Store as WtStore};
 
 use crate::cache::load_engine;
+use crate::exports::Exports;
+use crate::instance_pre::Template;
 use crate::invocation::Invocation;
 use crate::trap;
 use crate::wasi::Wasi;
-use kobako_runtime::endpoint;
 use kobako_runtime::error::SetupError;
 use kobako_runtime::sched;
+use kobako_transport::abi::{ABI_VERSION, DOWNCALL, GUEST_INTERFACE};
 
-/// An absent or unequal version is a deterministic artifact fault, so
-/// every failure is a `SetupError`. `setup_timeout` bounds instantiating
+/// A Guest Binary the host cannot call is a deterministic artifact fault,
+/// so every failure is a `SetupError`. `setup_timeout` bounds instantiating
 /// the artifact, so a start function that never returns fails construction
 /// instead of hanging it.
 pub(crate) fn verify(
-    pre: &InstancePre<Invocation>,
+    template: &Template,
     setup_timeout: Option<Duration>,
 ) -> Result<(), SetupError> {
     let wasi = Wasi::for_probe().map_err(|t| SetupError::Dead(t.to_string()))?;
@@ -34,15 +38,21 @@ pub(crate) fn verify(
         .map_err(|err| SetupError::Dead(format!("failed to create the probe's store: {err}")))?;
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
-    sched::run_task(deadline, None, None, || {
-        pre.instantiate(store.as_context_mut())
+    let instance = sched::run_task(deadline, None, None, || {
+        template.instantiate(store.as_context_mut())
     })
     .0
     .map_err(|e| match trap::signal_of(&e) {
         Some(signal) => SetupError::from_signal(signal, setup_timeout),
         None => trap::to_setup_error(e),
     })?;
-    endpoint::verify_abi_version(pre.module().exports().map(|export| export.name()))
+    match Exports::resolve(&instance, store.as_context_mut()).downcall {
+        Some(_) => Ok(()),
+        None => Err(SetupError::Dead(format!(
+            "the Guest Binary exports no {GUEST_INTERFACE} {DOWNCALL} the host can call; \
+             rebuild it against ABI version {ABI_VERSION}"
+        ))),
+    }
 }
 
 #[cfg(test)]
@@ -68,7 +78,8 @@ mod tests {
         assert!(
             matches!(&built, Err(SetupError::Dead(message)) if message.contains("within 300ms")),
             "a Guest Binary whose start never returns must fail the Driver's construction once \
-             the setup deadline passes, saying so"
+             the setup deadline passes, saying so; got {:?}",
+            built.as_ref().err()
         );
     }
 }

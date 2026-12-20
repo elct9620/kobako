@@ -7,7 +7,9 @@
 //! in on the way leads the walk elsewhere. A link is followed only where
 //! the walk itself reads where it points, within the directory the walk
 //! started from, as `openat2`'s `RESOLVE_BENEATH` keeps a resolution: one
-//! leading out of it, or to an absolute path, escapes it.
+//! leading out of it, or to an absolute path, escapes it. A walk from the
+//! guest's root is the one exception, as a task's lookup from `fs->root`:
+//! a `..` there stays, and an absolute link leads back to it.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -55,6 +57,10 @@ pub(crate) struct Nameidata {
     /// The directory the walk started from, which no `..` climbs above, as
     /// `nd->root` holds it for `RESOLVE_BENEATH`.
     root: Arc<Dentry>,
+    /// The guest's root mount, where the walk started at its root: a `..`
+    /// there stays and an absolute link leads back to it, as a walk not
+    /// scoped by `RESOLVE_BENEATH` treats the task's `fs->root`.
+    fs_root: Option<Arc<VfsMount>>,
     /// Where the rename lock of the Filesystem the walk stands on stood when
     /// the walk stepped onto it, as `nd->r_seq`. It is that instance's alone,
     /// since only a move on it carries the directories a `..` reads there.
@@ -392,6 +398,18 @@ impl Nameidata {
         }
     }
 
+    /// Stand at the guest's root again for an absolute link, as Linux's
+    /// `nd_jump_root`; a walk scoped beneath another directory holds no
+    /// capability for it, as `RESOLVE_BENEATH` refuses one.
+    fn nd_jump_root(&mut self) -> Result<(), Errno> {
+        let mnt = self.fs_root.clone().ok_or(Errno::Escape)?;
+        self.dir = self.root.clone();
+        self.r_seq = self.dir.rename_lock().read_seqbegin();
+        self.mnt = mnt;
+        self.crossings.clear();
+        Ok(())
+    }
+
     /// Walk on through where the link `dentry` names points, before
     /// whatever is left of the path.
     fn pick_link(&mut self, dentry: &Arc<Dentry>) -> Result<(), Errno> {
@@ -399,9 +417,10 @@ impl Nameidata {
         if self.lookup_no_symlinks || self.total_link_count > MAXSYMLINKS {
             return Err(Errno::FilesystemLoop);
         }
-        let target = dentry.get_link()?;
+        let mut target = dentry.get_link()?;
         if target.starts_with('/') {
-            return Err(Errno::Escape);
+            self.nd_jump_root()?;
+            target = target.trim_start_matches('/').to_string();
         }
         // A link pointing nowhere leaves the walk where it stands, as Linux's
         // `pick_link` makes it a pure jump.
@@ -419,15 +438,21 @@ impl Nameidata {
     /// Step to the directory above the one the walk stands in, wherever that
     /// one stands now, as `follow_dotdot` reads `d_parent`. From the root of a
     /// mount the walk stepped onto, it climbs back to where the walk stood, as
-    /// `choose_mountpoint` leads to the mount point. Out of the one the walk
-    /// started from, or a mount's root it never stepped onto, no `..` holds a
-    /// capability, as `RESOLVE_BENEATH` refuses a caller's and a link's alike.
+    /// `choose_mountpoint` leads to the mount point. At the guest's root it
+    /// stays, as Linux's `..` at `fs->root` does. Out of any other directory
+    /// the walk started from, or a mount's root it never stepped onto, no `..`
+    /// holds a capability, as `RESOLVE_BENEATH` refuses a caller's and a
+    /// link's alike.
     fn follow_dotdot(&mut self) -> Result<(), Errno> {
         // Only the mount the walk started on holds where it started, as
         // `path_equal` compares the mount too: the same Filesystem mounted
         // again beneath has the same root dentry.
         if self.crossings.is_empty() && Arc::ptr_eq(&self.dir, &self.root) {
-            return Err(Errno::Escape);
+            return if self.fs_root.is_some() {
+                Ok(())
+            } else {
+                Err(Errno::Escape)
+            };
         }
         if self.dir.is_root() {
             let crossing = self.crossings.pop().ok_or(Errno::Escape)?;
@@ -743,10 +768,15 @@ fn set_nameidata(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Result<Nam
     if start.dentry().file_type()? != FileType::Dir {
         return Err(Errno::NotADirectory);
     }
+    let fs_root = cred
+        .root()
+        .map(|root| cred.topmost_overmount(&root))
+        .filter(|top| Arc::ptr_eq(start.mnt(), top) && Arc::ptr_eq(start.dentry(), top.root()));
     Ok(Nameidata {
         mnt: start.mnt().clone(),
         cred: cred.clone(),
         root: start.dentry().clone(),
+        fs_root,
         r_seq: start.dentry().rename_lock().read_seqbegin(),
         dir: start.dentry().clone(),
         crossings: Vec::new(),

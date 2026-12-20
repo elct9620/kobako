@@ -17,6 +17,7 @@ class TestSandbox < Minitest::Test
   FIXTURE_PATH = TestPaths.fixture("minimal_abi_ok.wat")
   ABSENT_ABI_FIXTURE_PATH = TestPaths.fixture("minimal.wasm")
   MISMATCH_ABI_FIXTURE_PATH = TestPaths.fixture("minimal_abi_mismatch.wat")
+  MISTYPED_COMPONENT_PATH = TestPaths.fixture("component_mistyped_downcall.wat")
 
   def setup
     require_fixture(FIXTURE_PATH)
@@ -95,39 +96,41 @@ class TestSandbox < Minitest::Test
   end
 
   # @behavior RT-006
-  # Construction reads the ABI version from the name the guest exports its
-  # downcall under and accepts only the host's own. minimal.wasm exports no
-  # versioned downcall (absent branch); minimal_abi_mismatch.wat exports one
-  # under 9999.0.0 (non-equal branch). Both are deterministic artifact
-  # faults, so they surface at Sandbox.new as Kobako::SetupError — never
-  # mid-invocation.
+  # Construction accepts a Guest Binary the host can call: its downcall
+  # resolves under the host's kobako:abi/guest interface with the ABI's type.
+  # minimal.wasm and component_abi_absent.wat export none, and
+  # component_mistyped_downcall.wat exports one that takes no request. Each
+  # is a deterministic artifact fault, so it surfaces at Sandbox.new as
+  # Kobako::SetupError — never mid-invocation.
   def test_construction_rejects_guest_without_abi_version_export
-    require_fixture(ABSENT_ABI_FIXTURE_PATH)
+    [ABSENT_ABI_FIXTURE_PATH, TestPaths.fixture("component_abi_absent.wat"), MISTYPED_COMPONENT_PATH].each do |path|
+      require_fixture(path)
 
-    err = assert_raises(Kobako::SetupError) do
-      Kobako::Sandbox.new(wasm_path: ABSENT_ABI_FIXTURE_PATH)
+      err = assert_raises(Kobako::SetupError) do
+        Kobako::Sandbox.new(wasm_path: path)
+      end
+      assert_match(%r{kobako:abi/guest@}, err.message,
+                   "a Guest Binary exporting no downcall the host can call (#{File.basename(path)}) " \
+                   "through Kobako::Sandbox.new must raise Kobako::SetupError naming the guest interface")
     end
-    assert_match(%r{exports no kobako:abi/guest@}, err.message,
-                 "a Guest Binary exporting no versioned downcall through Kobako::Sandbox.new " \
-                 "must raise Kobako::SetupError saying it exports none")
   end
 
   # @behavior RT-007 RT-008
+  # Both fixtures export their downcall under 9999.0.0, which WIT's semver
+  # holds incompatible with the host's version, so the host cannot call it.
   # Repeated because the check is amortised per Guest Binary path: the
-  # host verifies the version before the pre-linked template enters its
-  # cache, so a rejected artifact is never remembered as usable and the
-  # second construction fails exactly like the first. Dropping the
-  # repetition would leave that "not remembered" guarantee unwitnessed.
+  # host checks before the pre-linked template enters its cache, so a
+  # rejected artifact is never remembered as usable and the second
+  # construction fails exactly like the first. Dropping the repetition would
+  # leave that "not remembered" guarantee unwitnessed.
   def test_construction_rejects_guest_with_mismatched_abi_version
-    require_fixture(MISMATCH_ABI_FIXTURE_PATH)
+    [MISMATCH_ABI_FIXTURE_PATH, TestPaths.fixture("component_abi_mismatch.wat")].product([1, 2]) do |path, _|
+      require_fixture(path)
 
-    2.times do
-      err = assert_raises(Kobako::SetupError) do
-        Kobako::Sandbox.new(wasm_path: MISMATCH_ABI_FIXTURE_PATH)
-      end
-      assert_match(/reports ABI version 9999/, err.message,
-                   "an ABI-mismatched Guest Binary through Kobako::Sandbox.new must raise " \
-                   "Kobako::SetupError naming the reported version on every construction")
+      err = assert_raises(Kobako::SetupError) { Kobako::Sandbox.new(wasm_path: path) }
+      assert_match(%r{kobako:abi/guest@}, err.message,
+                   "an ABI-mismatched Guest Binary (#{File.basename(path)}) through Kobako::Sandbox.new " \
+                   "must raise Kobako::SetupError naming the guest interface on every construction")
     end
   end
 

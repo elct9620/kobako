@@ -54,6 +54,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/test_caps.rb`
 - `test/e2e/test_memory_budget.rb`
 - `test/e2e/test_open_file_limit.rb`
+- `test/e2e/test_output_cap.rb`
 - `test/e2e/test_reference_memory.rb`
 - `test/e2e/test_lifecycle.rb`
 - `test/e2e/test_preload*.rb`
@@ -94,7 +95,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/parity/test_flags.rb`
 - `test/unit/values/test_capture.rb`
 - `crates/kobako-runtime/src/snapshot.rs`
-- `crates/kobako-runtime/src/endpoint.rs`
 - `crates/kobako-runtime/src/memcg.rs`
 - `crates/kobako-wasmtime/src/trap.rs`
 - `crates/kobako-wasmtime/src/limiter.rs`
@@ -902,7 +902,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose guest allocator traps for want of room |
 | When | the entrypoint verb reserves the invocation envelope |
-| Then | it fails as a trap saying the input buffer could not be allocated |
+| Then | it fails as a trap carrying the allocator's own fault |
 
 ## `S-099` Both frontends refuse a registration that arrives after the seal
 
@@ -969,13 +969,13 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | a capture is made from them |
 | Then | the caller's bytes are unchanged |
 
-## `S-108` A capped stream is given room for one byte past its cap
+## `S-108` A capped stream is given room for exactly its cap
 
 | Step | Statement |
 | --- | --- |
 | Given | a stream with a cap |
 | When | its room is sized |
-| Then | it is one byte more than the cap |
+| Then | it is the cap, so the write a truncation marks is the one that raises in the guest |
 
 ## `S-109` A stream with no cap is given unbounded room
 
@@ -984,14 +984,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a stream with no cap |
 | When | its room is sized |
 | Then | it is unbounded |
-
-## `S-110` A cap at the widest value stays there
-
-| Step | Statement |
-| --- | --- |
-| Given | a stream capped at the widest value there is |
-| When | its room is sized |
-| Then | it stays at that value rather than passing it |
 
 ## `S-111` Output within the cap is kept whole and unmarked
 
@@ -1150,13 +1142,13 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | an invocation writes past it |
 | Then | the error capture holds exactly the leading bytes that fit, with nothing appended |
 
-## `S-133` Reaching an output cap does not end the run
+## `S-133` A write past an output cap raises in the guest
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox with a standard-output cap |
-| When | an invocation writes past it and goes on to return a value |
-| Then | the invocation answers that value |
+| When | an invocation writes past it |
+| Then | the write raises `Errno::EPIPE`, as CRuby's write to a pipe no one reads does. A script may rescue it and go on |
 
 ## `S-134` A trap is not a truncation
 
@@ -1759,7 +1751,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | the Sandbox is invoked |
 | Then | the invocation runs on the source |
 
-## `S-200` An open past the open-file cap raises EMFILE and the script goes on
+## `S-200` An open past the open-file cap raises and the script goes on
 
 | Attribute | Value |
 | --- | --- |
@@ -1769,7 +1761,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox whose open-file cap a script reaches with the files it holds open |
 | When | the script opens one file more |
-| Then | that open raises `Errno::EMFILE`, and the script goes on |
+| Then | that open raises `Errno::EIO`, and the script goes on. WASI 0.2 names no code for EMFILE, so it answers `io`, as wasmtime-wasi does |
 
 ## `S-201` Every open descriptor counts toward the open-file cap
 
@@ -1781,7 +1773,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox with one Mount whose open-file cap is one above the three standard descriptors and that Mount |
 | When | the script opens two files beneath the Mount |
-| Then | the first opens, and the second raises `Errno::EMFILE` |
+| Then | the first opens, and the second raises what an open past the cap raises |
 
 ## `S-202` The open-file cap is per invocation, not per Sandbox
 

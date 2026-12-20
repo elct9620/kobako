@@ -127,7 +127,7 @@ envelope.md --hand-derived--> golden vector <--compared-- kobako-transport
 
 ### Payload Peers
 
-The two codecs cannot share source: the gem's must load without a native extension, and a `wasm32-wasip1` guest cannot embed Ruby. Each guarantee below is held where it can be observed.
+The two codecs cannot share source: the gem's must load without a native extension, and a `wasm32-wasip2` guest cannot embed Ruby. Each guarantee below is held where it can be observed.
 
 | Guarantee | Held by |
 |-----------|---------|

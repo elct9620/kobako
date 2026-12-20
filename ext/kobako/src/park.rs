@@ -45,7 +45,8 @@ impl RubyParker {
     fn for_wait() -> Self {
         // SAFETY: the caller holds the GVL, and the call only reads the
         // calling `Fiber`'s scheduler.
-        let scheduled = unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as _;
+        let scheduled =
+            unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as rb_sys::VALUE;
         if scheduled {
             return Self::own();
         }

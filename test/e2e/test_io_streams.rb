@@ -9,11 +9,8 @@ require "test_helper"
 class TestE2EIoStreams < Minitest::Test
   include E2eGuestHelper
 
-  # mruby's +puts+ on a capped channel may raise +IOError+ once the
-  # WASI write is rejected. The rescue swallows that script-level
-  # failure so these tests pin only the host-observable contract
-  # (clipped bytes + predicate); whether the failure surfaces as a
-  # raised error or a silently-short write is intentionally not pinned.
+  # A write past the cap raises in the guest; the rescue lets these
+  # tests read the host end, the clipped bytes and the predicate.
   OVERFLOW_SCRIPT = 'begin; puts "long enough to overflow the 5-byte cap"; rescue StandardError; end; 1'
 
   # Symmetric overflow script for the stderr channel — uses +$stderr.puts+
@@ -22,9 +19,7 @@ class TestE2EIoStreams < Minitest::Test
   OVERFLOW_STDERR_SCRIPT =
     'begin; $stderr.puts "long enough to overflow the 5-byte cap"; rescue StandardError; end; 1'
 
-  # The cap is enforced inside the WASI pipe, so +#run+ still returns the
-  # script's last expression.
-  # @behavior S-024 S-131 S-133
+  # @behavior S-024 S-131
   def test_stdout_truncation_flag_when_output_exceeds_cap
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, stdout_limit: 5)
     execution = sandbox.eval(OVERFLOW_SCRIPT)

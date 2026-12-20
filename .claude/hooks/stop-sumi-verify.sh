@@ -18,3 +18,4 @@ gate_start sumi
 
 cd "$root"
 { sumi verify && sumi fmt --check; } >"$GATE_LOG" 2>&1 || gate_fail sumi <"$GATE_LOG"
+gate_pass

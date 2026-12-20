@@ -120,7 +120,7 @@ class TestE2ECaps < Minitest::Test
   end
 
   # The rescued overflow write mirrors +test_io_streams.rb+'s
-  # OVERFLOW_SCRIPT (past-cap write behaviour is deliberately unpinned).
+  # OVERFLOW_SCRIPT.
   # @behavior S-038
   def test_truncation_predicate_survives_timeout_trap
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 0.2, stdout_limit: 5)

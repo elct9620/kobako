@@ -98,34 +98,34 @@ class TestE2ERubyFilesystem < Minitest::Test
                  "an open whose Ruby Filesystem raises a RuntimeError must raise Errno::EIO in the script"
   end
 
-  # ENOTSUP is also what a file lacking +close+ answers inside the host, so
-  # only its reaching the script tells a refusal from a file with no close.
+  # WASI 0.2 drops a file with no result, so a refusal at its close never
+  # reaches the script.
   # @behavior RF-006 RF-020
-  def test_a_close_a_ruby_filesystems_file_refuses_fails_the_scripts_close
+  def test_a_close_a_ruby_filesystems_file_refuses_still_closes_the_scripts_file
     %w[EACCES ENOTSUP].each do |errno|
       refusing = Class.new(ServesHashEntry) { define_method(:close) { raise Errno.const_get(errno) } }
       filesystem = KeepsFilesInHash.new("note.txt" => "hello")
       filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
       script = %(f = File.open("/data/note.txt"); begin; f.close; "closed"; rescue Errno::#{errno}; "refused"; end)
 
-      assert_equal "refused", read_note(filesystem, script),
-                   "File#close whose Ruby file raises Errno::#{errno} must raise Errno::#{errno} in the script"
+      assert_equal "closed", read_note(filesystem, script),
+                   "File#close whose Ruby file raises Errno::#{errno} must close in the script all the same"
     end
   end
 
   # A store taking a file whole at its close refuses it there, as a write
   # landing before the close cannot tell.
   # @behavior RF-047
-  def test_a_close_a_ruby_file_refuses_fails_a_whole_file_read_or_write
+  def test_a_close_a_ruby_file_refuses_still_lets_a_whole_file_read_or_write_answer
     refusing = Class.new(ServesHashEntry) { define_method(:close) { raise Errno::EACCES } }
     ['File.read("/data/note.txt")', 'File.write("/data/note.txt", "x")'].each do |call|
       filesystem = KeepsFilesInHash.new("note.txt" => "hello")
       filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
       script = %(begin; #{call}; "answered"; rescue Errno::EACCES; "refused"; end)
 
-      assert_equal "refused", read_note(filesystem, script, access: :read_write),
-                   "#{call} through a Ruby Filesystem whose file's close raises Errno::EACCES must raise " \
-                   "Errno::EACCES in the script"
+      assert_equal "answered", read_note(filesystem, script, access: :read_write),
+                   "#{call} through a Ruby Filesystem whose file's close raises Errno::EACCES must " \
+                   "answer all the same"
     end
   end
 

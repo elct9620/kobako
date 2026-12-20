@@ -4,7 +4,7 @@ require "test_helper"
 
 # E2E — the +open_file_limit+ cap through the real Guest Binary: the files a
 # script may hold open at once, the standard descriptors and each Mount's
-# included, and the Errno::EMFILE an open past it raises.
+# included, and the error an open past it raises.
 class TestE2EOpenFileLimit < Minitest::Test
   include E2eGuestHelper
 
@@ -14,7 +14,7 @@ class TestE2EOpenFileLimit < Minitest::Test
     begin
       10.times { held << File.open("/data/note.txt") }
       [held.size, :never_refused]
-    rescue Errno::EMFILE
+    rescue Errno::EIO
       [held.size, :went_on]
     end
   RUBY
@@ -33,9 +33,10 @@ class TestE2EOpenFileLimit < Minitest::Test
   end
 
   # @behavior S-200
-  def test_an_open_past_the_cap_raises_emfile_and_the_script_goes_on
+  def test_an_open_past_the_cap_raises_eio_and_the_script_goes_on
     assert_equal [2, :went_on], sandbox.eval(OPENS_UNTIL_A_REFUSAL).value,
-                 "an open past open_file_limit through Sandbox#eval must raise Errno::EMFILE the script rescues"
+                 "an open past open_file_limit through Sandbox#eval must raise " \
+                 "Errno::EIO the script rescues"
   end
 
   # @behavior S-202

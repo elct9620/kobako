@@ -20,7 +20,7 @@ use kobako_runtime::endpoint::Calls;
 use kobako_runtime::memcg::MemoryBudget;
 use kobako_runtime::profile::Profile;
 
-use wasmtime::{Engine, Store};
+use wasmtime::{CallHook, Engine, Store};
 
 use crate::cache::TickedStore;
 use crate::exports::Exports;
@@ -44,7 +44,6 @@ pub(crate) struct Invocation {
     wall_entry: Option<Instant>,
     wall_time: Duration,
     exports: Option<Exports>,
-    hostcall_fuel: usize,
     preamble: Arc<[u8]>,
 }
 
@@ -61,7 +60,6 @@ impl Invocation {
             wall_entry: None,
             wall_time: Duration::ZERO,
             exports: None,
-            hostcall_fuel: 0,
             preamble: Arc::from([]),
         }
     }
@@ -69,13 +67,21 @@ impl Invocation {
     /// The Store the invocation's guest runs in. Each host call may have the
     /// host copy at most the run's `memory_limit` out of the guest, or
     /// wasmtime's default with no limit, as a one-call lift is overhead the
-    /// limit sizes.
+    /// limit sizes. Each host call that answers ends the run as it returns
+    /// if the run is to stop there, as Linux checks on leaving each syscall.
     pub(crate) fn into_store(self, engine: &Engine) -> wasmtime::Result<Store<Self>> {
         let fuel = self.limiter.budget().limit();
         let mut store = Store::try_new(engine, self)?;
         if let Some(fuel) = fuel {
             store.set_hostcall_fuel(fuel);
         }
+        store.call_hook(|invocation, hook| match hook {
+            CallHook::ReturningFromHost => invocation
+                .data()
+                .syscall_exit_to_user_mode()
+                .map_or(Ok(()), Err),
+            _ => Ok(()),
+        });
         Ok(store)
     }
 
@@ -87,16 +93,6 @@ impl Invocation {
 
     pub(crate) fn set_preamble(&mut self, preamble: Vec<u8>) {
         self.preamble = Arc::from(preamble);
-    }
-
-    /// How much of the guest's memory the call under way may have the host
-    /// copy or walk, as wasmtime hands each host call.
-    pub(crate) fn hostcall_fuel(&self) -> usize {
-        self.hostcall_fuel
-    }
-
-    pub(crate) fn set_hostcall_fuel(&mut self, fuel: usize) {
-        self.hostcall_fuel = fuel;
     }
 
     pub(crate) fn set_exports(&mut self, exports: Exports) {

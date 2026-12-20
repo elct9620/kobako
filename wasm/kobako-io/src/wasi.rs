@@ -1,13 +1,17 @@
-//! The WASI 0.2 interfaces the guest imports as a core module, as wasi-libc
-//! imports preview1: one world, so each WIT resource has one Rust type.
+//! The WASI 0.2 interfaces the guest imports itself, beside wasi-libc's: one
+//! world, so each WIT resource has one Rust type. A socket is wasi-libc's;
+//! the guest looks a name up itself, since wasi-libc's `getaddrinfo` waits
+//! without the limit `resolv_timeout` sets.
 
 wit_bindgen_rust_macro::generate!({
     inline: "
         package kobako:io;
 
         world guest {
-            include wasi:sockets/imports@0.2.12;
+            import wasi:sockets/instance-network@0.2.12;
+            import wasi:sockets/ip-name-lookup@0.2.12;
             include wasi:http/imports@0.2.12;
+            import wasi:filesystem/preopens@0.2.12;
         }
     ",
     path: [
@@ -22,6 +26,7 @@ wit_bindgen_rust_macro::generate!({
     world: "kobako:io/guest",
     features: ["network-error-code"],
     runtime_path: "crate::wasi::rt",
+    bitflags_path: "bitflags",
     generate_all,
 });
 
@@ -44,25 +49,6 @@ pub(crate) fn wait_within(
 /// The most one read of a host stream asks: the host's socket buffer, and
 /// past the largest IPv4 datagram, so a datagram comes whole.
 pub(crate) const MAX_READ: usize = 64 * 1024;
-
-/// What `stream` holds, up to `max` bytes, each wait for more at most
-/// `limit`; `Ok(None)` once a wait passes its limit, as `write_within` stops
-/// once one does. A zero limit reads what is there without waiting.
-pub(crate) fn read_within(
-    stream: &wasi::io::streams::InputStream,
-    max: u64,
-    limit: Option<std::time::Duration>,
-) -> Result<Option<Vec<u8>>, wasi::io::streams::StreamError> {
-    loop {
-        let bytes = stream.read(max)?;
-        if !bytes.is_empty() {
-            return Ok(Some(bytes));
-        }
-        if !wait_within(&stream.subscribe(), limit) {
-            return Ok(None);
-        }
-    }
-}
 
 /// Write every byte of `bytes`, each write waiting at most `limit` for room;
 /// `Ok(false)` once a wait passes its limit.

@@ -46,7 +46,7 @@ Each cap has a default and its own way to end a run.
 | `cpu_timeout` | none | `Kobako::CpuTimeoutError`, a `Kobako::TimeoutError` |
 | `setup_timeout` | 10.0 s | `Kobako::SetupError` at `new` |
 | `memory_limit` | 4 MiB | `Kobako::MemoryLimitError`, once the guest cannot free room |
-| `stdout_limit`, `stderr_limit` | 1 MiB each | output clipped, no raise |
+| `stdout_limit`, `stderr_limit` | 1 MiB each | output clipped; `Errno::EPIPE` in the guest |
 | `open_file_limit` | 16 | `Errno::EMFILE` in the guest |
 | `open_connection_limit` | 6 | `Errno::EAGAIN` in the guest |
 | `connection_limit` | 50 | `Errno::EAGAIN` in the guest |
@@ -60,7 +60,7 @@ global budget.
 |---|---|
 | `timeout` | wall time inside the guest, service calls included |
 | `cpu_timeout` | the run's `usage.cpu_time` |
-| `setup_timeout` | instantiating a guest binary and reading its ABI version, not compiling it |
+| `setup_timeout` | instantiating a guest binary to check the host can call it, not compiling it |
 | `memory_limit` | memory, table, and GC heap growth past what the guest binary declares |
 | `open_file_limit` | each descriptor, socket, lookup, HTTP request, and header list one run holds |
 

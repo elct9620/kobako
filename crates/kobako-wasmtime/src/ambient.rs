@@ -5,7 +5,7 @@
 //!
 //! `wasmtime-wasi`'s `WasiCtxBuilder` defaults the guest's `wasi:clocks` to
 //! the host wall / monotonic clock and `wasi:random` to a fresh per-context
-//! seed. No allowlisted mrbgem reaches these preview1 imports today
+//! seed. No allowlisted mrbgem reaches these imports today
 //! (`build_config/wasi.rb`), but a future libc-backed gem would silently
 //! obtain real time and host entropy — a covert timing channel and a
 //! nondeterminism source the hermetic profile deliberately excludes.
@@ -123,6 +123,20 @@ impl Clocks {
         match self {
             Self::Frozen => FrozenMonotonicClock.now(),
             Self::Live { monotonic, .. } => monotonic.now(),
+        }
+    }
+
+    pub(crate) fn monotonic_resolution(&self) -> u64 {
+        match self {
+            Self::Frozen => FrozenMonotonicClock.resolution(),
+            Self::Live { monotonic, .. } => monotonic.resolution(),
+        }
+    }
+
+    pub(crate) fn wall_resolution(&self) -> Duration {
+        match self {
+            Self::Frozen => FrozenWallClock.resolution(),
+            Self::Live { wall, .. } => wall.resolution(),
         }
     }
 

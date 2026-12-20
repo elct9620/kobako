@@ -2,7 +2,7 @@
 //! expressed purely in contract and wasmtime types.
 //!
 //! A `Driver` is the engine half of a kobako host — the pre-linked
-//! `InstancePre` plus the per-Driver caps — and implements the contract
+//! `Template` plus the per-Driver caps — and implements the contract
 //! `Runtime` trait over it. It is free of any frontend type; a frontend
 //! only shuttles its host-language values across the contract boundary.
 
@@ -10,16 +10,16 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use wasmtime::{AsContextMut, InstancePre as WtInstancePre, ResourceLimiter, Store as WtStore};
+use wasmtime::{AsContextMut, ResourceLimiter, Store as WtStore};
 use wasmtime_wasi::I32Exit;
 
 use crate::cache::load_engine;
 use crate::config::Config;
 use crate::exports::{self, Exports};
-use crate::guest::Guest;
+use crate::instance_pre::{self, Template};
 use crate::invocation::Invocation;
 use crate::wasi::{Process, Wasi};
-use crate::{instance_pre, limiter, trap};
+use crate::{component, limiter, trap};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::endpoint;
 use kobako_runtime::error::{InvokeError, SetupError, Trap};
@@ -27,34 +27,36 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{
-    self, exit_sandbox_guest_span, Capture, Completion, Snapshot, Usage,
-};
+use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
 use kobako_transport::envelope::Preamble;
 
 /// The GC heap a Store makes before its memory budget opens.
 const GC_HEAP_PAGE: u64 = 64 * 1024;
 
+/// How a downcall ended: the call's own fault, or the answer it returned,
+/// read as bytes or refused.
+type Answered = wasmtime::Result<Result<Vec<u8>, Trap>>;
+
 /// The wasmtime execution unit behind one sandbox runtime.
 pub struct Driver {
     // Pre-linked instantiation template (import wiring, type checks,
     // and the ABI version check done once in
-    // `instance_pre::load_instance_pre`). Every invocation
+    // `instance_pre::load_template`). Every invocation
     // instantiates a fresh instance from it and discards the whole
     // Store afterwards — the per-invocation instance discipline.
-    instance_pre: WtInstancePre<Invocation>,
+    template: Template,
     // Every cap forwarded from the Sandbox; see `Config`.
     config: Config,
 }
 
 impl Driver {
-    /// Load the Guest Binary at `path` and verify its ABI version. The
-    /// Engine is shared by the process and the Module cached per path;
-    /// neither leaves the driver.
+    /// Load the Guest Binary at `path`, a component or a core module wrapped
+    /// into one, and verify its ABI version. The Engine is shared by the process and what
+    /// it compiled cached per path; neither leaves the driver.
     pub fn from_file(path: &Path, config: Config) -> Result<Self, SetupError> {
         Ok(Self {
-            instance_pre: instance_pre::load_instance_pre(path, config.limits.setup_timeout)?,
+            template: instance_pre::load_template(path, config.limits.setup_timeout)?,
             config,
         })
     }
@@ -74,7 +76,8 @@ impl Driver {
         store
             .gc_heap_grow(GC_HEAP_PAGE)
             .map_err(|err| Trap::Other(format!("failed to create the Sandbox's GC heap: {err}")))?;
-        let declared_size = limiter::declared_size_of(self.instance_pre.module());
+        let declared_size =
+            limiter::declared_size_of(self.template.component().resources_required());
         store.data().memory_budget().arm(declared_size);
         trap::arm_ticks(&mut store);
         Ok(store)
@@ -99,23 +102,12 @@ impl Driver {
         })
     }
 
-    /// Failing here is an engine fault — a `Trap` — unlike the
-    /// construction-time probe, whose failure is a `SetupError`.
-    fn instantiate(&self, store: &mut WtStore<Invocation>) -> Result<Exports, Trap> {
-        let instance = self
-            .instance_pre
-            .instantiate(store.as_context_mut())
-            .map_err(|e| trap::to_trap(&e).in_step("failed to instantiate the Sandbox runtime"))?;
-        let exports = Exports::resolve(&instance, store.as_context_mut());
-        store.data_mut().set_exports(exports.clone());
-        Ok(exports)
-    }
-
-    /// Instantiate the guest in `store`, write `request` into it, and call
-    /// the downcall, answering the return area that names its answer. A fault
-    /// before the call starts is the outer `Err`, the call's own the inner
-    /// one. Disarm runs whether the call returns or traps, so the `wall_time`
-    /// bracket and the memory budget always close.
+    /// Instantiate the guest in `store`, hand it `request`, and call the
+    /// downcall, answering the call's own fault, or its answer read as bytes
+    /// or refused. A fault before the call starts is the outer `Err`. Disarm
+    /// runs whether the call returns or traps, so the `wall_time` bracket and
+    /// the memory budget always close. The request and the answer cross
+    /// inside the call, as wasmtime lowers and lifts them.
     ///
     /// `recorder` closes `instantiate` as the call starts and opens the call as
     /// `sandbox:guest`, handed back for its caller to close once it knows how
@@ -125,19 +117,32 @@ impl Driver {
         store: &mut WtStore<Invocation>,
         request: &[u8],
         recorder: Option<(&Arc<dyn Recorder>, Option<SpanId>)>,
-    ) -> Result<(wasmtime::Result<u32>, Option<Span>), InvokeError> {
-        let exports = self.instantiate(store)?;
+    ) -> Result<(Answered, Option<Span>), InvokeError> {
+        // Failing to instantiate is an engine fault — a `Trap` — unlike the
+        // construction-time probe, whose failure is a `SetupError`.
+        let not_instantiated = |e: wasmtime::Error| {
+            trap::to_trap(&e).in_step("failed to instantiate the Sandbox runtime")
+        };
+        let enter_guest = || {
+            recorder.and_then(|(recorder, instantiate)| {
+                if let Some(instantiate) = instantiate {
+                    recorder.exit(instantiate, &[]);
+                }
+                Span::enter(SANDBOX_GUEST_SPAN, &[])
+            })
+        };
+        let instance = self
+            .template
+            .instantiate(store.as_context_mut())
+            .map_err(not_instantiated)?;
+        let exports = Exports::resolve(&instance, store.as_context_mut());
+        store.data_mut().set_exports(exports.clone());
         let downcall = exports::require(exports.downcall.as_ref())?;
-        let (ptr, len) = endpoint::write_request(&mut guest_of(store), request)?;
-        let guest = recorder.and_then(|(recorder, instantiate)| {
-            if let Some(instantiate) = instantiate {
-                recorder.exit(instantiate, &[]);
-            }
-            Span::enter(SANDBOX_GUEST_SPAN, &[])
-        });
-        let result = downcall.call(store.as_context_mut(), (ptr, len));
+        let guest = enter_guest();
+        let result = component::call_downcall(downcall, store.as_context_mut(), request);
         disarm_caps(store);
-        Ok((result, guest))
+        let answer = result.map(|read| read.map_err(|err| Trap::Other(err.reason("result"))));
+        Ok((answer, guest))
     }
 
     /// Built the same for every `completion`: captures and usage must
@@ -151,8 +156,8 @@ impl Driver {
         let data = store.data();
         Snapshot::new(
             completion,
-            Capture::new(data.wasi().stdout_bytes(), self.config.limits.stdout_limit),
-            Capture::new(data.wasi().stderr_bytes(), self.config.limits.stderr_limit),
+            data.wasi().stdout_capture(),
+            data.wasi().stderr_capture(),
             Usage::new(data.wall_time(), data.memory_budget().peak(), pauses),
         )
     }
@@ -214,7 +219,7 @@ impl ContractRuntime for Driver {
             .and_then(|e| e.downcast_ref::<I32Exit>())
             .map(|exit| exit.0);
         let read = match result {
-            Ok(ret) => endpoint::read_outcome(&mut guest_of(&mut store), ret),
+            Ok(answer) => answer.and_then(|bytes| endpoint::read_outcome(&bytes)),
             Err(e) => Err(trap::to_trap(&e)),
         };
         let budget = store.data().memory_budget();
@@ -237,9 +242,9 @@ impl ContractRuntime for Driver {
         self.config.profile
     }
 
-    /// An outermost Mount becomes a preopen of kobako's own descriptor table,
-    /// which answers every preview1 call beneath it; the egress entries become one
-    /// network the preview2 sockets reach.
+    /// An outermost Mount becomes a preopen of the `wasi:filesystem` host,
+    /// which answers every call beneath it; the egress entries become one
+    /// network the `wasi:sockets` host reaches.
     fn supports(&self, kind: GrantKind) -> bool {
         matches!(kind, GrantKind::Mount | GrantKind::Egress)
     }
@@ -256,16 +261,11 @@ impl ContractRuntime for Driver {
         let (outcome, _) = self.run_under_caps(&mut store, None, |store| {
             self.downcall(store, &request, None)
         });
-        let (ret, _) = outcome.ok()?;
-        let ret = ret.ok()?;
-        let reply = endpoint::read_compile_reply(&mut guest_of(&mut store), ret).ok()?;
+        let (answer, _) = outcome.ok()?;
+        let bytes = answer.ok()?.ok()?;
+        let reply = endpoint::read_compile_reply(&bytes).ok()?;
         endpoint::compiled_bytecodes(preamble, reply)
     }
-}
-
-/// The instance the runtime's host ABI endpoint drives, through `store`.
-fn guest_of(store: &mut WtStore<Invocation>) -> Guest<'_> {
-    Guest(store.as_context_mut())
 }
 
 fn disarm_caps(store: &mut WtStore<Invocation>) {

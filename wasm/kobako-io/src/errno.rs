@@ -309,7 +309,7 @@ pub(crate) fn not_implemented(mrb: &Mrb, message: &str) -> Error {
 /// guest opened: `EBADF` there means the file was not opened for it, an
 /// `IOError`, as CRuby raises.
 pub(crate) fn from_transfer(mrb: &Mrb, err: &io::Error, path: &str, purpose: &str) -> Error {
-    if code_of(err).is_some_and(|code| code.name == c"EBADF") {
+    if names(err, c"EBADF") {
         return io_error(mrb, &format!("not opened for {purpose}"));
     }
     from_io(mrb, err, path)
@@ -366,6 +366,21 @@ pub(crate) fn from_io(mrb: &Mrb, err: &io::Error, path: &str) -> Error {
         Some(code) => error_by_name(mrb, code.name, path),
         None => io_error(mrb, &format!("{err} - {path}")),
     }
+}
+
+/// The error for `err` from `call`, as `from_io` names it, or from a call
+/// that names none, as CRuby's `IO#write` raises one.
+pub(crate) fn from_io_in(mrb: &Mrb, err: &io::Error, call: Option<&str>) -> Error {
+    match (call, code_of(err)) {
+        (Some(call), _) => from_io(mrb, err, call),
+        (None, Some(code)) => error_alone(mrb, code.name),
+        (None, None) => io_error(mrb, &err.to_string()),
+    }
+}
+
+/// Whether `err` names the `Errno` class `name`.
+pub(crate) fn names(err: &io::Error, name: &core::ffi::CStr) -> bool {
+    code_of(err).is_some_and(|code| code.name == name)
 }
 
 /// The `Errno` class `name` names, carrying `message` whole, as CRuby's

@@ -90,7 +90,7 @@ jobs:
       - name: Set up Rust toolchain
         uses: ./.github/actions/setup-rust
         with:
-          targets: wasm32-wasip1
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
@@ -157,7 +157,7 @@ jobs:
         with:
           name: kobako-wasm
           path: data/
-      # The pinned channel only matters for the wasm32-wasip1 guest's wasi-sdk
+      # The pinned channel only matters for the wasm32-wasip2 guest's wasi-sdk
       # lockstep (build-wasm); the host ext built here has no such tie. The file
       # ships in the gem, so retarget its channel (don't delete it — that breaks
       # the cross task's copy step) to rb-sys-dock's default `stable` toolchain,

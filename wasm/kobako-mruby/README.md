@@ -98,8 +98,10 @@ kobako_core::export_guest!(MyGuest);
 
 // Build-time pre-initialization entry: a kobako host expects the
 // canonical boot state baked into the artifact, so expose bake_boot
-// and run kobako-baker over the linked module.
-#[export_name = "wizer.initialize"]
+// and run kobako-baker over the linked component. A world exporting
+// `wizer-initialize: func()`, handed to the link with
+// `--component-type`, lifts this export into the component.
+#[export_name = "cm32p2||wizer-initialize"]
 pub extern "C" fn wizer_initialize() {
     <MyGuest as kobako_mruby::MrbGuest>::bake_boot();
 }

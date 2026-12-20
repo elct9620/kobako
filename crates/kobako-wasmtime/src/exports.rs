@@ -5,19 +5,19 @@
 //! per-invocation instance. The invocation body and the host imports
 //! running inside it both drive the guest through these handles, never
 //! by looking an export up by name. Distinct from `crate::cache` (the
-//! process-wide Engine / Module cache): this carries *which guest
+//! process-wide Engine and compiled cache): this carries *which guest
 //! function to call*, per invocation.
 
-use wasmtime::{AsContextMut, Instance as WtInstance, Memory, TypedFunc};
+use wasmtime::component::{Func, Instance, WasmList};
+use wasmtime::AsContextMut;
 
 use kobako_runtime::endpoint::INCOMPATIBLE_RUNTIME_MESSAGE;
 use kobako_runtime::error::Trap;
-use kobako_transport::abi::DOWNCALL_EXPORT;
+use kobako_transport::abi::{DOWNCALL, GUEST_INTERFACE};
 
-/// The resolved host-driven export handles. Each is `Option` because test
-/// fixtures (a minimal "ping" module) need not provide them; real
-/// `kobako.wasm` always does, and the run path surfaces a `Trap` when a
-/// handle is `None`.
+/// The resolved host-driven export handles of one instance: its downcall,
+/// kept only when it takes and answers the ABI's `list<u8>`, so one of
+/// another type is as absent as a missing one.
 ///
 /// The handles are indices into the owning Store, not borrows of the
 /// `Instance` — they stay valid for the Store's lifetime, which is why
@@ -25,34 +25,21 @@ use kobako_transport::abi::DOWNCALL_EXPORT;
 /// own data for the host imports to reach.
 #[derive(Clone)]
 pub(crate) struct Exports {
-    pub(crate) downcall: Option<TypedFunc<(u32, u32), u32>>,
-    pub(crate) realloc: Option<TypedFunc<(u32, u32, u32, u32), u32>>,
-    pub(crate) memory: Option<Memory>,
+    pub(crate) downcall: Option<Func>,
 }
 
 impl Exports {
-    /// A missing export is not an error here, because the test fixture is a
-    /// bare module; presence is enforced at invocation time.
-    pub(crate) fn resolve(instance: &WtInstance, mut ctx: impl AsContextMut) -> Self {
-        Self {
-            downcall: instance
-                .get_typed_func::<(u32, u32), u32>(&mut ctx, DOWNCALL_EXPORT)
-                .ok(),
-            realloc: instance
-                .get_typed_func::<(u32, u32, u32, u32), u32>(&mut ctx, "cabi_realloc")
-                .ok(),
-            memory: instance.get_memory(&mut ctx, "memory"),
-        }
+    pub(crate) fn resolve(instance: &Instance, mut ctx: impl AsContextMut) -> Self {
+        let downcall = instance
+            .get_export_index(&mut ctx, None, GUEST_INTERFACE)
+            .and_then(|guest| instance.get_export_index(&mut ctx, Some(&guest), DOWNCALL))
+            .and_then(|index| instance.get_func(&mut ctx, index))
+            .filter(|func| func.typed::<(&[u8],), (WasmList<u8>,)>(&ctx).is_ok());
+        Self { downcall }
     }
 }
 
-pub(crate) fn require<Params, Results>(
-    export: Option<&TypedFunc<Params, Results>>,
-) -> Result<&TypedFunc<Params, Results>, Trap>
-where
-    Params: wasmtime::WasmParams,
-    Results: wasmtime::WasmResults,
-{
+pub(crate) fn require<T>(export: Option<&T>) -> Result<&T, Trap> {
     export.ok_or_else(|| Trap::Other(INCOMPATIBLE_RUNTIME_MESSAGE.to_string()))
 }
 
@@ -63,23 +50,67 @@ mod tests {
     //! `resolve` finds what it looks up — an extra entry point would pass
     //! every lookup. A missing binary is a hard failure under
     //! CI (which always builds it) and a silent skip locally.
+    use std::ops::Range;
     use std::path::Path;
 
-    use kobako_runtime::profile::Profile;
-    use kobako_transport::abi::DOWNCALL_EXPORT;
-    use wasmtime::{ExternType, Store};
+    use kobako_transport::abi::{DOWNCALL, GUEST_INTERFACE};
+    use wasmparser::{ExternalKind, Parser, Payload};
+    use wasmtime::component::types::ComponentItem;
+    use wasmtime::{Linker, Module, Store};
 
-    use crate::cache::{load_engine, load_module};
-    use crate::config::Config;
+    use crate::cache::{load_compiled, load_engine};
     use crate::guest_binary;
-    use crate::imports;
-    use crate::invocation::Invocation;
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
-    use crate::wasi::Wasi;
 
     const WASM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/kobako.wasm");
 
-    const ABI_EXPORTS: [&str; 2] = ["cabi_realloc", DOWNCALL_EXPORT];
+    /// The Canonical ABI's allocator, which the Guest Binary's own core
+    /// module exports for the host to lower a list into.
+    const REALLOC: &str = "cabi_realloc";
+
+    /// The bundled Guest Binary's bytes, or `None` where it is not built.
+    fn guest_binary() -> Option<Vec<u8>> {
+        let path = Path::new(WASM);
+        guest_binary::built(path.exists(), "data/kobako.wasm")
+            .then(|| std::fs::read(path).expect("the Guest Binary must read"))
+    }
+
+    /// The core module inside the component in `bytes` that exports
+    /// `name`: the Guest Binary's own code, apart from the shims the
+    /// component's link adds.
+    fn core_module_exporting<'a>(bytes: &'a [u8], name: &str) -> &'a [u8] {
+        let ranges: Vec<Range<usize>> = Parser::new(0)
+            .parse_all(bytes)
+            .filter_map(|payload| match payload.expect("the Guest Binary parses") {
+                Payload::ModuleSection {
+                    unchecked_range, ..
+                } => {
+                    let offset =
+                        |at: u64| usize::try_from(at).expect("a module lies within the bytes");
+                    Some(offset(unchecked_range.start)..offset(unchecked_range.end))
+                }
+                _ => None,
+            })
+            .collect();
+        ranges
+            .into_iter()
+            .map(|range| &bytes[range])
+            .find(|module| exports_function(module, name))
+            .unwrap_or_else(|| panic!("a core module in the Guest Binary exports {name}"))
+    }
+
+    fn exports_function(module: &[u8], name: &str) -> bool {
+        Parser::new(0)
+            .parse_all(module)
+            .any(|payload| match payload {
+                Ok(Payload::ExportSection(section)) => section.into_iter().any(|export| {
+                    export.is_ok_and(|export| {
+                        export.name == name && export.kind == ExternalKind::Func
+                    })
+                }),
+                _ => false,
+            })
+    }
 
     // @behavior RT-068
     #[test]
@@ -88,42 +119,51 @@ mod tests {
         if !guest_binary::built(path.exists(), "data/kobako.wasm") {
             return;
         }
-        let module = load_module(path).expect("the Guest Binary must load");
-
-        let mut functions: Vec<&str> = module
-            .exports()
-            .filter(|export| matches!(export.ty(), ExternType::Func(_)))
-            .map(|export| export.name())
+        let component = load_compiled(path).expect("the Guest Binary must load");
+        let engine = load_engine().expect("the engine builds");
+        let exports: Vec<(String, Vec<String>)> = component
+            .component_type()
+            .exports(engine)
+            .map(|(name, export)| {
+                let functions = match export.ty {
+                    ComponentItem::ComponentInstance(instance) => instance
+                        .exports(engine)
+                        .map(|(function, _)| function.to_string())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                (name.to_string(), functions)
+            })
             .collect();
-        functions.sort_unstable();
 
         assert_eq!(
-            functions, ABI_EXPORTS,
-            "data/kobako.wasm read through its export section must export exactly the ABI's functions"
+            exports,
+            [(GUEST_INTERFACE.to_string(), vec![DOWNCALL.to_string()])],
+            "data/kobako.wasm read through its component type must export exactly the ABI's functions"
         );
     }
 
     // @behavior RT-375
     #[test]
     fn the_guest_binary_hands_an_empty_list_no_room_and_traps_with_none_left() {
-        let path = Path::new(WASM);
-        if !guest_binary::built(path.exists(), "data/kobako.wasm") {
+        let Some(bytes) = guest_binary() else {
             return;
-        }
-        let module = load_module(path).expect("the Guest Binary must load");
-        let config = Config::for_profile(Profile::Hermetic);
-        let wasi = Wasi::for_invocation(&config, &[], None).expect("WASI context must build");
-        let mut store = Store::new(
-            load_engine().expect("shared engine must be constructible"),
-            Invocation::new(wasi),
-        );
+        };
+        let engine = load_engine().expect("shared engine must be constructible");
+        let module = Module::new(engine, core_module_exporting(&bytes, REALLOC))
+            .expect("the Guest Binary's core module must compile");
+        let mut store = Store::new(engine, ());
         store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
-        let instance = imports::linker()
-            .expect("host imports must link")
+        // The allocator reaches no import, as `RT-397` sets, so each may trap.
+        let mut linker = Linker::new(engine);
+        linker
+            .define_unknown_imports_as_traps(&module)
+            .expect("each import must take a trap");
+        let instance = linker
             .instantiate(&mut store, &module)
-            .expect("the Guest Binary must instantiate");
+            .expect("the Guest Binary's core module must instantiate");
         let realloc = instance
-            .get_typed_func::<(i32, i32, i32, i32), i32>(&mut store, "cabi_realloc")
+            .get_typed_func::<(i32, i32, i32, i32), i32>(&mut store, REALLOC)
             .expect("the Guest Binary exports cabi_realloc");
         let empty = [
             realloc.call(&mut store, (0, 0, 4, 0)).ok(),
@@ -149,7 +189,7 @@ mod tests {
     /// What the export `name` of the module in `bytes` can reach through its
     /// direct calls.
     fn reach_of(bytes: &[u8], name: &str) -> Reach {
-        use wasmparser::{ExternalKind, Operator, Parser, Payload, TypeRef};
+        use wasmparser::{Operator, TypeRef};
 
         let (mut imports, mut start) = (Vec::new(), None);
         let mut bodies: Vec<(Vec<u32>, bool)> = Vec::new();
@@ -214,14 +254,12 @@ mod tests {
     // @behavior RT-397
     #[test]
     fn the_guest_binarys_allocator_calls_into_no_host_import() {
-        let path = Path::new(WASM);
-        if !guest_binary::built(path.exists(), "data/kobako.wasm") {
+        let Some(bytes) = guest_binary() else {
             return;
-        }
-        let bytes = std::fs::read(path).expect("the Guest Binary must read");
+        };
 
         assert_eq!(
-            reach_of(&bytes, "cabi_realloc"),
+            reach_of(core_module_exporting(&bytes, REALLOC), REALLOC),
             Reach::default(),
             "cabi_realloc in data/kobako.wasm, followed through its calls, must reach no host \
              import and no call through the function table"

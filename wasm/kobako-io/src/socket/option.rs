@@ -1,7 +1,9 @@
 //! `BasicSocket#setsockopt`, `#getsockopt`, and `Socket::Option`, as CRuby's
-//! `ext/socket` reads a level, a name, and a value. An option reaches the host
-//! only as the WASI call that stands for it; one WASI has no call for answers
-//! `Errno::ENOPROTOOPT`, as Linux answers an option it does not know.
+//! `ext/socket` reads a level, a name, and a value. An option the guest
+//! names reaches wasi-libc's; one it does not answers `Errno::ENOPROTOOPT`,
+//! as Linux answers an option it does not know.
+
+use std::os::fd::RawFd;
 
 use beni::prelude::*;
 use beni::{
@@ -9,12 +11,9 @@ use beni::{
 };
 
 use super::basic::open_socket_of;
-use super::{family_of, name_of, socket_error, to_error, Constants, Family, AF_INET, AF_INET6};
+use super::{family_of, name_of, socket_error, sys, Constants, Family, AF_INET, AF_INET6};
 use crate::convert::string_bytes_of;
 use crate::errno;
-use crate::wasi::wasi::sockets::network::ErrorCode;
-use crate::wasi::wasi::sockets::tcp::TcpSocket;
-use crate::wasi::wasi::sockets::udp::UdpSocket;
 
 // Linux's numbers for the levels and options the guest names.
 const IPPROTO_IP: i32 = 0;
@@ -31,11 +30,9 @@ const TCP_KEEPCNT: i32 = 6;
 
 /// Linux's ceilings on the keepalive options, `MAX_TCP_KEEPIDLE`,
 /// `MAX_TCP_KEEPINTVL`, and `MAX_TCP_KEEPCNT`, past which it answers EINVAL.
-const MAX_TCP_KEEPIDLE: u32 = 32767;
-const MAX_TCP_KEEPINTVL: u32 = 32767;
-const MAX_TCP_KEEPCNT: u32 = 127;
-
-const NANOS_PER_SEC: u64 = 1_000_000_000;
+const MAX_TCP_KEEPIDLE: i32 = 32767;
+const MAX_TCP_KEEPINTVL: i32 = 32767;
+const MAX_TCP_KEEPCNT: i32 = 127;
 
 /// One protocol level and the options CRuby names at it, each also spelled
 /// with the level's option prefix before it.
@@ -263,26 +260,21 @@ fn socket_setsockopt(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, E
         let optname = optname_of(mrb, level, args[1])?;
         (level, optname, data_of(mrb, args[2])?)
     };
-    let int = int_of(mrb, (level, socket.kind().1), &data)?;
-    let option = (level, optname);
-    socket
-        .set_option(mrb, option, int)?
+    let protocol = socket.kind().1;
+    let int = int_of(mrb, (level, protocol), &data)?;
+    set_option(socket.fd(mrb)?, protocol, (level, optname), int)
         .map(|()| 0.into_value(mrb))
         .map_err(|refusal| refusal.into_error(mrb, level, Call::Set))
 }
 
-/// Why a socket answered no option: WASI's error, an option WASI has no call
-/// for, or a level the socket's protocol does not take.
-pub(super) enum Refusal {
-    Wasi(ErrorCode),
+/// Why a socket answered no option: the `errno` wasi-libc set, a value
+/// Linux refuses, an option the socket's protocol does not take, or a level
+/// it does not take.
+enum Refusal {
+    Os(std::io::Error),
+    Invalid,
     Unknown,
     Unsupported,
-}
-
-impl From<ErrorCode> for Refusal {
-    fn from(code: ErrorCode) -> Self {
-        Self::Wasi(code)
-    }
 }
 
 impl Refusal {
@@ -294,7 +286,8 @@ impl Refusal {
         let known = LEVELS.iter().any(|entry| entry.number == level);
         let name = call.name();
         match (self, call) {
-            (Self::Wasi(code), _) => to_error(mrb, code, name),
+            (Self::Os(err), _) => errno::from_io(mrb, &err, name),
+            (Self::Invalid, _) => errno::error_by_name(mrb, c"EINVAL", name),
             (_, Call::Set) => errno::error_by_name(mrb, c"ENOPROTOOPT", name),
             (Self::Unknown, Call::Get) if known => errno::error_by_name(mrb, c"ENOPROTOOPT", name),
             (Self::Unknown | Self::Unsupported, Call::Get) => {
@@ -321,184 +314,85 @@ impl Call {
 }
 
 /// A buffer size as Linux reads one, unsigned, and as WASI takes it, never
-/// zero: Linux keeps its least for zero, which one byte also asks for.
-fn to_buffer_size(int: i32) -> u64 {
-    u64::from(int.cast_unsigned()).max(1)
+/// zero: Linux keeps its least for zero, which one byte also asks for. A size
+/// past an `int` asks for the most, as the host bounds every size.
+fn to_buffer_size(int: i32) -> i32 {
+    i32::try_from(int.cast_unsigned().max(1)).unwrap_or(i32::MAX)
 }
 
 /// A hop limit as `do_ip_setsockopt` takes `IP_TTL`: -1 for Linux's default,
 /// or 1 to 255.
-fn to_hop_limit(int: i32) -> Result<u8, Refusal> {
+fn to_hop_limit(int: i32) -> Result<i32, Refusal> {
     match int {
         -1 => Ok(64),
-        1..=255 => Ok(u8::try_from(int).expect("within u8")),
-        _ => Err(ErrorCode::InvalidArgument.into()),
+        1..=255 => Ok(int),
+        _ => Err(Refusal::Invalid),
+    }
+}
+
+/// `int` within 1 to `max`, as Linux takes a TCP keepalive time or count.
+fn within(int: i32, max: i32) -> Result<i32, Refusal> {
+    match int {
+        1.. if int <= max => Ok(int),
+        _ => Err(Refusal::Invalid),
     }
 }
 
 /// A buffer size as Linux reads it back, twice what WASI answers.
-fn to_read_back_size(size: u64) -> i32 {
-    i32::try_from(size.saturating_mul(2)).unwrap_or(i32::MAX)
+fn to_read_back_size(size: i32) -> i32 {
+    size.saturating_mul(2)
 }
 
-/// The socket- and IP-level options every inet socket takes, as Linux's
-/// `sk_setsockopt` and `ip_setsockopt` answer them beneath each protocol.
-trait InetOptions {
-    fn receive_buffer_size(&self) -> Result<u64, ErrorCode>;
-    fn set_receive_buffer_size(&self, size: u64) -> Result<(), ErrorCode>;
-    fn send_buffer_size(&self) -> Result<u64, ErrorCode>;
-    fn set_send_buffer_size(&self, size: u64) -> Result<(), ErrorCode>;
-    fn hop_limit(&self) -> Result<u8, ErrorCode>;
-    fn set_hop_limit(&self, limit: u8) -> Result<(), ErrorCode>;
-}
-
-impl InetOptions for TcpSocket {
-    fn receive_buffer_size(&self) -> Result<u64, ErrorCode> {
-        TcpSocket::receive_buffer_size(self)
-    }
-    fn set_receive_buffer_size(&self, size: u64) -> Result<(), ErrorCode> {
-        TcpSocket::set_receive_buffer_size(self, size)
-    }
-    fn send_buffer_size(&self) -> Result<u64, ErrorCode> {
-        TcpSocket::send_buffer_size(self)
-    }
-    fn set_send_buffer_size(&self, size: u64) -> Result<(), ErrorCode> {
-        TcpSocket::set_send_buffer_size(self, size)
-    }
-    fn hop_limit(&self) -> Result<u8, ErrorCode> {
-        TcpSocket::hop_limit(self)
-    }
-    fn set_hop_limit(&self, limit: u8) -> Result<(), ErrorCode> {
-        TcpSocket::set_hop_limit(self, limit)
+/// Whether a socket of `protocol` takes the option `(level, optname)`: the
+/// socket- and IP-level options every inet socket takes, as Linux's
+/// `sk_setsockopt` and `ip_setsockopt` answer them beneath each protocol,
+/// and TCP's own on a TCP socket.
+fn takes(protocol: i32, option: (i32, i32)) -> bool {
+    match option {
+        (SOL_SOCKET, SO_RCVBUF | SO_SNDBUF) | (IPPROTO_IP, IP_TTL) => true,
+        (SOL_SOCKET, SO_KEEPALIVE)
+        | (IPPROTO_TCP, TCP_NODELAY | TCP_KEEPIDLE | TCP_KEEPINTVL | TCP_KEEPCNT) => {
+            protocol == IPPROTO_TCP
+        }
+        _ => false,
     }
 }
 
-impl InetOptions for UdpSocket {
-    fn receive_buffer_size(&self) -> Result<u64, ErrorCode> {
-        UdpSocket::receive_buffer_size(self)
+/// Set the option `(level, optname)` of the socket `fd` numbers to `int`, as
+/// Linux's `setsockopt(2)` reads it, through wasi-libc's. An option the
+/// socket's protocol does not take raises ENOPROTOOPT, as `udp_setsockopt`
+/// hands a TCP one to `ip_setsockopt`.
+fn set_option(fd: RawFd, protocol: i32, option: (i32, i32), int: i32) -> Result<(), Refusal> {
+    if !takes(protocol, option) {
+        return Err(Refusal::Unknown);
     }
-    fn set_receive_buffer_size(&self, size: u64) -> Result<(), ErrorCode> {
-        UdpSocket::set_receive_buffer_size(self, size)
-    }
-    fn send_buffer_size(&self) -> Result<u64, ErrorCode> {
-        UdpSocket::send_buffer_size(self)
-    }
-    fn set_send_buffer_size(&self, size: u64) -> Result<(), ErrorCode> {
-        UdpSocket::set_send_buffer_size(self, size)
-    }
-    fn hop_limit(&self) -> Result<u8, ErrorCode> {
-        self.unicast_hop_limit()
-    }
-    fn set_hop_limit(&self, limit: u8) -> Result<(), ErrorCode> {
-        self.set_unicast_hop_limit(limit)
-    }
-}
-
-/// Set a socket- or IP-level option of `socket` to `int`; `None` for one
-/// its protocol answers itself.
-fn set_inet_option(
-    socket: &impl InetOptions,
-    option: (i32, i32),
-    int: i32,
-) -> Option<Result<(), Refusal>> {
-    let set = match option {
-        (SOL_SOCKET, SO_RCVBUF) => socket.set_receive_buffer_size(to_buffer_size(int)),
-        (SOL_SOCKET, SO_SNDBUF) => socket.set_send_buffer_size(to_buffer_size(int)),
-        (IPPROTO_IP, IP_TTL) => match to_hop_limit(int) {
-            Ok(limit) => socket.set_hop_limit(limit),
-            Err(refusal) => return Some(Err(refusal)),
-        },
-        _ => return None,
+    let int = match option {
+        (SOL_SOCKET, SO_RCVBUF | SO_SNDBUF) => to_buffer_size(int),
+        (IPPROTO_IP, IP_TTL) => to_hop_limit(int)?,
+        (IPPROTO_TCP, TCP_KEEPIDLE) => within(int, MAX_TCP_KEEPIDLE)?,
+        (IPPROTO_TCP, TCP_KEEPINTVL) => within(int, MAX_TCP_KEEPINTVL)?,
+        (IPPROTO_TCP, TCP_KEEPCNT) => within(int, MAX_TCP_KEEPCNT)?,
+        _ => int,
     };
-    Some(set.map_err(Refusal::from))
+    sys::set_option(fd, option, int).map_err(Refusal::Os)
 }
 
-/// What a socket- or IP-level option of `socket` reads; `None` for one its
-/// protocol answers itself.
-fn inet_option(socket: &impl InetOptions, option: (i32, i32)) -> Option<Result<i32, Refusal>> {
-    let read = match option {
+/// What the option `(level, optname)` of the socket `fd` numbers reads, as
+/// Linux's `getsockopt(2)` answers it, through wasi-libc's. A TCP option on a
+/// UDP socket raises ENOTSUP, as Linux answers `getsockopt` at a level UDP
+/// does not take.
+fn option_of(fd: RawFd, protocol: i32, option: (i32, i32)) -> Result<i32, Refusal> {
+    match option {
+        _ if takes(protocol, option) => {}
+        (IPPROTO_TCP, _) if protocol != IPPROTO_TCP => return Err(Refusal::Unsupported),
+        _ => return Err(Refusal::Unknown),
+    }
+    let value = sys::option(fd, option).map_err(Refusal::Os)?;
+    Ok(match option {
         // WASI reads back the size asked for; Linux reads the doubled one.
-        (SOL_SOCKET, SO_RCVBUF) => socket.receive_buffer_size().map(to_read_back_size),
-        (SOL_SOCKET, SO_SNDBUF) => socket.send_buffer_size().map(to_read_back_size),
-        (IPPROTO_IP, IP_TTL) => socket.hop_limit().map(i32::from),
-        _ => return None,
-    };
-    Some(read.map_err(Refusal::from))
-}
-
-/// Set the option `(level, optname)` of a TCP socket to `int`, as Linux's
-/// `setsockopt(2)` reads it.
-pub(super) fn set_tcp_option(
-    socket: &TcpSocket,
-    option: (i32, i32),
-    int: i32,
-) -> Result<(), Refusal> {
-    if let Some(set) = set_inet_option(socket, option, int) {
-        return set;
-    }
-    let set = match option {
-        (SOL_SOCKET, SO_KEEPALIVE) => socket.set_keep_alive_enabled(int != 0),
-        (IPPROTO_TCP, TCP_KEEPIDLE) => {
-            socket.set_keep_alive_idle_time(to_nanos(int, MAX_TCP_KEEPIDLE)?)
-        }
-        (IPPROTO_TCP, TCP_KEEPINTVL) => {
-            socket.set_keep_alive_interval(to_nanos(int, MAX_TCP_KEEPINTVL)?)
-        }
-        (IPPROTO_TCP, TCP_KEEPCNT) => match u32::try_from(int) {
-            Ok(count @ 1..=MAX_TCP_KEEPCNT) => socket.set_keep_alive_count(count),
-            _ => Err(ErrorCode::InvalidArgument),
-        },
-        _ => return Err(Refusal::Unknown),
-    };
-    Ok(set?)
-}
-
-/// `secs` as WASI's nanoseconds, within 1 to `max` as Linux takes a TCP
-/// keepalive time, else `invalid-argument`, which reads EINVAL.
-fn to_nanos(secs: i32, max: u32) -> Result<u64, Refusal> {
-    match u32::try_from(secs) {
-        Ok(secs @ 1..) if secs <= max => Ok(u64::from(secs) * NANOS_PER_SEC),
-        _ => Err(ErrorCode::InvalidArgument.into()),
-    }
-}
-
-/// What the option `(level, optname)` of a TCP socket reads, as Linux's
-/// `getsockopt(2)` answers it.
-pub(super) fn tcp_option(socket: &TcpSocket, option: (i32, i32)) -> Result<i32, Refusal> {
-    if let Some(read) = inet_option(socket, option) {
-        return read;
-    }
-    let secs = |nanos: u64| i32::try_from(nanos / NANOS_PER_SEC).unwrap_or(i32::MAX);
-    let read = match option {
-        (SOL_SOCKET, SO_KEEPALIVE) => socket.keep_alive_enabled().map(i32::from),
-        (IPPROTO_TCP, TCP_KEEPIDLE) => socket.keep_alive_idle_time().map(secs),
-        (IPPROTO_TCP, TCP_KEEPINTVL) => socket.keep_alive_interval().map(secs),
-        (IPPROTO_TCP, TCP_KEEPCNT) => socket
-            .keep_alive_count()
-            .map(|count| i32::try_from(count).unwrap_or(i32::MAX)),
-        _ => return Err(Refusal::Unknown),
-    };
-    Ok(read?)
-}
-
-/// Set the option `(level, optname)` of a UDP socket to `int`. A TCP option
-/// raises ENOPROTOOPT, as `udp_setsockopt` hands it to `ip_setsockopt`.
-pub(super) fn set_udp_option(
-    socket: &UdpSocket,
-    option: (i32, i32),
-    int: i32,
-) -> Result<(), Refusal> {
-    set_inet_option(socket, option, int).unwrap_or(Err(Refusal::Unknown))
-}
-
-/// What the option `(level, optname)` of a UDP socket reads. A TCP option
-/// raises ENOTSUP, as Linux answers `getsockopt` at a level UDP does not take.
-pub(super) fn udp_option(socket: &UdpSocket, option: (i32, i32)) -> Result<i32, Refusal> {
-    match (inet_option(socket, option), option) {
-        (Some(read), _) => read,
-        (None, (IPPROTO_TCP, _)) => Err(Refusal::Unsupported),
-        (None, _) => Err(Refusal::Unknown),
-    }
+        (SOL_SOCKET, SO_RCVBUF | SO_SNDBUF) => to_read_back_size(value),
+        _ => value,
+    })
 }
 
 /// `getsockopt(level, optname)`, answering a `Socket::Option` holding the
@@ -512,7 +406,7 @@ fn socket_getsockopt(
     let socket = open_socket_of(mrb, self_)?;
     let level = level_of(mrb, level)?;
     let optname = optname_of(mrb, level, optname)?;
-    let read = socket.option_of(mrb, (level, optname))?;
+    let read = option_of(socket.fd(mrb)?, socket.kind().1, (level, optname));
     let value = read.map_err(|refusal| refusal.into_error(mrb, level, Call::Get))?;
     let option = SockOption {
         family: AF_INET,

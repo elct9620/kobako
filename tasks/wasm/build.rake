@@ -11,8 +11,8 @@
 #   * `rake wasm:clean` — removes every Guest Binary variant and the wasm
 #                         crate's `target/` cache directory.
 #
-# The pure default and the two regexp variants share one GuestBuilder,
-# parameterised by cargo features and output path. The host test and
+# The default and every variant share one GuestBuilder, parameterised by
+# cargo features and output path. The host test and
 # coverage tasks live in tasks/wasm/check.rake; shared helpers (paths,
 # cargo env) in tasks/support/wasm.rb.
 

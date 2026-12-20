@@ -4,6 +4,7 @@ require "json"
 
 require_relative "build"
 require_relative "driver"
+require_relative "fingerprint"
 require_relative "gate"
 require_relative "merge"
 
@@ -22,9 +23,10 @@ module Kobako
       # given and holds one; the method records +ref+, so a rerun is
       # judged against the same.
       def session(ref, rows: nil)
+        stored = (stored(ref) if ref)
+        refuse(Fingerprint.collect, stored["fingerprint"]) if stored
         result = Driver.new(roots: { "current" => Build.current }, rows: rows).call
         result = result.merge("method" => result["method"].merge("baseline" => ref))
-        stored = (stored(ref) if ref)
         stored ? attach(result, stored) : result
       end
 
@@ -37,7 +39,6 @@ module Kobako
       # +result+, measured on the current version alone, with +stored+'s
       # current side as its previous one and each row judged against it.
       def attach(result, stored)
-        refuse(result, stored)
         gated = result["gated"] && stored["gated"]
         rows = stored["rows"].to_h { |row| [row["id"], row["current"]] }
         result.merge("versions" => versions(result, stored), "gated" => gated,
@@ -51,8 +52,10 @@ module Kobako
                   "note" => Gate.note(previous, row["current"]))
       end
 
-      def refuse(result, stored)
-        changed = Merge::MACHINE.reject { |key| result["fingerprint"][key] == stored["fingerprint"][key] }
+      # Refuse a stored result whose machine is not this one's, +fingerprint+,
+      # before a session measures anything it could not be judged against.
+      def refuse(fingerprint, stored)
+        changed = Merge::MACHINE.reject { |key| fingerprint[key] == stored[key] }
         return if changed.empty?
 
         raise "the stored result ran with another #{changed.join(", ")}; " \

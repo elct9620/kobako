@@ -28,12 +28,36 @@ class KobakoBenchBaselineTest < Minitest::Test
   end
 
   def test_a_stored_result_from_another_machine_is_refused
-    error = assert_raises(RuntimeError) do
-      BASELINE.attach(result("0.34.0", []), result("0.33.0", [], fingerprint: MACHINE.merge("ruby" => "ruby 3.5")))
-    end
+    error = assert_raises(RuntimeError) { BASELINE.refuse(MACHINE, MACHINE.merge("ruby" => "ruby 3.5")) }
 
     assert_match(/another ruby; rake bench:ab/, error.message,
                  "a stored result from another machine must be refused and the side-by-side run named")
+  end
+
+  # A row the driver refuses at once, so a session that reaches the driver
+  # raises ArgumentError instead of measuring.
+  UNREGISTERED = ["smoke/missing"].freeze
+
+  def test_a_session_on_another_machine_is_refused_before_the_driver_starts
+    error = with_machine(MACHINE.merge("os" => "OtherOS 2"), stored: result("0.33.0", [])) do
+      assert_raises(RuntimeError) { BASELINE.session("v0.33.0", rows: UNREGISTERED) }
+    end
+
+    assert_match(/another os; rake bench:ab/, error.message,
+                 "Baseline.session on a machine the stored result did not run on must refuse before measuring")
+  end
+
+  # Run the block with this machine read as +fingerprint+ and every ref
+  # holding +stored+.
+  def with_machine(fingerprint, stored:)
+    collect = Kobako::Bench::Fingerprint.method(:collect)
+    stored_at = BASELINE.method(:stored)
+    Kobako::Bench::Fingerprint.define_singleton_method(:collect) { fingerprint }
+    BASELINE.define_singleton_method(:stored) { |_ref| stored }
+    yield
+  ensure
+    Kobako::Bench::Fingerprint.define_singleton_method(:collect, collect)
+    BASELINE.define_singleton_method(:stored, stored_at)
   end
 
   # Git's empty tree, which every repository holds, even a shallow clone

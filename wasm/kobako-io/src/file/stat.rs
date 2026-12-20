@@ -1,10 +1,11 @@
 //! `File::Stat`: what an entry reported when it was asked, kept from then on.
 //!
-//! It answers what a preview1 `filestat` holds and wasi-libc passes on. It
+//! It answers what a WASI `filestat` holds and wasi-libc passes on. It
 //! defines no method for the rest, so a script fails where it would otherwise
-//! read a wrong answer: wasi-libc fills in no owner or permission, a FIFO and a
-//! block device reach it as no kind at all, the guest has no `Time` to give a
-//! time in, and the host shows every entry on one device.
+//! read a wrong answer: wasi-libc fills in no owner or permission, the guest
+//! has no `Time` to give a time in, and the host shows every entry on one
+//! device. The guest asks `wasi:filesystem` for a kind wasi-libc's `stat`
+//! drops, so a FIFO reads as itself.
 
 use std::ffi::CStr;
 use std::io;
@@ -20,8 +21,10 @@ use crate::errno;
 
 // wasi-libc's `st_mode` kinds.
 const S_IFMT: u32 = 0xf000;
+const S_IFIFO: u32 = 0x1000;
 const S_IFCHR: u32 = 0x2000;
 const S_IFDIR: u32 = 0x4000;
+const S_IFBLK: u32 = 0x6000;
 const S_IFREG: u32 = 0x8000;
 const S_IFLNK: u32 = 0xa000;
 const S_IFSOCK: u32 = 0xc000;
@@ -47,14 +50,16 @@ impl Stat {
         self.mode & S_IFMT == kind
     }
 
-    /// `File::Stat#ftype`'s name for the kind, which reads `"unknown"` for a
-    /// FIFO and a block device, as no kind reaches wasi-libc for either.
+    /// `File::Stat#ftype`'s name for the kind, which reads `"unknown"` where
+    /// none reaches the guest.
     fn ftype(self) -> &'static str {
         match self.mode & S_IFMT {
             S_IFREG => "file",
             S_IFDIR => "directory",
             S_IFLNK => "link",
             S_IFCHR => "characterSpecial",
+            S_IFBLK => "blockSpecial",
+            S_IFIFO => "fifo",
             S_IFSOCK => "socket",
             _ => "unknown",
         }
@@ -136,11 +141,49 @@ mod raw {
     pub(super) fn stat(path: &CStr) -> io::Result<Stat> {
         // SAFETY: `path` is NUL-terminated and `buf` is as large as `stat` writes.
         report_from(|buf| unsafe { c_stat(path.as_ptr(), buf) })
+            .map(|stat| dropped_kind::fill(stat, path, true))
     }
 
     pub(super) fn lstat(path: &CStr) -> io::Result<Stat> {
         // SAFETY: `path` is NUL-terminated and `buf` is as large as `lstat` writes.
         report_from(|buf| unsafe { c_lstat(path.as_ptr(), buf) })
+            .map(|stat| dropped_kind::fill(stat, path, false))
+    }
+
+    /// The kind WASI 0.2 names for an entry wasi-libc's `stat` reports with
+    /// none, as its `stat` has no case for a FIFO though `wasi:filesystem`
+    /// names one; the guest asks the root preopen for it itself.
+    mod dropped_kind {
+        use std::ffi::CStr;
+
+        use crate::wasi::wasi::filesystem::preopens::get_directories;
+        use crate::wasi::wasi::filesystem::types::{DescriptorType, PathFlags};
+
+        use super::super::{Stat, S_IFIFO, S_IFMT};
+
+        pub(super) fn fill(mut stat: Stat, path: &CStr, follow: bool) -> Stat {
+            if stat.mode & S_IFMT == 0 && named_fifo(path, follow) == Some(true) {
+                stat.mode |= S_IFIFO;
+            }
+            stat
+        }
+
+        /// Whether `path`, resolved from the working directory, names a
+        /// FIFO, a link followed when `follow` asks.
+        fn named_fifo(path: &CStr, follow: bool) -> Option<bool> {
+            let path = std::path::absolute(path.to_str().ok()?).ok()?;
+            let beneath_root = path.to_str()?.trim_start_matches('/');
+            let (root, _) = get_directories()
+                .into_iter()
+                .find(|(_, name)| name == "/")?;
+            let flags = if follow {
+                PathFlags::SYMLINK_FOLLOW
+            } else {
+                PathFlags::empty()
+            };
+            let stat = root.stat_at(flags, beneath_root).ok()?;
+            Some(stat.type_ == DescriptorType::Fifo)
+        }
     }
 
     pub(super) fn fstat(fd: i32) -> io::Result<Stat> {
@@ -218,6 +261,8 @@ pub(super) fn init(mrb: &Mrb, file: RClass) -> Result<(), Error> {
     stat.define_method(mrb, c"directory?", beni::method!(stat_directory_p, 0))?;
     stat.define_method(mrb, c"symlink?", beni::method!(stat_symlink_p, 0))?;
     stat.define_method(mrb, c"chardev?", beni::method!(stat_chardev_p, 0))?;
+    stat.define_method(mrb, c"blockdev?", beni::method!(stat_blockdev_p, 0))?;
+    stat.define_method(mrb, c"pipe?", beni::method!(stat_pipe_p, 0))?;
     stat.define_method(mrb, c"socket?", beni::method!(stat_socket_p, 0))?;
     // CRuby orders and equates reports by their modified time, which a guest
     // without `Time` cannot read, so the comparisons every object inherits go
@@ -319,6 +364,14 @@ fn stat_symlink_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
 
 fn stat_chardev_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     Ok(Stat::of(mrb, self_)?.is(S_IFCHR))
+}
+
+fn stat_pipe_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
+    Ok(Stat::of(mrb, self_)?.is(S_IFIFO))
+}
+
+fn stat_blockdev_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
+    Ok(Stat::of(mrb, self_)?.is(S_IFBLK))
 }
 
 fn stat_socket_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {

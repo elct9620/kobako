@@ -65,7 +65,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           components: clippy
-          targets: wasm32-wasip1
+          targets: wasm32-wasip2
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -80,13 +80,13 @@ jobs:
         run: |
           cargo clippy --manifest-path wasm/Cargo.toml --workspace --all-targets -- -D warnings
           cargo clippy --manifest-path wasm/kobako-baker/Cargo.toml --all-targets -- -D warnings
-      - name: cargo clippy (wasm/, wasm32-wasip1)
+      - name: cargo clippy (wasm/, wasm32-wasip2)
         # beni-sys requires the mruby archive paths explicitly on cross
         # targets; the guest's checks above staged them.
         env:
-          MRUBY_LIB_DIR: ${{ github.workspace }}/vendor/mruby/build/wasi/lib
+          MRUBY_LIB_DIR: ${{ github.workspace }}/vendor/mruby/build/wasip2/lib
           WASI_SDK_PATH: ${{ github.workspace }}/vendor/wasi-sdk
-        run: cargo clippy --manifest-path wasm/Cargo.toml --workspace --target wasm32-wasip1 -- -D warnings
+        run: cargo clippy --manifest-path wasm/Cargo.toml --workspace --target wasm32-wasip2 -- -D warnings
       - name: cargo doc (wasm/ and the baker, private items)
         env:
           RUSTDOCFLAGS: -D warnings
@@ -97,7 +97,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kobako-wasm
-          path: data/*.wasm
+          path: |
+            data/*.wasm
           retention-days: 1
           if-no-files-found: error
 

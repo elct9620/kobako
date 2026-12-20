@@ -285,13 +285,9 @@ fn io_initialize_copy(mrb: &Mrb, self_: RTypedData, orig: Value) -> Result<Value
 }
 
 /// Every byte goes out, however many writes it takes, and a failed write
-/// raises the `Errno` it names, as CRuby's does. A captured output past its
-/// cap answers EIO, as wasmtime-wasi's capped pipe does, which surfaces as a
-/// short return value instead, so a script outlives its cap; the total
-/// leaves out the write that crossed it.
+/// raises the `Errno` it names, as CRuby's does, a captured output past its
+/// cap included.
 fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    /// wasi-libc's `EIO`.
-    const EIO: i32 = 29;
     // The construction-time allowlist in `io_initialize` is not
     // self-enforcing: a copy keeps the descriptor after the original
     // closes it. Re-validate where the fd reaches a syscall, so the
@@ -321,9 +317,6 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             };
             let Ok(n) = usize::try_from(n) else {
                 let err = std::io::Error::last_os_error();
-                if descriptors::is_stdout_or_stderr(fd) && err.raw_os_error() == Some(EIO) {
-                    break;
-                }
                 let label = crate::stream::label_of(mrb, self_);
                 return Err(errno::from_transfer(mrb, &err, &label, "writing"));
             };
@@ -341,7 +334,7 @@ unsafe extern "C" {
     /// wasi-libc `write(2)` syscall. Declared locally because this
     /// is a libc concern, not a mruby concern — keeping it out of
     /// the wrapper's surface preserves beni's mruby-only scope. The
-    /// production target (wasm32-wasip1) auto-links wasi-libc; host
+    /// production target (wasm32-wasip2) auto-links wasi-libc; host
     /// targets resolve the same POSIX symbol from their libc.
     fn write(fd: core::ffi::c_int, buf: *const core::ffi::c_void, n: usize) -> isize;
 

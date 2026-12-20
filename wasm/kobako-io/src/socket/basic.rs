@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::net::{Ipv4Addr, Shutdown};
+use std::os::fd::RawFd;
 use std::task::Poll;
 
 use beni::prelude::*;
@@ -14,14 +15,12 @@ use beni::{Error, IntoValue, Mrb, Qfalse, RClass, Symbol, Value};
 use super::address::to_sockaddr;
 use super::buffer::fill;
 use super::ip::to_addr_array;
-use super::option::Refusal;
 use super::tcp::Connection;
 use crate::convert::to_int;
 use crate::convert::{string_bytes_of, string_value_of};
 use crate::errno::argument_error;
 use crate::errno::{self, eof_error};
 use crate::io::{split_options, strbuf_length_of, would_wait, Direction};
-use crate::wasi::wasi::io::poll::Pollable;
 
 /// Whether one call waits for the socket, as Linux's `MSG_DONTWAIT` chooses
 /// for one `recvmsg` or `sendmsg`.
@@ -41,19 +40,14 @@ impl Wait {
     }
 }
 
-/// When a wait on a socket ends.
+/// When a wait on an IO ends.
 pub(crate) enum Readiness {
     Ready,
-    /// Ready once the pollable is.
-    Pending(Pollable),
+    /// Ready once `poll` finds the descriptor ready.
+    Pending(RawFd),
     /// Never ready, as a socket with no peer never reads.
     Inert,
 }
-
-/// How far above its preview2 handle a socket's `fileno` sits. A guest built
-/// for preview1 numbers its files through preview1, which never reaches this
-/// many, so no socket's number names a file.
-const SOCKET_FILENO_OFFSET: i64 = 1 << 20;
 
 /// What CRuby's `rb_io_t` keeps beside a socket: the read buffer, whose
 /// bytes come first, whether writes are sent at once, and which sides
@@ -71,9 +65,9 @@ pub(super) struct IoState {
     write_closed: Cell<bool>,
     /// `shutdown` shut the reading side, as `sk_shutdown`'s `RCV_SHUTDOWN`;
     /// a wait to read ends at once, as `tcp_poll` and `datagram_poll` report
-    /// it. The guest keeps it itself: WASI 0.2's TCP `shutdown(receive)`
-    /// discards what arrived, where Linux's `SHUT_RD` still reads it, and its
-    /// UDP names no shutdown.
+    /// it. The guest keeps it itself: wasi-libc's TCP `SHUT_RD` reaches WASI
+    /// 0.2's `shutdown(receive)`, which discards what arrived, where Linux's
+    /// still reads it, and WASI 0.2's UDP names no shutdown.
     pub(super) rcv_shut: Cell<bool>,
 }
 
@@ -152,25 +146,12 @@ pub(super) trait SocketIo {
     /// none it raises `Errno::ENOTCONN`.
     fn peer_end(&self, mrb: &Mrb) -> Result<(Ipv4Addr, u16), Error>;
 
-    /// What `option`, a level and a name, reads on the socket, as the
-    /// protocol's `getsockopt` answers it.
-    fn option_of(&self, mrb: &Mrb, option: (i32, i32)) -> Result<Result<i32, Refusal>, Error>;
-
-    /// Set `option` to `int` on the socket, as the protocol's `setsockopt`
-    /// takes it.
-    fn set_option(
-        &self,
-        mrb: &Mrb,
-        option: (i32, i32),
-        int: i32,
-    ) -> Result<Result<(), Refusal>, Error>;
-
     /// The socket's kind and protocol, as an `Addrinfo` of one of its ends
     /// carries them.
     fn kind(&self) -> (i32, i32);
 
-    /// The socket's preview2 handle.
-    fn handle(&self, mrb: &Mrb) -> Result<u32, Error>;
+    /// The descriptor wasi-libc numbers the socket by.
+    fn fd(&self, mrb: &Mrb) -> Result<RawFd, Error>;
 
     /// When a wait for the socket to read or write ends, as its `poll` would
     /// answer: a shut reading side is ready at once, as Linux's `tcp_poll`
@@ -187,7 +168,7 @@ pub(super) trait SocketIo {
     /// reading side open.
     fn protocol_readiness(&self, mrb: &Mrb, direction: Direction) -> Result<Readiness, Error>;
 
-    /// Release the socket, its streams before it.
+    /// Release the socket's descriptor.
     fn close(&self);
 
     fn is_closed(&self) -> bool;
@@ -263,7 +244,7 @@ pub(super) fn source_of<'a>(mrb: &Mrb, value: Value) -> Result<&'a dyn SocketIo,
 /// What every socket answers as an IO, as CRuby's `BasicSocket` does over its
 /// one descriptor: reads through a buffer before the socket, a position, sync,
 /// or listing it has none of answered as Linux answers each, and no copy,
-/// since WASI dups no socket.
+/// since wasi-libc dups no descriptor.
 pub(super) fn init(mrb: &Mrb, basic: RClass) -> Result<(), Error> {
     basic.define_method(mrb, c"fileno", beni::method!(socket_fileno, 0))?;
     basic.define_method(mrb, c"to_i", beni::method!(socket_fileno, 0))?;
@@ -308,9 +289,10 @@ pub(super) fn init(mrb: &Mrb, basic: RClass) -> Result<(), Error> {
     Ok(())
 }
 
-/// `fileno` answers the socket's number, above every file's.
+/// `fileno` answers the socket's descriptor, numbered from the table its
+/// files share, as Linux numbers both.
 fn socket_fileno(mrb: &Mrb, self_: Value) -> Result<i64, Error> {
-    Ok(SOCKET_FILENO_OFFSET + i64::from(source_of(mrb, self_)?.handle(mrb)?))
+    Ok(i64::from(source_of(mrb, self_)?.fd(mrb)?))
 }
 
 /// `write(*objects)` sends what the objects spell, answering how many bytes

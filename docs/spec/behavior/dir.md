@@ -322,4 +322,4 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 | --- | --- |
 | Given | a script holding as many files as its open-file cap allows, and a Mount holding a directory |
 | When | the script globs through that directory |
-| Then | the glob raises `Errno::EMFILE`, as CRuby's raises for every listing failure but a missing entry, no directory, or no permission |
+| Then | the glob raises what an open past the cap raises. CRuby's raises for every listing failure but a missing entry, no directory, or no permission |

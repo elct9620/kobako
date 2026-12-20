@@ -20,7 +20,9 @@ class TestE2EFileStatHost < Minitest::Test
   SPECIAL = <<~RUBY
     null = File.stat("/dev/null")
     socket = File.stat("/d/sock")
-    [null.chardev?, null.ftype, socket.socket?, socket.ftype, File.ftype("/d/pipe")]
+    pipe = File.stat("/d/pipe")
+    [null.chardev?, null.ftype, socket.socket?, socket.ftype, pipe.ftype, Dir.chdir("/d") { File.lstat("pipe").ftype },
+     pipe.respond_to?(:pipe?) && pipe.pipe?]
   RUBY
 
   BENEATH_A_BLOCK = <<~RUBY
@@ -52,10 +54,8 @@ class TestE2EFileStatHost < Minitest::Test
                  "must read what it points at"
   end
 
-  # CRuby reads a FIFO as +"fifo"+ and +pipe?+. Preview1 has no code for one,
-  # so the guest reads it as what it cannot tell, and defines no +pipe?+.
   # @behavior FL-048
-  def test_a_special_file_reads_as_preview1_names_it
+  def test_a_special_file_reads_as_itself
     skip "this host has no FIFOs, socket files, or /dev/null" if Gem.win_platform?
     answer = TestPaths.host_directory do |host|
       File.mkfifo(File.join(host, "pipe"))
@@ -64,8 +64,25 @@ class TestE2EFileStatHost < Minitest::Test
       end
     end
 
-    assert_equal [true, "characterSpecial", true, "socket", "unknown"], answer,
-                 "File.stat through a Bind must read a device and a socket as themselves, and a FIFO as unknown"
+    assert_equal [true, "characterSpecial", true, "socket", "fifo", "fifo", true], answer,
+                 "File.stat, and File.lstat of a relative path inside Dir.chdir, through a Bind must read a device, " \
+                 "a socket, and a FIFO as themselves"
+  end
+
+  BLOCK_DEVICE = <<~RUBY
+    stat = File.stat(%<path>p)
+    [stat.ftype, stat.blockdev?, stat.chardev?]
+  RUBY
+
+  # @behavior FL-111
+  def test_a_block_device_reads_as_itself
+    device = Dir["/dev/*"].find { |path| File.blockdev?(path) }
+    skip "this host has no block device" unless device
+    stat = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/dev", Kobako::Filesystem::Bind.new("/dev"))
+                          .eval(format(BLOCK_DEVICE, path: device))
+
+    assert_equal ["blockSpecial", true, false], stat.value,
+                 "File.stat through a Bind of #{device}, a block device, must read it as a block device"
   end
 
   # A block decides each open and each change, and leaves a stat alone, so a

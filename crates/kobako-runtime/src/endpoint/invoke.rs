@@ -1,12 +1,11 @@
-//! Per-invocation I/O between the host and the guest: it encodes the Preamble
-//! the guest takes, writes the entry's downcall into room the guest gives, and
-//! reads the Outcome the downcall answered with.
+//! Per-invocation messages between the host and the guest: it encodes the
+//! Preamble the guest takes and the entry's downcall, and decodes the Outcome
+//! the downcall answered with.
 
 use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
 
-use super::buffer::{alloc_and_write, lift_list, oversized, within_cap, WriteError};
-use super::{GuestInstance, NOT_KOBAKO_RUNTIME_MESSAGE};
-use crate::error::{InvokeError, Trap};
+use super::cap::{oversized, within_cap};
+use crate::error::Trap;
 use crate::runtime::Entry;
 
 /// The bytes the host hands the guest through its `preamble` import, held to
@@ -20,7 +19,8 @@ pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, Trap> {
         .map_err(unsendable)
 }
 
-/// The downcall `entry` is.
+/// The downcall `entry` is, held to the 16 MiB cap, so a request past it
+/// fails before the guest is called.
 pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
     let request = match entry {
         Entry::Eval { source } => Downcall::Eval(source),
@@ -34,7 +34,11 @@ pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
         // A process reads its arguments and its streams through WASI.
         Entry::Main { .. } => Downcall::Main,
     };
-    request.encode().map_err(oversized).map_err(unsendable)
+    request
+        .encode()
+        .map_err(oversized)
+        .and_then(within_cap)
+        .map_err(unsendable)
 }
 
 /// The downcall that asks the guest to compile its Preamble.
@@ -51,31 +55,11 @@ fn unsendable(message: &str) -> Trap {
     Trap::Other(message.to_owned())
 }
 
-/// Write a request into room the guest gives, answering where. A missing
-/// allocator, or one that traps for want of room, is a `Trap`.
-pub fn write_request<G: GuestInstance>(
-    guest: &mut G,
-    envelope: &[u8],
-) -> Result<(u32, u32), InvokeError> {
-    let trap = |message: String| -> InvokeError { Trap::Other(message).into() };
-    alloc_and_write(guest, envelope).map_err(|err| match err {
-        WriteError::Refused(message) => trap(message.to_string()),
-        WriteError::Trapped(e) => guest
-            .trap_of(&e)
-            .in_step("could not allocate input buffer")
-            .into(),
-        WriteError::OutOfBounds => {
-            trap("the input buffer lies outside the Sandbox's memory".to_string())
-        }
-    })
-}
-
 /// A guest that answered without an Outcome the envelope can frame — an
 /// empty answer included — has nothing left to attribute, so it is a
 /// `Trap` like every other way of failing to read the result.
-pub fn read_outcome<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<Outcome, Trap> {
-    let bytes = read_answer(guest, ret, "result")?;
-    Outcome::decode(&bytes).map_err(|_| {
+pub fn read_outcome(bytes: &[u8]) -> Result<Outcome, Trap> {
+    Outcome::decode(bytes).map_err(|_| {
         Trap::Other(
             if bytes.is_empty() {
                 "Sandbox exited without producing a result"
@@ -87,25 +71,11 @@ pub fn read_outcome<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<Outcome
     })
 }
 
-/// Held to the same 16 MiB bound as an Outcome; an answer that does not
-/// frame is a `Trap` the caller treats like any other failed compile.
-pub fn read_compile_reply<G: GuestInstance>(guest: &mut G, ret: u32) -> Result<CompileReply, Trap> {
-    let bytes = read_answer(guest, ret, "result")?;
-    CompileReply::decode(&bytes)
+/// A compile answer that does not frame is a `Trap` the caller treats like
+/// any other failed compile.
+pub fn read_compile_reply(bytes: &[u8]) -> Result<CompileReply, Trap> {
+    CompileReply::decode(bytes)
         .map_err(|_| Trap::Other("Sandbox produced an unrecognised compile answer".to_string()))
-}
-
-/// The guest's `what` the return area at `ret` names, or the trap of one the
-/// host cannot read.
-pub(super) fn read_answer<G: GuestInstance>(
-    guest: &mut G,
-    ret: u32,
-    what: &str,
-) -> Result<Vec<u8>, Trap> {
-    let memory = guest
-        .memory()
-        .ok_or_else(|| Trap::Other(NOT_KOBAKO_RUNTIME_MESSAGE.to_string()))?;
-    lift_list(memory, ret).map_err(|err| Trap::Other(err.reason(what)))
 }
 
 /// What a compile answered, to replay in place of `preamble`'s source

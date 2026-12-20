@@ -20,7 +20,7 @@ module TestPaths
     File.expand_path(File.join(ROOT, *segments))
   end
 
-  # A built Guest Binary or other artifact under +data/+.
+  # A built Guest Binary under +data/+.
   def data(name)
     source("data", name)
   end

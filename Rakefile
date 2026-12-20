@@ -76,17 +76,30 @@ require "beni/tasks"
 
 # The mruby build: `rake beni:build` vendors the pinned
 # wasi-sdk + mruby toolchains and drives mruby's own rake against
-# build_config/wasi.rb, producing vendor/mruby/build/wasi/lib/libmruby.a
+# build_config/wasi.rb, producing vendor/mruby/build/wasip2/lib/libmruby.a
 # (+ its libmruby.flags.mak sidecar) for the Guest Binary, and the host
 # archive the guest crates' host-target unit tests link against.
 # Windows builds no Guest Binary, so it vendors no wasi-sdk and stages the
 # host archive alone; CI hands it the Guest Binaries another host built.
+# wasi-sdk 35 is the first whose WASI 0.2 libc ends a process with the
+# status it was given, through `exit-with-code`; each platform's tarball
+# has its own digest, published on the release.
 Beni::Tasks.new do
   build_config "build_config/wasi.rb"
 
+  unless Gem.win_platform?
+    toolchain "wasi-sdk" do
+      version "35.0"
+      sha256 "arm64-linux" => "9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d",
+             "arm64-macos" => "257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109",
+             "x86_64-linux" => "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72",
+             "x86_64-macos" => "6499bc021cfe4d9130505ea54e3fa2334c994db8839051fb400eefbbe55f3b52"
+    end
+  end
+
   target :host
   unless Gem.win_platform?
-    target :wasi do
+    target :wasip2 do
       toolchain "wasi-sdk"
     end
   end

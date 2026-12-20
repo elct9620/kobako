@@ -85,12 +85,13 @@ class TestE2ENetworkSocketIo < Minitest::Test
 
   # @behavior NW-097
   # @behavior NW-230
-  def test_a_reset_stream_read_raises_econnreset
+  def test_a_reset_stream_read_raises_eio
     with_resetting_peer do |port, mock|
       value = loopback_sandbox(port, network: mock).eval(format(RESET_READ, port: port)).value
 
-      assert_equal "Errno::ECONNRESET", value,
-                   "TCPSocket#read from a server that resets the connection must raise Errno::ECONNRESET"
+      assert_equal "Errno::EIO", value,
+                   "TCPSocket#read from a server that resets the connection must raise Errno::EIO, as " \
+                   "wasi-libc maps a stream failure no filesystem code names"
     end
   end
 
@@ -105,7 +106,7 @@ class TestE2ENetworkSocketIo < Minitest::Test
       e.class.to_s
     end
     [IO.select(nil, [wrapper], nil, 5)[1] == [wrapper], refused.call { IO.select([1]) },
-     refused.call { IO.select(nil, [wrapper], [5], 5) }, refused.call { IO.select([]) }]
+     refused.call { IO.select(nil, [wrapper], [5], 5) }]
   RUBY
 
   # @behavior NW-110
@@ -113,10 +114,31 @@ class TestE2ENetworkSocketIo < Minitest::Test
     with_idle_peer do |port, mock|
       value = loopback_sandbox(port, network: mock).eval(format(CONVERTED_IO, port: port)).value
 
-      assert_equal [true, "TypeError", "TypeError", "Errno::ENOTSUP"], value,
-                   "IO.select must answer an object whose to_io is a TCPSocket ready as it was given, raise " \
-                   "TypeError for an Integer in its read or error set, and raise Errno::ENOTSUP with nothing to " \
-                   "wait on and no timeout"
+      assert_equal [true, "TypeError", "TypeError"], value,
+                   "IO.select must answer an object whose to_io is a TCPSocket ready as it was given, and raise " \
+                   "TypeError for an Integer in its read or error set"
+    end
+  end
+end
+
+# E2E — IO.select with nothing to wait on and no timeout, which WASI 0.2's
+# poll refuses with a trap.
+class TestE2ENetworkSelectNothing < Minitest::Test
+  include E2eGuestHelper
+
+  SELECTS_NOTHING = <<~RUBY
+    begin
+      IO.select([])
+    rescue SystemCallError => e
+      e.class.to_s
+    end
+  RUBY
+
+  # @behavior NW-110
+  def test_io_select_of_nothing_with_no_timeout_ends_the_wait
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    assert_raises(Kobako::TrapError, "IO.select with nothing to wait on and no timeout must trap the run") do
+      sandbox.eval(SELECTS_NOTHING)
     end
   end
 end

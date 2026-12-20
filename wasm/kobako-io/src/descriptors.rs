@@ -1,5 +1,6 @@
 //! The descriptors an `IO` may stand for: the three standard streams, for
-//! the whole process, and each file this guest opened, until it closes it.
+//! the whole process, and each file or socket this guest opened, until it
+//! closes it.
 //!
 //! The record lives in guest memory, which every invocation starts from
 //! the baked image, so no invocation inherits another's. A copy of an
@@ -9,6 +10,7 @@
 //! longer reaches, as a `dup`'d descriptor never follows its number.
 
 use std::collections::BTreeMap;
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -45,9 +47,46 @@ pub(crate) fn is_reachable(fd: i32, opening: u64) -> bool {
     self::opening(fd) == Some(opening)
 }
 
-pub(crate) fn remember(fd: i32) {
+pub(crate) fn remember(fd: i32) -> u64 {
     let opening = NEXT_OPENING.fetch_add(1, Ordering::Relaxed);
     lock(&OPEN_DESCRIPTORS).insert(fd, opening);
+    opening
+}
+
+/// A socket's descriptor, numbered from the table its files share, as
+/// Linux numbers both, so an `IO` may wrap its number. An `IO` closing it
+/// first ends the opening, after which dropping this closes nothing a
+/// later file opened under the number.
+pub(crate) struct Held {
+    fd: RawFd,
+    opening: u64,
+}
+
+impl Held {
+    pub(crate) fn new(fd: OwnedFd) -> Self {
+        let fd = fd.into_raw_fd();
+        Self {
+            fd,
+            opening: remember(fd),
+        }
+    }
+}
+
+impl AsRawFd for Held {
+    fn as_raw_fd(&self) -> RawFd {
+        self.fd
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if is_reachable(self.fd, self.opening) {
+            forget(self.fd);
+            // SAFETY: the descriptor still stands for this opening, which
+            // nothing else closes now that it is forgotten.
+            drop(unsafe { OwnedFd::from_raw_fd(self.fd) });
+        }
+    }
 }
 
 /// Whether `fd` was one this guest holds, forgetting it either way.
