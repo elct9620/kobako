@@ -1150,19 +1150,22 @@ impl streams::HostInputStream for Invocation {
     }
 
     /// What the stream holds, up to `len`, once it holds something or ends:
-    /// the end as `closed`, as `read` answers it.
+    /// the end as `closed`, as `read` answers it. The wait is the one its
+    /// `subscribe` answers, so a response body's part past its timeout fails
+    /// the read as it fails a poll.
     fn blocking_read(
         &mut self,
         this: Resource<InputStream>,
         len: u64,
     ) -> Result<Vec<u8>, StreamError> {
         self.within_open(&this, |host| {
-            let stream = host.table_mut().get(&this)?.stream.clone();
+            let input = host.table_mut().get(&this)?;
+            let (stream, pollable) = (input.stream.clone(), input.pollable());
             let len = usize::try_from(len)
                 .map_or(MAX_READ_SIZE_ALLOC, |len| len.min(MAX_READ_SIZE_ALLOC));
             let mut buf = vec![0; len];
             loop {
-                host.wait_on(&stream, PollMask::IN)?;
+                host.poll_ready(vec![pollable.clone()])?;
                 match stream.read(&mut buf) {
                     Ok(0) if !buf.is_empty() => return Err(StreamError::Closed),
                     Ok(n) => {

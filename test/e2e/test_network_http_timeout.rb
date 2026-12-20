@@ -32,6 +32,35 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
     end
   end
 
+  STALLED_BODY = <<~RUBY
+    http = Net::HTTP.new("127.0.0.1", %<port>d)
+    http.read_timeout = 0.1
+    begin
+      http.get("/").body
+    rescue Net::ReadTimeout => e
+      e.class.to_s
+    end
+  RUBY
+
+  # A peer that sends 3 bytes of a 10-byte body, then holds the connection
+  # open until the guest lets it go.
+  def stall_body(peer)
+    read_head(peer)
+    peer.write("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc")
+    peer.read
+  end
+
+  # @behavior NW-293
+  def test_a_body_that_stalls_past_its_read_timeout_raises_net_read_timeout
+    answer = with_peers(method(:stall_body)) do |port, mock|
+      http_sandbox(port, timeout: 10, network: mock).eval(format(STALLED_BODY, port: port)).value
+    end
+
+    assert_equal "Net::ReadTimeout", answer,
+                 "Net::HTTP#get with read_timeout 0.1 against a server that sends 3 of a 10-byte body and " \
+                 "then stalls must raise Net::ReadTimeout, not answer the 3 bytes as a body cut short"
+  end
+
   STALLED_OPEN = <<~RUBY
     http = Net::HTTP.new("stall.test", 80)
     http.open_timeout = 0.1

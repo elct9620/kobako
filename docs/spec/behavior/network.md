@@ -3682,3 +3682,16 @@ endpoint "api.example.com", port: 443
 | Given | stream failures for a body part past its timeout, a body cut short, and a failure no exchange makes |
 | When | the guest asks `http-error-code` of each |
 | Then | they answer `connection-read-timeout`, `connection-terminated`, and none |
+
+## `NW-293` A script's Net::HTTP raises Net::ReadTimeout for a body that stalls past its read timeout
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-068` |
+| relates | `NW-119`, `NW-292` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint naming a peer that sends part of a sized body, then stalls holding the connection open |
+| When | the script reads the body with `read_timeout` set to a tenth of a second |
+| Then | it raises `Net::ReadTimeout` once the limit passes, as CRuby's does, rather than answering what arrived. The host bounds each part of the body by `read_timeout`, as it bounds the head |

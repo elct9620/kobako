@@ -23,11 +23,11 @@ use crate::socket;
 use crate::values::{ivar_get, ivar_set};
 use crate::wasi::wasi::http::outgoing_handler::handle;
 use crate::wasi::wasi::http::types::{
-    ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody, OutgoingRequest,
-    RequestOptions, Scheme,
+    http_error_code, ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody,
+    OutgoingRequest, RequestOptions, Scheme,
 };
 use crate::wasi::wasi::io::streams::{InputStream, StreamError};
-use crate::wasi::{read_within, wait_within, write_within, MAX_READ};
+use crate::wasi::{wait_within, write_within, MAX_READ};
 
 /// How much of a streamed body passes between collections.
 const BYTES_PER_COLLECTION: usize = 1 << 20;
@@ -67,8 +67,6 @@ struct Answer {
 struct UnreadBody {
     stream: Option<InputStream>,
     body: Option<IncomingBody>,
-    /// How long one chunk may take, as `read_timeout` bounds each read.
-    read_timeout: Option<Duration>,
     /// Whether the response carries a body; one that carries none answers
     /// `nil` for it, as CRuby's does.
     carried: bool,
@@ -79,25 +77,29 @@ struct UnreadBody {
 
 impl UnreadBody {
     /// The next chunk the body holds, `None` at its end; one slower than the
-    /// read timeout raises `Net::ReadTimeout`.
+    /// read timeout the host bounds it by raises `Net::ReadTimeout`.
     fn read_chunk(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
         let Some(stream) = &self.stream else {
             return Ok(None);
         };
-        match read_within(stream, MAX_READ as u64, self.read_timeout) {
-            Ok(Some(bytes)) => Ok(Some(bytes)),
-            Ok(None) => Err(net_error(mrb, c"ReadTimeout", "Net::ReadTimeout")),
+        match stream.blocking_read(MAX_READ as u64) {
+            Ok(bytes) => Ok(Some(bytes)),
             Err(StreamError::Closed) => {
                 self.finish();
                 Ok(None)
             }
-            // A body cut short: CRuby reads a sized one to what arrived, and
-            // raises `EOFError` inside chunks.
-            Err(StreamError::LastOperationFailed(_)) if self.sized => {
-                self.finish();
-                Ok(None)
+            Err(StreamError::LastOperationFailed(err)) => {
+                if let Some(ErrorCode::ConnectionReadTimeout) = http_error_code(&err) {
+                    return Err(net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"));
+                }
+                // A body cut short: CRuby reads a sized one to what arrived,
+                // and raises `EOFError` inside chunks.
+                if self.sized {
+                    self.finish();
+                    return Ok(None);
+                }
+                Err(errno::eof_error(mrb))
             }
-            Err(StreamError::LastOperationFailed(_)) => Err(errno::eof_error(mrb)),
         }
     }
 
@@ -456,8 +458,9 @@ fn timeout_of(mrb: &Mrb, self_: Value, name: &core::ffi::CStr) -> Result<Option<
 }
 
 /// How long a request may wait to open, to read, and to write. The host bounds
-/// the connect by `open_timeout` and the wait for the head by `read_timeout`,
-/// as `request-options` lets it, since only the host sees the connect apart.
+/// the connect by `open_timeout`, and the wait for the head and for each part
+/// of the body by `read_timeout`, as `request-options` lets it, since only the
+/// host sees the connect apart and tells a stalled body from one cut short.
 #[derive(Clone, Copy)]
 struct Timeouts {
     open: Option<Duration>,
@@ -474,16 +477,17 @@ impl Timeouts {
         })
     }
 
-    /// The options a request leaves with: its connect bounded by `open` and
-    /// its head by `read`.
+    /// The options a request leaves with: its connect bounded by `open`, and
+    /// its head and each part of its body by `read`.
     fn options(&self) -> RequestOptions {
         let nanos = |timeout: Option<Duration>| {
             timeout.map(|timeout| u64::try_from(timeout.as_nanos()).unwrap_or(u64::MAX))
         };
         let options = RequestOptions::new();
-        // kobako's host takes every timeout, so neither set fails.
+        // kobako's host takes every timeout, so none of the sets fails.
         let _ = options.set_connect_timeout(nanos(self.open));
         let _ = options.set_first_byte_timeout(nanos(self.read));
+        let _ = options.set_between_bytes_timeout(nanos(self.read));
         options
     }
 }
@@ -1311,7 +1315,6 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         body: UnreadBody {
             stream: Some(stream),
             body: Some(body),
-            read_timeout: parts.timeouts.read,
             carried,
             sized,
         },
