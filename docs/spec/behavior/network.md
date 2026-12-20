@@ -3586,3 +3586,39 @@ endpoint "api.example.com", port: 443
 | Given | a UDP endpoint naming a peer |
 | When | the guest asks a socket for `remote-address` unbound, bound, then streaming to the peer |
 | Then | the streaming socket answers the peer's address. Unbound and bound it answers `invalid-state`, as wasmtime-wasi answers a socket with no peer |
+
+## `NW-285` A skip discards what a read would answer
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-092` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a connected socket's input stream, whose peer sent five bytes |
+| When | the guest skips three of them, then reads |
+| Then | the skip answers three, and the read answers the last two |
+
+## `NW-286` A splice moves what one stream holds into another
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-092` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a connected socket whose peer sent three bytes |
+| When | the guest splices its input stream into its output stream, blocking, asking for more than was sent |
+| Then | it answers three, and the peer reads back the three bytes |
+
+## `NW-287` Zeroes are written as bytes are
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-073`, `NW-092` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a connected socket's output stream |
+| When | the guest writes zeroes past the permit `check-write` gave, past 4096 blocking, then three blocking |
+| Then | the first two trap, as the same bytes written would. The peer reads three zero bytes |

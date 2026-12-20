@@ -4574,3 +4574,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a core module built for preview1 |
 | When | a runtime is built over it |
 | Then | its cached artifact is named by the component it wrapped into, so a module wrapped otherwise compiles anew |
+
+## `RT-454` A pollable answers whether it is ready without waiting
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-339`, `RT-371` |
+
+| Step | Statement |
+| --- | --- |
+| Given | clocks due in a minute, at the weaker profile and at the strongest |
+| When | the guest asks each pollable whether it is ready |
+| Then | it answers at once: not ready at the weaker profile, and ready at the strongest, as a hermetic wait on a clock alone is due at once |

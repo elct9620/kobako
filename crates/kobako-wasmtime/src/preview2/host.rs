@@ -294,6 +294,42 @@ impl Invocation {
         }
     }
 
+    /// Write every byte of `contents` to `this`, waiting for room as it goes,
+    /// then until what was written has left for the host. The stream is
+    /// asked for room at least once, as wasmtime-wasi-io's is, so one closed
+    /// before a write of nothing answers so before any wait. A stream that
+    /// closed once every byte was taken answers success, as
+    /// wasmtime-wasi-io's does; a failure still answers.
+    fn write_and_flush(&mut self, this: OutputStream, contents: &[u8]) -> Result<(), StreamError> {
+        self.within_open(this, |host| {
+            let stream = host.table_mut().get(this)?.stream.clone();
+            let mut rest = contents;
+            loop {
+                host.wait_on(&stream, PollMask::OUT)?;
+                match stream.write(rest) {
+                    Ok(n) => rest = &rest[n..],
+                    Err(Errno::WouldBlock) => {}
+                    Err(err) => return Err(err.into()),
+                }
+                if rest.is_empty() {
+                    break;
+                }
+            }
+            host.drain(&stream)
+        })
+    }
+
+    /// What an output stream's pollable waits on: the stream, its flush, and
+    /// whether it closed.
+    fn output_pollable(&mut self, this: OutputStream) -> wasmtime::Result<io::Pollable> {
+        let output = self.table_mut().get(this)?;
+        Ok(io::Pollable::Output(
+            output.stream.clone(),
+            output.flushing.clone(),
+            output.closed.clone(),
+        ))
+    }
+
     /// `call` on a stream still open: one closed answers `closed`, and a call
     /// that fails or answers `closed` closes it, as `io.wit` has every
     /// operation past `last-operation-failed` answer `closed`.
@@ -1112,6 +1148,27 @@ impl IoHost for Invocation {
         })
     }
 
+    /// How many bytes `read` would answer, which it reads and discards.
+    fn streams_input_stream_skip(
+        &mut self,
+        this: InputStream,
+        len: u64,
+    ) -> Result<u64, StreamError> {
+        self.streams_input_stream_read(this, len)
+            .map(|bytes| bytes.len() as u64)
+    }
+
+    /// How many bytes `blocking-read` would answer, which it reads and
+    /// discards.
+    fn streams_input_stream_blocking_skip(
+        &mut self,
+        this: InputStream,
+        len: u64,
+    ) -> Result<u64, StreamError> {
+        self.streams_input_stream_blocking_read(this, len)
+            .map(|bytes| bytes.len() as u64)
+    }
+
     /// A pollable the stream must outlive, as `io.wit` makes it a child.
     fn streams_input_stream_subscribe(&mut self, this: InputStream) -> wasmtime::Result<Pollable> {
         let pollable = self.table_mut().get(this)?.pollable();
@@ -1123,11 +1180,7 @@ impl IoHost for Invocation {
     }
 
     /// Write every byte, at most 4096, waiting for room as it goes, then until
-    /// what was written has left for the host. The stream is asked for room
-    /// at least once, as wasmtime-wasi-io's is, so one closed before a write of
-    /// nothing answers so before any wait. A stream that closed once every
-    /// byte was taken answers success, as wasmtime-wasi-io's does; a failure
-    /// still answers.
+    /// what was written has left for the host.
     fn streams_output_stream_blocking_write_and_flush(
         &mut self,
         this: OutputStream,
@@ -1135,26 +1188,25 @@ impl IoHost for Invocation {
     ) -> Result<(), StreamError> {
         if contents.len() > MAX_BLOCKING_WRITE {
             return Err(wasmtime::Error::msg(
-                "the guest handed blocking-write-and-flush more than 4096 bytes",
+                "the guest handed a blocking write more than 4096 bytes",
             )
             .into());
         }
-        self.within_open(this, |host| {
-            let stream = host.table_mut().get(this)?.stream.clone();
-            let mut rest = &contents[..];
-            loop {
-                host.wait_on(&stream, PollMask::OUT)?;
-                match stream.write(rest) {
-                    Ok(n) => rest = &rest[n..],
-                    Err(Errno::WouldBlock) => {}
-                    Err(err) => return Err(err.into()),
-                }
-                if rest.is_empty() {
-                    break;
-                }
-            }
-            host.drain(&stream)
-        })
+        self.write_and_flush(this, &contents)
+    }
+
+    /// `len` zeroes, written as `blocking-write-and-flush` writes bytes.
+    fn streams_output_stream_blocking_write_zeroes_and_flush(
+        &mut self,
+        this: OutputStream,
+        len: u64,
+    ) -> Result<(), StreamError> {
+        // One past the cap is enough to refuse, so a vast `len` allocates no
+        // more than that.
+        let len = usize::try_from(len).map_or(MAX_BLOCKING_WRITE + 1, |len| {
+            len.min(MAX_BLOCKING_WRITE + 1)
+        });
+        self.streams_output_stream_blocking_write_and_flush(this, vec![0; len])
     }
 
     /// Wait until what was written has left, as the flush of
@@ -1215,6 +1267,72 @@ impl IoHost for Invocation {
         })
     }
 
+    /// `len` zeroes, written as `write` writes bytes, so more than
+    /// `check-write` permits traps.
+    fn streams_output_stream_write_zeroes(
+        &mut self,
+        this: OutputStream,
+        len: u64,
+    ) -> Result<(), StreamError> {
+        // One past the permit is enough to trap, so a vast `len` allocates no
+        // more than that.
+        let past = self.table_mut().get(this)?.permit.saturating_add(1);
+        let len = usize::try_from(len).map_or(past, |len| len.min(past));
+        self.streams_output_stream_write(this, vec![0; len])
+    }
+
+    /// What `src` holds now, as much as `dst` takes now and at most `len`,
+    /// moved without waiting, answering how many bytes moved; as
+    /// wasmtime-wasi-io's does, nothing is read while `dst` takes nothing.
+    fn streams_output_stream_splice(
+        &mut self,
+        this: OutputStream,
+        src: InputStream,
+        len: u64,
+    ) -> Result<u64, StreamError> {
+        let permit = self.streams_output_stream_check_write(this)?;
+        let len = len.min(permit);
+        if len == 0 {
+            return Ok(0);
+        }
+        let contents = self.streams_input_stream_read(src, len)?;
+        if contents.is_empty() {
+            return Ok(0);
+        }
+        let moved = contents.len() as u64;
+        self.streams_output_stream_write(this, contents)?;
+        Ok(moved)
+    }
+
+    /// As `splice`, waiting first for `dst` to take something and then for
+    /// `src` to hold something, and writing as `blocking-write-and-flush`
+    /// does, as wasmtime-wasi-io's does.
+    fn streams_output_stream_blocking_splice(
+        &mut self,
+        this: OutputStream,
+        src: InputStream,
+        len: u64,
+    ) -> Result<u64, StreamError> {
+        let permit = loop {
+            let pollable = self.output_pollable(this)?;
+            self.poll_ready(vec![pollable])?;
+            match self.streams_output_stream_check_write(this)? {
+                0 => {}
+                permit => break permit,
+            }
+        };
+        let len = len.min(permit);
+        if len == 0 {
+            return Ok(0);
+        }
+        let contents = self.streams_input_stream_blocking_read(src, len)?;
+        if contents.is_empty() {
+            return Ok(0);
+        }
+        self.write_and_flush(this, &contents)?;
+        Ok(contents.len() as u64)
+    }
+
     /// Start a flush, which completes once what was written has left for the
     /// host; `check-write` answers zero until then, as `io.wit` asks.
     fn streams_output_stream_flush(&mut self, this: OutputStream) -> Result<(), StreamError> {
@@ -1236,12 +1354,7 @@ impl IoHost for Invocation {
         &mut self,
         this: OutputStream,
     ) -> wasmtime::Result<Pollable> {
-        let output = self.table_mut().get(this)?;
-        let pollable = io::Pollable::Output(
-            output.stream.clone(),
-            output.flushing.clone(),
-            output.closed.clone(),
-        );
+        let pollable = self.output_pollable(this)?;
         self.table_mut().push_child(pollable, this)
     }
 
@@ -1257,6 +1370,16 @@ impl IoHost for Invocation {
 
     fn error_error_drop(&mut self, handle: Error) -> wasmtime::Result<()> {
         self.table_mut().delete(handle).map(drop)
+    }
+
+    /// Whether `poll` of it alone would answer at once, as Linux's `poll`
+    /// with no timeout answers; nothing waits.
+    fn poll_pollable_ready(&mut self, this: Pollable) -> wasmtime::Result<bool> {
+        let pollable = self.table_mut().get(this)?.clone();
+        let pollable = pollable
+            .clone()
+            .for_wait(self.profile(), pollable.is_producer());
+        Ok(pollable.is_ready(None))
     }
 
     fn poll_pollable_block(&mut self, this: Pollable) -> wasmtime::Result<()> {
@@ -1898,6 +2021,31 @@ mod tests {
             [0, 1],
             "poll on a one- and a two-second subscribe-duration at the hermetic profile must \
              find both ready at once"
+        );
+    }
+
+    // @behavior RT-454
+    #[test]
+    fn a_pollable_answers_whether_it_is_ready_without_waiting() {
+        let ready_in_a_minute = |profile| {
+            let (mut store, _) = guest(profile, None);
+            let guest = store.data_mut();
+            let clock = guest
+                .monotonic_clock_subscribe_duration(60_000_000_000)
+                .unwrap();
+            guest.poll_pollable_ready(clock).unwrap()
+        };
+        let started = Instant::now();
+        let answers = (
+            ready_in_a_minute(Profile::Permissive),
+            ready_in_a_minute(Profile::Hermetic),
+        );
+        assert_eq!(
+            (answers, started.elapsed() < MAX_WAIT),
+            ((false, true), true),
+            "pollable.ready of a clock due in a minute must answer at once: not ready at the \
+             permissive profile, and ready at the hermetic one, where a wait on it alone is due \
+             at once"
         );
     }
 
@@ -3699,6 +3847,114 @@ mod tests {
         );
     }
 
+    // @behavior NW-285
+    #[test]
+    fn a_skip_discards_what_a_read_would_answer() {
+        let (mut guest, listener) = guest_and_listener();
+        let port = listener.local_addr().unwrap().port();
+        let (skipped, rest) = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let network = guest.instance_network_instance_network()?;
+            let (_, input, _) = connect_loopback(&mut guest, network, port)?;
+            let (mut peer, _) = listener.accept().unwrap();
+            std::io::Write::write_all(&mut peer, b"hello")?;
+            let mut skipped = 0;
+            while skipped < 3 {
+                skipped += guest
+                    .streams_input_stream_blocking_skip(input, 3 - skipped)
+                    .into_answer()?
+                    .expect("the bytes arrive");
+            }
+            let mut rest = Vec::new();
+            while rest.len() < 2 {
+                rest.extend(
+                    guest
+                        .streams_input_stream_blocking_read(input, 8)
+                        .into_answer()?
+                        .expect("the bytes arrive"),
+                );
+            }
+            Ok::<_, wasmtime::Error>((skipped, rest))
+        })
+        .expect("the connect answers");
+        assert_eq!(
+            (skipped, rest.as_slice()),
+            (3, &b"lo"[..]),
+            "input-stream.blocking-skip of three of the five bytes a peer sent must answer three, \
+             and a read after it the last two"
+        );
+    }
+
+    // @behavior NW-286
+    #[test]
+    fn a_splice_moves_what_one_stream_holds_into_another() {
+        let (mut guest, listener) = guest_and_listener();
+        let port = listener.local_addr().unwrap().port();
+        let (moved, echoed) = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let network = guest.instance_network_instance_network()?;
+            let (_, input, output) = connect_loopback(&mut guest, network, port)?;
+            let (mut peer, _) = listener.accept().unwrap();
+            std::io::Write::write_all(&mut peer, b"abc")?;
+            let mut moved = 0;
+            while moved < 3 {
+                moved += guest
+                    .streams_output_stream_blocking_splice(output, input, 64)
+                    .into_answer()?
+                    .expect("the bytes move");
+            }
+            peer.set_read_timeout(Some(MAX_WAIT))?;
+            let mut echoed = [0; 3];
+            std::io::Read::read_exact(&mut peer, &mut echoed)?;
+            Ok::<_, wasmtime::Error>((moved, echoed))
+        })
+        .expect("the connect answers");
+        assert_eq!(
+            (moved, &echoed),
+            (3, b"abc"),
+            "output-stream.blocking-splice of a socket's input into its output, asking for more \
+             than the three bytes its peer sent, must answer three and send them back"
+        );
+    }
+
+    // @behavior NW-287
+    #[test]
+    fn zeroes_are_written_as_bytes_are() {
+        let (mut guest, listener) = guest_and_listener();
+        let port = listener.local_addr().unwrap().port();
+        let (past_permit, past_cap, read) = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let network = guest.instance_network_instance_network()?;
+            let (_, _, output) = connect_loopback(&mut guest, network, port)?;
+            let (mut peer, _) = listener.accept().unwrap();
+            let permit = guest
+                .streams_output_stream_check_write(output)
+                .into_answer()?
+                .expect("a connected stream permits");
+            let past_permit = guest
+                .streams_output_stream_write_zeroes(output, permit + 1)
+                .into_answer()
+                .is_err();
+            let past_cap = guest
+                .streams_output_stream_blocking_write_zeroes_and_flush(output, u64::MAX)
+                .into_answer()
+                .is_err();
+            guest
+                .streams_output_stream_blocking_write_zeroes_and_flush(output, 3)
+                .into_answer()?
+                .expect("the zeroes leave");
+            peer.set_read_timeout(Some(MAX_WAIT))?;
+            let mut read = [1; 3];
+            std::io::Read::read_exact(&mut peer, &mut read)?;
+            Ok::<_, wasmtime::Error>((past_permit, past_cap, read))
+        })
+        .expect("the connect answers");
+        assert_eq!(
+            (past_permit, past_cap, read),
+            (true, true, [0; 3]),
+            "output-stream.write-zeroes past the check-write permit and \
+             blocking-write-zeroes-and-flush of more than 4096 must trap, and three blocking \
+             zeroes must reach the peer"
+        );
+    }
+
     // @behavior NW-159
     #[test]
     fn an_empty_write_leaves_the_check_write_permit() {
@@ -4590,7 +4846,42 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 8] = [
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 15] = [
+        (
+            "wasi:io/poll@0.2.12",
+            "[method]pollable.ready",
+            "a_pollable_answers_whether_it_is_ready_without_waiting",
+        ),
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]input-stream.skip",
+            "a_skip_discards_what_a_read_would_answer",
+        ),
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]input-stream.blocking-skip",
+            "a_skip_discards_what_a_read_would_answer",
+        ),
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]output-stream.write-zeroes",
+            "zeroes_are_written_as_bytes_are",
+        ),
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]output-stream.blocking-write-zeroes-and-flush",
+            "zeroes_are_written_as_bytes_are",
+        ),
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]output-stream.splice",
+            "a_splice_moves_what_one_stream_holds_into_another",
+        ),
+        (
+            "wasi:io/streams@0.2.12",
+            "[method]output-stream.blocking-splice",
+            "a_splice_moves_what_one_stream_holds_into_another",
+        ),
         (
             "wasi:random/insecure-seed@0.2.12",
             "insecure-seed",

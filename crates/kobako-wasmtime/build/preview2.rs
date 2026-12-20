@@ -202,6 +202,18 @@ const IMPORTS: &[(&str, &[&str])] = &[
         &["get-insecure-random-bytes", "get-insecure-random-u64"],
     ),
     ("wasi:random/insecure-seed@0.2.12", &["insecure-seed"]),
+    ("wasi:io/poll@0.2.12", &["[method]pollable.ready"]),
+    (
+        "wasi:io/streams@0.2.12",
+        &[
+            "[method]input-stream.skip",
+            "[method]input-stream.blocking-skip",
+            "[method]output-stream.write-zeroes",
+            "[method]output-stream.blocking-write-zeroes-and-flush",
+            "[method]output-stream.splice",
+            "[method]output-stream.blocking-splice",
+        ],
+    ),
     (
         "wasi:filesystem/types@0.2.12",
         &[
