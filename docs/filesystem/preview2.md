@@ -26,7 +26,7 @@ Each handle a guest holds indexes one table, so an open file counts once toward 
 | The root preopen is a view of the root the guest started with | it already counts toward the open files, as a standard stream's view does |
 | A drop closes the file at its last reference | Linux's `fput` |
 | An appending stream writes at the end as each write lands | Linux's `pwritev2` with `RWF_APPEND` |
-| A metadata hash is the inode and device the guest sees | they already name one identity |
+| A metadata hash and `is-same-object` read the inode and device the guest sees | they already name one identity |
 | An open asks only its own flags, never what its directory may mutate | Linux holds no rights on a descriptor; the Mount and the Policy judge |
 
 ## Call Mapping

@@ -243,6 +243,7 @@ const IMPORTS: &[(&str, &[&str])] = &[
             "[method]descriptor.unlink-file-at",
             "[method]descriptor.metadata-hash",
             "[method]descriptor.metadata-hash-at",
+            "[method]descriptor.is-same-object",
             "[method]directory-entry-stream.read-directory-entry",
             "[resource-drop]descriptor",
             "[resource-drop]directory-entry-stream",

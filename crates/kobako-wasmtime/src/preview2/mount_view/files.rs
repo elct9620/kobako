@@ -36,6 +36,33 @@ fn a_path_call_starting_from_a_file_is_not_a_directory() {
     );
 }
 
+// @behavior RT-455
+#[test]
+fn two_descriptors_are_the_same_object_when_they_open_one_file() {
+    let mut guest = Guest::new(&[mounted(
+        tmpfs_holding(&[("f", "x"), ("g", "y")]),
+        Access::Read,
+    )]);
+    let mut open = |path| {
+        guest
+            .open(path, OpenFlags::empty(), DescriptorFlags::READ)
+            .expect("the file must open")
+    };
+    let (f, f_again, g) = (open("f"), open("f"), open("g"));
+    let mut same = |a, b| {
+        guest
+            .host()
+            .types_descriptor_is_same_object(a, b)
+            .expect("is-same-object must answer the guest")
+    };
+    assert_eq!(
+        (same(f, f_again), same(f, g)),
+        (true, false),
+        "is-same-object of two descriptors opening one file must answer true, and of \
+         descriptors opening two files false"
+    );
+}
+
 // @behavior RT-392
 #[test]
 fn a_descriptor_reports_how_far_it_was_opened_to_sync() {

@@ -4585,4 +4585,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | clocks due in a minute, at the weaker profile and at the strongest |
 | When | the guest asks each pollable whether it is ready |
-| Then | it answers at once: not ready at the weaker profile, and ready at the strongest, as a hermetic wait on a clock alone is due at once |
+| Then | it answers at once, not ready at the weaker profile and ready at the strongest. A hermetic wait on a clock alone is due at once |
+
+## `RT-455` Two descriptors are the same object when they open one file
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-070` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a mounted Tmpfs holding two files |
+| When | the guest opens one file twice and the other once, then asks whether descriptors are the same object |
+| Then | the two opening one file are, and those opening different files are not. Linux tells by the device and inode |

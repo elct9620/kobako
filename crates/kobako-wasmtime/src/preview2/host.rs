@@ -4846,7 +4846,12 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 15] = [
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 16] = [
+        (
+            "wasi:filesystem/types@0.2.12",
+            "[method]descriptor.is-same-object",
+            "two_descriptors_are_the_same_object_when_they_open_one_file",
+        ),
         (
             "wasi:io/poll@0.2.12",
             "[method]pollable.ready",

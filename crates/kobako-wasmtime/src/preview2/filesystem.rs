@@ -574,6 +574,24 @@ impl FilesystemHost for Invocation {
         self.on_file(this, |host, file| host.to_metadata_hash(file.getattr()?))
     }
 
+    /// Whether both name one file, as Linux tells by the device and inode
+    /// `fstat` answers. A descriptor that cannot be stat'ed traps, as
+    /// wasmtime-wasi's does, since `is-same-object` has no error to answer.
+    fn types_descriptor_is_same_object(
+        &mut self,
+        this: Descriptor,
+        other: Descriptor,
+    ) -> wasmtime::Result<bool> {
+        let mut identity = |descriptor| match self.types_descriptor_metadata_hash(descriptor) {
+            Ok(hash) => Ok((hash.lower, hash.upper)),
+            Err(FsError::Trap(trap)) => Err(trap),
+            Err(FsError::Error(code)) => Err(wasmtime::Error::msg(format!(
+                "is-same-object could not stat a descriptor: {code:?}"
+            ))),
+        };
+        Ok(identity(this)? == identity(other)?)
+    }
+
     fn types_descriptor_metadata_hash_at(
         &mut self,
         this: Descriptor,
