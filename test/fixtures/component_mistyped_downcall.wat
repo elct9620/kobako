@@ -1,6 +1,5 @@
 ;; A component whose downcall is exported under the current ABI version but
-;; takes and answers nothing, so it passes the construction-time version
-;; check and an invocation finds no downcall it can call.
+;; takes and answers nothing, so the host finds no downcall it can call.
 ;; The version is the one in the export name; update it by hand on a bump.
 (component
   (core module $guest

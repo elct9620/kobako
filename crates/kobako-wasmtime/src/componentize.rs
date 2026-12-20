@@ -7,23 +7,20 @@
 use wasi_preview1_component_adapter_provider::{
     WASI_SNAPSHOT_PREVIEW1_ADAPTER_NAME, WASI_SNAPSHOT_PREVIEW1_REACTOR_ADAPTER,
 };
-use wasmparser::{Parser, Payload};
+use wasmparser::Parser;
 use wit_component::{ComponentEncoder, StringEncoding};
 use wit_parser::Resolve;
 
-use kobako_runtime::endpoint;
 use kobako_runtime::error::SetupError;
 use kobako_transport::abi::{WIT, WORLD};
 
-/// `binary` as a component. A core module's ABI version is checked before it
-/// is wrapped, so a mismatch is refused as one, and every module that passes
-/// speaks `kobako:abi`, whose world a preview1 toolchain leaves out.
+/// `binary` as a component. A core module is handed the `kobako:abi` world a
+/// preview1 toolchain leaves out, so one built against another ABI version
+/// does not wrap.
 pub(crate) fn componentize(binary: Vec<u8>) -> Result<Vec<u8>, SetupError> {
     if !Parser::is_core_wasm(&binary) {
         return Ok(binary);
     }
-    let exports = export_names(&binary)?;
-    endpoint::verify_abi_version(exports.iter().map(String::as_str))?;
     let mut module = binary;
     embed_world(&mut module)?;
     // The host enters a guest only through its downcall, as a reactor's
@@ -54,19 +51,6 @@ fn embed_world(module: &mut Vec<u8>) -> Result<(), SetupError> {
     // an interface's functions.
     wit_component::embed_component_metadata(module, &resolve, world, StringEncoding::UTF8, false)
         .map_err(|err| not_wrapped(&err))
-}
-
-/// The names `module` exports.
-fn export_names(module: &[u8]) -> Result<Vec<String>, SetupError> {
-    let mut names = Vec::new();
-    for payload in Parser::new(0).parse_all(module) {
-        if let Payload::ExportSection(section) = payload.map_err(|err| not_wrapped(&err))? {
-            for export in section {
-                names.push(export.map_err(|err| not_wrapped(&err))?.name.to_string());
-            }
-        }
-    }
-    Ok(names)
 }
 
 /// A Guest Binary that does not wrap is one only rebuilding fixes; the

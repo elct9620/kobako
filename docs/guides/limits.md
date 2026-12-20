@@ -60,7 +60,7 @@ global budget.
 |---|---|
 | `timeout` | wall time inside the guest, service calls included |
 | `cpu_timeout` | the run's `usage.cpu_time` |
-| `setup_timeout` | instantiating a guest binary and reading its ABI version, not compiling it |
+| `setup_timeout` | instantiating a guest binary to check the host can call it, not compiling it |
 | `memory_limit` | memory, table, and GC heap growth past what the guest binary declares |
 | `open_file_limit` | each descriptor, socket, lookup, HTTP request, and header list one run holds |
 

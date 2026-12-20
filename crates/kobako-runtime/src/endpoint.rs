@@ -14,9 +14,7 @@ mod invoke;
 
 use std::fmt::Display;
 
-use kobako_transport::abi::{ABI_VERSION, DOWNCALL_EXPORT, GUEST_INTERFACE};
-
-use crate::error::{SetupError, Trap};
+use crate::error::Trap;
 use crate::memcg::MemoryBudget;
 
 pub use cap::TooLarge;
@@ -31,36 +29,6 @@ pub use invoke::{
 /// what a caller can do is rebuild the runtime.
 pub const INCOMPATIBLE_RUNTIME_MESSAGE: &str =
     "the Sandbox runtime is incompatible; rebuild it against the kobako version in use";
-
-/// Accept a Guest Binary only when, among the names of its `exports`, its
-/// downcall stands under the host's ABI version. Only rebuilding the artifact
-/// fixes either refusal, so both are `Dead` and say so.
-pub fn verify_abi_version<'a>(
-    exports: impl IntoIterator<Item = &'a str>,
-) -> Result<(), SetupError> {
-    let interface = GUEST_INTERFACE
-        .strip_suffix(ABI_VERSION)
-        .expect("the guest interface carries the ABI version");
-    let downcall = DOWNCALL_EXPORT
-        .strip_prefix(GUEST_INTERFACE)
-        .expect("the downcall export stands under the guest interface");
-    let version = exports.into_iter().find_map(|name| {
-        name.strip_prefix(interface)
-            .and_then(|rest| rest.strip_suffix(downcall))
-    });
-    match version {
-        None => Err(SetupError::Dead(format!(
-            "the Guest Binary exports no {DOWNCALL_EXPORT}; \
-             rebuild it against ABI version {ABI_VERSION}"
-        ))),
-        Some(version) if version != ABI_VERSION => Err(SetupError::Dead(format!(
-            "the Guest Binary reports ABI version {version}, but this host \
-             implements ABI version {ABI_VERSION}; rebuild the Guest Binary \
-             against the host's version"
-        ))),
-        Some(_) => Ok(()),
-    }
-}
 
 /// Why a downcall from inside a callback answered no list.
 pub enum DowncallError<F> {
@@ -221,36 +189,6 @@ mod tests {
                 .all(|end| matches!(end, Some(ImportEnd::Stopped(FatalSignal::Deadline)))),
             "the preamble and the upcall returning to a run its host gave up after its deadline \
              passed must end it as timed out, as a tick does"
-        );
-    }
-
-    // @behavior RT-006
-    #[test]
-    fn a_guest_exporting_no_versioned_downcall_is_refused() {
-        assert!(
-            matches!(
-                verify_abi_version(["__kobako_downcall", "memory"]),
-                Err(SetupError::Dead(message)) if message.contains("exports no kobako:abi/guest@")
-            ),
-            "a Guest Binary whose exports hold no kobako:abi/guest downcall must be refused, \
-             saying none is exported"
-        );
-    }
-
-    // @behavior RT-007
-    #[test]
-    fn a_guest_exporting_another_version_is_refused() {
-        assert!(
-            matches!(
-                verify_abi_version(["kobako:abi/guest@0.5.0#downcall"]),
-                Err(SetupError::Dead(message)) if message.contains("reports ABI version 0.5.0")
-            ),
-            "a Guest Binary exporting its downcall under 0.5.0 must be refused, naming the \
-             version it reports"
-        );
-        assert!(
-            verify_abi_version([DOWNCALL_EXPORT]).is_ok(),
-            "a Guest Binary exporting its downcall under the host's version must be accepted"
         );
     }
 }

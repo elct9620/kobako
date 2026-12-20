@@ -53,11 +53,11 @@ mod tests {
     use std::ops::Range;
     use std::path::Path;
 
-    use kobako_transport::abi::DOWNCALL_EXPORT;
+    use kobako_transport::abi::{DOWNCALL, GUEST_INTERFACE};
     use wasmparser::{ExternalKind, Parser, Payload};
+    use wasmtime::component::types::ComponentItem;
     use wasmtime::{Linker, Module, Store};
 
-    use crate::abi;
     use crate::cache::{load_compiled, load_engine};
     use crate::guest_binary;
     use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
@@ -120,10 +120,25 @@ mod tests {
             return;
         }
         let component = load_compiled(path).expect("the Guest Binary must load");
+        let engine = load_engine().expect("the engine builds");
+        let exports: Vec<(String, Vec<String>)> = component
+            .component_type()
+            .exports(engine)
+            .map(|(name, export)| {
+                let functions = match export.ty {
+                    ComponentItem::ComponentInstance(instance) => instance
+                        .exports(engine)
+                        .map(|(function, _)| function.to_string())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                (name.to_string(), functions)
+            })
+            .collect();
 
         assert_eq!(
-            abi::component_export_names(&component, load_engine().expect("the engine builds")),
-            [DOWNCALL_EXPORT],
+            exports,
+            [(GUEST_INTERFACE.to_string(), vec![DOWNCALL.to_string()])],
             "data/kobako.wasm read through its component type must export exactly the ABI's functions"
         );
     }

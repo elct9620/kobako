@@ -50,8 +50,9 @@ macro_rules! abi_name {
 }
 
 /// The Guest ABI version, as the semver every ABI name carries. A host
-/// accepts a Guest Binary only when its names carry this one, so a framing
-/// or symbol change is an increment rather than a negotiation. A new request
+/// calls only a Guest Binary whose names carry a version compatible with
+/// this one, so a framing or symbol change is an increment rather than a
+/// negotiation. A new request
 /// tag needs neither, but a new answer arm is an increment.
 pub const ABI_VERSION: &str = abi_name!(version);
 
@@ -63,10 +64,6 @@ pub const HOST_INTERFACE: &str = abi_name!(host);
 
 /// The guest function a host calls with each request.
 pub const DOWNCALL: &str = abi_name!(downcall);
-
-/// The core export the downcall stands under: its interface, `#`, then the
-/// function, as the Canonical ABI's legacy core naming spells it.
-pub const DOWNCALL_EXPORT: &str = abi_name!(downcall_export);
 
 /// The host function a guest calls with each Call.
 pub const UPCALL: &str = abi_name!(upcall);

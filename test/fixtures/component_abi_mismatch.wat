@@ -1,6 +1,6 @@
 ;; A component exporting its downcall under ABI version 9999.0.0, the
-;; component counterpart of `minimal_abi_mismatch.wat`, so construction
-;; reads the version from a component's export names too.
+;; component counterpart of `minimal_abi_mismatch.wat`: it links, but the
+;; host finds no downcall it can call under its own version.
 (component
   (core module $guest
     (memory (export "memory") 1)
