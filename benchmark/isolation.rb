@@ -35,23 +35,27 @@ module Kobako
         pids.each { |pid| Process.wait(pid) }
       end
 
-      # +callers+ forked children, each after one Code Mode step waiting on
-      # a pipe as a session waits on a model: the memory each holds while it
-      # waits, and the CPU time they use together per second of waiting.
+      # +callers+ forked children, each after one Code Mode step waiting as
+      # a session waits on a model: the memory each holds while it waits,
+      # and the CPU time they use together per second of waiting.
       def waiting_forks(callers)
-        ready, answer = Array.new(2) { IO.pipe }
-        pids = Array.new(callers) { fork { wait_for_answer(ready, answer) } }
-        callers.times { ready.first.gets }
+        reader, writer = IO.pipe
+        pids = Array.new(callers) { fork { wait_after_step(writer) } }
+        callers.times { reader.gets }
         { "footprint" => footprint(pids), "cpu" => waiting_cpu(pids) }
       ensure
-        release(pids, answer) if pids
-        [ready, answer].flatten.each(&:close)
+        release(pids) if pids
+        [reader, writer].each(&:close)
       end
 
-      # Answer every child of +pids+ on +answer+, then reap it.
-      def release(pids, answer)
-        answer.last.syswrite("." * pids.size)
-        pids.each { |pid| Process.wait(pid) }
+      # End every child of +pids+, then reap it. A signal rather than a
+      # shared pipe, since macOS can leave one of many readers of a pipe
+      # asleep in select with a byte still in it.
+      def release(pids)
+        pids.each do |pid|
+          Process.kill(:KILL, pid)
+          Process.wait(pid)
+        end
       end
 
       # The CPU time +pids+ use together per second of a window of waiting,
@@ -66,14 +70,12 @@ module Kobako
       end
 
       # A waiting child's life: one step, a line once ready, then a wait
-      # for its answer. Each child reads one byte, so no child takes
-      # another's answer.
-      def wait_for_answer(ready, answer)
+      # until its parent ends it.
+      def wait_after_step(ready)
         Workloads.code_mode_in_cruby
-        ready.last.puts("ready")
-        ready.last.flush
-        answer.first.sysread(1)
-        exit!(0)
+        ready.puts("ready")
+        ready.flush
+        sleep
       end
 
       # One step in a forked child, from its fork to its reaping.
