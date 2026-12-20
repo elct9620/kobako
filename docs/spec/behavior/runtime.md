@@ -4598,3 +4598,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a mounted Tmpfs holding two files |
 | When | the guest opens one file twice and the other once, then asks whether descriptors are the same object |
 | Then | the two opening one file are, and those opening different files are not. Linux tells by the device and inode |
+
+## `RT-456` A guest built against an earlier WASI 0.2 links
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-048` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest importing `wasi:random/random@0.2.0` |
+| When | a runtime instantiates it |
+| Then | it links to the host's later WASI 0.2, and its draw answers as the host's own does |

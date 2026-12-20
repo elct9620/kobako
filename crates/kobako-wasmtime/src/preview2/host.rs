@@ -2040,6 +2040,47 @@ mod tests {
         );
     }
 
+    // @behavior RT-456
+    #[test]
+    fn a_guest_built_against_an_earlier_wasi_0_2_links() {
+        let engine = load_engine().expect("shared engine must be constructible");
+        let earlier = Component::new(
+            engine,
+            r#"(component
+              (import "wasi:random/random@0.2.0" (instance $random
+                (export "get-random-u64" (func (result u64)))))
+              (core func $draw (canon lower (func $random "get-random-u64")))
+              (core module $m
+                (import "random" "draw" (func $draw (result i64)))
+                (func (export "draw") (result i64) (call $draw)))
+              (core instance $i (instantiate $m
+                (with "random" (instance (export "draw" (func $draw))))))
+              (func (export "draw") (result u64) (canon lift (core func $i "draw"))))"#,
+        )
+        .expect("the earlier guest compiles");
+        let wasi = Wasi::for_invocation(&Config::for_profile(Profile::Hermetic), &[], None)
+            .expect("WASI context must build");
+        let mut store = Invocation::new(wasi)
+            .into_store(engine)
+            .expect("the Store must open");
+        store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
+        let drawn = component::linker()
+            .expect("host imports must link")
+            .instantiate(&mut store, &earlier)
+            .and_then(|instance| {
+                instance
+                    .get_typed_func::<(), (u64,)>(&mut store, "draw")?
+                    .call(&mut store, ())
+            })
+            .map(|(drawn,)| drawn);
+        assert_eq!(
+            drawn.map_err(|err| format!("{err:#}")),
+            Ok(0),
+            "a guest importing wasi:random/random@0.2.0 must link to the host's WASI 0.2 and \
+             draw a hermetic run's constant stream"
+        );
+    }
+
     // @behavior RT-454
     #[test]
     fn a_pollable_answers_whether_it_is_ready_without_waiting() {
