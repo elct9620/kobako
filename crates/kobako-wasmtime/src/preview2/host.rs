@@ -1345,14 +1345,12 @@ impl ClocksHost for Invocation {
 /// What one step of drawing entropy draws, Linux's `PAGE_SIZE`.
 const PAGE_SIZE: usize = 4096;
 
-/// Entropy and the seed are drawn from what the purpose grants, so a
-/// hermetic run reads the same bytes each time.
-impl RandomHost for Invocation {
+impl Invocation {
     /// `len` bytes drawn a page at a time, as Linux's `getrandom` copies a
     /// page at a time: a run past its deadline or interrupted stops between
     /// pages, and more than the guest's memory could take traps before any
     /// is drawn.
-    fn random_get_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
+    fn draw_entropy(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
         use wasmtime_wasi::p2::bindings::random::random::Host as _;
         let room = self.wasi().cred().memory_budget().limit();
         let len = usize::try_from(len)
@@ -1377,12 +1375,38 @@ impl RandomHost for Invocation {
         Ok(bytes)
     }
 
-    fn insecure_seed_insecure_seed(&mut self) -> wasmtime::Result<(u64, u64)> {
+    /// One `u64` drawn from the entropy the purpose grants.
+    fn draw_u64(&mut self) -> wasmtime::Result<u64> {
         use wasmtime_wasi::p2::bindings::random::random::Host as _;
-        let random = wasmtime_wasi::WasiView::ctx(self.wasi_mut().ambient_mut())
+        wasmtime_wasi::WasiView::ctx(self.wasi_mut().ambient_mut())
             .ctx
-            .random();
-        Ok((random.get_random_u64()?, random.get_random_u64()?))
+            .random()
+            .get_random_u64()
+    }
+}
+
+/// Entropy, insecure or not, and the seed are drawn from what the purpose
+/// grants, so a hermetic run reads the same bytes each time; Linux has one
+/// `getrandom` for both.
+impl RandomHost for Invocation {
+    fn random_get_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
+        self.draw_entropy(len)
+    }
+
+    fn random_get_random_u64(&mut self) -> wasmtime::Result<u64> {
+        self.draw_u64()
+    }
+
+    fn insecure_get_insecure_random_bytes(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
+        self.draw_entropy(len)
+    }
+
+    fn insecure_get_insecure_random_u64(&mut self) -> wasmtime::Result<u64> {
+        self.draw_u64()
+    }
+
+    fn insecure_seed_insecure_seed(&mut self) -> wasmtime::Result<(u64, u64)> {
+        Ok((self.draw_u64()?, self.draw_u64()?))
     }
 }
 
@@ -4566,10 +4590,25 @@ mod tests {
 
     /// The preview2 functions a test answers before a Guest Binary imports
     /// them, each beside the test that holds the answer.
-    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 5] = [
+    const UNIMPORTED_ANSWERS: [(&str, &str, &str); 8] = [
         (
             "wasi:random/insecure-seed@0.2.12",
             "insecure-seed",
+            "hermetic_denies_ambient_time_and_entropy",
+        ),
+        (
+            "wasi:random/random@0.2.12",
+            "get-random-u64",
+            "hermetic_denies_ambient_time_and_entropy",
+        ),
+        (
+            "wasi:random/insecure@0.2.12",
+            "get-insecure-random-bytes",
+            "hermetic_denies_ambient_time_and_entropy",
+        ),
+        (
+            "wasi:random/insecure@0.2.12",
+            "get-insecure-random-u64",
             "hermetic_denies_ambient_time_and_entropy",
         ),
         (
@@ -4745,33 +4784,57 @@ mod tests {
         );
     }
 
+    /// What each `wasi:random` function answers once, a byte read as a
+    /// `u64`, so one comparison holds every source to the same stream.
+    fn every_entropy_source(guest: &mut Invocation) -> [u64; 6] {
+        let byte = |bytes: wasmtime::Result<Vec<u8>>| u64::from(bytes.expect("entropy answers")[0]);
+        let seed = guest
+            .insecure_seed_insecure_seed()
+            .expect("the seed answers");
+        [
+            byte(guest.random_get_random_bytes(1)),
+            guest.random_get_random_u64().expect("entropy answers"),
+            byte(guest.insecure_get_insecure_random_bytes(1)),
+            guest
+                .insecure_get_insecure_random_u64()
+                .expect("entropy answers"),
+            seed.0,
+            seed.1,
+        ]
+    }
+
     // @behavior RT-047 RT-048
     #[test]
     fn hermetic_denies_ambient_time_and_entropy() {
         let mut guest = invocation(Profile::Hermetic);
         let now = guest.wall_clock_now().expect("the clock answers");
-        let seed = guest
-            .insecure_seed_insecure_seed()
-            .expect("the seed answers");
         assert_eq!(
-            ((now.seconds, now.nanoseconds), seed),
-            ((0, 0), (0, 0)),
-            "a hermetic guest's wall-clock.now must read the Unix epoch, and its insecure-seed \
-             the constant stream, not host time or entropy"
+            (
+                (now.seconds, now.nanoseconds),
+                every_entropy_source(&mut guest)
+            ),
+            ((0, 0), [0; 6]),
+            "a hermetic guest's wall-clock.now must read the Unix epoch, and get-random-bytes, \
+             get-random-u64, their insecure pair, and insecure-seed the constant stream, not \
+             host time or entropy"
         );
     }
 
     // @behavior RT-050
     #[test]
     fn permissive_grants_host_entropy() {
-        let seed = invocation(Profile::Permissive)
-            .insecure_seed_insecure_seed()
-            .expect("the seed answers");
-        assert_ne!(
-            seed,
-            (0, 0),
-            "a permissive guest's insecure-seed must be drawn from host entropy, not the \
-             constant stream"
+        let mut guest = invocation(Profile::Permissive);
+        // A byte of host entropy is zero one time in 256, so each source is
+        // drawn until it answers non-zero; the constant stream never does.
+        let drawn = (0..64).fold([0u64; 6], |seen, _| {
+            let next = every_entropy_source(&mut guest);
+            std::array::from_fn(|i| seen[i] | next[i])
+        });
+        assert!(
+            drawn.iter().all(|value| *value != 0),
+            "a permissive guest's get-random-bytes, get-random-u64, their insecure pair, and \
+             insecure-seed must each be drawn from host entropy, not the constant stream; got \
+             {drawn:?}"
         );
     }
 

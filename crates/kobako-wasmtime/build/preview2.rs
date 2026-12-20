@@ -193,7 +193,14 @@ const IMPORTS: &[(&str, &[&str])] = &[
         &["now", "resolution", "subscribe-instant"],
     ),
     ("wasi:clocks/wall-clock@0.2.12", &["now", "resolution"]),
-    ("wasi:random/random@0.2.12", &["get-random-bytes"]),
+    (
+        "wasi:random/random@0.2.12",
+        &["get-random-bytes", "get-random-u64"],
+    ),
+    (
+        "wasi:random/insecure@0.2.12",
+        &["get-insecure-random-bytes", "get-insecure-random-u64"],
+    ),
     ("wasi:random/insecure-seed@0.2.12", &["insecure-seed"]),
     (
         "wasi:filesystem/types@0.2.12",
