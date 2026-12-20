@@ -78,7 +78,7 @@ impl terminal_input::Host for Invocation {}
 
 impl terminal_input::HostTerminalInput for Invocation {
     fn drop(&mut self, handle: Resource<Terminal>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -86,7 +86,7 @@ impl terminal_output::Host for Invocation {}
 
 impl terminal_output::HostTerminalOutput for Invocation {
     fn drop(&mut self, handle: Resource<Terminal>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 

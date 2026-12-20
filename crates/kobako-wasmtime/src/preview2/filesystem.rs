@@ -594,7 +594,7 @@ impl types::HostDescriptor for Invocation {
     /// Give the descriptor up; the file closes once no stream holds it, as
     /// the last reference to a `struct file` closes it.
     fn drop(&mut self, handle: Resource<Descriptor>) -> wasmtime::Result<()> {
-        let file = self.table_mut().delete(&handle)?;
+        let file = self.table_mut().delete(handle)?;
         if let Ok(file) = Arc::try_unwrap(file) {
             let _ = file
                 .into_inner()
@@ -614,7 +614,7 @@ impl types::HostDirectoryEntryStream for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<DirectoryEntryStream>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 

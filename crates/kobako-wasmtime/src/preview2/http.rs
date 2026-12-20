@@ -391,7 +391,7 @@ impl types::HostFields for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<Fields>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -399,7 +399,7 @@ impl types::HostOutgoingRequest for Invocation {
     /// A GET with `headers`, which it takes, and a body the guest may ask for.
     fn new(&mut self, headers: Resource<Fields>) -> wasmtime::Result<Resource<OutgoingRequest>> {
         // The list's own place goes with its handle, so the request takes it.
-        let headers = self.table_mut().delete(&headers)?;
+        let headers = self.table_mut().delete(headers)?;
         let room = self.reserve_held()?;
         let link = Arc::new(BodyLink {
             body: RequestBody::new(),
@@ -524,7 +524,7 @@ impl types::HostOutgoingRequest for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<OutgoingRequest>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -556,9 +556,9 @@ impl types::HostOutgoingBody for Invocation {
         this: Resource<OutgoingBody>,
         trailers: Option<Resource<Fields>>,
     ) -> Result<(), error::HttpError> {
-        let this = self.table_mut().delete(&this)?;
+        let this = self.table_mut().delete(this)?;
         let trailers = trailers
-            .map(|trailers| self.table_mut().delete(&trailers))
+            .map(|trailers| self.table_mut().delete(trailers))
             .transpose()?;
         if trailers.is_some_and(|trailers| !trailers.entries.entries().is_empty()) {
             this.link.body.fail(net::HttpError::ProtocolError);
@@ -571,7 +571,7 @@ impl types::HostOutgoingBody for Invocation {
     /// A body dropped unfinished fails its request, as wasmtime-wasi-http aborts
     /// it with an HTTP protocol error.
     fn drop(&mut self, handle: Resource<OutgoingBody>) -> wasmtime::Result<()> {
-        let link = self.table_mut().delete(&handle)?.link;
+        let link = self.table_mut().delete(handle)?.link;
         link.body.fail(net::HttpError::ProtocolError);
         Ok(())
     }
@@ -620,7 +620,7 @@ impl types::HostFutureIncomingResponse for Invocation {
     fn drop(&mut self, handle: Resource<FutureIncomingResponse>) -> wasmtime::Result<()> {
         // A sent future holds its exchange's last reference beside its own
         // child pollable, so dropping it lets the exchange go.
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -666,7 +666,7 @@ impl types::HostIncomingResponse for Invocation {
 
     /// A response dropped with its body never asked for lets the exchange go.
     fn drop(&mut self, handle: Resource<IncomingResponse>) -> wasmtime::Result<()> {
-        let response = self.table_mut().delete(&handle)?;
+        let response = self.table_mut().delete(handle)?;
         if !response.consumed {
             response.exchange.release();
         }
@@ -696,12 +696,12 @@ impl types::HostIncomingBody for Invocation {
         &mut self,
         this: Resource<IncomingBody>,
     ) -> wasmtime::Result<Resource<FutureTrailers>> {
-        self.table_mut().delete(&this)?.exchange.release();
+        self.table_mut().delete(this)?.exchange.release();
         self.table_mut().push(FutureTrailers { taken: false })
     }
 
     fn drop(&mut self, handle: Resource<IncomingBody>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -724,7 +724,7 @@ impl types::HostFutureTrailers for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<FutureTrailers>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -786,7 +786,7 @@ impl types::HostRequestOptions for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<RequestOptions>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -800,9 +800,9 @@ impl outgoing_handler::Host for Invocation {
         request: Resource<OutgoingRequest>,
         options: Option<Resource<RequestOptions>>,
     ) -> Result<Resource<FutureIncomingResponse>, error::HttpError> {
-        let mut request = self.table_mut().delete(&request)?.0;
+        let mut request = self.table_mut().delete(request)?.0;
         let options = options
-            .map(|options| self.table_mut().delete(&options))
+            .map(|options| self.table_mut().delete(options))
             .transpose()?;
         request.timeouts = options.unwrap_or_default().0;
         if self.wasi().net_ns().is_none() {
@@ -941,7 +941,7 @@ mod tests {
     };
     use super::super::bindings::wasi::io::poll::{Host as _, HostPollable};
     use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
-    use super::super::table::again;
+    use super::super::table::{again, owned};
     use super::super::IntoAnswer;
     use super::*;
     use crate::waits::MAX_WAIT;
@@ -1184,7 +1184,7 @@ mod tests {
             .consume(response)
             .unwrap()
             .expect("the body is handed out once");
-        let trailers = HostIncomingBody::finish(&mut guest, again(&body)).unwrap();
+        let trailers = HostIncomingBody::finish(&mut guest, owned(&body)).unwrap();
         let ready = HostFutureTrailers::subscribe(&mut guest, again(&trailers)).unwrap();
         let answers = (
             guest.ready(ready).unwrap(),
@@ -1290,7 +1290,7 @@ mod tests {
                 .expect("the answer is handed out once")
                 .err();
             HostPollable::drop(&mut guest, ready)?;
-            HostFutureIncomingResponse::drop(&mut guest, again(&future))?;
+            HostFutureIncomingResponse::drop(&mut guest, owned(&future))?;
             Ok::<_, wasmtime::Error>((read_back, answer))
         })
         .expect(
@@ -1435,7 +1435,7 @@ mod tests {
                 Ok::<_, wasmtime::Error>(body)
             })
             .expect("the head answers");
-            leave(&mut guest, again(&body));
+            leave(&mut guest, body);
             server.join().unwrap()
         };
         let dropped = closes(|guest, body| {
@@ -1646,9 +1646,9 @@ mod tests {
         let stream = HostOutgoingBody::write(&mut guest, again(&body))
             .unwrap()
             .expect("the stream is handed out once");
-        let dropped = HostOutgoingBody::drop(&mut guest, again(&body)).is_err();
-        let finished = HostOutgoingBody::finish(&mut guest, again(&body), None).is_err();
-        HostOutputStream::drop(&mut guest, again(&stream)).unwrap();
+        let dropped = HostOutgoingBody::drop(&mut guest, owned(&body)).is_err();
+        let finished = HostOutgoingBody::finish(&mut guest, owned(&body), None).is_err();
+        HostOutputStream::drop(&mut guest, owned(&stream)).unwrap();
         let after = HostOutgoingBody::finish(&mut guest, body, None)
             .into_answer()
             .unwrap();
@@ -1692,7 +1692,7 @@ mod tests {
                 .expect("handed out once")
                 .expect("the server answered");
             let headers = HostIncomingResponse::headers(&mut guest, again(&response))?;
-            let dropped = HostIncomingResponse::drop(&mut guest, again(&response)).is_ok();
+            let dropped = HostIncomingResponse::drop(&mut guest, owned(&response)).is_ok();
             let kind = guest
                 .entries(headers)?
                 .into_iter()
@@ -1880,7 +1880,7 @@ mod tests {
                 start_reading.send(()).unwrap();
             }
             HostPollable::drop(&mut guest, writable)?;
-            HostOutputStream::drop(&mut guest, again(&output))?;
+            HostOutputStream::drop(&mut guest, owned(&output))?;
             HostOutgoingBody::finish(&mut guest, body, None)
                 .into_answer()?
                 .expect("the body ends");
@@ -1969,7 +1969,7 @@ mod tests {
         let waiting = HostFutureIncomingResponse::get(&mut guest, again(&future))
             .unwrap()
             .is_none();
-        HostOutgoingBody::drop(&mut guest, again(&body)).unwrap();
+        HostOutgoingBody::drop(&mut guest, owned(&body)).unwrap();
         let answer = settled_error(&mut guest, &future);
         assert_same!(
             (waiting, answer),

@@ -1,64 +1,43 @@
-//! The resource table preview2 hands the guest its handles from, as
-//! wasmtime's `ResourceTable` is: it holds every file the guest opens and
-//! counts each against the open files, and holds at most
-//! `MAX_TABLE_ENTRIES` entries.
+//! The resource table preview2 hands the guest its handles from: wasmtime's
+//! `ResourceTable`, with each handle that holds a file counted against the
+//! open files until the handle is gone, as Linux's `RLIMIT_NOFILE` counts a
+//! descriptor until its `close`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
 
 use kobako_runtime::vfs::OpenFiles;
 use kobako_runtime::Errno;
-use wasmtime::component::Resource;
+use wasmtime::component::{Resource, ResourceTable};
 
-/// The most entries the resource table holds, as wasmtime's
-/// `ResourceTable::max_capacity` bounds a table.
-pub(crate) const MAX_TABLE_ENTRIES: usize = 1_000_000;
+/// The room one file takes against the open files, taken before the file
+/// opens, as Linux's `get_unused_fd_flags` counts it before the walk. Dropped,
+/// whether unused or with the handle that held it, it gives the count back.
+pub(crate) struct FileRoom(OpenFiles);
 
-/// One handle's resource, and the handle it is a child of, as wasmtime's
-/// `ResourceTable` keeps each entry's parent.
-struct Entry {
-    resource: Box<dyn Any + Send>,
-    parent: Option<u32>,
-    children: usize,
-    /// Whether it counts against the open files, as a host-side producer
-    /// does and a view does not.
-    counted: bool,
-}
-
-/// The room one file takes in the table before it opens, as Linux's
-/// `get_unused_fd_flags` counts it before the walk. Dropped unused, it gives
-/// the count back.
-pub(crate) struct FileRoom(FileCount);
-
-/// One file counted against the open files until the table takes it over.
-struct FileCount(Option<OpenFiles>);
-
-impl Drop for FileCount {
+impl Drop for FileRoom {
     fn drop(&mut self) {
-        if let Some(open_files) = self.0.take() {
-            open_files.close();
-        }
+        self.0.close();
     }
 }
 
+/// The handles one Invocation holds and the room each file among them takes,
+/// as a Linux process's `files_struct` keeps its descriptors beside
+/// `open_fds`; the resources themselves know nothing of their room, as a
+/// `struct file` knows nothing of its descriptor.
 pub(crate) struct Table {
-    entries: BTreeMap<u32, Entry>,
-    /// The numbers given back, the latest taken first, as wasmtime's
-    /// `ResourceTable` reuses its free list.
-    free: Vec<u32>,
-    /// The number past every one handed out so far.
-    next: u32,
+    resources: ResourceTable,
+    /// The room each handle holding a file takes, by the handle's number.
+    files: BTreeMap<u32, FileRoom>,
     open_files: OpenFiles,
 }
 
 impl Table {
     /// A table holding nothing, counting its files against `open_files`.
-    /// Numbers start at 1, as the Canonical ABI keeps 0 for no handle.
     pub(crate) fn new(open_files: OpenFiles) -> Self {
         Self {
-            entries: BTreeMap::new(),
-            free: Vec::new(),
-            next: 1,
+            resources: ResourceTable::new(),
+            files: BTreeMap::new(),
             open_files,
         }
     }
@@ -74,24 +53,28 @@ impl Table {
     /// The room a file takes, refused as EMFILE past the open file limit or
     /// a full table, before the file opens.
     pub(crate) fn reserve_file(&self) -> Result<FileRoom, Errno> {
-        if self.is_full() {
+        if self.resources.len() >= self.resources.max_capacity() {
             return Err(Errno::TooManyOpenFiles);
         }
         self.open_files.open()?;
-        Ok(FileRoom(FileCount(Some(self.open_files.clone()))))
+        Ok(FileRoom(self.open_files.clone()))
     }
 
     /// Hand out a handle for `resource`, a file opened into `room`.
     pub(crate) fn install<T: Any + Send>(&mut self, room: FileRoom, resource: T) -> Resource<T> {
-        let FileRoom(mut count) = room;
-        count.0 = None;
-        Resource::new_own(self.place(Box::new(resource), None, true))
+        let handle = self
+            .resources
+            .push(resource)
+            .expect("the room was taken while the table had space");
+        self.files.insert(handle.rep(), room);
+        handle
     }
 
     /// Hand out a handle for `resource`, a view that holds no file of its
-    /// own; refused past `MAX_TABLE_ENTRIES`.
+    /// own; past the table's capacity it traps, since no WIT constructor has
+    /// an error for it.
     pub(crate) fn push<T: Any + Send>(&mut self, resource: T) -> wasmtime::Result<Resource<T>> {
-        self.insert(Box::new(resource), None).map(Resource::new_own)
+        Ok(self.resources.push(resource)?)
     }
 
     /// Hand out a handle for `resource` as a child of `parent`, which cannot
@@ -101,121 +84,37 @@ impl Table {
         resource: T,
         parent: &Resource<P>,
     ) -> wasmtime::Result<Resource<T>> {
-        let parent = parent.rep();
-        self.entry(parent)?;
-        let handle = self.insert(Box::new(resource), Some(parent))?;
-        self.entries
-            .get_mut(&parent)
-            .expect("the parent was just found")
-            .children += 1;
-        Ok(Resource::new_own(handle))
+        Ok(self.resources.push_child(resource, parent)?)
     }
 
-    /// Number `resource` from the free list, else past every number handed
-    /// out; refused past `MAX_TABLE_ENTRIES` as a trap, since no WIT
-    /// constructor has an error for it.
-    fn insert(
-        &mut self,
-        resource: Box<dyn Any + Send>,
-        parent: Option<u32>,
-    ) -> wasmtime::Result<u32> {
-        if self.is_full() {
-            return Err(wasmtime::Error::msg(
-                "the guest holds as many resources as a table may",
-            ));
-        }
-        Ok(self.place(resource, parent, false))
-    }
-
-    /// Whether the table holds as many entries as it may.
-    fn is_full(&self) -> bool {
-        self.entries.len() >= MAX_TABLE_ENTRIES
-    }
-
-    /// Number `resource` from the free list, else past every number handed
-    /// out.
-    fn place(&mut self, resource: Box<dyn Any + Send>, parent: Option<u32>, counted: bool) -> u32 {
-        let handle = self.free.pop().unwrap_or_else(|| {
-            self.next += 1;
-            self.next - 1
-        });
-        let entry = Entry {
-            resource,
-            parent,
-            children: 0,
-            counted,
-        };
-        self.entries.insert(handle, entry);
-        handle
-    }
-
-    /// Whether `parent` still has a child of kind `H`, as wasmtime's
-    /// `iter_children` answers.
+    /// Whether `parent` still has a child of kind `T`.
     pub(crate) fn has_child<T: Any, P: 'static>(&self, parent: &Resource<P>) -> bool {
-        let parent = Some(parent.rep());
-        self.entries
-            .values()
-            .any(|entry| entry.parent == parent && entry.resource.is::<T>())
-    }
-
-    fn entry(&self, handle: u32) -> wasmtime::Result<&Entry> {
-        self.entries
-            .get(&handle)
-            .ok_or_else(|| wasmtime::Error::msg("the guest named a handle it does not hold"))
+        self.resources
+            .iter_children(parent)
+            .is_ok_and(|mut children| children.any(|child| child.is::<T>()))
     }
 
     /// The resource `handle` stands for. A handle of another kind traps, as
     /// the Canonical ABI traps on a handle of the wrong type.
     pub(crate) fn get<T: Any>(&self, handle: &Resource<T>) -> wasmtime::Result<&T> {
-        self.entry(handle.rep())?
-            .resource
-            .downcast_ref()
-            .ok_or_else(|| wasmtime::Error::msg("the guest named a handle of another kind"))
+        Ok(self.resources.get(handle)?)
     }
 
     pub(crate) fn get_mut<T: Any>(&mut self, handle: &Resource<T>) -> wasmtime::Result<&mut T> {
-        self.entries
-            .get_mut(&handle.rep())
-            .ok_or_else(|| wasmtime::Error::msg("the guest named a handle it does not hold"))?
-            .resource
-            .downcast_mut()
-            .ok_or_else(|| wasmtime::Error::msg("the guest named a handle of another kind"))
+        Ok(self.resources.get_mut(handle)?)
     }
 
-    /// Take `handle` out of the table. A handle of another kind or one whose
-    /// children still live traps, as the Canonical ABI traps on a handle of
-    /// the wrong type, and the WIT on a parent dropped first.
-    pub(crate) fn delete<T: Any>(&mut self, handle: &Resource<T>) -> wasmtime::Result<T> {
+    /// Take `handle` out of the table with the file it held, both at once, as
+    /// Linux's `close` frees a descriptor and its room together. A handle of
+    /// another kind or one whose children still live traps and stays, as
+    /// the Canonical ABI traps on a handle of the wrong type, and the WIT on
+    /// a parent dropped first.
+    pub(crate) fn delete<T: Any>(&mut self, handle: Resource<T>) -> wasmtime::Result<T> {
+        self.get(&handle)?;
         let index = handle.rep();
-        let entry = self.entry(index)?;
-        if !entry.resource.is::<T>() {
-            return Err(wasmtime::Error::msg(
-                "the guest named a handle of another kind",
-            ));
-        }
-        if entry.children > 0 {
-            return Err(wasmtime::Error::msg(
-                "the guest dropped or gave up a resource while a child of it lives",
-            ));
-        }
-        let entry = self
-            .entries
-            .remove(&index)
-            .expect("the entry was just found");
-        self.free.push(index);
-        if entry.counted {
-            self.open_files.close();
-        }
-        if let Some(parent) = entry
-            .parent
-            .and_then(|parent| self.entries.get_mut(&parent))
-        {
-            parent.children -= 1;
-        }
-        Ok(*entry
-            .resource
-            .downcast()
-            .expect("the entry was just found to be of this kind"))
+        let resource = self.resources.delete(handle)?;
+        self.files.remove(&index);
+        Ok(resource)
     }
 }
 
@@ -224,4 +123,37 @@ impl Table {
 #[cfg(test)]
 pub(crate) fn again<T: 'static>(handle: &Resource<T>) -> Resource<T> {
     Resource::new_borrow(handle.rep())
+}
+
+/// `handle` given up, as a guest hands it to a call taking it as its own.
+#[cfg(test)]
+pub(crate) fn owned<T: 'static>(handle: &Resource<T>) -> Resource<T> {
+    Resource::new_own(handle.rep())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Held;
+    struct Other;
+
+    #[test]
+    fn a_delete_as_another_kind_keeps_the_handle_and_its_file() {
+        let mut table = Table::new(OpenFiles::new(Some(1)));
+        let room = table.reserve_file().expect("one file is left");
+        let held = table.install(room, Held);
+        let wrong = table
+            .delete(Resource::<Other>::new_own(held.rep()))
+            .is_err();
+        let kept = table.get(&held).is_ok();
+        let still_full = table.reserve_file().is_err();
+        let deleted = table.delete(held).is_ok();
+        let freed = table.reserve_file().is_ok();
+        assert!(
+            wrong && kept && still_full && deleted && freed,
+            "a delete of a handle as another kind must fail and keep the handle and its file, \
+             and a delete as its own kind must give the file back"
+        );
+    }
 }

@@ -379,7 +379,7 @@ impl network::Host for Invocation {
 
 impl network::HostNetwork for Invocation {
     fn drop(&mut self, handle: Resource<Network>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -452,7 +452,7 @@ impl ip_name_lookup::HostResolveAddressStream for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<ResolveAddressStream>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -801,7 +801,7 @@ impl tcp::HostTcpSocket for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<TcpSocket>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -982,7 +982,7 @@ impl udp::HostUdpSocket for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<UdpSocket>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1033,7 +1033,7 @@ impl udp::HostIncomingDatagramStream for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<IncomingDatagramStream>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1110,7 +1110,7 @@ impl udp::HostOutgoingDatagramStream for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<OutgoingDatagramStream>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1194,7 +1194,7 @@ impl streams::HostInputStream for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<InputStream>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1367,7 +1367,7 @@ impl streams::HostOutputStream for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<OutputStream>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1381,7 +1381,7 @@ impl error::HostError for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<Error>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1400,7 +1400,7 @@ impl poll::HostPollable for Invocation {
     }
 
     fn drop(&mut self, handle: Resource<Pollable>) -> wasmtime::Result<()> {
-        self.table_mut().delete(&handle).map(drop)
+        self.table_mut().delete(handle).map(drop)
     }
 }
 
@@ -1613,7 +1613,7 @@ mod tests {
         instance_network::Host as _, tcp_create_socket::Host as _, udp_create_socket::Host as _,
     };
     use super::super::error::IntoAnswer;
-    use super::super::table::again;
+    use super::super::table::{again, owned};
     use super::*;
     use crate::run_task;
     use crate::waits::{count_waits, wait_until, INTERRUPTIBLE, MAX_WAIT};
@@ -2557,18 +2557,18 @@ mod tests {
                 .expect("an endpoint names the address");
             let connecting = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
             guest.block(again(&connecting))?;
-            HostPollable::drop(&mut guest, again(&connecting))?;
+            HostPollable::drop(&mut guest, owned(&connecting))?;
             let (input, output) = guest
                 .finish_connect(again(&tcp))
                 .into_answer()?
                 .expect("the listener accepts");
-            let streams_held = HostTcpSocket::drop(&mut guest, again(&tcp)).is_err();
-            HostInputStream::drop(&mut guest, again(&input))?;
-            HostOutputStream::drop(&mut guest, again(&output))?;
+            let streams_held = HostTcpSocket::drop(&mut guest, owned(&tcp)).is_err();
+            HostInputStream::drop(&mut guest, owned(&input))?;
+            HostOutputStream::drop(&mut guest, owned(&output))?;
             let ready = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
-            let pollable_held = HostTcpSocket::drop(&mut guest, again(&tcp)).is_err();
+            let pollable_held = HostTcpSocket::drop(&mut guest, owned(&tcp)).is_err();
             HostPollable::drop(&mut guest, ready)?;
-            let tcp_late = HostTcpSocket::drop(&mut guest, again(&tcp)).is_ok();
+            let tcp_late = HostTcpSocket::drop(&mut guest, owned(&tcp)).is_ok();
 
             let udp = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
@@ -2589,18 +2589,18 @@ mod tests {
                 .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()
                 .is_err();
-            let udp_early = HostUdpSocket::drop(&mut guest, again(&udp)).is_err();
-            HostIncomingDatagramStream::drop(&mut guest, again(&incoming))?;
-            HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing))?;
+            let udp_early = HostUdpSocket::drop(&mut guest, owned(&udp)).is_err();
+            HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))?;
+            HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing))?;
             let again_late = guest
                 .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()?
                 .map(|(incoming, outgoing)| {
-                    HostIncomingDatagramStream::drop(&mut guest, again(&incoming))?;
-                    HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing))
+                    HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))?;
+                    HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing))
                 })
                 .is_ok_and(|dropped| dropped.is_ok());
-            let udp_late = HostUdpSocket::drop(&mut guest, again(&udp)).is_ok();
+            let udp_late = HostUdpSocket::drop(&mut guest, owned(&udp)).is_ok();
             Ok::<_, wasmtime::Error>([
                 streams_held,
                 pollable_held,
@@ -2804,23 +2804,23 @@ mod tests {
                 .expect("the udp endpoint names the peer");
             let readable = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
             let writable = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
-            let datagrams_held = HostIncomingDatagramStream::drop(&mut guest, again(&incoming))
+            let datagrams_held = HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))
                 .is_err()
-                && HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing)).is_err();
-            HostPollable::drop(&mut guest, again(&readable))?;
-            HostPollable::drop(&mut guest, again(&writable))?;
-            let datagrams_late = HostIncomingDatagramStream::drop(&mut guest, again(&incoming))
+                && HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing)).is_err();
+            HostPollable::drop(&mut guest, owned(&readable))?;
+            HostPollable::drop(&mut guest, owned(&writable))?;
+            let datagrams_late = HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))
                 .is_ok()
-                && HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing)).is_ok();
+                && HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing)).is_ok();
 
             let lookup = guest
                 .resolve_addresses(again(&network), "localhost".to_string())
                 .into_answer()?
                 .expect("an endpoint names localhost");
             let resolved = HostResolveAddressStream::subscribe(&mut guest, again(&lookup))?;
-            let lookup_held = HostResolveAddressStream::drop(&mut guest, again(&lookup)).is_err();
+            let lookup_held = HostResolveAddressStream::drop(&mut guest, owned(&lookup)).is_err();
             HostPollable::drop(&mut guest, resolved)?;
-            let lookup_late = HostResolveAddressStream::drop(&mut guest, again(&lookup)).is_ok();
+            let lookup_late = HostResolveAddressStream::drop(&mut guest, owned(&lookup)).is_ok();
 
             let headers = HostFields::new(&mut guest)?;
             let request = HostOutgoingRequest::new(&mut guest, headers)?;
@@ -2834,13 +2834,13 @@ mod tests {
                 .body(again(&request))?
                 .expect("a request hands out its body once");
             let future = guest
-                .handle(again(&request), None)
+                .handle(owned(&request), None)
                 .into_answer()?
                 .expect("an http endpoint names the authority");
-            HostOutgoingBody::drop(&mut guest, again(&body))?;
+            HostOutgoingBody::drop(&mut guest, owned(&body))?;
             let arrived = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
-            let future_held = HostFutureIncomingResponse::drop(&mut guest, again(&future)).is_err();
-            HostPollable::drop(&mut guest, again(&arrived))?;
+            let future_held = HostFutureIncomingResponse::drop(&mut guest, owned(&future)).is_err();
+            HostPollable::drop(&mut guest, owned(&arrived))?;
             let future_late = HostFutureIncomingResponse::drop(&mut guest, future).is_ok();
             Ok::<_, wasmtime::Error>([
                 datagrams_held,
@@ -3181,7 +3181,7 @@ mod tests {
             while batches.iter().sum::<usize>() < 20 {
                 let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
                 guest.block(again(&arrived))?;
-                HostPollable::drop(&mut guest, again(&arrived))?;
+                HostPollable::drop(&mut guest, owned(&arrived))?;
                 batches.push(
                     guest
                         .receive(again(&incoming), 100)
@@ -3240,7 +3240,7 @@ mod tests {
                     .expect("the udp endpoint names the peer");
                 let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
                 guest.block(again(&room))?;
-                HostPollable::drop(&mut guest, again(&room))?;
+                HostPollable::drop(&mut guest, owned(&room))?;
                 guest
                     .check_send(again(&outgoing))
                     .into_answer()?
@@ -3262,19 +3262,19 @@ mod tests {
                 // moves on; the second stream reads until its own arrives.
                 let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
                 guest.block(again(&arrived))?;
-                HostPollable::drop(&mut guest, again(&arrived))?;
+                HostPollable::drop(&mut guest, owned(&arrived))?;
                 while port == ports[1] && received.is_empty() {
                     let arrived =
                         HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
                     guest.block(again(&arrived))?;
-                    HostPollable::drop(&mut guest, again(&arrived))?;
+                    HostPollable::drop(&mut guest, owned(&arrived))?;
                     received = guest
                         .receive(again(&incoming), 100)
                         .into_answer()?
                         .expect("the stream's peer is read");
                 }
-                HostIncomingDatagramStream::drop(&mut guest, again(&incoming))?;
-                HostOutgoingDatagramStream::drop(&mut guest, again(&outgoing))?;
+                HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))?;
+                HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing))?;
             }
             Ok::<_, wasmtime::Error>(received)
         })
@@ -3635,7 +3635,7 @@ mod tests {
             let failed = loop {
                 let readable = HostInputStream::subscribe(&mut guest, again(&input))?;
                 guest.block(again(&readable))?;
-                HostPollable::drop(&mut guest, again(&readable))?;
+                HostPollable::drop(&mut guest, owned(&readable))?;
                 match guest.read(again(&input), 8).into_answer()? {
                     Ok(bytes) if bytes.is_empty() => continue,
                     answer => break answer.is_err(),
@@ -4328,7 +4328,7 @@ mod tests {
             let guest = store.data_mut();
             let readable = HostInputStream::subscribe(guest, again(&input))?;
             guest.block(again(&readable))?;
-            HostPollable::drop(guest, again(&readable))
+            HostPollable::drop(guest, owned(&readable))
         })
         .expect("the bytes arrive");
         store.data().memory_budget().arm(0);
@@ -4949,14 +4949,15 @@ mod tests {
         let (mut store, instance) = guest_of(&config);
         let first = call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (0,));
         let guest = store.data_mut();
-        let held = (1..crate::preview2::table::MAX_TABLE_ENTRIES)
+        let capacity = wasmtime::component::ResourceTable::new().max_capacity();
+        let held = (1..capacity)
             .map(|_| guest.subscribe_duration(0))
             .take_while(Result::is_ok)
             .count();
         let past = guest.subscribe_duration(0);
         assert_eq!(
             (first.is_ok(), held, past.is_err()),
-            (true, crate::preview2::table::MAX_TABLE_ENTRIES - 4, true),
+            (true, capacity - 4, true),
             "subscribe-duration with no memory limit and the open file limit filled by the \
              standard streams must hand out pollables until the table, the three streams \
              included, holds a million handles, then trap"
@@ -5033,7 +5034,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let handed = guest
-            .handle(again(&request), None)
+            .handle(owned(&request), None)
             .into_answer()
             .map(|answer| answer.is_ok());
         let after_handle = HostFields::new(&mut guest)
@@ -5104,14 +5105,15 @@ mod tests {
     // @behavior RT-348
     #[test]
     fn a_drop_of_a_handle_as_another_kind_traps() {
-        let (mut store, _) = guest(Profile::Hermetic, None);
-        let guest = store.data_mut();
-        let network = guest.instance_network().unwrap();
-        let wrong = HostTcpSocket::drop(guest, Resource::new_own(network.rep())).is_err();
-        let kept = guest.table_mut().get(&network).is_ok();
+        let (mut store, instance) = guest(Profile::Hermetic, None);
+        let (pollable,) =
+            call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (0,)).expect("a pollable");
+        let wrong = call::<(i32,), ()>(&mut store, &instance, "drop-network", (pollable,)).is_err();
+        let table = store.data_mut().table_mut();
+        let kept = (1..64).any(|rep| table.get(&Resource::<Pollable>::new_borrow(rep)).is_ok());
         assert!(
             wrong && kept,
-            "tcp-socket's drop of a network handle must trap and leave the network held"
+            "a guest's network drop of a pollable handle must trap and leave the pollable held"
         );
     }
 

@@ -149,7 +149,7 @@ Every WASI version asks the same `kobako-runtime` for answers. An older version 
 - (b) The WASI 0.2 table: files, sockets, http, and io, everything WASI 0.2 hands out.
 - (c) The Open File, the VFS, and `OpenFiles`.
 
-The resource table counts each file against one `OpenFiles`, as `RLIMIT_NOFILE` counts every descriptor a process holds. A header list and a request the guest has not sent count as files too, since the host holds their content. The descriptors open before the guest runs count as files. Every handle refers to the Open File `kobako-runtime` holds. Precedents take this shape:
+A handle in wasmtime's `ResourceTable` holding a file counts against `OpenFiles` until dropped, as `RLIMIT_NOFILE` counts a descriptor. A header list and a request the guest has not sent count as files too, since the host holds their content. The descriptors open before the guest runs count as files. Every handle refers to the Open File `kobako-runtime` holds. Precedents take this shape:
 
 | Precedent | Shape |
 |---|---|
