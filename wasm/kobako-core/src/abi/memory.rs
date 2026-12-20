@@ -74,32 +74,36 @@ pub fn realloc(old_ptr: u32, old_len: u32, align: u32, new_len: u32) -> u32 {
     }
 }
 
-/// The return area every downcall's Reply is named in. A downcall nested in
-/// an upcall writes it too, but the host copies that Reply out before the
-/// outer one is written.
+/// The return area every downcall's Reply is named in, and the only owner of
+/// that Reply: the host copies a Reply out before the next is written, so
+/// writing one frees the one it names. A downcall nested in an upcall writes
+/// it too, but the host copies that Reply out before the outer one is
+/// written. Zero until the first Reply, so it starts in zeroed memory and a
+/// downcall writes no page of the baked image that only it would dirty.
 #[cfg(target_arch = "wasm32")]
 static RETURN_AREA: crate::instance_cell::InstanceCell<[u32; 2]> =
     crate::instance_cell::InstanceCell::new([0; 2]);
-
-/// The Reply the return area names. The host copies a Reply out before the
-/// next is written, so writing one frees the one before it.
-#[cfg(target_arch = "wasm32")]
-static RETURN_REPLY: crate::instance_cell::InstanceCell<Vec<u8>> =
-    crate::instance_cell::InstanceCell::new(Vec::new());
 
 /// Keep an encoded Reply in guest memory and return the return area that
 /// names its `(ptr, len)`, for the downcall export to return.
 pub fn return_reply(bytes: &[u8]) -> u32 {
     #[cfg(target_arch = "wasm32")]
     {
-        let reply = RETURN_REPLY.get();
         let area = RETURN_AREA.get();
-        // SAFETY: no borrow of either cell is live, and the host reads them
-        // only after the export that wrote them returns.
+        // SAFETY: no borrow of the cell is live, and the host reads it only
+        // after the export that wrote it returns. A nonzero area names a
+        // boxed slice this function leaked, by its own pointer and length.
         unsafe {
-            *reply = bytes.to_vec();
-            let len = u32::try_from((*reply).len()).expect("a wasm32 length is a u32");
-            *area = [(*reply).as_ptr() as u32, len];
+            let [old_ptr, old_len] = *area;
+            if old_ptr != 0 {
+                drop(Box::from_raw(core::ptr::slice_from_raw_parts_mut(
+                    old_ptr as *mut u8,
+                    old_len as usize,
+                )));
+            }
+            let reply = Box::into_raw(Box::<[u8]>::from(bytes));
+            let len = u32::try_from(reply.len()).expect("a wasm32 length is a u32");
+            *area = [reply.cast::<u8>() as u32, len];
         }
         area as u32
     }
