@@ -70,6 +70,8 @@ kobako diverges from WASI only by refusing. These refusals are the whole of it.
 | Making a symlink or link | not offered | the built-in Filesystems |
 | Reading where a link points | `unsupported` | kobako's rules |
 | Opening a FIFO, a socket, or a device | `access` | kobako's rules |
+| Serving HTTP: an incoming request, an outgoing response | traps | the Wasm Driver |
+| An `@unstable` function but `network-error-code` | fails to link | the Wasm Driver |
 
 wasi-testsuite at the pinned commit fails only six tests, all for links. `testsuite-expected.txt` beside the harness names each failing test and why.
 
