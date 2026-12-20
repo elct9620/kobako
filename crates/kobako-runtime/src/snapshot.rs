@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use crate::dispatch::Exception;
 use crate::error::Trap;
+use crate::filesystem::PipeInodeInfo;
 use crate::memcg::MemoryBudget;
 use crate::runtime::PROCESS_VERB;
 use crate::sched::{Pauses, Resource};
@@ -32,25 +33,19 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// What a channel the guest wrote `bytes` into keeps under `limit`: the
-    /// bytes clipped to it, marked when they passed it. The pipe holds one
-    /// byte past the limit, so a channel written to exactly the limit stays
-    /// unmarked.
-    pub fn new(mut bytes: Vec<u8>, limit: Option<usize>) -> Self {
-        let truncated = limit.is_some_and(|limit| bytes.len() > limit);
-        if let Some(limit) = limit.filter(|_| truncated) {
-            bytes.truncate(limit);
+    /// What a channel's pipe kept: the bytes that fit its cap, marked when a
+    /// write passed it, so the mark and the guest's EPIPE answer one write.
+    pub fn of(pipe: &PipeInodeInfo) -> Self {
+        Self {
+            bytes: pipe.contents(),
+            truncated: pipe.overflowed(),
         }
-        Self { bytes, truncated }
     }
 
-    /// The room a channel's pipe takes for `limit`: one byte past it, so
-    /// writing exactly the limit and passing it stay apart.
+    /// The room a channel's pipe takes for `limit`: the limit itself, or no
+    /// bound without one.
     pub fn pipe_capacity_of(limit: Option<usize>) -> usize {
-        match limit {
-            Some(limit) => limit.saturating_add(1),
-            None => usize::MAX,
-        }
+        limit.unwrap_or(usize::MAX)
     }
 }
 
@@ -284,8 +279,11 @@ impl Snapshot {
 mod tests {
     //! Channel-agnostic, a function of `limit` rather than of which channel,
     //! so a regression that breaks one channel cannot slip past.
+    use std::sync::Arc;
+
     use super::{attributed_trap, Capture, Pauses, Usage};
     use crate::error::Trap;
+    use crate::filesystem::{create_pipe_files, PipeInodeInfo};
     use crate::memcg::MemoryBudget;
     use crate::sched::FatalSignal;
     use std::time::Duration;
@@ -322,21 +320,30 @@ mod tests {
         );
     }
 
+    /// What a channel sized for `limit` keeps once `bytes` are written to
+    /// it in one write, nothing written for none.
     fn kept(bytes: &[u8], limit: Option<usize>) -> (Vec<u8>, bool) {
-        let capture = Capture::new(bytes.to_vec(), limit);
+        let pipe = PipeInodeInfo::new(Capture::pipe_capacity_of(limit));
+        let (_, mut writer) = create_pipe_files(&pipe, &Arc::default());
+        if !bytes.is_empty() {
+            writer
+                .write(bytes)
+                .expect("a first write into an empty pipe takes what fits");
+        }
+        let capture = Capture::of(&pipe);
         (capture.bytes, capture.truncated)
     }
 
     // @behavior S-108
     #[test]
-    fn a_pipe_holds_one_byte_past_its_limit() {
+    fn a_pipe_holds_exactly_its_limit() {
         assert_eq!(
             (
                 Capture::pipe_capacity_of(Some(5)),
                 Capture::pipe_capacity_of(Some(0))
             ),
-            (6, 1),
-            "a limit of 5 and of 0 through Capture::pipe_capacity_of must size the pipe 6 and 1"
+            (5, 0),
+            "a limit of 5 and of 0 through Capture::pipe_capacity_of must size the pipe 5 and 0"
         );
     }
 
@@ -350,23 +357,13 @@ mod tests {
         );
     }
 
-    // @behavior S-110
-    #[test]
-    fn a_pipe_past_usize_max_saturates() {
-        assert_eq!(
-            Capture::pipe_capacity_of(Some(usize::MAX)),
-            usize::MAX,
-            "a limit of usize::MAX through Capture::pipe_capacity_of must saturate at usize::MAX"
-        );
-    }
-
     // @behavior S-111
     #[test]
     fn a_capture_under_its_limit_stays_whole() {
         assert_eq!(
             kept(b"abc", Some(5)),
             (b"abc".to_vec(), false),
-            "3 bytes under a limit of 5 through Capture::new must stay whole and untruncated"
+            "3 bytes written under a limit of 5, read through Capture::of, must stay whole and untruncated"
         );
     }
 
@@ -376,7 +373,7 @@ mod tests {
         assert_eq!(
             kept(b"abcde", Some(5)),
             (b"abcde".to_vec(), false),
-            "5 bytes at a limit of 5 through Capture::new must stay whole and untruncated"
+            "5 bytes written at a limit of 5, read through Capture::of, must stay whole and untruncated"
         );
     }
 
@@ -386,7 +383,8 @@ mod tests {
         assert_eq!(
             kept(b"abcdef", Some(5)),
             (b"abcde".to_vec(), true),
-            "6 bytes past a limit of 5 through Capture::new must clip to 5 and flag truncation"
+            "6 bytes written past a limit of 5, read through Capture::of, must clip to 5 and flag \
+             truncation"
         );
     }
 
@@ -396,7 +394,7 @@ mod tests {
         assert_eq!(
             kept(b"abcdef", None),
             (b"abcdef".to_vec(), false),
-            "6 bytes with no limit through Capture::new must stay whole and untruncated"
+            "6 bytes written with no limit, read through Capture::of, must stay whole and untruncated"
         );
     }
 
@@ -406,7 +404,8 @@ mod tests {
         assert_eq!(
             kept(b"", Some(5)),
             (Vec::new(), false),
-            "no bytes under a limit of 5 through Capture::new must stay empty and untruncated"
+            "no bytes written under a limit of 5, read through Capture::of, must stay empty and \
+             untruncated"
         );
     }
 }

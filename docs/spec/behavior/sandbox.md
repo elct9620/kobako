@@ -54,6 +54,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/test_caps.rb`
 - `test/e2e/test_memory_budget.rb`
 - `test/e2e/test_open_file_limit.rb`
+- `test/e2e/test_output_cap.rb`
 - `test/e2e/test_reference_memory.rb`
 - `test/e2e/test_lifecycle.rb`
 - `test/e2e/test_preload*.rb`
@@ -968,13 +969,13 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | a capture is made from them |
 | Then | the caller's bytes are unchanged |
 
-## `S-108` A capped stream is given room for one byte past its cap
+## `S-108` A capped stream is given room for exactly its cap
 
 | Step | Statement |
 | --- | --- |
 | Given | a stream with a cap |
 | When | its room is sized |
-| Then | it is one byte more than the cap |
+| Then | it is the cap, so the write a truncation marks is the one that raises in the guest |
 
 ## `S-109` A stream with no cap is given unbounded room
 
@@ -983,14 +984,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a stream with no cap |
 | When | its room is sized |
 | Then | it is unbounded |
-
-## `S-110` A cap at the widest value stays there
-
-| Step | Statement |
-| --- | --- |
-| Given | a stream capped at the widest value there is |
-| When | its room is sized |
-| Then | it stays at that value rather than passing it |
 
 ## `S-111` Output within the cap is kept whole and unmarked
 
@@ -1149,13 +1142,13 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | an invocation writes past it |
 | Then | the error capture holds exactly the leading bytes that fit, with nothing appended |
 
-## `S-133` Reaching an output cap does not end the run
+## `S-133` A write past an output cap raises in the guest
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox with a standard-output cap |
-| When | an invocation writes past it and goes on to return a value |
-| Then | the invocation answers that value |
+| When | an invocation writes past it |
+| Then | the write raises `Errno::EPIPE`, as CRuby's write to a pipe no one reads does. A script may rescue it and go on |
 
 ## `S-134` A trap is not a truncation
 

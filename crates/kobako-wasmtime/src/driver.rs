@@ -27,9 +27,7 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{
-    self, exit_sandbox_guest_span, Capture, Completion, Snapshot, Usage,
-};
+use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
 use kobako_transport::envelope::Preamble;
 
@@ -158,8 +156,8 @@ impl Driver {
         let data = store.data();
         Snapshot::new(
             completion,
-            Capture::new(data.wasi().stdout_bytes(), self.config.limits.stdout_limit),
-            Capture::new(data.wasi().stderr_bytes(), self.config.limits.stderr_limit),
+            data.wasi().stdout_capture(),
+            data.wasi().stderr_capture(),
             Usage::new(data.wall_time(), data.memory_budget().peak(), pauses),
         )
     }

@@ -419,12 +419,12 @@ impl Wasi {
         self.clocks
     }
 
-    pub(crate) fn stdout_bytes(&self) -> Vec<u8> {
-        self.stdout.contents()
+    pub(crate) fn stdout_capture(&self) -> Capture {
+        Capture::of(&self.stdout)
     }
 
-    pub(crate) fn stderr_bytes(&self) -> Vec<u8> {
-        self.stderr.contents()
+    pub(crate) fn stderr_capture(&self) -> Capture {
+        Capture::of(&self.stderr)
     }
 }
 

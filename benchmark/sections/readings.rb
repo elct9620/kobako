@@ -82,7 +82,6 @@ module Kobako
                     list("The time of each script or operation, less the time of an empty script.", "Work", "Time",
                          { "Loop script" => "micro/vm-loop", "String script" => "micro/vm-string",
                            "`puts` of a 36-byte line" => "features/stdout-k100",
-                           "`puts` of a line past the stdout limit" => "features/stdout-past-limit-k100",
                            "`$stderr.puts` of a line" => "features/stderr-k100",
                            "Raise and rescue of one exception" => "features/raise-rescue-k20",
                            "One Regexp match" => "features/regexp-k20",

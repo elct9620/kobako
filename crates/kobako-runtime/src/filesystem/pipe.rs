@@ -54,6 +54,8 @@ pub struct PipeInodeInfo {
 struct PipeState {
     bytes: Vec<u8>,
     read: usize,
+    /// Whether a write found too little room for all it carried.
+    overflowed: bool,
 }
 
 impl PipeInodeInfo {
@@ -71,7 +73,11 @@ impl PipeInodeInfo {
 
     fn with_bytes(bytes: Vec<u8>, capacity: usize) -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(PipeState { bytes, read: 0 }),
+            state: Mutex::new(PipeState {
+                bytes,
+                read: 0,
+                overflowed: false,
+            }),
             capacity,
         })
     }
@@ -79,6 +85,13 @@ impl PipeInodeInfo {
     /// Everything written so far, as a Channel's capture reads it back.
     pub fn contents(&self) -> Vec<u8> {
         self.state().bytes.clone()
+    }
+
+    /// Whether a write found too little room for all it carried, as a
+    /// capture marks its cap passed: the same write that answers short or
+    /// EPIPE in the guest.
+    pub fn overflowed(&self) -> bool {
+        self.state().overflowed
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, PipeState> {
@@ -104,16 +117,17 @@ impl FileOperations for AnonPipe {
     }
 
     /// A pipe has no offsets, so a write lands after the last. A write past
-    /// the capacity keeps what fit and answers EIO, as wasmtime-wasi's
-    /// capped output pipe does, which is how a capture one past its limit
-    /// learns it was truncated.
+    /// the capacity keeps what fit and marks the pipe overflowed, and one
+    /// into a full pipe answers EPIPE, as wasmtime-wasi's capped output pipe
+    /// answers closed once full.
     fn write_iter(&mut self, _iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let mut state = self.0.state();
         let take = buf.len().min(self.0.capacity - state.bytes.len());
-        state.bytes.extend_from_slice(&buf[..take]);
-        if take < buf.len() {
-            return Err(Errno::Other("the pipe is full".to_string()));
+        state.overflowed |= take < buf.len();
+        if take == 0 && !buf.is_empty() {
+            return Err(Errno::BrokenPipe);
         }
+        state.bytes.extend_from_slice(&buf[..take]);
         Ok(take)
     }
 
@@ -200,13 +214,36 @@ mod tests {
         let (_, mut writer) = create_pipe_files(&pipe, &Arc::default());
         assert_eq!(
             (
-                writer.write(b"ab").ok(),
-                writer.write(b"cd").is_err(),
+                writer.write(b"ab"),
+                pipe.overflowed(),
+                writer.write(b"cd"),
+                pipe.overflowed(),
+                writer.write(b"e"),
                 pipe.contents()
             ),
-            (Some(2), true, b"abc".to_vec()),
-            "File::write past a pipe's capacity must keep what fit and fail, and \
-             PipeInodeInfo::contents must read what was written"
+            (
+                Ok(2),
+                false,
+                Ok(1),
+                true,
+                Err(Errno::BrokenPipe),
+                b"abc".to_vec()
+            ),
+            "File::write past a pipe's capacity must keep what fit and mark the pipe \
+             overflowed, then answer EPIPE once full, and PipeInodeInfo::contents must read \
+             what was written"
+        );
+    }
+
+    #[test]
+    fn a_writer_filling_the_capacity_exactly_does_not_overflow() {
+        let pipe = PipeInodeInfo::new(3);
+        let (_, mut writer) = create_pipe_files(&pipe, &Arc::default());
+        assert_eq!(
+            (writer.write(b"abc"), writer.write(b""), pipe.overflowed()),
+            (Ok(3), Ok(0), false),
+            "File::write of exactly a pipe's capacity, then of nothing, must take it all \
+             without marking the pipe overflowed"
         );
     }
 

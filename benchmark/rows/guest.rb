@@ -108,15 +108,7 @@ Kobako::Bench.row(
   minus: { sandbox: ->(rate) { features.snippet_sandbox(rate, 0) } }, per: 8
 )
 
-# Writing a line to stdout once its limit is reached, which the host
-# drops, and a line to stderr, captured as stdout is.
-Kobako::Bench.row(
-  id: "features/stdout-past-limit-k100", title: "Writing a line to stdout past its limit", unit: "time per line",
-  sandbox: ->(rate) { workloads.code_mode_sandbox(rate, stdout_limit: 1024) },
-  step: code_mode.call("puts \"x\" * 1023; #{features::PUTS}"),
-  minus: { step: code_mode.call('puts "x" * 1023') }, per: 100
-)
-
+# Writing a line to stderr, captured as stdout is.
 Kobako::Bench.row(
   id: "features/stderr-k100", title: "Writing a line to stderr", unit: "time per line",
   sandbox: workloads.method(:code_mode_sandbox),

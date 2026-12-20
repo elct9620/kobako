@@ -105,7 +105,9 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
             Some(exit) => Ok(exit.0),
             // A test aborts on its first failed assertion, which it wrote to
             // stderr, so that says what the call answered.
-            None => Err(String::from_utf8_lossy(&store.data().wasi().stderr_bytes()).to_string()),
+            None => Err(
+                String::from_utf8_lossy(&store.data().wasi().stderr_capture().bytes).to_string(),
+            ),
         },
     }
 }
