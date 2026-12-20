@@ -166,7 +166,7 @@ A crate joins the group by taking every seat below. A missed seat never fails at
 |------|---------------|-----------------|
 | config `packages` | the package entry and its `extra-files` | the crate never releases |
 | config `linked-versions` | the component name | the crate keeps its own version |
-| each dependent's `extra-files` | a pin on the new crate's version | dependents require a stale version |
+| each dependent's `extra-files` | a pin on the new crate's version, in `[dependencies]` and `[build-dependencies]` alike | dependents require a stale version |
 | `.release-please-manifest.json` | the path at the group's version | silent: never joins the bump |
 | the crate's `README.md` | an annotated version line | silent: the version never updates |
 | each sibling `[dev-dependencies]` | a path and no version | silent: the version falls behind until the lockfile sync cannot resolve it |

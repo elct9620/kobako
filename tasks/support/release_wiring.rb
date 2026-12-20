@@ -33,10 +33,10 @@ module KobakoReleaseWiring
       unbumped_dependencies(root, config)
   end
 
-  # Path dependencies naming a version that no +toml+ extra-file of their
-  # package rewrites, across each Cargo manifest a package of +config+
-  # holds under +root+. Such a version stays put while its sibling moves
-  # on, and the lockfile step fails against it.
+  # Path dependencies and build-dependencies naming a version that no
+  # +toml+ extra-file of their package rewrites, across each Cargo manifest
+  # a package of +config+ holds under +root+. Such a version stays put while
+  # its sibling moves on, and the lockfile step fails against it.
   def unbumped_dependencies(root, config)
     packages(config).flat_map do |package, settings|
       path = File.join(package, "Cargo.toml")
@@ -45,13 +45,23 @@ module KobakoReleaseWiring
     end
   end
 
-  # The path dependencies in +content+ naming a version that +settings+
-  # leaves to no +jsonpath+ rewrite of +path+, as violation strings.
+  # The tables a packaged crate must name a version in, each with the label
+  # a violation gives its entry and the +jsonpath+ that rewrites one.
+  BUMPED_TABLES = {
+    "[dependencies]" => ["dependency", ->(name) { "$.dependencies['#{name}'].version" }],
+    "[build-dependencies]" => ["build-dependency", ->(name) { "$['build-dependencies']['#{name}'].version" }]
+  }.freeze
+
+  # The path dependencies and build-dependencies in +content+ naming a
+  # version that +settings+ leaves to no +jsonpath+ rewrite of +path+, as
+  # violation strings.
   def missing_bumps(path, content, settings)
     bumped = toml_targets(settings, path)
-    versioned_path_dependencies(content, "[dependencies]")
-      .reject { |name| bumped.include?("$.dependencies['#{name}'].version") }
-      .map { |name| "#{path}: dependency #{name} names a version no extra-file rewrites" }
+    BUMPED_TABLES.flat_map do |header, (label, jsonpath)|
+      versioned_path_dependencies(content, header)
+        .reject { |name| bumped.include?(jsonpath.call(name)) }
+        .map { |name| "#{path}: #{label} #{name} names a version no extra-file rewrites" }
+    end
   end
 
   # The +jsonpath+ each +toml+ extra-file of +settings+ rewrites in +path+.

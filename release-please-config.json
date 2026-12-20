@@ -26,6 +26,11 @@
           "jsonpath": "$.dependencies['kobako-transport'].version"
         },
         {
+          "type": "toml",
+          "path": "/wasm/kobako-core/Cargo.toml",
+          "jsonpath": "$['build-dependencies']['kobako-transport'].version"
+        },
+        {
           "type": "generic",
           "path": "/wasm/kobako-core/README.md"
         }

@@ -179,7 +179,8 @@ class KobakoReleaseWiringDevDependencyTest < Minitest::Test
   end
 end
 
-# The fourth seat: release-please rewrites a +[dependencies]+ version only
+# The fourth seat: release-please rewrites a +[dependencies]+ or
+# +[build-dependencies]+ version only
 # where the depending package names it as a +toml+ extra-file, so a new path
 # dependency left out of that list keeps the old version, and the lockfile
 # step on the release branch fails against the sibling that moved on.
@@ -214,5 +215,41 @@ class KobakoReleaseWiringDependencyBumpTest < Minitest::Test
     assert_empty Reader.missing_bumps("crates/kobako-codec/Cargo.toml", MANIFEST, BUMP_CONFIG),
                  "a path dependency its package rewrites must pass, as must a registry dependency no " \
                  "release of ours moves"
+  end
+
+  # A crate whose build script reads a sibling pins it a second time, and
+  # packaging needs a version there as it does under +[dependencies]+.
+  BUILD_MANIFEST = <<~TOML
+    [dependencies]
+    kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+
+    [build-dependencies]
+    kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+    wit-parser = "0.264.0"
+  TOML
+
+  def build_config(*jsonpaths)
+    { "extra-files" => jsonpaths.map do |jsonpath|
+      { "type" => "toml", "path" => "/wasm/kobako-core/Cargo.toml", "jsonpath" => jsonpath }
+    end }
+  end
+
+  def test_a_path_build_dependency_no_extra_file_rewrites_is_reported
+    settings = build_config("$.dependencies['kobako-transport'].version")
+
+    assert_equal ["wasm/kobako-core/Cargo.toml: build-dependency kobako-transport names a version no " \
+                  "extra-file rewrites"],
+                 Reader.missing_bumps("wasm/kobako-core/Cargo.toml", BUILD_MANIFEST, settings),
+                 "a path build-dependency naming a version must be reported when only its [dependencies] " \
+                 "twin is rewritten, since the release keeps the build pin behind its sibling"
+  end
+
+  def test_a_rewritten_path_build_dependency_yields_no_violation
+    settings = build_config("$.dependencies['kobako-transport'].version",
+                            "$['build-dependencies']['kobako-transport'].version")
+
+    assert_empty Reader.missing_bumps("wasm/kobako-core/Cargo.toml", BUILD_MANIFEST, settings),
+                 "a path build-dependency its package rewrites must pass beside its rewritten " \
+                 "[dependencies] twin, as must a registry build-dependency"
   end
 end
