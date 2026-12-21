@@ -232,7 +232,7 @@ fn host_call(req_bytes: &[u8]) -> Result<Vec<u8>, DispatchError> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use kobako_transport::envelope::{Call, Target};
+    use kobako_transport::envelope::{Call, OkMessage, Target};
 
     /// Bytes standing in for a payload this layer must not interpret —
     /// deliberately not valid under any codec kobako ships.
@@ -268,7 +268,10 @@ mod tests {
     #[test]
     fn dispatch_returns_the_ok_body_uninterpreted() -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        install_canned(captured.clone(), CallReply::Ok(OPAQUE.to_vec()).encode()?);
+        install_canned(
+            captured.clone(),
+            CallReply::Ok(OkMessage::from(OPAQUE)).encode()?,
+        );
 
         let out = dispatch(
             message(Target::Path("MyService::Counter"), "value", OPAQUE),
@@ -302,7 +305,10 @@ mod tests {
     fn a_handle_target_rides_the_envelope_rather_than_the_payload(
     ) -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        install_canned(captured.clone(), CallReply::Ok(Vec::new()).encode()?);
+        install_canned(
+            captured.clone(),
+            CallReply::Ok(OkMessage::from(&[][..])).encode()?,
+        );
 
         let out = dispatch(message(Target::Handle(7), "commit", OPAQUE), false);
         clear_loopback();
@@ -387,7 +393,7 @@ mod tests {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
             captured,
-            CallReply::Ok(7u32.to_be_bytes().to_vec()).encode()?,
+            CallReply::Ok(OkMessage::from(&7u32.to_be_bytes()[..])).encode()?,
         );
 
         let id = enter_span("parse");

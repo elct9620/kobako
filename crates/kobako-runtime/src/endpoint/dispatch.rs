@@ -217,7 +217,7 @@ fn may_answer<G: GuestInstance>(guest: &mut G) -> Result<(), ImportEnd<G::Fault>
 /// The bytes of a service's `reply`, held to the message cap. An answer past
 /// it is the service's to change, as any other answer the host cannot write
 /// is: the service's call fails with why.
-fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
+fn reply_bytes(reply: CallReply) -> Result<Vec<u8>, Fault> {
     reply
         .encode()
         .map_err(oversized)
@@ -299,23 +299,23 @@ fn reply_to<G: GuestInstance>(
     guest.calls().open -= 1;
     let mut result = None;
     let (answer, exception) = match answer {
-        Ok(Answer { reply, exception }) => match reply_bytes(&reply) {
-            Ok(bytes) => {
-                if let (true, CallReply::Ok(value)) = (content, &reply) {
-                    result = Some(trace::wire_field(RESULT, value));
+        Ok(Answer { reply, exception }) => {
+            if let (true, CallReply::Ok(value)) = (content, &reply) {
+                result = Some(trace::wire_field(RESULT, value));
+            }
+            match reply_bytes(reply) {
+                Ok(bytes) => (Ok(bytes), exception),
+                Err(fault) => {
+                    let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
+                    (
+                        CallReply::Fault(fault)
+                            .encode()
+                            .map_err(|err| oversized(err).to_owned()),
+                        Some(failure),
+                    )
                 }
-                (Ok(bytes), exception)
             }
-            Err(fault) => {
-                let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
-                (
-                    CallReply::Fault(fault)
-                        .encode()
-                        .map_err(|err| oversized(err).to_owned()),
-                    Some(failure),
-                )
-            }
-        },
+        }
         Err(exception) => (
             Err("a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug".to_string()),
             exception,

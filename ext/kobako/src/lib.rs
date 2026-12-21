@@ -50,10 +50,16 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
 
 /// The one place the boundary borrows an RString's bytes: the borrow does
 /// not outlive this call, so no Ruby allocation can move the RString
-/// between the borrow and the copy.
-fn to_bytes(s: RString) -> Vec<u8> {
+/// between the borrow and the copy. The copy lands in whatever holds the
+/// bytes next, so it is the only one.
+fn copy_into<T: for<'a> From<&'a [u8]>>(s: RString) -> T {
     // SAFETY: see item doc.
-    unsafe { s.as_slice() }.to_vec()
+    T::from(unsafe { s.as_slice() })
+}
+
+/// An RString's bytes, copied out.
+fn to_bytes(s: RString) -> Vec<u8> {
+    copy_into(s)
 }
 
 /// Defines the class `name` beneath `under` that the wrapped type `T`

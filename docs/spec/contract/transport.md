@@ -331,10 +331,11 @@ impl Unsupported {
 ## `CallReply`
 
 The host's answer to a Call: a value, a Fault, a break, or that it does not serve it.
-The value is owned bytes by default, or a borrow of the Envelope it was read from.
+The host writes the value as an `OkMessage`. The guest reads it as a borrow of the
+Envelope.
 
 ```rust
-pub enum CallReply<B = Vec<u8>> {}
+pub enum CallReply<B = OkMessage> {}
 ```
 
 ## `CallReply::decode`
@@ -349,11 +350,11 @@ impl<'a> CallReply<&'a [u8]> {
 
 ## `CallReply::encode`
 
-Write a Reply into its Envelope.
+Write a Reply into its Envelope, keeping the message its value was written into.
 
 ```rust
 impl CallReply {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
+    pub fn encode(self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -497,10 +498,12 @@ impl Outcome<OkMessage> {
 ## `OkMessage`
 
 An answer's message on its ok arm: the tag, then the value a Codec writes after
-it. The value is written once.
+it. The value is written once. It reads as the value's bytes. Bytes a side does
+not own make one by a single copy, as a frontend's answer does.
 
 ```rust
 pub struct OkMessage {}
+impl From<&[u8]> for OkMessage {}
 ```
 
 ## `OkMessage::write`

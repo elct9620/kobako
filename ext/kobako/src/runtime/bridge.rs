@@ -214,7 +214,7 @@ fn answer_of(
     raised_exception: Option<magnus::Exception>,
 ) -> Option<Answer> {
     match arm.name().ok()?.as_ref() {
-        ARM_OK => Some(Answer::new(CallReply::Ok(crate::to_bytes(body)))),
+        ARM_OK => Some(Answer::new(CallReply::Ok(crate::copy_into(body)))),
         ARM_BREAK => Some(Answer::new(CallReply::Break)),
         ARM_FAULT => {
             let exception = super::exception_of(ruby, &MagnusError::from(raised_exception?))?;

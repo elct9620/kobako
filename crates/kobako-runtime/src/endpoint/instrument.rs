@@ -7,7 +7,7 @@
 //! span, at the dispatch frame that opened it: one sent from inside a
 //! service's yield would otherwise close the service's own spans.
 
-use kobako_transport::envelope::{span, CallReply, FieldValue, SpanEntry, SpanExit};
+use kobako_transport::envelope::{span, CallReply, FieldValue, OkMessage, SpanEntry, SpanExit};
 
 use crate::trace::{
     self, Key, SpanId, Value, EXCEPTION, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES,
@@ -54,7 +54,7 @@ impl Spans {
                 recorder.count_dropped();
             }
         }
-        CallReply::Ok(id.to_be_bytes().to_vec())
+        CallReply::Ok(OkMessage::from(&id.to_be_bytes()[..]))
     }
 
     /// Answer `exit`, sent at dispatch `frame`, writing it when it closes
@@ -71,7 +71,7 @@ impl Spans {
                 recorder.exit(span_id, &payload_of(exit));
             }
         }
-        CallReply::Ok(Vec::new())
+        CallReply::Ok(OkMessage::from(&[][..]))
     }
 }
 
@@ -165,7 +165,7 @@ mod tests {
         let CallReply::Ok(body) = reply else {
             panic!("a span entry must be answered on the ok arm");
         };
-        u32::from_be_bytes(body.try_into().expect("an entry's answer is one u32"))
+        u32::from_be_bytes((*body).try_into().expect("an entry's answer is one u32"))
     }
 
     fn exit<'a>(id: u32, fields: Vec<(&'a str, FieldValue<'a>)>) -> SpanExit<'a> {

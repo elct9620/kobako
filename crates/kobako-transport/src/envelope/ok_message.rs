@@ -26,17 +26,27 @@ impl OkMessage {
         Ok(OkMessage(message))
     }
 
-    /// The message carrying `value`, for a test that builds an answer by
-    /// hand.
-    #[cfg(test)]
-    pub(crate) fn of(value: &[u8]) -> Self {
-        let mut message = vec![tag::OK];
+    pub(crate) fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+/// The message carrying `value`, copied in once, for a side that answers
+/// with bytes it does not own.
+impl From<&[u8]> for OkMessage {
+    fn from(value: &[u8]) -> Self {
+        let mut message = Vec::with_capacity(1 + value.len());
+        message.push(tag::OK);
         message.extend_from_slice(value);
         OkMessage(message)
     }
+}
 
-    pub(crate) fn into_bytes(self) -> Vec<u8> {
-        self.0
+impl std::ops::Deref for OkMessage {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0[1..]
     }
 }
 

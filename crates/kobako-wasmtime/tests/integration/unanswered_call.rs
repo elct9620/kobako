@@ -10,7 +10,7 @@ use std::sync::Arc;
 use kobako_runtime::{
     Answer, Completion, DispatchHandler, Entry, Exception, Runtime, SealedPreamble, Yielder,
 };
-use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble};
+use kobako_transport::envelope::{Bindings, Call, CallReply, OkMessage, Outcome, Preamble};
 
 /// Answers every Call with one byte more than a message carries.
 struct AnswersTooMuch;
@@ -21,7 +21,9 @@ impl DispatchHandler for AnswersTooMuch {
         _call: Call<'_>,
         _yielder: &mut dyn Yielder,
     ) -> Result<Answer, Option<Exception>> {
-        Ok(Answer::new(CallReply::Ok(vec![0xc0; (16 << 20) + 1])))
+        Ok(Answer::new(CallReply::Ok(OkMessage::from(
+            &vec![0xc0; (16 << 20) + 1][..],
+        ))))
     }
 }
 

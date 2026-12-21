@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::dispatch::{Answer as DispatchAnswer, DispatchHandler, Exception};
 use kobako_runtime::yielder::Yielder as RawYielder;
-use kobako_transport::envelope::{Call, CallReply, Target};
+use kobako_transport::envelope::{Call, CallReply, OkMessage, Target};
 
 use crate::catalog::Catalog;
 use crate::error::exception_of_trap;
@@ -77,7 +77,7 @@ impl CatalogHandler {
         // answers as it returned, and one that fails on its own fails as
         // that.
         match result {
-            Ok(body) => DispatchAnswer::new(CallReply::Ok(body)),
+            Ok(body) => DispatchAnswer::new(CallReply::Ok(OkMessage::from(&body[..]))),
             Err(fault) => match block.as_ref().and_then(|block| block.trap_of(&fault)) {
                 Some(trap) => {
                     DispatchAnswer::with_exception(CallReply::Fault(fault), exception_of_trap(trap))

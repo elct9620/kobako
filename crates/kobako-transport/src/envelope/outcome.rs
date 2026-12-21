@@ -129,7 +129,7 @@ mod tests {
     /// The message a guest would write for `outcome`.
     fn encoded(outcome: &Outcome) -> Result<Vec<u8>, EncodeError> {
         match outcome.clone() {
-            Outcome::Ok(value) => Outcome::Ok(OkMessage::of(&value)),
+            Outcome::Ok(value) => Outcome::Ok(OkMessage::from(&*value)),
             Outcome::Panic(panic) => Outcome::Panic(panic),
             Outcome::Unsupported(refusal) => Outcome::Unsupported(refusal),
         }
