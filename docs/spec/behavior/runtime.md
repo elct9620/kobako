@@ -3284,7 +3284,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a directory is made through the runtime in the same directory |
 | Then | the inner walk answers without waiting, as Linux's `lookup_fast` takes the dcache's dentry |
 
-## `RT-327` A walk made again for ESTALE counts the links the first one followed
+## `RT-327` A walk made again for ESTALE counts its links afresh
 
 | Attribute | Value |
 | --- | --- |
@@ -3294,7 +3294,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | --- | --- |
 | Given | a path through thirty links to a name whose first lookup answers ESTALE |
 | When | a call walks the path, following its last link |
-| Then | the walk made again counts both walks' links toward one budget of forty, and answers ELOOP |
+| Then | the walk made again counts only its own links toward the budget of forty, and reaches the name |
 
 ## `RT-328` A stream read keeps no position
 

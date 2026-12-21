@@ -75,8 +75,8 @@ pub(crate) struct Nameidata {
     /// walk, so a move landing between the two is still learned of below.
     crossings: Vec<Crossing>,
     parts: VecDeque<String>,
-    /// The links followed through every walk of one call, as Linux's
-    /// `total_link_count` carries into a walk made again for ESTALE.
+    /// The links this walk has followed, as Linux's `total_link_count`,
+    /// which `path_init` starts again for a walk made again for ESTALE.
     total_link_count: usize,
     /// Whether a link anywhere on the path answers ELOOP instead of being
     /// followed, as `LOOKUP_NO_SYMLINKS`.
@@ -123,12 +123,12 @@ impl Nameidata {
     }
 
     /// Begin the walk of `path` again from `start`, as Linux's `path_init`
-    /// readies the same `nameidata` for a walk made again: the links followed
-    /// so far and what the caller asked of the walk carry over.
+    /// readies the same `nameidata` for a walk made again: what the caller
+    /// asked of the walk carries over, and the link count starts again, so
+    /// the links the abandoned walk followed are not counted twice.
     fn path_init(&mut self, start: &impl Start, path: &str) -> Result<(), Errno> {
         let again = set_nameidata(&self.cred, start, path)?;
         *self = Nameidata {
-            total_link_count: self.total_link_count,
             lookup_no_symlinks: self.lookup_no_symlinks,
             ..again
         };
@@ -5710,20 +5710,20 @@ mod tests {
         }
     }
 
-    // Each walk follows thirty links, within the budget of one, so only
-    // counting both walks toward one budget reaches the limit.
+    // Each walk follows thirty links, within the budget of forty, so only
+    // counting both walks toward one budget would reach the limit.
     // @behavior RT-327
     #[test]
-    fn a_walk_made_again_for_estale_counts_the_links_the_first_followed() {
+    fn a_walk_made_again_for_estale_counts_its_links_afresh() {
         let root = root_of(
             Filesystem::new(GoesStaleBehindLinks::default()).expect("the instance must stand"),
         );
         assert_eq!(
             vfs::vfs_fstatat(&Arc::default(), &root, "l0", true).map(|found| found.file_type),
-            Err(Errno::FilesystemLoop),
+            Ok(FileType::RegFile),
             "vfs::vfs_fstatat following thirty links to a name that answers ESTALE once must \
-             count the links of both walks toward one budget of forty and answer ELOOP, as \
-             Linux's total_link_count carries into the walk made again"
+             count only the walk made again toward the budget of forty and reach the file, as \
+             Linux's path_init starts total_link_count again for every attempt"
         );
     }
 
