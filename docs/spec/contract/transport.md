@@ -221,7 +221,12 @@ impl Downcall {
 
 An eval, a run, or a yield as the host sends it. The transport writes the header,
 and a frontend copies the body after it once. The header is set again afterwards,
-so a frontend decides the body and never the request's kind or target.
+so a frontend decides the body and never the request's kind or target. Only
+kobako's own host crates build and read one.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
 
 ```rust
 pub struct DowncallMessage {}
@@ -230,6 +235,10 @@ pub struct DowncallMessage {}
 ## `DowncallMessage::eval`
 
 An eval request whose source `source` writes.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
 
 ```rust
 impl DowncallMessage {
@@ -242,6 +251,10 @@ impl DowncallMessage {
 A run request to `entrypoint` whose arguments `payload` writes. An entrypoint
 past its length prefix cannot be framed.
 
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
 ```rust
 impl DowncallMessage {
     pub fn run(entrypoint: &str, payload: impl FnOnce(&mut Vec<u8>)) -> Result<Self, EncodeError> {}
@@ -253,6 +266,10 @@ impl DowncallMessage {
 A yield request to the block of the open Call `frame` counts to, whose arguments
 `args` writes.
 
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
 ```rust
 impl DowncallMessage {
     pub fn yield_to(frame: u32, args: impl FnOnce(&mut Vec<u8>)) -> Self {}
@@ -263,6 +280,10 @@ impl DowncallMessage {
 
 What the frontend wrote: the source, or the arguments.
 
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
 ```rust
 impl DowncallMessage {
     pub fn body(&self) -> &[u8] {}
@@ -272,6 +293,10 @@ impl DowncallMessage {
 ## `DowncallMessage::bytes`
 
 The whole request, as the guest is handed it.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
 
 ```rust
 impl DowncallMessage {
