@@ -105,9 +105,8 @@ fn forward_to_dispatch(
     // An argument (or kwargs value) with no representation in this guest's
     // schema is rejected at the dispatch call site rather than coerced to
     // an Object#to_s string, uniform with the return / yield rejection.
-    let Ok(routed) = CallMessage::new(target, &method_name) else {
-        return Err(kobako.transport_error("a Call's routing is past what the wire frames"));
-    };
+    let routed = CallMessage::new(target, &method_name)
+        .expect("a length in a 32-bit memory fits the u32 that prefixes it");
     let message = match routed.write(|message| {
         codec_slot::get().encode_call_arguments(kobako, &rest, kwargs_hash, message)
     }) {

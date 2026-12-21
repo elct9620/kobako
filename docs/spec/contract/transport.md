@@ -169,7 +169,11 @@ impl CallMessage {
 ## `CallMessage::into_bytes`
 
 The bytes a Guest hands the host's upcall, marked with whether a block came
-with the Call.
+with the Call. kobako's own dispatch sends them.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
 
 ```rust
 impl CallMessage {
@@ -583,12 +587,10 @@ impl OkMessage {
 ## `OkValue`
 
 An answer's value on its ok arm, read where it arrived. The message stays whole,
-so reading the value copies nothing. It reads as the value's bytes, and bytes
-alone make one, as a fake guest's answer does.
+so reading the value copies nothing.
 
 ```rust
 pub struct OkValue {}
-impl From<Vec<u8>> for OkValue {}
 ```
 
 ## `Origin`
