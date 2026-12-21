@@ -82,9 +82,13 @@ impl PipeInodeInfo {
         })
     }
 
-    /// Everything written so far, as a Channel's capture reads it back.
-    pub fn contents(&self) -> Vec<u8> {
-        self.state().bytes.clone()
+    /// Everything written so far, taken out for a Channel's capture, which
+    /// reads it back once the run is over, so a large capture is never
+    /// copied. The pipe reads empty after, as one a reader drained does.
+    pub fn take_contents(&self) -> Vec<u8> {
+        let mut state = self.state();
+        state.read = 0;
+        std::mem::take(&mut state.bytes)
     }
 
     /// Whether a write found too little room for all it carried, as a
@@ -178,6 +182,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn taking_the_contents_hands_over_what_was_written_and_leaves_the_pipe_drained() {
+        let pipe = PipeInodeInfo::from_bytes(b"abcd".to_vec());
+        let (mut reader, _) = create_pipe_files(&pipe, &Arc::default());
+        let mut buf = [0; 2];
+        reader
+            .read(&mut buf)
+            .expect("a pipe holding bytes reads them");
+        let held = pipe.state().bytes.as_ptr();
+        let taken = pipe.take_contents();
+        assert_eq!(
+            (taken.as_ptr(), taken, reader.read(&mut buf)),
+            (held, b"abcd".to_vec(), Ok(0)),
+            "a pipe's contents through take_contents must be the buffer its writes landed in, \
+             leaving a pipe that reads nothing more"
+        );
+    }
+
+    #[test]
     fn a_reader_reads_in_order_then_nothing() {
         let (mut reader, _) =
             create_pipe_files(&PipeInodeInfo::from_bytes(b"abc".to_vec()), &Arc::default());
@@ -219,7 +241,7 @@ mod tests {
                 writer.write(b"cd"),
                 pipe.overflowed(),
                 writer.write(b"e"),
-                pipe.contents()
+                pipe.take_contents()
             ),
             (
                 Ok(2),
