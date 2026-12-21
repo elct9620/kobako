@@ -42,7 +42,7 @@ module Kobako
             "kobako" => { "Memory per idle instance" => cell(IDLE) }
           },
           notes: [
-            "The measurement is `phys_footprint` on macOS and `RssAnon` on Linux.",
+            "The measurement is `phys_footprint` on macOS and `Private_Dirty` from `smaps_rollup` on Linux.",
             "It does not include the pages that a forked child shares with its parent, or shared library code.",
             "The benchmark keeps 1000 Sandboxes, or 5 child processes, alive at the same time."
           ]

@@ -13,10 +13,10 @@ module Kobako
 
       # Bytes of memory process +pid+ holds as its own, leaving out what it
       # shares with others, as a fork's untouched pages and a library's
-      # code: macOS's physical footprint, Linux's anonymous resident
-      # memory; +nil+ elsewhere.
+      # code: macOS's physical footprint, Linux's private dirty memory;
+      # +nil+ elsewhere.
       def footprint(pid = Process.pid)
-        Rusage.field(Rusage::PHYS_FOOTPRINT, pid) || linux_status(pid, "RssAnon")
+        Rusage.field(Rusage::PHYS_FOOTPRINT, pid) || linux_private_dirty(pid)
       end
 
       # Seconds of CPU time this process has used, or process +pid+ read
@@ -35,9 +35,13 @@ module Kobako
         nil
       end
 
-      # The +field+ of /proc/<pid>/status, in bytes.
-      def linux_status(pid, field)
-        kib = File.read("/proc/#{pid}/status")[/^#{field}:\s+(\d+) kB$/, 1]
+      # The pages /proc/<pid>/smaps_rollup counts as written and mapped by
+      # this process alone, in bytes, so a page a fork still shares with its
+      # parent is left out as macOS leaves it out. It walks the page tables
+      # as it is read, where /proc/<pid>/status reads counters a write may
+      # not have reached yet.
+      def linux_private_dirty(pid)
+        kib = File.read("/proc/#{pid}/smaps_rollup")[/^Private_Dirty:\s+(\d+) kB$/, 1]
         kib && (Integer(kib) * 1024)
       rescue SystemCallError
         nil

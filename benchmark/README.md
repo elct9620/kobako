@@ -108,7 +108,7 @@ Each instance runs one Code Mode step and then stays alive with no work. The val
 | Spawned Ruby process | 20.5 MiB |
 | kobako | 3.6 KiB ± 8.0% |
 
-The measurement is `phys_footprint` on macOS and `RssAnon` on Linux. It does not include the pages that a forked child shares with its parent, or shared library code. The benchmark keeps 1000 Sandboxes, or 5 child processes, alive at the same time.
+The measurement is `phys_footprint` on macOS and `Private_Dirty` from `smaps_rollup` on Linux. It does not include the pages that a forked child shares with its parent, or shared library code. The benchmark keeps 1000 Sandboxes, or 5 child processes, alive at the same time.
 
 ### Parallel Runs
 
