@@ -308,6 +308,16 @@ impl ProtoOps for UdpSock {
     /// queue holds, as `__skb_recv_udp` reads the socket's own queue; what a
     /// bounded turn left in the host socket comes with the reactor's next.
     fn recvmsg(&self, buf: &mut [u8]) -> Result<(usize, Option<SocketAddr>), Errno> {
+        let (datagram, from) = self.read_skb()?;
+        let n = buf.len().min(datagram.len());
+        buf[..n].copy_from_slice(&datagram[..n]);
+        Ok((n, Some(from)))
+    }
+
+    /// The datagram `recvmsg` would cut to its buffer, whole, as
+    /// `udp_read_skb` dequeues through `skb_recv_udp`, the same step
+    /// `udp_recvmsg` takes.
+    fn read_skb(&self) -> Result<(Vec<u8>, SocketAddr), Errno> {
         let mut state = self.state();
         if let Some(err) = state.inet.err.take() {
             return Err(err);
@@ -316,9 +326,7 @@ impl ProtoOps for UdpSock {
             return Err(Errno::WouldBlock);
         };
         state.rmem_alloc -= truesize_of(datagram.len());
-        let n = buf.len().min(datagram.len());
-        buf[..n].copy_from_slice(&datagram[..n]);
-        Ok((n, Some(from)))
+        Ok((datagram, from))
     }
 
     /// One datagram, sent whole and at once, as `udp_sendmsg` sends: one past
@@ -843,6 +851,29 @@ mod tests {
             }),
             "a UDP socket whose turn took 64 of 100 datagrams must take the rest in a later turn \
              with no read and no further event, as NAPI repolls a device that spent its weight"
+        );
+    }
+
+    #[test]
+    fn a_datagram_read_whole_is_handed_over_from_the_queue() {
+        let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let sock = connected_socket(peer.local_addr().unwrap());
+        let local = stop_reactor_for(&sock);
+        peer.send_to(b"whole", local).unwrap();
+        wait_until_queued(&sock);
+        sock.pump(&mut sock.state());
+        let queued = sock.state().receive_queue[0].0.as_ptr();
+        let read = sock
+            .read_skb()
+            .map(|(datagram, from)| (datagram.as_ptr(), datagram, from));
+        assert_eq!(
+            (read, sock.state().rmem_alloc),
+            (
+                Ok((queued, b"whole".to_vec(), peer.local_addr().unwrap())),
+                0
+            ),
+            "a UDP datagram through read_skb must be the one its queue held, handed over with \
+             its peer and its share of the receive buffer released, as udp_read_skb dequeues it"
         );
     }
 

@@ -1004,18 +1004,16 @@ impl udp::HostIncomingDatagramStream for Invocation {
             usize::try_from(max_results).map_or(MAX_DATAGRAMS, |max| max.min(MAX_DATAGRAMS));
         let mut datagrams = Vec::new();
         let mut sum = 0;
-        let mut buf = vec![0; MAX_DATAGRAM];
         while datagrams.len() < max_results && sum < MAX_READ_SIZE_ALLOC {
-            match socket_file.sock.recvmsg(&mut buf) {
-                Ok((_, Some(from))) if peer.is_some_and(|peer| peer != from) => {}
-                Ok((n, Some(from))) => {
-                    sum += 1 + n;
+            match socket_file.sock.read_skb() {
+                Ok((_, from)) if peer.is_some_and(|peer| peer != from) => {}
+                Ok((data, from)) => {
+                    sum += 1 + data.len();
                     datagrams.push(IncomingDatagram {
-                        data: buf[..n].to_vec(),
+                        data,
                         remote_address: from.into(),
                     });
                 }
-                Ok((_, None)) => unreachable!("a UDP socket names each datagram's sender"),
                 Err(Errno::WouldBlock) => break,
                 Err(err) if datagrams.is_empty() => return Err(err.into()),
                 Err(_) => break,
