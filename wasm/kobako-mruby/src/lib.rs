@@ -28,7 +28,7 @@ mod msgpack;
 mod refusal;
 mod runtime;
 
-pub use call::{dispatch, DispatchError, Target};
+pub use call::{dispatch, DispatchError, ReplyValue, Target};
 pub use codec::{Arguments, CodecError, PayloadCodec};
 #[cfg(feature = "msgpack")]
 pub use msgpack::MsgpackCodec;

@@ -40,4 +40,4 @@ pub use kobako_transport::abi_name as __abi_name;
 #[doc(hidden)]
 pub const __COMPONENT_TYPE: [u8; include_bytes!(concat!(env!("OUT_DIR"), "/component_type.bin"))
     .len()] = *include_bytes!(concat!(env!("OUT_DIR"), "/component_type.bin"));
-pub use proxy::{dispatch, enter_span, exit_span, DispatchError};
+pub use proxy::{dispatch, enter_span, exit_span, DispatchError, ReplyValue};

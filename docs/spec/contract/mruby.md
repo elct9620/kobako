@@ -208,7 +208,7 @@ Send a Call to the host and wait for its Reply. Keep the method's block
 reachable by the host's yields while the Call is out.
 
 ```rust
-pub fn dispatch(target: Target<'_>, method: &str, block: Option<Proc>, payload: &[u8]) -> Result<Vec<u8>, DispatchError> {}
+pub fn dispatch(target: Target<'_>, method: &str, block: Option<Proc>, payload: &[u8]) -> Result<ReplyValue, DispatchError> {}
 ```
 
 ## `MrbGuest`

@@ -288,18 +288,19 @@ impl Unsupported {
 ## `CallReply`
 
 The host's answer to a Call: a value, a Fault, a break, or that it does not serve it.
+The value is owned bytes by default, or a borrow of the Envelope it was read from.
 
 ```rust
-pub enum CallReply {}
+pub enum CallReply<B = Vec<u8>> {}
 ```
 
 ## `CallReply::decode`
 
-Read a Reply from its Envelope.
+Read a Reply from its Envelope, borrowing its value rather than copying it.
 
 ```rust
-impl CallReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
+impl<'a> CallReply<&'a [u8]> {
+    pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {}
 }
 ```
 

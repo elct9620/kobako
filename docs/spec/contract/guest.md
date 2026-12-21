@@ -128,6 +128,15 @@ a host that does not serve it, or an unfinished exchange.
 pub enum DispatchError {}
 ```
 
+## `ReplyValue`
+
+The value a Call came back with, still codec-encoded. It is read where the host
+wrote it and given back once dropped.
+
+```rust
+pub struct ReplyValue {}
+```
+
 ## `realloc`
 
 Hand the host room for a list it writes, as the Canonical ABI's `cabi_realloc`

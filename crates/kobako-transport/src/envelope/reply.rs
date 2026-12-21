@@ -8,11 +8,13 @@
 use super::bytes::{Reader, Writer};
 use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, Unsupported};
 
-/// The answer to one dispatch Call.
+/// The answer to one dispatch Call. The value is owned bytes where a side
+/// builds an answer, and a borrow of the Envelope where a side reads one,
+/// so a reader holds a large value once.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallReply {
+pub enum CallReply<B = Vec<u8>> {
     /// The method returned; the bytes are the value, codec-encoded.
-    Ok(Vec<u8>),
+    Ok(B),
     /// The method refused or failed. Typed rather than codec-encoded:
     /// every field of a Fault is kobako's, so a guest reads a refusal
     /// whatever schema it speaks.
@@ -24,11 +26,11 @@ pub enum CallReply {
     Unsupported(Unsupported),
 }
 
-impl CallReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+impl<'a> CallReply<&'a [u8]> {
+    pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         match reader.read_u8()? {
-            tag::OK => Ok(CallReply::Ok(reader.remaining().to_vec())),
+            tag::OK => Ok(CallReply::Ok(reader.remaining())),
             // No `finish` here: a Fault owns everything after the tag,
             // including the fields a later contract version appends.
             tag::FAULT => Ok(CallReply::Fault(Fault::read(&mut reader)?)),
@@ -42,7 +44,9 @@ impl CallReply {
             )),
         }
     }
+}
 
+impl CallReply {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
@@ -117,6 +121,17 @@ impl YieldReply {
 mod tests {
     use super::*;
 
+    /// The Reply `bytes` decode to, its value copied out so it compares with
+    /// the Reply a side built.
+    fn decode_owned(bytes: &[u8]) -> Result<CallReply, DecodeError> {
+        Ok(match CallReply::decode(bytes)? {
+            CallReply::Ok(value) => CallReply::Ok(value.to_vec()),
+            CallReply::Fault(fault) => CallReply::Fault(fault),
+            CallReply::Break => CallReply::Break,
+            CallReply::Unsupported(refusal) => CallReply::Unsupported(refusal),
+        })
+    }
+
     // @behavior WE-018
     #[test]
     fn every_reply_arm_round_trips() -> Result<(), EncodeError> {
@@ -131,7 +146,7 @@ mod tests {
         ] {
             let encoded = reply.encode()?;
             assert_eq!(
-                CallReply::decode(&encoded),
+                decode_owned(&encoded),
                 Ok(reply),
                 "a Reply must survive a host encode and decode on every arm"
             );
@@ -145,7 +160,7 @@ mod tests {
         let encoded = CallReply::Ok(Vec::new()).encode()?;
         assert_eq!(
             CallReply::decode(&encoded),
-            Ok(CallReply::Ok(Vec::new())),
+            Ok(CallReply::Ok(&[][..])),
             "a Reply whose payload is empty must decode as an empty value, not a truncation"
         );
         Ok(())
