@@ -5,7 +5,7 @@
 //! as a view rather than a copy.
 
 use super::bytes::{Reader, Writer};
-use super::{DecodeError, EncodeError};
+use super::{tag, DecodeError, EncodeError};
 
 /// Whether `target` names a bound constant or a capability Handle. The tag
 /// is explicit so a side reads the routing fields without interpreting any
@@ -81,6 +81,60 @@ impl<'a> Call<'a> {
             .bytes(self.method.as_bytes())?
             .u8(u8::from(self.block_given))
             .remainder(self.payload))
+    }
+}
+
+/// A Call's message as a guest sends it: the upcall tag and the routing,
+/// then the payload a codec wrote after them. A payload is the message's
+/// tail, so a codec that writes it straight after the routing leaves
+/// nothing to copy when the Call goes out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallMessage {
+    message: Vec<u8>,
+    routing: usize,
+}
+
+impl CallMessage {
+    /// The message routing a Call to `method` on `target`, its payload not
+    /// written yet.
+    pub fn new(target: Target<'_>, method: &str) -> Result<Self, EncodeError> {
+        let call = Call {
+            target,
+            method,
+            block_given: false,
+            payload: &[],
+        };
+        let mut writer = Writer::new();
+        call.write(writer.u8(tag::CALL))?;
+        let message = writer.into_bytes();
+        Ok(Self {
+            routing: message.len(),
+            message,
+        })
+    }
+
+    /// Hand `payload` the message and keep what it writes after the
+    /// routing. The routing is set again once `payload` returns, so where
+    /// the Call goes is the transport's to decide: a codec that touches the
+    /// routing spoils only its own payload.
+    pub fn write<E>(self, payload: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {
+        let routing = self.message[..self.routing].to_vec();
+        let mut message = payload(self.message)?;
+        match message.get_mut(..self.routing) {
+            Some(head) => head.copy_from_slice(&routing),
+            None => message = routing,
+        }
+        Ok(Self {
+            message,
+            routing: self.routing,
+        })
+    }
+
+    /// The bytes the guest hands the host's upcall, marked with whether a
+    /// block came with the Call: the routing's last byte.
+    pub fn into_bytes(mut self, block_given: bool) -> Vec<u8> {
+        self.message[self.routing - 1] = u8::from(block_given);
+        self.message
     }
 }
 
@@ -264,5 +318,61 @@ mod tests {
             Call::decode(&bytes).is_err(),
             "a Call whose target length overruns the message must be rejected, not truncated"
         );
+    }
+
+    /// The Call `message` reaches the host as, marked with `block_given`.
+    fn sent(message: CallMessage, block_given: bool) -> Result<Vec<u8>, DecodeError> {
+        let bytes = message.into_bytes(block_given);
+        match crate::envelope::Upcall::decode(&bytes)? {
+            crate::envelope::Upcall::Call(call) => {
+                assert_eq!(
+                    (call.target, call.method, call.block_given),
+                    (Target::Path("MyService::KV"), "put", block_given),
+                    "a CallMessage must reach the host routed where it was made for"
+                );
+                Ok(call.payload.to_vec())
+            }
+            other => panic!("a CallMessage must reach the host as a Call, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_written_payload_follows_the_routing() -> Result<(), Box<dyn std::error::Error>> {
+        for block_given in [false, true] {
+            let message =
+                CallMessage::new(Target::Path("MyService::KV"), "put")?.write(|mut message| {
+                    message.extend_from_slice(b"\x92\x90\x80");
+                    Ok::<_, EncodeError>(message)
+                })?;
+            assert_eq!(
+                sent(message, block_given)?,
+                b"\x92\x90\x80",
+                "a payload a guest writes into a CallMessage must reach the host as the Call's \
+                 payload"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_codec_that_rewrites_the_routing_still_reaches_the_same_method(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let made = CallMessage::new(Target::Path("MyService::KV"), "put")?;
+        let routing = made.routing;
+        for (rewrite, payload) in [
+            (vec![0xff; routing + 2], vec![0xff, 0xff]),
+            (vec![0x14], Vec::new()),
+        ] {
+            let message = made
+                .clone()
+                .write(|_| Ok::<_, EncodeError>(rewrite.clone()))?;
+            assert_eq!(
+                sent(message, false)?,
+                payload,
+                "a CallMessage whose codec returned {rewrite:02x?} must still reach the method it \
+                 was made for, since the routing is the transport's to decide"
+            );
+        }
+        Ok(())
     }
 }

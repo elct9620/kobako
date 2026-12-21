@@ -69,8 +69,9 @@ impl Kobako {
         &self,
         rest: &[Value],
         kwargs: RHash,
+        message: Vec<u8>,
     ) -> Result<Vec<u8>, CodecError> {
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::from(message);
         let malformed = |_| CodecError::Malformed;
         encoder.write_array_len(2).map_err(malformed)?;
         encoder.write_array_len(rest.len()).map_err(malformed)?;

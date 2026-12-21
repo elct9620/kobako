@@ -134,6 +134,48 @@ A Guest's request that the host invoke a method on a Service or a Handle.
 pub struct Call {}
 ```
 
+## `CallMessage`
+
+A Call's message as a Guest sends it: the routing, then the payload a Codec
+writes after it. The payload is written once.
+
+```rust
+pub struct CallMessage {}
+```
+
+## `CallMessage::new`
+
+The message that routes a Call to `method` on `target`, before its payload.
+
+```rust
+impl CallMessage {
+    pub fn new(target: Target<'_>, method: &str) -> Result<Self, EncodeError> {}
+}
+```
+
+## `CallMessage::write`
+
+Hand `payload` the message, and keep what it writes after the routing. The
+routing is set again afterwards, so a Codec decides the payload and never where
+the Call goes.
+
+```rust
+impl CallMessage {
+    pub fn write<E>(self, payload: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {}
+}
+```
+
+## `CallMessage::into_bytes`
+
+The bytes a Guest hands the host's upcall, marked with whether a block came
+with the Call.
+
+```rust
+impl CallMessage {
+    pub fn into_bytes(self, block_given: bool) -> Vec<u8> {}
+}
+```
+
 ## `Target`
 
 What a Call is addressed to: a Service path or a Handle.

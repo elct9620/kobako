@@ -110,7 +110,8 @@ pub trait PayloadCodec {
 
     /// Write the Call payload of a guest→host dispatch — the positional
     /// `rest` slice and the keyword Hash the call frame carried apart
-    /// from it.
+    /// from it. The payload goes after the bytes `message` already holds,
+    /// so it lands in the message that carries it.
     ///
     /// Paired with `decode_reply_value`: a codec that serves one half of
     /// a dispatch owes the other. Nothing enforces that, so a codec that
@@ -120,8 +121,9 @@ pub trait PayloadCodec {
         kobako: &Kobako,
         rest: &[beni::Value],
         kwargs: beni::RHash,
+        message: Vec<u8>,
     ) -> Result<Vec<u8>, CodecError> {
-        let _ = (kobako, rest, kwargs);
+        let _ = (kobako, rest, kwargs, message);
         Err(CodecError::Unserved)
     }
 

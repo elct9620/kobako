@@ -80,7 +80,7 @@ fn forward_to_dispatch(
 ) -> Result<Value, beni::Error> {
     use crate::refusal::Position;
 
-    use crate::call::{dispatch, DispatchError};
+    use crate::call::{dispatch, CallMessage, DispatchError};
     use kobako_transport::envelope::FaultKind;
 
     let args =
@@ -105,15 +105,20 @@ fn forward_to_dispatch(
     // An argument (or kwargs value) with no representation in this guest's
     // schema is rejected at the dispatch call site rather than coerced to
     // an Object#to_s string, uniform with the return / yield rejection.
-    let payload = match codec_slot::get().encode_call_arguments(kobako, &rest, kwargs_hash) {
-        Ok(payload) => payload,
+    let Ok(routed) = CallMessage::new(target, &method_name) else {
+        return Err(kobako.transport_error("a Call's routing is past what the wire frames"));
+    };
+    let message = match routed.write(|message| {
+        codec_slot::get().encode_call_arguments(kobako, &rest, kwargs_hash, message)
+    }) {
+        Ok(message) => message,
         Err(err) => return Err(refusal(kobako, Position::CallArguments, err)),
     };
 
     // The block parks for the call's duration inside `dispatch`, so every
     // raise above this line — an unreadable symbol, a denied name, an
     // argument this schema cannot carry — long-jumps past no guard.
-    let answer = dispatch(target, &method_name, block, &payload);
+    let answer = dispatch(message, block);
     // Asked on every arm: a failure the Service rescued is spent, and one
     // it did not is this answer's, whichever Call's block raised it.
     let block_error = super::block_exit::BLOCK_RAISE.take(kobako.mrb());
