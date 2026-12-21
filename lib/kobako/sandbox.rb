@@ -269,15 +269,17 @@ module Kobako
 
     # Sealing before the dependency check keeps a Sandbox whose check failed
     # closed to further registration. The sealed snippets are compiled once,
-    # before the first invocation replays them. Per-invocation state lives on
+    # before the first invocation replays them, and the Preamble is encoded
+    # once for each table an invocation sends. Per-invocation state lives on
     # the Context it answers, so nothing an invocation does is written back
     # onto the shared config.
     def begin_invocation
       @sealed = true
       @extensions.assert_dependencies
       @snippets.compile { |entries| @runtime.compile(preamble(entries)) }
+      sealed = @snippets.sealed { |entries| Kobako::Runtime::SealedPreamble.new(preamble(entries)) }
       Context.new(runtime: @runtime, services: @services, extensions: @extensions, grants: @grants,
-                  preamble: preamble(@snippets.entries))
+                  preamble: sealed)
     end
   end
 end

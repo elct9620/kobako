@@ -97,15 +97,12 @@ class TestRuntime < Minitest::Test
   end
 
   # Failing closed one layer in: the ext names a snippet's form
-  # when it builds the Preamble's snippets, so an unrecognized kind must raise rather than
+  # when it seals the Preamble's snippets, so an unrecognized kind must raise rather than
   # default to either form. +Catalog::Snippets+ only ever emits the two,
-  # so this exercises the guard on a direct +#eval+ call.
-  def test_eval_raises_argument_error_for_an_unrecognized_snippet_kind
-    require_fixture(FIXTURE_PATH)
-
-    runtime = Kobako::Runtime.from_path(FIXTURE_PATH, **runtime_options)
+  # so this exercises the guard on a direct seal.
+  def test_sealing_raises_argument_error_for_an_unrecognized_snippet_kind
     err = assert_raises(ArgumentError) do
-      runtime.eval(nil, nil, [false, false], [[], [[:mrbc, "Helper", "X = 1"]], [], [], []], "nil".b)
+      Kobako::Runtime::SealedPreamble.new([[], [[:mrbc, "Helper", "X = 1"]], []])
     end
     assert_match(/snippet kind must be :source or :bytecode/, err.message)
   end

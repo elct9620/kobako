@@ -9,7 +9,11 @@ module Kobako
 
       def register: (?code: String?, ?name: (Symbol | String)?, ?binary: String?) -> nil
 
+      @sealed: Hash[Hash[Kobako::Snippet::Source, String], Kobako::Runtime::SealedPreamble]
+
       def entries: () -> Array[tuple]
+
+      def sealed: () { (Array[tuple] entries) -> Kobako::Runtime::SealedPreamble } -> Kobako::Runtime::SealedPreamble
 
       def compile: () { (Array[tuple] entries) -> Array[String]? } -> nil
 
@@ -21,7 +25,9 @@ module Kobako
 
       def register_binary: (String bytes) -> nil
 
-      def entry_tuple: (entry) -> tuple
+      def entries_with: (Hash[Kobako::Snippet::Source, String] compiled) -> Array[tuple]
+
+      def entry_tuple: (entry, Hash[Kobako::Snippet::Source, String] compiled) -> tuple
     end
   end
 end

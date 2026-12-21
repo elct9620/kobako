@@ -9,14 +9,9 @@ use crate::error::Trap;
 use crate::runtime::Entry;
 
 /// The bytes the host hands the guest through its `preamble` import, held to
-/// the 16 MiB cap every message carries, so an Invocation whose Preamble is
-/// past it fails before anything runs, as the request past it does.
-pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, Trap> {
-    preamble
-        .encode()
-        .map_err(oversized)
-        .and_then(within_cap)
-        .map_err(unsendable)
+/// the 16 MiB cap every message carries; past it, why it cannot be sent.
+pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, &'static str> {
+    preamble.encode().map_err(oversized).and_then(within_cap)
 }
 
 /// The downcall `entry` is, held to the 16 MiB cap, so a request past it

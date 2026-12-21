@@ -154,8 +154,8 @@ fn to_snippets(ruby: &Ruby, entries: RArray) -> Result<Snippets, MagnusError> {
 }
 
 /// One owner for the Preamble every guest entry reads, so an invocation
-/// and a compile cannot drift in what they send. An invocation's setup
-/// and a compile's preamble both open with its paths, snippets, and flags.
+/// and a compile cannot drift in what they send. A seal and a compile both
+/// take its paths, snippets, and flags.
 fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
     let paths: RArray = parts.entry(0)?;
     let flags: RArray = parts.entry(2)?;
@@ -176,6 +176,25 @@ fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
     Ok(preamble)
 }
 
+/// The Preamble a Sandbox sealed when its registration closed, held here so
+/// every invocation sends the same bytes rather than reading the parts out
+/// of Ruby and encoding them again.
+#[derive(TypedData)]
+#[magnus(class = "Kobako::Runtime::SealedPreamble", free_immediately, size)]
+struct SealedPreamble(kobako_runtime::runtime::SealedPreamble);
+
+impl DataTypeFunctions for SealedPreamble {}
+
+impl SealedPreamble {
+    /// `parts` are the Preamble's paths, snippets, and flags.
+    fn new(ruby: &Ruby, parts: RArray) -> Result<Self, MagnusError> {
+        let preamble = to_preamble(ruby, parts)?;
+        Ok(SealedPreamble(
+            kobako_runtime::runtime::SealedPreamble::new(&preamble),
+        ))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Ruby init
 // ---------------------------------------------------------------------------
@@ -183,6 +202,13 @@ fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
 pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let runtime = crate::define_wrapped::<Runtime>(ruby, kobako, "Runtime")?;
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
+    let sealed = crate::define_wrapped_subclass::<SealedPreamble>(
+        ruby,
+        runtime,
+        "SealedPreamble",
+        ruby.class_object(),
+    )?;
+    sealed.define_singleton_method("new", function!(SealedPreamble::new, 1))?;
     runtime.const_set("DEFAULT_OPTIONS", Runtime::default_options(ruby)?)?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
     runtime.define_singleton_method("max_guest_threads", function!(max_guest_threads, 0))?;
@@ -573,10 +599,9 @@ impl Runtime {
     // `recording` is the run's `[sampled, content]`: whether it is recorded,
     // and whether a recorded run keeps its content.
     //
-    // `setup` is the invocation's `[paths, snippets, flags, mounts,
-    // egresses]`: the Preamble's three parts, then the Mounts as
-    // `filesystem::to_grants` reads them and the egress entries as
-    // `egress::to_grants` reads them.
+    // `setup` is the invocation's `[preamble, mounts, egresses]`: the
+    // `SealedPreamble`, then the Mounts as `filesystem::to_grants` reads them
+    // and the egress entries as `egress::to_grants` reads them.
     // -----------------------------------------------------------------
 
     fn eval(
@@ -657,7 +682,7 @@ impl Runtime {
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let handler = handler(on_dispatch);
-        let preamble = to_preamble(&ruby, setup)?;
+        let preamble = setup.entry::<&SealedPreamble>(0)?.0.clone();
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
         let root_entry = content.then(|| verb.content());
@@ -667,8 +692,8 @@ impl Runtime {
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let (answer, escape, gvl) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
-                let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
-                let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(4)?)?;
+                let (mut grants, mut pins) = filesystem::to_grants(setup.entry(1)?)?;
+                let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(2)?)?;
                 grants.extend(egresses);
                 pins.extend(egress_pins);
                 // The closure touches no Ruby VALUE (the runtime is magnus-free, and

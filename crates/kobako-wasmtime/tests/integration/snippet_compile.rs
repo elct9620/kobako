@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use kobako_runtime::{Completion, Entry, Runtime};
+use kobako_runtime::{Completion, Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Flag, Outcome, Preamble, Snippet, Snippets};
 
 use support::bundled_driver as driver;
@@ -45,7 +45,7 @@ fn compiled_snippets_replay_in_a_later_invocation() {
             Entry::Eval {
                 source: b"Greeter.hi",
             },
-            &replay,
+            &SealedPreamble::new(&replay),
             None,
             &[],
             None,

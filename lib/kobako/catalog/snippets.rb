@@ -9,11 +9,23 @@ module Kobako
         @entries = [] # : Array[Kobako::Snippet::Source | Kobako::Snippet::Bytecode]
         @compiled = {} # : Hash[Kobako::Snippet::Source, String]
         @compile_tried = false
+        # Keyed by the compiled table itself, as hashing its bytecode would
+        # cost each invocation what sealing saves it.
+        @sealed = {} # : Hash[Hash[Kobako::Snippet::Source, String], Kobako::Runtime::SealedPreamble]
+        @sealed.compare_by_identity
       end
 
       # Projected here so the entry value objects stay pure carriers.
       def entries
-        @entries.map { |entry| entry_tuple(entry) }
+        entries_with(@compiled)
+      end
+
+      # The Preamble the block seals from the #entries an invocation sends
+      # now, sealed once for each table: the source before a compile
+      # answers, its bytecode after.
+      def sealed
+        compiled = @compiled
+        @sealed[compiled] ||= yield(entries_with(compiled))
       end
 
       # Has the block compile the source snippets, once, so every invocation
@@ -79,13 +91,17 @@ module Kobako
         nil
       end
 
+      def entries_with(compiled)
+        @entries.map { |entry| entry_tuple(entry, compiled) }
+      end
+
       # A bytecode entry carries no name: its canonical name lives in the
       # bytecode's +debug_info+ and is read by the guest at load time.
-      def entry_tuple(entry)
+      def entry_tuple(entry, compiled)
         case entry
         when Snippet::Source
-          compiled = @compiled[entry]
-          compiled ? [Snippet::Bytecode::KIND, nil, compiled] : [Snippet::Source::KIND, entry.name.to_s, entry.body]
+          bytecode = compiled[entry]
+          bytecode ? [Snippet::Bytecode::KIND, nil, bytecode] : [Snippet::Source::KIND, entry.name.to_s, entry.body]
         else
           [Snippet::Bytecode::KIND, nil, entry.body]
         end

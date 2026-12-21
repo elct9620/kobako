@@ -24,7 +24,8 @@ module Kobako
 
     def context
       Kobako::Context.new(runtime: Object.new, services: @services, extensions: @extensions,
-                          grants: Kobako::Catalog::Grants.new, preamble: [@services.paths, @snippets.entries, []])
+                          grants: Kobako::Catalog::Grants.new,
+                          preamble: Kobako::Runtime::SealedPreamble.new([@services.paths, @snippets.entries, []]))
     end
 
     # @behavior SV-001

@@ -53,10 +53,12 @@ module Kobako
       network: Network::Mock?
     ) -> Runtime
 
+    class SealedPreamble
+      def self.new: (Kobako::Context::preamble parts) -> SealedPreamble
+    end
+
     type setup = [
-      Array[String],
-      Array[Kobako::Catalog::Snippets::tuple],
-      Array[Kobako::Catalog::Flags::tuple],
+      SealedPreamble,
       Array[Kobako::Catalog::Mount::tuple],
       Array[Kobako::Catalog::Egress::tuple]
     ]

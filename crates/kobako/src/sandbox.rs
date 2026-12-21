@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use kobako_runtime::profile::Profile;
-use kobako_runtime::runtime::{Entry, Runtime};
+use kobako_runtime::runtime::{Entry, Runtime, SealedPreamble};
 use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot};
 use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION, ROOT_SPAN};
 use kobako_transport::envelope::name::is_constant_name;
@@ -34,7 +34,6 @@ use kobako_runtime::filesystem::Filesystem;
 use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
-use kobako_transport::envelope::Preamble;
 
 mod context;
 mod options;
@@ -394,7 +393,7 @@ impl Sandbox {
         resolutions.extend(self.extensions.resolve());
         Invocation {
             runtime: self.runtime.clone(),
-            preamble: catalog.preamble(),
+            preamble: catalog.sealed_preamble(),
             grants: catalog.grants.for_invocation(&grants),
             handler: Arc::new(CatalogHandler::new(catalog, handles.clone(), resolutions)),
             handles,
@@ -428,7 +427,7 @@ impl Sandbox {
 /// What one run needs, owned whole so the run may go on any thread.
 struct Invocation {
     runtime: Arc<dyn Runtime + Send + Sync>,
-    preamble: Preamble,
+    preamble: SealedPreamble,
     grants: Vec<Grant>,
     handler: Arc<CatalogHandler>,
     handles: Arc<Mutex<HandleTable>>,

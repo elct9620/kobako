@@ -126,6 +126,23 @@ module Kobako
                    "without waiting, and must not compile it again"
     end
 
+    def test_each_table_is_sealed_once_and_shared_by_every_invocation_after
+      seals = AnswersCompiles.new(Object.new)
+      source = @table.entries
+      shared = [sealed_twice_alike?(seals)]
+      @table.compile(&AnswersCompiles.new(["RITE\x00alpha".b, "RITE\x00beta".b]))
+      shared << sealed_twice_alike?(seals)
+
+      assert_equal [[source, @table.entries], [true, true]], [seals.requests, shared],
+                   "Catalog::Snippets#sealed must seal the source table once, then the compiled table " \
+                   "once, each shared by every invocation that sends it"
+    end
+
+    # Whether two invocations in a row are handed the same sealed Preamble.
+    def sealed_twice_alike?(seals)
+      @table.sealed(&seals).equal?(@table.sealed(&seals))
+    end
+
     def test_a_table_without_source_asks_for_no_compile
       table = Catalog::Snippets.new
       table.register(binary: "RITE\x00only")

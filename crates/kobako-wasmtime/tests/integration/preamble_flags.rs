@@ -4,7 +4,7 @@
 
 use crate::support;
 
-use kobako_runtime::{Completion, Entry, Runtime};
+use kobako_runtime::{Completion, Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Flag, Origin, Outcome, Preamble};
 
 /// The Outcome and what the script printed, or `None` when the Guest
@@ -24,7 +24,7 @@ fn eval_with_flag(critical: bool) -> Option<(Outcome, Vec<u8>)> {
             Entry::Eval {
                 source: b"puts 'ran'; 1 + 1",
             },
-            &preamble,
+            &SealedPreamble::new(&preamble),
             None,
             &[],
             None,

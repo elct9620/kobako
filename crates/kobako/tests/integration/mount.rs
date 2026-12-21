@@ -16,9 +16,8 @@ use kobako::{Access, ArgumentKind, Errno, Error, Filesystem, MountRequest, Profi
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::error::InvokeError;
 use kobako_runtime::grant::Grant;
-use kobako_runtime::runtime::{Entry, Runtime};
+use kobako_runtime::runtime::{Entry, Runtime, SealedPreamble};
 use kobako_runtime::snapshot::Snapshot;
-use kobako_transport::envelope::Preamble;
 
 const READ_NOTE: &str = r#"File.read("/data/note.txt")"#;
 const RESCUE_DENIAL: &str =
@@ -51,7 +50,7 @@ impl Runtime for LacksFilesystem {
     fn invoke(
         &self,
         _entry: Entry<'_>,
-        _preamble: &Preamble,
+        _preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,

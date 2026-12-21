@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 
 use crate::support;
 
-use kobako_runtime::{ChildPipes, Completion, Entry, Runtime};
+use kobako_runtime::{ChildPipes, Completion, Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Outcome, Preamble};
 
 #[test]
@@ -29,7 +29,7 @@ fn a_process_reads_its_arguments_and_its_input_and_writes_the_host_apps_pipe() {
                     stderr: None,
                 },
             },
-            &Preamble::default(),
+            &SealedPreamble::new(&Preamble::default()),
             None,
             &[],
             None,

@@ -12,7 +12,8 @@ use std::sync::Arc;
 use kobako_transport::envelope::Preamble;
 
 use crate::dispatch::DispatchHandler;
-use crate::error::InvokeError;
+use crate::endpoint;
+use crate::error::{InvokeError, Trap};
 use crate::grant::{Grant, GrantKind};
 use crate::profile::Profile;
 use crate::snapshot::Snapshot;
@@ -88,6 +89,25 @@ pub struct ChildPipes {
     pub stderr: Option<std::io::PipeWriter>,
 }
 
+/// A Preamble encoded once, when a Sandbox's registration closes, and sent
+/// as it is by every invocation after. One past the 16 MiB cap every message
+/// carries keeps why, so each invocation fails before anything runs.
+#[derive(Debug, Clone)]
+pub struct SealedPreamble(Result<Arc<[u8]>, &'static str>);
+
+impl SealedPreamble {
+    pub fn new(preamble: &Preamble) -> Self {
+        SealedPreamble(endpoint::preamble_bytes(preamble).map(Arc::from))
+    }
+
+    /// The bytes an invocation hands the guest, shared rather than copied.
+    pub fn bytes(&self) -> Result<Arc<[u8]>, Trap> {
+        self.0
+            .clone()
+            .map_err(|reason| Trap::Other(reason.to_owned()))
+    }
+}
+
 /// Engine-neutral runtime: drives one guest invocation on a fresh instance
 /// and returns its observable `Snapshot`. `Ok` means the guest export ran
 /// — the `Snapshot` carries the completion (outcome or trap), captures,
@@ -110,7 +130,7 @@ pub trait Runtime {
     fn invoke(
         &self,
         entry: Entry<'_>,
-        preamble: &Preamble,
+        preamble: &SealedPreamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
         recorder: Option<Arc<dyn Recorder>>,

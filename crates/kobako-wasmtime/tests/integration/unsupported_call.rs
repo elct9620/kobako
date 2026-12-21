@@ -7,7 +7,9 @@ use crate::support;
 
 use std::sync::Arc;
 
-use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Exception, Runtime, Yielder};
+use kobako_runtime::{
+    Answer, Completion, DispatchHandler, Entry, Exception, Runtime, SealedPreamble, Yielder,
+};
 use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble, Unsupported};
 
 struct ServesNoCall;
@@ -39,7 +41,7 @@ fn a_call_the_host_does_not_serve_raises_unsupported_error_in_the_guest() {
     let snapshot = driver
         .invoke(
             Entry::Eval { source },
-            &preamble,
+            &SealedPreamble::new(&preamble),
             Some(Arc::new(ServesNoCall)),
             &[],
             None,

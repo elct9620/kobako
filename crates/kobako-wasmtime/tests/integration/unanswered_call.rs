@@ -7,7 +7,9 @@ use crate::support;
 
 use std::sync::Arc;
 
-use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Exception, Runtime, Yielder};
+use kobako_runtime::{
+    Answer, Completion, DispatchHandler, Entry, Exception, Runtime, SealedPreamble, Yielder,
+};
 use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble};
 
 /// Answers every Call with one byte more than a message carries.
@@ -43,7 +45,13 @@ fn eval_against(handler: Arc<dyn DispatchHandler>, source: &[u8]) -> Option<Outc
         paths: vec!["Svc".into()],
     };
     let snapshot = driver
-        .invoke(Entry::Eval { source }, &preamble, Some(handler), &[], None)
+        .invoke(
+            Entry::Eval { source },
+            &SealedPreamble::new(&preamble),
+            Some(handler),
+            &[],
+            None,
+        )
         .expect("the invocation must start");
     let Completion::Outcome(outcome) = snapshot.completion else {
         panic!("the invocation must answer rather than trap");

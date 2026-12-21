@@ -110,23 +110,27 @@ impl Preamble {
     /// Empty bindings and snippets are left out, since an absent record
     /// already reads as empty.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut records: Vec<(bool, u8, Vec<u8>)> = Vec::new();
-        if !self.bindings.paths.is_empty() {
-            records.push((true, tag::BINDINGS, encode_bindings(&self.bindings)?));
+        let bindings = !self.bindings.paths.is_empty();
+        let snippets = !self.snippets.entries.is_empty();
+        let mut writer = Writer::new();
+        writer.count(usize::from(bindings) + usize::from(snippets) + self.flags.len())?;
+        if bindings {
+            writer
+                .u8(CRITICAL)
+                .u8(tag::BINDINGS)
+                .framed(|writer| write_bindings(writer, &self.bindings))?;
         }
-        if !self.snippets.entries.is_empty() {
-            records.push((true, tag::SNIPPETS, encode_snippets(&self.snippets)?));
+        if snippets {
+            writer
+                .u8(CRITICAL)
+                .u8(tag::SNIPPETS)
+                .framed(|writer| write_snippets(writer, &self.snippets))?;
         }
         for flag in &self.flags {
-            records.push((flag.critical, tag::FLAG, encode_flag(flag)?));
-        }
-        let mut writer = Writer::new();
-        writer.count(records.len())?;
-        for (critical, kind, body) in &records {
             writer
-                .u8(if *critical { CRITICAL } else { ADVISORY })
-                .u8(*kind)
-                .bytes(body)?;
+                .u8(if flag.critical { CRITICAL } else { ADVISORY })
+                .u8(tag::FLAG)
+                .framed(|writer| write_flag(writer, flag))?;
         }
         Ok(writer.into_bytes())
     }
@@ -148,10 +152,9 @@ fn decode_bindings(bytes: &[u8]) -> Result<Bindings, DecodeError> {
     Ok(Bindings { paths })
 }
 
-fn encode_bindings(bindings: &Bindings) -> Result<Vec<u8>, EncodeError> {
-    let mut writer = Writer::new();
+fn write_bindings(writer: &mut Writer, bindings: &Bindings) -> Result<(), EncodeError> {
     writer.list(&bindings.paths)?;
-    Ok(writer.into_bytes())
+    Ok(())
 }
 
 fn decode_snippets(bytes: &[u8]) -> Result<Snippets, DecodeError> {
@@ -178,8 +181,7 @@ fn decode_snippets(bytes: &[u8]) -> Result<Snippets, DecodeError> {
     Ok(Snippets { entries })
 }
 
-fn encode_snippets(snippets: &Snippets) -> Result<Vec<u8>, EncodeError> {
-    let mut writer = Writer::new();
+fn write_snippets(writer: &mut Writer, snippets: &Snippets) -> Result<(), EncodeError> {
     writer.count(snippets.entries.len())?;
     for entry in &snippets.entries {
         match entry {
@@ -194,7 +196,7 @@ fn encode_snippets(snippets: &Snippets) -> Result<Vec<u8>, EncodeError> {
             }
         }
     }
-    Ok(writer.into_bytes())
+    Ok(())
 }
 
 fn decode_flag(bytes: &[u8], critical: bool) -> Result<Flag, DecodeError> {
@@ -209,12 +211,11 @@ fn decode_flag(bytes: &[u8], critical: bool) -> Result<Flag, DecodeError> {
     })
 }
 
-fn encode_flag(flag: &Flag) -> Result<Vec<u8>, EncodeError> {
-    let mut writer = Writer::new();
+fn write_flag(writer: &mut Writer, flag: &Flag) -> Result<(), EncodeError> {
     writer
         .bytes(flag.name.as_bytes())?
         .bytes(flag.value.as_bytes())?;
-    Ok(writer.into_bytes())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -227,6 +228,27 @@ mod tests {
             value: value.into(),
             critical,
         }
+    }
+
+    /// One record body on its own, as a hand-built Preamble frames it.
+    fn body(
+        write: impl FnOnce(&mut Writer) -> Result<(), EncodeError>,
+    ) -> Result<Vec<u8>, EncodeError> {
+        let mut writer = Writer::new();
+        write(&mut writer)?;
+        Ok(writer.into_bytes())
+    }
+
+    fn encode_bindings(bindings: &Bindings) -> Result<Vec<u8>, EncodeError> {
+        body(|writer| write_bindings(writer, bindings))
+    }
+
+    fn encode_snippets(snippets: &Snippets) -> Result<Vec<u8>, EncodeError> {
+        body(|writer| write_snippets(writer, snippets))
+    }
+
+    fn encode_flag(flag: &Flag) -> Result<Vec<u8>, EncodeError> {
+        body(|writer| write_flag(writer, flag))
     }
 
     fn record(critical: u8, kind: u8, body: &[u8]) -> Result<Vec<u8>, EncodeError> {

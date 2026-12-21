@@ -12,11 +12,11 @@
 
 use std::sync::Arc;
 
-use kobako_runtime::runtime::Runtime;
+use kobako_runtime::runtime::{Runtime, SealedPreamble};
 use kobako_transport::envelope::name::{
     collides, is_constant_path, is_reserved, RESERVED_NAMESPACE,
 };
-use kobako_transport::envelope::{Bindings, Flag, Preamble};
+use kobako_transport::envelope::{self, Bindings, Flag, Preamble};
 
 use crate::error::{ArgumentKind, Error};
 use crate::grants::Grants;
@@ -86,11 +86,22 @@ impl Catalog {
     /// The Preamble every guest entry reads, so an invocation and a compile
     /// cannot drift in what they send.
     pub(crate) fn preamble(&self) -> Preamble {
+        self.preamble_with(self.snippets.table())
+    }
+
+    /// The Preamble an invocation sends, encoded once per snippet table
+    /// rather than on every run.
+    pub(crate) fn sealed_preamble(&self) -> SealedPreamble {
+        self.snippets
+            .sealed(|snippets| SealedPreamble::new(&self.preamble_with(snippets)))
+    }
+
+    fn preamble_with(&self, snippets: &envelope::Snippets) -> Preamble {
         let mut preamble = Preamble::default();
         preamble.bindings = Bindings {
             paths: self.bindings.iter().map(|(path, _)| path.clone()).collect(),
         };
-        preamble.snippets = self.snippets.table().clone();
+        preamble.snippets = snippets.clone();
         preamble.flags = self.flags.clone();
         preamble
     }

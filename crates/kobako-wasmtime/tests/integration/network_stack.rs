@@ -11,7 +11,7 @@ use kobako_runtime::egress::{Builder, Egress, Endpoint, Protocol};
 use kobako_runtime::grant::Grant;
 use kobako_runtime::net::{IpProtocol, Mock, Resolver, Resolving, Stack};
 use kobako_runtime::snapshot::Completion;
-use kobako_runtime::{Entry, Errno, Runtime};
+use kobako_runtime::{Entry, Errno, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Outcome, Preamble};
 
 use crate::support;
@@ -85,7 +85,7 @@ fn print_through(mock: &Arc<Mock>, hosts: &[&str], script: &str) -> String {
             Entry::Eval {
                 source: script.as_bytes(),
             },
-            &Preamble::default(),
+            &SealedPreamble::new(&Preamble::default()),
             None,
             &[grant],
             None,
@@ -249,7 +249,7 @@ fn a_host_apps_own_stack_and_resolver_dial_and_resolve_beneath_the_rules() {
             Entry::Eval {
                 source: script.as_bytes(),
             },
-            &Preamble::default(),
+            &SealedPreamble::new(&Preamble::default()),
             None,
             &[entry()],
             None,
