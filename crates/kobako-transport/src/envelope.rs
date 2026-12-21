@@ -30,6 +30,7 @@ pub mod compile_reply;
 pub mod error_record;
 pub mod fault;
 pub mod name;
+pub mod ok_message;
 pub mod outcome;
 pub mod preamble;
 pub mod reply;
@@ -47,6 +48,7 @@ pub use error_record::{
     UNSUPPORTED_FLAG_ERROR,
 };
 pub use fault::{Fault, FaultKind};
+pub use ok_message::OkMessage;
 pub use outcome::{Origin, Outcome, Panic};
 pub use preamble::{Bindings, Flag, Preamble, Snippet, Snippets};
 pub use reply::{CallReply, YieldReply};

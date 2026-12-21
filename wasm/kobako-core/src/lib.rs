@@ -26,7 +26,7 @@ pub mod proxy;
 // back when the exchange does not complete.
 pub use guest::Guest;
 pub use kobako_transport::envelope::{
-    CompileReply, Flag, Outcome, Preamble, Run, Unsupported, YieldReply,
+    CompileReply, Flag, OkMessage, Outcome, Preamble, Run, Unsupported, YieldReply,
 };
 pub use panic::sandbox_panic;
 

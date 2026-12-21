@@ -73,7 +73,7 @@ Run one invocation of a script and answer with its Outcome.
 
 ```rust
 pub trait Guest {
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome;
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage>;
 }
 ```
 
@@ -83,7 +83,7 @@ Call the Entrypoint the host's Run names and answer with its Outcome.
 
 ```rust
 pub trait Guest {
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome;
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage>;
 }
 ```
 
@@ -93,7 +93,7 @@ Re-enter the guest to run the block of the open Call `frame` names, answering wi
 
 ```rust
 pub trait Guest {
-    fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply;
+    fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply<OkMessage>;
 }
 ```
 
@@ -115,7 +115,7 @@ carries the exit status on the ok arm. The default answers as unsupported.
 
 ```rust
 pub trait Guest {
-    fn main(_preamble: Preamble) -> Outcome;
+    fn main(_preamble: Preamble) -> Outcome<OkMessage>;
 }
 ```
 

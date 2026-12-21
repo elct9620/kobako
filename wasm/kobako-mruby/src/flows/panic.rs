@@ -6,8 +6,8 @@ use crate::refusal::{Refusal, SANDBOX_ERROR};
 use crate::runtime::Kobako;
 use beni::ReprValue;
 use kobako_transport::envelope::{
-    ErrorRecord, Origin, Outcome, Panic, BOOT_ERROR, NO_SERVICE_ERROR, SERVICE_ARGUMENT_ERROR,
-    SERVICE_ERROR,
+    ErrorRecord, OkMessage, Origin, Outcome, Panic, BOOT_ERROR, NO_SERVICE_ERROR,
+    SERVICE_ARGUMENT_ERROR, SERVICE_ERROR,
 };
 
 pub(super) use kobako_core::sandbox_panic;
@@ -34,12 +34,12 @@ pub(super) fn flow_panic(message: impl Into<String>) -> Panic {
 pub(super) fn value_outcome<G: crate::MrbGuest>(
     kobako: &Kobako,
     result_val: beni::Value,
-) -> Outcome {
+) -> Outcome<OkMessage> {
     use crate::codec::PayloadCodec;
     use crate::refusal::Position;
 
-    match G::Codec::encode_value(kobako, result_val) {
-        Ok(payload) => Outcome::Ok(payload),
+    match OkMessage::write(|message| G::Codec::encode_value(kobako, result_val, message)) {
+        Ok(message) => Outcome::Ok(message),
         Err(err) => Outcome::Panic(to_panic(&crate::refusal::at(
             Position::InvocationValue,
             err,

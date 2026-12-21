@@ -8,7 +8,9 @@
 //! unreliable — they get dead-code-GC'd by wasm-ld and break on native
 //! ELF).
 
-use kobako_transport::envelope::{CompileReply, Outcome, Preamble, Run, Unsupported, YieldReply};
+use kobako_transport::envelope::{
+    CompileReply, OkMessage, Outcome, Preamble, Run, Unsupported, YieldReply,
+};
 
 /// One Guest Binary's invocation surface — the operations a downcall
 /// names.
@@ -18,19 +20,21 @@ use kobako_transport::envelope::{CompileReply, Outcome, Preamble, Run, Unsupport
 /// answer, so a guest cannot speak a different envelope than the host
 /// reads. `eval` and `run` are required. A guest without block support
 /// keeps the `yield_to_block` default, and one that does not compile
-/// keeps the `compile` default; both answer as unsupported.
+/// keeps the `compile` default; both answer as unsupported. A value is
+/// answered in the `OkMessage` it was written into, so framing the answer
+/// copies nothing.
 pub trait Guest {
     /// The `eval` operation — runs one-shot user source.
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome;
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage>;
 
     /// The `run` operation — calls the entrypoint the host's Run names.
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome;
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage>;
 
     /// The `yield` operation — host-initiated re-entry into the block of
     /// the open Call `frame` names. The host counts every Call the guest
     /// has open, block or not, from `0` at the outermost, so a guest
     /// counts them the same way. `args` carries the yield arguments.
-    fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply {
+    fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply<OkMessage> {
         YieldReply::Unsupported(Unsupported::new("this guest supports no block"))
     }
 
@@ -45,7 +49,7 @@ pub trait Guest {
     /// The `main` operation — runs the guest as a process, from the
     /// arguments WASI hands it, answering its exit status on the ok arm.
     /// A guest that keeps this default answers as unsupported.
-    fn main(_preamble: Preamble) -> Outcome {
+    fn main(_preamble: Preamble) -> Outcome<OkMessage> {
         Outcome::Unsupported(Unsupported::new("this guest does not run as a process"))
     }
 }

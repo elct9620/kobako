@@ -2,7 +2,7 @@
 //! the `Guest` entry, and whatever it answers is framed here.
 
 use kobako_transport::envelope::{
-    CompileReply, Downcall, EncodeError, Outcome, Preamble, Unsupported, TRANSPORT_ERROR,
+    CompileReply, Downcall, EncodeError, OkMessage, Outcome, Preamble, Unsupported, TRANSPORT_ERROR,
 };
 
 use super::framed;
@@ -36,7 +36,7 @@ pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {
 
 /// An invocation starts from its Preamble; one that cannot be read
 /// answers as the boot failure it is.
-fn invoke(entry: impl FnOnce(Preamble) -> Outcome) -> Result<Vec<u8>, EncodeError> {
+fn invoke(entry: impl FnOnce(Preamble) -> Outcome<OkMessage>) -> Result<Vec<u8>, EncodeError> {
     preamble::read_preamble()
         .map(entry)
         .unwrap_or_else(Outcome::Panic)
@@ -61,11 +61,11 @@ mod tests {
     struct LacksBlocks;
 
     impl Guest for LacksBlocks {
-        fn eval(_preamble: Preamble, _source: &[u8]) -> Outcome {
-            Outcome::Ok(Vec::new())
+        fn eval(_preamble: Preamble, _source: &[u8]) -> Outcome<OkMessage> {
+            Outcome::Unsupported(Unsupported::new("only the defaults are under test"))
         }
-        fn run(_preamble: Preamble, _run: Run<'_>) -> Outcome {
-            Outcome::Ok(Vec::new())
+        fn run(_preamble: Preamble, _run: Run<'_>) -> Outcome<OkMessage> {
+            Outcome::Unsupported(Unsupported::new("only the defaults are under test"))
         }
     }
 

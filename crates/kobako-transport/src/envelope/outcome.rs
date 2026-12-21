@@ -5,7 +5,7 @@
 //! byte. Only the ok arm carries codec-encoded bytes.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, OkMessage, Unsupported};
 
 /// Who a failed invocation attributes to.
 ///
@@ -42,11 +42,13 @@ impl Origin {
     }
 }
 
-/// How an invocation ended.
+/// How an invocation ended. The value is owned bytes where a side reads
+/// the Outcome, and the message it was written into where a guest writes
+/// one, so the value is never copied into its message.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
+pub enum Outcome<V = Vec<u8>> {
     /// The invocation completed; the bytes are its value, codec-encoded.
-    Ok(Vec<u8>),
+    Ok(V),
     /// The invocation terminated with an uncaught exception.
     Panic(Panic),
     /// The guest does not serve the invocation it was sent.
@@ -85,13 +87,13 @@ impl Outcome {
             )),
         }
     }
+}
 
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+impl Outcome<OkMessage> {
+    pub fn encode(self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
-            Outcome::Ok(value) => {
-                writer.u8(tag::OK).remainder(value);
-            }
+            Outcome::Ok(message) => return Ok(message.into_bytes()),
             Outcome::Panic(panic) => {
                 writer
                     .u8(tag::PANIC)
@@ -121,11 +123,21 @@ mod tests {
         }
     }
 
+    /// The message a guest would write for `outcome`.
+    fn encoded(outcome: &Outcome) -> Result<Vec<u8>, EncodeError> {
+        match outcome.clone() {
+            Outcome::Ok(value) => Outcome::Ok(OkMessage::of(&value)),
+            Outcome::Panic(panic) => Outcome::Panic(panic),
+            Outcome::Unsupported(refusal) => Outcome::Unsupported(refusal),
+        }
+        .encode()
+    }
+
     // @behavior WE-027
     #[test]
     fn an_ok_outcome_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Ok(vec![0x2a]);
-        let encoded = outcome.encode()?;
+        let encoded = encoded(&outcome)?;
         assert_eq!(
             Outcome::decode(&encoded),
             Ok(outcome),
@@ -138,7 +150,7 @@ mod tests {
     #[test]
     fn a_panic_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Panic(panic_sample());
-        let encoded = outcome.encode()?;
+        let encoded = encoded(&outcome)?;
         assert_eq!(
             Outcome::decode(&encoded),
             Ok(outcome),
@@ -154,7 +166,7 @@ mod tests {
             available: vec!["Worker".into(), "Helper".into()],
             ..panic_sample()
         });
-        let encoded = outcome.encode()?;
+        let encoded = encoded(&outcome)?;
         assert_eq!(
             Outcome::decode(&encoded),
             Ok(outcome),
@@ -166,7 +178,7 @@ mod tests {
     // @behavior WE-030
     #[test]
     fn a_panic_offering_no_correction_decodes_as_an_empty_list() -> Result<(), EncodeError> {
-        let encoded = Outcome::Panic(panic_sample()).encode()?;
+        let encoded = encoded(&Outcome::Panic(panic_sample()))?;
         match Outcome::decode(&encoded) {
             Ok(Outcome::Panic(panic)) => assert!(
                 panic.available.is_empty(),
@@ -185,7 +197,7 @@ mod tests {
             ..panic_sample()
         };
         assert_eq!(
-            Outcome::decode(&Outcome::Panic(service.clone()).encode()?),
+            Outcome::decode(&encoded(&Outcome::Panic(service.clone()))?),
             Ok(Outcome::Panic(service)),
             "a Panic written with Service attribution must decode back to it, since the \
              origin field is all a host reads to attribute"
@@ -196,7 +208,7 @@ mod tests {
     // @behavior WE-032
     #[test]
     fn bytes_past_the_available_list_are_refused() -> Result<(), EncodeError> {
-        let mut encoded = Outcome::Panic(panic_sample()).encode()?;
+        let mut encoded = encoded(&Outcome::Panic(panic_sample()))?;
         encoded.push(0x2a);
         assert!(
             Outcome::decode(&encoded).is_err(),
@@ -228,7 +240,7 @@ mod tests {
     #[test]
     fn golden_layout_pins_the_ok_tag() -> Result<(), EncodeError> {
         assert_eq!(
-            Outcome::Ok(vec![0x2a]).encode()?,
+            encoded(&Outcome::Ok(vec![0x2a]))?,
             vec![0x10, 0x2a],
             "an ok Outcome must encode as tag byte 0x10 followed by the value alone"
         );
@@ -248,7 +260,7 @@ mod tests {
             available: vec!["W".into()],
         };
         assert_eq!(
-            Outcome::Panic(panic).encode()?,
+            encoded(&Outcome::Panic(panic))?,
             vec![
                 0x14, // tag: panic
                 0, 0, 0, 7, b's', b'e', b'r', b'v', b'i', b'c', b'e', // origin

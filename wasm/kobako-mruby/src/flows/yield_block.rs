@@ -21,9 +21,9 @@
 //!     * a raised exception, or a return value the codec has no
 //!       representation for → the error arm carrying an Error Record
 
-use kobako_transport::envelope::{ErrorRecord, YieldReply};
+use kobako_transport::envelope::{ErrorRecord, OkMessage, YieldReply};
 
-pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> YieldReply {
+pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
     use super::mrb_slot::MRB;
     use crate::codec::PayloadCodec;
     use crate::runtime::block_stack::BLOCK_STACK;
@@ -86,7 +86,7 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
 /// whose target is still on the guest stack, past this yield. The guest
 /// keeps it and the Service only unwinds; the exit continues when that
 /// Service's Call answers.
-fn exit_reply(kobako: &crate::runtime::Kobako, exc: beni::Value) -> YieldReply {
+fn exit_reply(kobako: &crate::runtime::Kobako, exc: beni::Value) -> YieldReply<OkMessage> {
     use beni::ReprValue;
     if exc.as_break().is_none() {
         return exception_reply(kobako, exc);
@@ -101,10 +101,10 @@ fn exit_reply(kobako: &crate::runtime::Kobako, exc: beni::Value) -> YieldReply {
 fn value_reply<G: crate::MrbGuest>(
     kobako: &crate::runtime::Kobako,
     value: beni::Value,
-) -> YieldReply {
+) -> YieldReply<OkMessage> {
     use crate::codec::PayloadCodec;
-    match G::Codec::encode_value(kobako, value) {
-        Ok(payload) => YieldReply::Ok(payload),
+    match OkMessage::write(|message| G::Codec::encode_value(kobako, value, message)) {
+        Ok(message) => YieldReply::Ok(message),
         Err(err) => {
             let refusal = crate::refusal::at(crate::refusal::Position::BlockReturnValue, err);
             error_reply(refusal.class, &refusal.message, Vec::new())
@@ -112,7 +112,7 @@ fn value_reply<G: crate::MrbGuest>(
     }
 }
 
-fn exception_reply(kobako: &crate::runtime::Kobako, exc: beni::Value) -> YieldReply {
+fn exception_reply(kobako: &crate::runtime::Kobako, exc: beni::Value) -> YieldReply<OkMessage> {
     let (class, message, backtrace) = super::panic::exception_fields(kobako, exc);
     // Held for the rest of the round-trip: the Service may rescue this,
     // and if it does not, its dispatch re-raises this very object rather
@@ -121,7 +121,7 @@ fn exception_reply(kobako: &crate::runtime::Kobako, exc: beni::Value) -> YieldRe
     error_reply(&class, &message, backtrace)
 }
 
-fn error_reply(class: &str, message: &str, backtrace: Vec<String>) -> YieldReply {
+fn error_reply(class: &str, message: &str, backtrace: Vec<String>) -> YieldReply<OkMessage> {
     YieldReply::Error(ErrorRecord {
         name: class.into(),
         message: message.into(),

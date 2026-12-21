@@ -14,13 +14,16 @@
 //! A failure is an Outcome the host reads after this function returns;
 //! only a script's `exit!` ends the run without one.
 
-use kobako_transport::envelope::{Outcome, Panic, Preamble};
+use kobako_transport::envelope::{OkMessage, Outcome, Panic, Preamble};
 
-pub(crate) fn eval<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Outcome {
+pub(crate) fn eval<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Outcome<OkMessage> {
     evaluate::<G>(preamble, source).unwrap_or_else(Outcome::Panic)
 }
 
-fn evaluate<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Result<Outcome, Panic> {
+fn evaluate<G: crate::MrbGuest>(
+    preamble: &Preamble,
+    source: &[u8],
+) -> Result<Outcome<OkMessage>, Panic> {
     use super::{boot, panic};
     use beni::Ccontext;
 

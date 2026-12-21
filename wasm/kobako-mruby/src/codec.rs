@@ -99,8 +99,14 @@ pub struct Arguments {
 /// site reports the absence rather than a broken message.
 pub trait PayloadCodec {
     /// Write a value for the two positions that carry one: the Outcome's
-    /// ok arm and a Yield Reply's ok / break body.
-    fn encode_value(kobako: &Kobako, value: beni::Value) -> Result<Vec<u8>, CodecError>;
+    /// ok arm and a Yield Reply's ok / break body. The value goes after
+    /// the bytes `message` already holds, so it lands in the message that
+    /// carries it.
+    fn encode_value(
+        kobako: &Kobako,
+        value: beni::Value,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>, CodecError>;
 
     /// Write the Call payload of a guest→host dispatch — the positional
     /// `rest` slice and the keyword Hash the call frame carried apart
@@ -150,7 +156,11 @@ pub(crate) struct ServesNothing;
 
 #[cfg(test)]
 impl PayloadCodec for ServesNothing {
-    fn encode_value(_kobako: &Kobako, _value: beni::Value) -> Result<Vec<u8>, CodecError> {
+    fn encode_value(
+        _kobako: &Kobako,
+        _value: beni::Value,
+        _message: Vec<u8>,
+    ) -> Result<Vec<u8>, CodecError> {
         Err(CodecError::Unserved)
     }
 }

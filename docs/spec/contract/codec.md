@@ -29,6 +29,16 @@ impl Encoder {
 }
 ```
 
+## `Encoder::from`
+
+A writer that writes after the bytes it is given.
+
+```rust
+impl From<Vec<u8>> for Encoder {
+    fn from(bytes: Vec<u8>) -> Self {}
+}
+```
+
 ## `Encoder::into_bytes`
 
 The bytes written so far.

@@ -15,7 +15,7 @@
 use std::io::Write;
 
 use beni::{IntoValue, ReprValue};
-use kobako_transport::envelope::{Outcome, Panic, Preamble};
+use kobako_transport::envelope::{OkMessage, Outcome, Panic, Preamble};
 
 use super::{boot, panic};
 use crate::runtime::Kobako;
@@ -23,7 +23,7 @@ use crate::runtime::Kobako;
 /// The status of a run that named no program.
 const NO_PROGRAM: i64 = 2;
 
-pub(crate) fn main<G: crate::MrbGuest>(preamble: &Preamble) -> Outcome {
+pub(crate) fn main<G: crate::MrbGuest>(preamble: &Preamble) -> Outcome<OkMessage> {
     run_process::<G>(preamble).unwrap_or_else(Outcome::Panic)
 }
 
@@ -122,7 +122,7 @@ unsafe extern "C" {
     fn strerror(errnum: core::ffi::c_int) -> *const core::ffi::c_char;
 }
 
-fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome, Panic> {
+fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome<OkMessage>, Panic> {
     use beni::Ccontext;
 
     let kobako = boot::enter::<G>(preamble)?;
@@ -287,6 +287,6 @@ fn write_error(mrb: &beni::Mrb, text: &str) {
     }
 }
 
-fn status_outcome<G: crate::MrbGuest>(kobako: &Kobako, status: i64) -> Outcome {
+fn status_outcome<G: crate::MrbGuest>(kobako: &Kobako, status: i64) -> Outcome<OkMessage> {
     panic::value_outcome::<G>(kobako, status.into_value(kobako.mrb()))
 }

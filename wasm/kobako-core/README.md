@@ -36,13 +36,13 @@ kobako-core = "0.26.0" # x-release-please-version
 ```
 
 ```rust
-use kobako_core::{Guest, Outcome, Preamble, Run};
+use kobako_core::{Guest, OkMessage, Outcome, Preamble, Run};
 
 struct MyGuest;
 
 impl Guest for MyGuest {
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome { /* run the source */ }
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome { /* call run.entrypoint */ }
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage> { /* run the source */ }
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> { /* call run.entrypoint */ }
     // yield_to_block keeps its default, which answers a yield as
     // unsupported, for guests without block support
 }
