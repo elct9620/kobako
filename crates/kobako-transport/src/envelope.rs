@@ -27,6 +27,7 @@
 pub(crate) mod bytes;
 pub mod call;
 pub mod compile_reply;
+pub mod downcall_message;
 pub mod error_record;
 pub mod fault;
 pub mod name;
@@ -42,6 +43,7 @@ pub mod unsupported;
 
 pub use call::{Call, CallMessage, Target, MAX_HANDLE_ID};
 pub use compile_reply::CompileReply;
+pub use downcall_message::DowncallMessage;
 pub use error_record::{
     ErrorRecord, BOOT_ERROR, BYTECODE_ERROR, NO_MEMORY_ERROR, NO_SERVICE_ERROR, SANDBOX_ERROR,
     SERVICE_ARGUMENT_ERROR, SERVICE_ERROR, TRANSPORT_ERROR, UNDEFINED_ENTRYPOINT_ERROR,

@@ -48,18 +48,28 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     Ok(())
 }
 
-/// The one place the boundary borrows an RString's bytes: the borrow does
-/// not outlive this call, so no Ruby allocation can move the RString
-/// between the borrow and the copy. The copy lands in whatever holds the
-/// bytes next, so it is the only one.
-fn copy_into<T: for<'a> From<&'a [u8]>>(s: RString) -> T {
+/// The one place the boundary borrows an RString's bytes: the borrow lasts
+/// only while `copy` runs, and each caller here only copies the bytes, never
+/// calling into Ruby, so no Ruby allocation can move the RString between the
+/// borrow and the copy.
+fn with_bytes<T>(s: RString, copy: impl FnOnce(&[u8]) -> T) -> T {
     // SAFETY: see item doc.
-    T::from(unsafe { s.as_slice() })
+    copy(unsafe { s.as_slice() })
 }
 
 /// An RString's bytes, copied out.
 fn to_bytes(s: RString) -> Vec<u8> {
-    copy_into(s)
+    with_bytes(s, <[u8]>::to_vec)
+}
+
+/// An RString's bytes, copied once into what holds them next.
+fn copy_into<T: for<'a> From<&'a [u8]>>(s: RString) -> T {
+    with_bytes(s, |bytes| T::from(bytes))
+}
+
+/// An RString's bytes, copied once after what `message` already holds.
+fn append_to(s: RString, message: &mut Vec<u8>) {
+    with_bytes(s, |bytes| message.extend_from_slice(bytes));
 }
 
 /// Defines the class `name` beneath `under` that the wrapped type `T`

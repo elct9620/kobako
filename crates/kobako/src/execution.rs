@@ -49,7 +49,7 @@ pub enum Verb {
 
 impl Verb {
     /// The verb `entry` is run by.
-    pub(crate) fn of(entry: &kobako_runtime::runtime::Entry<'_>) -> Self {
+    pub(crate) fn of(entry: &kobako_runtime::runtime::Entry) -> Self {
         use kobako_runtime::runtime::Entry;
         match entry {
             Entry::Eval { .. } => Self::Eval,

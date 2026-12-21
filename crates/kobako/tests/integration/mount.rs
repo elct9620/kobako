@@ -49,7 +49,7 @@ struct LacksFilesystem;
 impl Runtime for LacksFilesystem {
     fn invoke(
         &self,
-        _entry: Entry<'_>,
+        _entry: Entry,
         _preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],

@@ -19,7 +19,7 @@ fn the_instantiation_closes_before_the_guest_starts() {
     let buffer = Arc::new(TraceBuffer::new());
     driver
         .invoke(
-            Entry::Eval { source: b"1 + 1" },
+            Entry::eval(|message| message.extend_from_slice(b"1 + 1")),
             &SealedPreamble::new(&Preamble::default()),
             None,
             &[],

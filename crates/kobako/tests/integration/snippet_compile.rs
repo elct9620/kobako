@@ -48,7 +48,7 @@ type Replays = Arc<Mutex<Vec<Vec<Snippet>>>>;
 impl Runtime for AnswersCompiles {
     fn invoke(
         &self,
-        _entry: Entry<'_>,
+        _entry: Entry,
         preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],

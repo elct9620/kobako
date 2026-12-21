@@ -26,7 +26,7 @@ struct RecordsEgress {
 impl Runtime for RecordsEgress {
     fn invoke(
         &self,
-        _entry: runtime::Entry<'_>,
+        _entry: runtime::Entry,
         _preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
@@ -66,7 +66,7 @@ struct LacksNetwork;
 impl Runtime for LacksNetwork {
     fn invoke(
         &self,
-        _entry: runtime::Entry<'_>,
+        _entry: runtime::Entry,
         _preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],

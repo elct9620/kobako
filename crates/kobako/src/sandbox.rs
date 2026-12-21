@@ -320,9 +320,7 @@ impl Sandbox {
         self.invoke(
             catalog,
             handles,
-            Entry::Eval {
-                source: source.as_bytes(),
-            },
+            Entry::eval(|message| message.extend_from_slice(source.as_bytes())),
             overrides,
         )
     }
@@ -356,22 +354,15 @@ impl Sandbox {
         let (catalog, handles) = self.begin_invocation()?;
         let overrides = collect_overrides(&catalog, overrides)?;
         let payload = payload.encode(&handles)?;
-        self.invoke(
-            catalog,
-            handles,
-            Entry::Run {
-                entrypoint: target,
-                payload,
-            },
-            overrides,
-        )
+        let entry = Entry::run(target, |message| message.extend_from_slice(&payload))?;
+        self.invoke(catalog, handles, entry, overrides)
     }
 
     fn invoke(
         &self,
         catalog: Arc<Catalog>,
         handles: Arc<Mutex<HandleTable>>,
-        entry: Entry<'_>,
+        entry: Entry,
         overrides: Overrides,
     ) -> Result<Execution, Error> {
         self.prepare(catalog, handles, overrides).run(entry)
@@ -437,7 +428,7 @@ struct Invocation {
 
 impl Invocation {
     /// Run `entry`; a run that never started drops its trace.
-    fn run(self, entry: Entry<'_>) -> Result<Execution, Error> {
+    fn run(self, entry: Entry) -> Result<Execution, Error> {
         let verb = Verb::of(&entry);
         let name = entry.verb();
         let content = self.content;

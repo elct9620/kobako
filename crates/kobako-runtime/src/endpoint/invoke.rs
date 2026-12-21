@@ -2,9 +2,11 @@
 //! Preamble the guest takes and the entry's downcall, and decodes the Outcome
 //! the downcall answered with.
 
-use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
+use std::borrow::Cow;
 
-use super::cap::{oversized, within_cap};
+use kobako_transport::envelope::{CompileReply, Downcall, EncodeError, Outcome, Preamble, Snippet};
+
+use super::cap::{checked_payload_len, oversized, within_cap};
 use crate::error::Trap;
 use crate::runtime::Entry;
 
@@ -15,33 +17,27 @@ pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, &'static str> {
 }
 
 /// The downcall `entry` is, held to the 16 MiB cap, so a request past it
-/// fails before the guest is called.
-pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
+/// fails before the guest is called. An eval or a run is sent in the message
+/// its frontend wrote.
+pub fn request_of(entry: &Entry) -> Result<Cow<'_, [u8]>, Trap> {
     let request = match entry {
-        Entry::Eval { source } => Downcall::Eval(source),
-        Entry::Run {
-            entrypoint,
-            payload,
-        } => Downcall::Run(Run {
-            entrypoint,
-            payload,
-        }),
+        Entry::Eval { request } | Entry::Run { request } => Cow::Borrowed(request.bytes()),
         // A process reads its arguments and its streams through WASI.
-        Entry::Main { .. } => Downcall::Main,
+        Entry::Main { .. } => Cow::Owned(Downcall::Main.encode().map_err(unframeable)?),
     };
-    request
-        .encode()
-        .map_err(oversized)
-        .and_then(within_cap)
-        .map_err(unsendable)
+    checked_payload_len(request.len()).map_err(unsendable)?;
+    Ok(request)
+}
+
+/// A request the downcall cannot frame, which is past the cap, as a field
+/// that outgrew its `u32` prefix is.
+pub(crate) fn unframeable(err: EncodeError) -> Trap {
+    unsendable(oversized(err))
 }
 
 /// The downcall that asks the guest to compile its Preamble.
 pub fn compile_request() -> Result<Vec<u8>, Trap> {
-    Downcall::Compile
-        .encode()
-        .map_err(oversized)
-        .map_err(unsendable)
+    Downcall::Compile.encode().map_err(unframeable)
 }
 
 /// A message the host cannot send fails the invocation before the guest
@@ -155,6 +151,26 @@ mod tests {
             "a compiled answer through Driver#compile must be kept only when it carries one \
              bytecode per source snippet"
         );
+    }
+
+    #[test]
+    fn an_eval_or_a_run_is_sent_in_the_message_its_frontend_wrote() {
+        let entries = [
+            Entry::eval(|message| message.extend_from_slice(b"1 + 1")),
+            Entry::run("Entry", |message| message.extend_from_slice(b"\xc0")).unwrap(),
+        ];
+        for entry in entries {
+            let (Entry::Eval { request } | Entry::Run { request }) = &entry else {
+                unreachable!("only an eval and a run are built here");
+            };
+            assert_eq!(
+                request_of(&entry).ok().map(|sent| sent.as_ptr()),
+                Some(request.bytes().as_ptr()),
+                "a {} through Runtime#invoke must be sent in the message its frontend wrote, not \
+                 copied into another",
+                entry.verb()
+            );
+        }
     }
 
     #[test]

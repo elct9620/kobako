@@ -39,15 +39,14 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{ChildPipes, Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
-    argv_field, source_field, wire_field, Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED,
-    ARGUMENTS, EXCEPTION, ROOT_SPAN,
+    Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
 };
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
 
 use crate::{
-    caller, egress, errors, filesystem, gvl, handoff, name_of, network, run, symbol_name_of,
-    to_bytes, value_by_name,
+    append_to, caller, egress, errors, filesystem, gvl, handoff, name_of, network, run,
+    symbol_name_of, to_bytes, value_by_name,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -363,37 +362,6 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
     }
 }
 
-/// What an invocation runs, owned so the guest's thread holds it.
-enum Verb {
-    Eval(Vec<u8>),
-    Run(String, Vec<u8>),
-    Main(Vec<String>, ChildPipes),
-}
-
-impl Verb {
-    /// Hand `invoke` the Entry this verb names.
-    fn invoke<T>(self, invoke: impl FnOnce(Entry<'_>) -> T) -> T {
-        match self {
-            Self::Eval(source) => invoke(Entry::Eval { source: &source }),
-            Self::Run(entrypoint, payload) => invoke(Entry::Run {
-                entrypoint: &entrypoint,
-                payload,
-            }),
-            Self::Main(argv, pipes) => invoke(Entry::Main { argv, pipes }),
-        }
-    }
-
-    /// What the root entry of a run recording content carries, as
-    /// `Entry::content` gives it for the Entry this verb names.
-    fn content(&self) -> (Key, TraceValue) {
-        match self {
-            Self::Eval(source) => source_field(source),
-            Self::Run(_, payload) => wire_field(ARGUMENTS, payload),
-            Self::Main(argv, _) => argv_field(argv),
-        }
-    }
-}
-
 /// The guest's ends of the host pipes `ios` holds, one IO per standard
 /// stream or `nil` for none, taken from the caller: each IO closes once its
 /// end is taken, before the run, as Open3 closes a child's ends once it has
@@ -617,7 +585,7 @@ impl Runtime {
             on_held,
             recording,
             setup,
-            Verb::Eval(to_bytes(source)),
+            Entry::eval(|message| append_to(source, message)),
         )
     }
 
@@ -627,16 +595,15 @@ impl Runtime {
         on_held: Value,
         recording: (bool, bool),
         setup: RArray,
-        entrypoint: String,
+        entrypoint: RString,
         payload: RString,
     ) -> Result<RunOutput, MagnusError> {
-        self.invoke(
-            on_dispatch,
-            on_held,
-            recording,
-            setup,
-            Verb::Run(entrypoint, to_bytes(payload)),
-        )
+        let ruby = Ruby::get().expect("Ruby thread");
+        let entry = Entry::run(&entrypoint.to_string()?, |message| {
+            append_to(payload, message)
+        })
+        .map_err(|trap| errors::from_trap(&ruby, &trap))?;
+        self.invoke(on_dispatch, on_held, recording, setup, entry)
     }
 
     /// Run the guest as a process from `argv`. `ios` holds, for each standard
@@ -658,7 +625,7 @@ impl Runtime {
             on_held,
             recording,
             setup,
-            Verb::Main(argv, pipes),
+            Entry::Main { argv, pipes },
         )
     }
 
@@ -678,14 +645,14 @@ impl Runtime {
         on_held: Value,
         (sampled, content): (bool, bool),
         setup: RArray,
-        verb: Verb,
+        entry: Entry,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let handler = handler(on_dispatch);
         let preamble = setup.entry::<&SealedPreamble>(0)?.0.clone();
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
-        let root_entry = content.then(|| verb.content());
+        let root_entry = content.then(|| entry.content());
         let root = buffer
             .as_ref()
             .and_then(|buffer| buffer.enter(ROOT_SPAN, None, root_entry.as_slice()));
@@ -701,12 +668,10 @@ impl Runtime {
                 // `Fiber`), and owns all it reads, as the guest's thread runs it. It
                 // lets the pins go once the Store, which reaches them, is gone.
                 Ok(move || {
-                    let snapshot = verb.invoke(|entry| {
-                        let verb_name = entry.verb();
-                        runtime
-                            .invoke(entry, &preamble, handler, &grants, recorder)
-                            .map(|snapshot| (snapshot, verb_name))
-                    });
+                    let verb_name = entry.verb();
+                    let snapshot = runtime
+                        .invoke(entry, &preamble, handler, &grants, recorder)
+                        .map(|snapshot| (snapshot, verb_name));
                     drop(grants);
                     drop(pins);
                     snapshot

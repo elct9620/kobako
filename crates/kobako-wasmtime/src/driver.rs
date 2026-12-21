@@ -173,7 +173,7 @@ impl ContractRuntime for Driver {
     /// trait's safety contract).
     fn invoke(
         &self,
-        entry: Entry<'_>,
+        entry: Entry,
         preamble: &SealedPreamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],

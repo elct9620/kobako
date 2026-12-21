@@ -144,7 +144,7 @@ fn fault_answer(fault: Fault) -> DispatchAnswer {
 mod tests {
     use crate::msgpack::{Arguments, Value};
     use kobako_codec::msgpack::{from_slice, to_vec, MAX_NESTING_DEPTH};
-    use kobako_transport::envelope::{ErrorRecord, OkValue, YieldReply};
+    use kobako_transport::envelope::{DowncallMessage, ErrorRecord, OkValue, YieldReply};
 
     use crate::msgpack::ValueReceiver;
     use crate::yielder::{RepliesFromScript, YieldError};
@@ -161,8 +161,7 @@ mod tests {
 
         fn yield_to_block(
             &mut self,
-            _frame: u32,
-            _args: &[u8],
+            _request: DowncallMessage,
         ) -> Result<YieldReply, kobako_runtime::error::Trap> {
             panic!("dispatch under test must not yield");
         }

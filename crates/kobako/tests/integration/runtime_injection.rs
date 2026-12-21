@@ -37,7 +37,7 @@ impl AnswersOneOutcome {
 impl Runtime for AnswersOneOutcome {
     fn invoke(
         &self,
-        _entry: Entry<'_>,
+        _entry: Entry,
         preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],

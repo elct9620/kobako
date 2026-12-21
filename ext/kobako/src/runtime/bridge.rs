@@ -16,7 +16,9 @@ use magnus::{
 
 use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
 use kobako_runtime::yielder::{Yielder, UNSUPPORTED_YIELD_MESSAGE};
-use kobako_transport::envelope::{Call, CallReply, Fault, FaultKind, Target, YieldReply};
+use kobako_transport::envelope::{
+    Call, CallReply, DowncallMessage, Fault, FaultKind, Target, YieldReply,
+};
 
 /// The names each side of this seam branches on — one per Reply and
 /// Yield Reply arm. Neutral Symbols rather than the envelope's tag bytes,
@@ -150,7 +152,8 @@ impl GuestYielder {
                 "guest block called from a thread or fiber other than its invocation's",
             ));
         }
-        let bytes = crate::to_bytes(args);
+        let request =
+            DowncallMessage::yield_to(self.frame, |message| crate::append_to(args, message));
         // SAFETY: this frame is live, so the innermost frame — this one or
         // a later Call — is still on the Rust stack with its Yielder lent.
         // Only the innermost frame's Ruby code runs, so no other borrow of
@@ -162,9 +165,7 @@ impl GuestYielder {
         let reply = self
             .block_run
             .reenter(|line| {
-                crate::caller::run_on_guest_stack(line, || {
-                    yielder.yield_to_block(self.frame, &bytes)
-                })
+                crate::caller::run_on_guest_stack(line, || yielder.yield_to_block(request))
             })
             .map_err(|t| {
                 self.block_run.take().map_or_else(

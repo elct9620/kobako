@@ -27,9 +27,7 @@ fn run(source: &str, grants: &[Grant], flags: Vec<Flag>) -> Option<Result<String
     preamble.flags = flags;
     let snapshot = driver
         .invoke(
-            Entry::Eval {
-                source: source.as_bytes(),
-            },
+            Entry::eval(|message| message.extend_from_slice(source.as_bytes())),
             &SealedPreamble::new(&preamble),
             None,
             grants,

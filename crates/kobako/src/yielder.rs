@@ -11,7 +11,9 @@ use std::fmt;
 
 use kobako_runtime::error::Trap;
 use kobako_runtime::yielder::{Yielder as RawYielder, UNSUPPORTED_YIELD_MESSAGE};
-use kobako_transport::envelope::{OkValue, YieldReply};
+#[cfg(test)]
+use kobako_transport::envelope::Downcall;
+use kobako_transport::envelope::{DowncallMessage, OkValue, YieldReply};
 
 use crate::receiver::{Fault, FaultKind};
 
@@ -136,8 +138,9 @@ impl<'y> Yielder<'y> {
     /// whatever the receiver returns. A later call still runs the block,
     /// as a yield from a Ruby `ensure` does.
     pub fn call_payload(&mut self, args: &[u8]) -> Result<OkValue, YieldError> {
-        let frame = self.raw.frame();
-        let reply = self.raw.yield_to_block(frame, args).map_err(|trap| {
+        let request =
+            DowncallMessage::yield_to(self.raw.frame(), |message| message.extend_from_slice(args));
+        let reply = self.raw.yield_to_block(request).map_err(|trap| {
             let error = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
             self.trap = Some((trap, Fault::from(error.clone())));
             error
@@ -210,7 +213,10 @@ impl RawYielder for RepliesFromScript {
         Self::FRAME
     }
 
-    fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap> {
+        let Ok(Downcall::Yield { frame, args }) = Downcall::decode(request.bytes()) else {
+            panic!("a Yielder is handed a yield downcall");
+        };
         self.frames.push(frame);
         self.sent.push(args.to_vec());
         self.replies.pop_front().expect("script exhausted")

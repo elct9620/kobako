@@ -8,7 +8,7 @@
 //! other engine handle — is the implementer's concern; the dispatch
 //! contract sees only this trait.
 
-use kobako_transport::envelope::YieldReply;
+use kobako_transport::envelope::{DowncallMessage, YieldReply};
 
 use crate::error::Trap;
 
@@ -22,8 +22,8 @@ pub const UNSUPPORTED_YIELD_MESSAGE: &str =
 /// yielded block.
 ///
 /// Each open Call has a `frame`, counted from `0` at the outermost.
-/// `yield_to_block` ships `args` as a `yield` downcall to the block of the
-/// open Call `frame` names, and returns the decoded Yield Reply,
+/// `yield_to_block` sends `request`, a yield downcall to the block of the
+/// open Call its frame names, and returns the decoded Yield Reply,
 /// `Unsupported` arm included, or a `Trap` — surfaced through the
 /// frontend's trap-error mapping — when the re-entry traps, the guest
 /// returns an empty or unframeable result, or a payload exceeds the
@@ -32,5 +32,5 @@ pub trait Yielder {
     /// The frame of the Call this Yielder was lent for.
     fn frame(&self) -> u32;
 
-    fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap>;
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap>;
 }

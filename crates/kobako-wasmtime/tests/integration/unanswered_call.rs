@@ -48,7 +48,7 @@ fn eval_against(handler: Arc<dyn DispatchHandler>, source: &[u8]) -> Option<Outc
     };
     let snapshot = driver
         .invoke(
-            Entry::Eval { source },
+            Entry::eval(|message| message.extend_from_slice(source)),
             &SealedPreamble::new(&preamble),
             Some(handler),
             &[],

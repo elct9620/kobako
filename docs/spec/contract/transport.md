@@ -11,6 +11,7 @@ them.
 - `crates/kobako-transport/src/envelope.rs`
 - `crates/kobako-transport/src/envelope/call.rs`
 - `crates/kobako-transport/src/envelope/compile_reply.rs`
+- `crates/kobako-transport/src/envelope/downcall_message.rs`
 - `crates/kobako-transport/src/envelope/error_record.rs`
 - `crates/kobako-transport/src/envelope/fault.rs`
 - `crates/kobako-transport/src/envelope/ok_message.rs`
@@ -209,6 +210,68 @@ Write a request under its operation's tag.
 ```rust
 impl Downcall {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
+}
+```
+
+## `DowncallMessage`
+
+An eval, a run, or a yield as the host sends it. The transport writes the header,
+and a frontend copies the body after it once. The header is set again afterwards,
+so a frontend decides the body and never the request's kind or target.
+
+```rust
+pub struct DowncallMessage {}
+```
+
+## `DowncallMessage::eval`
+
+An eval request whose source `source` writes.
+
+```rust
+impl DowncallMessage {
+    pub fn eval(source: impl FnOnce(&mut Vec<u8>)) -> Self {}
+}
+```
+
+## `DowncallMessage::run`
+
+A run request to `entrypoint` whose arguments `payload` writes. An entrypoint
+past its length prefix cannot be framed.
+
+```rust
+impl DowncallMessage {
+    pub fn run(entrypoint: &str, payload: impl FnOnce(&mut Vec<u8>)) -> Result<Self, EncodeError> {}
+}
+```
+
+## `DowncallMessage::yield_to`
+
+A yield request to the block of the open Call `frame` counts to, whose arguments
+`args` writes.
+
+```rust
+impl DowncallMessage {
+    pub fn yield_to(frame: u32, args: impl FnOnce(&mut Vec<u8>)) -> Self {}
+}
+```
+
+## `DowncallMessage::body`
+
+What the frontend wrote: the source, or the arguments.
+
+```rust
+impl DowncallMessage {
+    pub fn body(&self) -> &[u8] {}
+}
+```
+
+## `DowncallMessage::bytes`
+
+The whole request, as the guest is handed it.
+
+```rust
+impl DowncallMessage {
+    pub fn bytes(&self) -> &[u8] {}
 }
 ```
 

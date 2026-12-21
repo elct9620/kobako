@@ -40,7 +40,7 @@ fn a_call_the_host_does_not_serve_raises_unsupported_error_in_the_guest() {
 
     let snapshot = driver
         .invoke(
-            Entry::Eval { source },
+            Entry::eval(|message| message.extend_from_slice(source)),
             &SealedPreamble::new(&preamble),
             Some(Arc::new(ServesNoCall)),
             &[],

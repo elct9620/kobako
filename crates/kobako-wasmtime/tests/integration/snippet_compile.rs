@@ -42,9 +42,7 @@ fn compiled_snippets_replay_in_a_later_invocation() {
 
     let snapshot = driver
         .invoke(
-            Entry::Eval {
-                source: b"Greeter.hi",
-            },
+            Entry::eval(|message| message.extend_from_slice(b"Greeter.hi")),
             &SealedPreamble::new(&replay),
             None,
             &[],

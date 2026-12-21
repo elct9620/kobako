@@ -21,9 +21,7 @@ fn eval_with_flag(critical: bool) -> Option<(Outcome, Vec<u8>)> {
 
     let snapshot = driver
         .invoke(
-            Entry::Eval {
-                source: b"puts 'ran'; 1 + 1",
-            },
+            Entry::eval(|message| message.extend_from_slice(b"puts 'ran'; 1 + 1")),
             &SealedPreamble::new(&preamble),
             None,
             &[],
