@@ -85,8 +85,11 @@ static RETURN_AREA: crate::instance_cell::InstanceCell<[u32; 2]> =
     crate::instance_cell::InstanceCell::new([0; 2]);
 
 /// Keep an encoded Reply in guest memory and return the return area that
-/// names its `(ptr, len)`, for the downcall export to return.
-pub fn return_reply(bytes: &[u8]) -> u32 {
+/// names its `(ptr, len)`, for the downcall export to return. An owned
+/// Reply is kept where it stands: a `Vec` gives up its spare capacity, not
+/// its bytes, so guest memory holds the Reply once.
+pub fn return_reply(reply: impl Into<Box<[u8]>>) -> u32 {
+    let reply: Box<[u8]> = reply.into();
     #[cfg(target_arch = "wasm32")]
     {
         let area = RETURN_AREA.get();
@@ -101,7 +104,7 @@ pub fn return_reply(bytes: &[u8]) -> u32 {
                     old_len as usize,
                 )));
             }
-            let reply = Box::into_raw(Box::<[u8]>::from(bytes));
+            let reply = Box::into_raw(reply);
             let len = u32::try_from(reply.len()).expect("a wasm32 length is a u32");
             *area = [reply.cast::<u8>() as u32, len];
         }
@@ -109,7 +112,7 @@ pub fn return_reply(bytes: &[u8]) -> u32 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = bytes;
+        drop(reply);
         0
     }
 }

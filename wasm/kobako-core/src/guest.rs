@@ -78,7 +78,7 @@ macro_rules! export_guest {
             // SAFETY: the host took the request's room from `cabi_realloc`,
             // and nothing reads it once it is answered.
             unsafe { $crate::abi::dealloc(ptr, len, 1) };
-            $crate::abi::return_reply(&reply)
+            $crate::abi::return_reply(reply)
         }
 
         #[no_mangle]

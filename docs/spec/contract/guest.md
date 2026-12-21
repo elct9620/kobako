@@ -23,10 +23,11 @@ pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {}
 ## `return_reply`
 
 Return an encoded Reply to the host. The address returned is a return area
-holding the Reply's place and length.
+holding the Reply's place and length. A Reply handed over as owned bytes is
+kept as it is, not copied.
 
 ```rust
-pub fn return_reply(bytes: &[u8]) -> u32 {}
+pub fn return_reply(reply: impl Into<Box<[u8]>>) -> u32 {}
 ```
 
 ## `run_ctors_once`
