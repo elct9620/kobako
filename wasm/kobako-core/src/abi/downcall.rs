@@ -75,7 +75,7 @@ mod tests {
         let answer = handle::<LacksBlocks>(&[0x03, 0, 0, 0, 0, 0x90]);
 
         assert!(
-            matches!(YieldReply::decode(&answer), Ok(YieldReply::Unsupported(_))),
+            matches!(YieldReply::decode(answer), Ok(YieldReply::Unsupported(_))),
             "a yield through handle against a guest with the default yield_to_block must \
              answer as unsupported rather than trap"
         );
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn an_unframed_run_answers_as_the_sandboxs_wire_failure() {
         let answer = handle::<LacksBlocks>(&[0x02, 0xff]);
-        let Ok(Outcome::Panic(panic)) = Outcome::decode(&answer) else {
+        let Ok(Outcome::Panic(panic)) = Outcome::decode(answer) else {
             panic!("a run whose body does not frame must answer the invocation with a Panic");
         };
 
@@ -151,7 +151,7 @@ mod tests {
 
             assert!(
                 matches!(
-                    Outcome::decode(&answer),
+                    Outcome::decode(answer),
                     Ok(Outcome::Panic(Panic { origin: Origin::Sandbox, ref error, .. }))
                         if error.name == "Kobako::Transport::Error"
                 ),

@@ -14,11 +14,11 @@
 use std::sync::Arc;
 
 use kobako_transport::envelope::{
-    Call, CallReply, Downcall, Fault, FaultKind, Target, Unsupported, Upcall, YieldReply,
+    Call, CallReply, DowncallMessage, Fault, FaultKind, Target, Unsupported, Upcall, YieldReply,
     SANDBOX_ERROR,
 };
 
-use super::cap::{oversized, within_cap, TooLarge};
+use super::cap::{checked_payload_len, oversized, within_cap, TooLarge};
 use super::instrument::Spans;
 use super::{DowncallError, GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE};
 use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
@@ -97,17 +97,17 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         self.frame
     }
 
-    fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap> {
         // A yield opens under its frame's `service:call`, the innermost span
         // open as the service yields.
         let content = trace::records_content();
-        let arguments = content.then(|| trace::wire_field(ARGUMENTS, args));
+        let arguments = content.then(|| trace::wire_field(ARGUMENTS, request.body()));
         let span = Span::enter("service:yield", arguments.as_slice());
         // The block is the guest's own code, so the run runs again for it
         // inside the service's pause.
         // A block the guest trapped in fails the yield as the trap that
         // ends the run, so the service meets the cap that fired.
-        let answered = sched::resume(|| drive_yield(self.guest, frame, args))
+        let answered = sched::resume(|| drive_yield(self.guest, &request))
             .map_err(|msg| self.ending_trap(msg));
         let block_answered = answered.is_ok();
         let reply = answered.and_then(block_answer);
@@ -217,7 +217,7 @@ fn may_answer<G: GuestInstance>(guest: &mut G) -> Result<(), ImportEnd<G::Fault>
 /// The bytes of a service's `reply`, held to the message cap. An answer past
 /// it is the service's to change, as any other answer the host cannot write
 /// is: the service's call fails with why.
-fn reply_bytes(reply: &CallReply) -> Result<Vec<u8>, Fault> {
+fn reply_bytes(reply: CallReply) -> Result<Vec<u8>, Fault> {
     reply
         .encode()
         .map_err(oversized)
@@ -299,23 +299,23 @@ fn reply_to<G: GuestInstance>(
     guest.calls().open -= 1;
     let mut result = None;
     let (answer, exception) = match answer {
-        Ok(Answer { reply, exception }) => match reply_bytes(&reply) {
-            Ok(bytes) => {
-                if let (true, CallReply::Ok(value)) = (content, &reply) {
-                    result = Some(trace::wire_field(RESULT, value));
+        Ok(Answer { reply, exception }) => {
+            if let (true, CallReply::Ok(value)) = (content, &reply) {
+                result = Some(trace::wire_field(RESULT, value));
+            }
+            match reply_bytes(reply) {
+                Ok(bytes) => (Ok(bytes), exception),
+                Err(fault) => {
+                    let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
+                    (
+                        CallReply::Fault(fault)
+                            .encode()
+                            .map_err(|err| oversized(err).to_owned()),
+                        Some(failure),
+                    )
                 }
-                (Ok(bytes), exception)
             }
-            Err(fault) => {
-                let failure = Exception::new(SANDBOX_ERROR, fault.message.as_str());
-                (
-                    CallReply::Fault(fault)
-                        .encode()
-                        .map_err(|err| oversized(err).to_owned()),
-                    Some(failure),
-                )
-            }
-        },
+        }
         Err(exception) => (
             Err("a Sandbox callback raised an exception instead of returning a fault — please report this as a kobako bug".to_string()),
             exception,
@@ -350,21 +350,17 @@ fn refuse_after_trap<G: GuestInstance>(guest: &mut G) -> Result<(), &'static str
     }
 }
 
-/// Run the guest's block for the yield of `frame`, answering the list it
+/// Run the guest's block for the yield `request` names, answering the list it
 /// answered with, or why the host could not read it. Its request is held to
 /// the message cap before the guest is handed it.
 fn drive_yield<G: GuestInstance>(
     guest: &mut G,
-    frame: u32,
-    args: &[u8],
+    request: &DowncallMessage,
 ) -> Result<Result<Vec<u8>, TooLarge>, &'static str> {
-    let request = Downcall::Yield { frame, args }
-        .encode()
-        .map_err(oversized)
-        .and_then(within_cap)?;
+    checked_payload_len(request.bytes().len())?;
     refuse_after_trap(guest)?;
     match guest
-        .downcall(&request)
+        .downcall(request.bytes())
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
     {
         Ok(answer) => Ok(Ok(answer)),
@@ -386,7 +382,7 @@ fn block_answer(answer: Result<Vec<u8>, TooLarge>) -> Result<YieldReply, Trap> {
             "the Sandbox returned an empty block result".to_string(),
         ));
     }
-    YieldReply::decode(&reply).map_err(|err| Trap::Other(err.to_string()))
+    YieldReply::decode(reply).map_err(|err| Trap::Other(err.to_string()))
 }
 
 #[cfg(test)]
@@ -394,6 +390,7 @@ mod tests {
     use std::sync::Arc;
 
     use kobako_transport::abi::MAX_MESSAGE_LEN;
+    use kobako_transport::envelope::DowncallMessage;
 
     use super::{Calls, FrameYielder};
     use crate::endpoint::{DowncallError, GuestInstance, TooLarge};
@@ -506,7 +503,9 @@ mod tests {
                 guest: &mut guest,
                 frame: 0,
             }
-            .yield_to_block(0, args);
+            .yield_to_block(DowncallMessage::yield_to(0, |message| {
+                message.extend_from_slice(args)
+            }));
             let trap = match reply {
                 Err(trap) => trap.to_string(),
                 Ok(_) => "answered".to_string(),
@@ -531,7 +530,7 @@ mod tests {
                 guest: &mut guest,
                 frame: 0,
             }
-            .yield_to_block(0, b"")
+            .yield_to_block(DowncallMessage::yield_to(0, |_| ()))
             .map_err(|trap| trap.to_string());
 
             assert_eq!(

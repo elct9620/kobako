@@ -11,18 +11,19 @@ impl Yielder<'_> {
     /// positional arguments as one msgpack array and decode what the
     /// block answered.
     pub fn call_values(&mut self, args: &[Value]) -> Result<Value, YieldError> {
-        let body = self.call_payload(&encode_args(args)?)?;
-        decode_body(&body)
+        let mut unencodable = None;
+        let request = self.request(|message| {
+            let mut encoder = Encoder::from(std::mem::take(message));
+            unencodable = write_args(&mut encoder, args).err();
+            *message = encoder.into_bytes();
+        });
+        if let Some(err) = unencodable {
+            return Err(YieldError::Refused(format!(
+                "yield arguments are not encodable: {err}"
+            )));
+        }
+        decode_body(&self.send(request)?)
     }
-}
-
-/// Positional yield arguments ride as one msgpack array, the same
-/// shape the Ruby Yielder encodes.
-fn encode_args(args: &[Value]) -> Result<Vec<u8>, YieldError> {
-    let mut encoder = Encoder::new();
-    write_args(&mut encoder, args)
-        .map(|()| encoder.into_bytes())
-        .map_err(|err| YieldError::Refused(format!("yield arguments are not encodable: {err}")))
 }
 
 /// Each argument sits one level into the array, and its nesting counts
@@ -42,7 +43,7 @@ fn decode_body(body: &[u8]) -> Result<Value, YieldError> {
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::{to_vec, MAX_PAYLOAD_VALUES};
+    use kobako_codec::msgpack::{to_vec, MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
     use kobako_transport::envelope::YieldReply;
 
     use crate::yielder::RepliesFromScript;
@@ -52,7 +53,7 @@ mod tests {
     // @behavior T-172
     #[test]
     fn call_ships_the_args_as_one_msgpack_array() {
-        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
+        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap().into());
         let mut raw = RepliesFromScript::from_replies(vec![reply]);
 
         Yielder::new(&mut raw)
@@ -70,7 +71,7 @@ mod tests {
     // @behavior T-268
     #[test]
     fn call_reads_the_answer_back() {
-        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
+        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap().into());
         let mut raw = RepliesFromScript::from_replies(vec![reply]);
 
         let answer = Yielder::new(&mut raw)
@@ -92,7 +93,7 @@ mod tests {
         let len = u32::try_from(MAX_PAYLOAD_VALUES).expect("an array32 length");
         wide.extend_from_slice(&len.to_be_bytes());
         wide.resize(wide.len() + MAX_PAYLOAD_VALUES, 0x01);
-        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(wide)]);
+        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(wide.into())]);
 
         let answer = Yielder::new(&mut raw).call_values(&[]);
 
@@ -111,7 +112,7 @@ mod tests {
     // @behavior T-166
     #[test]
     fn an_ok_arm_this_schema_cannot_read_aborts() {
-        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(vec![0xc1])]);
+        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(vec![0xc1].into())]);
 
         let answer = Yielder::new(&mut raw).call_values(&[]);
 
@@ -119,6 +120,24 @@ mod tests {
             matches!(answer, Err(YieldError::Aborted(_))),
             "a well-framed reply whose payload this endpoint's schema cannot read must \
              abort the yield rather than answer it"
+        );
+    }
+
+    #[test]
+    fn an_argument_this_schema_cannot_write_is_refused_before_the_block_runs() {
+        let too_deep =
+            (0..=MAX_NESTING_DEPTH).fold(Value::Nil, |inner, _| Value::Array(vec![inner]));
+        let reply = YieldReply::Ok(to_vec(&Value::Nil).unwrap().into());
+        let mut raw = RepliesFromScript::from_replies(vec![reply]);
+
+        let answer = Yielder::new(&mut raw).call_values(&[too_deep]);
+
+        assert!(
+            matches!(&answer, Err(YieldError::Refused(message)) if message.starts_with("yield arguments are not encodable"))
+                && raw.sent.is_empty(),
+            "a yield argument nested past the schema's bound through Yielder::call_values must be \
+             refused without running the block, got {answer:?} after sending {:?}",
+            raw.sent
         );
     }
 }

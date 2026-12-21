@@ -16,7 +16,7 @@ use kobako_runtime::mount::{Access, Mount};
 use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs::Inode;
 use kobako_runtime::vfs::{self, Dentry, Path};
-use kobako_runtime::{Completion, Entry, Errno, Runtime};
+use kobako_runtime::{Completion, Entry, Errno, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Flag, Outcome, Preamble};
 
 /// What one script left: its printed output, or the class of the
@@ -27,10 +27,8 @@ fn run(source: &str, grants: &[Grant], flags: Vec<Flag>) -> Option<Result<String
     preamble.flags = flags;
     let snapshot = driver
         .invoke(
-            Entry::Eval {
-                source: source.as_bytes(),
-            },
-            &preamble,
+            Entry::eval(|message| message.extend_from_slice(source.as_bytes())),
+            &SealedPreamble::new(&preamble),
             None,
             grants,
             None,

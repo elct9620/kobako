@@ -4,7 +4,7 @@
 
 use crate::support;
 
-use kobako_runtime::{Completion, Entry, Runtime};
+use kobako_runtime::{Completion, Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Flag, Origin, Outcome, Preamble};
 
 /// The Outcome and what the script printed, or `None` when the Guest
@@ -21,10 +21,8 @@ fn eval_with_flag(critical: bool) -> Option<(Outcome, Vec<u8>)> {
 
     let snapshot = driver
         .invoke(
-            Entry::Eval {
-                source: b"puts 'ran'; 1 + 1",
-            },
-            &preamble,
+            Entry::eval(|message| message.extend_from_slice(b"puts 'ran'; 1 + 1")),
+            &SealedPreamble::new(&preamble),
             None,
             &[],
             None,
@@ -64,7 +62,7 @@ fn an_advisory_flag_the_guest_does_not_recognise_is_skipped() {
 
     assert_eq!(
         answer,
-        (Outcome::Ok(vec![0x02]), b"ran\n".to_vec()),
+        (Outcome::Ok(vec![0x02].into()), b"ran\n".to_vec()),
         "an advisory flag the bundled guest does not recognise through Driver#invoke must be \
          skipped, leaving the invocation's value as it would be without the flag"
     );

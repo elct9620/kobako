@@ -275,12 +275,12 @@ gem ---> dispatch (a) ---> Service
             +--- yield (b) ---+
 ```
 
-- (a) `dispatch(target, method, Option<Proc>, payload)`; the block parks for the call.
+- (a) `dispatch(CallMessage, Option<Proc>)`; the block parks for the call.
 - (b) A yield downcall re-enters while the `dispatch` frame is still on the stack.
 
-That tier carries no payload codec, so the gem still names its own. It encodes the
-payload before calling and decodes the answer after, so a guest-side raise stays
-clear of the parked block.
+That tier carries no payload codec, so the gem still names its own. It writes the
+payload straight into the `CallMessage` before calling and decodes the answer after,
+so a guest-side raise stays clear of the parked block.
 
 ## Flags
 

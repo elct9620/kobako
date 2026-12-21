@@ -7,7 +7,9 @@ use crate::support;
 
 use std::sync::Arc;
 
-use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Exception, Runtime, Yielder};
+use kobako_runtime::{
+    Answer, Completion, DispatchHandler, Entry, Exception, Runtime, SealedPreamble, Yielder,
+};
 use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble, Unsupported};
 
 struct ServesNoCall;
@@ -38,8 +40,8 @@ fn a_call_the_host_does_not_serve_raises_unsupported_error_in_the_guest() {
 
     let snapshot = driver
         .invoke(
-            Entry::Eval { source },
-            &preamble,
+            Entry::eval(|message| message.extend_from_slice(source)),
+            &SealedPreamble::new(&preamble),
             Some(Arc::new(ServesNoCall)),
             &[],
             None,
@@ -51,7 +53,7 @@ fn a_call_the_host_does_not_serve_raises_unsupported_error_in_the_guest() {
     };
     assert_eq!(
         outcome,
-        Outcome::Ok(b"\xadno calls here".to_vec()),
+        Outcome::Ok(b"\xadno calls here".to_vec().into()),
         "a Service call answered as unsupported through Driver#invoke must raise \
          Kobako::UnsupportedError carrying the host's message"
     );

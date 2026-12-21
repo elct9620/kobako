@@ -11,6 +11,7 @@ them.
 - `crates/kobako-transport/src/envelope.rs`
 - `crates/kobako-transport/src/envelope/call.rs`
 - `crates/kobako-transport/src/envelope/compile_reply.rs`
+- `crates/kobako-transport/src/envelope/downcall_message.rs`
 - `crates/kobako-transport/src/envelope/error_record.rs`
 - `crates/kobako-transport/src/envelope/fault.rs`
 - `crates/kobako-transport/src/envelope/ok_message.rs`
@@ -134,6 +135,52 @@ A Guest's request that the host invoke a method on a Service or a Handle.
 pub struct Call {}
 ```
 
+## `CallMessage`
+
+A Call's message as a Guest sends it: the routing, then the payload a Codec
+writes after it. The payload is written once.
+
+```rust
+pub struct CallMessage {}
+```
+
+## `CallMessage::new`
+
+The message that routes a Call to `method` on `target`, before its payload.
+
+```rust
+impl CallMessage {
+    pub fn new(target: Target<'_>, method: &str) -> Result<Self, EncodeError> {}
+}
+```
+
+## `CallMessage::write`
+
+Hand `payload` the message, and keep what it writes after the routing. The
+routing is set again afterwards, so a Codec decides the payload and never where
+the Call goes.
+
+```rust
+impl CallMessage {
+    pub fn write<E>(self, payload: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {}
+}
+```
+
+## `CallMessage::into_bytes`
+
+The bytes a Guest hands the host's upcall, marked with whether a block came
+with the Call. kobako's own dispatch sends them.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl CallMessage {
+    pub fn into_bytes(self, block_given: bool) -> Vec<u8> {}
+}
+```
+
 ## `Target`
 
 What a Call is addressed to: a Service path or a Handle.
@@ -167,6 +214,93 @@ Write a request under its operation's tag.
 ```rust
 impl Downcall {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
+}
+```
+
+## `DowncallMessage`
+
+An eval, a run, or a yield as the host sends it. The transport writes the header,
+and a frontend copies the body after it once. The header is set again afterwards,
+so a frontend decides the body and never the request's kind or target. Only
+kobako's own host crates build and read one.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+pub struct DowncallMessage {}
+```
+
+## `DowncallMessage::eval`
+
+An eval request whose source `source` writes.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl DowncallMessage {
+    pub fn eval(source: impl FnOnce(&mut Vec<u8>)) -> Self {}
+}
+```
+
+## `DowncallMessage::run`
+
+A run request to `entrypoint` whose arguments `payload` writes. An entrypoint
+past its length prefix cannot be framed.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl DowncallMessage {
+    pub fn run(entrypoint: &str, payload: impl FnOnce(&mut Vec<u8>)) -> Result<Self, EncodeError> {}
+}
+```
+
+## `DowncallMessage::yield_to`
+
+A yield request to the block of the open Call `frame` counts to, whose arguments
+`args` writes.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl DowncallMessage {
+    pub fn yield_to(frame: u32, args: impl FnOnce(&mut Vec<u8>)) -> Self {}
+}
+```
+
+## `DowncallMessage::body`
+
+What the frontend wrote: the source, or the arguments.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl DowncallMessage {
+    pub fn body(&self) -> &[u8] {}
+}
+```
+
+## `DowncallMessage::bytes`
+
+The whole request, as the guest is handed it.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl DowncallMessage {
+    pub fn bytes(&self) -> &[u8] {}
 }
 ```
 
@@ -289,10 +423,11 @@ impl Unsupported {
 ## `CallReply`
 
 The host's answer to a Call: a value, a Fault, a break, or that it does not serve it.
-The value is owned bytes by default, or a borrow of the Envelope it was read from.
+The host writes the value as an `OkMessage`. The guest reads it as a borrow of the
+Envelope.
 
 ```rust
-pub enum CallReply<B = Vec<u8>> {}
+pub enum CallReply<B = OkMessage> {}
 ```
 
 ## `CallReply::decode`
@@ -307,30 +442,31 @@ impl<'a> CallReply<&'a [u8]> {
 
 ## `CallReply::encode`
 
-Write a Reply into its Envelope.
+Write a Reply into its Envelope, keeping the message its value was written into.
 
 ```rust
 impl CallReply {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
+    pub fn encode(self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
 ## `YieldReply`
 
-How one yield into the block ended. The value is owned bytes where a side reads
+How one yield into the block ended. The value is an `OkValue` where a side reads
 the answer, and an `OkMessage` where a guest writes one.
 
 ```rust
-pub enum YieldReply<V = Vec<u8>> {}
+pub enum YieldReply<V = OkValue> {}
 ```
 
 ## `YieldReply::decode`
 
-Read a yield's answer from its Envelope.
+Read a yield's answer from its Envelope, keeping the value in the message it
+arrived in.
 
 ```rust
 impl YieldReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {}
 }
 ```
 
@@ -423,20 +559,20 @@ impl FaultKind {
 ## `Outcome`
 
 How an invocation ended: its value, a Panic, or that the guest does not serve it.
-The value is owned bytes where a side reads the Outcome, and an `OkMessage` where
+The value is an `OkValue` where a side reads the Outcome, and an `OkMessage` where
 a guest writes one.
 
 ```rust
-pub enum Outcome<V = Vec<u8>> {}
+pub enum Outcome<V = OkValue> {}
 ```
 
 ## `Outcome::decode`
 
-Read an Outcome from its Envelope.
+Read an Outcome from its Envelope, keeping the value in the message it arrived in.
 
 ```rust
 impl Outcome {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {}
 }
 ```
 
@@ -460,6 +596,31 @@ it. The value is written once.
 pub struct OkMessage {}
 ```
 
+## `OkMessage::from`
+
+Bytes held elsewhere make one by a single copy, as a Rust Receiver answers with
+bytes it already holds.
+
+```rust
+impl From<&[u8]> for OkMessage {
+    fn from(value: &[u8]) -> Self {}
+}
+```
+
+## `OkMessage::deref`
+
+It reads as the value's bytes, as kobako's trace records a result.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl std::ops::Deref for OkMessage {
+    fn deref(&self) -> &[u8] {}
+}
+```
+
 ## `OkMessage::write`
 
 Hand `value` a message holding only the ok tag, and keep what it writes after it.
@@ -469,6 +630,15 @@ The tag is set again afterwards, so a Codec decides the value and never the arm.
 impl OkMessage {
     pub fn write<E>(value: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {}
 }
+```
+
+## `OkValue`
+
+An answer's value on its ok arm, read where it arrived. The message stays whole,
+so reading the value copies nothing.
+
+```rust
+pub struct OkValue {}
 ```
 
 ## `Origin`

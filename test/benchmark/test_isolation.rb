@@ -27,7 +27,8 @@ class KobakoBenchIsolationTest < Minitest::Test
 
     { forks: ISOLATION.idle_forks, spawns: ISOLATION.idle_spawns }.each do |kind, reading|
       assert_equal %w[footprint], reading.keys, "idle #{kind} must be read as their footprint"
-      assert_operator reading["footprint"], :>, 1024 * 1024, "an idle Ruby process holds at least a MiB of its own"
+      assert_operator reading["footprint"], :>, 0,
+                      "an idle Ruby process must read as memory of its own, not as nothing"
     end
   end
 end

@@ -9,10 +9,11 @@
 
 use std::sync::Arc;
 
-use kobako_transport::envelope::Preamble;
+use kobako_transport::envelope::{DowncallMessage, Preamble};
 
 use crate::dispatch::DispatchHandler;
-use crate::error::InvokeError;
+use crate::endpoint;
+use crate::error::{InvokeError, Trap};
 use crate::grant::{Grant, GrantKind};
 use crate::profile::Profile;
 use crate::snapshot::Snapshot;
@@ -26,21 +27,20 @@ pub const PROGRAM_NAME: &str = "kobako";
 /// The per-invocation entry: a one-shot mruby source (`Eval`), an
 /// entrypoint and its payload (`Run`), or the guest run as a process from
 /// its arguments (`Main`). Each rides alongside the Sandbox's
-/// `Preamble`; the runtime frames `Run` and the `Preamble` onto the wire,
-/// so a frontend never encodes either. The payload is owned so that framing it needs no
-/// second copy.
+/// `Preamble`. An eval or a run is the downcall the guest is handed, its
+/// source or payload copied once by the frontend straight after the header
+/// the transport wrote, so the runtime sends it as it is.
 ///
 /// Closed rather than `#[non_exhaustive]`: each arm is an invocation the
 /// downcall carries under its own tag, and a runtime that has not
 /// learned a new one should fail to compile rather than fall into a
 /// wildcard.
-pub enum Entry<'a> {
+pub enum Entry {
     Eval {
-        source: &'a [u8],
+        request: DowncallMessage,
     },
     Run {
-        entrypoint: &'a str,
-        payload: Vec<u8>,
+        request: DowncallMessage,
     },
     /// `argv` reaches the guest through WASI's arguments, after
     /// `PROGRAM_NAME`, as `execve` hands a process its own.
@@ -54,7 +54,23 @@ pub enum Entry<'a> {
 /// exit is rather than its failure.
 pub(crate) const PROCESS_VERB: &str = "open";
 
-impl Entry<'_> {
+impl Entry {
+    /// An eval of the source `source` writes.
+    pub fn eval(source: impl FnOnce(&mut Vec<u8>)) -> Self {
+        Self::Eval {
+            request: DowncallMessage::eval(source),
+        }
+    }
+
+    /// A run of `entrypoint` with the payload `payload` writes. An
+    /// entrypoint the downcall cannot frame is past the message cap, and
+    /// fails as a message past it does.
+    pub fn run(entrypoint: &str, payload: impl FnOnce(&mut Vec<u8>)) -> Result<Self, Trap> {
+        DowncallMessage::run(entrypoint, payload)
+            .map(|request| Self::Run { request })
+            .map_err(endpoint::unframeable)
+    }
+
     /// The frontend verb this entry answers, as a failure names it.
     pub fn verb(&self) -> &'static str {
         match self {
@@ -69,8 +85,8 @@ impl Entry<'_> {
     /// argv.
     pub fn content(&self) -> (Key, Value) {
         match self {
-            Self::Eval { source } => trace::source_field(source),
-            Self::Run { payload, .. } => trace::wire_field(trace::ARGUMENTS, payload),
+            Self::Eval { request } => trace::source_field(request.body()),
+            Self::Run { request } => trace::wire_field(trace::ARGUMENTS, request.body()),
             Self::Main { argv, .. } => trace::argv_field(argv),
         }
     }
@@ -86,6 +102,27 @@ pub struct ChildPipes {
     pub stdin: Option<std::io::PipeReader>,
     pub stdout: Option<std::io::PipeWriter>,
     pub stderr: Option<std::io::PipeWriter>,
+}
+
+/// A Preamble encoded once, when a Sandbox's registration closes, and sent
+/// as it is by every invocation after. One past the 16 MiB cap every message
+/// carries has none, so each invocation fails before anything runs.
+#[derive(Debug, Clone)]
+pub struct SealedPreamble(Option<Arc<[u8]>>);
+
+impl SealedPreamble {
+    pub fn new(preamble: &Preamble) -> Self {
+        SealedPreamble(endpoint::preamble_bytes(preamble).ok().map(Arc::from))
+    }
+
+    /// The bytes an invocation hands the guest, shared rather than copied;
+    /// past the cap, a failure naming what the Preamble holds, since no
+    /// argument of the invocation is too large.
+    pub fn bytes(&self) -> Result<Arc<[u8]>, Trap> {
+        self.0
+            .clone()
+            .ok_or_else(|| Trap::Other(endpoint::OVERSIZED_PREAMBLE_MESSAGE.to_owned()))
+    }
 }
 
 /// Engine-neutral runtime: drives one guest invocation on a fresh instance
@@ -109,8 +146,8 @@ pub trait Runtime {
     /// span tree reads the same whichever engine drove it.
     fn invoke(
         &self,
-        entry: Entry<'_>,
-        preamble: &Preamble,
+        entry: Entry,
+        preamble: &SealedPreamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
         recorder: Option<Arc<dyn Recorder>>,

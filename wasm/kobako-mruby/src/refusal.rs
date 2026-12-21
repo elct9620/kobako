@@ -275,7 +275,7 @@ mod tests {
             }
         }
         let answer = kobako_core::abi::handle::<NeverRuns>(&[0x02, 0xff]);
-        let Ok(Outcome::Panic(unframed)) = Outcome::decode(&answer) else {
+        let Ok(Outcome::Panic(unframed)) = Outcome::decode(answer) else {
             panic!("a Run whose envelope does not frame must answer with a Panic");
         };
 

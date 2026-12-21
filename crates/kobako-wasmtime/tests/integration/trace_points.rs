@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::support;
 
 use kobako_runtime::trace::{Phase, Recorder, TraceBuffer};
-use kobako_runtime::{Entry, Runtime};
+use kobako_runtime::{Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::Preamble;
 
 // @behavior OB-003
@@ -19,8 +19,8 @@ fn the_instantiation_closes_before_the_guest_starts() {
     let buffer = Arc::new(TraceBuffer::new());
     driver
         .invoke(
-            Entry::Eval { source: b"1 + 1" },
-            &Preamble::default(),
+            Entry::eval(|message| message.extend_from_slice(b"1 + 1")),
+            &SealedPreamble::new(&Preamble::default()),
             None,
             &[],
             Some(buffer.clone() as Arc<dyn Recorder>),

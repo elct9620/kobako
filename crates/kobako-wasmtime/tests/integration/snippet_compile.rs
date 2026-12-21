@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use kobako_runtime::{Completion, Entry, Runtime};
+use kobako_runtime::{Completion, Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Flag, Outcome, Preamble, Snippet, Snippets};
 
 use support::bundled_driver as driver;
@@ -42,10 +42,8 @@ fn compiled_snippets_replay_in_a_later_invocation() {
 
     let snapshot = driver
         .invoke(
-            Entry::Eval {
-                source: b"Greeter.hi",
-            },
-            &replay,
+            Entry::eval(|message| message.extend_from_slice(b"Greeter.hi")),
+            &SealedPreamble::new(&replay),
             None,
             &[],
             None,
@@ -53,7 +51,7 @@ fn compiled_snippets_replay_in_a_later_invocation() {
         .expect("the invocation must start");
 
     assert!(
-        matches!(snapshot.completion, Completion::Outcome(Outcome::Ok(ref value)) if value == b"\xa2hi"),
+        matches!(snapshot.completion, Completion::Outcome(Outcome::Ok(ref value)) if **value == *b"\xa2hi"),
         "bytecode from Driver#compile, sent back as bytecode snippets, must define what the \
          source did for a later invocation"
     );

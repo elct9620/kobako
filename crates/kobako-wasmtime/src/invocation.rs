@@ -91,8 +91,8 @@ impl Invocation {
         Arc::clone(&self.preamble)
     }
 
-    pub(crate) fn set_preamble(&mut self, preamble: Vec<u8>) {
-        self.preamble = Arc::from(preamble);
+    pub(crate) fn set_preamble(&mut self, preamble: Arc<[u8]>) {
+        self.preamble = preamble;
     }
 
     pub(crate) fn set_exports(&mut self, exports: Exports) {

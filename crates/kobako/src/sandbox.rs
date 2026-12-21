@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use kobako_runtime::profile::Profile;
-use kobako_runtime::runtime::{Entry, Runtime};
+use kobako_runtime::runtime::{Entry, Runtime, SealedPreamble};
 use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot};
 use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION, ROOT_SPAN};
 use kobako_transport::envelope::name::is_constant_name;
@@ -34,7 +34,6 @@ use kobako_runtime::filesystem::Filesystem;
 use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
-use kobako_transport::envelope::Preamble;
 
 mod context;
 mod options;
@@ -321,9 +320,7 @@ impl Sandbox {
         self.invoke(
             catalog,
             handles,
-            Entry::Eval {
-                source: source.as_bytes(),
-            },
+            Entry::eval(|message| message.extend_from_slice(source.as_bytes())),
             overrides,
         )
     }
@@ -356,23 +353,24 @@ impl Sandbox {
         }
         let (catalog, handles) = self.begin_invocation()?;
         let overrides = collect_overrides(&catalog, overrides)?;
-        let payload = payload.encode(&handles)?;
-        self.invoke(
-            catalog,
-            handles,
-            Entry::Run {
-                entrypoint: target,
-                payload,
-            },
-            overrides,
-        )
+        let mut unwritten = None;
+        let entry = Entry::run(target, |message| {
+            match payload.write(&handles, std::mem::take(message)) {
+                Ok(written) => *message = written,
+                Err(err) => unwritten = Some(err),
+            }
+        })?;
+        if let Some(err) = unwritten {
+            return Err(err);
+        }
+        self.invoke(catalog, handles, entry, overrides)
     }
 
     fn invoke(
         &self,
         catalog: Arc<Catalog>,
         handles: Arc<Mutex<HandleTable>>,
-        entry: Entry<'_>,
+        entry: Entry,
         overrides: Overrides,
     ) -> Result<Execution, Error> {
         self.prepare(catalog, handles, overrides).run(entry)
@@ -394,7 +392,7 @@ impl Sandbox {
         resolutions.extend(self.extensions.resolve());
         Invocation {
             runtime: self.runtime.clone(),
-            preamble: catalog.preamble(),
+            preamble: catalog.sealed_preamble(),
             grants: catalog.grants.for_invocation(&grants),
             handler: Arc::new(CatalogHandler::new(catalog, handles.clone(), resolutions)),
             handles,
@@ -428,7 +426,7 @@ impl Sandbox {
 /// What one run needs, owned whole so the run may go on any thread.
 struct Invocation {
     runtime: Arc<dyn Runtime + Send + Sync>,
-    preamble: Preamble,
+    preamble: SealedPreamble,
     grants: Vec<Grant>,
     handler: Arc<CatalogHandler>,
     handles: Arc<Mutex<HandleTable>>,
@@ -438,7 +436,7 @@ struct Invocation {
 
 impl Invocation {
     /// Run `entry`; a run that never started drops its trace.
-    fn run(self, entry: Entry<'_>) -> Result<Execution, Error> {
+    fn run(self, entry: Entry) -> Result<Execution, Error> {
         let verb = Verb::of(&entry);
         let name = entry.verb();
         let content = self.content;

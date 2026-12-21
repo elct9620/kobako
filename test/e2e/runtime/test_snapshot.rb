@@ -93,7 +93,8 @@ class TestRuntimeSnapshot < Minitest::Test
     runtime = Kobako::Runtime.from_path(KOBAKO_WASM, **runtime_options)
     dispatch = ->(_, _) { raise "unexpected dispatch in eval-only captures test" }
 
-    snapshot, = runtime.eval(dispatch, nil, [false, false], [services.paths, snippets.entries, [], [], []], code.b)
+    preamble = Kobako::Runtime::SealedPreamble.new([services.paths, snippets.entries, []])
+    snapshot, = runtime.eval(dispatch, nil, [false, false], [preamble, [], []], code.b)
     snapshot
   end
 end

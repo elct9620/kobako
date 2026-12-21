@@ -3,13 +3,13 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use kobako_codec::msgpack::to_vec;
+use kobako_codec::msgpack::{Encode, Encoder};
 use kobako_runtime::dispatch::unwritable_answer;
 
 use super::{Arguments, Value};
 
 use crate::handles::Handles;
-use crate::receiver::{Fault, FaultKind, Receiver};
+use crate::receiver::{Fault, FaultKind, OkMessage, Receiver};
 use crate::yielder::Yielder;
 
 /// A Receiver that speaks a value tree: positional and keyword arguments
@@ -82,7 +82,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
         payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         let arguments = super::from_payload::<Arguments>(payload).map_err(|err| {
             Fault::new(
                 FaultKind::Internal,
@@ -92,7 +92,11 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
         let value = self
             .0
             .call(method, &arguments.args, &arguments.kwargs, block, handles)?;
-        to_vec(&value).map_err(unwritable_answer)
+        OkMessage::write(|message| {
+            let mut encoder = Encoder::from(message);
+            value.encode(&mut encoder).map(|()| encoder.into_bytes())
+        })
+        .map_err(unwritable_answer)
     }
 
     fn responds_to_guest(&self, method: &str) -> bool {
@@ -102,7 +106,7 @@ impl<V: ValueReceiver> Receiver for IntoReceiver<V> {
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::{MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
+    use kobako_codec::msgpack::{to_vec, MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
 
     use super::*;
     use crate::handles::DetachedHandles;
@@ -141,7 +145,7 @@ mod tests {
 
         assert_eq!(
             answer,
-            to_vec(&Value::Int(42)).unwrap(),
+            OkMessage::from(&to_vec(&Value::Int(42)).unwrap()[..]),
             "an encodable payload through into_receiver must reach the receiver as values \
              and come back as this schema's bytes"
         );

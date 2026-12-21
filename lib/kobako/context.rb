@@ -127,12 +127,11 @@ module Kobako
       raise ArgumentError, "Kobako::Context is spent; ctx.#{name} is only valid inside the #eval, #run, or #open block"
     end
 
-    # What the Runtime builds the invocation from: the Preamble's parts,
-    # then this invocation's Mounts and egress entries.
+    # What the Runtime builds the invocation from: the sealed Preamble, then
+    # this invocation's Mounts and egress entries.
     def setup
-      paths, snippets, flags = @preamble
       mounts, egresses = @replacements.entries
-      [paths, snippets, flags, mounts, egresses]
+      [@preamble, mounts, egresses]
     end
 
     # The Context is spent once the block returns, so a captured +ctx+ used

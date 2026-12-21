@@ -174,6 +174,20 @@ impl Writer {
         Ok(self)
     }
 
+    /// A field `body` writes in place, prefixed by its length once it is
+    /// written, so a nested field is written once.
+    pub(crate) fn framed(
+        &mut self,
+        body: impl FnOnce(&mut Self) -> Result<(), EncodeError>,
+    ) -> Result<&mut Self, EncodeError> {
+        let at = self.out.len();
+        self.u32(0);
+        body(self)?;
+        let len = u32::try_from(self.out.len() - at - size_of::<u32>())?;
+        self.out[at..at + size_of::<u32>()].copy_from_slice(&len.to_be_bytes());
+        Ok(self)
+    }
+
     /// The trailing field: written without a length, since the transport
     /// already carries the message's extent.
     pub(crate) fn remainder(&mut self, bytes: &[u8]) -> &mut Self {

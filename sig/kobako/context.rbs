@@ -9,7 +9,7 @@ module Kobako
       services: Kobako::Catalog::Services,
       extensions: Kobako::Catalog::Extensions,
       grants: Kobako::Catalog::Grants,
-      preamble: preamble
+      preamble: Kobako::Runtime::SealedPreamble
     ) -> void
 
     def bind: (Symbol | String path, untyped object) -> self

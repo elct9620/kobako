@@ -11,7 +11,7 @@
 
 use std::sync::OnceLock;
 
-use kobako_runtime::runtime::Runtime;
+use kobako_runtime::runtime::{Runtime, SealedPreamble};
 use kobako_transport::envelope::name::is_constant_name;
 use kobako_transport::envelope::{self, Preamble, Snippet};
 
@@ -25,9 +25,27 @@ pub(crate) struct Snippets {
     // without a lock, and an invocation that began before replays the
     // source.
     compiled: OnceLock<envelope::Snippets>,
+    // The Preamble sealed with each table, encoded the first time an
+    // invocation sends it.
+    sealed_source: OnceLock<SealedPreamble>,
+    sealed_compiled: OnceLock<SealedPreamble>,
 }
 
 impl Snippets {
+    /// The Preamble `seal` encodes with the table an invocation sends now:
+    /// the bytecode once a compile answered, the source before. Each is
+    /// sealed once, so every invocation after shares its bytes.
+    pub(crate) fn sealed(
+        &self,
+        seal: impl FnOnce(&envelope::Snippets) -> SealedPreamble,
+    ) -> SealedPreamble {
+        match self.compiled.get() {
+            Some(compiled) => self.sealed_compiled.get_or_init(|| seal(compiled)),
+            None => self.sealed_source.get_or_init(|| seal(&self.table)),
+        }
+        .clone()
+    }
+
     /// A duplicate name is refused, so backtrace attribution stays
     /// unambiguous.
     pub(crate) fn register_source(&mut self, name: &str, body: &str) -> Result<(), Error> {
@@ -95,6 +113,34 @@ impl Snippets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sealed_bytes(snippets: &Snippets) -> std::sync::Arc<[u8]> {
+        snippets
+            .sealed(|table| {
+                let mut preamble = Preamble::default();
+                preamble.snippets = table.clone();
+                SealedPreamble::new(&preamble)
+            })
+            .bytes()
+            .expect("a Preamble within the cap")
+    }
+
+    #[test]
+    fn every_invocation_shares_the_preamble_sealed_with_the_table() {
+        let mut snippets = Snippets::default();
+        snippets.register_source("Helper", "X = 1").unwrap();
+        let first = sealed_bytes(&snippets);
+        let _ = snippets.compiled.set(envelope::Snippets {
+            entries: vec![Snippet::Bytecode { body: vec![0x01] }],
+        });
+        let compiled = sealed_bytes(&snippets);
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &compiled)
+                && std::sync::Arc::ptr_eq(&compiled, &sealed_bytes(&snippets)),
+            "invocations after a compile must send the bytecode's Preamble, each sharing \
+             the bytes sealed once rather than encoding them again"
+        );
+    }
 
     // Replay order is the property the guest depends on.
     #[test]

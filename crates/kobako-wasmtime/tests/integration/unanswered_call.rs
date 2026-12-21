@@ -7,8 +7,10 @@ use crate::support;
 
 use std::sync::Arc;
 
-use kobako_runtime::{Answer, Completion, DispatchHandler, Entry, Exception, Runtime, Yielder};
-use kobako_transport::envelope::{Bindings, Call, CallReply, Outcome, Preamble};
+use kobako_runtime::{
+    Answer, Completion, DispatchHandler, Entry, Exception, Runtime, SealedPreamble, Yielder,
+};
+use kobako_transport::envelope::{Bindings, Call, CallReply, OkMessage, Outcome, Preamble};
 
 /// Answers every Call with one byte more than a message carries.
 struct AnswersTooMuch;
@@ -19,7 +21,9 @@ impl DispatchHandler for AnswersTooMuch {
         _call: Call<'_>,
         _yielder: &mut dyn Yielder,
     ) -> Result<Answer, Option<Exception>> {
-        Ok(Answer::new(CallReply::Ok(vec![0xc0; (16 << 20) + 1])))
+        Ok(Answer::new(CallReply::Ok(OkMessage::from(
+            &vec![0xc0; (16 << 20) + 1][..],
+        ))))
     }
 }
 
@@ -43,7 +47,13 @@ fn eval_against(handler: Arc<dyn DispatchHandler>, source: &[u8]) -> Option<Outc
         paths: vec!["Svc".into()],
     };
     let snapshot = driver
-        .invoke(Entry::Eval { source }, &preamble, Some(handler), &[], None)
+        .invoke(
+            Entry::eval(|message| message.extend_from_slice(source)),
+            &SealedPreamble::new(&preamble),
+            Some(handler),
+            &[],
+            None,
+        )
         .expect("the invocation must start");
     let Completion::Outcome(outcome) = snapshot.completion else {
         panic!("the invocation must answer rather than trap");
@@ -65,7 +75,7 @@ fn an_answer_larger_than_a_message_raises_a_service_failure_naming_the_limit() {
     );
     assert_eq!(
         outcome,
-        Outcome::Ok(expected),
+        Outcome::Ok(expected.into()),
         "a Service answer past the message cap through Driver#invoke must raise a Service \
          failure in the guest naming the limit"
     );
@@ -87,7 +97,7 @@ fn a_call_the_host_could_not_answer_raises_a_transport_error_naming_why() {
     );
     assert_eq!(
         outcome,
-        Outcome::Ok(expected),
+        Outcome::Ok(expected.into()),
         "a Call a handler answered with nothing through Driver#invoke must raise \
          Kobako::Transport::Error in the guest naming why"
     );

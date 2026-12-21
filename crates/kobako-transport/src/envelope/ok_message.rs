@@ -26,17 +26,68 @@ impl OkMessage {
         Ok(OkMessage(message))
     }
 
-    /// The message carrying `value`, for a test that builds an answer by
-    /// hand.
-    #[cfg(test)]
-    pub(crate) fn of(value: &[u8]) -> Self {
-        let mut message = vec![tag::OK];
+    pub(crate) fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+/// The message carrying `value`, copied in once, for a side that answers
+/// with bytes it does not own.
+impl From<&[u8]> for OkMessage {
+    fn from(value: &[u8]) -> Self {
+        let mut message = Vec::with_capacity(1 + value.len());
+        message.push(tag::OK);
         message.extend_from_slice(value);
         OkMessage(message)
     }
+}
 
-    pub(crate) fn into_bytes(self) -> Vec<u8> {
-        self.0
+impl std::ops::Deref for OkMessage {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0[1..]
+    }
+}
+
+/// An answer's value on its ok arm, read where it arrived: the message stays
+/// whole and the value is its tail, so reading an answer copies nothing.
+#[derive(Clone, Eq)]
+pub struct OkValue {
+    message: Vec<u8>,
+    start: usize,
+}
+
+impl OkValue {
+    /// The value of `message`, whose bytes from `start` on are the value.
+    pub(crate) fn of(message: Vec<u8>, start: usize) -> Self {
+        OkValue { message, start }
+    }
+}
+
+impl From<Vec<u8>> for OkValue {
+    fn from(value: Vec<u8>) -> Self {
+        OkValue::of(value, 0)
+    }
+}
+
+impl std::ops::Deref for OkValue {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.message[self.start..]
+    }
+}
+
+impl PartialEq for OkValue {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl std::fmt::Debug for OkValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("OkValue").field(&&**self).finish()
     }
 }
 
@@ -52,8 +103,8 @@ mod tests {
             Ok::<_, EncodeError>(message)
         })?;
         assert_eq!(
-            Outcome::decode(&Outcome::Ok(message).encode()?),
-            Ok(Outcome::Ok(vec![0x2a])),
+            Outcome::decode(Outcome::Ok(message).encode()?),
+            Ok(Outcome::Ok(OkValue::of(vec![0x2a], 0))),
             "a value a guest writes into an OkMessage must reach the host as the Outcome's value"
         );
         Ok(())
@@ -65,7 +116,7 @@ mod tests {
             let message = OkMessage::write(|_| Ok::<_, EncodeError>(rewrite.clone()))?;
             assert!(
                 matches!(
-                    Outcome::decode(&Outcome::Ok(message).encode()?),
+                    Outcome::decode(Outcome::Ok(message).encode()?),
                     Ok(Outcome::Ok(_))
                 ),
                 "an OkMessage whose codec returned {rewrite:02x?} must still reach the host on \

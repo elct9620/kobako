@@ -39,15 +39,14 @@ use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{ChildPipes, Entry, Runtime as ContractRuntime};
 use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot as RuntimeSnapshot};
 use kobako_runtime::trace::{
-    argv_field, source_field, wire_field, Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED,
-    ARGUMENTS, EXCEPTION, ROOT_SPAN,
+    Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
 };
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
 
 use crate::{
-    caller, egress, errors, filesystem, gvl, handoff, name_of, network, run, symbol_name_of,
-    to_bytes, value_by_name,
+    append_to, caller, egress, errors, filesystem, gvl, handoff, name_of, network, run,
+    symbol_name_of, to_bytes, value_by_name,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -154,8 +153,8 @@ fn to_snippets(ruby: &Ruby, entries: RArray) -> Result<Snippets, MagnusError> {
 }
 
 /// One owner for the Preamble every guest entry reads, so an invocation
-/// and a compile cannot drift in what they send. An invocation's setup
-/// and a compile's preamble both open with its paths, snippets, and flags.
+/// and a compile cannot drift in what they send. A seal and a compile both
+/// take its paths, snippets, and flags.
 fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
     let paths: RArray = parts.entry(0)?;
     let flags: RArray = parts.entry(2)?;
@@ -176,6 +175,25 @@ fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
     Ok(preamble)
 }
 
+/// The Preamble a Sandbox sealed when its registration closed, held here so
+/// every invocation sends the same bytes rather than reading the parts out
+/// of Ruby and encoding them again.
+#[derive(TypedData)]
+#[magnus(class = "Kobako::Runtime::SealedPreamble", free_immediately, size)]
+struct SealedPreamble(kobako_runtime::runtime::SealedPreamble);
+
+impl DataTypeFunctions for SealedPreamble {}
+
+impl SealedPreamble {
+    /// `parts` are the Preamble's paths, snippets, and flags.
+    fn new(ruby: &Ruby, parts: RArray) -> Result<Self, MagnusError> {
+        let preamble = to_preamble(ruby, parts)?;
+        Ok(SealedPreamble(
+            kobako_runtime::runtime::SealedPreamble::new(&preamble),
+        ))
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Ruby init
 // ---------------------------------------------------------------------------
@@ -183,6 +201,13 @@ fn to_preamble(ruby: &Ruby, parts: RArray) -> Result<Preamble, MagnusError> {
 pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let runtime = crate::define_wrapped::<Runtime>(ruby, kobako, "Runtime")?;
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
+    let sealed = crate::define_wrapped_subclass::<SealedPreamble>(
+        ruby,
+        runtime,
+        "SealedPreamble",
+        ruby.class_object(),
+    )?;
+    sealed.define_singleton_method("new", function!(SealedPreamble::new, 1))?;
     runtime.const_set("DEFAULT_OPTIONS", Runtime::default_options(ruby)?)?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
     runtime.define_singleton_method("max_guest_threads", function!(max_guest_threads, 0))?;
@@ -334,37 +359,6 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
                 value.inspect()
             ),
         )),
-    }
-}
-
-/// What an invocation runs, owned so the guest's thread holds it.
-enum Verb {
-    Eval(Vec<u8>),
-    Run(String, Vec<u8>),
-    Main(Vec<String>, ChildPipes),
-}
-
-impl Verb {
-    /// Hand `invoke` the Entry this verb names.
-    fn invoke<T>(self, invoke: impl FnOnce(Entry<'_>) -> T) -> T {
-        match self {
-            Self::Eval(source) => invoke(Entry::Eval { source: &source }),
-            Self::Run(entrypoint, payload) => invoke(Entry::Run {
-                entrypoint: &entrypoint,
-                payload,
-            }),
-            Self::Main(argv, pipes) => invoke(Entry::Main { argv, pipes }),
-        }
-    }
-
-    /// What the root entry of a run recording content carries, as
-    /// `Entry::content` gives it for the Entry this verb names.
-    fn content(&self) -> (Key, TraceValue) {
-        match self {
-            Self::Eval(source) => source_field(source),
-            Self::Run(_, payload) => wire_field(ARGUMENTS, payload),
-            Self::Main(argv, _) => argv_field(argv),
-        }
     }
 }
 
@@ -573,10 +567,9 @@ impl Runtime {
     // `recording` is the run's `[sampled, content]`: whether it is recorded,
     // and whether a recorded run keeps its content.
     //
-    // `setup` is the invocation's `[paths, snippets, flags, mounts,
-    // egresses]`: the Preamble's three parts, then the Mounts as
-    // `filesystem::to_grants` reads them and the egress entries as
-    // `egress::to_grants` reads them.
+    // `setup` is the invocation's `[preamble, mounts, egresses]`: the
+    // `SealedPreamble`, then the Mounts as `filesystem::to_grants` reads them
+    // and the egress entries as `egress::to_grants` reads them.
     // -----------------------------------------------------------------
 
     fn eval(
@@ -592,7 +585,7 @@ impl Runtime {
             on_held,
             recording,
             setup,
-            Verb::Eval(to_bytes(source)),
+            Entry::eval(|message| append_to(source, message)),
         )
     }
 
@@ -602,16 +595,15 @@ impl Runtime {
         on_held: Value,
         recording: (bool, bool),
         setup: RArray,
-        entrypoint: String,
+        entrypoint: RString,
         payload: RString,
     ) -> Result<RunOutput, MagnusError> {
-        self.invoke(
-            on_dispatch,
-            on_held,
-            recording,
-            setup,
-            Verb::Run(entrypoint, to_bytes(payload)),
-        )
+        let ruby = Ruby::get().expect("Ruby thread");
+        let entry = Entry::run(&entrypoint.to_string()?, |message| {
+            append_to(payload, message)
+        })
+        .map_err(|trap| errors::from_trap(&ruby, &trap))?;
+        self.invoke(on_dispatch, on_held, recording, setup, entry)
     }
 
     /// Run the guest as a process from `argv`. `ios` holds, for each standard
@@ -633,7 +625,7 @@ impl Runtime {
             on_held,
             recording,
             setup,
-            Verb::Main(argv, pipes),
+            Entry::Main { argv, pipes },
         )
     }
 
@@ -653,22 +645,22 @@ impl Runtime {
         on_held: Value,
         (sampled, content): (bool, bool),
         setup: RArray,
-        verb: Verb,
+        entry: Entry,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let handler = handler(on_dispatch);
-        let preamble = to_preamble(&ruby, setup)?;
+        let preamble = setup.entry::<&SealedPreamble>(0)?.0.clone();
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
-        let root_entry = content.then(|| verb.content());
+        let root_entry = content.then(|| entry.content());
         let root = buffer
             .as_ref()
             .and_then(|buffer| buffer.enter(ROOT_SPAN, None, root_entry.as_slice()));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
         let (answer, escape, gvl) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
-                let (mut grants, mut pins) = filesystem::to_grants(setup.entry(3)?)?;
-                let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(4)?)?;
+                let (mut grants, mut pins) = filesystem::to_grants(setup.entry(1)?)?;
+                let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(2)?)?;
                 grants.extend(egresses);
                 pins.extend(egress_pins);
                 // The closure touches no Ruby VALUE (the runtime is magnus-free, and
@@ -676,12 +668,10 @@ impl Runtime {
                 // `Fiber`), and owns all it reads, as the guest's thread runs it. It
                 // lets the pins go once the Store, which reaches them, is gone.
                 Ok(move || {
-                    let snapshot = verb.invoke(|entry| {
-                        let verb_name = entry.verb();
-                        runtime
-                            .invoke(entry, &preamble, handler, &grants, recorder)
-                            .map(|snapshot| (snapshot, verb_name))
-                    });
+                    let verb_name = entry.verb();
+                    let snapshot = runtime
+                        .invoke(entry, &preamble, handler, &grants, recorder)
+                        .map(|snapshot| (snapshot, verb_name));
                     drop(grants);
                     drop(pins);
                     snapshot

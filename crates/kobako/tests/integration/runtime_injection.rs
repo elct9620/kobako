@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::grant::Grant;
-use kobako_runtime::runtime::{Entry, Runtime};
+use kobako_runtime::runtime::{Entry, Runtime, SealedPreamble};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
 use kobako_transport::envelope::{Outcome, Preamble};
 
@@ -37,18 +37,16 @@ impl AnswersOneOutcome {
 impl Runtime for AnswersOneOutcome {
     fn invoke(
         &self,
-        _entry: Entry<'_>,
-        preamble: &Preamble,
+        _entry: Entry,
+        preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, kobako_runtime::error::InvokeError> {
-        self.bound
-            .lock()
-            .unwrap()
-            .push(preamble.bindings.paths.clone());
+        let preamble = Preamble::decode(&preamble.bytes()?).expect("a Preamble the SDK sealed");
+        self.bound.lock().unwrap().push(preamble.bindings.paths);
         Ok(Snapshot::new(
-            Completion::Outcome(Outcome::Ok(self.payload.clone())),
+            Completion::Outcome(Outcome::Ok(self.payload.clone().into())),
             Capture::default(),
             Capture::default(),
             Usage::default(),

@@ -11,7 +11,9 @@ use std::fmt;
 
 use kobako_runtime::error::Trap;
 use kobako_runtime::yielder::{Yielder as RawYielder, UNSUPPORTED_YIELD_MESSAGE};
-use kobako_transport::envelope::YieldReply;
+#[cfg(test)]
+use kobako_transport::envelope::Downcall;
+use kobako_transport::envelope::{DowncallMessage, OkValue, YieldReply};
 
 use crate::receiver::{Fault, FaultKind};
 
@@ -88,7 +90,7 @@ impl From<YieldError> for Fault {
 /// ```compile_fail
 /// use std::cell::RefCell;
 ///
-/// use kobako::{Fault, Handles, Receiver, Yielder};
+/// use kobako::{Fault, Handles, OkMessage, Receiver, Yielder};
 ///
 /// thread_local! {
 ///     static KEPT: RefCell<Option<&'static mut Yielder<'static>>> = const { RefCell::new(None) };
@@ -103,9 +105,9 @@ impl From<YieldError> for Fault {
 ///         _payload: &[u8],
 ///         block: Option<&mut Yielder<'_>>,
 ///         _handles: &Handles<'_>,
-///     ) -> Result<Vec<u8>, Fault> {
+///     ) -> Result<OkMessage, Fault> {
 ///         KEPT.with(|kept| *kept.borrow_mut() = block);
-///         Ok(Vec::new())
+///         Ok(OkMessage::from(&[][..]))
 ///     }
 /// }
 /// ```
@@ -135,9 +137,20 @@ impl<'y> Yielder<'y> {
     /// this returns `YieldError::Break`, and the Call answers the exit
     /// whatever the receiver returns. A later call still runs the block,
     /// as a yield from a Ruby `ensure` does.
-    pub fn call_payload(&mut self, args: &[u8]) -> Result<Vec<u8>, YieldError> {
-        let frame = self.raw.frame();
-        let reply = self.raw.yield_to_block(frame, args).map_err(|trap| {
+    pub fn call_payload(&mut self, args: &[u8]) -> Result<OkValue, YieldError> {
+        let request = self.request(|message| message.extend_from_slice(args));
+        self.send(request)
+    }
+
+    /// The request that runs the guest block with the arguments `args`
+    /// writes after what the message already holds.
+    pub(crate) fn request(&self, args: impl FnOnce(&mut Vec<u8>)) -> DowncallMessage {
+        DowncallMessage::yield_to(self.raw.frame(), args)
+    }
+
+    /// Run the guest block once with `request`.
+    pub(crate) fn send(&mut self, request: DowncallMessage) -> Result<OkValue, YieldError> {
+        let reply = self.raw.yield_to_block(request).map_err(|trap| {
             let error = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
             self.trap = Some((trap, Fault::from(error.clone())));
             error
@@ -210,7 +223,10 @@ impl RawYielder for RepliesFromScript {
         Self::FRAME
     }
 
-    fn yield_to_block(&mut self, frame: u32, args: &[u8]) -> Result<YieldReply, Trap> {
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap> {
+        let Ok(Downcall::Yield { frame, args }) = Downcall::decode(request.bytes()) else {
+            panic!("a Yielder is handed a yield downcall");
+        };
         self.frames.push(frame);
         self.sent.push(args.to_vec());
         self.replies.pop_front().expect("script exhausted")
@@ -228,7 +244,7 @@ mod tests {
     // @behavior T-092
     #[test]
     fn a_yield_names_the_frame_its_yielder_was_lent_for() {
-        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(Vec::new()))]);
+        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(Vec::new().into()))]);
         Yielder::new(&mut raw).call_payload(&[]).unwrap();
 
         assert_eq!(
@@ -241,13 +257,13 @@ mod tests {
     // @behavior T-085
     #[test]
     fn call_payload_ships_the_bytes_it_was_handed_and_returns_the_ok_body() {
-        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(vec![0x2a]))]);
+        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(vec![0x2a].into()))]);
         let mut block = Yielder::new(&mut raw);
 
         let body = block.call_payload(&[0x15]).unwrap();
 
         assert_eq!(
-            (body, raw.sent),
+            (body.to_vec(), raw.sent),
             (vec![0x2a], vec![vec![0x15]]),
             "a yield through call_payload must ride the host's own bytes in both \
              directions, since the schema is the host's"

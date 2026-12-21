@@ -2,51 +2,42 @@
 //! Preamble the guest takes and the entry's downcall, and decodes the Outcome
 //! the downcall answered with.
 
-use kobako_transport::envelope::{CompileReply, Downcall, Outcome, Preamble, Run, Snippet};
+use std::borrow::Cow;
 
-use super::cap::{oversized, within_cap};
+use kobako_transport::envelope::{CompileReply, Downcall, EncodeError, Outcome, Preamble, Snippet};
+
+use super::cap::{checked_payload_len, oversized, within_cap};
 use crate::error::Trap;
 use crate::runtime::Entry;
 
 /// The bytes the host hands the guest through its `preamble` import, held to
-/// the 16 MiB cap every message carries, so an Invocation whose Preamble is
-/// past it fails before anything runs, as the request past it does.
-pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, Trap> {
-    preamble
-        .encode()
-        .map_err(oversized)
-        .and_then(within_cap)
-        .map_err(unsendable)
+/// the 16 MiB cap every message carries; past it, why it cannot be sent.
+pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, &'static str> {
+    preamble.encode().map_err(oversized).and_then(within_cap)
 }
 
 /// The downcall `entry` is, held to the 16 MiB cap, so a request past it
-/// fails before the guest is called.
-pub fn request_of(entry: &Entry<'_>) -> Result<Vec<u8>, Trap> {
+/// fails before the guest is called. An eval or a run is sent in the message
+/// its frontend wrote.
+pub fn request_of(entry: &Entry) -> Result<Cow<'_, [u8]>, Trap> {
     let request = match entry {
-        Entry::Eval { source } => Downcall::Eval(source),
-        Entry::Run {
-            entrypoint,
-            payload,
-        } => Downcall::Run(Run {
-            entrypoint,
-            payload,
-        }),
+        Entry::Eval { request } | Entry::Run { request } => Cow::Borrowed(request.bytes()),
         // A process reads its arguments and its streams through WASI.
-        Entry::Main { .. } => Downcall::Main,
+        Entry::Main { .. } => Cow::Owned(Downcall::Main.encode().map_err(unframeable)?),
     };
-    request
-        .encode()
-        .map_err(oversized)
-        .and_then(within_cap)
-        .map_err(unsendable)
+    checked_payload_len(request.len()).map_err(unsendable)?;
+    Ok(request)
+}
+
+/// A request the downcall cannot frame, which is past the cap, as a field
+/// that outgrew its `u32` prefix is.
+pub(crate) fn unframeable(err: EncodeError) -> Trap {
+    unsendable(oversized(err))
 }
 
 /// The downcall that asks the guest to compile its Preamble.
 pub fn compile_request() -> Result<Vec<u8>, Trap> {
-    Downcall::Compile
-        .encode()
-        .map_err(oversized)
-        .map_err(unsendable)
+    Downcall::Compile.encode().map_err(unframeable)
 }
 
 /// A message the host cannot send fails the invocation before the guest
@@ -58,10 +49,11 @@ fn unsendable(message: &str) -> Trap {
 /// A guest that answered without an Outcome the envelope can frame — an
 /// empty answer included — has nothing left to attribute, so it is a
 /// `Trap` like every other way of failing to read the result.
-pub fn read_outcome(bytes: &[u8]) -> Result<Outcome, Trap> {
+pub fn read_outcome(bytes: Vec<u8>) -> Result<Outcome, Trap> {
+    let empty = bytes.is_empty();
     Outcome::decode(bytes).map_err(|_| {
         Trap::Other(
-            if bytes.is_empty() {
+            if empty {
                 "Sandbox exited without producing a result"
             } else {
                 "Sandbox produced an unrecognised result"
@@ -158,6 +150,46 @@ mod tests {
             [None, None, Some(vec![vec![0x01]])],
             "a compiled answer through Driver#compile must be kept only when it carries one \
              bytecode per source snippet"
+        );
+    }
+
+    #[test]
+    fn an_eval_or_a_run_is_sent_in_the_message_its_frontend_wrote() {
+        let entries = [
+            Entry::eval(|message| message.extend_from_slice(b"1 + 1")),
+            Entry::run("Entry", |message| message.extend_from_slice(b"\xc0")).unwrap(),
+        ];
+        for entry in entries {
+            let (Entry::Eval { request } | Entry::Run { request }) = &entry else {
+                unreachable!("only an eval and a run are built here");
+            };
+            assert_eq!(
+                request_of(&entry).ok().map(|sent| sent.as_ptr()),
+                Some(request.bytes().as_ptr()),
+                "a {} through Runtime#invoke must be sent in the message its frontend wrote, not \
+                 copied into another",
+                entry.verb()
+            );
+        }
+    }
+
+    #[test]
+    fn bytecode_is_replayed_only_while_the_preamble_it_makes_fits_the_cap() {
+        let preamble = one_source();
+        // The replay Preamble at exactly the cap, written out to be sure.
+        let mut written = preamble.clone();
+        written.snippets.entries[1] = Snippet::Bytecode { body: Vec::new() };
+        let largest = kobako_transport::abi::MAX_MESSAGE_LEN - written.encode().unwrap().len();
+        let answer = |len: usize| CompileReply::Ok(vec![vec![0; len]]);
+
+        assert_eq!(
+            [
+                compiled_bytecodes(&preamble, answer(largest)).map(|bytecodes| bytecodes[0].len()),
+                compiled_bytecodes(&preamble, answer(largest + 1)).map(|bytecodes| bytecodes[0].len()),
+            ],
+            [Some(largest), None],
+            "bytecode through Driver#compile must be replayed when the Preamble it makes is at the \
+             16 MiB cap, and refused one byte past it"
         );
     }
 }

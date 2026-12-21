@@ -18,7 +18,9 @@ use crate::error::Trap;
 use crate::memcg::MemoryBudget;
 
 pub use cap::TooLarge;
+pub(crate) use cap::OVERSIZED_PREAMBLE_MESSAGE;
 pub use dispatch::{hand_preamble, handle, Calls, ImportEnd};
+pub(crate) use invoke::unframeable;
 pub use invoke::{
     compile_request, compiled_bytecodes, preamble_bytes, read_compile_reply, read_outcome,
     request_of,

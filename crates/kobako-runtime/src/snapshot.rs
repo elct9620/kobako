@@ -35,9 +35,11 @@ pub struct Capture {
 impl Capture {
     /// What a channel's pipe kept: the bytes that fit its cap, marked when a
     /// write passed it, so the mark and the guest's EPIPE answer one write.
+    /// The bytes are taken out of the pipe, which a run reads once it is
+    /// over.
     pub fn of(pipe: &PipeInodeInfo) -> Self {
         Self {
-            bytes: pipe.contents(),
+            bytes: pipe.take_contents(),
             truncated: pipe.overflowed(),
         }
     }

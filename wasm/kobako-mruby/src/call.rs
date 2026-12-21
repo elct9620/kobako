@@ -9,15 +9,16 @@
 //! the host yield into nothing, and one that parked it without the bit
 //! would have a block silently ignored.
 //!
-//! The payload is bytes this crate never reads. A gem encodes it before
-//! calling and decodes the answer after, which is also what keeps every
-//! raise it might do outside the parked block's lifetime.
+//! The payload is bytes this crate never reads. A gem writes it into the
+//! Call's message before calling and decodes the answer after, which is
+//! also what keeps every raise it might do outside the parked block's
+//! lifetime.
 
 use beni::Proc;
 use kobako_core::proxy;
 
 pub use kobako_core::{DispatchError, ReplyValue};
-pub use kobako_transport::envelope::Target;
+pub use kobako_transport::envelope::{CallMessage, Target};
 
 use crate::runtime::block_stack::BlockFrame;
 
@@ -32,14 +33,9 @@ use crate::runtime::block_stack::BlockFrame;
 /// A refusal arrives typed on the envelope rather than as payload bytes,
 /// so a gem reads the host's reason for saying no without owning a
 /// representation for it.
-pub fn dispatch(
-    target: Target<'_>,
-    method: &str,
-    block: Option<Proc>,
-    payload: &[u8],
-) -> Result<ReplyValue, DispatchError> {
+pub fn dispatch(message: CallMessage, block: Option<Proc>) -> Result<ReplyValue, DispatchError> {
     let frame = BlockFrame::park(block);
-    let answer = proxy::dispatch(target, method, frame.block_given(), payload);
+    let answer = proxy::dispatch(message, frame.block_given());
     drop(frame);
     answer
 }

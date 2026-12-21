@@ -17,7 +17,7 @@ use crate::catalog::Catalog;
 use crate::dispatch::Resolutions;
 use crate::error::{ArgumentKind, Error};
 use crate::handles::Handles;
-use crate::receiver::{Fault, FaultKind, Receiver};
+use crate::receiver::{Fault, FaultKind, OkMessage, Receiver};
 use crate::yielder::Yielder;
 
 /// A backend factory invoked once per invocation. The same `Arc` shared by
@@ -96,7 +96,7 @@ impl Receiver for Unresolved {
         _payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         Err(Fault::new(
             FaultKind::Undefined,
             "service is declared but unresolved this invocation",

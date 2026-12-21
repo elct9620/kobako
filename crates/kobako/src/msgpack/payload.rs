@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kobako_codec::msgpack::to_vec;
+use kobako_codec::msgpack::{Encode, Encoder};
 
 use super::{Arguments, Value};
 
@@ -31,7 +31,7 @@ impl RunPayload<'_> {
     /// keyword arguments as wire values, with each host object
     /// auto-wrapped into a Handle from this invocation's table.
     pub fn from_values(args: Vec<RunArg>, kwargs: Vec<(String, RunArg)>) -> Self {
-        RunPayload::from_fn(move |handles| encode_values(handles, args, kwargs))
+        RunPayload::from_fn(move |handles, message| encode_values(handles, args, kwargs, message))
     }
 }
 
@@ -39,6 +39,7 @@ fn encode_values(
     handles: &Handles<'_>,
     args: Vec<RunArg>,
     kwargs: Vec<(String, RunArg)>,
+    message: Vec<u8>,
 ) -> Result<Vec<u8>, Error> {
     let args = args
         .into_iter()
@@ -48,12 +49,16 @@ fn encode_values(
         .into_iter()
         .map(|(key, arg)| Ok((key, wrap(handles, arg)?)))
         .collect::<Result<_, Error>>()?;
-    to_vec(&Arguments::new(args, kwargs)).map_err(|err| {
-        Error::argument(
-            ArgumentKind::Unencodable,
-            format!("arguments are not wire-encodable: {err}"),
-        )
-    })
+    let mut encoder = Encoder::from(message);
+    Arguments::new(args, kwargs)
+        .encode(&mut encoder)
+        .map(|()| encoder.into_bytes())
+        .map_err(|err| {
+            Error::argument(
+                ArgumentKind::Unencodable,
+                format!("arguments are not wire-encodable: {err}"),
+            )
+        })
 }
 
 /// Table exhaustion surfaces as an outer `Err`, since the guest never ran.

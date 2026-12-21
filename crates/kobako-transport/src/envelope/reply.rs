@@ -6,13 +6,13 @@
 //! registry, so the same byte means the same arm in every answer.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, OkMessage, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, OkMessage, OkValue, Unsupported};
 
-/// The answer to one dispatch Call. The value is owned bytes where a side
-/// builds an answer, and a borrow of the Envelope where a side reads one,
-/// so a reader holds a large value once.
+/// The answer to one dispatch Call. The value is the message it was written
+/// into where the host builds an answer, and a borrow of the Envelope where
+/// the guest reads one, so neither side copies a large value to frame it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallReply<B = Vec<u8>> {
+pub enum CallReply<B = OkMessage> {
     /// The method returned; the bytes are the value, codec-encoded.
     Ok(B),
     /// The method refused or failed. Typed rather than codec-encoded:
@@ -47,12 +47,10 @@ impl<'a> CallReply<&'a [u8]> {
 }
 
 impl CallReply {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+    pub fn encode(self) -> Result<Vec<u8>, EncodeError> {
         let mut writer = Writer::new();
         match self {
-            CallReply::Ok(body) => {
-                writer.u8(tag::OK).remainder(body);
-            }
+            CallReply::Ok(message) => return Ok(message.into_bytes()),
             CallReply::Fault(fault) => {
                 fault.write(writer.u8(tag::FAULT))?;
             }
@@ -65,11 +63,11 @@ impl CallReply {
     }
 }
 
-/// The answer to one Yield Call. The value is owned bytes where a side
-/// reads the answer, and the message it was written into where a guest
-/// writes one, so the value is never copied into its message.
+/// The answer to one Yield Call. The value stays in its message either way:
+/// the message it arrived in where a side reads the answer, and the one it
+/// was written into where a guest writes one, so it is never copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum YieldReply<V = Vec<u8>> {
+pub enum YieldReply<V = OkValue> {
     /// The block completed; the bytes are its value, codec-encoded.
     Ok(V),
     /// The block ran `break` or `return` to a frame past the Service.
@@ -83,10 +81,13 @@ pub enum YieldReply<V = Vec<u8>> {
 }
 
 impl YieldReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        let mut reader = Reader::new(bytes);
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {
+        let mut reader = Reader::new(&message);
         match reader.read_u8()? {
-            tag::OK => Ok(YieldReply::Ok(reader.remaining().to_vec())),
+            tag::OK => {
+                let start = message.len() - reader.remaining().len();
+                Ok(YieldReply::Ok(OkValue::of(message, start)))
+            }
             tag::BREAK => {
                 reader.finish()?;
                 Ok(YieldReply::Break)
@@ -127,7 +128,7 @@ mod tests {
     /// the Reply a side built.
     fn decode_owned(bytes: &[u8]) -> Result<CallReply, DecodeError> {
         Ok(match CallReply::decode(bytes)? {
-            CallReply::Ok(value) => CallReply::Ok(value.to_vec()),
+            CallReply::Ok(value) => CallReply::Ok(OkMessage::from(value)),
             CallReply::Fault(fault) => CallReply::Fault(fault),
             CallReply::Break => CallReply::Break,
             CallReply::Unsupported(refusal) => CallReply::Unsupported(refusal),
@@ -137,7 +138,7 @@ mod tests {
     /// The message a guest would write for `reply`.
     fn yield_encoded(reply: &YieldReply) -> Result<Vec<u8>, EncodeError> {
         match reply.clone() {
-            YieldReply::Ok(value) => YieldReply::Ok(OkMessage::of(&value)),
+            YieldReply::Ok(value) => YieldReply::Ok(OkMessage::from(&*value)),
             YieldReply::Break => YieldReply::Break,
             YieldReply::Error(record) => YieldReply::Error(record),
             YieldReply::Unsupported(refusal) => YieldReply::Unsupported(refusal),
@@ -149,7 +150,7 @@ mod tests {
     #[test]
     fn every_reply_arm_round_trips() -> Result<(), EncodeError> {
         for reply in [
-            CallReply::Ok(vec![0x2a]),
+            CallReply::Ok(OkMessage::from(&[0x2a][..])),
             CallReply::Fault(Fault::new(
                 super::super::FaultKind::Undefined,
                 "no such method",
@@ -157,7 +158,7 @@ mod tests {
             CallReply::Break,
             CallReply::Unsupported(Unsupported::new("no such operation")),
         ] {
-            let encoded = reply.encode()?;
+            let encoded = reply.clone().encode()?;
             assert_eq!(
                 decode_owned(&encoded),
                 Ok(reply),
@@ -167,10 +168,24 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn an_ok_reply_is_sent_in_the_message_its_value_was_written_into() -> Result<(), EncodeError> {
+        let message = OkMessage::from(&[0x2a; 64][..]);
+        let written = message.as_ptr();
+        let encoded = CallReply::Ok(message).encode()?;
+        assert_eq!(
+            encoded[1..].as_ptr(),
+            written,
+            "an ok Reply through CallReply::encode must keep the message its value was written \
+             into, not copy the value into another"
+        );
+        Ok(())
+    }
+
     // @behavior WE-019
     #[test]
     fn an_empty_ok_body_round_trips() -> Result<(), EncodeError> {
-        let encoded = CallReply::Ok(Vec::new()).encode()?;
+        let encoded = CallReply::Ok(OkMessage::from(&[][..])).encode()?;
         assert_eq!(
             CallReply::decode(&encoded),
             Ok(CallReply::Ok(&[][..])),
@@ -201,7 +216,7 @@ mod tests {
     #[test]
     fn every_live_yield_arm_round_trips() -> Result<(), EncodeError> {
         let arms = [
-            YieldReply::Ok(vec![0xa4]),
+            YieldReply::Ok(OkValue::of(vec![0xa4], 0)),
             YieldReply::Break,
             YieldReply::Error(ErrorRecord {
                 name: "LocalJumpError".into(),
@@ -213,10 +228,25 @@ mod tests {
         for arm in arms {
             let encoded = yield_encoded(&arm)?;
             assert_eq!(
-                YieldReply::decode(&encoded),
+                YieldReply::decode(encoded),
                 Ok(arm),
                 "every live Yield Reply arm must survive a host encode and decode"
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_ok_yield_reply_reads_its_value_where_it_arrived() -> Result<(), DecodeError> {
+        let message = vec![tag::OK, 0x2a, 0x2b];
+        let arrived = message.as_ptr();
+        match YieldReply::decode(message)? {
+            YieldReply::Ok(value) => assert_eq!(
+                value.as_ptr(),
+                arrived.wrapping_add(1),
+                "a block's value must be read in the Yield Reply it arrived in, not a copy"
+            ),
+            other => panic!("expected the ok arm, got {other:?}"),
         }
         Ok(())
     }
@@ -226,7 +256,7 @@ mod tests {
     fn an_unknown_yield_tag_is_refused() {
         for tag in [0x03, 0x11, 0x7f] {
             assert!(
-                YieldReply::decode(&[tag]).is_err(),
+                YieldReply::decode(vec![tag]).is_err(),
                 "a Yield Reply tag {tag:#04x} outside the live set must be rejected as a \
                  wire violation"
             );
@@ -240,7 +270,7 @@ mod tests {
         // this" from "the Service failed with this" is the tag alone, which
         // is what lets a side read the outcome without a payload codec.
         assert_eq!(
-            CallReply::Ok(vec![0x2a]).encode()?,
+            CallReply::Ok(OkMessage::from(&[0x2a][..])).encode()?,
             vec![0x10, 0x2a],
             "a successful Reply must encode as tag byte 0x10 followed by the body alone"
         );
@@ -270,10 +300,10 @@ mod tests {
         let body = vec![0x2a];
         assert_eq!(
             [
-                CallReply::Ok(body.clone()).encode()?[0],
-                YieldReply::Ok(OkMessage::of(&body)).encode()?[0],
+                CallReply::Ok(OkMessage::from(&body[..])).encode()?[0],
+                YieldReply::Ok(OkMessage::from(&body[..])).encode()?[0],
                 super::super::CompileReply::Ok(vec![body.clone()]).encode()?[0],
-                super::super::Outcome::Ok(OkMessage::of(&body)).encode()?[0],
+                super::super::Outcome::Ok(OkMessage::from(&body[..])).encode()?[0],
             ],
             [0x10, 0x10, 0x10, 0x10],
             "a Reply, a Yield Reply, a Compile Reply and an Outcome on their ok arm must all \
@@ -286,7 +316,7 @@ mod tests {
     #[test]
     fn golden_layout_pins_the_yield_tags() -> Result<(), EncodeError> {
         assert_eq!(
-            YieldReply::Ok(OkMessage::of(&[0xc0])).encode()?,
+            YieldReply::Ok(OkMessage::from(&[0xc0][..])).encode()?,
             vec![0x10, 0xc0],
             "a Yield Reply carrying the block's value must encode as tag byte 0x10"
         );

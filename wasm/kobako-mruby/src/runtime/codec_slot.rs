@@ -15,7 +15,8 @@ use beni::Value;
 use crate::codec::{CodecError, PayloadCodec};
 use crate::runtime::Kobako;
 
-type EncodeCallArgumentsFn = fn(&Kobako, &[Value], beni::RHash) -> Result<Vec<u8>, CodecError>;
+type EncodeCallArgumentsFn =
+    fn(&Kobako, &[Value], beni::RHash, Vec<u8>) -> Result<Vec<u8>, CodecError>;
 type DecodeReplyValueFn = fn(&Kobako, &[u8]) -> Result<Value, CodecError>;
 
 /// The two codec operations a guest→host dispatch needs, as plain
@@ -33,8 +34,9 @@ impl CodecSlot {
         kobako: &Kobako,
         rest: &[Value],
         kwargs: beni::RHash,
+        message: Vec<u8>,
     ) -> Result<Vec<u8>, CodecError> {
-        (self.encode_call_arguments)(kobako, rest, kwargs)
+        (self.encode_call_arguments)(kobako, rest, kwargs, message)
     }
 
     pub(crate) fn decode_reply_value(

@@ -5,8 +5,8 @@
 //! `crate::abi`. The Envelope's
 //! Call and Reply layouts are the contract this module implements.
 //!
-//! `dispatch` builds a `Call` around a payload it never reads, sends it
-//! as a `call` upcall, and hands back the arm the Reply's tag named — the
+//! `dispatch` sends a Call message around a payload it never reads as a
+//! `call` upcall, and hands back the arm the Reply's tag named — the
 //! ok body to the caller, the fault body or a break as an error. What either body means is the
 //! payload codec's business, which is what lets a guest with its own
 //! schema drive this layer with no MessagePack in its dependency graph.
@@ -17,7 +17,7 @@
 use crate::abi::framed;
 #[cfg(target_arch = "wasm32")]
 use crate::abi::{take_list, upcall};
-use kobako_transport::envelope::{self, Call, CallReply, SpanEntry, SpanExit, Target, Upcall};
+use kobako_transport::envelope::{self, CallMessage, CallReply, SpanEntry, SpanExit, Upcall};
 
 /// Why a dispatch came back without a value.
 ///
@@ -125,22 +125,11 @@ fn set_loopback(hook: Option<LoopbackFn>) -> Option<LoopbackFn> {
 
 /// Route one Call to the host and answer with the body its Reply tagged.
 ///
-/// `payload` crosses untouched: the arm comes off the envelope's tag, so
+/// The payload crosses untouched: the arm comes off the envelope's tag, so
 /// the guest learns whether the Service returned or failed before any
 /// schema reads a byte.
-pub fn dispatch(
-    target: Target<'_>,
-    method: &str,
-    block_given: bool,
-    payload: &[u8],
-) -> Result<ReplyValue, DispatchError> {
-    let call = Call {
-        target,
-        method,
-        block_given,
-        payload,
-    };
-    let reply = host_call(&framed(Upcall::Call(call).encode()))?;
+pub fn dispatch(message: CallMessage, block_given: bool) -> Result<ReplyValue, DispatchError> {
+    let reply = host_call(&message.into_bytes(block_given))?;
     // The value is the Reply's tail, so it starts where the bytes before
     // it end.
     let start = match CallReply::decode(&reply)? {
@@ -243,10 +232,23 @@ fn host_call(req_bytes: &[u8]) -> Result<Vec<u8>, DispatchError> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use kobako_transport::envelope::{Call, OkMessage, Target};
 
     /// Bytes standing in for a payload this layer must not interpret —
     /// deliberately not valid under any codec kobako ships.
     const OPAQUE: &[u8] = &[0xc1, 0x00, 0xff, 0x92];
+
+    /// The message of a Call to `method` on `target` carrying `payload`.
+    fn message(target: Target<'_>, method: &str, payload: &[u8]) -> CallMessage {
+        CallMessage::new(target, method)
+            .and_then(|made| {
+                made.write(|mut message| {
+                    message.extend_from_slice(payload);
+                    Ok(message)
+                })
+            })
+            .expect("a test's Call frames")
+    }
 
     /// Helper: install a one-shot loopback that captures the request
     /// bytes and returns a canned Reply.
@@ -266,9 +268,15 @@ mod tests {
     #[test]
     fn dispatch_returns_the_ok_body_uninterpreted() -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        install_canned(captured.clone(), CallReply::Ok(OPAQUE.to_vec()).encode()?);
+        install_canned(
+            captured.clone(),
+            CallReply::Ok(OkMessage::from(OPAQUE)).encode()?,
+        );
 
-        let out = dispatch(Target::Path("MyService::Counter"), "value", false, OPAQUE);
+        let out = dispatch(
+            message(Target::Path("MyService::Counter"), "value", OPAQUE),
+            false,
+        );
         clear_loopback();
 
         assert_eq!(
@@ -297,9 +305,12 @@ mod tests {
     fn a_handle_target_rides_the_envelope_rather_than_the_payload(
     ) -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        install_canned(captured.clone(), CallReply::Ok(Vec::new()).encode()?);
+        install_canned(
+            captured.clone(),
+            CallReply::Ok(OkMessage::from(&[][..])).encode()?,
+        );
 
-        let out = dispatch(Target::Handle(7), "commit", false, OPAQUE);
+        let out = dispatch(message(Target::Handle(7), "commit", OPAQUE), false);
         clear_loopback();
 
         assert!(out.is_ok(), "a Handle-targeted call must reach the host");
@@ -321,7 +332,7 @@ mod tests {
         let fault = envelope::Fault::new(envelope::FaultKind::Undefined, "no such method");
         install_canned(captured, CallReply::Fault(fault.clone()).encode()?);
 
-        let out = dispatch(Target::Path("MyService::KV"), "get", false, &[]);
+        let out = dispatch(message(Target::Path("MyService::KV"), "get", &[]), false);
         clear_loopback();
 
         assert_eq!(
@@ -341,7 +352,7 @@ mod tests {
         // before any payload byte is read.
         install_canned(captured, vec![0x7f]);
 
-        let out = dispatch(Target::Path("G::M"), "x", false, &[]);
+        let out = dispatch(message(Target::Path("G::M"), "x", &[]), false);
         clear_loopback();
 
         assert!(
@@ -382,7 +393,7 @@ mod tests {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
             captured,
-            CallReply::Ok(7u32.to_be_bytes().to_vec()).encode()?,
+            CallReply::Ok(OkMessage::from(&7u32.to_be_bytes()[..])).encode()?,
         );
 
         let id = enter_span("parse");
@@ -402,7 +413,7 @@ mod tests {
         // Defensive: if a test forgets to install a loopback, the
         // function must fail rather than block or panic.
         clear_loopback();
-        let out = dispatch(Target::Path("G::M"), "x", false, &[]);
+        let out = dispatch(message(Target::Path("G::M"), "x", &[]), false);
         match out {
             Err(DispatchError::Envelope(err)) => {
                 let msg = err.message();

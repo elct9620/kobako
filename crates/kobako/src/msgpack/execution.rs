@@ -56,7 +56,7 @@ mod tests {
     // @behavior OC-006
     #[test]
     fn the_ok_arm_yields_payload_bytes_the_codec_reads_back() {
-        let outcome = Outcome::Ok(to_vec(&Value::Int(42)).unwrap());
+        let outcome = Outcome::Ok(to_vec(&Value::Int(42)).unwrap().into());
 
         assert_eq!(
             decode_value(&classify(outcome, "eval").unwrap()).unwrap(),
@@ -70,7 +70,7 @@ mod tests {
     fn a_value_naming_a_handle_never_issued_is_a_sandbox_failure() {
         let execution = Execution::new(
             crate::execution::Verb::Eval,
-            Ok(to_vec(&Value::Handle(5)).unwrap()),
+            Ok(to_vec(&Value::Handle(5)).unwrap().into()),
             Arc::default(),
             (Capture::default(), Capture::default()),
             Usage::default(),
@@ -88,7 +88,8 @@ mod tests {
     #[test]
     fn a_malformed_value_body_is_a_wire_violation_sandbox_error() {
         // The ok arm followed by a truncated msgpack str header.
-        let result = classify(Outcome::Ok(vec![0xd9]), "eval").and_then(|body| decode_value(&body));
+        let result =
+            classify(Outcome::Ok(vec![0xd9].into()), "eval").and_then(|body| decode_value(&body));
 
         assert!(
             matches!(result, Err(Error::Sandbox(f)) if f.name == TRANSPORT_ERROR),

@@ -9,9 +9,9 @@ use kobako::{Access, ArgumentKind, Error, Profile, RunPayload, Sandbox};
 use kobako_runtime::dispatch::DispatchHandler;
 use kobako_runtime::error::InvokeError;
 use kobako_runtime::grant::{Grant, GrantKind};
-use kobako_runtime::runtime::{self, Runtime};
+use kobako_runtime::runtime::{self, Runtime, SealedPreamble};
 use kobako_runtime::snapshot::{Capture, Completion, Snapshot, Usage};
-use kobako_transport::envelope::{Outcome, Preamble};
+use kobako_transport::envelope::Outcome;
 
 /// Each invocation's egress entries, as each name and its endpoints' hosts.
 type ReceivedEntries = Arc<Mutex<Vec<Vec<(String, Vec<String>)>>>>;
@@ -26,8 +26,8 @@ struct RecordsEgress {
 impl Runtime for RecordsEgress {
     fn invoke(
         &self,
-        _entry: runtime::Entry<'_>,
-        _preamble: &Preamble,
+        _entry: runtime::Entry,
+        _preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
@@ -44,7 +44,7 @@ impl Runtime for RecordsEgress {
             .collect();
         self.received.lock().unwrap().push(entries);
         Ok(Snapshot::new(
-            Completion::Outcome(Outcome::Ok(vec![0xc0])),
+            Completion::Outcome(Outcome::Ok(vec![0xc0].into())),
             Capture::default(),
             Capture::default(),
             Usage::default(),
@@ -66,8 +66,8 @@ struct LacksNetwork;
 impl Runtime for LacksNetwork {
     fn invoke(
         &self,
-        _entry: runtime::Entry<'_>,
-        _preamble: &Preamble,
+        _entry: runtime::Entry,
+        _preamble: &SealedPreamble,
         _handler: Option<Arc<dyn DispatchHandler>>,
         _grants: &[Grant],
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,

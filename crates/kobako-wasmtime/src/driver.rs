@@ -25,7 +25,7 @@ use kobako_runtime::endpoint;
 use kobako_runtime::error::{InvokeError, SetupError, Trap};
 use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
-use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime};
+use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, SealedPreamble};
 use kobako_runtime::sched::{self, Pauses};
 use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
@@ -173,15 +173,15 @@ impl ContractRuntime for Driver {
     /// trait's safety contract).
     fn invoke(
         &self,
-        entry: Entry<'_>,
-        preamble: &Preamble,
+        entry: Entry,
+        preamble: &SealedPreamble,
         handler: Option<Arc<dyn DispatchHandler>>,
         grants: &[Grant],
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         let recorder = recorder.as_ref();
         let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));
-        let preamble = endpoint::preamble_bytes(preamble)?;
+        let preamble = preamble.bytes()?;
         let mut entry = entry;
         let process = match &mut entry {
             Entry::Main { argv, pipes } => Some(Process {
@@ -219,7 +219,7 @@ impl ContractRuntime for Driver {
             .and_then(|e| e.downcast_ref::<I32Exit>())
             .map(|exit| exit.0);
         let read = match result {
-            Ok(answer) => answer.and_then(|bytes| endpoint::read_outcome(&bytes)),
+            Ok(answer) => answer.and_then(endpoint::read_outcome),
             Err(e) => Err(trap::to_trap(&e)),
         };
         let budget = store.data().memory_budget();
@@ -253,7 +253,7 @@ impl ContractRuntime for Driver {
     /// own that no script ever runs on, so what it answers carries
     /// nothing a script could have written.
     fn compile(&self, preamble: &Preamble) -> Option<Vec<Vec<u8>>> {
-        let bytes = endpoint::preamble_bytes(preamble).ok()?;
+        let bytes = Arc::from(endpoint::preamble_bytes(preamble).ok()?);
         let request = endpoint::compile_request().ok()?;
         let wasi = Wasi::for_compile(&self.config).ok()?;
         let mut store = self.store(wasi).ok()?;

@@ -371,11 +371,21 @@ pub struct RequestBody {
 
 struct Pipe {
     buffer: BytesMut,
+    /// The finished body, frozen once for the request policy to read and
+    /// then sent as it is, so the policy and the send share one copy.
+    frozen: Option<Bytes>,
     end: BodyEnd,
     /// The seam's task waiting for what is written next.
     reader: Option<Waker>,
     /// A TRACE carries no content, so a write with any is refused.
     refuses_content: bool,
+}
+
+impl Pipe {
+    /// What the seam has not taken yet, frozen or not.
+    fn buffered(&self) -> usize {
+        self.buffer.len() + self.frozen.as_ref().map_or(0, Bytes::len)
+    }
 }
 
 /// How far a request body got.
@@ -395,6 +405,7 @@ impl RequestBody {
         Arc::new(Self {
             pipe: Mutex::new(Pipe {
                 buffer: BytesMut::new(),
+                frozen: None,
                 end: BodyEnd::Open,
                 reader: None,
                 refuses_content: false,
@@ -440,12 +451,12 @@ impl RequestBody {
 
     /// How many bytes a write takes now: what the buffer has left.
     pub fn room(&self) -> usize {
-        MAX_SOCKET_BUFFER.saturating_sub(self.pipe().buffer.len())
+        MAX_SOCKET_BUFFER.saturating_sub(self.pipe().buffered())
     }
 
     /// Whether the seam took everything written, so a flush is done.
     pub fn is_drained(&self) -> bool {
-        self.pipe().buffer.is_empty()
+        self.pipe().buffered() == 0
     }
 
     /// Append what of `buf` the buffer has room for: `EAGAIN` while it has
@@ -455,7 +466,7 @@ impl RequestBody {
         if pipe.end != BodyEnd::Open || (pipe.refuses_content && !buf.is_empty()) {
             return Err(Errno::BrokenPipe);
         }
-        let take = buf.len().min(MAX_SOCKET_BUFFER - pipe.buffer.len());
+        let take = buf.len().min(MAX_SOCKET_BUFFER - pipe.buffered());
         if take == 0 && !buf.is_empty() {
             return Err(Errno::WouldBlock);
         }
@@ -499,16 +510,24 @@ impl RequestBody {
     }
 
     /// The whole body, when the guest finished it and the seam took none of
-    /// it yet, so it is at most one socket buffer.
-    pub(crate) fn finished_bytes(&self) -> Option<Vec<u8>> {
-        let pipe = self.pipe();
-        (pipe.end == BodyEnd::Finished).then(|| pipe.buffer.to_vec())
+    /// it yet, so it is at most one socket buffer. It is frozen once and
+    /// shared, so a policy reads it after the lock is let go and the seam
+    /// sends the same bytes.
+    pub(crate) fn finished_bytes(&self) -> Option<Bytes> {
+        let mut pipe = self.pipe();
+        if pipe.end != BodyEnd::Finished {
+            return None;
+        }
+        if pipe.frozen.is_none() {
+            pipe.frozen = Some(pipe.buffer.split().freeze());
+        }
+        pipe.frozen.clone()
     }
 
     /// Whether the guest wrote content the seam has not taken, as a request
     /// policy judges before anything is sent.
     pub(crate) fn has_content(&self) -> bool {
-        !self.pipe().buffer.is_empty()
+        self.pipe().buffered() != 0
     }
 
     /// Refuse any content written from now on, as a TRACE carries none.
@@ -520,8 +539,10 @@ impl RequestBody {
     /// frees.
     fn poll_part(&self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, BodyFailure>>> {
         let mut pipe = self.pipe();
-        if !pipe.buffer.is_empty() {
-            let part = pipe.buffer.split().freeze();
+        let frozen = pipe.frozen.take().filter(|part| !part.is_empty());
+        if let Some(part) =
+            frozen.or_else(|| (!pipe.buffer.is_empty()).then(|| pipe.buffer.split().freeze()))
+        {
             drop(pipe);
             self.wait.wake_up();
             return Poll::Ready(Some(Ok(part)));
@@ -540,7 +561,7 @@ impl RequestBody {
 impl std::fmt::Debug for RequestBody {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RequestBody")
-            .field("buffered", &self.pipe().buffer.len())
+            .field("buffered", &self.pipe().buffered())
             .finish_non_exhaustive()
     }
 }
@@ -593,7 +614,7 @@ impl Body for StreamedBody {
 
     fn is_end_stream(&self) -> bool {
         let pipe = self.0.pipe();
-        pipe.end == BodyEnd::Finished && pipe.buffer.is_empty()
+        pipe.end == BodyEnd::Finished && pipe.buffered() == 0
     }
 
     /// Exact once the guest finished the body, so hyper frames it by its
@@ -601,7 +622,7 @@ impl Body for StreamedBody {
     fn size_hint(&self) -> http_body::SizeHint {
         let pipe = self.0.pipe();
         match pipe.end {
-            BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.buffer.len() as u64),
+            BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.buffered() as u64),
             BodyEnd::Open | BodyEnd::Failed(_) | BodyEnd::Closed => http_body::SizeHint::default(),
         }
     }
@@ -626,7 +647,7 @@ impl FileOperations for RequestBodyFile {
         }
         poll_wait(&self.0.wait, table);
         let pipe = self.0.pipe();
-        if pipe.end != BodyEnd::Open || pipe.buffer.len() < MAX_SOCKET_BUFFER {
+        if pipe.end != BodyEnd::Open || pipe.buffered() < MAX_SOCKET_BUFFER {
             PollMask::OUT
         } else {
             PollMask::default()
@@ -3310,6 +3331,33 @@ mod tests {
                 ("x-part".to_string(), b"s3cret".to_vec()),
             ],
             "a response header whose value holds a value a credential set must be removed, and              every other header must reach the guest"
+        );
+    }
+
+    #[test]
+    fn a_finished_body_a_policy_read_is_sent_as_the_same_bytes() {
+        let body = RequestBody::from_bytes(b"{}");
+        let read = body
+            .finished_bytes()
+            .expect("a body built whole is finished");
+        let mut streamed = Box::pin(StreamedBody(body.clone()));
+        let (hint, ended) = (streamed.size_hint().exact(), streamed.is_end_stream());
+        let mut cx = Context::from_waker(Waker::noop());
+        let sent = match streamed.as_mut().poll_frame(&mut cx) {
+            Poll::Ready(Some(Ok(frame))) => frame.into_data().ok(),
+            _ => None,
+        };
+        assert_eq!(
+            (
+                sent.as_ref().map(|sent| sent.as_ptr()),
+                sent,
+                hint,
+                ended,
+                body.finished_bytes().map(|left| left.len()),
+            ),
+            (Some(read.as_ptr()), Some(read), Some(2), false, Some(0)),
+            "a finished request body a policy read must be sent as those same bytes, its \
+             length known before it is sent and nothing left after"
         );
     }
 

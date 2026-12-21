@@ -29,7 +29,9 @@ use kobako_runtime::trace::{Event, Trace};
 // returns this type, so it is re-exported from here rather than restated.
 use kobako_runtime::snapshot::unsupported_failure;
 pub use kobako_runtime::snapshot::{Delay, Delays, Usage};
-use kobako_transport::envelope::{Origin, Outcome, Panic, BYTECODE_ERROR, UNSUPPORTED_FLAG_ERROR};
+use kobako_transport::envelope::{
+    OkValue, Origin, Outcome, Panic, BYTECODE_ERROR, UNSUPPORTED_FLAG_ERROR,
+};
 
 use crate::error::{Error, Failure};
 use crate::handles::{HandleTable, Handles};
@@ -47,7 +49,7 @@ pub enum Verb {
 
 impl Verb {
     /// The verb `entry` is run by.
-    pub(crate) fn of(entry: &kobako_runtime::runtime::Entry<'_>) -> Self {
+    pub(crate) fn of(entry: &kobako_runtime::runtime::Entry) -> Self {
         use kobako_runtime::runtime::Entry;
         match entry {
             Entry::Eval { .. } => Self::Eval,
@@ -63,7 +65,7 @@ impl Verb {
 /// `Sandbox`, so it survives concurrent invocations unchanged.
 pub struct Execution {
     verb: Verb,
-    outcome: Result<Vec<u8>, Error>,
+    outcome: Result<OkValue, Error>,
     // Reached through `resolve`, which takes the id the outcome carried:
     // finding that id is the schema's job, reaching the object is not.
     handles: Arc<Mutex<HandleTable>>,
@@ -78,7 +80,7 @@ impl Execution {
     /// trace, `None` for a run left out of the sample.
     pub(crate) fn new(
         verb: Verb,
-        outcome: Result<Vec<u8>, Error>,
+        outcome: Result<OkValue, Error>,
         handles: Arc<Mutex<HandleTable>>,
         (stdout, stderr): (Capture, Capture),
         usage: Usage,
@@ -127,7 +129,7 @@ impl Execution {
     /// Bytes because the payload's schema is the host's own: a host whose
     /// Receivers speak another schema decodes its result itself.
     pub fn payload(&self) -> Result<&[u8], &Error> {
-        self.outcome.as_ref().map(Vec::as_slice)
+        self.outcome.as_deref()
     }
 
     /// Resolve a Handle id this run's result carried to the live host
@@ -187,7 +189,7 @@ impl fmt::Debug for Execution {
 /// `Kobako::Outcome` is its twin, so both frontends reading the same
 /// Outcome reach the same variant. `verb` names the invocation, so an
 /// unsupported one says which operation the Guest Binary lacks.
-pub(crate) fn classify(outcome: Outcome, verb: &str) -> Result<Vec<u8>, Error> {
+pub(crate) fn classify(outcome: Outcome, verb: &str) -> Result<OkValue, Error> {
     match outcome {
         Outcome::Ok(payload) => Ok(payload),
         Outcome::Panic(panic) => Err(classify_panic(panic)),
@@ -241,7 +243,7 @@ mod tests {
             .expect("the first id is far below the cap");
         let execution = Execution::new(
             Verb::Eval,
-            Ok(Vec::new()),
+            Ok(Vec::new().into()),
             table,
             (Capture::default(), Capture::default()),
             Usage::default(),
@@ -300,8 +302,8 @@ mod classify_tests {
     #[test]
     fn the_ok_arm_yields_the_payload_bytes_it_carried() {
         assert_eq!(
-            classify(Outcome::Ok(vec![0x2a]), "eval").unwrap(),
-            vec![0x2a],
+            *classify(Outcome::Ok(vec![0x2a].into()), "eval").unwrap(),
+            [0x2a],
             "an ok arm through classify must hand back its payload bytes untouched, \
              since attribution reads no payload byte"
         );

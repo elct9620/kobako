@@ -26,8 +26,9 @@ impl PayloadCodec for MsgpackCodec {
         kobako: &Kobako,
         rest: &[Value],
         kwargs: RHash,
+        message: Vec<u8>,
     ) -> Result<Vec<u8>, CodecError> {
-        kobako.encode_call_arguments(rest, kwargs)
+        kobako.encode_call_arguments(rest, kwargs, message)
     }
 
     /// A Run payload is the 2-element `[args, kwargs]` frame, its keyword

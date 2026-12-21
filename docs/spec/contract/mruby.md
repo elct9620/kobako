@@ -136,11 +136,12 @@ pub trait PayloadCodec {
 
 ## `PayloadCodec::encode_call_arguments`
 
-Write a Call's positional and keyword arguments, apart.
+Write a Call's positional and keyword arguments, apart, after the bytes the
+message already holds.
 
 ```rust
 pub trait PayloadCodec {
-    fn encode_call_arguments(kobako: &Kobako, rest: &[beni::Value], kwargs: beni::RHash) -> Result<Vec<u8>, CodecError>;
+    fn encode_call_arguments(kobako: &Kobako, rest: &[beni::Value], kwargs: beni::RHash, message: Vec<u8>) -> Result<Vec<u8>, CodecError>;
 }
 ```
 
@@ -208,7 +209,7 @@ Send a Call to the host and wait for its Reply. Keep the method's block
 reachable by the host's yields while the Call is out.
 
 ```rust
-pub fn dispatch(target: Target<'_>, method: &str, block: Option<Proc>, payload: &[u8]) -> Result<ReplyValue, DispatchError> {}
+pub fn dispatch(message: CallMessage, block: Option<Proc>) -> Result<ReplyValue, DispatchError> {}
 ```
 
 ## `MrbGuest`
