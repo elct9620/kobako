@@ -51,7 +51,7 @@ fn a_call_the_host_does_not_serve_raises_unsupported_error_in_the_guest() {
     };
     assert_eq!(
         outcome,
-        Outcome::Ok(b"\xadno calls here".to_vec()),
+        Outcome::Ok(b"\xadno calls here".to_vec().into()),
         "a Service call answered as unsupported through Driver#invoke must raise \
          Kobako::UnsupportedError carrying the host's message"
     );

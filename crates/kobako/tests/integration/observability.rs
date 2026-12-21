@@ -186,6 +186,7 @@ impl Receiver for YieldsOnce {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         block
             .call_payload(&host_schema::encode(&Plain::List(Vec::new())))
+            .map(|value| value.to_vec())
             .map_err(Fault::from)
     }
 }

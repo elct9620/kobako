@@ -52,7 +52,7 @@ mod tests {
     // @behavior T-172
     #[test]
     fn call_ships_the_args_as_one_msgpack_array() {
-        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
+        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap().into());
         let mut raw = RepliesFromScript::from_replies(vec![reply]);
 
         Yielder::new(&mut raw)
@@ -70,7 +70,7 @@ mod tests {
     // @behavior T-268
     #[test]
     fn call_reads_the_answer_back() {
-        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap());
+        let reply = YieldReply::Ok(to_vec(&Value::Int(42)).unwrap().into());
         let mut raw = RepliesFromScript::from_replies(vec![reply]);
 
         let answer = Yielder::new(&mut raw)
@@ -92,7 +92,7 @@ mod tests {
         let len = u32::try_from(MAX_PAYLOAD_VALUES).expect("an array32 length");
         wide.extend_from_slice(&len.to_be_bytes());
         wide.resize(wide.len() + MAX_PAYLOAD_VALUES, 0x01);
-        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(wide)]);
+        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(wide.into())]);
 
         let answer = Yielder::new(&mut raw).call_values(&[]);
 
@@ -111,7 +111,7 @@ mod tests {
     // @behavior T-166
     #[test]
     fn an_ok_arm_this_schema_cannot_read_aborts() {
-        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(vec![0xc1])]);
+        let mut raw = RepliesFromScript::from_replies(vec![YieldReply::Ok(vec![0xc1].into())]);
 
         let answer = Yielder::new(&mut raw).call_values(&[]);
 

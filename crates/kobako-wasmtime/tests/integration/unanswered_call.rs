@@ -65,7 +65,7 @@ fn an_answer_larger_than_a_message_raises_a_service_failure_naming_the_limit() {
     );
     assert_eq!(
         outcome,
-        Outcome::Ok(expected),
+        Outcome::Ok(expected.into()),
         "a Service answer past the message cap through Driver#invoke must raise a Service \
          failure in the guest naming the limit"
     );
@@ -87,7 +87,7 @@ fn a_call_the_host_could_not_answer_raises_a_transport_error_naming_why() {
     );
     assert_eq!(
         outcome,
-        Outcome::Ok(expected),
+        Outcome::Ok(expected.into()),
         "a Call a handler answered with nothing through Driver#invoke must raise \
          Kobako::Transport::Error in the guest naming why"
     );

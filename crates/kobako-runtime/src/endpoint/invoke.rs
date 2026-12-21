@@ -58,10 +58,11 @@ fn unsendable(message: &str) -> Trap {
 /// A guest that answered without an Outcome the envelope can frame — an
 /// empty answer included — has nothing left to attribute, so it is a
 /// `Trap` like every other way of failing to read the result.
-pub fn read_outcome(bytes: &[u8]) -> Result<Outcome, Trap> {
+pub fn read_outcome(bytes: Vec<u8>) -> Result<Outcome, Trap> {
+    let empty = bytes.is_empty();
     Outcome::decode(bytes).map_err(|_| {
         Trap::Other(
-            if bytes.is_empty() {
+            if empty {
                 "Sandbox exited without producing a result"
             } else {
                 "Sandbox produced an unrecognised result"

@@ -359,20 +359,21 @@ impl CallReply {
 
 ## `YieldReply`
 
-How one yield into the block ended. The value is owned bytes where a side reads
+How one yield into the block ended. The value is an `OkValue` where a side reads
 the answer, and an `OkMessage` where a guest writes one.
 
 ```rust
-pub enum YieldReply<V = Vec<u8>> {}
+pub enum YieldReply<V = OkValue> {}
 ```
 
 ## `YieldReply::decode`
 
-Read a yield's answer from its Envelope.
+Read a yield's answer from its Envelope, keeping the value in the message it
+arrived in.
 
 ```rust
 impl YieldReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {}
 }
 ```
 
@@ -465,20 +466,20 @@ impl FaultKind {
 ## `Outcome`
 
 How an invocation ended: its value, a Panic, or that the guest does not serve it.
-The value is owned bytes where a side reads the Outcome, and an `OkMessage` where
+The value is an `OkValue` where a side reads the Outcome, and an `OkMessage` where
 a guest writes one.
 
 ```rust
-pub enum Outcome<V = Vec<u8>> {}
+pub enum Outcome<V = OkValue> {}
 ```
 
 ## `Outcome::decode`
 
-Read an Outcome from its Envelope.
+Read an Outcome from its Envelope, keeping the value in the message it arrived in.
 
 ```rust
 impl Outcome {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {}
 }
 ```
 
@@ -511,6 +512,17 @@ The tag is set again afterwards, so a Codec decides the value and never the arm.
 impl OkMessage {
     pub fn write<E>(value: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {}
 }
+```
+
+## `OkValue`
+
+An answer's value on its ok arm, read where it arrived. The message stays whole,
+so reading the value copies nothing. It reads as the value's bytes, and bytes
+alone make one, as a fake guest's answer does.
+
+```rust
+pub struct OkValue {}
+impl From<Vec<u8>> for OkValue {}
 ```
 
 ## `Origin`

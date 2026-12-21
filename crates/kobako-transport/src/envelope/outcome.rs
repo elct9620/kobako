@@ -5,7 +5,7 @@
 //! byte. Only the ok arm carries codec-encoded bytes.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, OkMessage, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, OkMessage, OkValue, Unsupported};
 
 /// Who a failed invocation attributes to.
 ///
@@ -42,11 +42,11 @@ impl Origin {
     }
 }
 
-/// How an invocation ended. The value is owned bytes where a side reads
-/// the Outcome, and the message it was written into where a guest writes
-/// one, so the value is never copied into its message.
+/// How an invocation ended. The value stays in its message either way: the
+/// message it arrived in where a side reads the Outcome, and the one it was
+/// written into where a guest writes one, so it is never copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome<V = Vec<u8>> {
+pub enum Outcome<V = OkValue> {
     /// The invocation completed; the bytes are its value, codec-encoded.
     Ok(V),
     /// The invocation terminated with an uncaught exception.
@@ -66,10 +66,13 @@ pub struct Panic {
 }
 
 impl Outcome {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        let mut reader = Reader::new(bytes);
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {
+        let mut reader = Reader::new(&message);
         match reader.read_u8()? {
-            tag::OK => Ok(Outcome::Ok(reader.remaining().to_vec())),
+            tag::OK => {
+                let start = message.len() - reader.remaining().len();
+                Ok(Outcome::Ok(OkValue::of(message, start)))
+            }
             tag::PANIC => {
                 let origin = Origin::from_name(reader.read_text()?).unwrap_or(Origin::Sandbox);
                 let error = ErrorRecord::read(&mut reader)?;
@@ -136,13 +139,28 @@ mod tests {
     // @behavior WE-027
     #[test]
     fn an_ok_outcome_round_trips() -> Result<(), EncodeError> {
-        let outcome = Outcome::Ok(vec![0x2a]);
+        let outcome = Outcome::Ok(OkValue::of(vec![0x2a], 0));
         let encoded = encoded(&outcome)?;
         assert_eq!(
-            Outcome::decode(&encoded),
+            Outcome::decode(encoded),
             Ok(outcome),
             "an ok Outcome must survive a host encode and decode unchanged"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn an_ok_outcome_reads_its_value_where_it_arrived() -> Result<(), DecodeError> {
+        let message = vec![0x10, 0x2a, 0x2b];
+        let arrived = message.as_ptr();
+        match Outcome::decode(message)? {
+            Outcome::Ok(value) => assert_eq!(
+                value.as_ptr(),
+                arrived.wrapping_add(1),
+                "an ok Outcome's value must be read in the message it arrived in, not a copy"
+            ),
+            other => panic!("expected the ok arm, got {other:?}"),
+        }
         Ok(())
     }
 
@@ -152,7 +170,7 @@ mod tests {
         let outcome = Outcome::Panic(panic_sample());
         let encoded = encoded(&outcome)?;
         assert_eq!(
-            Outcome::decode(&encoded),
+            Outcome::decode(encoded),
             Ok(outcome),
             "a Panic Outcome must survive a host encode and decode unchanged"
         );
@@ -168,7 +186,7 @@ mod tests {
         });
         let encoded = encoded(&outcome)?;
         assert_eq!(
-            Outcome::decode(&encoded),
+            Outcome::decode(encoded),
             Ok(outcome),
             "a Panic offering a correction must carry its names through in order"
         );
@@ -179,7 +197,7 @@ mod tests {
     #[test]
     fn a_panic_offering_no_correction_decodes_as_an_empty_list() -> Result<(), EncodeError> {
         let encoded = encoded(&Outcome::Panic(panic_sample()))?;
-        match Outcome::decode(&encoded) {
+        match Outcome::decode(encoded) {
             Ok(Outcome::Panic(panic)) => assert!(
                 panic.available.is_empty(),
                 "a Panic with no correction to offer must decode as an empty list, not a decode error"
@@ -197,7 +215,7 @@ mod tests {
             ..panic_sample()
         };
         assert_eq!(
-            Outcome::decode(&encoded(&Outcome::Panic(service.clone()))?),
+            Outcome::decode(encoded(&Outcome::Panic(service.clone()))?),
             Ok(Outcome::Panic(service)),
             "a Panic written with Service attribution must decode back to it, since the \
              origin field is all a host reads to attribute"
@@ -211,7 +229,7 @@ mod tests {
         let mut encoded = encoded(&Outcome::Panic(panic_sample()))?;
         encoded.push(0x2a);
         assert!(
-            Outcome::decode(&encoded).is_err(),
+            Outcome::decode(encoded).is_err(),
             "a Panic is self-delimiting to its last field, so trailing bytes must fail as a framing desync"
         );
         Ok(())
@@ -228,7 +246,7 @@ mod tests {
         panic_sample().error.write(&mut writer)?;
         writer.list::<&[u8]>(&[])?;
         assert_eq!(
-            Outcome::decode(&writer.into_bytes()),
+            Outcome::decode(writer.into_bytes()),
             Ok(Outcome::Panic(panic_sample())),
             "an origin outside the reserved set must decode as sandbox attribution rather \
              than widening what a Service can claim"
@@ -240,7 +258,7 @@ mod tests {
     #[test]
     fn golden_layout_pins_the_ok_tag() -> Result<(), EncodeError> {
         assert_eq!(
-            encoded(&Outcome::Ok(vec![0x2a]))?,
+            encoded(&Outcome::Ok(OkValue::of(vec![0x2a], 0)))?,
             vec![0x10, 0x2a],
             "an ok Outcome must encode as tag byte 0x10 followed by the value alone"
         );
@@ -280,7 +298,7 @@ mod tests {
     #[test]
     fn a_zero_length_outcome_is_refused() {
         assert!(
-            Outcome::decode(&[]).is_err(),
+            Outcome::decode(Vec::new()).is_err(),
             "a zero-length Outcome must be rejected as a wire violation"
         );
     }
@@ -289,7 +307,7 @@ mod tests {
     #[test]
     fn an_unknown_outcome_tag_is_refused() {
         assert!(
-            Outcome::decode(&[0x11, 0x00]).is_err(),
+            Outcome::decode(vec![0x11, 0x00]).is_err(),
             "an Outcome tag outside its arms must be rejected as a wire violation"
         );
     }

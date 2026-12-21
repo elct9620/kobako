@@ -144,7 +144,7 @@ fn fault_answer(fault: Fault) -> DispatchAnswer {
 mod tests {
     use crate::msgpack::{Arguments, Value};
     use kobako_codec::msgpack::{from_slice, to_vec, MAX_NESTING_DEPTH};
-    use kobako_transport::envelope::{ErrorRecord, YieldReply};
+    use kobako_transport::envelope::{ErrorRecord, OkValue, YieldReply};
 
     use crate::msgpack::ValueReceiver;
     use crate::yielder::{RepliesFromScript, YieldError};
@@ -169,8 +169,8 @@ mod tests {
     }
 
     /// A value-carrying Yield Reply arm over a codec-encoded payload.
-    fn arm(make: fn(Vec<u8>) -> YieldReply, value: &Value) -> YieldReply {
-        make(to_vec(value).unwrap())
+    fn arm(make: fn(OkValue) -> YieldReply, value: &Value) -> YieldReply {
+        make(to_vec(value).unwrap().into())
     }
 
     /// A Handle-table entry for the chaining tests: answers `label`

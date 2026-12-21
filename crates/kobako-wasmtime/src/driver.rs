@@ -219,7 +219,7 @@ impl ContractRuntime for Driver {
             .and_then(|e| e.downcast_ref::<I32Exit>())
             .map(|exit| exit.0);
         let read = match result {
-            Ok(answer) => answer.and_then(|bytes| endpoint::read_outcome(&bytes)),
+            Ok(answer) => answer.and_then(endpoint::read_outcome),
             Err(e) => Err(trap::to_trap(&e)),
         };
         let budget = store.data().memory_budget();

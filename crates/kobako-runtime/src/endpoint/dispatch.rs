@@ -386,7 +386,7 @@ fn block_answer(answer: Result<Vec<u8>, TooLarge>) -> Result<YieldReply, Trap> {
             "the Sandbox returned an empty block result".to_string(),
         ));
     }
-    YieldReply::decode(&reply).map_err(|err| Trap::Other(err.to_string()))
+    YieldReply::decode(reply).map_err(|err| Trap::Other(err.to_string()))
 }
 
 #[cfg(test)]

@@ -48,7 +48,7 @@ impl Runtime for AnswersOneOutcome {
             .unwrap()
             .push(preamble.bindings.paths.clone());
         Ok(Snapshot::new(
-            Completion::Outcome(Outcome::Ok(self.payload.clone())),
+            Completion::Outcome(Outcome::Ok(self.payload.clone().into())),
             Capture::default(),
             Capture::default(),
             Usage::default(),

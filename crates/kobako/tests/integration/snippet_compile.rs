@@ -59,7 +59,7 @@ impl Runtime for AnswersCompiles {
             .unwrap()
             .push(preamble.snippets.entries.clone());
         Ok(Snapshot::new(
-            Completion::Outcome(Outcome::Ok(vec![0xc0])),
+            Completion::Outcome(Outcome::Ok(vec![0xc0].into())),
             Capture::default(),
             Capture::default(),
             Usage::default(),

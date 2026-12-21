@@ -590,11 +590,11 @@ pub struct Yielder<'y> {}
 ## `Yielder::call_payload`
 
 Call the block that rode along with a Call once and return its value, in the
-payload codec's bytes.
+payload codec's bytes. The value is read where the answer arrived.
 
 ```rust
 impl<'y> Yielder<'y> {
-    pub fn call_payload(&mut self, args: &[u8]) -> Result<Vec<u8>, YieldError> {}
+    pub fn call_payload(&mut self, args: &[u8]) -> Result<OkValue, YieldError> {}
 }
 ```
 

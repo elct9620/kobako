@@ -169,7 +169,7 @@ impl Receiver for YieldsBytes {
         let answered = block
             .call_payload(&args)
             .map_err(|err| Fault::new(FaultKind::Runtime, format!("yield failed: {err}")))?;
-        Ok(answered)
+        Ok(answered.to_vec())
     }
 }
 

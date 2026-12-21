@@ -44,7 +44,7 @@ fn a_process_reads_its_arguments_and_its_input_and_writes_the_host_apps_pipe() {
     };
     assert_eq!(
         (outcome, printed),
-        (Outcome::Ok(vec![0x00]), "hello world\n".to_string()),
+        (Outcome::Ok(vec![0x00].into()), "hello world\n".to_string()),
         "Driver::invoke of Entry::Main must hand the guest its arguments and the Host App's \
          stdin, write its stdout into the Host App's pipe, and answer exit status 0"
     );

@@ -11,7 +11,7 @@ use std::fmt;
 
 use kobako_runtime::error::Trap;
 use kobako_runtime::yielder::{Yielder as RawYielder, UNSUPPORTED_YIELD_MESSAGE};
-use kobako_transport::envelope::YieldReply;
+use kobako_transport::envelope::{OkValue, YieldReply};
 
 use crate::receiver::{Fault, FaultKind};
 
@@ -135,7 +135,7 @@ impl<'y> Yielder<'y> {
     /// this returns `YieldError::Break`, and the Call answers the exit
     /// whatever the receiver returns. A later call still runs the block,
     /// as a yield from a Ruby `ensure` does.
-    pub fn call_payload(&mut self, args: &[u8]) -> Result<Vec<u8>, YieldError> {
+    pub fn call_payload(&mut self, args: &[u8]) -> Result<OkValue, YieldError> {
         let frame = self.raw.frame();
         let reply = self.raw.yield_to_block(frame, args).map_err(|trap| {
             let error = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
@@ -228,7 +228,7 @@ mod tests {
     // @behavior T-092
     #[test]
     fn a_yield_names_the_frame_its_yielder_was_lent_for() {
-        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(Vec::new()))]);
+        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(Vec::new().into()))]);
         Yielder::new(&mut raw).call_payload(&[]).unwrap();
 
         assert_eq!(
@@ -241,13 +241,13 @@ mod tests {
     // @behavior T-085
     #[test]
     fn call_payload_ships_the_bytes_it_was_handed_and_returns_the_ok_body() {
-        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(vec![0x2a]))]);
+        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(vec![0x2a].into()))]);
         let mut block = Yielder::new(&mut raw);
 
         let body = block.call_payload(&[0x15]).unwrap();
 
         assert_eq!(
-            (body, raw.sent),
+            (body.to_vec(), raw.sent),
             (vec![0x2a], vec![vec![0x15]]),
             "a yield through call_payload must ride the host's own bytes in both \
              directions, since the schema is the host's"

@@ -53,7 +53,7 @@ fn compiled_snippets_replay_in_a_later_invocation() {
         .expect("the invocation must start");
 
     assert!(
-        matches!(snapshot.completion, Completion::Outcome(Outcome::Ok(ref value)) if value == b"\xa2hi"),
+        matches!(snapshot.completion, Completion::Outcome(Outcome::Ok(ref value)) if **value == *b"\xa2hi"),
         "bytecode from Driver#compile, sent back as bytecode snippets, must define what the \
          source did for a later invocation"
     );

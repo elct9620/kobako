@@ -44,7 +44,7 @@ impl Runtime for RecordsEgress {
             .collect();
         self.received.lock().unwrap().push(entries);
         Ok(Snapshot::new(
-            Completion::Outcome(Outcome::Ok(vec![0xc0])),
+            Completion::Outcome(Outcome::Ok(vec![0xc0].into())),
             Capture::default(),
             Capture::default(),
             Usage::default(),

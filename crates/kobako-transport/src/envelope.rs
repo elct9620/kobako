@@ -48,7 +48,7 @@ pub use error_record::{
     UNSUPPORTED_FLAG_ERROR,
 };
 pub use fault::{Fault, FaultKind};
-pub use ok_message::OkMessage;
+pub use ok_message::{OkMessage, OkValue};
 pub use outcome::{Origin, Outcome, Panic};
 pub use preamble::{Bindings, Flag, Preamble, Snippet, Snippets};
 pub use reply::{CallReply, YieldReply};

@@ -64,7 +64,7 @@ fn an_advisory_flag_the_guest_does_not_recognise_is_skipped() {
 
     assert_eq!(
         answer,
-        (Outcome::Ok(vec![0x02]), b"ran\n".to_vec()),
+        (Outcome::Ok(vec![0x02].into()), b"ran\n".to_vec()),
         "an advisory flag the bundled guest does not recognise through Driver#invoke must be \
          skipped, leaving the invocation's value as it would be without the flag"
     );

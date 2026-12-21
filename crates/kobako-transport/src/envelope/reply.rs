@@ -6,7 +6,7 @@
 //! registry, so the same byte means the same arm in every answer.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, OkMessage, Unsupported};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, OkMessage, OkValue, Unsupported};
 
 /// The answer to one dispatch Call. The value is owned bytes where a side
 /// builds an answer, and a borrow of the Envelope where a side reads one,
@@ -65,11 +65,11 @@ impl CallReply {
     }
 }
 
-/// The answer to one Yield Call. The value is owned bytes where a side
-/// reads the answer, and the message it was written into where a guest
-/// writes one, so the value is never copied into its message.
+/// The answer to one Yield Call. The value stays in its message either way:
+/// the message it arrived in where a side reads the answer, and the one it
+/// was written into where a guest writes one, so it is never copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum YieldReply<V = Vec<u8>> {
+pub enum YieldReply<V = OkValue> {
     /// The block completed; the bytes are its value, codec-encoded.
     Ok(V),
     /// The block ran `break` or `return` to a frame past the Service.
@@ -83,10 +83,13 @@ pub enum YieldReply<V = Vec<u8>> {
 }
 
 impl YieldReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        let mut reader = Reader::new(bytes);
+    pub fn decode(message: Vec<u8>) -> Result<Self, DecodeError> {
+        let mut reader = Reader::new(&message);
         match reader.read_u8()? {
-            tag::OK => Ok(YieldReply::Ok(reader.remaining().to_vec())),
+            tag::OK => {
+                let start = message.len() - reader.remaining().len();
+                Ok(YieldReply::Ok(OkValue::of(message, start)))
+            }
             tag::BREAK => {
                 reader.finish()?;
                 Ok(YieldReply::Break)
@@ -201,7 +204,7 @@ mod tests {
     #[test]
     fn every_live_yield_arm_round_trips() -> Result<(), EncodeError> {
         let arms = [
-            YieldReply::Ok(vec![0xa4]),
+            YieldReply::Ok(OkValue::of(vec![0xa4], 0)),
             YieldReply::Break,
             YieldReply::Error(ErrorRecord {
                 name: "LocalJumpError".into(),
@@ -213,10 +216,25 @@ mod tests {
         for arm in arms {
             let encoded = yield_encoded(&arm)?;
             assert_eq!(
-                YieldReply::decode(&encoded),
+                YieldReply::decode(encoded),
                 Ok(arm),
                 "every live Yield Reply arm must survive a host encode and decode"
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_ok_yield_reply_reads_its_value_where_it_arrived() -> Result<(), DecodeError> {
+        let message = vec![tag::OK, 0x2a, 0x2b];
+        let arrived = message.as_ptr();
+        match YieldReply::decode(message)? {
+            YieldReply::Ok(value) => assert_eq!(
+                value.as_ptr(),
+                arrived.wrapping_add(1),
+                "a block's value must be read in the Yield Reply it arrived in, not a copy"
+            ),
+            other => panic!("expected the ok arm, got {other:?}"),
         }
         Ok(())
     }
@@ -226,7 +244,7 @@ mod tests {
     fn an_unknown_yield_tag_is_refused() {
         for tag in [0x03, 0x11, 0x7f] {
             assert!(
-                YieldReply::decode(&[tag]).is_err(),
+                YieldReply::decode(vec![tag]).is_err(),
                 "a Yield Reply tag {tag:#04x} outside the live set must be rejected as a \
                  wire violation"
             );

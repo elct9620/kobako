@@ -64,9 +64,9 @@ mod tests {
         assert_eq!(
             (
                 CallReply::decode(&CallReply::Unsupported(refusal.clone()).encode()?),
-                YieldReply::decode(&YieldReply::Unsupported(refusal.clone()).encode()?),
+                YieldReply::decode(YieldReply::Unsupported(refusal.clone()).encode()?),
                 CompileReply::decode(&CompileReply::Unsupported(refusal.clone()).encode()?),
-                Outcome::decode(&Outcome::Unsupported(refusal.clone()).encode()?),
+                Outcome::decode(Outcome::Unsupported(refusal.clone()).encode()?),
             ),
             (
                 Ok(CallReply::Unsupported(refusal.clone())),
