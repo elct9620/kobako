@@ -156,4 +156,24 @@ mod tests {
              bytecode per source snippet"
         );
     }
+
+    #[test]
+    fn bytecode_is_replayed_only_while_the_preamble_it_makes_fits_the_cap() {
+        let preamble = one_source();
+        // The replay Preamble at exactly the cap, written out to be sure.
+        let mut written = preamble.clone();
+        written.snippets.entries[1] = Snippet::Bytecode { body: Vec::new() };
+        let largest = kobako_transport::abi::MAX_MESSAGE_LEN - written.encode().unwrap().len();
+        let answer = |len: usize| CompileReply::Ok(vec![vec![0; len]]);
+
+        assert_eq!(
+            [
+                compiled_bytecodes(&preamble, answer(largest)).map(|bytecodes| bytecodes[0].len()),
+                compiled_bytecodes(&preamble, answer(largest + 1)).map(|bytecodes| bytecodes[0].len()),
+            ],
+            [Some(largest), None],
+            "bytecode through Driver#compile must be replayed when the Preamble it makes is at the \
+             16 MiB cap, and refused one byte past it"
+        );
+    }
 }
