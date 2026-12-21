@@ -565,12 +565,35 @@ impl Outcome<OkMessage> {
 ## `OkMessage`
 
 An answer's message on its ok arm: the tag, then the value a Codec writes after
-it. The value is written once. It reads as the value's bytes. Bytes a side does
-not own make one by a single copy, as a frontend's answer does.
+it. The value is written once.
 
 ```rust
 pub struct OkMessage {}
-impl From<&[u8]> for OkMessage {}
+```
+
+## `OkMessage::from`
+
+Bytes held elsewhere make one by a single copy, as a Rust Receiver answers with
+bytes it already holds.
+
+```rust
+impl From<&[u8]> for OkMessage {
+    fn from(value: &[u8]) -> Self {}
+}
+```
+
+## `OkMessage::deref`
+
+It reads as the value's bytes, as kobako's trace records a result.
+
+| Attribute | Value |
+| --- | --- |
+| internal | yes |
+
+```rust
+impl std::ops::Deref for OkMessage {
+    fn deref(&self) -> &[u8] {}
+}
 ```
 
 ## `OkMessage::write`

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox_with;
 use kobako::trace::{Key, Phase, Value};
-use kobako::{ArgumentKind, Error, Fault, FaultKind, Handles, Options, Receiver, Sandbox, Yielder};
+use kobako::{
+    ArgumentKind, Error, Fault, FaultKind, Handles, OkMessage, Options, Receiver, Sandbox, Yielder,
+};
 
 /// A service that fails every call, as a Rust service fails: with a `Fault`.
 struct Refuses;
@@ -21,7 +23,7 @@ impl Receiver for Refuses {
         _payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         Err(Fault::new(FaultKind::Runtime, "no such key"))
     }
 }
@@ -63,8 +65,8 @@ impl Receiver for AnswersPastTheCap {
         _payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
-        Ok(vec![0xc0; (16 << 20) + 1])
+    ) -> Result<OkMessage, Fault> {
+        Ok(OkMessage::from(&vec![0xc0; (16 << 20) + 1][..]))
     }
 }
 
@@ -182,11 +184,11 @@ impl Receiver for YieldsOnce {
         _payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         block
             .call_payload(&host_schema::encode(&Plain::List(Vec::new())))
-            .map(|value| value.to_vec())
+            .map(|value| OkMessage::from(&*value))
             .map_err(Fault::from)
     }
 }
@@ -287,10 +289,10 @@ impl Receiver for GoesOn {
         _payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         let _ = block.call_payload(&host_schema::encode(&Plain::List(Vec::new())));
-        Ok(host_schema::encode(&Plain::Nil))
+        Ok(OkMessage::from(&host_schema::encode(&Plain::Nil)[..]))
     }
 }
 
@@ -328,7 +330,7 @@ impl Receiver for FailsOnItsOwn {
         _payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         let _ = block.call_payload(&host_schema::encode(&Plain::List(Vec::new())));
         Err(Fault::new(FaultKind::Runtime, "own failure"))

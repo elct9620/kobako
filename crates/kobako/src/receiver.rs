@@ -1,9 +1,10 @@
 //! The Receiver seam: the host object a guest dispatch resolves its
 //! target to — a bound constant's path or a capability Handle.
 //!
-//! A `Receiver` answers the guest's dispatches with payload bytes or a
-//! `Fault` — the three refusal kinds the dispatch contract lets a Service
-//! surface. What those bytes mean is the Receiver's own choice of schema;
+//! A `Receiver` answers the guest's dispatches with payload bytes, written
+//! into an `OkMessage`, or a `Fault` — the three refusal kinds the dispatch
+//! contract lets a Service surface. What those bytes mean is the
+//! Receiver's own choice of schema;
 //! `msgpack::ValueReceiver` is the path for the default MessagePack one,
 //! reaching this seam through its own `into_receiver`.
 
@@ -23,6 +24,12 @@ use crate::yielder::Yielder;
 /// ambient `send` / `instance_eval` surface, so an unrouted name simply
 /// does not exist.
 pub use kobako_transport::envelope::{Fault, FaultKind};
+
+/// The answer a dispatch comes back with: the message its value is
+/// written into, so the value is framed where it was written rather
+/// than copied in after. `OkMessage::write` hands a codec the message
+/// to write after; `OkMessage::from` copies in bytes held elsewhere.
+pub use kobako_transport::envelope::OkMessage;
 
 /// The host object a dispatch runs the Call's method on, reached
 /// as `MyService::KV` or through a capability Handle.
@@ -66,7 +73,7 @@ pub trait Receiver: Any + Send + Sync {
         payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault>;
+    ) -> Result<OkMessage, Fault>;
 
     /// Opt-in least-privilege narrowing of the guest-reachable method
     /// surface: a `false` answer rejects the dispatch as `undefined`
@@ -92,7 +99,7 @@ impl Receiver for AnswersNothing {
         _payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
-        Ok(Vec::new())
+    ) -> Result<OkMessage, Fault> {
+        Ok(OkMessage::from(&[][..]))
     }
 }

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::dispatch::{Answer as DispatchAnswer, DispatchHandler, Exception};
 use kobako_runtime::yielder::Yielder as RawYielder;
-use kobako_transport::envelope::{Call, CallReply, OkMessage, Target};
+use kobako_transport::envelope::{Call, CallReply, Target};
 
 use crate::catalog::Catalog;
 use crate::error::exception_of_trap;
@@ -77,7 +77,7 @@ impl CatalogHandler {
         // answers as it returned, and one that fails on its own fails as
         // that.
         match result {
-            Ok(body) => DispatchAnswer::new(CallReply::Ok(OkMessage::from(&body[..]))),
+            Ok(message) => DispatchAnswer::new(CallReply::Ok(message)),
             Err(fault) => match block.as_ref().and_then(|block| block.trap_of(&fault)) {
                 Some(trap) => {
                     DispatchAnswer::with_exception(CallReply::Fault(fault), exception_of_trap(trap))
@@ -144,7 +144,9 @@ fn fault_answer(fault: Fault) -> DispatchAnswer {
 mod tests {
     use crate::msgpack::{Arguments, Value};
     use kobako_codec::msgpack::{from_slice, to_vec, MAX_NESTING_DEPTH};
-    use kobako_transport::envelope::{DowncallMessage, ErrorRecord, OkValue, YieldReply};
+    use kobako_transport::envelope::{
+        DowncallMessage, ErrorRecord, OkMessage, OkValue, YieldReply,
+    };
 
     use crate::msgpack::ValueReceiver;
     use crate::yielder::{RepliesFromScript, YieldError};
@@ -730,6 +732,51 @@ mod tests {
             "block",
             "a propagated block failure must fold into the block fault envelope, so the guest \
              continues its own exception rather than hearing that a Service failed"
+        );
+    }
+
+    /// Answers with a message whose value's address it keeps.
+    #[derive(Default)]
+    struct KeepsItsAnswer(std::sync::Mutex<usize>);
+
+    impl Receiver for KeepsItsAnswer {
+        fn call(
+            &self,
+            _method: &str,
+            _payload: &[u8],
+            _block: Option<&mut Yielder<'_>>,
+            _handles: &Handles<'_>,
+        ) -> Result<OkMessage, Fault> {
+            let message = OkMessage::from(&[0xc0][..]);
+            *self.0.lock().expect("never poisoned") = message.as_ptr() as usize;
+            Ok(message)
+        }
+    }
+
+    #[test]
+    fn a_receivers_answer_is_sent_in_the_message_it_wrote() {
+        let receiver = Arc::new(KeepsItsAnswer::default());
+        let mut catalog = Catalog::default();
+        catalog
+            .bind("MyService::Keeps", receiver.clone())
+            .expect("a constant path binds");
+        let handler = CatalogHandler::new(Arc::new(catalog), Arc::default(), Vec::new());
+        let call = Call {
+            target: Target::Path("MyService::Keeps"),
+            method: "answer",
+            block_given: false,
+            payload: &[],
+        };
+
+        let answered = handler.answer(&call, &mut PanicsOnYield);
+
+        let CallReply::Ok(message) = answered.reply else {
+            panic!("a Receiver answering Ok must reply on the ok arm");
+        };
+        assert_eq!(
+            message.as_ptr() as usize,
+            *receiver.0.lock().expect("never poisoned"),
+            "a Receiver's answer must reach the reply in the message it wrote, not a copy of it"
         );
     }
 }

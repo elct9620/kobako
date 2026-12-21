@@ -353,8 +353,16 @@ impl Sandbox {
         }
         let (catalog, handles) = self.begin_invocation()?;
         let overrides = collect_overrides(&catalog, overrides)?;
-        let payload = payload.encode(&handles)?;
-        let entry = Entry::run(target, |message| message.extend_from_slice(&payload))?;
+        let mut unwritten = None;
+        let entry = Entry::run(target, |message| {
+            match payload.write(&handles, std::mem::take(message)) {
+                Ok(written) => *message = written,
+                Err(err) => unwritten = Some(err),
+            }
+        })?;
+        if let Some(err) = unwritten {
+            return Err(err);
+        }
         self.invoke(catalog, handles, entry, overrides)
     }
 

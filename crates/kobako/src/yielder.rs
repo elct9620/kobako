@@ -90,7 +90,7 @@ impl From<YieldError> for Fault {
 /// ```compile_fail
 /// use std::cell::RefCell;
 ///
-/// use kobako::{Fault, Handles, Receiver, Yielder};
+/// use kobako::{Fault, Handles, OkMessage, Receiver, Yielder};
 ///
 /// thread_local! {
 ///     static KEPT: RefCell<Option<&'static mut Yielder<'static>>> = const { RefCell::new(None) };
@@ -105,9 +105,9 @@ impl From<YieldError> for Fault {
 ///         _payload: &[u8],
 ///         block: Option<&mut Yielder<'_>>,
 ///         _handles: &Handles<'_>,
-///     ) -> Result<Vec<u8>, Fault> {
+///     ) -> Result<OkMessage, Fault> {
 ///         KEPT.with(|kept| *kept.borrow_mut() = block);
-///         Ok(Vec::new())
+///         Ok(OkMessage::from(&[][..]))
 ///     }
 /// }
 /// ```
@@ -138,8 +138,18 @@ impl<'y> Yielder<'y> {
     /// whatever the receiver returns. A later call still runs the block,
     /// as a yield from a Ruby `ensure` does.
     pub fn call_payload(&mut self, args: &[u8]) -> Result<OkValue, YieldError> {
-        let request =
-            DowncallMessage::yield_to(self.raw.frame(), |message| message.extend_from_slice(args));
+        let request = self.request(|message| message.extend_from_slice(args));
+        self.send(request)
+    }
+
+    /// The request that runs the guest block with the arguments `args`
+    /// writes after what the message already holds.
+    pub(crate) fn request(&self, args: impl FnOnce(&mut Vec<u8>)) -> DowncallMessage {
+        DowncallMessage::yield_to(self.raw.frame(), args)
+    }
+
+    /// Run the guest block once with `request`.
+    pub(crate) fn send(&mut self, request: DowncallMessage) -> Result<OkValue, YieldError> {
         let reply = self.raw.yield_to_block(request).map_err(|trap| {
             let error = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
             self.trap = Some((trap, Fault::from(error.clone())));

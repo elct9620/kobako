@@ -18,7 +18,9 @@
 use std::sync::{Arc, Mutex};
 
 use kobako::handles::DetachedHandles;
-use kobako::{Error, Execution, Fault, FaultKind, Handles, Receiver, RunPayload, Yielder};
+use kobako::{
+    Error, Execution, Fault, FaultKind, Handles, OkMessage, Receiver, RunPayload, Yielder,
+};
 
 use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox;
@@ -54,7 +56,7 @@ impl Receiver for EchoesBytes {
         payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         self.seen
             .lock()
             .expect("never poisoned")
@@ -62,7 +64,7 @@ impl Receiver for EchoesBytes {
         let args = host_schema::positional(payload)
             .map_err(|err| Fault::new(FaultKind::Runtime, format!("unreadable payload: {err}")))?;
         let answer = args.first().cloned().unwrap_or(Plain::Nil);
-        Ok(host_schema::encode(&answer))
+        Ok(OkMessage::from(&host_schema::encode(&answer)[..]))
     }
 }
 
@@ -163,13 +165,13 @@ impl Receiver for YieldsBytes {
         _payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         let args = host_schema::encode(&Plain::List(vec![Plain::Int(20)]));
         let answered = block
             .call_payload(&args)
             .map_err(|err| Fault::new(FaultKind::Runtime, format!("yield failed: {err}")))?;
-        Ok(answered.to_vec())
+        Ok(OkMessage::from(&*answered))
     }
 }
 
@@ -184,7 +186,7 @@ impl Receiver for FailsToYield {
         _payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         Err(kobako::YieldError::Unsupported(
             "the Sandbox runtime does not support yielding to a block".to_string(),
         )
@@ -249,11 +251,12 @@ fn a_built_run_payload_past_the_handle_ceiling_fails_the_run_before_the_guest_st
 
     let result = sandbox.run(
         "Echo",
-        RunPayload::from_fn(move |handles| {
+        RunPayload::from_fn(move |handles, mut message| {
             for _ in 0..=1_000_000 {
                 handles.alloc(object.clone())?;
             }
-            Ok(run_args(Plain::Nil))
+            message.extend_from_slice(&run_args(Plain::Nil));
+            Ok(message)
         }),
     );
 

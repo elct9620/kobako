@@ -444,22 +444,24 @@ pub struct RunPayload {}
 
 ## `RunPayload::from_bytes`
 
-A payload that is already complete.
+A payload that is already complete, owned or borrowed. It is copied once into
+the message that carries it.
 
 ```rust
 impl<'a> RunPayload<'a> {
-    pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Self {}
+    pub fn from_bytes(bytes: impl Into<Cow<'a, [u8]>>) -> Self {}
 }
 ```
 
 ## `RunPayload::from_fn`
 
 A payload finished once the invocation's Handle table exists, so it can carry
-host objects.
+host objects. The builder writes it after what the message it is handed holds,
+then returns that message.
 
 ```rust
 impl<'a> RunPayload<'a> {
-    pub fn from_fn(build: impl FnOnce(&Handles<'_>) -> Result<Vec<u8>, Error> + 'a) -> Self {}
+    pub fn from_fn(build: impl FnOnce(&Handles<'_>, Vec<u8>) -> Result<Vec<u8>, Error> + 'a) -> Self {}
 }
 ```
 
@@ -561,11 +563,12 @@ pub trait Receiver {}
 
 ## `Receiver::call`
 
-Answer one method call from the guest, with the block that rode along.
+Answer one method call from the guest, with the block that rode along. The
+answer is the message its value was written into, so it is sent uncopied.
 
 ```rust
 pub trait Receiver {
-    fn call(&self, method: &str, payload: &[u8], block: Option<&mut Yielder<'_>>, handles: &Handles<'_>) -> Result<Vec<u8>, Fault>;
+    fn call(&self, method: &str, payload: &[u8], block: Option<&mut Yielder<'_>>, handles: &Handles<'_>) -> Result<OkMessage, Fault>;
 }
 ```
 
