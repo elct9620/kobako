@@ -463,6 +463,7 @@ pub struct OkMessage {}
 ## `OkMessage::write`
 
 Hand `value` a message holding only the ok tag, and keep what it writes after it.
+The tag is set again afterwards, so a Codec decides the value and never the arm.
 
 ```rust
 impl OkMessage {
