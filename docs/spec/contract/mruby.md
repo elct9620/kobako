@@ -125,12 +125,12 @@ pub trait PayloadCodec {}
 
 ## `PayloadCodec::encode_value`
 
-Write a value for the Outcome's ok arm and a Yield Reply's body. Every Codec
-owes it.
+Write a value for the Outcome's ok arm and a Yield Reply's body, after the bytes
+the message already holds. Every Codec owes it.
 
 ```rust
 pub trait PayloadCodec {
-    fn encode_value(kobako: &Kobako, value: beni::Value) -> Result<Vec<u8>, CodecError>;
+    fn encode_value(kobako: &Kobako, value: beni::Value, message: Vec<u8>) -> Result<Vec<u8>, CodecError>;
 }
 ```
 
@@ -208,7 +208,7 @@ Send a Call to the host and wait for its Reply. Keep the method's block
 reachable by the host's yields while the Call is out.
 
 ```rust
-pub fn dispatch(target: Target<'_>, method: &str, block: Option<Proc>, payload: &[u8]) -> Result<Vec<u8>, DispatchError> {}
+pub fn dispatch(target: Target<'_>, method: &str, block: Option<Proc>, payload: &[u8]) -> Result<ReplyValue, DispatchError> {}
 ```
 
 ## `MrbGuest`
@@ -247,7 +247,7 @@ The flow that runs one invocation of a script and answers with its Outcome.
 
 ```rust
 pub trait MrbGuest {
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome;
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage>;
 }
 ```
 
@@ -257,7 +257,7 @@ The flow that calls the Entrypoint the host's Run names and answers with its Out
 
 ```rust
 pub trait MrbGuest {
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome;
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage>;
 }
 ```
 
@@ -267,7 +267,7 @@ The flow that runs the guest as a process from its WASI arguments and answers wi
 
 ```rust
 pub trait MrbGuest {
-    fn main(preamble: Preamble) -> Outcome;
+    fn main(preamble: Preamble) -> Outcome<OkMessage>;
 }
 ```
 
@@ -277,7 +277,7 @@ The flow that re-enters the guest to run the block of the open Call `frame` name
 
 ```rust
 pub trait MrbGuest {
-    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply;
+    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply<OkMessage>;
 }
 ```
 

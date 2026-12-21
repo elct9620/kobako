@@ -28,14 +28,16 @@ mod msgpack;
 mod refusal;
 mod runtime;
 
-pub use call::{dispatch, DispatchError, Target};
+pub use call::{dispatch, DispatchError, ReplyValue, Target};
 pub use codec::{Arguments, CodecError, PayloadCodec};
 #[cfg(feature = "msgpack")]
 pub use msgpack::MsgpackCodec;
 pub use runtime::{InstallError, Kobako};
 
 use beni::{Error, Mrb};
-use kobako_transport::envelope::{CompileReply, Flag, Outcome, Preamble, Run, YieldReply};
+use kobako_transport::envelope::{
+    CompileReply, Flag, OkMessage, Outcome, Preamble, Run, YieldReply,
+};
 
 /// The assembled mruby guest as a template: implement `init_gems`
 /// and inherit the provided flows.
@@ -69,7 +71,7 @@ pub trait MrbGuest {
 
     /// The `eval` operation — runs one-shot user source and answers with
     /// its Outcome.
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage>
     where
         Self: Sized,
     {
@@ -78,7 +80,7 @@ pub trait MrbGuest {
 
     /// The `run` operation — calls the entrypoint the host's Run names
     /// and answers with its Outcome.
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage>
     where
         Self: Sized,
     {
@@ -87,7 +89,7 @@ pub trait MrbGuest {
 
     /// The `yield` operation — host-initiated re-entry into the block of
     /// the open Call `frame` counts to.
-    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply
+    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply<OkMessage>
     where
         Self: Sized,
     {
@@ -106,7 +108,7 @@ pub trait MrbGuest {
 
     /// The `main` operation — runs the guest as a process from the
     /// arguments WASI hands it, answering its exit status.
-    fn main(preamble: Preamble) -> Outcome
+    fn main(preamble: Preamble) -> Outcome<OkMessage>
     where
         Self: Sized,
     {

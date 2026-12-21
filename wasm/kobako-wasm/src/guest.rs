@@ -6,7 +6,7 @@
 //! + `kobako-io`.
 
 use beni::{Error, Mrb};
-use kobako_core::{CompileReply, Flag, Outcome, Preamble, Run, YieldReply};
+use kobako_core::{CompileReply, Flag, OkMessage, Outcome, Preamble, Run, YieldReply};
 
 /// The bundled mruby guest behind `data/kobako.wasm`.
 pub(crate) struct KobakoGuest;
@@ -52,15 +52,15 @@ impl kobako_mruby::MrbGuest for KobakoGuest {
 // overriding a flow would mean implementing it in place of the
 // forward.
 impl kobako_core::Guest for KobakoGuest {
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome {
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage> {
         <KobakoGuest as kobako_mruby::MrbGuest>::eval(preamble, source)
     }
 
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome {
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> {
         <KobakoGuest as kobako_mruby::MrbGuest>::run(preamble, run)
     }
 
-    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
+    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
         <KobakoGuest as kobako_mruby::MrbGuest>::yield_to_block(frame, args)
     }
 
@@ -68,7 +68,7 @@ impl kobako_core::Guest for KobakoGuest {
         <KobakoGuest as kobako_mruby::MrbGuest>::compile(preamble)
     }
 
-    fn main(preamble: Preamble) -> Outcome {
+    fn main(preamble: Preamble) -> Outcome<OkMessage> {
         <KobakoGuest as kobako_mruby::MrbGuest>::main(preamble)
     }
 }

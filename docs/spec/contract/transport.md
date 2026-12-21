@@ -13,6 +13,7 @@ them.
 - `crates/kobako-transport/src/envelope/compile_reply.rs`
 - `crates/kobako-transport/src/envelope/error_record.rs`
 - `crates/kobako-transport/src/envelope/fault.rs`
+- `crates/kobako-transport/src/envelope/ok_message.rs`
 - `crates/kobako-transport/src/envelope/outcome.rs`
 - `crates/kobako-transport/src/envelope/preamble.rs`
 - `crates/kobako-transport/src/envelope/reply.rs`
@@ -288,18 +289,19 @@ impl Unsupported {
 ## `CallReply`
 
 The host's answer to a Call: a value, a Fault, a break, or that it does not serve it.
+The value is owned bytes by default, or a borrow of the Envelope it was read from.
 
 ```rust
-pub enum CallReply {}
+pub enum CallReply<B = Vec<u8>> {}
 ```
 
 ## `CallReply::decode`
 
-Read a Reply from its Envelope.
+Read a Reply from its Envelope, borrowing its value rather than copying it.
 
 ```rust
-impl CallReply {
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {}
+impl<'a> CallReply<&'a [u8]> {
+    pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {}
 }
 ```
 
@@ -315,10 +317,11 @@ impl CallReply {
 
 ## `YieldReply`
 
-How one yield into the block ended.
+How one yield into the block ended. The value is owned bytes where a side reads
+the answer, and an `OkMessage` where a guest writes one.
 
 ```rust
-pub enum YieldReply {}
+pub enum YieldReply<V = Vec<u8>> {}
 ```
 
 ## `YieldReply::decode`
@@ -333,11 +336,12 @@ impl YieldReply {
 
 ## `YieldReply::encode`
 
-Write a yield's answer into its Envelope.
+Write a yield's answer into its Envelope, keeping the message its value was
+written into.
 
 ```rust
-impl YieldReply {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
+impl YieldReply<OkMessage> {
+    pub fn encode(self) -> Result<Vec<u8>, EncodeError> {}
 }
 ```
 
@@ -419,9 +423,11 @@ impl FaultKind {
 ## `Outcome`
 
 How an invocation ended: its value, a Panic, or that the guest does not serve it.
+The value is owned bytes where a side reads the Outcome, and an `OkMessage` where
+a guest writes one.
 
 ```rust
-pub enum Outcome {}
+pub enum Outcome<V = Vec<u8>> {}
 ```
 
 ## `Outcome::decode`
@@ -436,11 +442,32 @@ impl Outcome {
 
 ## `Outcome::encode`
 
-Write an Outcome into its Envelope.
+Write an Outcome into its Envelope, keeping the message its value was written
+into.
 
 ```rust
-impl Outcome {
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {}
+impl Outcome<OkMessage> {
+    pub fn encode(self) -> Result<Vec<u8>, EncodeError> {}
+}
+```
+
+## `OkMessage`
+
+An answer's message on its ok arm: the tag, then the value a Codec writes after
+it. The value is written once.
+
+```rust
+pub struct OkMessage {}
+```
+
+## `OkMessage::write`
+
+Hand `value` a message holding only the ok tag, and keep what it writes after it.
+The tag is set again afterwards, so a Codec decides the value and never the arm.
+
+```rust
+impl OkMessage {
+    pub fn write<E>(value: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {}
 }
 ```
 

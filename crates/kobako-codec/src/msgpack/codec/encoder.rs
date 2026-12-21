@@ -21,7 +21,17 @@ impl Encoder {
     pub fn into_bytes(self) -> Vec<u8> {
         self.buf
     }
+}
 
+/// A writer that writes after the bytes it is given, so a value lands in
+/// the message that carries it rather than being copied there.
+impl From<Vec<u8>> for Encoder {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self { buf: bytes }
+    }
+}
+
+impl Encoder {
     // One value at a time, for an endpoint that writes its own objects
     // straight to the bytes. Such a caller owns the nesting bound and writes
     // exactly as many values as each length it declares. rmp casts a length
@@ -127,6 +137,18 @@ mod tests {
     fn encoder_starts_empty() {
         let enc = Encoder::new();
         assert!(enc.into_bytes().is_empty());
+    }
+
+    #[test]
+    fn an_encoder_given_bytes_writes_after_them() -> Result<(), Error> {
+        let mut enc = Encoder::from(vec![0x10]);
+        enc.write_nil()?;
+        assert_eq!(
+            enc.into_bytes(),
+            [0x10, 0xc0],
+            "an Encoder built from bytes must keep them and write each value after them"
+        );
+        Ok(())
     }
 
     // @behavior WP-085

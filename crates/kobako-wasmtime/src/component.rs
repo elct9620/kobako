@@ -14,6 +14,8 @@
 //! downcall that fails ends as `DowncallError::Trapped`, and only an answer
 //! past the cap as `DowncallError::Unread`.
 
+use std::sync::Arc;
+
 use wasmtime::component::{Func, Linker, WasmList};
 use wasmtime::{AsContextMut, StoreContextMut};
 
@@ -53,12 +55,11 @@ pub(crate) fn linker() -> Result<Linker<Invocation>, SetupError> {
     .map_err(bridge)?;
     host.func_wrap(
         PREAMBLE,
-        |mut store: StoreContextMut<'_, Invocation>, (): ()| -> wasmtime::Result<(Vec<u8>,)> {
+        |mut store: StoreContextMut<'_, Invocation>, (): ()| -> wasmtime::Result<(Arc<[u8]>,)> {
             let preamble = store.data().preamble();
-            let handed =
-                endpoint::hand_preamble(&mut ComponentGuest(store.as_context_mut()), &preamble)
-                    .map_err(to_import_error)?;
-            Ok((handed.to_vec(),))
+            endpoint::hand_preamble(&mut ComponentGuest(store.as_context_mut()), &preamble)
+                .map_err(to_import_error)?;
+            Ok((preamble,))
         },
     )
     .map_err(bridge)?;

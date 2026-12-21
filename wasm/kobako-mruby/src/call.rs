@@ -16,7 +16,7 @@
 use beni::Proc;
 use kobako_core::proxy;
 
-pub use kobako_core::DispatchError;
+pub use kobako_core::{DispatchError, ReplyValue};
 pub use kobako_transport::envelope::Target;
 
 use crate::runtime::block_stack::BlockFrame;
@@ -37,7 +37,7 @@ pub fn dispatch(
     method: &str,
     block: Option<Proc>,
     payload: &[u8],
-) -> Result<Vec<u8>, DispatchError> {
+) -> Result<ReplyValue, DispatchError> {
     let frame = BlockFrame::park(block);
     let answer = proxy::dispatch(target, method, frame.block_given(), payload);
     drop(frame);

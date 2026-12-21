@@ -69,6 +69,35 @@ impl std::fmt::Display for DispatchError {
 
 impl std::error::Error for DispatchError {}
 
+/// The bytes a Reply arrives in: inside a Guest Binary, the list the host
+/// wrote into this instance; elsewhere, the loopback's answer.
+#[cfg(target_arch = "wasm32")]
+type ReplyBytes = crate::abi::HostList;
+#[cfg(not(target_arch = "wasm32"))]
+type ReplyBytes = Vec<u8>;
+
+/// The value a Call came back with, still codec-encoded. It is read where
+/// the Reply arrived, so a guest holds a large value once, and the Reply is
+/// given back when this is dropped.
+pub struct ReplyValue {
+    reply: ReplyBytes,
+    start: usize,
+}
+
+impl std::ops::Deref for ReplyValue {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.reply[self.start..]
+    }
+}
+
+impl std::fmt::Debug for ReplyValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ReplyValue").field(&&**self).finish()
+    }
+}
+
 // ---------------------------------------------------------------------
 // Full transport round-trip with loopback hook for host-target tests.
 // ---------------------------------------------------------------------
@@ -104,20 +133,23 @@ pub fn dispatch(
     method: &str,
     block_given: bool,
     payload: &[u8],
-) -> Result<Vec<u8>, DispatchError> {
+) -> Result<ReplyValue, DispatchError> {
     let call = Call {
         target,
         method,
         block_given,
         payload,
     };
-    let reply_bytes = host_call(&framed(Upcall::Call(call).encode()))?;
-    match CallReply::decode(&reply_bytes)? {
-        CallReply::Ok(body) => Ok(body),
-        CallReply::Fault(fault) => Err(DispatchError::Fault(fault)),
-        CallReply::Break => Err(DispatchError::Break),
-        CallReply::Unsupported(refusal) => Err(DispatchError::Unsupported(refusal)),
-    }
+    let reply = host_call(&framed(Upcall::Call(call).encode()))?;
+    // The value is the Reply's tail, so it starts where the bytes before
+    // it end.
+    let start = match CallReply::decode(&reply)? {
+        CallReply::Ok(value) => reply.len() - value.len(),
+        CallReply::Fault(fault) => return Err(DispatchError::Fault(fault)),
+        CallReply::Break => return Err(DispatchError::Break),
+        CallReply::Unsupported(refusal) => return Err(DispatchError::Unsupported(refusal)),
+    };
+    Ok(ReplyValue { reply, start })
 }
 
 thread_local! {
@@ -156,7 +188,7 @@ pub fn exit_span(exit: SpanExit<'_>) {
 // ---------------------------------------------------------------------
 
 #[cfg(target_arch = "wasm32")]
-fn host_call(req_bytes: &[u8]) -> Result<Vec<u8>, DispatchError> {
+fn host_call(req_bytes: &[u8]) -> Result<crate::abi::HostList, DispatchError> {
     // On wasm32, pass the request by its current linear-memory address
     // and call the host import. The host reads `[req_ptr, req_ptr+len)`
     // out of our memory, writes the Reply into room it took from
@@ -240,8 +272,8 @@ mod tests {
         clear_loopback();
 
         assert_eq!(
-            out,
-            Ok(OPAQUE.to_vec()),
+            out.as_deref(),
+            Ok(OPAQUE),
             "a Reply on its ok arm through dispatch must hand back the body no schema read"
         );
 
@@ -293,8 +325,8 @@ mod tests {
         clear_loopback();
 
         assert_eq!(
-            out,
-            Err(DispatchError::Fault(fault)),
+            out.err(),
+            Some(DispatchError::Fault(fault)),
             "a Reply on its fault arm must surface the Fault the envelope typed, so a guest \
              reads a refusal without reaching a payload codec"
         );

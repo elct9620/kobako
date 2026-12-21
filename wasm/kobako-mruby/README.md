@@ -59,7 +59,7 @@ since the hooks take its `Mrb` and `Error` types.
 
 ```rust
 use beni::{Error, Mrb};
-use kobako_core::{CompileReply, Outcome, Preamble, Run, YieldReply};
+use kobako_core::{CompileReply, OkMessage, Outcome, Preamble, Run, YieldReply};
 
 struct MyGuest;
 
@@ -77,15 +77,15 @@ impl kobako_mruby::MrbGuest for MyGuest {
 }
 
 impl kobako_core::Guest for MyGuest {
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome {
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage> {
         <MyGuest as kobako_mruby::MrbGuest>::eval(preamble, source)
     }
 
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome {
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> {
         <MyGuest as kobako_mruby::MrbGuest>::run(preamble, run)
     }
 
-    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
+    fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
         <MyGuest as kobako_mruby::MrbGuest>::yield_to_block(frame, args)
     }
 

@@ -48,9 +48,14 @@ impl Refusal {
 }
 
 impl Kobako {
-    /// Encode one guest value as a sole payload value.
-    pub(crate) fn encode_value(&self, value: Value) -> Result<Vec<u8>, CodecError> {
-        let mut encoder = Encoder::new();
+    /// Encode one guest value as a sole payload value, after the bytes
+    /// `message` holds.
+    pub(crate) fn encode_value(
+        &self,
+        value: Value,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>, CodecError> {
+        let mut encoder = Encoder::from(message);
         self.write_at(&mut encoder, value, 0)
             .map_err(|refusal| refusal.into_codec_error(self, value))?;
         Ok(encoder.into_bytes())

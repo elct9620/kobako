@@ -63,8 +63,12 @@ impl PayloadCodec for MsgpackCodec {
         })
     }
 
-    fn encode_value(kobako: &Kobako, value: Value) -> Result<Vec<u8>, CodecError> {
-        kobako.encode_value(value)
+    fn encode_value(
+        kobako: &Kobako,
+        value: Value,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>, CodecError> {
+        kobako.encode_value(value, message)
     }
 
     fn decode_reply_value(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {

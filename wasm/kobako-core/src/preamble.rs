@@ -16,7 +16,7 @@ pub(crate) fn read_preamble() -> Result<Preamble, Panic> {
 
 /// The bytes the host hands over through its `preamble` import.
 #[cfg(target_arch = "wasm32")]
-fn take_preamble() -> Vec<u8> {
+fn take_preamble() -> crate::abi::HostList {
     let mut area = [0u32; 2];
     // SAFETY: the import writes the two u32 of `area`, which this frame
     // owns, and names a list it wrote into this instance.

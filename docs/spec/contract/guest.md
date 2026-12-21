@@ -23,10 +23,11 @@ pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {}
 ## `return_reply`
 
 Return an encoded Reply to the host. The address returned is a return area
-holding the Reply's place and length.
+holding the Reply's place and length. A Reply handed over as owned bytes is
+kept as it is, not copied.
 
 ```rust
-pub fn return_reply(bytes: &[u8]) -> u32 {}
+pub fn return_reply(reply: impl Into<Box<[u8]>>) -> u32 {}
 ```
 
 ## `run_ctors_once`
@@ -72,7 +73,7 @@ Run one invocation of a script and answer with its Outcome.
 
 ```rust
 pub trait Guest {
-    fn eval(preamble: Preamble, source: &[u8]) -> Outcome;
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage>;
 }
 ```
 
@@ -82,7 +83,7 @@ Call the Entrypoint the host's Run names and answer with its Outcome.
 
 ```rust
 pub trait Guest {
-    fn run(preamble: Preamble, run: Run<'_>) -> Outcome;
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage>;
 }
 ```
 
@@ -92,7 +93,7 @@ Re-enter the guest to run the block of the open Call `frame` names, answering wi
 
 ```rust
 pub trait Guest {
-    fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply;
+    fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply<OkMessage>;
 }
 ```
 
@@ -114,7 +115,7 @@ carries the exit status on the ok arm. The default answers as unsupported.
 
 ```rust
 pub trait Guest {
-    fn main(_preamble: Preamble) -> Outcome;
+    fn main(_preamble: Preamble) -> Outcome<OkMessage>;
 }
 ```
 
@@ -125,6 +126,15 @@ a host that does not serve it, or an unfinished exchange.
 
 ```rust
 pub enum DispatchError {}
+```
+
+## `ReplyValue`
+
+The value a Call came back with, still codec-encoded. It is read where the host
+wrote it and given back once dropped.
+
+```rust
+pub struct ReplyValue {}
 ```
 
 ## `realloc`
