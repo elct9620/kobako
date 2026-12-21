@@ -156,7 +156,7 @@ pub fn exit_span(exit: SpanExit<'_>) {
 // ---------------------------------------------------------------------
 
 #[cfg(target_arch = "wasm32")]
-fn host_call(req_bytes: &[u8]) -> Result<Vec<u8>, DispatchError> {
+fn host_call(req_bytes: &[u8]) -> Result<crate::abi::HostList, DispatchError> {
     // On wasm32, pass the request by its current linear-memory address
     // and call the host import. The host reads `[req_ptr, req_ptr+len)`
     // out of our memory, writes the Reply into room it took from

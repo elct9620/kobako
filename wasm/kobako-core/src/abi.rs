@@ -46,23 +46,47 @@ macro_rules! host_imports {
 #[cfg(target_arch = "wasm32")]
 kobako_transport::abi_name!(host => host_imports);
 
-/// The `(ptr, len)` a host names in a return area, as the bytes it holds.
-/// An empty list names nothing to read.
+/// A list the host wrote into this instance and handed over, read where it
+/// stands and freed when dropped, as a Canonical ABI callee owns the lists
+/// it is passed.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct HostList {
+    ptr: u32,
+    len: u32,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl core::ops::Deref for HostList {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        if self.len == 0 {
+            return &[];
+        }
+        // SAFETY: `take_list`'s caller promised `[ptr, ptr + len)` is a list
+        // the host handed over, which only this value frees.
+        unsafe { core::slice::from_raw_parts(self.ptr as *const u8, self.len as usize) }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for HostList {
+    fn drop(&mut self) {
+        // SAFETY: the list came from `cabi_realloc` at the alignment of a
+        // byte, and nothing borrows it past this value.
+        unsafe { dealloc(self.ptr, self.len, 1) };
+    }
+}
+
+/// The list a host names by `(ptr, len)` in a return area. An empty list
+/// names nothing to read.
 ///
 /// # Safety
 ///
 /// The host wrote `area` and promises `[ptr, ptr + len)` is a list it took
-/// from `cabi_realloc` and hands over, which this frees once copied, as a
-/// Canonical ABI callee owns the lists it is passed.
+/// from `cabi_realloc` and hands over.
 #[cfg(target_arch = "wasm32")]
-pub(crate) unsafe fn take_list(area: [u32; 2]) -> Vec<u8> {
+pub(crate) unsafe fn take_list(area: [u32; 2]) -> HostList {
     let [ptr, len] = area;
-    if len == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the caller's promise above.
-    let list = unsafe { core::slice::from_raw_parts(ptr as *const u8, len as usize) }.to_vec();
-    // SAFETY: the caller's promise above, and nothing reads it after the copy.
-    unsafe { dealloc(ptr, len, 1) };
-    list
+    HostList { ptr, len }
 }
