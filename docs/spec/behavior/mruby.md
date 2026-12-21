@@ -284,3 +284,16 @@ A host may keep the guest's compiled snippets and replay them in place of the so
 | Given | a Sandbox over the default Guest Binary at each profile |
 | When | guest code calls `IO.select` with nothing to wait on and a timeout |
 | Then | it answers `nil`, at once at the strongest profile and once the timeout passes at the other. Guest code reads no time either way |
+
+## `MR-028` A snippet whose bytecode would not read back fails the whole compile
+
+| Attribute | Value |
+| --- | --- |
+| refines | `MR-019` |
+| relates | `MR-022`, `S-187` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a snippet that parses, with a string literal of at least 64 KiB once its parts are joined |
+| When | the guest compiles it |
+| Then | the compile fails with no bytecode, so the source keeps replaying |

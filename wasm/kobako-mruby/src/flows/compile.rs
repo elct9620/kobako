@@ -42,7 +42,18 @@ fn compile_source(kobako: &Kobako, name: &str, body: &str) -> Result<Vec<u8>, Pa
     boot::snippet_context(kobako, &filename)?
         .generate_code(body.as_bytes())
         .and_then(|program| program.dump(kobako.mrb(), options))
+        .and_then(|bytecode| reads_back(kobako, bytecode))
         .map_err(|err| load_panic(kobako, &filename, err))
+}
+
+/// `bytecode` once mruby reads it back as a program without running it.
+/// mruby's dump can answer bytecode its own loader refuses, as it does for
+/// a string of 64 KiB or more, whose length the dump writes in 16 bits; a
+/// compile that answered it would fail every replay the source passes.
+fn reads_back(kobako: &Kobako, bytecode: Vec<u8>) -> Result<Vec<u8>, beni::Error> {
+    // SAFETY: `bytecode` is `Proc::dump`'s unmodified output from this
+    // interpreter, and the program read is dropped without running.
+    unsafe { kobako.mrb().read_irep(&bytecode) }.map(|_| bytecode)
 }
 
 #[cfg(test)]
@@ -150,6 +161,21 @@ mod tests {
             ("SyntaxError", true),
             "a snippet that does not parse through compile must fail the whole compile as a \
              SyntaxError naming the snippet"
+        );
+    }
+
+    // @behavior MR-028
+    #[test]
+    fn a_snippet_whose_bytecode_would_not_read_back_fails_the_whole_compile() {
+        let half = "x".repeat(32_768);
+        let joined = format!("P = %q({half}) + %q({half})");
+        let compiled = compile_fresh(&[source("Fine", "1"), source("Joined", &joined)]);
+
+        assert_eq!(
+            compiled.map_err(|failed| failed.error.name),
+            Err("ScriptError".to_string()),
+            "a snippet whose joined string literal reaches 64 KiB must fail the whole compile \
+             as mruby's loader refuses its bytecode, since that bytecode would not replay"
         );
     }
 
