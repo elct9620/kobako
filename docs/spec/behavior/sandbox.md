@@ -3154,3 +3154,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a sandbox whose guest threads each carry a run standing in a service, and a run waiting for one |
 | When | the host app opens a process on it, and then those runs end |
 | Then | `Sandbox#stat(:waiting_runs)` counts the process beside the run. The process ends with status 0 once a guest thread is free |
+
+## `S-316` A sandbox whose registrations pass the cap names them on every invocation
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-068` |
+| relates | `S-312` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose preloaded snippets pass the 16 MiB message cap |
+| When | it is invoked twice, each time with a small argument |
+| Then | each invocation raises a `Kobako::TrapError` before anything runs. The message names the preloaded snippets, bound Services, and flags, not the argument |

@@ -87,6 +87,17 @@ class TestSandboxRunPreflight < Minitest::Test
                  "rescued error inside one, as a guest writing no outcome or an unframeable one traps there"
   end
 
+  # @behavior S-316
+  def test_a_sandbox_whose_registrations_pass_the_cap_names_them_on_every_invocation
+    @fixture_sandbox.preload(code: "# #{"x" * (16 << 20)}", name: :Oversized)
+    raised = Array.new(2) { assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, 1) }.message }
+
+    assert_equal ["Sandbox#run failed: the preloaded snippets, bound Services, and flags exceed the 16 MiB limit"] * 2,
+                 raised,
+                 "a Sandbox whose preloaded snippets pass the 16 MiB message cap must refuse each #run naming " \
+                 "what was registered, not the run's small argument"
+  end
+
   private
 
   def trap_before_running

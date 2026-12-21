@@ -18,6 +18,7 @@ use crate::error::Trap;
 use crate::memcg::MemoryBudget;
 
 pub use cap::TooLarge;
+pub(crate) use cap::OVERSIZED_PREAMBLE_MESSAGE;
 pub use dispatch::{hand_preamble, handle, Calls, ImportEnd};
 pub(crate) use invoke::unframeable;
 pub use invoke::{

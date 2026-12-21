@@ -14,6 +14,11 @@ const _: () = assert!(MAX_MESSAGE_LEN == 16 << 20);
 /// For a payload the host would write past the cap, at any write boundary.
 const OVERSIZED_PAYLOAD_MESSAGE: &str = "payload exceeds the 16 MiB limit";
 
+/// For a Preamble past the cap, named by what a Host App registered into
+/// it, since no argument of the invocation it fails is too large.
+pub(crate) const OVERSIZED_PREAMBLE_MESSAGE: &str =
+    "the preloaded snippets, bound Services, and flags exceed the 16 MiB limit";
+
 /// A list the guest named past the cap, refused before the host copies it.
 pub struct TooLarge;
 

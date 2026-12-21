@@ -106,20 +106,22 @@ pub struct ChildPipes {
 
 /// A Preamble encoded once, when a Sandbox's registration closes, and sent
 /// as it is by every invocation after. One past the 16 MiB cap every message
-/// carries keeps why, so each invocation fails before anything runs.
+/// carries has none, so each invocation fails before anything runs.
 #[derive(Debug, Clone)]
-pub struct SealedPreamble(Result<Arc<[u8]>, &'static str>);
+pub struct SealedPreamble(Option<Arc<[u8]>>);
 
 impl SealedPreamble {
     pub fn new(preamble: &Preamble) -> Self {
-        SealedPreamble(endpoint::preamble_bytes(preamble).map(Arc::from))
+        SealedPreamble(endpoint::preamble_bytes(preamble).ok().map(Arc::from))
     }
 
-    /// The bytes an invocation hands the guest, shared rather than copied.
+    /// The bytes an invocation hands the guest, shared rather than copied;
+    /// past the cap, a failure naming what the Preamble holds, since no
+    /// argument of the invocation is too large.
     pub fn bytes(&self) -> Result<Arc<[u8]>, Trap> {
         self.0
             .clone()
-            .map_err(|reason| Trap::Other(reason.to_owned()))
+            .ok_or_else(|| Trap::Other(endpoint::OVERSIZED_PREAMBLE_MESSAGE.to_owned()))
     }
 }
 
