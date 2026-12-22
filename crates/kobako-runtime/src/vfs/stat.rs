@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::Errno;
 use super::inode::Identity;
 use super::namei::{filename_lookup, retry_estale};
 use super::path::Start;
-use super::Errno;
 use crate::cred::Cred;
 use crate::profile::Profile;
 
@@ -256,11 +256,11 @@ impl InoNamespace {
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{cp_new_stat, fileid_to_ino, ino_of, FileType, Kstat, MAX_INOS};
+    use super::{FileType, Kstat, MAX_INOS, cp_new_stat, fileid_to_ino, ino_of};
+    use crate::Errno;
     use crate::cred::Cred;
     use crate::profile::Profile;
     use crate::vfs::Identity;
-    use crate::Errno;
 
     fn seen_by(profile: Profile, stat: Kstat) -> Kstat {
         cp_new_stat(&Cred::default().with_profile(profile), stat)

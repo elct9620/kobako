@@ -6,7 +6,7 @@ use crate::refusal::{Refusal, SANDBOX_ERROR};
 use crate::runtime::Kobako;
 use beni::ReprValue;
 use kobako_transport::envelope::{
-    ErrorRecord, OkMessage, Origin, Outcome, Panic, BOOT_ERROR, NO_SERVICE_ERROR,
+    BOOT_ERROR, ErrorRecord, NO_SERVICE_ERROR, OkMessage, Origin, Outcome, Panic,
     SERVICE_ARGUMENT_ERROR, SERVICE_ERROR,
 };
 
@@ -104,11 +104,7 @@ pub(super) fn exception_fields(
             .funcall(mrb, c"message", ())
             .unwrap_or(beni::value::qnil().as_value());
         let m = msg_val.to_string(mrb);
-        if m.is_empty() {
-            class_name.clone()
-        } else {
-            m
-        }
+        if m.is_empty() { class_name.clone() } else { m }
     };
     let backtrace = kobako.exc_backtrace(exc_val);
     (class_name, message, backtrace)

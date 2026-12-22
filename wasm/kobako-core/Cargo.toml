@@ -14,7 +14,7 @@
 [package]
 name = "kobako-core"
 version = "0.26.0"
-edition = "2021"
+edition = "2024"
 description = "Contract crate for kobako Guest Binaries — the Guest ABI exports and dispatch proxy over the kobako wire."
 license = "Apache-2.0"
 repository = "https://github.com/elct9620/kobako"

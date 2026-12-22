@@ -7,7 +7,7 @@ use std::time::Duration;
 use beni::prelude::*;
 use beni::{Error, Integer, IntoValue, Mrb, RClass, TryConvert, Value};
 
-use super::{resolution_error, to_error, EAI_AGAIN, EAI_FAIL, EAI_NONAME, EAI_SERVICE};
+use super::{EAI_AGAIN, EAI_FAIL, EAI_NONAME, EAI_SERVICE, resolution_error, to_error};
 use crate::convert::{cstr_bytes_of, out_of_range, string_bytes_of};
 use crate::errno;
 use crate::errno::argument_error;

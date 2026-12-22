@@ -46,9 +46,9 @@ use super::{
     Finish, Iattr, InodeOperations, Kiocb, Kstat, Lookup, OpenHow, RenameFlag, SetTime,
 };
 use crate::vfs::{
-    generic_file_llseek, generic_read_dir, Dentry, DirContext, Identity, Inode, Whence,
+    Dentry, DirContext, Identity, Inode, Whence, generic_file_llseek, generic_read_dir,
 };
-use fid::{FidOwner, OpenDirFid, FIDS};
+use fid::{FIDS, FidOwner, OpenDirFid};
 use unicode::{to_guest_name, to_guest_target, to_host_name};
 
 /// A host directory and everything beneath it. What a guest writes lands
@@ -182,7 +182,7 @@ impl Bind {
             // which only what opened can tell, as NFS's open compares the file
             // handle it gets back.
             Some(Some(identity)) if Identity::of(&kstat) != Some(identity) => {
-                return Err(Errno::NotFound)
+                return Err(Errno::NotFound);
             }
             Some(_) => {}
         }
@@ -410,8 +410,8 @@ fn set_file_times(file: &std::fs::File, times: std::fs::FileTimes) -> io::Result
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::Storage::FileSystem::{
-        ReOpenFile, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_WRITE_ATTRIBUTES, ReOpenFile,
     };
 
     // SAFETY: `file` owns a live handle for the call's length; the handle
@@ -461,10 +461,8 @@ fn open_in_once(
 ) -> Result<std::fs::File, Errno> {
     let writes = how.write || how.truncate || create;
     #[cfg(target_os = "linux")]
-    if !create {
-        if let Some(file) = open_judged(dir, name, how.read, writes)? {
-            return Ok(file);
-        }
+    if !create && let Some(file) = open_judged(dir, name, how.read, writes)? {
+        return Ok(file);
     }
     let mut open = CapOpenOptions::new();
     // The host refuses one that creates or truncates without writing; the
@@ -492,7 +490,7 @@ fn open_in_once(
     }
     #[cfg(unix)]
     {
-        use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
         let flags = fcntl_getfl(&file)
             .map_err(io::Error::from)
             .map_err(to_error)?;
@@ -515,7 +513,7 @@ fn open_judged(
     read: bool,
     writes: bool,
 ) -> Result<Option<std::fs::File>, Errno> {
-    use rustix::fs::{fstat, open, openat, FileType as HostType, Mode, OFlags};
+    use rustix::fs::{FileType as HostType, Mode, OFlags, fstat, open, openat};
     use std::os::fd::AsRawFd;
 
     let path_fd = openat(
@@ -854,7 +852,7 @@ fn open_to_read(dir: &Dir) -> Result<rustix::fd::OwnedFd, Errno> {
 /// One try at `open_to_read`, answering the host's own error.
 #[cfg(unix)]
 fn open_to_read_once(dir: &Dir) -> io::Result<rustix::fd::OwnedFd> {
-    use rustix::fs::{openat, Mode, OFlags};
+    use rustix::fs::{Mode, OFlags, openat};
 
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     openat(dir, ".", flags, Mode::empty()).map_err(io::Error::from)
@@ -926,7 +924,7 @@ impl BindFile {
     /// another writer's append lands before or after it, never over it.
     #[cfg(unix)]
     fn append(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-        use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 
         let mut file = &*self.file;
         let flags = fcntl_getfl(file)
@@ -994,14 +992,14 @@ mod tests {
 
     use super::*;
     use crate::filesystem::testing::HostDir;
-    use crate::vfs::kern_path::{kern_path, KernPath};
+    use crate::vfs::kern_path::{KernPath, kern_path};
 
     /// A Bind reports times only where the host names them.
     mod set_times {
         use super::*;
         use crate::filesystem::{Overlay, Tmpfs};
         use crate::mount::{Access, Mount};
-        use crate::vfs::{do_utimes_path, vfs_fstatat, Path as VfsPath};
+        use crate::vfs::{Path as VfsPath, do_utimes_path, vfs_fstatat};
 
         /// One second past the Unix epoch, which no clock is at.
         fn moment() -> std::time::SystemTime {
@@ -1093,11 +1091,11 @@ mod tests {
             let before = host_modified(&host.0.join("dir"));
             let seen = set_and_read_modified(&root_of(overlay_of(bind_of(&host))), "dir");
             assert_eq!(
-            (seen, host_modified(&host.0.join("dir")) == before),
-            (Some(moment()), true),
-            "a modified time set on a directory through an Overlay must read back from a stat and \
+                (seen, host_modified(&host.0.join("dir")) == before),
+                (Some(moment()), true),
+                "a modified time set on a directory through an Overlay must read back from a stat and \
              leave the lower Layer's directory as it was"
-        );
+            );
         }
 
         // A guest sees nothing of a link but that it is one, so its times are no more
@@ -1125,7 +1123,7 @@ mod tests {
         #[test]
         fn a_time_set_through_a_descriptor_reaches_the_file_it_holds() {
             use crate::vfs::kern_path::filp_open;
-            use crate::vfs::{do_utimes_fd, OpenHow};
+            use crate::vfs::{OpenHow, do_utimes_fd};
 
             let host = host_with_a_file("held-time");
             let root = root_of(Arc::new(bind_of(&host)));
@@ -1142,11 +1140,11 @@ mod tests {
             let answer = do_utimes_fd(&Arc::default(), held.path(), &set_modified());
             let held_time = held.getattr().ok().and_then(|stat| stat.mtime);
             assert_eq!(
-            (answer, held_time, host_modified(&file) == other_before),
-            (Ok(()), Some(moment()), true),
-            "a time set through a Bind's descriptor must reach the file it holds, and leave what \
+                (answer, held_time, host_modified(&file) == other_before),
+                (Ok(()), Some(moment()), true),
+                "a time set through a Bind's descriptor must reach the file it holds, and leave what \
              took its name"
-        );
+            );
         }
     }
 
@@ -1590,7 +1588,7 @@ mod tests {
         vfs::filename_rmdir(&Arc::default(), &root, "a").expect("the new directory must go");
         assert_eq!(
             (
-                vfs::filename_mkdirat(&Arc::default(),held, "made"),
+                vfs::filename_mkdirat(&Arc::default(), held, "made"),
                 host.0.join("moved/made").is_dir()
             ),
             (Ok(()), true),
@@ -2171,7 +2169,11 @@ mod tests {
     #[test]
     fn a_file_index_of_every_bit_set_names_no_identity() {
         assert_eq!(
-            (super::file_index_to_ino(u64::MAX), super::file_index_to_ino(u64::MAX - 1), super::file_index_to_ino(7)),
+            (
+                super::file_index_to_ino(u64::MAX),
+                super::file_index_to_ino(u64::MAX - 1),
+                super::file_index_to_ino(7)
+            ),
             (0, u64::MAX - 1, 7),
             "a Bind on Windows must report no identity for a file index of every bit set, the value \
              ReFS answers for a file 64 bits cannot name, and each other index as itself"

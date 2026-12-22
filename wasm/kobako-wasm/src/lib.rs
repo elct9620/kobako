@@ -19,7 +19,7 @@ mod guest;
 /// declares it. The core export takes the Canonical ABI's `cm32p2||` name,
 /// because wizer drops a core export spelled as the component's own and
 /// leaves the lift naming nothing.
-#[export_name = "cm32p2||wizer-initialize"]
+#[unsafe(export_name = "cm32p2||wizer-initialize")]
 pub extern "C" fn wizer_initialize() {
     kobako_core::abi::run_ctors_once();
     <guest::KobakoGuest as kobako_mruby::MrbGuest>::bake_boot();

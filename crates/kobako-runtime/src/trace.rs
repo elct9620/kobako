@@ -581,7 +581,12 @@ mod tests {
         }
         let trace = buffer.finish();
         assert_eq!(
-            trace.events.iter().filter(|e| e.phase == Phase::Entry).map(|e| e.name).collect::<Vec<_>>(),
+            trace
+                .events
+                .iter()
+                .filter(|e| e.phase == Phase::Entry)
+                .map(|e| e.name)
+                .collect::<Vec<_>>(),
             ["first", "second"],
             "a trace buffer with room for four events must keep the first two spans written into it"
         );

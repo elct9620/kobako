@@ -6,8 +6,8 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 
-use kobako_runtime::vfs::OpenFiles;
 use kobako_runtime::Errno;
+use kobako_runtime::vfs::OpenFiles;
 use wasmtime::component::{Resource, ResourceTable};
 
 /// The room one file takes against the open files, taken before the file

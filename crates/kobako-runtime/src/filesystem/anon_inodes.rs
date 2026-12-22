@@ -6,12 +6,12 @@
 
 use std::sync::{Arc, LazyLock};
 
+use crate::Errno;
 use crate::cred::Cred;
 use crate::vfs::{
-    alloc_file_pseudo, Dentry, File, FileOperations, FileSystemType, FileType, Inode,
-    InodeOperations, Kstat, OpenHow, SuperBlock, VfsMount,
+    Dentry, File, FileOperations, FileSystemType, FileType, Inode, InodeOperations, Kstat, OpenHow,
+    SuperBlock, VfsMount, alloc_file_pseudo,
 };
-use crate::Errno;
 
 /// The one Filesystem every anonymous file stands on, as Linux's
 /// `anon_inode_mnt`.

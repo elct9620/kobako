@@ -1,8 +1,8 @@
 use std::net::{TcpListener, UdpSocket};
 use std::thread;
 
-use simple_dns::rdata::{A, AAAA, CNAME};
 use simple_dns::ResourceRecord;
+use simple_dns::rdata::{A, AAAA, CNAME};
 
 use super::super::tests::wait_for;
 use super::*;

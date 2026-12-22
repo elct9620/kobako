@@ -4,7 +4,7 @@
 
 use magnus::rb_sys::AsRawValue;
 use magnus::{
-    prelude::*, Error, RClass, RModule, RString, Ruby, Symbol, TryConvert, TypedData, Value,
+    Error, RClass, RModule, RString, Ruby, Symbol, TryConvert, TypedData, Value, prelude::*,
 };
 
 mod caller;
@@ -137,7 +137,7 @@ fn name_of<T: PartialEq>(table: &[(T, &'static str)], value: &T) -> Option<&'sta
 
 #[cfg(test)]
 mod tests {
-    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     use rb_sys_test_helpers::ruby_test;
 

@@ -23,15 +23,15 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, LocalKey};
 use std::time::{Duration, Instant};
 
+use kobako_runtime::Delay;
 use kobako_runtime::fork::ProcessLocal;
 use kobako_runtime::sched::{self, Task};
-use kobako_runtime::Delay;
 use magnus::Error as MagnusError;
 
 use super::park::RubyParker;
@@ -332,10 +332,10 @@ impl Line {
     /// Hand `message` to the caller, waking it where it sleeps.
     fn tell_caller(&self, message: Message) {
         self.to_caller.put(message);
-        if self.parked.swap(false, Ordering::SeqCst) {
-            if let Some(caller) = self.caller() {
-                caller.unpark();
-            }
+        if self.parked.swap(false, Ordering::SeqCst)
+            && let Some(caller) = self.caller()
+        {
+            caller.unpark();
         }
     }
 
@@ -798,17 +798,19 @@ fn spawn(first: GuestJob, spinners: Arc<Spinners>) -> io::Result<()> {
     thread::Builder::new()
         .name("kobako-guest".into())
         .stack_size(GUEST_STACK)
-        .spawn(move || loop {
-            let job = match jobs.take_within(MAX_IDLE) {
-                Some(job) => job,
-                None if leave_idle(&jobs) => return,
-                // A caller took this thread as the limit passed: its job
-                // comes, or the thread is given back idle and waits again.
-                None => continue,
-            };
-            let report = job();
-            give(Some(Worker { jobs: jobs.clone() }));
-            report();
+        .spawn(move || {
+            loop {
+                let job = match jobs.take_within(MAX_IDLE) {
+                    Some(job) => job,
+                    None if leave_idle(&jobs) => return,
+                    // A caller took this thread as the limit passed: its job
+                    // comes, or the thread is given back idle and waits again.
+                    None => continue,
+                };
+                let report = job();
+                give(Some(Worker { jobs: jobs.clone() }));
+                report();
+            }
         })?;
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! What an open asks for, as Linux's `openat2` takes an `open_how`.
 
-use super::inode::Mask;
 use super::Errno;
+use super::inode::Mask;
 
 /// How to open a path, as Linux's `struct open_how` carries `openat2`'s
 /// flags.

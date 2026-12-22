@@ -143,7 +143,7 @@ fn fault_answer(fault: Fault) -> DispatchAnswer {
 #[cfg(all(test, feature = "msgpack"))]
 mod tests {
     use crate::msgpack::{Arguments, Value};
-    use kobako_codec::msgpack::{from_slice, to_vec, MAX_NESTING_DEPTH};
+    use kobako_codec::msgpack::{MAX_NESTING_DEPTH, from_slice, to_vec};
     use kobako_transport::envelope::{
         DowncallMessage, ErrorRecord, OkMessage, OkValue, YieldReply,
     };

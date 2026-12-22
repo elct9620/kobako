@@ -4,8 +4,8 @@
 use std::time::UNIX_EPOCH;
 
 use magnus::{
-    method, prelude::*, typed_data::DataTypeFunctions, typed_data::Obj, Error as MagnusError,
-    IntoValue, RArray, RClass, RModule, Ruby, TypedData, Value,
+    Error as MagnusError, IntoValue, RArray, RClass, RModule, Ruby, TypedData, Value, method,
+    prelude::*, typed_data::DataTypeFunctions, typed_data::Obj,
 };
 
 use kobako_runtime::trace::{Phase, Trace as RuntimeTrace, Value as TraceValue};

@@ -186,32 +186,34 @@ impl<'a> Pieces<'a> {
             self.take(2);
             return Piece::Refused("invalid hex escape");
         }
-        if matches!(letter, 'p' | 'P') && after[1..].starts_with('{') {
-            if let Some(close) = after.find('}') {
-                let text = self.take(close + 2);
-                let body = &text[3..text.len() - 1];
-                let (caret, name) = match body.strip_prefix('^') {
-                    Some(name) => (true, name),
-                    None => (false, body),
-                };
-                return Piece::Property {
-                    text,
-                    name,
-                    negated: caret != (letter == 'P'),
-                    in_class,
-                };
-            }
+        if matches!(letter, 'p' | 'P')
+            && after[1..].starts_with('{')
+            && let Some(close) = after.find('}')
+        {
+            let text = self.take(close + 2);
+            let body = &text[3..text.len() - 1];
+            let (caret, name) = match body.strip_prefix('^') {
+                Some(name) => (true, name),
+                None => (false, body),
+            };
+            return Piece::Property {
+                text,
+                name,
+                negated: caret != (letter == 'P'),
+                in_class,
+            };
         }
         // The brace belongs to the escape, and opens no interval.
-        if letter == 'u' && after[1..].starts_with('{') {
-            if let Some(close) = after.find('}') {
-                let text = self.take(close + 2);
-                let body = text[3..text.len() - 1].trim();
-                if body.contains(char::is_whitespace) {
-                    return Piece::CodePoints { body, in_class };
-                }
-                return Piece::literal(text, in_class);
+        if letter == 'u'
+            && after[1..].starts_with('{')
+            && let Some(close) = after.find('}')
+        {
+            let text = self.take(close + 2);
+            let body = text[3..text.len() - 1].trim();
+            if body.contains(char::is_whitespace) {
+                return Piece::CodePoints { body, in_class };
             }
+            return Piece::literal(text, in_class);
         }
         if matches!(letter, 'c' | 'C' | 'M') {
             return self.control(letter, in_class);
@@ -229,18 +231,18 @@ impl<'a> Pieces<'a> {
         }
         if !in_class {
             let in_look_behind = self.frame().look_behind != LookBehind::Outside;
-            if matches!(letter, 'k' | 'g') {
-                if let Some((name, len)) = read_delimited(&after[1..]) {
-                    let text = self.take(2 + len);
-                    if letter == 'k' && in_look_behind {
-                        return Piece::Refused(LOOK_BEHIND_REFUSAL);
-                    }
-                    return Piece::NamedReference {
-                        text,
-                        kind: letter,
-                        name,
-                    };
+            if matches!(letter, 'k' | 'g')
+                && let Some((name, len)) = read_delimited(&after[1..])
+            {
+                let text = self.take(2 + len);
+                if letter == 'k' && in_look_behind {
+                    return Piece::Refused(LOOK_BEHIND_REFUSAL);
                 }
+                return Piece::NamedReference {
+                    text,
+                    kind: letter,
+                    name,
+                };
             }
             if letter.is_ascii_digit() {
                 let digits = after
@@ -357,26 +359,27 @@ impl<'a> Pieces<'a> {
             self.open_frame();
             return Piece::NumberedCondition(self.take(len));
         }
-        if let Some((name, len)) = option.strip_prefix('(').and_then(read_delimited) {
-            if option[1 + len..].starts_with(')') {
-                self.open_frame();
-                let text = self.take(4 + len);
-                return Piece::NamedCondition { text, name };
-            }
+        if let Some((name, len)) = option.strip_prefix('(').and_then(read_delimited)
+            && option[1 + len..].starts_with(')')
+        {
+            self.open_frame();
+            let text = self.take(4 + len);
+            return Piece::NamedCondition { text, name };
         }
-        if !option.starts_with("<=") && !option.starts_with("<!") {
-            if let Some((name, len)) = read_delimited(option) {
-                let text = self.take(2 + len);
-                let in_negative = self.frame().look_behind == LookBehind::Negative;
-                self.open_frame();
-                if in_negative {
-                    return Piece::Refused(LOOK_BEHIND_REFUSAL);
-                }
-                if name.starts_with(|c: char| c.is_ascii_digit()) {
-                    return Piece::Refused("invalid group name");
-                }
-                return Piece::NamedGroup { text, name };
+        if !option.starts_with("<=")
+            && !option.starts_with("<!")
+            && let Some((name, len)) = read_delimited(option)
+        {
+            let text = self.take(2 + len);
+            let in_negative = self.frame().look_behind == LookBehind::Negative;
+            self.open_frame();
+            if in_negative {
+                return Piece::Refused(LOOK_BEHIND_REFUSAL);
             }
+            if name.starts_with(|c: char| c.is_ascii_digit()) {
+                return Piece::Refused("invalid group name");
+            }
+            return Piece::NamedGroup { text, name };
         }
         if let Some(letters) = read_option_letters(option) {
             return self.apply_options(letters);

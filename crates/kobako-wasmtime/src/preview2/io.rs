@@ -5,15 +5,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use kobako_runtime::Errno;
 use kobako_runtime::filesystem::PIPE_BUF;
 use kobako_runtime::net::{Exchange, RequestBody, TcpSock};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::vfs::{File, PollMask};
 use kobako_runtime::wait::PollTable;
-use kobako_runtime::Errno;
 
-use super::bindings::wasi::sockets::network::IpAddressFamily;
 use super::MAX_READ_SIZE_ALLOC;
+use super::bindings::wasi::sockets::network::IpAddressFamily;
 
 /// A file every view of it shares, as handles on one `struct file` do.
 pub type SharedFile = Arc<Mutex<File>>;

@@ -10,7 +10,7 @@
 
 [workspace]
 members = ["kv", "shell"]
-resolver = "2"
+resolver = "3"
 
 [profile.release]
 # Size hygiene for the artifact a host ships alongside its binary.

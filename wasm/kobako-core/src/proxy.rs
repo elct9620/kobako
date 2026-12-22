@@ -302,8 +302,8 @@ mod tests {
 
     // @behavior T-177
     #[test]
-    fn a_handle_target_rides_the_envelope_rather_than_the_payload(
-    ) -> Result<(), envelope::EncodeError> {
+    fn a_handle_target_rides_the_envelope_rather_than_the_payload()
+    -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
             captured.clone(),
@@ -326,8 +326,8 @@ mod tests {
 
     // @behavior T-178
     #[test]
-    fn the_fault_arm_hands_back_its_body_for_the_caller_to_read(
-    ) -> Result<(), envelope::EncodeError> {
+    fn the_fault_arm_hands_back_its_body_for_the_caller_to_read()
+    -> Result<(), envelope::EncodeError> {
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let fault = envelope::Fault::new(envelope::FaultKind::Undefined, "no such method");
         install_canned(captured, CallReply::Fault(fault.clone()).encode()?);

@@ -130,11 +130,7 @@ impl Role {
     /// Text is a unit of its own outside a class, and part of the class
     /// inside one.
     fn of_text(in_class: bool) -> Self {
-        if in_class {
-            Self::Inert
-        } else {
-            Self::Unit
-        }
+        if in_class { Self::Inert } else { Self::Unit }
     }
 }
 

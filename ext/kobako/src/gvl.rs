@@ -17,15 +17,15 @@
 //! must never cross a C frame.
 
 use std::os::raw::c_void;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::ptr;
 
+use kobako_runtime::Errno;
 use kobako_runtime::dispatch::Exception;
 use kobako_runtime::sched::{self, Task, ThreadParker};
-use kobako_runtime::trace::{Key, Payload, Span, Value as TraceValue, EXCEPTION};
-use kobako_runtime::Errno;
+use kobako_runtime::trace::{EXCEPTION, Key, Payload, Span, Value as TraceValue};
 
-use magnus::{prelude::*, Error as MagnusError, Ruby, Value};
+use magnus::{Error as MagnusError, Ruby, Value, prelude::*};
 
 use super::current;
 use super::handoff;
@@ -73,10 +73,8 @@ pub(crate) fn without_gvl(
         .is_ok();
         rb_sys::Qnil as rb_sys::VALUE
     });
-    if !slept {
-        if let Some(task) = task {
-            task.signal();
-        }
+    if !slept && let Some(task) = task {
+        task.signal();
     }
     outcome.map(drop)
 }
@@ -420,7 +418,7 @@ mod tests {
     /// holds it for the `Thread`, so the handler runs as the `Thread` next asks
     /// Ruby what woke it.
     fn a_trap_that_raises_arrives() {
-        extern "C" {
+        unsafe extern "C" {
             fn kill(pid: std::os::raw::c_int, signal: std::os::raw::c_int) -> std::os::raw::c_int;
             fn getpid() -> std::os::raw::c_int;
         }

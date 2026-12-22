@@ -13,16 +13,16 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::CertificateDer;
 use rustls::RootCertStore;
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
 
 use super::lookup::{LookupError, Resolver, Resolving};
-use super::stack::{is_same_family, HostInet, Stack};
+use super::stack::{HostInet, Stack, is_same_family};
+use crate::Errno;
 use crate::egress::Host;
 use crate::errno::CarriedErrno;
 use crate::fork::Pid;
-use crate::Errno;
 
 /// A table of names, routes, and refusals, answering the guest's network in
 /// place of the host's.

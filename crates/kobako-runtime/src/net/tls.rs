@@ -5,10 +5,10 @@
 use std::any::Any;
 use std::sync::{Arc, LazyLock, OnceLock};
 
+use rustls::SignatureScheme;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::SignatureScheme;
 use rustls::{ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore};
 use rustls_platform_verifier::Verifier;
 

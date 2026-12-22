@@ -8,7 +8,7 @@
 //! the invalid tag; each body's own layout refuses what it cannot frame.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, Call, DecodeError, EncodeError, Run, SpanEntry, SpanExit};
+use super::{Call, DecodeError, EncodeError, Run, SpanEntry, SpanExit, tag};
 
 /// A request the host sends the guest.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -19,15 +19,15 @@ use beni::{Error, IntoValue, Mrb, Object, RArray, RClass, RString, Value};
 
 use crate::convert::{check_funcall, string_value_of};
 use crate::errno::argument_error;
-use crate::io::{close_after, required_block, Stream};
+use crate::io::{Stream, close_after, required_block};
 use crate::stream::FileLines;
 use crate::{descriptors, errno, lines};
 
 pub(crate) mod mode;
 mod stat;
 
-pub(crate) use stat::fstat_of;
 use stat::Stat;
+pub(crate) use stat::fstat_of;
 
 /// What a `File` standing for a descriptor this guest may no longer reach is
 /// refused with.

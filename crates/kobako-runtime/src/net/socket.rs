@@ -9,15 +9,15 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use socket2::{SockRef, Socket};
 
+use crate::Errno;
 use crate::cred::Cred;
 use crate::vfs::{
-    alloc_file_pseudo, Dentry, FMode, File, FileOperations, FileSystemType, FileType, Inode,
-    InodeOperations, Kiocb, Kstat, OpenHow, PollMask, SuperBlock, VfsMount,
+    Dentry, FMode, File, FileOperations, FileSystemType, FileType, Inode, InodeOperations, Kiocb,
+    Kstat, OpenHow, PollMask, SuperBlock, VfsMount, alloc_file_pseudo,
 };
 use crate::wait::PollTable;
-use crate::Errno;
 
-use super::connections::{try_charge, ConnectionBudget, OpenConnections, Place};
+use super::connections::{ConnectionBudget, OpenConnections, Place, try_charge};
 use super::namespace::TcpSockets;
 use super::{Namespace, Stack, TcpSock, UdpSock};
 use crate::egress::{Connection, Protocol, Ruleset};
@@ -836,7 +836,7 @@ fn admitted_addresses_of(
 pub(crate) mod testing {
     use crate::sched::testing::within_max_wait;
     use crate::vfs::PollMask;
-    use crate::wait::{do_poll, PollTable};
+    use crate::wait::{PollTable, do_poll};
 
     /// Wait on `poll`, a socket's or its file's, until it finds `mask`; past
     /// the longest a test waits, the test fails.

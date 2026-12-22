@@ -10,7 +10,7 @@ use beni::{Error, Integer, IntoValue, Mrb, RArray, RClass, Symbol, TryConvert, V
 use core::ffi::{c_int, c_short};
 use std::time::Duration;
 
-use crate::io::{time_interval_of, Direction};
+use crate::io::{Direction, time_interval_of};
 use crate::socket::Readiness;
 use crate::{descriptors, errno, socket};
 

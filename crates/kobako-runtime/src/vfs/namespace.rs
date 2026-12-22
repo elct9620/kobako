@@ -9,10 +9,10 @@ use super::dentry::Dentry;
 use super::mount::VfsMount;
 use super::namei::{filename_mkdirat, walk_mountpoint};
 use super::path::Path;
+use crate::Errno;
 use crate::cred::Cred;
 use crate::filesystem::{FileType, Filesystem, Tmpfs};
 use crate::mount::UnplacedMountError;
-use crate::Errno;
 
 /// One mount standing on a dentry of another, as Linux's `struct mount` keeps
 /// `mnt_parent` and `mnt_mountpoint`. The mount point is held while the mount

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use magnus::value::{Opaque, ReprValue};
-use magnus::{prelude::*, Error as MagnusError, RArray, RString, Ruby, StaticSymbol, Value};
+use magnus::{Error as MagnusError, RArray, RString, Ruby, StaticSymbol, Value, prelude::*};
 
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount, MountRequest};

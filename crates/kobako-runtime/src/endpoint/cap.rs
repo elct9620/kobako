@@ -53,7 +53,7 @@ pub(super) fn within_cap(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{checked_payload_len, MAX_MESSAGE_LEN};
+    use super::{MAX_MESSAGE_LEN, checked_payload_len};
 
     // @behavior WE-059
     #[test]

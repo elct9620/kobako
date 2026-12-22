@@ -181,7 +181,7 @@ mod pipe {
 
     use crate::gvl::keep_held_jump;
 
-    extern "C" {
+    unsafe extern "C" {
         /// Wait until `fd` is ready for `events` or `timeout` passes, as a
         /// `Thread` waiting on an `IO` does. `ruby/io.h` declares it.
         fn rb_wait_for_single_fd(fd: c_int, events: c_int, timeout: *mut rb_sys::timeval) -> c_int;

@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use super::{FileSecurity, SecurityOperations, SecurityPath};
+use crate::Errno;
 use crate::mount::{Access, Mount, MountRequest};
 use crate::policy::Policy;
-use crate::vfs::{Dentry, FMode, FileType, OpenHow, VfsMount, PATH_MAX};
-use crate::Errno;
+use crate::vfs::{Dentry, FMode, FileType, OpenHow, PATH_MAX, VfsMount};
 
 /// What a Mount's Policy allowed a file as it opened, kept on the open file, as
 /// Landlock's file blob keeps `allowed_access`.

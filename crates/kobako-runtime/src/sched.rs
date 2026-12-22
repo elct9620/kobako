@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::Errno;
 use crate::snapshot::Delays;
 use crate::trace::Recorder;
 use crate::wait::Waiter;
-use crate::Errno;
 
 /// How one thread sleeps and is woken, as crossbeam's `Parker` and its
 /// `Unparker` are one pair: whoever owns the thread says how it sleeps, as a
@@ -582,8 +582,8 @@ pub fn run_syscall<T>(call: impl FnOnce() -> T) -> T {
             let mut state = self.0.state();
             state.syscall_depth -= 1;
             if state.syscall_depth == 0 {
-                self.0 .0.interrupted.store(false, Ordering::SeqCst);
-                self.0 .0.signalled.store(false, Ordering::SeqCst);
+                self.0.0.interrupted.store(false, Ordering::SeqCst);
+                self.0.0.signalled.store(false, Ordering::SeqCst);
             }
         }
     }
@@ -698,8 +698,8 @@ pub(crate) fn deadline() -> Option<Instant> {
 #[cfg(test)]
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     /// The longest a test waits for another thread, so what never arrives fails
@@ -803,7 +803,7 @@ pub(crate) mod testing {
         super::run_task(deadline, None, None, run).0
     }
 
-    use super::{own_parker, Parker, ThreadParker, PARKER};
+    use super::{PARKER, Parker, ThreadParker, own_parker};
 
     thread_local! {
         static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
@@ -826,10 +826,10 @@ pub(crate) mod testing {
 
     impl ThreadParker for CountsSleeps {
         fn park(&self, until: Option<Instant>) {
-            if let Some(counts) = &self.counts {
-                if !self.slept.swap(true, Ordering::SeqCst) {
-                    counts.fetch_add(1, Ordering::SeqCst);
-                }
+            if let Some(counts) = &self.counts
+                && !self.slept.swap(true, Ordering::SeqCst)
+            {
+                counts.fetch_add(1, Ordering::SeqCst);
             }
             self.parker.park(until);
         }

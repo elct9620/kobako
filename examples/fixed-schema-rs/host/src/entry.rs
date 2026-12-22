@@ -22,10 +22,10 @@ use std::sync::Arc;
 use kobako::{RunPayload, Sandbox};
 use prost::Message;
 
+use crate::KV_PATH;
 use crate::schema::EntryRequest;
 use crate::session::Session;
 use crate::store::{ProtoKv, Store};
-use crate::KV_PATH;
 
 /// The constant `#run` resolves, and the snippet name it is preloaded
 /// under.

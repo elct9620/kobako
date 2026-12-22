@@ -8,7 +8,7 @@
 //! older Guest Binary.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, Origin, Panic, UNSUPPORTED_FLAG_ERROR};
+use super::{DecodeError, EncodeError, ErrorRecord, Origin, Panic, UNSUPPORTED_FLAG_ERROR, tag};
 
 const SNIPPET_SOURCE: u8 = 0;
 const SNIPPET_BYTECODE: u8 = 1;
@@ -109,12 +109,12 @@ impl Preamble {
                 kind if tag::is_assigned(kind) => {
                     return Err(DecodeError::new(
                         "Preamble record kind is assigned to another message",
-                    ))
+                    ));
                 }
                 _ if critical => {
                     return Err(DecodeError::new(
                         "Preamble carries a critical record of a kind this reader does not know",
-                    ))
+                    ));
                 }
                 _ => {}
             }

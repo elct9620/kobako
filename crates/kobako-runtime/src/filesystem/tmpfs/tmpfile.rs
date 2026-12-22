@@ -3,7 +3,7 @@
 //! the times set on what it copies.
 
 use super::super::{Errno, Iattr};
-use super::{lock, Content, Node, Tmpfs, TmpfsFile};
+use super::{Content, Node, Tmpfs, TmpfsFile, lock};
 
 impl Tmpfs {
     /// An empty file with no name yet, as `O_TMPFILE` opens one. Dropped

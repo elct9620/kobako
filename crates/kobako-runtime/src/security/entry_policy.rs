@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use super::SecurityOperations;
+use crate::Errno;
 use crate::egress::Connection;
 use crate::policy::Policy;
-use crate::Errno;
 
 /// An entry's connect policy, judging what the guest named, as one more LSM
 /// answers `security_socket_connect`.

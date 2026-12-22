@@ -1,10 +1,10 @@
 //! Decoder: kobako-codec wire bytes handed value by value to a `Visitor`,
 //! plus the `Decode` trait every wire value object implements.
 
-use rmp::decode::{read_marker, RmpRead};
 use rmp::Marker;
+use rmp::decode::{RmpRead, read_marker};
 
-use super::{Error, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
+use super::{EXT_HANDLE, EXT_SYMBOL, Error, MAX_HANDLE_ID, MAX_NESTING_DEPTH};
 
 /// What an overlay makes of each value the decoder reads, as serde's
 /// `Visitor` is to a `Deserializer`. The decoder keeps framing, the nesting

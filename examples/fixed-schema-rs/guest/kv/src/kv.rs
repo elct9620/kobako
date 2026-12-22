@@ -15,7 +15,7 @@ use kobako_mruby::Target;
 use prost::Message;
 
 use crate::blocks;
-use crate::dispatch::{self, call, wire_error, KV_PATH};
+use crate::dispatch::{self, KV_PATH, call, wire_error};
 use crate::schema::{CountRequest, CountResponse, OpenRequest, OpenResponse};
 use crate::session;
 

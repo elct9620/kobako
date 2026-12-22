@@ -100,10 +100,10 @@ impl Reactor {
     /// the owner after a reactor that stopped.
     pub(crate) fn current() -> io::Result<Arc<Self>> {
         CURRENT.with(|current| {
-            if let Some(reactor) = current.as_ref() {
-                if !reactor.stopped.load(Ordering::Acquire) {
-                    return Ok(reactor.clone());
-                }
+            if let Some(reactor) = current.as_ref()
+                && !reactor.stopped.load(Ordering::Acquire)
+            {
+                return Ok(reactor.clone());
             }
             let reactor = Self::start()?;
             *current = Some(reactor.clone());
@@ -382,7 +382,7 @@ impl Drop for Timer {
 /// Sockets the net tests hand the reactor, and what they read of it.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::sync::{mpsc, Mutex};
+    use std::sync::{Mutex, mpsc};
 
     use super::{PollMask, Ready};
 

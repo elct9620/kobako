@@ -1,12 +1,12 @@
 //! `Kobako::Snapshot`: one invocation's result at the Ruby boundary.
 
 use magnus::{
-    method, prelude::*, typed_data::DataTypeFunctions, Error as MagnusError, Exception, RHash,
-    RModule, RString, Ruby, TypedData,
+    Error as MagnusError, Exception, RHash, RModule, RString, Ruby, TypedData, method, prelude::*,
+    typed_data::DataTypeFunctions,
 };
 
 use kobako_runtime::snapshot::{
-    exit_failure, unsupported_failure, Completion, Delay, Snapshot as RuntimeSnapshot,
+    Completion, Delay, Snapshot as RuntimeSnapshot, exit_failure, unsupported_failure,
 };
 use kobako_transport::envelope::{Origin, Outcome};
 

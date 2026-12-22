@@ -9,7 +9,7 @@
 
 use beni::value::qnil;
 use beni::{Error, Mrb, Proc, RString, ReprValue, Value};
-use kobako_mruby::{dispatch, DispatchError, Target};
+use kobako_mruby::{DispatchError, Target, dispatch};
 use prost::Message;
 
 use crate::schema::{GetRequest, GetResponse, PutRequest, PutResponse};

@@ -67,7 +67,7 @@ fn parse(args: Vec<String>) -> Result<Program, Refusal> {
                 return Err(Refusal::new(
                     format!("invalid option {switch} (RuntimeError)"),
                     1,
-                ))
+                ));
             }
         };
         match &mut code {

@@ -7,7 +7,7 @@
 //! overlay. The byte-level path they share is walked in `byte_surface.rs`.
 #![cfg(all(feature = "msgpack", feature = "wasmtime"))]
 
-use crate::common::{real_sandbox, AnswersFixed};
+use crate::common::{AnswersFixed, real_sandbox};
 use kobako::msgpack::{Value, ValueReceiver};
 use kobako::{ArgumentKind, Error, RunPayload};
 

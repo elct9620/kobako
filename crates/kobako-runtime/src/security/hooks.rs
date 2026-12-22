@@ -7,10 +7,10 @@ use std::any::Any;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use crate::Errno;
 use crate::cred::Cred;
 use crate::egress::Connection;
 use crate::vfs::{Dentry, FMode, FileType, Mask, OpenHow, VfsMount};
-use crate::Errno;
 
 /// What one security module keeps on an open file, as Linux's `f_security`
 /// blob holds each module's part; `None` where it keeps nothing.

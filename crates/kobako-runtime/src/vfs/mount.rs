@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use super::dentry::Dentry;
-use super::super_block::{SuperBlock, MADE_ROOT};
 use super::Errno;
+use super::dentry::Dentry;
+use super::super_block::{MADE_ROOT, SuperBlock};
 
 /// A Filesystem instance as the VFS walks it, as `vfsmount` holds its root,
 /// its super block, and `mnt_flags`.

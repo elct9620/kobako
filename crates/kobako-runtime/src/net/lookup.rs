@@ -12,13 +12,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
-use super::connections::{try_charge, ConnectionBudget, OpenConnections, Place};
+use super::connections::{ConnectionBudget, OpenConnections, Place, try_charge};
 use super::task::Task;
 use crate::cred::Cred;
 use crate::filesystem::anon_inode_getfile;
-use crate::trace::{Key, Span, Value, EXCEPTION};
+use crate::trace::{EXCEPTION, Key, Span, Value};
 use crate::vfs::{FMode, File, FileOperations, OpenHow, PollMask};
-use crate::wait::{poll_wait, PollTable, WaitQueueHead};
+use crate::wait::{PollTable, WaitQueueHead, poll_wait};
 
 /// glibc's `NS_MAXCDNAME`: the most bytes a name takes on the wire, its
 /// length bytes and root label counted.
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn a_lookup_the_guest_gives_up_closes_its_span_as_forced_as_it_gives_up() {
         use crate::trace::testing::first_exit;
-        use crate::trace::{Recorder, TraceBuffer, FORCED_EXIT};
+        use crate::trace::{FORCED_EXIT, Recorder, TraceBuffer};
         let (started, _) = mpsc::channel();
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();

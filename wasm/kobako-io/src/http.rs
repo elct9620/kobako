@@ -23,11 +23,11 @@ use crate::socket;
 use crate::values::{ivar_get, ivar_set};
 use crate::wasi::wasi::http::outgoing_handler::handle;
 use crate::wasi::wasi::http::types::{
-    http_error_code, ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody,
-    OutgoingRequest, RequestOptions, Scheme,
+    ErrorCode, Fields, HeaderError, IncomingBody, Method, OutgoingBody, OutgoingRequest,
+    RequestOptions, Scheme, http_error_code,
 };
 use crate::wasi::wasi::io::streams::{InputStream, StreamError};
-use crate::wasi::{wait_within, write_within, MAX_READ};
+use crate::wasi::{MAX_READ, wait_within, write_within};
 
 /// How much of a streamed body passes between collections.
 const BYTES_PER_COLLECTION: usize = 1 << 20;
@@ -1064,7 +1064,7 @@ fn transport_request(
             return Err(argument_error(
                 mrb,
                 "both of body argument and HTTPRequest#body set",
-            ))
+            ));
         }
         (Some(body), None) | (None, Some(body)) => Some(obj_as_bytes(mrb, body)?),
         (None, None) => request_body_permitted_p(mrb, request)?.then(Vec::new),

@@ -15,17 +15,17 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime, SealedPreamble};
-use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot};
-use kobako_runtime::trace::{Key, Recorder, Trace, TraceBuffer, Value, EXCEPTION, ROOT_SPAN};
+use kobako_runtime::snapshot::{Completion, Snapshot, completion_exit_of};
+use kobako_runtime::trace::{EXCEPTION, Key, ROOT_SPAN, Recorder, Trace, TraceBuffer, Value};
 use kobako_transport::envelope::name::is_constant_name;
 #[cfg(feature = "wasmtime")]
 use kobako_wasmtime::{Config, Driver};
 
 use crate::catalog::Catalog;
 use crate::dispatch::CatalogHandler;
-use crate::error::{exception_of_trap, ArgumentKind, Error, SetupError};
-use crate::execution::{classify, Execution, Verb};
-use crate::extension::{unresolved, Extension, Extensions};
+use crate::error::{ArgumentKind, Error, SetupError, exception_of_trap};
+use crate::execution::{Execution, Verb, classify};
+use crate::extension::{Extension, Extensions, unresolved};
 use crate::handles::HandleTable;
 use crate::payload::RunPayload;
 use crate::receiver::Receiver;
@@ -43,7 +43,7 @@ pub use context::Context;
 pub use options::Options;
 pub use process::{Child, Command, ExitStatus, Stdio};
 
-use context::{collect_overrides, Overrides};
+use context::{Overrides, collect_overrides};
 
 /// The registration tables' seal-once lifecycle: open for setup, then
 /// immutable from the first invocation on.

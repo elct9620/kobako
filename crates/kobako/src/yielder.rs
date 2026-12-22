@@ -10,7 +10,7 @@
 use std::fmt;
 
 use kobako_runtime::error::Trap;
-use kobako_runtime::yielder::{Yielder as RawYielder, UNSUPPORTED_YIELD_MESSAGE};
+use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder as RawYielder};
 #[cfg(test)]
 use kobako_transport::envelope::Downcall;
 use kobako_transport::envelope::{DowncallMessage, OkValue, YieldReply};

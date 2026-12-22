@@ -9,7 +9,7 @@
 
 use kobako_runtime::sched::Task;
 use magnus::rb_sys::FromRawValue;
-use magnus::{prelude::*, Error as MagnusError, RModule, Ruby, Thread, Value};
+use magnus::{Error as MagnusError, RModule, Ruby, Thread, Value, prelude::*};
 
 use super::handoff;
 use super::run;

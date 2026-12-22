@@ -4,7 +4,7 @@
 //! bytecode, or why there is none, from this answer alone.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, Unsupported};
+use super::{DecodeError, EncodeError, ErrorRecord, Unsupported, tag};
 
 /// How compiling the Preamble's source Snippets ended.
 #[derive(Debug, Clone, PartialEq, Eq)]

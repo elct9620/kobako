@@ -18,14 +18,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use kobako_runtime::sched::{self, Task};
 use kobako_runtime::Delay;
+use kobako_runtime::sched::{self, Task};
 
+use magnus::TypedData;
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
 use magnus::value::ReprValue;
-use magnus::TypedData;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
 use super::current;
@@ -342,7 +342,7 @@ const DEFAULT_QUANTUM_MS: u32 = 100;
 /// The milliseconds `value` names as CRuby reads `RUBY_THREAD_TIMESLICE`:
 /// `strtol` in any base, taken only above zero and within 32 bits.
 fn timeslice_ms(value: &str) -> Option<u32> {
-    extern "C" {
+    unsafe extern "C" {
         fn strtol(text: *const c_char, end: *mut *mut c_char, base: c_int) -> c_long;
     }
     let text = CString::new(value).ok()?;

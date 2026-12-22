@@ -10,7 +10,7 @@ mod schemes;
 use std::fmt::Write as _;
 
 use beni::prelude::*;
-use beni::value::{qnil, Lazy};
+use beni::value::{Lazy, qnil};
 use beni::{
     ArgList, Error, ExceptionClass, Module, Mrb, RArray, RClass, RHash, RModule, RString, Symbol,
     TryConvert, TryIntoValue, Value,

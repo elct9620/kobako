@@ -23,23 +23,23 @@ mod snapshot;
 mod trace;
 
 use magnus::{
-    error::ErrorType, function, method, prelude::*, typed_data::DataTypeFunctions, value::Opaque,
     Error as MagnusError, IntoValue, RArray, RHash, RModule, RString, Ruby, StaticSymbol, Symbol,
-    TypedData, Value,
+    TypedData, Value, error::ErrorType, function, method, prelude::*,
+    typed_data::DataTypeFunctions, value::Opaque,
 };
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kobako_runtime::dispatch::{DispatchHandler, Exception};
 use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{ChildPipes, Entry, Runtime as ContractRuntime};
-use kobako_runtime::snapshot::{completion_exit_of, Completion, Snapshot as RuntimeSnapshot};
+use kobako_runtime::snapshot::{Completion, Snapshot as RuntimeSnapshot, completion_exit_of};
 use kobako_runtime::trace::{
-    Key, Recorder, TraceBuffer, Value as TraceValue, ABORTED, EXCEPTION, ROOT_SPAN,
+    ABORTED, EXCEPTION, Key, ROOT_SPAN, Recorder, TraceBuffer, Value as TraceValue,
 };
 use kobako_transport::envelope::{Bindings, Flag, Preamble, Snippet, Snippets};
 use kobako_wasmtime::{Config, Driver};
@@ -145,7 +145,7 @@ fn to_snippets(ruby: &Ruby, entries: RArray) -> Result<Snippets, MagnusError> {
                 return Err(MagnusError::new(
                     ruby.exception_arg_error(),
                     format!("snippet kind must be :source or :bytecode, got :{other}"),
-                ))
+                ));
             }
         });
     }
@@ -683,7 +683,7 @@ impl Runtime {
                 return Err(match escape {
                     Some(escape) => escape.into_error(),
                     None => errors::from_invoke(&ruby, error),
-                })
+                });
             }
         };
         let trace = buffer.map(|buffer| {

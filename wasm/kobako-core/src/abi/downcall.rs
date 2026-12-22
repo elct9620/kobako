@@ -2,11 +2,11 @@
 //! the `Guest` entry, and whatever it answers is framed here.
 
 use kobako_transport::envelope::{
-    CompileReply, Downcall, EncodeError, OkMessage, Outcome, Preamble, Unsupported, TRANSPORT_ERROR,
+    CompileReply, Downcall, EncodeError, OkMessage, Outcome, Preamble, TRANSPORT_ERROR, Unsupported,
 };
 
 use super::framed;
-use crate::{preamble, sandbox_panic, Guest};
+use crate::{Guest, preamble, sandbox_panic};
 
 /// Answer one downcall request as the encoded message the host reads.
 ///

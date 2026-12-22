@@ -17,10 +17,10 @@ mod values;
 
 pub use bindings::InstallError;
 
-use beni::sys;
-use beni::value::Opaque;
 use beni::Mrb;
 use beni::ReprValue;
+use beni::sys;
+use beni::value::Opaque;
 
 /// Handle to a Kobako runtime installed on a live mruby VM.
 ///

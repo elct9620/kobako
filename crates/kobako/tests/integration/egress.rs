@@ -280,9 +280,11 @@ struct ReachesPrivateWildcard;
 #[cfg(feature = "wasmtime")]
 impl Entry for ReachesPrivateWildcard {
     fn endpoints(&self) -> Vec<Endpoint> {
-        vec![Endpoint::new("*.example.com", 443)
-            .expect("a host and a port stand")
-            .with_addresses(vec![kobako::egress::Addresses::Private])]
+        vec![
+            Endpoint::new("*.example.com", 443)
+                .expect("a host and a port stand")
+                .with_addresses(vec![kobako::egress::Addresses::Private]),
+        ]
     }
 }
 
@@ -318,9 +320,9 @@ fn a_wildcard_endpoint_leading_to_private_addresses_is_an_argument_error() {
 #[cfg(feature = "wasmtime")]
 #[test]
 fn a_mock_handed_through_options_answers_the_guests_names() {
+    use kobako::Options;
     use kobako::egress::{Builder, Protocol};
     use kobako::net::{IpProtocol, Mock};
-    use kobako::Options;
     use std::net::{IpAddr, SocketAddr, TcpListener};
 
     let public = IpAddr::from([93, 184, 216, 34]);

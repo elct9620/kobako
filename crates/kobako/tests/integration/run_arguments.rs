@@ -3,8 +3,8 @@
 //! still crosses as one.
 #![cfg(all(feature = "msgpack", feature = "wasmtime"))]
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common::real_sandbox;
 use kobako::msgpack::{RunArg, Value, ValueReceiver};

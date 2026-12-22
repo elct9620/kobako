@@ -10,23 +10,23 @@
 
 use magnus::value::{Opaque, ReprValue};
 use magnus::{
-    prelude::*, Error as MagnusError, RArray, RClass, RModule, RString, Ruby, TryConvert, Value,
+    Error as MagnusError, RArray, RClass, RModule, RString, Ruby, TryConvert, Value, prelude::*,
 };
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kobako_runtime::Errno;
 use kobako_runtime::filesystem::Rdir;
 use kobako_runtime::filesystem::{
     DentryOperations, DirEntry, FileOperations, FileSystemType, FileType, Filesystem, Finish,
     Iattr, InodeOperations, Kiocb, Kstat, Lookup, OpenHow, RenameFlag,
 };
-use kobako_runtime::trace::{Key, Value as TraceValue, EXCEPTION};
+use kobako_runtime::trace::{EXCEPTION, Key, Value as TraceValue};
 use kobako_runtime::vfs::{
-    fileid_to_ino, generic_file_llseek, generic_read_dir, generic_write_sync, get_anon_bdev,
-    verify_dirent_name, Dentry, DirContext, Identity, Inode, Whence, NAME_MAX,
+    Dentry, DirContext, Identity, Inode, NAME_MAX, Whence, fileid_to_ino, generic_file_llseek,
+    generic_read_dir, generic_write_sync, get_anon_bdev, verify_dirent_name,
 };
-use kobako_runtime::Errno;
 
 use crate::errors::errno_of;
 use crate::pinned_value::PinnedValue;

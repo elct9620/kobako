@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use kobako_runtime::Errno;
 use kobako_runtime::filesystem::{
     FileOperations, FileSystemType, FileType, Filesystem, InodeOperations, Kiocb, Kstat, Lookup,
     OpenHow, RenameFlag, Tmpfs,
@@ -11,12 +12,11 @@ use kobako_runtime::filesystem::{
 use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
-use kobako_runtime::security::{prepare_creds, SecurityOperations, SecurityPath};
+use kobako_runtime::security::{SecurityOperations, SecurityPath, prepare_creds};
 use kobako_runtime::vfs::{self, Dentry, Inode, Path};
-use kobako_runtime::Errno;
 
 use super::wrap::{Hook, Wrap};
-use crate::testing::{symlink, HostDir};
+use crate::testing::{HostDir, symlink};
 
 /// The root of `filesystem` as the host reaches it through the VFS, a
 /// writer of its own beside the guest.

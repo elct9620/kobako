@@ -82,7 +82,7 @@ pub(crate) mod testing {
     use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
     use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{mpsc, Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::task::{Context, Poll};
 
     use super::Stack;

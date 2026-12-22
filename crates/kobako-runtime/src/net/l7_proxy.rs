@@ -7,23 +7,23 @@
 
 use std::sync::Arc;
 
+use super::Namespace;
 use super::connections::{ConnectionBudget, OpenConnections};
 use super::http::{
-    is_token, join_authority, split_authority, to_field_name, to_field_value, to_origin_form,
-    Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest,
+    Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest, is_token,
+    join_authority, split_authority, to_field_name, to_field_value, to_origin_form,
 };
 use super::lookup::Resolver;
-use super::nameserver::{resolve_allows, ResolvePolicy};
-use super::socket::{check_family, AddressFamily};
+use super::nameserver::{ResolvePolicy, resolve_allows};
+use super::socket::{AddressFamily, check_family};
 use super::transport::Connector;
-use super::Namespace;
 use crate::cred::Cred;
 use crate::egress::{
     Connection, Credential, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host, Protocol,
     Request, Ruleset, Scheme, Secret,
 };
 use crate::policy::Policy;
-use crate::trace::{Key, Span, Value, EXCEPTION};
+use crate::trace::{EXCEPTION, Key, Span, Value};
 
 /// One entry's request policy.
 pub(crate) type RequestPolicy = Arc<dyn for<'a> Policy<Request<'a>>>;
@@ -391,18 +391,18 @@ fn to_written_value(mut value: Vec<u8>) -> Result<Option<Vec<u8>>, HttpError> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
-    use super::super::stack::testing::CountsDials;
-    use super::super::testing::{dial, resolving_network, Invocation, ResolvesNames};
     use super::super::HostInet;
+    use super::super::stack::testing::CountsDials;
+    use super::super::testing::{Invocation, ResolvesNames, dial, resolving_network};
     use super::*;
+    use crate::Errno;
     use crate::egress::{Builder, Egress, Entry, Name, Placement, Policies};
     use crate::grant::Grant;
     use crate::security::{prepare_creds, restrict_self};
-    use crate::Errno;
 
     /// An http entry for `::1` and `127.0.0.1` with a credential, counting how
     /// often its endpoints are read and its resolve policy is asked; its

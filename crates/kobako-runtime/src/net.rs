@@ -23,13 +23,13 @@ mod transport;
 mod udp;
 
 pub use crate::egress::Scheme;
-pub use connections::{process_connections, ConnectionBudget, OpenConnections};
+pub use connections::{ConnectionBudget, OpenConnections, process_connections};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
 pub use http::{
-    is_authority, is_scheme, is_token, to_field_name, to_field_value, to_origin_form, Exchange,
-    FieldError, Fields, HttpError, OutgoingRequest, RequestBody, ResponseHead, Timeouts,
-    MAX_FIELD_SIZE,
+    Exchange, FieldError, Fields, HttpError, MAX_FIELD_SIZE, OutgoingRequest, RequestBody,
+    ResponseHead, Timeouts, is_authority, is_scheme, is_token, to_field_name, to_field_value,
+    to_origin_form,
 };
 pub use l7_proxy::L7Proxy;
 pub use lookup::{LookupError, NameLookup, Resolver, Resolving};
@@ -37,13 +37,13 @@ pub use mock::{Hold, IpProtocol, Mock, TrustedCaError};
 pub use nameserver::Nameserver;
 pub use namespace::Namespace;
 pub use socket::{
-    sock_alloc_file, sys_bind, sys_connect, AddressFamily, ProtoOps, SockOpt, MAX_SOCKET_BUFFER,
+    AddressFamily, MAX_SOCKET_BUFFER, ProtoOps, SockOpt, sock_alloc_file, sys_bind, sys_connect,
 };
 pub use stack::{HostInet, Stack};
-pub use tcp::{TcpSock, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL};
+pub use tcp::{MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL, TcpSock};
 pub use tls::first_trusted_host;
 pub(crate) use tls::load_platform_verifier;
-pub use udp::{UdpSock, MAX_DATAGRAM};
+pub use udp::{MAX_DATAGRAM, UdpSock};
 
 use std::sync::Arc;
 

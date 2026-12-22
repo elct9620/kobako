@@ -34,8 +34,8 @@ pub use attr::{Iattr, SetTime};
 pub use dentry::{Dentry, DentryOperations};
 pub(crate) use file::alloc_file_pseudo;
 pub use file::{
-    generic_file_llseek, generic_write_sync, FMode, File, FileOperations, Kiocb, PollMask, Whence,
-    OFFSET_MAX,
+    FMode, File, FileOperations, Kiocb, OFFSET_MAX, PollMask, Whence, generic_file_llseek,
+    generic_write_sync,
 };
 pub use inode::{Finish, Identity, Inode, InodeOperations, Lookup, Mask, RenameFlag};
 pub use mount::VfsMount;
@@ -45,14 +45,14 @@ pub use namei::{
 };
 pub(crate) use namespace::MntNamespace;
 pub use open_files::OpenFiles;
-pub use openat2::{build_open_flags, OpenFlags, OpenHow};
+pub use openat2::{OpenFlags, OpenHow, build_open_flags};
 pub use path::{Path, Start};
 pub use readdir::{
-    dir_emit_dots, generic_read_dir, verify_dirent_name, DirContext, DirEmit, DirEntry,
+    DirContext, DirEmit, DirEntry, dir_emit_dots, generic_read_dir, verify_dirent_name,
 };
 pub(crate) use stat::InoNamespace;
 pub use stat::{
-    cp_new_stat, do_readlinkat, fileid_to_ino, get_anon_bdev, ino_of, vfs_fstatat, FileType, Kstat,
+    FileType, Kstat, cp_new_stat, do_readlinkat, fileid_to_ino, get_anon_bdev, ino_of, vfs_fstatat,
 };
 pub(crate) use super_block::MADE_ROOT;
 pub use super_block::{FileSystemType, SuperBlock};

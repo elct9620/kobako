@@ -26,8 +26,8 @@ use kobako_transport::envelope::{ErrorRecord, OkMessage, YieldReply};
 pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
     use super::mrb_slot::MRB;
     use crate::codec::PayloadCodec;
-    use crate::runtime::block_stack::BLOCK_STACK;
     use crate::runtime::Kobako;
+    use crate::runtime::block_stack::BLOCK_STACK;
 
     // Resolve the active VM + Kobako runtime + bound block. The
     // codec needs the VM to build values, so the buffer is read after it.

@@ -7,12 +7,12 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use crate::Errno;
 use crate::cred::Cred;
 use crate::grant::Grant;
 use crate::memcg::MemoryBudget;
 use crate::mount::{Mount, UnplacedMountError};
-use crate::vfs::{d_revalidate, Dentry, FMode, FileType, MntNamespace, OpenHow, Path, VfsMount};
-use crate::Errno;
+use crate::vfs::{Dentry, FMode, FileType, MntNamespace, OpenHow, Path, VfsMount, d_revalidate};
 
 mod entry_policy;
 mod hooks;

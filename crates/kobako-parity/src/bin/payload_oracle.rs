@@ -35,7 +35,7 @@ mod frame;
 use std::io;
 
 use kobako::msgpack::Arguments;
-use kobako_codec::msgpack::{from_slice, to_vec, Decode, Encode};
+use kobako_codec::msgpack::{Decode, Encode, from_slice, to_vec};
 
 const LIST_KINDS: u8 = b'?';
 

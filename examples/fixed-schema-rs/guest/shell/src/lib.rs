@@ -12,7 +12,7 @@ mod guest;
 /// Build-time entry the bake tool calls to pre-initialise the booted
 /// interpreter into the artifact's memory image. Never called at
 /// runtime; an unbaked artifact boots on its first invocation instead.
-#[export_name = "wizer.initialize"]
+#[unsafe(export_name = "wizer.initialize")]
 pub extern "C" fn wizer_initialize() {
     <guest::KvGuest as kobako_mruby::MrbGuest>::bake_boot();
 }

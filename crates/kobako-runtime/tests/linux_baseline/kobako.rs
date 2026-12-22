@@ -5,6 +5,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use kobako_runtime::Errno;
 use kobako_runtime::cred::Cred;
 use kobako_runtime::filesystem::{Filesystem, Iattr, SetTime};
 use kobako_runtime::grant::Grant;
@@ -14,10 +15,9 @@ use kobako_runtime::security::{prepare_creds, restrict_self};
 use kobako_runtime::vfs::{
     self, DirContext, DirEmit, File, FileType, OpenFlags, OpenHow, VfsMount, Whence,
 };
-use kobako_runtime::Errno;
 
-use crate::calls::{payload, Call, SLOTS, UTIME_SECONDS};
-use crate::{describe, Snapshot};
+use crate::calls::{Call, SLOTS, UTIME_SECONDS, payload};
+use crate::{Snapshot, describe};
 
 fn errno(error: &Errno) -> String {
     error
@@ -265,10 +265,10 @@ impl Kobako {
             }
             let full = format!("{prefix}{name}");
             visit(dir, &name, &full);
-            if kind == FileType::Dir {
-                if let Ok(sub) = vfs::do_file_open(&self.cred, dir, &name, &directory_flags()) {
-                    self.walk(sub.path(), &format!("{full}/"), visit);
-                }
+            if kind == FileType::Dir
+                && let Ok(sub) = vfs::do_file_open(&self.cred, dir, &name, &directory_flags())
+            {
+                self.walk(sub.path(), &format!("{full}/"), visit);
             }
         }
     }

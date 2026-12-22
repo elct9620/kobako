@@ -15,14 +15,14 @@ use std::sync::Arc;
 
 use magnus::value::{Opaque, ReprValue};
 use magnus::{
-    function, gc, prelude::*, scan_args::get_kwargs, scan_args::scan_args, DataTypeFunctions,
-    Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby, Symbol, Value,
+    DataTypeFunctions, Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby, Symbol,
+    Value, function, gc, prelude::*, scan_args::get_kwargs, scan_args::scan_args,
 };
 
 use ruby::RubyFilesystem;
 
-use kobako_runtime::filesystem::{Bind, Filesystem, Overlay, Tmpfs};
 use kobako_runtime::Errno;
+use kobako_runtime::filesystem::{Bind, Filesystem, Overlay, Tmpfs};
 
 pub(super) use grants::to_grants;
 use grants::validate_mount;
@@ -90,7 +90,7 @@ fn tmpfs_new(args: &[Value]) -> Result<TmpfsFs, MagnusError> {
                     return Err(MagnusError::new(
                         ruby.exception_arg_error(),
                         format!("unknown keyword: :{}", key.name()?),
-                    ))
+                    ));
                 }
                 None => files.push((
                     String::try_convert(key)?,
@@ -147,13 +147,11 @@ fn refusal(ruby: &Ruby, path: &str, err: &io::Error) -> MagnusError {
     if let Some(code) = err
         .raw_os_error()
         .filter(|_| is_out_of_descriptors(ruby, err))
-    {
-        if let Ok(exception) = ruby
+        && let Ok(exception) = ruby
             .exception_system_call_error()
             .new_instance((path.to_string(), code))
-        {
-            return MagnusError::from(exception);
-        }
+    {
+        return MagnusError::from(exception);
     }
     MagnusError::new(
         ruby.exception_arg_error(),
@@ -209,7 +207,7 @@ fn overlay_new(args: &[Value]) -> Result<OverlayFs, MagnusError> {
                         "upper must be a Kobako::Filesystem::Tmpfs, got {}",
                         upper.class()
                     ),
-                ))
+                ));
             }
         },
         None => None,

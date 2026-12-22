@@ -6,7 +6,7 @@
 //! through the wait queue, so a full buffer either way stops its side and the
 //! TCP window pushes back.
 
-use std::future::{poll_fn, Future};
+use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
@@ -15,24 +15,24 @@ use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
 use http_body::Body;
-use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::BodyExt;
+use http_body_util::combinators::UnsyncBoxBody;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::connections::{try_charge, OpenConnections, Place};
+use super::connections::{OpenConnections, Place, try_charge};
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::tls::tls_through;
 use super::transport::Connector;
-use super::{Stack, MAX_SOCKET_BUFFER};
+use super::{MAX_SOCKET_BUFFER, Stack};
+use crate::Errno;
 use crate::cred::Cred;
 use crate::egress::{Scheme, Secret};
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
-use crate::trace::{Key, Span, Value as TraceValue, EXCEPTION};
+use crate::trace::{EXCEPTION, Key, Span, Value as TraceValue};
 use crate::vfs::{FMode, File, FileOperations, Kiocb, OpenHow, PollMask};
-use crate::wait::{poll_wait, PollTable, WaitQueueHead};
-use crate::Errno;
+use crate::wait::{PollTable, WaitQueueHead, poll_wait};
 
 /// The headers no guest sets: wasmtime's `DEFAULT_FORBIDDEN_HEADERS`, and
 /// `content-length` and `te`, since the seam frames the body and its encoding
@@ -1276,10 +1276,10 @@ where
 type ConnectionTask = Option<Pin<Box<dyn Future<Output = ()> + Send>>>;
 
 fn drive(connection: &mut ConnectionTask, cx: &mut Context<'_>) {
-    if let Some(running) = connection.as_mut() {
-        if running.as_mut().poll(cx).is_ready() {
-            *connection = None;
-        }
+    if let Some(running) = connection.as_mut()
+        && running.as_mut().poll(cx).is_ready()
+    {
+        *connection = None;
     }
 }
 
@@ -1369,7 +1369,7 @@ impl HttpError {
         {
             Some(rustls::Error::InvalidCertificate(_)) => return Self::TlsCertificate,
             Some(rustls::Error::AlertReceived(alert)) => {
-                return Self::TlsAlertReceived(u8::from(*alert))
+                return Self::TlsAlertReceived(u8::from(*alert));
             }
             Some(_) => return Self::TlsProtocol,
             None => {}
@@ -1925,9 +1925,11 @@ mod tests {
     #[test]
     fn a_request_to_an_http_endpoint_reads_back_the_response() {
         let (port, server) = serve_once();
-        let net = network(vec![Endpoint::new("localhost", port)
-            .unwrap()
-            .with_addresses(vec![crate::egress::Addresses::Local])]);
+        let net = network(vec![
+            Endpoint::new("localhost", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("LocalHost:{port}")))
@@ -1952,9 +1954,11 @@ mod tests {
         use crate::trace::{Phase as TracePhase, Recorder, TraceBuffer};
 
         let (port, server) = serve_once();
-        let net = network(vec![Endpoint::new("localhost", port)
-            .unwrap()
-            .with_addresses(vec![crate::egress::Addresses::Local])]);
+        let net = network(vec![
+            Endpoint::new("localhost", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
         let cred = prepare_creds(&[], None);
         let buffer = Arc::new(TraceBuffer::new());
         let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
@@ -2044,9 +2048,11 @@ mod tests {
         ];
         let answers = bodies.map(|body| {
             let (port, server) = serve_ignoring_bodies();
-            let net = network(vec![Endpoint::new("127.0.0.1", port)
-                .unwrap()
-                .with_addresses(vec![crate::egress::Addresses::Local])]);
+            let net = network(vec![
+                Endpoint::new("127.0.0.1", port)
+                    .unwrap()
+                    .with_addresses(vec![crate::egress::Addresses::Local]),
+            ]);
             let mut request = greeting_request(&format!("127.0.0.1:{port}"));
             request.body = RequestBody::from_bytes(&body);
             let exchange = net
@@ -2176,9 +2182,11 @@ mod tests {
     #[test]
     fn a_request_names_its_server_as_the_endpoint_judged_it() {
         let (port, server) = serve_once();
-        let net = network(vec![Endpoint::new("localhost", port)
-            .unwrap()
-            .with_addresses(vec![crate::egress::Addresses::Local])]);
+        let net = network(vec![
+            Endpoint::new("localhost", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
         let cred = prepare_creds(&[], None);
         let exchange = net
             .send(&cred, greeting_request(&format!("LocalHost.:{port}")))
@@ -2228,9 +2236,11 @@ mod tests {
             let _ =
                 (&stream).write_all(format!("HTTP/1.1 200 OK\r\nx-long: {long}\r\n").as_bytes());
         });
-        let net = network(vec![Endpoint::new("127.0.0.1", port)
-            .unwrap()
-            .with_addresses(vec![crate::egress::Addresses::Local])]);
+        let net = network(vec![
+            Endpoint::new("127.0.0.1", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
         let cred = prepare_creds(&[], None);
         let answer = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
@@ -3755,9 +3765,11 @@ mod tests {
                 let _ = reader.read_line(&mut line);
             }
         });
-        let net = network(vec![Endpoint::new("127.0.0.1", port)
-            .unwrap()
-            .with_addresses(vec![crate::egress::Addresses::Local])]);
+        let net = network(vec![
+            Endpoint::new("127.0.0.1", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
         request.timeouts.between_bytes = Some(Duration::ZERO);
         let cred = prepare_creds(&[], None);

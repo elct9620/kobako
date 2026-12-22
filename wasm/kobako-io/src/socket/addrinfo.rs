@@ -18,9 +18,9 @@ use super::address::{
 use super::basic::open_socket_of;
 use super::ip::ensure_reverse_lookup_flag;
 use super::{
-    bare_family_of, family_of, name_of, resolution_error, socket_error, to_resolution_error,
-    Constants, Family, AF_INET, AF_INET6, EAI_ADDRFAMILY, EAI_BADFLAGS, EAI_FAMILY, EAI_NONAME,
-    EAI_SOCKTYPE,
+    AF_INET, AF_INET6, Constants, EAI_ADDRFAMILY, EAI_BADFLAGS, EAI_FAMILY, EAI_NONAME,
+    EAI_SOCKTYPE, Family, bare_family_of, family_of, name_of, resolution_error, socket_error,
+    to_resolution_error,
 };
 use crate::convert::string_value_of;
 use crate::errno::argument_error;

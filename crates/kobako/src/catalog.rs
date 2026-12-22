@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use kobako_runtime::runtime::{Runtime, SealedPreamble};
 use kobako_transport::envelope::name::{
-    collides, is_constant_path, is_reserved, RESERVED_NAMESPACE,
+    RESERVED_NAMESPACE, collides, is_constant_path, is_reserved,
 };
 use kobako_transport::envelope::{self, Bindings, Flag, Preamble};
 

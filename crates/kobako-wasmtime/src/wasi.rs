@@ -18,20 +18,20 @@ use crate::preview2::io::{InputStream, OutputStream, SharedFile, Stream};
 use kobako_runtime::error::{InvokeError, Trap};
 use kobako_runtime::snapshot::Capture;
 
+use kobako_runtime::Errno;
 use kobako_runtime::cred::Cred;
 use kobako_runtime::egress::EntryError;
 use kobako_runtime::filesystem::{
-    create_pipe_files, host_pipe_reader, host_pipe_writer, PipeInodeInfo,
+    PipeInodeInfo, create_pipe_files, host_pipe_reader, host_pipe_writer,
 };
 use kobako_runtime::grant::Grant;
 use kobako_runtime::net::{
-    setup_net, sys_connect, ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError,
-    NameLookup, Nameserver, Namespace, OpenConnections, OutgoingRequest, ProtoOps,
+    ConnectionBudget, Exchange, HttpError, L7Proxy, LookupError, NameLookup, Nameserver, Namespace,
+    OpenConnections, OutgoingRequest, ProtoOps, setup_net, sys_connect,
 };
 use kobako_runtime::profile::Profile;
-use kobako_runtime::security::{prepare_creds, restrict_self, WalkGuard};
+use kobako_runtime::security::{WalkGuard, prepare_creds, restrict_self};
 use kobako_runtime::vfs::{File, OpenFiles};
-use kobako_runtime::Errno;
 use kobako_runtime::{ChildPipes, PROGRAM_NAME};
 use std::net::SocketAddr;
 use std::sync::Arc;

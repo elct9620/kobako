@@ -2,8 +2,8 @@
 //! Linux process's `RLIMIT_NOFILE` counts each descriptor it holds. A socket
 //! is a file too, so every table a Wasm Driver keeps shares one count.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Errno;
 

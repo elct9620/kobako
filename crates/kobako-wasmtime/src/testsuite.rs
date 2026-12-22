@@ -22,8 +22,8 @@ use kobako_runtime::grant::Grant;
 use kobako_runtime::mount::{Access, Mount};
 use kobako_runtime::profile::Profile;
 use wasi_preview1_component_adapter_provider::WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER;
-use wasmtime::component::Component;
 use wasmtime::Store;
+use wasmtime::component::Component;
 use wasmtime_wasi::I32Exit;
 
 use crate::cache::load_engine;

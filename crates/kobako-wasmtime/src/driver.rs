@@ -27,8 +27,8 @@ use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, SealedPreamble};
 use kobako_runtime::sched::{self, Pauses};
-use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
-use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
+use kobako_runtime::snapshot::{self, Completion, Snapshot, Usage, exit_sandbox_guest_span};
+use kobako_runtime::trace::{INSTANTIATE_SPAN, Recorder, SANDBOX_GUEST_SPAN, Span, SpanId};
 use kobako_transport::envelope::{ErrorRecord, Origin, Outcome, Panic, Preamble, SANDBOX_ERROR};
 
 /// The GC heap a Store makes before its memory budget opens.

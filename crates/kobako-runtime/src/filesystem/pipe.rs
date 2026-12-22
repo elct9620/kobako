@@ -9,13 +9,13 @@ pub use host::{host_pipe_reader, host_pipe_writer};
 
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use crate::Errno;
 use crate::cred::Cred;
 use crate::vfs::{
-    alloc_file_pseudo, Dentry, FMode, File, FileOperations, FileSystemType, FileType, Inode,
-    InodeOperations, Kiocb, Kstat, OpenHow, PollMask, SuperBlock, VfsMount,
+    Dentry, FMode, File, FileOperations, FileSystemType, FileType, Inode, InodeOperations, Kiocb,
+    Kstat, OpenHow, PollMask, SuperBlock, VfsMount, alloc_file_pseudo,
 };
 use crate::wait::PollTable;
-use crate::Errno;
 
 /// The most bytes one write to a pipe puts whole, as Linux's `PIPE_BUF`; a
 /// pipe polled writable takes that many without waiting.

@@ -30,7 +30,7 @@ use kobako_runtime::mount::Access;
 
 use calls::{Call, Rng};
 use kobako::Kobako;
-use linux::{lacking, mount, on_tmpfs, snapshot_into, umount, Linux};
+use linux::{Linux, lacking, mount, on_tmpfs, snapshot_into, umount};
 
 /// Every entry beneath a root, and what it shows.
 pub type Snapshot = BTreeMap<String, String>;

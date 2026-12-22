@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::result::Result as StdResult;
 
 use kobako_codec::msgpack::{
-    Decoder, Encoder, Error as WireError, MapAccess, SeqAccess, Visitor, MAX_NESTING_DEPTH,
+    Decoder, Encoder, Error as WireError, MAX_NESTING_DEPTH, MapAccess, SeqAccess, Visitor,
 };
 use rquickjs::{
     Array, ArrayBuffer, BigInt, Ctx, Exception, Function, Object, Result, String as JsString,

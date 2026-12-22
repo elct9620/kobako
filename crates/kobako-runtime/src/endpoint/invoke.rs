@@ -185,7 +185,8 @@ mod tests {
         assert_eq!(
             [
                 compiled_bytecodes(&preamble, answer(largest)).map(|bytecodes| bytecodes[0].len()),
-                compiled_bytecodes(&preamble, answer(largest + 1)).map(|bytecodes| bytecodes[0].len()),
+                compiled_bytecodes(&preamble, answer(largest + 1))
+                    .map(|bytecodes| bytecodes[0].len()),
             ],
             [Some(largest), None],
             "bytecode through Driver#compile must be replayed when the Preamble it makes is at the \

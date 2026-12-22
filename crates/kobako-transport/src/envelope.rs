@@ -41,11 +41,11 @@ pub mod span;
 pub(crate) mod tag;
 pub mod unsupported;
 
-pub use call::{Call, CallMessage, Target, MAX_HANDLE_ID};
+pub use call::{Call, CallMessage, MAX_HANDLE_ID, Target};
 pub use compile_reply::CompileReply;
 pub use downcall_message::DowncallMessage;
 pub use error_record::{
-    ErrorRecord, BOOT_ERROR, BYTECODE_ERROR, NO_MEMORY_ERROR, NO_SERVICE_ERROR, SANDBOX_ERROR,
+    BOOT_ERROR, BYTECODE_ERROR, ErrorRecord, NO_MEMORY_ERROR, NO_SERVICE_ERROR, SANDBOX_ERROR,
     SERVICE_ARGUMENT_ERROR, SERVICE_ERROR, TRANSPORT_ERROR, UNDEFINED_ENTRYPOINT_ERROR,
     UNSUPPORTED_FLAG_ERROR,
 };

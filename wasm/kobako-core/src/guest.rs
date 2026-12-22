@@ -2,9 +2,9 @@
 //!
 //! `Guest` turns the operations a downcall carries — eval, run, main,
 //! yield, compile — into a compiler-checked type;
-//! `export_guest!` emits every `#[no_mangle]` export in the invoking
+//! `export_guest!` emits every `no_mangle` export in the invoking
 //! crate, so export signatures cannot drift per-guest and this crate
-//! itself defines no `#[no_mangle]` symbol (dependency-rlib exports are
+//! itself defines no `no_mangle` symbol (dependency-rlib exports are
 //! unreliable — they get dead-code-GC'd by wasm-ld and break on native
 //! ELF).
 
@@ -70,7 +70,7 @@ pub trait Guest {
 #[macro_export]
 macro_rules! export_guest {
     ($guest:ty) => {
-        #[export_name = $crate::__abi_name!(downcall_export)]
+        #[unsafe(export_name = $crate::__abi_name!(downcall_export))]
         pub extern "C" fn __kobako_downcall(ptr: u32, len: u32) -> u32 {
             $crate::abi::run_ctors_once();
             // SAFETY: the host wrote the request at `[ptr, ptr + len)` in
@@ -85,7 +85,7 @@ macro_rules! export_guest {
             $crate::abi::return_reply(reply)
         }
 
-        #[no_mangle]
+        #[unsafe(no_mangle)]
         pub extern "C" fn cabi_realloc(
             old_ptr: u32,
             old_len: u32,
@@ -98,7 +98,7 @@ macro_rules! export_guest {
         // The WASI 0.2 link lifts the module into a component from this
         // section.
         #[cfg(target_os = "wasi")]
-        #[link_section = "component-type:kobako-abi"]
+        #[unsafe(link_section = "component-type:kobako-abi")]
         #[used]
         static __KOBAKO_COMPONENT_TYPE: [u8; $crate::__COMPONENT_TYPE.len()] =
             $crate::__COMPONENT_TYPE;

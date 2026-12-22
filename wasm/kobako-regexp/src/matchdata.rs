@@ -135,10 +135,10 @@ fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<Val
 /// Slicing mirrors `Array#[]` over `#to_a`.
 fn md_aref(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Value, Error> {
     let array = to_a(mrb, state)?.as_value();
-    if let [arg] = args {
-        if let Some(index) = numeric_index(mrb, state, *arg)? {
-            return array.funcall(mrb, c"[]", [index]);
-        }
+    if let [arg] = args
+        && let Some(index) = numeric_index(mrb, state, *arg)?
+    {
+        return array.funcall(mrb, c"[]", [index]);
     }
     array.funcall(mrb, c"[]", args)
 }

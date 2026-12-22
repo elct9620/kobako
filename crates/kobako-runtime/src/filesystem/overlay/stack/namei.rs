@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use super::super::super::{Errno, FileType, InodeOperations, Kstat};
-use super::super::inode::{ovl_inode_init, OverlayDirInode, OverlayFileInode};
-use super::{layer_dir, presence_of, LayerEntry, Level, OverlayFs, Presence, UPPER};
+use super::super::inode::{OverlayDirInode, OverlayFileInode, ovl_inode_init};
+use super::{LayerEntry, Level, OverlayFs, Presence, UPPER, layer_dir, presence_of};
 use crate::vfs::{Dentry, Inode};
 
 impl OverlayFs {

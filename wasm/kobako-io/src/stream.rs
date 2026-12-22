@@ -27,7 +27,7 @@ use beni::{Error, IntoValue, Module, Mrb, RClass, RString, Symbol, Value};
 
 use crate::convert::num2int;
 use crate::file::fstat_of;
-use crate::io::{checked_fd, is_closed, read_length_of, release, strbuf_length_of, Stream};
+use crate::io::{Stream, checked_fd, is_closed, read_length_of, release, strbuf_length_of};
 use crate::lines::{self, LineSource};
 use crate::{descriptors, errno};
 
@@ -37,8 +37,7 @@ const READ_REFUSAL: &str =
 
 /// What a stream standing for a descriptor this guest may no longer reach is
 /// refused with.
-pub(crate) const REACH_REFUSAL: &str =
-    "kobako IO reaches only fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened";
+pub(crate) const REACH_REFUSAL: &str = "kobako IO reaches only fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened";
 
 /// The advices `#advise` takes, in the order wasi-libc numbers them.
 const ADVICES: [&str; 6] = [

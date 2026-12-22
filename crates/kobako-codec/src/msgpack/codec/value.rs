@@ -1,7 +1,7 @@
 //! A value tree the codec's own tests read into and write from, so a case
 //! states its input and its answer as one value.
 
-use super::{cautious, Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor};
+use super::{Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor, cautious};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {

@@ -18,8 +18,8 @@ use super::file::FileOperations;
 use super::inode::{Identity, Inode, InodeOperations, Lookup};
 use super::{Errno, FileType, Kstat, OpenHow, SuperBlock};
 use crate::hashtable::Hashtable;
-use crate::locking::seqlock::SeqLock;
 use crate::locking::RwSemaphoreGuard;
+use crate::locking::seqlock::SeqLock;
 use crate::sched;
 use crate::wait::{self, WaitQueueHead};
 
@@ -496,7 +496,7 @@ impl Dentry {
             let state = self.state();
             match state.asked {
                 LookupState::Allocated(walk) | LookupState::Asking(walk) if walk == current => {
-                    return Ok(true)
+                    return Ok(true);
                 }
                 LookupState::Allocated(_) | LookupState::Asking(_) => {
                     drop(state);
@@ -669,9 +669,16 @@ impl Hashtables {
         else {
             return inode;
         };
+        // Declared before the lock, so an inode passed over is let go of once
+        // the lock is free, as `iput` runs outside `inode_hash_lock`: the last
+        // reference to one runs the Filesystem's own code.
+        let found;
         let mut table = self.inode_hashtable();
-        match table.get(&identity) {
-            Some(found) if found.file_type() == FileType::Dir && !found.is_deaddir() => found,
+        found = table.get(&identity);
+        #[cfg(test)]
+        testing::found_in_use();
+        match &found {
+            Some(live) if live.file_type() == FileType::Dir && !live.is_deaddir() => live.clone(),
             _ => {
                 table.insert(identity, &inode);
                 inode
@@ -943,6 +950,7 @@ mod testing {
 
     thread_local! {
         static ON_MOVE: PausePoint = const { PausePoint::new() };
+        static ON_FOUND: PausePoint = const { PausePoint::new() };
     }
 
     /// Runs `stop` the next time a move of this thread has taken a dentry from
@@ -956,23 +964,35 @@ mod testing {
     pub(super) fn left_its_name() {
         ON_MOVE.with(PausePoint::reach);
     }
+
+    /// Runs `stop` the next time a lookup of this thread has asked for the
+    /// inode in use, so a test lets go of it there.
+    pub(super) fn on_found(stop: impl FnOnce() + 'static) {
+        ON_FOUND.with(|point| point.once(stop));
+    }
+
+    /// Where a lookup of this thread holds the inode in use, if any, and has
+    /// yet to choose between it and the new one.
+    pub(super) fn found_in_use() {
+        ON_FOUND.with(PausePoint::reach);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::any::Any;
-    use std::sync::{mpsc, Arc, TryLockError};
+    use std::sync::{Arc, TryLockError, mpsc};
     use std::thread;
 
     use super::{Dentries, Dentry};
+    use crate::Errno;
     use crate::filesystem::{
         FileOperations, FileType, Filesystem, InodeOperations, Kstat, Lookup, Tmpfs,
     };
     use crate::mount::{Access, Mount};
-    use crate::sched::testing::{join, wait_until, MAX_WAIT};
-    use crate::vfs::kern_path::{dir_at, kern_path, KernPath};
+    use crate::sched::testing::{MAX_WAIT, join, wait_until};
+    use crate::vfs::kern_path::{KernPath, dir_at, kern_path};
     use crate::vfs::{self, File, Finish, Identity, Inode, OpenHow, Path};
-    use crate::Errno;
 
     /// A root of `dentries` standing for a directory, as `d_make_root` makes one.
     fn make_dir_root(dentries: &Dentries) -> Arc<Dentry> {
@@ -1248,8 +1268,8 @@ mod tests {
                     },
                     &Arc::default()
                 )
-                    .expect("the directory must open")
-                    .iterate_dir(&mut vfs::DirContext::new(0, &mut |_| true)),
+                .expect("the directory must open")
+                .iterate_dir(&mut vfs::DirContext::new(0, &mut |_| true)),
                 kern_path(tmpfs).vfs_lstat("dir/made").err()
             ),
             (
@@ -1495,6 +1515,53 @@ mod tests {
             (false, false),
             "Dentries::unlinked while Dentries::move_dentry moves the dentry must wait for the \
              move or answer that it still stands, and answer so once it landed"
+        );
+    }
+
+    /// A directory telling, as the last reference to it goes, whether a lookup
+    /// could find an inode then.
+    struct TellsAsItGoes {
+        hashtables: Arc<super::Hashtables>,
+        told: mpsc::Sender<bool>,
+    }
+
+    impl InodeOperations for TellsAsItGoes {
+        fn getattr(&self, _dentry: &Dentry) -> Result<Kstat, Errno> {
+            Err(Errno::NotFound)
+        }
+    }
+
+    impl Drop for TellsAsItGoes {
+        fn drop(&mut self) {
+            let free = self.hashtables.inode_hashtable.try_lock().is_ok();
+            self.told.send(free).ok();
+        }
+    }
+
+    // The removed directory's last holder lets go of it once the lookup found
+    // it, so the lookup's own reference is the last.
+    #[test]
+    fn a_removed_directory_passed_over_is_let_go_with_no_lookup_held_off() {
+        let dentries = Dentries::new(None);
+        let stat = Kstat::new(FileType::Dir, 0).with_identity(1, 2);
+        let (told, tells) = mpsc::channel();
+        let removed = dentries.hashtables.iget5_locked(Inode::new(
+            &stat,
+            Arc::new(TellsAsItGoes {
+                hashtables: dentries.hashtables.clone(),
+                told,
+            }),
+        ));
+        removed.mark_dead();
+        super::testing::on_found(move || drop(removed));
+        let made = Inode::new(&stat, Arc::new(Tmpfs::new()));
+        let found = dentries.hashtables.iget5_locked(made.clone());
+        assert_eq!(
+            (Arc::ptr_eq(&found, &made), tells.try_recv()),
+            (true, Ok(true)),
+            "a lookup reaching a directory made where one was removed must answer the new one, \
+             and let go of the removed one only once other lookups may go on, as a Filesystem's \
+             own code runs then"
         );
     }
 }

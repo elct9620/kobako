@@ -9,9 +9,9 @@
 
 use std::cell::RefCell;
 
-use kobako_core::proxy::DispatchError;
 use kobako_core::YieldReply;
-use kobako_transport::envelope::{ErrorRecord, Target, TRANSPORT_ERROR};
+use kobako_core::proxy::DispatchError;
+use kobako_transport::envelope::{ErrorRecord, TRANSPORT_ERROR, Target};
 use rquickjs::{Array, Ctx, Function, IntoJs, Persistent, Result, Value as JsValue};
 
 use crate::convert::ReadError;
@@ -123,7 +123,7 @@ pub(crate) fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
         Ok(values) => values,
         Err(ReadError::Js(err)) => return YieldReply::Error(error_record(&ctx, err)),
         Err(ReadError::Wire(_)) => {
-            return error(TRANSPORT_ERROR, "the block arguments are unreadable")
+            return error(TRANSPORT_ERROR, "the block arguments are unreadable");
         }
     };
 

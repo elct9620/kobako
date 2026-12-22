@@ -7,8 +7,8 @@
 //! compiled cache): this carries *which guest function to call*, per
 //! invocation.
 
-use wasmtime::component::{Func, Instance, WasmList};
 use wasmtime::AsContextMut;
+use wasmtime::component::{Func, Instance, WasmList};
 
 use kobako_transport::abi::{DOWNCALL, GUEST_INTERFACE};
 

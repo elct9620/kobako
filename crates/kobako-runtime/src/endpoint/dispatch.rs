@@ -14,17 +14,17 @@
 use std::sync::Arc;
 
 use kobako_transport::envelope::{
-    Call, CallReply, DowncallMessage, Fault, FaultKind, Target, Unsupported, Upcall, YieldReply,
-    SANDBOX_ERROR,
+    Call, CallReply, DowncallMessage, Fault, FaultKind, SANDBOX_ERROR, Target, Unsupported, Upcall,
+    YieldReply,
 };
 
-use super::cap::{checked_payload_len, oversized, within_cap, TooLarge};
+use super::cap::{TooLarge, checked_payload_len, oversized, within_cap};
 use super::instrument::Spans;
 use super::{DowncallError, GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE};
-use crate::dispatch::{unwritable_answer, Answer, DispatchHandler, Exception};
+use crate::dispatch::{Answer, DispatchHandler, Exception, unwritable_answer};
 use crate::error::Trap;
 use crate::sched::FatalSignal;
-use crate::trace::{self, Key, Span, Value, ARGUMENTS, EXCEPTION, RESULT};
+use crate::trace::{self, ARGUMENTS, EXCEPTION, Key, RESULT, Span, Value};
 use crate::yielder::Yielder;
 use crate::{sched, snapshot};
 
@@ -264,7 +264,7 @@ fn reply_to<G: GuestInstance>(
             return Err(
                 "the guest sent a malformed Call envelope — please report this as a kobako bug"
                     .to_string(),
-            )
+            );
         }
     };
 

@@ -12,7 +12,7 @@ use std::ffi::CStr;
 use beni::prelude::*;
 use beni::{Error, Float, Integer, Mrb, Proc, RHash, RString, Value};
 use kobako_core::{enter_span, exit_span};
-use kobako_transport::envelope::{span, FieldValue, SpanExit};
+use kobako_transport::envelope::{FieldValue, SpanExit, span};
 
 /// A field value the guest read, owned until the exit borrows it.
 enum OwnedFieldValue {

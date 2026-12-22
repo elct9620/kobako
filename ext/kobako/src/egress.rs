@@ -17,19 +17,19 @@ use magnus::scan_args::{get_kwargs, scan_args};
 use magnus::typed_data::DataTypeFunctions;
 use magnus::value::{Lazy, Opaque, ReprValue};
 use magnus::{
-    function, gc, method, prelude::*, Error as MagnusError, RArray, RClass, RHash, RModule,
-    RString, Ruby, StaticSymbol, TypedData, Value,
+    Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby, StaticSymbol, TypedData,
+    Value, function, gc, method, prelude::*,
 };
 
 use kobako_runtime::dispatch::Exception;
 use kobako_runtime::egress::{
-    replace, Action, Addresses, Builder, Connection, Credential, CredentialUnavailable, Egress,
-    Endpoint, Entry, EntryError, HeaderEdit, HeaderRewrite, HttpRule, Name, Placement, Policies,
-    Protocol, Refused, Request, Secret,
+    Action, Addresses, Builder, Connection, Credential, CredentialUnavailable, Egress, Endpoint,
+    Entry, EntryError, HeaderEdit, HeaderRewrite, HttpRule, Name, Placement, Policies, Protocol,
+    Refused, Request, Secret, replace,
 };
 use kobako_runtime::grant::Grant;
 use kobako_runtime::policy::Policy;
-use kobako_runtime::trace::{Key, Value as TraceValue, EXCEPTION};
+use kobako_runtime::trace::{EXCEPTION, Key, Value as TraceValue};
 
 use super::pinned_value::PinnedValue;
 use super::{gvl, name_of, symbol_name_of, value_by_name};

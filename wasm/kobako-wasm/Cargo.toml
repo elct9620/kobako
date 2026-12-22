@@ -15,7 +15,7 @@
 [package]
 name = "kobako-wasm"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
 publish = false
 description = "kobako Guest Binary — the mruby-on-wasm guest assembled over the kobako-core contract crate."
 license = "Apache-2.0"

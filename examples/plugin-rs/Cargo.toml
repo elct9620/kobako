@@ -13,7 +13,7 @@
 [package]
 name = "kobako-plugin-host"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
 # Inherited from the SDK.
 rust-version = "1.98"
 publish = false

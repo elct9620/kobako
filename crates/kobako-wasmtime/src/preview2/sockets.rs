@@ -3,11 +3,11 @@
 //! name maps to, as the WIT's "typical errors" lists pair them.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
-use kobako_runtime::net::{LookupError, NameLookup, TcpSock, UdpSock};
 use kobako_runtime::Errno;
+use kobako_runtime::net::{LookupError, NameLookup, TcpSock, UdpSock};
 
 use super::bindings::wasi::sockets::network::{
     ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4SocketAddress, Ipv6SocketAddress,

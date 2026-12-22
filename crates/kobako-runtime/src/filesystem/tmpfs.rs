@@ -11,8 +11,8 @@ use super::{
     DentryOperations, DirEntry, Errno, FileOperations, FileSystemType, FileType, Filesystem, Iattr,
     InodeOperations, Kiocb, Kstat, Lookup, OpenHow, RenameFlag, SetTime,
 };
-use crate::vfs::{dir_emit_dots, generic_file_llseek, generic_read_dir, DirContext, Whence};
-use crate::vfs::{get_anon_bdev, Dentry, Identity, Inode, NAME_MAX};
+use crate::vfs::{Dentry, Identity, Inode, NAME_MAX, get_anon_bdev};
+use crate::vfs::{DirContext, Whence, dir_emit_dots, generic_file_llseek, generic_read_dir};
 use whiteout::Whiteout;
 
 mod seed;
@@ -614,7 +614,7 @@ impl Tmpfs {
                 dir = match next {
                     Node::Directory(inner) => inner,
                     Node::File(_) | Node::Whiteout(_) => {
-                        return Err(SeedError::FileAndDirectory(above.to_string()))
+                        return Err(SeedError::FileAndDirectory(above.to_string()));
                     }
                 };
             }
@@ -977,7 +977,7 @@ mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vfs::kern_path::{kern_path, KernPath};
+    use crate::vfs::kern_path::{KernPath, kern_path};
 
     #[derive(Default)]
     struct CountsLookups(std::sync::atomic::AtomicUsize);

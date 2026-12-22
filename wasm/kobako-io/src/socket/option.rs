@@ -11,7 +11,7 @@ use beni::{
 };
 
 use super::basic::open_socket_of;
-use super::{family_of, name_of, socket_error, sys, Constants, Family, AF_INET, AF_INET6};
+use super::{AF_INET, AF_INET6, Constants, Family, family_of, name_of, socket_error, sys};
 use crate::convert::string_bytes_of;
 use crate::errno;
 

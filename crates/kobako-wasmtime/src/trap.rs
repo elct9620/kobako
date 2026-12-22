@@ -113,7 +113,7 @@ pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
 
 #[cfg(test)]
 mod tests {
-    use super::{error_of, other_trap_message, to_trap, NO_TIMEOUT_EPOCH_DELTA};
+    use super::{NO_TIMEOUT_EPOCH_DELTA, error_of, other_trap_message, to_trap};
     use kobako_runtime::error::Trap;
     use kobako_runtime::sched::FatalSignal;
 

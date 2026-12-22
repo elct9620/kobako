@@ -80,7 +80,7 @@ fn forward_to_dispatch(
 ) -> Result<Value, beni::Error> {
     use crate::refusal::Position;
 
-    use crate::call::{dispatch, CallMessage, DispatchError};
+    use crate::call::{CallMessage, DispatchError, dispatch};
     use kobako_transport::envelope::FaultKind;
 
     let args =

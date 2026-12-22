@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use super::super::super::{Errno, FileType, OpenHow};
 use super::super::inode::OverlayFileInode;
-use super::super::path::{timestamps, OverlayPath};
-use super::{copy_whole, OverlayFs, ViewDir, UPPER};
+use super::super::path::{OverlayPath, timestamps};
+use super::{OverlayFs, UPPER, ViewDir, copy_whole};
 use crate::sched;
 use crate::vfs::{Dentry, RenameFlag};
 

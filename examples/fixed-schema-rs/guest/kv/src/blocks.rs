@@ -17,7 +17,7 @@ use beni::{Error, Mrb, Proc, ReprValue, Value};
 use kobako_mruby::Target;
 use prost::Message;
 
-use crate::dispatch::{call, type_error, wire_error, KV_PATH};
+use crate::dispatch::{KV_PATH, call, type_error, wire_error};
 use crate::schema::{EachResponse, YieldKey};
 
 /// `MyService::KV.each_key { |key| … }` — the host yields every stored

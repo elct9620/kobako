@@ -8,7 +8,7 @@ use super::super::super::{Errno, FileOperations, FileType, OpenHow};
 use super::super::file::ovl_file;
 use super::super::inode::{OverlayDirInode, OverlayFileInode};
 use super::super::path::OverlayPath;
-use super::{layer_dir, ovl_cleanup, ovl_lower_positive, presence_of, OverlayFs, ViewDir, UPPER};
+use super::{OverlayFs, UPPER, ViewDir, layer_dir, ovl_cleanup, ovl_lower_positive, presence_of};
 use crate::vfs::{Dentry, RenameFlag};
 
 impl OverlayFs {

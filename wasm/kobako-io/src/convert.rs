@@ -115,10 +115,10 @@ pub(crate) fn to_int(mrb: &Mrb, obj: Value) -> Result<Integer, Error> {
             &format!("float {text} out of range of integer"),
         ));
     }
-    if !obj.is_nil() {
-        if let Some(int) = check_funcall(mrb, obj, c"to_int")?.and_then(Integer::from_value) {
-            return Ok(int);
-        }
+    if !obj.is_nil()
+        && let Some(int) = check_funcall(mrb, obj, c"to_int")?.and_then(Integer::from_value)
+    {
+        return Ok(int);
     }
     Integer::try_convert(obj, mrb)
 }

@@ -20,7 +20,7 @@ use crate::convert::to_int;
 use crate::convert::{string_bytes_of, string_value_of};
 use crate::errno::argument_error;
 use crate::errno::{self, eof_error};
-use crate::io::{split_options, strbuf_length_of, would_wait, Direction};
+use crate::io::{Direction, split_options, strbuf_length_of, would_wait};
 
 /// Whether one call waits for the socket, as Linux's `MSG_DONTWAIT` chooses
 /// for one `recvmsg` or `sendmsg`.

@@ -5,7 +5,7 @@
 //! give up. It names no operation: the caller knows what it sent.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError};
+use super::{DecodeError, EncodeError, tag};
 
 /// The only kind defined. A kind this reader predates reads as this one,
 /// so a later kind still delivers its message.

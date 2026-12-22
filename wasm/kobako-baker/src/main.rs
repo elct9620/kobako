@@ -1,7 +1,7 @@
 //! Thin CLI over `kobako_baker::bake` — kobako's Guest Binary build invokes it as
 //! `kobako-baker <input.wasm> <output.wasm>`.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);

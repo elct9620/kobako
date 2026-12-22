@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use kobako_runtime::filesystem::Bind;
 use magnus::rb_sys::{AsRawId, AsRawValue};
-use magnus::{function, prelude::*, Error as MagnusError, Module, RModule, Ruby, Value};
+use magnus::{Error as MagnusError, Module, RModule, Ruby, Value, function, prelude::*};
 
 use super::run;
 

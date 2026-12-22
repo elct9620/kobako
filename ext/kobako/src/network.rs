@@ -4,7 +4,7 @@
 
 mod mock;
 
-use magnus::{prelude::*, Error as MagnusError, RModule};
+use magnus::{Error as MagnusError, RModule, prelude::*};
 
 pub(super) use mock::MockNet;
 

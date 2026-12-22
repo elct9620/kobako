@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
-use kobako_runtime::sched::{own_parker, register_parker, Parker, ThreadParker};
+use kobako_runtime::sched::{Parker, ThreadParker, own_parker, register_parker};
 
 thread_local! {
     static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
@@ -28,10 +28,10 @@ struct CountsSleeps {
 
 impl ThreadParker for CountsSleeps {
     fn park(&self, until: Option<Instant>) {
-        if let Some(counts) = &self.counts {
-            if !self.slept.swap(true, Ordering::SeqCst) {
-                counts.fetch_add(1, Ordering::SeqCst);
-            }
+        if let Some(counts) = &self.counts
+            && !self.slept.swap(true, Ordering::SeqCst)
+        {
+            counts.fetch_add(1, Ordering::SeqCst);
         }
         self.parker.park(until);
     }

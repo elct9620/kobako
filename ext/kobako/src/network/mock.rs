@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use magnus::scan_args::{get_kwargs, scan_args};
 use magnus::{
-    function, method, prelude::*, Error as MagnusError, ExceptionClass, RArray, RClass, RHash,
-    RModule, Ruby, Value,
+    Error as MagnusError, ExceptionClass, RArray, RClass, RHash, RModule, Ruby, Value, function,
+    method, prelude::*,
 };
 
 use kobako_runtime::egress::Protocol;

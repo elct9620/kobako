@@ -2,8 +2,8 @@
 
 use super::Value;
 
-use crate::sandbox::ExitStatus;
 use crate::Error;
+use crate::sandbox::ExitStatus;
 
 impl ExitStatus {
     /// The status the script ended with, as `std::process::ExitStatus::code`
