@@ -110,17 +110,9 @@ module Kobako
           fault("runtime", "#{error.class}: #{error.message}")
         end
 
-        # The wire always carries a keyword map, so an empty one is left
-        # unsplatted for methods that take no keywords.
         def invoke(exposure, method, args, kwargs, yielder)
-          name = method.to_sym
-          target = exposure.object
-          block = yielder&.to_proc
-          if kwargs.empty?
-            Reflection::PUBLIC_SEND.bind(target).call(name, *args, &block)
-          else
-            Reflection::PUBLIC_SEND.bind(target).call(name, *args, **kwargs, &block)
-          end
+          block = yielder&.to_proc # : (^(*untyped) -> untyped)?
+          Reflection::PUBLIC_SEND.bind_call(exposure.object, method.to_sym, *args, **kwargs, &block)
         end
 
         # Both the ambient-surface floor and the reference's Exposure answer
