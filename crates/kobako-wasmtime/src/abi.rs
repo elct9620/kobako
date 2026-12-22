@@ -28,7 +28,8 @@ use kobako_transport::abi::{ABI_VERSION, DOWNCALL, GUEST_INTERFACE, HOST_INTERFA
 /// How the host enters the Guest Binary linked in `pre`. One it cannot call
 /// is a deterministic artifact fault, so every failure is a `SetupError`.
 /// `setup_timeout` bounds instantiating the artifact, so a start function that
-/// never returns fails construction instead of hanging it.
+/// never returns fails construction instead of hanging it. The handle answered
+/// belongs to the probe's own Store, so only its kind outlives this call.
 pub(crate) fn verify(
     pre: &InstancePre<Invocation>,
     setup_timeout: Option<Duration>,

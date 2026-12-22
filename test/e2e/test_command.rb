@@ -50,8 +50,8 @@ class TestE2ECommand < Minitest::Test
       assert_raises(Kobako::SandboxError, &verb)
     end
 
-    assert_equal %w[#eval #run], errors.map { |error| error.message[/does not support (#\w+)/, 1] },
-                 "Sandbox#eval and Sandbox#run over a command must each fail as the operation it does not support"
+    assert_equal %w[#eval #run], errors.map { |error| error.message[/(#\w+) cannot run; start it with #open/, 1] },
+                 "Sandbox#eval and Sandbox#run over a command must each fail naming Sandbox#open as what starts it"
   end
 
   # @behavior PS-035

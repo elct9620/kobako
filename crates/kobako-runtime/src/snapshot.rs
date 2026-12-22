@@ -158,8 +158,7 @@ pub fn exit_sandbox_guest_span(span: Span, completion: &Completion, verb: &str) 
 }
 
 /// The sandbox's failure for a `verb` the guest binary does not serve,
-/// worded by the host, since the guest's own message is not one a host app
-/// should be shown.
+/// worded by the host, which knows the verb where the guest knows only a tag.
 pub fn unsupported_failure(verb: &str) -> Exception {
     Exception::new(
         SANDBOX_ERROR,

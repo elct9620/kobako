@@ -389,7 +389,7 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | --- | --- |
 | Given | a sandbox over a command |
 | When | the host app evaluates a script or runs an entrypoint |
-| Then | each fails as an operation the guest binary does not support, and the command never starts |
+| Then | each fails naming the operation that starts a command, and the command never starts |
 
 ## `PS-035` A guest exporting a downcall is entered through it
 

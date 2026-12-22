@@ -117,13 +117,13 @@ fn a_command_serves_no_script() {
     assert_eq!(
         runs.map(
             |run| match run.expect("the invocation is answered").payload() {
-                Err(Error::Sandbox(failure)) => failure.message.contains("does not support #"),
+                Err(Error::Sandbox(failure)) => failure.message.contains("start it with #open"),
                 _ => false,
             }
         ),
         [true, true],
-        "Sandbox::eval and Sandbox::run over a command must each fail as the operation it does \
-         not support"
+        "Sandbox::eval and Sandbox::run over a command must each fail naming Sandbox::open as \
+         what starts it"
     );
 }
 

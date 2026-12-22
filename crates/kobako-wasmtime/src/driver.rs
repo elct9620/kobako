@@ -29,7 +29,7 @@ use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, SealedPreamble}
 use kobako_runtime::sched::{self, Pauses};
 use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
-use kobako_transport::envelope::{Outcome, Preamble, Unsupported};
+use kobako_transport::envelope::{ErrorRecord, Origin, Outcome, Panic, Preamble, SANDBOX_ERROR};
 
 /// The GC heap a Store makes before its memory budget opens.
 const GC_HEAP_PAGE: u64 = 64 * 1024;
@@ -156,8 +156,18 @@ impl Driver {
     /// Guest Binary cannot answer itself; `None` where it can.
     fn refusal_of(&self, entry: &Entry, preamble: &SealedPreamble) -> Option<Outcome> {
         if self.template.is_command && !matches!(entry, Entry::Main { .. }) {
-            let refusal = Unsupported::new("a command runs only as a process");
-            return Some(Outcome::Unsupported(refusal));
+            return Some(Outcome::Panic(Panic {
+                origin: Origin::Sandbox,
+                error: ErrorRecord {
+                    name: SANDBOX_ERROR.into(),
+                    message: format!(
+                        "the Guest Binary is a command, which #{} cannot run; start it with #open",
+                        entry.verb()
+                    ),
+                    backtrace: Vec::new(),
+                },
+                available: Vec::new(),
+            }));
         }
         if self.template.imports_preamble {
             return None;
