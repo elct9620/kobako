@@ -103,6 +103,7 @@ thread starts that thread. One the process has no room for raises at once.
 | threads, building the first sandbox | `Kobako::SetupError` |
 | threads, starting a run | `Kobako::TrapError` |
 | address space, starting a run | `Kobako::TrapError` |
+| descriptors, starting a run under a `Fiber` scheduler | `Kobako::TrapError` |
 
 The next run goes on once room is free. The process holds your own `Thread`s and
 the guest threads together. On Ruby 3.3, a refused `Thread.new` hangs the whole

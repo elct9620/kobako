@@ -84,8 +84,9 @@ module DescriptorChild
     skip "Windows has no RLIMIT_NOFILE to lower" if Gem.win_platform?
   end
 
-  # What +script+ prints, run after the prelude in a child of its own.
-  def run_descriptor_child(script)
-    run_ruby(PRELUDE + script)
+  # What +script+ prints, run with +args+ after the prelude in a child of its
+  # own.
+  def run_descriptor_child(script, *)
+    run_ruby(PRELUDE + script, *)
   end
 end

@@ -12,11 +12,14 @@
 //! one task. There a `Thread` sleeps on a parker of its own with the GVL given
 //! up around it.
 
+use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
 use kobako_runtime::sched::{self, Parker, Task, ThreadParker};
-use magnus::Error as MagnusError;
+use magnus::prelude::*;
+use magnus::rb_sys::FromRawValue;
+use magnus::{Error as MagnusError, Ruby, Value};
 
 use super::current;
 use super::gvl;
@@ -33,33 +36,42 @@ pub(crate) enum RubyParker {
 }
 
 impl RubyParker {
-    /// What a run's caller sleeps on while it waits for its guest. A `Fiber`
-    /// scheduler takes the wait on a pipe, so the `Thread`'s other `Fiber`s run.
-    pub(crate) fn for_run() -> Self {
-        Self::pipe().unwrap_or_else(Self::own)
+    /// What a run's caller sleeps on while it waits for a guest thread and for
+    /// its guest. A `Fiber` scheduler takes the wait on a pipe, so the
+    /// `Thread`'s other `Fiber`s run. `scheduled` says one takes this run's
+    /// waits: such a run is refused with no pipe left, as a sleep of the whole
+    /// `Thread` may wait on a `Fiber` it keeps from running, and a scheduler
+    /// that runs the sleep on another thread may have none free for it. The
+    /// pipes of runs that ended may wait for the collector, so Ruby collects
+    /// once first, as `rb_gc_for_fd` has `IO.pipe` do. Windows has no pipe to
+    /// refuse, and its scheduler takes the sleep.
+    pub(crate) fn for_run(ruby: &Ruby, scheduled: bool) -> io::Result<Self> {
+        match Self::pipe() {
+            Err(_) if scheduled && cfg!(unix) => {
+                ruby.gc_start();
+                Self::pipe()
+            }
+            pipe => Ok(pipe.unwrap_or_else(|_| Self::own())),
+        }
     }
 
     /// What a `Thread` sleeps on while it waits for a lock or an event of the
     /// runtime's. Under a `Fiber` scheduler the whole `Thread` waits, as its
     /// `Fiber`s outside any run are one task to a lock.
     fn for_wait() -> Self {
-        // SAFETY: the caller holds the GVL, and the call only reads the
-        // calling `Fiber`'s scheduler.
-        let scheduled =
-            unsafe { rb_sys::rb_fiber_scheduler_current() } != rb_sys::Qnil as rb_sys::VALUE;
-        if scheduled {
+        if current_scheduler().is_some() {
             return Self::own();
         }
-        Self::pipe().unwrap_or_else(Self::own)
+        Self::pipe().unwrap_or_else(|_| Self::own())
     }
 
-    /// A pipe to wait on, or `None` where the platform has no such wait or
-    /// the process has no descriptor left for one.
-    fn pipe() -> Option<Self> {
+    /// A pipe to wait on, or why there is none: the platform has no such wait,
+    /// or the process has no descriptor left for one.
+    fn pipe() -> io::Result<Self> {
         #[cfg(unix)]
         return pipe::WaitPipe::take().map(Self::Pipe);
         #[cfg(not(unix))]
-        None
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     fn own() -> Self {
@@ -123,6 +135,39 @@ impl ThreadParker for RubyParker {
     }
 }
 
+/// Whether a `Fiber` scheduler takes the calling `Fiber`'s wait for a guest
+/// thread, and for its guest where the run gives the GVL up. Any scheduler
+/// does where the wait is Ruby's own, as Ruby hands a scheduler each wait on
+/// a descriptor. On Windows the wait is a sleep, which only a scheduler that
+/// runs it on another thread takes.
+pub(crate) fn scheduler_takes_waits() -> bool {
+    current_scheduler().is_some() && (cfg!(unix) || scheduler_offloads())
+}
+
+/// Whether the calling `Fiber`'s scheduler runs a sleep Ruby offers it on
+/// another thread, as one that defines `blocking_operation_wait` does from
+/// Ruby 3.4 on.
+fn scheduler_offloads() -> bool {
+    let offers = (
+        rb_sys::RUBY_API_VERSION_MAJOR,
+        rb_sys::RUBY_API_VERSION_MINOR,
+    ) >= (3, 4);
+    offers
+        && current_scheduler().is_some_and(|scheduler| {
+            scheduler
+                .respond_to("blocking_operation_wait", true)
+                .unwrap_or(false)
+        })
+}
+
+/// The calling `Fiber`'s scheduler, or none where it blocks its `Thread`.
+fn current_scheduler() -> Option<Value> {
+    // SAFETY: the caller holds the GVL, and the call only reads the calling
+    // `Fiber`'s scheduler, as a Ruby object.
+    let scheduler = unsafe { Value::from_raw(rb_sys::rb_fiber_scheduler_current()) };
+    (!scheduler.is_nil()).then_some(scheduler)
+}
+
 /// What a guest's thread sleeps on for one wait: a parker of its own, its
 /// caller giving the GVL up around each sleep where the run keeps the GVL.
 struct GuestParker {
@@ -172,6 +217,7 @@ impl Parker for RubyThreads {
 
 #[cfg(unix)]
 mod pipe {
+    use std::io;
     use std::os::raw::{c_int, c_long, c_void};
     use std::ptr;
     use std::time::Instant;
@@ -194,13 +240,13 @@ mod pipe {
     }
 
     impl Pipe {
-        /// A pipe neither end of which waits, closed across an `exec`, or
-        /// `None` where the process has no descriptor left for one.
-        fn open() -> Option<Self> {
+        /// A pipe neither end of which waits, closed across an `exec`, or why
+        /// the host refused one, as for want of descriptors.
+        fn open() -> io::Result<Self> {
             let mut ends = [0 as c_int; 2];
             // SAFETY: `ends` holds the two descriptors `pipe` writes.
             if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
-                return None;
+                return Err(io::Error::last_os_error());
             }
             for end in ends {
                 // SAFETY: `end` is a descriptor this function just opened.
@@ -209,7 +255,7 @@ mod pipe {
                     libc::fcntl(end, libc::F_SETFL, libc::O_NONBLOCK);
                 }
             }
-            Some(Self {
+            Ok(Self {
                 read: ends[0],
                 write: ends[1],
             })
@@ -401,7 +447,7 @@ mod pipe {
     pub(super) fn keep_one() {
         KEPT_PIPE.with(|slot| {
             if slot.is_none() {
-                *slot = Pipe::open();
+                *slot = Pipe::open().ok();
             }
         });
     }
@@ -411,12 +457,12 @@ mod pipe {
     pub(crate) struct WaitPipe(Option<Pipe>);
 
     impl WaitPipe {
-        /// A pipe to wait on, or `None` where the kept one is taken and the
-        /// process has no descriptor left for another.
-        pub(super) fn take() -> Option<Self> {
+        /// A pipe to wait on, or why the host refused one where the kept one is
+        /// taken.
+        pub(super) fn take() -> io::Result<Self> {
             KEPT_PIPE
                 .with(Option::take)
-                .or_else(Pipe::open)
+                .map_or_else(Pipe::open, Ok)
                 .map(|pipe| Self(Some(pipe)))
         }
 

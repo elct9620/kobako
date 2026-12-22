@@ -81,6 +81,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_guest_thread*.rb`
 - `test/e2e/sandbox/test_max_guest_threads.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
+- `test/e2e/sandbox/test_fiber_scheduler_descriptors.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
 - `test/e2e/test_execution.rb`
 - `test/e2e/test_outcome_values.rb`
@@ -3167,3 +3168,17 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a sandbox whose preloaded snippets pass the 16 MiB message cap |
 | When | it is invoked twice, each time with a small argument |
 | Then | each invocation raises a `Kobako::TrapError` before anything runs. The message names the preloaded snippets, bound Services, and flags, not the argument |
+
+## `S-317` A run on a Fiber with no descriptor to wait on raises a trap
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-234` |
+| relates | `S-284`, `S-290`, `S-291` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber scheduler, whether or not it runs a blocking operation on another thread, on a host other than Windows |
+| Given | a host process with no descriptor free, garbage collected once |
+| When | Fibers of one Thread each run a Sandbox, waiting for a guest thread or releasing the GVL to their guest |
+| Then | each run answers, or raises `Kobako::TrapError` naming the host's refusal before its guest starts. None keeps the Thread from the Fibers it waits on |

@@ -224,6 +224,8 @@ Each thread sleeps as its owner has it sleep.
 
 A wait Ruby owns is Ruby's to schedule and to interrupt, so kobako asks Ruby for nothing while the Thread sleeps. Under a Fiber scheduler a lock wait keeps the whole Thread, as its Fibers outside any run are one task to a lock.
 
+A run's caller waits on a pipe under a Fiber scheduler, which leaves the Thread to its other Fibers. One with no descriptor left for a pipe is refused, as its guest may wait for a run of another Fiber. `FiberWait.tla` checks the refusal, beside a caller that keeps the Thread and one that sleeps on a scheduler's only worker.
+
 ### Wait States
 
 A wait has one of two states, as a Linux task's sleep has. The frontend picks the state by who can ask Ruby what woke the thread.
@@ -416,8 +418,11 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `Park` | a waiter sleeping through its parker, beside a waker and a signal | ok |
 | `ParkLostWake` | the same with a wake reaching only a thread asleep | deadlock |
 | `ParkStandsLate` | the same with the waiter standing after its look | deadlock |
+| `FiberWait` | two Fibers' callers on one Thread, one refused with no pipe left | ok |
+| `FiberWaitKeepsThread` | the same with that caller sleeping the whole Thread | deadlock |
+| `FiberWaitOneWorker` | the same with both sleeping on a scheduler's one worker | deadlock |
 
-`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` stands apart too, as it models runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, and `Park.tla` as it models one wait.
+`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` stands apart too, as it models runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, `Park.tla` as it models one wait, and `FiberWait.tla` as it models one Thread's Fibers.
 
 ### Model Checks
 
