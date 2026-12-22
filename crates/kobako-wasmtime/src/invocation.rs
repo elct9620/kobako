@@ -23,7 +23,7 @@ use kobako_runtime::profile::Profile;
 use wasmtime::{CallHook, Engine, Store};
 
 use crate::cache::TickedStore;
-use crate::exports::Exports;
+use crate::exports::EntryPoint;
 use crate::limiter::MemoryLimiter;
 use crate::trap;
 use crate::wasi::Wasi;
@@ -43,7 +43,7 @@ pub(crate) struct Invocation {
     limiter: MemoryLimiter,
     wall_entry: Option<Instant>,
     wall_time: Duration,
-    exports: Option<Exports>,
+    entry_point: Option<EntryPoint>,
     preamble: Arc<[u8]>,
 }
 
@@ -59,7 +59,7 @@ impl Invocation {
             limiter,
             wall_entry: None,
             wall_time: Duration::ZERO,
-            exports: None,
+            entry_point: None,
             preamble: Arc::from([]),
         }
     }
@@ -95,14 +95,14 @@ impl Invocation {
         self.preamble = preamble;
     }
 
-    pub(crate) fn set_exports(&mut self, exports: Exports) {
-        self.exports = Some(exports);
+    pub(crate) fn set_entry_point(&mut self, entry_point: EntryPoint) {
+        self.entry_point = Some(entry_point);
     }
 
     /// `None` until the instance exists, so a host import reached before
     /// then finds no guest to call back into.
-    pub(crate) fn exports(&self) -> Option<Exports> {
-        self.exports.clone()
+    pub(crate) fn entry_point(&self) -> Option<EntryPoint> {
+        self.entry_point.clone()
     }
 
     /// The state of the Calls open on this instance.

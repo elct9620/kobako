@@ -166,7 +166,7 @@ Hand-written text-format components, each standing in for a Guest Binary built a
 |---|---|
 | `component_round_trip.wat` | a Preamble and `S#each`, whose yield traps under `#run` |
 | `component_abi_absent.wat` | a component stating no ABI version |
-| `component_abi_mismatch.wat` | a downcall exported under `9999.0.0` |
+| `component_abi_mismatch.wat` | a downcall exported under `9999.0.0`, beside a command's `run` |
 | `component_mistyped_downcall.wat` | a downcall that takes and answers nothing |
 | `component_unlinkable.wat` | an import no host provides |
 | `component_spinning_start.wat` | a start function that never returns |
@@ -174,6 +174,16 @@ Hand-written text-format components, each standing in for a Guest Binary built a
 | `component_oversized_request.wat` | an upcall one byte past the cap, answered with the Fault's message |
 
 The memory and the allocator sit in a core module of their own. Each host function lowered into the guest then names them before the guest exists. A test of the cap raises `memory_limit` above it, since wasmtime stops a copy past that limit first.
+
+## Command fixtures
+
+Hand-written text-format Guest Binaries that are programs of their own, as a compiled Rust `main` is. The real Guest Binary serves scripts through its downcall and exports no such entry.
+
+| Fixture | Exports |
+|---|---|
+| `component_command.wat` | `wasi:cli/run` alone; its first argument picks what it does |
+| `component_command_beside_downcall.wat` | a `run` that traps beside a downcall that answers |
+| `minimal_command_alone.wat` | preview1's `_start` alone, which copies `note.txt` of the first preopen out |
 
 ## Memory budget fixtures
 

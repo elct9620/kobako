@@ -8,7 +8,7 @@
 //! older Guest Binary.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError};
+use super::{tag, DecodeError, EncodeError, ErrorRecord, Origin, Panic, UNSUPPORTED_FLAG_ERROR};
 
 const SNIPPET_SOURCE: u8 = 0;
 const SNIPPET_BYTECODE: u8 = 1;
@@ -58,6 +58,26 @@ pub struct Flag {
     pub name: String,
     pub value: String,
     pub critical: bool,
+}
+
+impl Flag {
+    /// The Panic an invocation answers when nothing recognises this critical
+    /// flag, worded once for the guest that reads the Preamble and the host
+    /// standing in for a guest that never does.
+    pub fn unsupported(&self) -> Panic {
+        Panic {
+            origin: Origin::Sandbox,
+            error: ErrorRecord {
+                name: UNSUPPORTED_FLAG_ERROR.into(),
+                message: format!(
+                    "this Guest Binary does not support the flag {:?}",
+                    self.name
+                ),
+                backtrace: Vec::new(),
+            },
+            available: Vec::new(),
+        }
+    }
 }
 
 impl Preamble {

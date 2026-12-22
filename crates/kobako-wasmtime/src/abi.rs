@@ -2,7 +2,8 @@
 //! call it: its imports link against the host's `kobako:abi` interface, and
 //! an instance of it answers the downcall the invocation calls. Both follow
 //! WIT's semver, so a Guest Binary of another ABI version is one the host
-//! cannot call.
+//! cannot call. A command states no ABI version: the host calls the
+//! `wasi:cli/run` it exports instead.
 //!
 //! The answer belongs to the Guest Binary and not to the sandbox asking for
 //! it, so the check runs alongside the `Template` it guards
@@ -11,26 +12,28 @@
 
 use std::time::{Duration, Instant};
 
+use wasmtime::component::types::ComponentItem;
+use wasmtime::component::{Component, InstancePre};
 use wasmtime::{AsContextMut, Store as WtStore};
 
 use crate::cache::load_engine;
-use crate::exports::Exports;
-use crate::instance_pre::Template;
+use crate::exports::{EntryPoint, RUN_INTERFACE};
 use crate::invocation::Invocation;
 use crate::trap;
 use crate::wasi::Wasi;
 use kobako_runtime::error::SetupError;
 use kobako_runtime::sched;
-use kobako_transport::abi::{ABI_VERSION, DOWNCALL, GUEST_INTERFACE};
+use kobako_transport::abi::{ABI_VERSION, DOWNCALL, GUEST_INTERFACE, HOST_INTERFACE, PREAMBLE};
 
-/// A Guest Binary the host cannot call is a deterministic artifact fault,
-/// so every failure is a `SetupError`. `setup_timeout` bounds instantiating
-/// the artifact, so a start function that never returns fails construction
-/// instead of hanging it.
+/// How the host enters the Guest Binary linked in `pre`. One it cannot call
+/// is a deterministic artifact fault, so every failure is a `SetupError`.
+/// `setup_timeout` bounds instantiating the artifact, so a start function that
+/// never returns fails construction instead of hanging it. The handle answered
+/// belongs to the probe's own Store, so only its kind outlives this call.
 pub(crate) fn verify(
-    template: &Template,
+    pre: &InstancePre<Invocation>,
     setup_timeout: Option<Duration>,
-) -> Result<(), SetupError> {
+) -> Result<EntryPoint, SetupError> {
     let wasi = Wasi::for_probe().map_err(|t| SetupError::Dead(t.to_string()))?;
     // The memory budget stays off: it arms per invocation, and the probe is
     // none.
@@ -39,20 +42,57 @@ pub(crate) fn verify(
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
     let instance = sched::run_task(deadline, None, None, || {
-        template.instantiate(store.as_context_mut())
+        pre.instantiate(store.as_context_mut())
     })
     .0
     .map_err(|e| match trap::signal_of(&e) {
         Some(signal) => SetupError::from_signal(signal, setup_timeout),
         None => trap::to_setup_error(e),
     })?;
-    match Exports::resolve(&instance, store.as_context_mut()).downcall {
-        Some(_) => Ok(()),
-        None => Err(SetupError::Dead(format!(
-            "the Guest Binary exports no {GUEST_INTERFACE} {DOWNCALL} the host can call; \
-             rebuild it against ABI version {ABI_VERSION}"
-        ))),
-    }
+    let states_abi = exports_guest_interface(pre.component())?;
+    EntryPoint::resolve(&instance, store.as_context_mut())
+        // One stating an ABI version is held to it, whatever else it exports.
+        .filter(|entry_point| matches!(entry_point, EntryPoint::Downcall(_)) || !states_abi)
+        .ok_or_else(|| {
+            SetupError::Dead(format!(
+                "the Guest Binary exports no {GUEST_INTERFACE} {DOWNCALL} the host can call, nor \
+                 is it a command exporting {RUN_INTERFACE} alone; rebuild it against ABI version \
+                 {ABI_VERSION}"
+            ))
+        })
+}
+
+/// Whether `component` exports the ABI's guest interface, at any version.
+fn exports_guest_interface(component: &Component) -> Result<bool, SetupError> {
+    let guest = interface_name(GUEST_INTERFACE);
+    Ok(component
+        .component_type()
+        .exports(load_engine()?)
+        .any(|(name, _)| interface_name(name) == guest))
+}
+
+/// Whether `component` imports the ABI's `preamble`. It has linked, so
+/// whichever version of the host interface it names is one the host answers.
+pub(crate) fn imports_preamble(component: &Component) -> Result<bool, SetupError> {
+    let engine = load_engine()?;
+    let host = interface_name(HOST_INTERFACE);
+    Ok(component
+        .component_type()
+        .imports(engine)
+        .filter(|(name, _)| interface_name(name) == host)
+        .any(|(_, import)| match import.ty {
+            ComponentItem::ComponentInstance(instance) => {
+                instance.get_export(engine, PREAMBLE).is_some()
+            }
+            _ => false,
+        }))
+}
+
+/// `interface` without the version it names.
+pub(crate) fn interface_name(interface: &str) -> &str {
+    interface
+        .split_once('@')
+        .map_or(interface, |(name, _)| name)
 }
 
 #[cfg(test)]

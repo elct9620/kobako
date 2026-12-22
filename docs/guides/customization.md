@@ -308,6 +308,9 @@ The host marks each flag, so the marking follows what a skipped flag would chang
 | enables something a script uses | critical | fails with `UnsupportedFlagError` |
 | imposes a restriction | critical | fails rather than run unrestricted |
 
+A guest binary that never asks for its `preamble` recognises no flag, so the host
+answers for it by the same table.
+
 The host app sets each flag for every invocation, critical unless marked advisory.
 
 ```ruby

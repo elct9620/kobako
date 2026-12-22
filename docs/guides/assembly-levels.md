@@ -83,8 +83,9 @@ At L2 you build a guest binary of your own, and the Ruby gem drives it unchanged
 | mruby | a leaf shell over `kobako-mruby` naming the `beni::Gem` set scripts may reach |
 | mruby, other flows | the same shell, replacing an `MrbGuest` flow you do not want |
 | another interpreter | any artifact that satisfies the ABI |
+| a program | any WASI command, run through `#open` ([Commands](commands.md)) |
 
-The gem drives whatever artifact you hand it, since the guest still speaks what the gem speaks.
+An interpreter you build speaks what the gem speaks, so the gem drives it with every verb.
 Build the shell as a `cdylib` for `wasm32-wasip2`, then bake its boot state with `kobako-baker input.wasm output.wasm`.
 The shipped shell, `wasm/kobako-wasm/src/guest.rs`, is a working one to start from.
 [`quickjs`](../../examples/quickjs) is another interpreter: a JavaScript guest the gem drives unchanged.

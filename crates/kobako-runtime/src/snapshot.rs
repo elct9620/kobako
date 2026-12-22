@@ -158,8 +158,7 @@ pub fn exit_sandbox_guest_span(span: Span, completion: &Completion, verb: &str) 
 }
 
 /// The sandbox's failure for a `verb` the guest binary does not serve,
-/// worded by the host, since the guest's own message is not one a host app
-/// should be shown.
+/// worded by the host, which knows the verb where the guest knows only a tag.
 pub fn unsupported_failure(verb: &str) -> Exception {
     Exception::new(
         SANDBOX_ERROR,
@@ -260,6 +259,17 @@ impl Snapshot {
             stderr,
             usage,
         }
+    }
+
+    /// What an engine hands back from an invocation it answered with
+    /// `outcome` before the guest started: nothing captured, nothing used.
+    pub fn unstarted(outcome: Outcome) -> Self {
+        Self::new(
+            Completion::Outcome(outcome),
+            Capture::default(),
+            Capture::default(),
+            Usage::default(),
+        )
     }
 
     /// What a root exit recording content carries of the run: the value it

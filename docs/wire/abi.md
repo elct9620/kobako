@@ -128,6 +128,17 @@ The ABI version rides in the names: `0.6.0` in `kobako:abi/guest@0.6.0` and `kob
 
 The version follows WIT's semver as WASI's own 0.x packages do: ABI version `N` is `0.N.0`, and a break moves the minor. The host accepts a Guest Binary it can call: its `kobako:abi/host` import links, and its `kobako:abi/guest` downcall resolves, each by WIT's semver. One built against another version does neither, so it does not run (→ [`spec/behavior/runtime.md`](../spec/behavior/runtime.md)).
 
+### Commands
+
+A command exports `wasi:cli/run` and no downcall, so it states no ABI version of its own. The host starts it with no message.
+
+| It imports | Then |
+|------------|------|
+| `kobako:abi/host` | its `upcall` and `preamble` link by WIT's semver, as any guest's do |
+| no `preamble` | the host refuses a critical flag in its place, since no one else would |
+
+The second row holds for every Guest Binary, whichever way it is entered. A guest exporting both entries is entered by its downcall.
+
 ### Lockstep Evolution
 
 A host implements exactly one ABI version, so an increment is the cost of a change no reader survives.

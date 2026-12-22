@@ -20,9 +20,7 @@ use super::panic::{boot_panic, load_panic, panic_from_error, sandbox_panic};
 use crate::runtime::Kobako;
 use beni::Ccontext;
 use beni::Mrb;
-use kobako_transport::envelope::{
-    Flag, Origin, Panic, Preamble, Snippet, BYTECODE_ERROR, UNSUPPORTED_FLAG_ERROR,
-};
+use kobako_transport::envelope::{Flag, Origin, Panic, Preamble, Snippet, BYTECODE_ERROR};
 
 /// Every entry starts the same way from its Preamble, so the VM an entry
 /// body runs on is set up in one place. Flags come first, since a
@@ -55,13 +53,7 @@ fn apply_flags<G: crate::MrbGuest>(kobako: &Kobako, flags: &[Flag]) -> Result<()
             ))
         })?;
         if !recognised && flag.critical {
-            return Err(sandbox_panic(
-                UNSUPPORTED_FLAG_ERROR,
-                format!(
-                    "this Guest Binary does not support the flag {:?}",
-                    flag.name
-                ),
-            ));
+            return Err(flag.unsupported());
         }
     }
     Ok(())

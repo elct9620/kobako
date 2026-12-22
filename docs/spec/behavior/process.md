@@ -14,6 +14,8 @@ mruby never sets `$!`, so a bare `abort` writes nothing before it ends with stat
 
 A process ends with a status, as `Process::Status` reads it. A trap, a deadline, or a guest panic is no status of the script's own. So a status always means the script ended.
 
+A guest binary may also be a command, which starts at an entry of its own and serves no script. The host hands it the same streams, arguments, and services.
+
 ### Frontend parity
 
 Each frontend pins the scenarios its own surface shapes, as the parity harness stages no live pipes. A stream not captured is `nil` on Ruby's `Execution` and empty on Rust's, as each language idiom leaves it. A trap, a deadline, or a guest panic raises from Ruby's waiter and leaves Rust's `ExitStatus::code` `None`. Only a Codec writes a payload, so Rust's `Execution` carries an `exit!` as `Error::Exit`, which `ExitStatus::code` reads.
@@ -24,6 +26,8 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 - `crates/kobako/tests/integration/process.rs`
 - `test/e2e/test_sandbox_open_forked.rb`
 - `test/e2e/test_sandbox_open_out_of_descriptors.rb`
+- `test/e2e/test_command.rb`
+- `crates/kobako/tests/integration/command.rs`
 
 ## `PS-001` A process reads what the host app writes and writes what it reads
 
@@ -346,3 +350,79 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a sandbox with a short timeout |
 | When | the host app opens a script writing more than a pipe holds to its stdout, and never reads it |
 | Then | the guest's write waits, and the waiter's value raises `Kobako::TimeoutError`, as a Linux pipe's writer waits for room |
+
+## `PS-031` A command reads its arguments and input and writes its output
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-001`, `PS-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a command built against an older WASI 0.2 than the host's |
+| When | the host app opens it with arguments and writes its input |
+| Then | the command reads both, the arguments past the program name `kobako`. Its output reaches the host app, and it ends with status 0 |
+
+## `PS-032` A command ends with the status it gives
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-015` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a command |
+| When | the host app opens it, and it answers a failure or exits with a status |
+| Then | a failure ends it with status 1, and an exit with the status it gave |
+
+## `PS-033` A command calls a service
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a command importing the ABI's `upcall`, and a service bound to it |
+| When | the command calls the service |
+| Then | the service runs, and the command reads what it answered |
+
+## `PS-034` A command serves no script
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a command |
+| When | the host app evaluates a script or runs an entrypoint |
+| Then | each fails naming the operation that starts a command, and the command never starts |
+
+## `PS-035` A guest exporting a downcall is entered through it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-034` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a guest binary exporting a command's entry beside its downcall |
+| When | the host app runs an invocation |
+| Then | the downcall answers it, and the command's entry never runs |
+
+## `PS-036` A preview1 command runs over its mount's policy
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-031`, `RT-451` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a core module exporting `_start` and no downcall, with a mount and its policy |
+| When | the host app opens it, and it reads a file beneath the mount |
+| Then | it reads the file where the policy allows it, and ends with status 1 where the policy refuses |
+
+## `PS-037` A command that never asks for its Preamble refuses a critical flag
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-458` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a command importing no `preamble`, setting a critical flag |
+| When | the host app opens it |
+| Then | the waiter raises the unsupported-flag failure, and the command never starts |

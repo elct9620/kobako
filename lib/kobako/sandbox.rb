@@ -207,7 +207,8 @@ module Kobako
     # Run the guest as a process from +argv+, as +ruby+ takes its arguments,
     # and return <tt>[stdin, stdout, stderr, waiter]</tt>, as Open3.popen3
     # does. A given block receives the invocation's Context, on this Thread,
-    # before the guest runs beside it.
+    # before the guest runs beside it. A guest binary that is a program of its
+    # own takes +argv+ as its arguments instead, and runs through here alone.
     #
     # Each stream the host app pipes is an IO it holds the far end of; the
     # guest reads its stdin's end once the host app closes it. +in:+ is

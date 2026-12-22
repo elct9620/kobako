@@ -1,46 +1,65 @@
-//! Per-invocation wasmtime export handles for the host-driven ABI
-//! surface.
+//! The guest export the host enters an instance by.
 //!
-//! Each ABI export is named and typed once, here, against each fresh
-//! per-invocation instance. The invocation body and the host imports
-//! running inside it both drive the guest through these handles, never
-//! by looking an export up by name. Distinct from `crate::cache` (the
-//! process-wide Engine and compiled cache): this carries *which guest
-//! function to call*, per invocation.
+//! It is named and typed once, here, against each fresh per-invocation
+//! instance. The invocation body and the host imports running inside it
+//! both drive the guest through this handle, never by looking an export up
+//! by name. Distinct from `crate::cache` (the process-wide Engine and
+//! compiled cache): this carries *which guest function to call*, per
+//! invocation.
 
 use wasmtime::component::{Func, Instance, WasmList};
 use wasmtime::AsContextMut;
 
-use kobako_runtime::endpoint::INCOMPATIBLE_RUNTIME_MESSAGE;
-use kobako_runtime::error::Trap;
 use kobako_transport::abi::{DOWNCALL, GUEST_INTERFACE};
 
-/// The resolved host-driven export handles of one instance: its downcall,
-/// kept only when it takes and answers the ABI's `list<u8>`, so one of
-/// another type is as absent as a missing one.
+/// The interface a command exports its entry under. WIT's semver finds the
+/// one a command built against another WASI 0.2 names.
+pub(crate) const RUN_INTERFACE: &str = "wasi:cli/run@0.2.12";
+
+/// The function a command starts at.
+const RUN: &str = "run";
+
+/// How the host enters one instance, kept only when it has the type the
+/// host calls it with, so one of another type is as absent as a missing
+/// one.
 ///
-/// The handles are indices into the owning Store, not borrows of the
-/// `Instance` — they stay valid for the Store's lifetime, which is why
+/// The handle is an index into the owning Store, not a borrow of the
+/// `Instance` — it stays valid for the Store's lifetime, which is why
 /// no `Instance` field is kept, and why a clone can ride in the Store's
 /// own data for the host imports to reach.
 #[derive(Clone)]
-pub(crate) struct Exports {
-    pub(crate) downcall: Option<Func>,
+pub(crate) enum EntryPoint {
+    /// The ABI's downcall, which serves every operation. A guest exporting a
+    /// command's entry beside it is still entered here.
+    Downcall(Func),
+    /// A command's `wasi:cli/run`, which runs it as a process and nothing
+    /// else.
+    Run(Func),
 }
 
-impl Exports {
-    pub(crate) fn resolve(instance: &Instance, mut ctx: impl AsContextMut) -> Self {
-        let downcall = instance
-            .get_export_index(&mut ctx, None, GUEST_INTERFACE)
-            .and_then(|guest| instance.get_export_index(&mut ctx, Some(&guest), DOWNCALL))
-            .and_then(|index| instance.get_func(&mut ctx, index))
+impl EntryPoint {
+    pub(crate) fn resolve(instance: &Instance, mut ctx: impl AsContextMut) -> Option<Self> {
+        let downcall = function_of(instance, &mut ctx, GUEST_INTERFACE, DOWNCALL)
             .filter(|func| func.typed::<(&[u8],), (WasmList<u8>,)>(&ctx).is_ok());
-        Self { downcall }
+        if let Some(downcall) = downcall {
+            return Some(Self::Downcall(downcall));
+        }
+        function_of(instance, &mut ctx, RUN_INTERFACE, RUN)
+            .filter(|func| func.typed::<(), (Result<(), ()>,)>(&ctx).is_ok())
+            .map(Self::Run)
     }
 }
 
-pub(crate) fn require<T>(export: Option<&T>) -> Result<&T, Trap> {
-    export.ok_or_else(|| Trap::Other(INCOMPATIBLE_RUNTIME_MESSAGE.to_string()))
+/// The function `name` that `instance` exports under `interface`.
+fn function_of(
+    instance: &Instance,
+    mut ctx: impl AsContextMut,
+    interface: &str,
+    name: &str,
+) -> Option<Func> {
+    let interface = instance.get_export_index(&mut ctx, None, interface)?;
+    let function = instance.get_export_index(&mut ctx, Some(&interface), name)?;
+    instance.get_func(&mut ctx, function)
 }
 
 #[cfg(test)]
