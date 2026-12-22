@@ -207,9 +207,6 @@ impl Kobako {
                 answer(file.llseek(*offset, whence), |pos| format!("ok:{pos}"))
             }
             Call::Truncate(slot, len) => ok_or_errno(file!(*slot).truncate(*len)),
-            Call::Fallocate(slot, offset, len) => {
-                ok_or_errno(file!(*slot).fallocate(*offset, *len))
-            }
             Call::Utimes { base, path, follow } => {
                 let time = UNIX_EPOCH + Duration::from_secs(UTIME_SECONDS as u64);
                 let times = Iattr::for_times(None, Some(SetTime::At(time)));

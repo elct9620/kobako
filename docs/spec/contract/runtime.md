@@ -1609,16 +1609,6 @@ impl Rdir {
 }
 ```
 
-## `FileOperations::fallocate`
-
-Reserve a range. A file without it answers `Unsupported`, as `vfs_fallocate` does.
-
-```rust
-pub trait FileOperations {
-    fn fallocate(&mut self, _offset: u64, _len: u64) -> Result<(), Errno>;
-}
-```
-
 ## `FileOperations::poll`
 
 What a call would find ready on this end. A file that can become ready later

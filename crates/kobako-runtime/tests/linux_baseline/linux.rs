@@ -341,9 +341,6 @@ impl Linux {
                 Call::Truncate(slot, len) => {
                     ok_or_errno(libc::ftruncate(fd!(*slot), off(*len)).into())
                 }
-                Call::Fallocate(slot, offset, len) => {
-                    ok_or_errno(libc::fallocate(fd!(*slot), 0, off(*offset), off(*len)).into())
-                }
                 Call::Utimes { base, path, follow } => {
                     let times = [
                         libc::timespec {

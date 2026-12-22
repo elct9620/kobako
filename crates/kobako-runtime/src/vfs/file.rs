@@ -142,12 +142,6 @@ pub trait FileOperations: Any + Send + Sync {
         false
     }
 
-    /// Reserve `len` bytes from `offset`, as `f_op->fallocate` does. A file
-    /// without it refuses as Linux's `vfs_fallocate` refuses one without it.
-    fn fallocate(&mut self, _offset: u64, _len: u64) -> Result<(), Errno> {
-        Err(Errno::Unsupported)
-    }
-
     /// What a call would find ready on this end, opened for `mode`, as
     /// `f_op->poll` answers; a file that can become ready later registers
     /// its wait queue on `table` through `poll_wait`. A file without it is
@@ -555,27 +549,6 @@ impl File {
         }
     }
 
-    /// Reserve `len` bytes from `offset`, as `vfs_fallocate` refuses in this
-    /// order before it asks `f_op->fallocate`: what the call asks, the open's
-    /// mode, a FIFO, a directory, and then anything but a regular file or a
-    /// block device.
-    pub fn fallocate(&mut self, offset: u64, len: u64) -> Result<(), Errno> {
-        if offset > OFFSET_MAX || len == 0 || len > OFFSET_MAX {
-            return Err(Errno::InvalidInput);
-        }
-        self.may_write()?;
-        match self.file_type() {
-            FileType::Fifo => return Err(Errno::NotSeekable),
-            FileType::Dir => return Err(Errno::IsADirectory),
-            FileType::RegFile | FileType::Blkdev => {}
-            _ => return Err(Errno::NoSuchDevice),
-        }
-        if offset + len > OFFSET_MAX {
-            return Err(Errno::FileTooLarge);
-        }
-        self.ops.fallocate(offset, len)
-    }
-
     /// What a call would find ready, as `vfs_poll` asks `f_op->poll`,
     /// registering on `table` for a poll that will sleep.
     pub fn poll(&self, table: Option<&mut PollTable>) -> PollMask {
@@ -816,7 +789,6 @@ mod tests {
     use super::super::kern_path::filp_open;
     use super::super::vfs_fstatat;
     use super::*;
-    use crate::filesystem::{create_pipe_files, PipeInodeInfo};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::filesystem::{Filesystem, InodeOperations, Lookup, Overlay, Tmpfs};
@@ -1856,7 +1828,6 @@ mod tests {
                 dir.write(b"xy"),
                 dir.pwrite(b"xy", 0),
                 dir.truncate(0),
-                dir.fallocate(0, 1),
                 dir.fsync(false),
                 dir.fadvise(0, 0),
             ),
@@ -1866,12 +1837,11 @@ mod tests {
                 Err(Errno::BadDescriptor),
                 Err(Errno::BadDescriptor),
                 Err(Errno::InvalidInput),
-                Err(Errno::BadDescriptor),
                 Ok(()),
                 Ok(()),
             ),
             "File calls on a directory must answer as Linux answers one open to read: EISDIR to \
-             read, EBADF to write or allocate, EINVAL to truncate, and success to sync or advise"
+             read, EBADF to write, EINVAL to truncate, and success to sync or advise"
         );
     }
 
@@ -1900,43 +1870,6 @@ mod tests {
             (Err(Errno::NotSeekable), Err(Errno::NotSeekable)),
             "File::pread and File::pwrite on a file alloc_file_pseudo made must answer ESPIPE, \
              as file_init_path gives no FMODE_PREAD or FMODE_PWRITE"
-        );
-    }
-
-    // @behavior RT-181
-    #[test]
-    fn an_allocation_refuses_in_linuxs_order() {
-        struct LacksOperations;
-        impl FileOperations for LacksOperations {}
-        let (_, mut pipe) = create_pipe_files(&PipeInodeInfo::new(1), &Arc::default());
-        let how = OpenHow {
-            write: true,
-            ..OpenHow::default()
-        };
-        let path = open(false, true).path().clone();
-        assert_eq!(
-            (
-                open(true, false).fallocate(0, 0),
-                open(true, false).fallocate(0, 1),
-                File::new(
-                    path,
-                    Box::new(LacksOperations),
-                    FMode::of(&how),
-                    &how,
-                    &Arc::default(),
-                    Vec::new()
-                )
-                .fallocate(0, 1),
-                pipe.fallocate(0, 1),
-            ),
-            (
-                Err(Errno::InvalidInput),
-                Err(Errno::BadDescriptor),
-                Err(Errno::Unsupported),
-                Err(Errno::NotSeekable),
-            ),
-            "File::fallocate must answer an empty range EINVAL, a file not open to write EBADF, \
-             a file without fallocate ENOTSUP, and a pipe ESPIPE, as vfs_fallocate does"
         );
     }
 

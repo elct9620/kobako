@@ -986,16 +986,6 @@ impl FileOperations for BindFile {
         }
         .map_err(to_error)
     }
-
-    /// Reserve the room on the host, as `v9fs_file_fallocate` asks its server. Only
-    /// Linux grows a file in one step without shortening one a peer just grew, so
-    /// elsewhere this refuses rather than take two steps a peer could land between.
-    #[cfg(target_os = "linux")]
-    fn fallocate(&mut self, offset: u64, len: u64) -> Result<(), Errno> {
-        let flags = rustix::fs::FallocateFlags::empty();
-        rustix::fs::fallocate(&*self.file, flags, offset, len)
-            .map_err(|err| to_error(io::Error::from(err)))
-    }
 }
 
 #[cfg(test)]

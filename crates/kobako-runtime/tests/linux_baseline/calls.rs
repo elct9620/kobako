@@ -19,7 +19,6 @@ pub enum Call {
     Pwrite(usize, usize, u64),
     Seek(usize, i64, u8),
     Truncate(usize, u64),
-    Fallocate(usize, u64, u64),
     Fstat(usize),
     Fsync(usize),
     Readdir(usize),
@@ -67,7 +66,6 @@ impl Call {
             Self::Pwrite(..) => "Pwrite",
             Self::Seek(..) => "Seek",
             Self::Truncate(..) => "Truncate",
-            Self::Fallocate(..) => "Fallocate",
             Self::Utimes { .. } => "Utimes",
             Self::Fstat(_) => "Fstat",
             Self::Fsync(_) => "Fsync",
@@ -162,8 +160,7 @@ impl Rng {
             74..=79 => Call::Mkdir(base, self.choose_path(paths)),
             80..=85 => Call::Rmdir(base, self.choose_path(paths)),
             86..=89 => Call::Unlink(base, self.choose_path(paths)),
-            90 => Call::Fallocate(slot, self.random_below(10), self.random_below(5)),
-            91 => Call::Utimes {
+            90..=91 => Call::Utimes {
                 base,
                 path: self.choose_path(paths),
                 follow: self.random_ratio(50, 100),

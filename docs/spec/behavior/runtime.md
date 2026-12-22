@@ -1838,18 +1838,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a caller reads or writes it against its mode, or past the largest offset |
 | Then | the first answers EBADF and the second EINVAL, and the Filesystem is not asked |
 
-## `RT-181` An allocation refuses in Linux's order
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-180` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a file opened to read, a file opened to write, and a pipe's write end |
-| When | a caller allocates no bytes on the first, then some on each |
-| Then | the calls answer EINVAL, EBADF, ENOTSUP, and ESPIPE |
-
 ## `RT-182` A listing hands `.` and `..` first and goes on where it stopped
 
 | Attribute | Value |
@@ -2776,7 +2764,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a call follows the link, at the end of a path or in its middle |
 | Then | the walk goes on from the directory holding the link, as Linux's `pick_link` takes it as a pure jump |
 
-## `RT-270` An allocation or advice on a FIFO answers ESPIPE
+## `RT-270` Advice on a FIFO answers ESPIPE
 
 | Attribute | Value |
 | --- | --- |
@@ -2785,8 +2773,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a FIFO open to write, whose Filesystem opens it like any file |
-| When | a caller allocates for it or advises on it |
-| Then | each call answers ESPIPE, as Linux's `vfs_fallocate` and `generic_fadvise` read what the file is |
+| When | a caller advises on it |
+| Then | the call answers ESPIPE, as Linux's `generic_fadvise` reads what the file is |
 
 ## `RT-272` A truncate follows what the Policy allowed as the file opened
 
@@ -2812,18 +2800,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Filesystem whose open marks the file it opens as a stream |
 | When | the guest seeks the file, and reads it at an offset |
 | Then | each call answers ESPIPE, as Linux's `stream_open` takes the position away |
-
-## `RT-274` An allocation on a device answers ENODEV
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-270` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a character device open to write, whose Filesystem opens it like any file |
-| When | a caller allocates for it |
-| Then | the call answers ENODEV, as Linux's `vfs_fallocate` allocates only for a regular file or a block device |
 
 ## `RT-278` A walk ending where nothing stands answers ENOENT before where it stands
 
@@ -3058,7 +3034,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-137`, `RT-274` |
+| relates | `RT-137`, `RT-270` |
 
 | Step | Statement |
 | --- | --- |

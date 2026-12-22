@@ -5203,12 +5203,12 @@ mod tests {
         vfs::kern_path::filp_open(&cred, &Path::root(mount.mnt()), path, how).err()
     }
 
-    // Linux's `vfs_fallocate` and `generic_fadvise` read what the file is, so a
-    // FIFO a Filesystem opens like any file still answers ESPIPE. Only a module
-    // letting a FIFO open reaches this, as the bundled one refuses it.
+    // Linux's `generic_fadvise` reads what the file is, so a FIFO a Filesystem
+    // opens like any file still answers ESPIPE. Only a module letting a FIFO
+    // open reaches this, as the bundled one refuses it.
     // @behavior RT-270
     #[test]
-    fn an_allocation_or_advice_on_a_fifo_answers_espipe() {
+    fn advice_on_a_fifo_answers_espipe() {
         let mount = Mount::new(
             "/data",
             Filesystem::new(Holds::of(crate::filesystem::FileType::Fifo, Mask::EXEC))
@@ -5220,40 +5220,13 @@ mod tests {
             write: true,
             ..OpenHow::default()
         };
-        let mut fifo =
+        let fifo =
             vfs::kern_path::filp_open(&Arc::default(), &Path::root(mount.mnt()), "f", &write)
                 .unwrap_or_else(|_| panic!("the FIFO must open"));
         assert_eq!(
-            (fifo.fallocate(0, 1).err(), fifo.fadvise(0, 1).err()),
-            (Some(Errno::NotSeekable), Some(Errno::NotSeekable)),
-            "File::fallocate and File::fadvise of a FIFO opened to write must answer ESPIPE"
-        );
-    }
-
-    // Linux's `vfs_fallocate` allocates only for a regular file or a block
-    // device. Only a module letting a device open reaches this, as the bundled
-    // one refuses it.
-    // @behavior RT-274
-    #[test]
-    fn an_allocation_on_a_character_device_answers_enodev() {
-        let mount = Mount::new(
-            "/data",
-            Filesystem::new(Holds::of(crate::filesystem::FileType::Chrdev, Mask::EXEC))
-                .expect("the instance must stand"),
-            Access::ReadWrite,
-        )
-        .expect("/data is a guest path");
-        let write = OpenHow {
-            write: true,
-            ..OpenHow::default()
-        };
-        let mut device =
-            vfs::kern_path::filp_open(&Arc::default(), &Path::root(mount.mnt()), "f", &write)
-                .unwrap_or_else(|_| panic!("the device must open"));
-        assert_eq!(
-            device.fallocate(0, 1).err(),
-            Some(Errno::NoSuchDevice),
-            "File::fallocate of a character device opened to write must answer ENODEV"
+            fifo.fadvise(0, 1),
+            Err(Errno::NotSeekable),
+            "File::fadvise of a FIFO opened to write must answer ESPIPE"
         );
     }
 
