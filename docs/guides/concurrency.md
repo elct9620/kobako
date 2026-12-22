@@ -192,6 +192,28 @@ A run waits for its guest in a wait of Ruby's own, which Ruby hands to any
 scheduler. A scheduler stopping the waiting `Fiber` ends the run, which raises
 what the scheduler raised.
 
+### Waiting Fibers
+
+Off Windows, each run a `Fiber` waits on holds two descriptors, in line for a guest
+thread or on its guest. A process out of them refuses the next run, as § Host
+Limits says. A semaphore keeps the `Fiber`s past its limit waiting with none:
+
+```ruby
+limit = Async::Semaphore.new(Kobako.max_guest_threads * 4)
+Sync do |task|
+  scripts.each { |script| task.async { limit.acquire { sandbox.eval(script) } } }
+end
+```
+
+| Semaphore's limit | Effect |
+|---|---|
+| below the guest threads | some stay idle, so throughput falls |
+| from the guest threads up | throughput stays as without one |
+| past half the free descriptors | runs may be refused |
+
+Acquire it around the outermost run alone. A run nested in a callback would wait
+for a place its outer run keeps.
+
 ## Waits in Callbacks
 
 A Ruby filesystem's callback, or a mount's block, runs while the run holds
