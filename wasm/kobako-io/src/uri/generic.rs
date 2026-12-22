@@ -316,8 +316,17 @@ fn escape_rfc2396(bytes: &[u8]) -> String {
 /// without; a registry raises, as no scheme accepts one.
 pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     mrb.check_arity(args.len(), 9..=11)?;
-    let [scheme, userinfo, host, port, registry, path, opaque, query, fragment] =
-        <[Value; 9]>::try_from(&args[..9]).expect("nine components");
+    let [
+        scheme,
+        userinfo,
+        host,
+        port,
+        registry,
+        path,
+        opaque,
+        query,
+        fragment,
+    ] = <[Value; 9]>::try_from(&args[..9]).expect("nine components");
     let default = default_parser(mrb)?;
     let parser = args.get(9).copied().unwrap_or(default);
     let arg_check = args.get(10).is_some_and(|check| check.to_bool());

@@ -18,14 +18,14 @@ pub(crate) mod wrap;
 pub(crate) use anon_inodes::anon_inode_getfile;
 pub use bind::Bind;
 pub use overlay::Overlay;
-pub use pipe::{create_pipe_files, host_pipe_reader, host_pipe_writer, PipeInodeInfo, PIPE_BUF};
+pub use pipe::{PIPE_BUF, PipeInodeInfo, create_pipe_files, host_pipe_reader, host_pipe_writer};
 pub use rdir::Rdir;
 pub use tmpfs::{SeedError, Tmpfs};
 
 pub use crate::vfs::{
-    get_anon_bdev, Dentry, DentryOperations, DirContext, DirEntry, FMode, FileOperations,
-    FileSystemType, FileType, Finish, Iattr, Inode, InodeOperations, Kiocb, Kstat, Lookup, Mask,
-    OpenHow, PollMask, RenameFlag, SetTime, SuperBlock as Filesystem, Whence,
+    Dentry, DentryOperations, DirContext, DirEntry, FMode, FileOperations, FileSystemType,
+    FileType, Finish, Iattr, Inode, InodeOperations, Kiocb, Kstat, Lookup, Mask, OpenHow, PollMask,
+    RenameFlag, SetTime, SuperBlock as Filesystem, Whence, get_anon_bdev,
 };
 
 use crate::Errno;

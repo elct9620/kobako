@@ -17,14 +17,14 @@ mod render;
 mod replace;
 
 pub(crate) use globals::{set_span_globals, settle_span_globals};
-pub(crate) use replace::{expand_replacement, match_spans, MatchSpan};
+pub(crate) use replace::{MatchSpan, expand_replacement, match_spans};
 
 use crate::errors::{argument_error, regexp_error, type_error};
 use crate::translate;
 use beni::prelude::*;
 use beni::typed_data::Obj;
-use beni::value::qnil;
 use beni::value::Lazy;
+use beni::value::qnil;
 use beni::{
     DataType, Error, Integer, IntoValue, Mrb, Proc, Qfalse, Qtrue, RClass, RString, Symbol,
     TryConvert, TypedData, Value,

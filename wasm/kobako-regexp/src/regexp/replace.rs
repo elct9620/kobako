@@ -4,7 +4,7 @@
 use crate::errors::{regexp_error, replace_expression_error, undefined_group_name};
 use beni::{Error, Mrb, Value};
 
-use super::{group_of_name, named_groups, read_state, RegexpState};
+use super::{RegexpState, group_of_name, named_groups, read_state};
 
 /// Byte spans of one match: the whole match plus each numbered group.
 pub(crate) struct MatchSpan {

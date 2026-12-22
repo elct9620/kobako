@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
+use super::Errno;
 use super::dentry::Dentry;
 use super::mount::VfsMount;
-use super::Errno;
 
 /// Where a walk starts, found once the call has taken its name, as Linux's
 /// `path_init` takes the directory a descriptor names only after the name. A

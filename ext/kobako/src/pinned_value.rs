@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
+use magnus::Value;
 use magnus::rb_sys::AsRawValue;
 use magnus::value::Opaque;
-use magnus::Value;
 
 use super::run::{self, RunState};
 

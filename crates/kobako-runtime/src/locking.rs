@@ -10,9 +10,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::Errno;
 use crate::sched;
 use crate::wait;
-use crate::Errno;
 
 /// How long the first waiter waits before the lock is handed to it, as
 /// `RWSEM_WAIT_TIMEOUT` is a jiffy at 250 Hz.
@@ -373,8 +373,8 @@ impl Drop for RwSemaphoreGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sched::testing::{join, on_signal, wait_until, within_max_wait};
     use crate::sched::Task;
+    use crate::sched::testing::{join, on_signal, wait_until, within_max_wait};
     use std::sync::mpsc;
     use std::thread::{self, JoinHandle};
 

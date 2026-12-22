@@ -23,8 +23,8 @@ use super::{
     InodeOperations, Kstat, Lookup, OpenHow, RenameFlag, Tmpfs,
 };
 use crate::vfs::{
-    generic_file_llseek, generic_read_dir, notify_change, Dentry, DirContext, Inode, Whence,
-    NAME_MAX,
+    Dentry, DirContext, Inode, NAME_MAX, Whence, generic_file_llseek, generic_read_dir,
+    notify_change,
 };
 use inode::{OverlayDirInode, OverlayFileInode};
 use path::OverlayPath;
@@ -429,8 +429,8 @@ mod testing {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -439,8 +439,8 @@ mod tests {
     use super::super::{FileType, Finish, Kiocb};
     use super::*;
     use crate::filesystem::testing::HostDir;
-    use crate::vfs::kern_path::{kern_path, KernPath};
     use crate::vfs::Mask;
+    use crate::vfs::kern_path::{KernPath, kern_path};
 
     /// `filesystem` reached through the VFS.
     fn at(filesystem: impl FileSystemType) -> KernPath {
@@ -471,8 +471,10 @@ mod tests {
         let lower: Tmpfs = [("file", "x")].into_iter().collect();
         let counts = Arc::new(CountsLookups::default());
         let view = at(Overlay::new(
-            vec![Filesystem::new(Wrap::new(Arc::new(lower), counts.clone()))
-                .expect("the instance must stand")],
+            vec![
+                Filesystem::new(Wrap::new(Arc::new(lower), counts.clone()))
+                    .expect("the instance must stand"),
+            ],
             Some(Filesystem::new(Tmpfs::new()).expect("the instance must stand")),
         )
         .expect("the Overlay must stack"));
@@ -2773,8 +2775,10 @@ mod tests {
         let lower: Tmpfs = [("d/e/f", "1"), ("d/e/g", "2")].into_iter().collect();
         let hook = Arc::new(HoldsDirectory::default());
         let overlay = Overlay::new(
-            vec![Filesystem::new(Wrap::new(Arc::new(lower), hook.clone()))
-                .expect("the instance must stand")],
+            vec![
+                Filesystem::new(Wrap::new(Arc::new(lower), hook.clone()))
+                    .expect("the instance must stand"),
+            ],
             Some(Filesystem::new(Tmpfs::new()).expect("the instance must stand")),
         )
         .expect("the Overlay must stack");

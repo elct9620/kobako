@@ -2,10 +2,10 @@
 //! interns or issues a Capability Handle id, so both frontends hold to the
 //! one rule the Envelope tier keeps.
 
-use magnus::{function, prelude::*, Error as MagnusError, RModule, RString};
+use magnus::{Error as MagnusError, RModule, RString, function, prelude::*};
 
-use kobako_transport::envelope::name::{collides, is_constant_name, is_constant_path, is_reserved};
 use kobako_transport::envelope::MAX_HANDLE_ID;
+use kobako_transport::envelope::name::{collides, is_constant_name, is_constant_path, is_reserved};
 
 pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
     kobako.define_singleton_method("max_handle_id", function!(|| MAX_HANDLE_ID, 0))?;

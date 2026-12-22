@@ -3,11 +3,11 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use magnus::{value::ReprValue, Error, RModule, Ruby, Value};
+use magnus::{Error, RModule, Ruby, Value, value::ReprValue};
 
 /// Far past any slowdown, so reaching it means the other side jammed.
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(10);

@@ -8,7 +8,7 @@ use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, Qtrue, RArray, RClass, Symbol, Value};
 
 use super::address::{addresses_of, host_and_service_of, node_of};
-use super::basic::{open_socket_of, receive_past_buffer, PastBuffer, Wait};
+use super::basic::{PastBuffer, Wait, open_socket_of, receive_past_buffer};
 use crate::errno::{self, argument_error};
 
 /// Define `IPSocket.getaddress`, `IPSocket#addr`, `IPSocket#peeraddr`, and

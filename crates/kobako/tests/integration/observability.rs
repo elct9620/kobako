@@ -119,8 +119,22 @@ fn a_sampled_run_opens_and_closes_its_invocation_as_the_root() {
 
     let (first, last) = (&events[0], &events[events.len() - 1]);
     assert_eq!(
-        (first.name, first.phase, first.parent, last.name, last.phase, last.id),
-        ("sandbox:invocation", Phase::Entry, None, "sandbox:invocation", Phase::Exit, first.id),
+        (
+            first.name,
+            first.phase,
+            first.parent,
+            last.name,
+            last.phase,
+            last.id
+        ),
+        (
+            "sandbox:invocation",
+            Phase::Entry,
+            None,
+            "sandbox:invocation",
+            Phase::Exit,
+            first.id
+        ),
         "Sandbox::eval with Options::sample_rate 1.0 must open its events with a sandbox:invocation entry \
          without a parent and close them with that entry's exit"
     );
@@ -169,7 +183,13 @@ fn a_sandbox_sample_rate_outside_zero_to_one_is_refused() {
     let refused = Sandbox::new("unused.wasm", with_rate(-0.1));
 
     assert!(
-        matches!(refused, Err(Error::Argument { kind: ArgumentKind::SampleRate, .. })),
+        matches!(
+            refused,
+            Err(Error::Argument {
+                kind: ArgumentKind::SampleRate,
+                ..
+            })
+        ),
         "Sandbox::new with Options::sample_rate -0.1 must fail as Error::Argument of kind SampleRate"
     );
 }
@@ -339,8 +359,8 @@ impl Receiver for FailsOnItsOwn {
 
 // @behavior OB-095
 #[test]
-fn a_service_that_rescues_its_blocks_trap_and_fails_on_its_own_closes_its_call_with_its_own_failure(
-) {
+fn a_service_that_rescues_its_blocks_trap_and_fails_on_its_own_closes_its_call_with_its_own_failure()
+ {
     let mut options = with_rate(1.0);
     options.limits.timeout = Some(std::time::Duration::from_millis(100));
     let Some(mut sandbox) = real_sandbox_with(options) else {

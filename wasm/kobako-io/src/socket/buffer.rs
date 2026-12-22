@@ -9,12 +9,12 @@ use beni::value::qnil;
 use beni::{Error, Integer, IntoValue, Mrb, RClass, TryConvert, Value};
 
 use super::basic::{
-    exception_option_of, open_socket_of, outbuf_of, reader_of, ready_of, source_of, SocketIo, Wait,
+    SocketIo, Wait, exception_option_of, open_socket_of, outbuf_of, reader_of, ready_of, source_of,
 };
 use crate::convert::string_bytes_of;
 use crate::errno::eof_error;
-use crate::io::{read_length_of, required_block, strbuf_length_of, would_wait, Direction};
-use crate::lines::{self, line_args_of, LineArgs, LineSource};
+use crate::io::{Direction, read_length_of, required_block, strbuf_length_of, would_wait};
+use crate::lines::{self, LineArgs, LineSource, line_args_of};
 use crate::wasi::MAX_READ;
 
 pub(super) fn init(mrb: &Mrb, basic: RClass) -> Result<(), Error> {

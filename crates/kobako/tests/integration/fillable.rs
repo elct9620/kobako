@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::common::{real_sandbox, AnswersFixed};
+use crate::common::{AnswersFixed, real_sandbox};
 use kobako::msgpack::{Value, ValueReceiver};
 use kobako::{Backend, Error, Extension, Lifetime};
 

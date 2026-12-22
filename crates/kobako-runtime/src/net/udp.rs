@@ -18,11 +18,11 @@ use crate::reactor::{Reactor, Ready, Registration};
 use socket2::SockRef;
 
 use super::socket::{
-    connect4, filter, set_hop_limit, BindHash, Buffers, InetSock, ProtoOps, SkState, SockOpt,
+    BindHash, Buffers, InetSock, ProtoOps, SkState, SockOpt, connect4, filter, set_hop_limit,
 };
-use crate::vfs::PollMask;
-use crate::wait::{poll_wait, PollTable, WaitQueueHead};
 use crate::Errno;
+use crate::vfs::PollMask;
+use crate::wait::{PollTable, WaitQueueHead, poll_wait};
 
 /// The most one IPv4 datagram carries.
 pub const MAX_DATAGRAM: usize = 65_507;
@@ -459,8 +459,8 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    use crate::net::socket::testing::wait_for;
     use crate::net::MAX_SOCKET_BUFFER;
+    use crate::net::socket::testing::wait_for;
     use crate::net::{HostInet, IpProtocol};
 
     /// A socket connected to `addr` through the host.

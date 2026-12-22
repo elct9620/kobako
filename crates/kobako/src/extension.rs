@@ -10,8 +10,8 @@
 //! a per-invocation `ctx.bind` override supplies. Behavior parity with the
 //! Ruby frontend is pinned by the differential harness.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::catalog::Catalog;
 use crate::dispatch::Resolutions;

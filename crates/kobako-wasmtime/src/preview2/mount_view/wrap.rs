@@ -11,12 +11,12 @@ use std::any::Any;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use kobako_runtime::Errno;
 use kobako_runtime::filesystem::{
     DentryOperations, FileOperations, FileSystemType, Filesystem, InodeOperations, Kstat, Lookup,
     OpenHow, RenameFlag,
 };
 use kobako_runtime::vfs::{Dentry, Inode};
-use kobako_runtime::Errno;
 
 /// What a test changes of the Filesystem beneath it.
 pub(crate) trait Hook: Send + Sync + 'static {

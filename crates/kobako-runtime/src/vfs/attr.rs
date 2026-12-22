@@ -4,9 +4,9 @@
 use std::fmt;
 use std::time::SystemTime;
 
+use super::Errno;
 use super::dentry::Dentry;
 use super::file::FileOperations;
-use super::Errno;
 use crate::locking::RwSemaphoreGuard;
 
 /// Apply `attr` to what `dentry` names, as Linux's `notify_change` reaches

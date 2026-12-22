@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 
 use super::http::{Exchange, HttpError, HyperOutbound, Outbound, OutgoingRequest};
 use super::lookup::{LookupError, NameLookup, Resolver, Resolving};
-use super::socket::{sys_connect, AddressFamily};
+use super::socket::{AddressFamily, sys_connect};
 use super::{
-    setup_net, ConnectionBudget, HostInet, L7Proxy, Nameserver, Namespace, OpenConnections,
-    ProtoOps, Stack, TcpSock,
+    ConnectionBudget, HostInet, L7Proxy, Nameserver, Namespace, OpenConnections, ProtoOps, Stack,
+    TcpSock, setup_net,
 };
+use crate::Errno;
 use crate::cred::Cred;
 use crate::egress::{Builder, Egress, Endpoint, EntryError, Name, Protocol};
-use crate::Errno;
 
 /// What a Wasm Driver holds of an Invocation for its network: the parts
 /// `setup_net` makes, as a task reaches its network namespace, and the

@@ -20,9 +20,9 @@ use super::super::{
 use crate::cred::Cred;
 use crate::locking::RwSemaphoreGuard;
 use crate::vfs::{
-    __start_renaming, inode_permission, lookup_one_unlocked, may_create_dentry, notify_change,
-    start_creating, start_removing, vfs_create, vfs_mkdir, vfs_rename, vfs_rmdir, vfs_unlink,
-    Dentry, DirContext, DirEmit, Mask, RenameFlag,
+    __start_renaming, Dentry, DirContext, DirEmit, Mask, RenameFlag, inode_permission,
+    lookup_one_unlocked, may_create_dentry, notify_change, start_creating, start_removing,
+    vfs_create, vfs_mkdir, vfs_rename, vfs_rmdir, vfs_unlink,
 };
 
 /// The change setting what `stat` reports of its times, as

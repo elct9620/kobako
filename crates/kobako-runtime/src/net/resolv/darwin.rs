@@ -3,7 +3,7 @@
 //! reactor waits on, and `DNSServiceRefDeallocate` cancels the query. One
 //! query asks for IPv6 and one for IPv4, so each knows when it is answered.
 
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

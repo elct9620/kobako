@@ -171,27 +171,27 @@ impl Namespace {
 #[cfg(test)]
 mod tests {
     use std::io;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use super::super::http::{HttpError, OutgoingRequest};
     use super::super::lookup::Resolver;
-    use super::super::socket::{sys_bind, AddressFamily};
+    use super::super::socket::{AddressFamily, sys_bind};
     use super::super::stack::testing::CountsDials;
     use super::super::testing::{
-        dial, resolve_virtual_address, resolve_virtual_addresses, resolving_network, settle, tcp,
-        Invocation, ResolvesNames,
+        Invocation, ResolvesNames, dial, resolve_virtual_address, resolve_virtual_addresses,
+        resolving_network, settle, tcp,
     };
     use super::super::{HostInet, UdpSock};
     use super::*;
+    use crate::Errno;
     use crate::cred::Cred;
     use crate::egress::Scheme;
     use crate::egress::{Addresses, Endpoint, Entry, Policies};
     use crate::egress::{Connection, Egress};
     use crate::grant::Grant;
-    use crate::security::{prepare_creds, restrict_self, SecurityOperations};
-    use crate::Errno;
+    use crate::security::{SecurityOperations, prepare_creds, restrict_self};
 
     /// Each connection a policy was asked about.
     type AskedConnections = Arc<Mutex<Vec<(String, u16, Protocol)>>>;

@@ -14,11 +14,11 @@ use beni::{Error, IntoValue, Mrb, RClass, TryConvert, TypedData, Value};
 use super::address::{end_of, ends_of, local_of, no_timeout};
 use super::addrinfo::{IPPROTO_UDP, SOCK_DGRAM};
 use super::basic::{
-    exception_option_of, ready_of, receive_past_buffer, send_args_of, IoState, PastBuffer,
-    Readiness, ReceivedBytes, SocketIo, Wait,
+    IoState, PastBuffer, Readiness, ReceivedBytes, SocketIo, Wait, exception_option_of, ready_of,
+    receive_past_buffer, send_args_of,
 };
 use super::ip::local_end_of;
-use super::{family_of, sys, AF_INET};
+use super::{AF_INET, family_of, sys};
 use crate::descriptors::Held;
 use crate::errno;
 use crate::io::Direction;

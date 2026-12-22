@@ -183,7 +183,7 @@ impl KvHandler {
                 return fault(
                     FaultKind::Runtime,
                     format!("Sandbox received a malformed payload: {err}"),
-                )
+                );
             }
         };
         if !arguments.kwargs.is_empty() {

@@ -152,7 +152,7 @@ fn read_field_value<'a>(reader: &mut Reader<'a>) -> Result<FieldValue<'a>, Decod
         _ => {
             return Err(DecodeError::new(
                 "a span field's kind is not one the registry assigns",
-            ))
+            ));
         }
     })
 }

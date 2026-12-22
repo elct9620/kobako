@@ -18,8 +18,8 @@ use crate::filesystem::PipeInodeInfo;
 use crate::memcg::MemoryBudget;
 use crate::runtime::PROCESS_VERB;
 use crate::sched::{Pauses, Resource};
-use crate::trace::{self, Key, Span, Value, EXCEPTION, RESULT, STDERR, STDOUT};
-use kobako_transport::envelope::{Outcome, NO_MEMORY_ERROR, SANDBOX_ERROR};
+use crate::trace::{self, EXCEPTION, Key, RESULT, STDERR, STDOUT, Span, Value};
+use kobako_transport::envelope::{NO_MEMORY_ERROR, Outcome, SANDBOX_ERROR};
 
 /// One captured output channel: the bytes the guest wrote (already clipped
 /// to the channel's cap) and whether the cap was reached. `Default` is the
@@ -293,9 +293,9 @@ mod tests {
     //! so a regression that breaks one channel cannot slip past.
     use std::sync::Arc;
 
-    use super::{attributed_trap, Capture, Pauses, Usage};
+    use super::{Capture, Pauses, Usage, attributed_trap};
     use crate::error::Trap;
-    use crate::filesystem::{create_pipe_files, PipeInodeInfo};
+    use crate::filesystem::{PipeInodeInfo, create_pipe_files};
     use crate::memcg::MemoryBudget;
     use crate::sched::FatalSignal;
     use std::time::Duration;

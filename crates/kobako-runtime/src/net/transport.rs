@@ -12,7 +12,7 @@ use std::io;
 use std::net::{IpAddr, Shutdown, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Instant;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -24,10 +24,10 @@ use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
 use super::{Namespace, ProtoOps, SockOpt, Stack, TcpSock};
+use crate::Errno;
 use crate::egress::{Host, Protocol, Ruleset};
 use crate::errno::CarriedErrno;
 use crate::wait::WaitQueueHead;
-use crate::Errno;
 
 /// The only dialer the outbound seam has: it reaches the one authority the
 /// request named, resolving a name on the host and dialing each real address

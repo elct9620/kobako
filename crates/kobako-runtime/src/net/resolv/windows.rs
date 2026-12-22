@@ -15,9 +15,9 @@ use std::task::{Context, Poll, Waker};
 
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Networking::WinSock::{
-    FreeAddrInfoExW, GetAddrInfoExCancel, GetAddrInfoExW, WSAStartup, ADDRINFOEXW, AF_INET,
-    AF_INET6, AF_UNSPEC, IPPROTO_TCP, NS_ALL, SOCKADDR_IN, SOCKADDR_IN6, SOCK_STREAM, WSADATA,
-    WSAEINVAL, WSAHOST_NOT_FOUND, WSANO_DATA, WSANO_RECOVERY, WSA_IO_PENDING,
+    ADDRINFOEXW, AF_INET, AF_INET6, AF_UNSPEC, FreeAddrInfoExW, GetAddrInfoExCancel,
+    GetAddrInfoExW, IPPROTO_TCP, NS_ALL, SOCK_STREAM, SOCKADDR_IN, SOCKADDR_IN6, WSA_IO_PENDING,
+    WSADATA, WSAEINVAL, WSAHOST_NOT_FOUND, WSANO_DATA, WSANO_RECOVERY, WSAStartup,
 };
 use windows_sys::Win32::System::IO::OVERLAPPED;
 

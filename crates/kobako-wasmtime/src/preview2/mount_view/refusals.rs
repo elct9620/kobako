@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use super::support::{file_and_directory, host_entries, CountsChanges};
+use super::support::{CountsChanges, file_and_directory, host_entries};
 use super::*;
 
 // A Tmpfs would refuse the bytes for want of space, so only the refusal

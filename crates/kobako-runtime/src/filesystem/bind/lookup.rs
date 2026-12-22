@@ -12,7 +12,7 @@ use std::io;
 use cap_std::fs::Dir;
 
 use super::unicode::to_guest_name;
-use super::{to_error, Errno};
+use super::{Errno, to_error};
 
 /// The name `parent` stores for the entry `name` reaches, a link reached
 /// as itself; `name` as given when nothing is there.
@@ -174,7 +174,7 @@ mod macos {
 #[cfg(target_os = "linux")]
 mod linux {
     use cap_std::fs::Dir;
-    use rustix::fs::{fstatfs, ioctl_getflags, openat, Mode, OFlags};
+    use rustix::fs::{Mode, OFlags, fstatfs, ioctl_getflags, openat};
 
     /// The 32-bit magic numbers of filesystems matching names byte for
     /// byte unless a directory is marked to fold case: ext4, Btrfs, tmpfs,
@@ -207,8 +207,8 @@ mod linux {
     mod tests {
         use cap_std::ambient_authority;
 
-        use super::super::{lookup_by_listing, stored_by_inode, Errno};
-        use super::{fstatfs, matches_exactly, Dir, EXACT};
+        use super::super::{Errno, lookup_by_listing, stored_by_inode};
+        use super::{Dir, EXACT, fstatfs, matches_exactly};
         use crate::filesystem::testing::HostDir;
 
         // A host spelling found by its inode answers as a listing of the

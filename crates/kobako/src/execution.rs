@@ -30,7 +30,7 @@ use kobako_runtime::trace::{Event, Trace};
 use kobako_runtime::snapshot::unsupported_failure;
 pub use kobako_runtime::snapshot::{Delay, Delays, Usage};
 use kobako_transport::envelope::{
-    OkValue, Origin, Outcome, Panic, BYTECODE_ERROR, UNSUPPORTED_FLAG_ERROR,
+    BYTECODE_ERROR, OkValue, Origin, Outcome, Panic, UNSUPPORTED_FLAG_ERROR,
 };
 
 use crate::error::{Error, Failure};

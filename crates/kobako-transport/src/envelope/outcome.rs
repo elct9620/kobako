@@ -5,7 +5,7 @@
 //! byte. Only the ok arm carries codec-encoded bytes.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, OkMessage, OkValue, Unsupported};
+use super::{DecodeError, EncodeError, ErrorRecord, OkMessage, OkValue, Unsupported, tag};
 
 /// Who a failed invocation attributes to.
 ///

@@ -17,9 +17,9 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use cap_std::fs::Dir;
 use lru::LruCache;
 
+use crate::Errno;
 use crate::fork::ProcessLocal;
 use crate::vfs::Dentry;
-use crate::Errno;
 
 /// The most directories the process's Binds keep open for walks.
 const MAX_CACHED_FIDS: NonZeroUsize = NonZeroUsize::new(64).expect("the bound is not zero");

@@ -16,7 +16,7 @@ use beni::{
     Error, IntoValue, Module, Mrb, RClass, RTypedData, Symbol, TryConvert, TypedData, Value,
 };
 
-use super::{path_text, reachable, require_mount, to_c_path, REACH_REFUSAL};
+use super::{REACH_REFUSAL, path_text, reachable, require_mount, to_c_path};
 use crate::errno;
 
 // wasi-libc's `st_mode` kinds.
@@ -159,7 +159,7 @@ mod raw {
         use crate::wasi::wasi::filesystem::preopens::get_directories;
         use crate::wasi::wasi::filesystem::types::{DescriptorType, PathFlags};
 
-        use super::super::{Stat, S_IFIFO, S_IFMT};
+        use super::super::{S_IFIFO, S_IFMT, Stat};
 
         pub(super) fn fill(mut stat: Stat, path: &CStr, follow: bool) -> Stat {
             if stat.mode & S_IFMT == 0 && named_fifo(path, follow) == Some(true) {

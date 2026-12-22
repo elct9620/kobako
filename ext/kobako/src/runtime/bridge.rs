@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use magnus::value::{Opaque, ReprValue};
 use magnus::{
-    method, prelude::*, Error as MagnusError, RModule, RString, Ruby, StaticSymbol, Symbol, Value,
+    Error as MagnusError, RModule, RString, Ruby, StaticSymbol, Symbol, Value, method, prelude::*,
 };
 
 use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
-use kobako_runtime::yielder::{Yielder, UNSUPPORTED_YIELD_MESSAGE};
+use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder};
 use kobako_transport::envelope::{
     Call, CallReply, DowncallMessage, Fault, FaultKind, Target, YieldReply,
 };
@@ -63,7 +63,7 @@ impl OpenFrames {
         struct Pop<'a>(&'a OpenFrames);
         impl Drop for Pop<'_> {
             fn drop(&mut self) {
-                self.0 .0.borrow_mut().pop();
+                self.0.0.borrow_mut().pop();
             }
         }
         // SAFETY: the lifetime is erased only for as long as `Pop` keeps

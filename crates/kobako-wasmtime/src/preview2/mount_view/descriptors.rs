@@ -7,8 +7,9 @@ use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs::{self, PATH_MAX};
 
 use super::support::{
+    AppendsMeanwhile, FailsPastTheDots, ListsNames, NamesNoIdentity, ReusesInodes,
     directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace, overwrite,
-    tmpfs_with, AppendsMeanwhile, FailsPastTheDots, ListsNames, NamesNoIdentity, ReusesInodes,
+    tmpfs_with,
 };
 use super::wrap::Wrap;
 use super::*;

@@ -68,6 +68,7 @@ pub mod trace {
     pub use kobako_runtime::trace::{Event, Key, Phase, SpanId, Value};
 }
 
+pub use kobako_runtime::Errno;
 /// The egress entries and endpoints a Sandbox gives the guest, so giving one
 /// needs no crate but this.
 pub use kobako_runtime::egress;
@@ -79,7 +80,6 @@ pub use kobako_runtime::filesystem;
 /// needs no crate but this.
 pub use kobako_runtime::net;
 pub use kobako_runtime::profile::Profile;
-pub use kobako_runtime::Errno;
 pub use payload::RunPayload;
 pub use receiver::{Fault, FaultKind, OkMessage, Receiver};
 pub use sandbox::{Child, Command, Context, ExitStatus, Options, Sandbox, Stdio};

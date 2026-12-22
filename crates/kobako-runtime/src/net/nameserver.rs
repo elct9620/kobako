@@ -10,10 +10,10 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
-use super::connections::{ConnectionBudget, OpenConnections};
-use super::lookup::{LookupError, NameLookup, Resolver, NS_MAXCDNAME};
-use super::socket::{LOCAL_ADDRESS, VIRTUAL_BASE};
 use super::Namespace;
+use super::connections::{ConnectionBudget, OpenConnections};
+use super::lookup::{LookupError, NS_MAXCDNAME, NameLookup, Resolver};
+use super::socket::{LOCAL_ADDRESS, VIRTUAL_BASE};
 use crate::egress::{Host, Name};
 use crate::policy::Policy;
 
@@ -134,13 +134,13 @@ impl Nameserver {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::super::stack::testing::CountsDials;
     use super::super::testing::{
-        dial, resolve_virtual_addresses, resolving_network, settle, tcp, wait_for_answer,
-        Invocation, ResolvesNames,
+        Invocation, ResolvesNames, dial, resolve_virtual_addresses, resolving_network, settle, tcp,
+        wait_for_answer,
     };
     use super::super::{HostInet, HyperOutbound, Resolving};
     use super::*;

@@ -128,11 +128,7 @@ mod tests {
                 set(MountAccess::Read, "file.txt"),
                 set(MountAccess::ReadWrite, "file.txt"),
             ),
-            (
-                Err(Errno::NotFound),
-                Err(Errno::ReadOnlyFilesystem),
-                Ok(()),
-            ),
+            (Err(Errno::NotFound), Err(Errno::ReadOnlyFilesystem), Ok(()),),
             "vfs::do_utimes_path must answer what is not there ENOENT, a read-only Mount EROFS, and \
              hand a Tmpfs entry the times"
         );

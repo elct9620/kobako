@@ -9,8 +9,8 @@ use std::mem;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use crate::calls::{payload, Call, SLOTS, UTIME_SECONDS};
-use crate::{describe, Snapshot};
+use crate::calls::{Call, SLOTS, UTIME_SECONDS, payload};
+use crate::{Snapshot, describe};
 
 fn c_string(text: &str) -> CString {
     CString::new(text).expect("no path of a sequence holds a NUL")

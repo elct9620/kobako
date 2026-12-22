@@ -4,8 +4,8 @@
 //! view writes into one capture.
 
 use wasmtime::component::Resource;
-use wasmtime_wasi::p2::bindings::cli::environment::Host as _;
 use wasmtime_wasi::I32Exit;
+use wasmtime_wasi::p2::bindings::cli::environment::Host as _;
 
 use super::bindings::wasi::cli::{
     environment, exit, stderr, stdin, stdout, terminal_input, terminal_output, terminal_stderr,

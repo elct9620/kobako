@@ -2,8 +2,8 @@
 //! back as the codec's `Decode` and `Encode` with its `Visitor`.
 
 use kobako_codec::msgpack::{
-    cautious, Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess, Visitor,
-    MAX_NESTING_DEPTH,
+    Decode, Decoder, Encode, Encoder, Error, MAX_NESTING_DEPTH, MapAccess, SeqAccess, Visitor,
+    cautious,
 };
 
 /// One value of this schema, restricted to the 11 types the kobako wire

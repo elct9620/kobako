@@ -51,7 +51,7 @@ mod tests {
     use kobako_transport::envelope::{Outcome, TRANSPORT_ERROR};
 
     use super::*;
-    use crate::execution::{classify, Usage};
+    use crate::execution::{Usage, classify};
 
     // @behavior OC-006
     #[test]

@@ -503,7 +503,9 @@ mod tests {
                 matches("[a", "a"),
                 matches("*b*", "abc"),
             ],
-            [true, false, true, false, true, false, true, true, false, true],
+            [
+                true, false, true, false, true, false, true, true, false, true
+            ],
             "each segment must match as CRuby's File.fnmatch with FNM_PATHNAME matches one name"
         );
     }

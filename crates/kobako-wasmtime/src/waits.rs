@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
-use kobako_runtime::sched::{own_parker, register_parker, Parker, ThreadParker};
+use kobako_runtime::sched::{Parker, ThreadParker, own_parker, register_parker};
 
 thread_local! {
     static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };

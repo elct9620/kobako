@@ -19,8 +19,8 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(unix)]
 use std::task::{Context, Poll, Waker};
 
-use super::lookup::{Resolver, Resolving};
 use super::HostInet;
+use super::lookup::{Resolver, Resolving};
 #[cfg(unix)]
 use crate::reactor::Ready;
 

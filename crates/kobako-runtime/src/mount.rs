@@ -6,10 +6,10 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::Errno;
 use crate::filesystem::Filesystem;
 use crate::policy::Policy;
 use crate::vfs::VfsMount;
-use crate::Errno;
 
 /// What a Mount allows a guest beneath it, and what a Policy is asked to allow
 /// for one path.

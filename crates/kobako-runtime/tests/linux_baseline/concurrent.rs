@@ -4,14 +4,14 @@
 //! stands once every call returned is held to rules any interleaving keeps.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
+use crate::Snapshot;
 use crate::calls::{Call, Rng, SLOTS};
 use crate::kobako::Kobako;
 use crate::linux::Linux;
-use crate::Snapshot;
 
 /// How many threads race, each with descriptors of its own.
 pub const THREADS: usize = 4;

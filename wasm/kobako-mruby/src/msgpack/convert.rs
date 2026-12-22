@@ -17,7 +17,7 @@ use crate::runtime::Kobako;
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{Float, ForEach, Integer, IntoValue, RArray, RHash, RString, Symbol, Value};
-use kobako_codec::msgpack::{cautious, Encoder, Error, MapAccess, SeqAccess, Visitor};
+use kobako_codec::msgpack::{Encoder, Error, MapAccess, SeqAccess, Visitor, cautious};
 
 // The write caps at the same depth the decoder enforces; the constant lives
 // in `kobako-codec` so the two guest walks share one bound.

@@ -18,14 +18,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use kobako_runtime::sched::{self, Task};
 use kobako_runtime::Delay;
+use kobako_runtime::sched::{self, Task};
 
+use magnus::TypedData;
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
 use magnus::value::ReprValue;
-use magnus::TypedData;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
 use super::current;

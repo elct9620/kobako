@@ -51,7 +51,7 @@ pub use grant::{Grant, GrantKind};
 pub use mount::{Access, Mount, MountPathError, MountRequest};
 pub use policy::Policy;
 pub use profile::Profile;
-pub use runtime::{ChildPipes, Entry, Runtime, SealedPreamble, PROGRAM_NAME};
+pub use runtime::{ChildPipes, Entry, PROGRAM_NAME, Runtime, SealedPreamble};
 pub use sched::{Parker, ThreadParker};
 pub use snapshot::{Capture, Completion, Delay, Delays, Snapshot, Usage};
 pub use trace::{Recorder, TraceBuffer};

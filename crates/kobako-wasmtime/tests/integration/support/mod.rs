@@ -13,7 +13,7 @@ mod guest_binary;
 #[path = "../../../src/waits.rs"]
 mod waits;
 
-pub(crate) use waits::{count_waits, wait_until, MAX_WAIT};
+pub(crate) use waits::{MAX_WAIT, count_waits, wait_until};
 
 const WASM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/kobako.wasm");
 

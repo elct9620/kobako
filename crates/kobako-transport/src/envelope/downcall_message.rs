@@ -4,8 +4,8 @@
 //! transport wrote, so the request it sends is that message and nothing is
 //! copied again to frame it.
 
-use super::bytes::{set_header, Writer};
-use super::{tag, EncodeError};
+use super::bytes::{Writer, set_header};
+use super::{EncodeError, tag};
 
 /// A downcall's message as the host sends it: the transport's header, then
 /// the body a frontend writes after it. The header is set again once the

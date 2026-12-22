@@ -43,7 +43,7 @@ fn decode_body(body: &[u8]) -> Result<Value, YieldError> {
 
 #[cfg(test)]
 mod tests {
-    use kobako_codec::msgpack::{to_vec, MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES};
+    use kobako_codec::msgpack::{MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES, to_vec};
     use kobako_transport::envelope::YieldReply;
 
     use crate::yielder::RepliesFromScript;

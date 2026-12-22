@@ -10,10 +10,10 @@
 //! unchanged.
 
 use magnus::value::Lazy;
-use magnus::{prelude::*, Error as MagnusError, ExceptionClass, RClass, Ruby};
+use magnus::{Error as MagnusError, ExceptionClass, RClass, Ruby, prelude::*};
 
-use kobako_runtime::error::{InvokeError, SetupError, Trap};
 use kobako_runtime::Errno;
+use kobako_runtime::error::{InvokeError, SetupError, Trap};
 
 static SETUP_ERROR: Lazy<ExceptionClass> =
     Lazy::new(|ruby| crate::constant_by_path(ruby, &["SetupError"]));

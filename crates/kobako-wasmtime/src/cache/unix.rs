@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustix::fd::OwnedFd;
 use rustix::fs::{
-    fstat, fsync, open, openat, renameat, statat, unlinkat, AtFlags, Dir, Mode, OFlags,
+    AtFlags, Dir, Mode, OFlags, fstat, fsync, open, openat, renameat, statat, unlinkat,
 };
 
 pub(super) struct PrivateDir(OwnedFd);

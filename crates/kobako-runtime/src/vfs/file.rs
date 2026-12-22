@@ -18,7 +18,7 @@ use super::readdir::{DirEmit, DirEntry};
 use super::stat::special_file;
 use super::{Errno, FileType, Iattr, Kstat};
 use crate::cred::Cred;
-use crate::security::{with_security_path, FileSecurity, SecurityPath};
+use crate::security::{FileSecurity, SecurityPath, with_security_path};
 use crate::wait::PollTable;
 
 /// The largest offset a file holds, as Linux's `OFFSET_MAX` ends its signed

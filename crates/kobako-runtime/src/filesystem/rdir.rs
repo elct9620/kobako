@@ -2,8 +2,8 @@
 //! goes on, as 9p's `fid->rdir` holds what its server sent, so a caller reading in
 //! small steps costs one listing, not one per step.
 
-use crate::vfs::{Dentry, DirContext, DirEntry, FileType};
 use crate::Errno;
+use crate::vfs::{Dentry, DirContext, DirEntry, FileType};
 
 /// The entries a listing began with, `.` and `..` first, on the open directory
 /// until it reaches its end.

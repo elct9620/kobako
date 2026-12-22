@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use super::dentry::Dentry;
 use super::namei::{
-    atomic_open, do_file_open, filename_lookup, filename_parentat, lookup_one_qstr_excl,
-    may_create_dentry, vfs_mkdir, vfs_rename, vfs_rmdir, vfs_unlink, Nameidata, RenameData,
+    Nameidata, RenameData, atomic_open, do_file_open, filename_lookup, filename_parentat,
+    lookup_one_qstr_excl, may_create_dentry, vfs_mkdir, vfs_rename, vfs_rmdir, vfs_unlink,
 };
 use super::path::{Path, Start};
 use super::{
-    build_open_flags, DirEntry, Errno, File, FileOperations, FileSystemType, FileType, Iattr,
-    Kstat, OpenHow, SuperBlock,
+    DirEntry, Errno, File, FileOperations, FileSystemType, FileType, Iattr, Kstat, OpenHow,
+    SuperBlock, build_open_flags,
 };
 use crate::cred::Cred;
 use crate::mount::{Access, Mount};

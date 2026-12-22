@@ -7,7 +7,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use super::{
-    ensure_nonzero_port, Action, Addresses, Endpoint, EntryError, HttpRule, Protocol, Scheme,
+    Action, Addresses, Endpoint, EntryError, HttpRule, Protocol, Scheme, ensure_nonzero_port,
 };
 use crate::Errno;
 

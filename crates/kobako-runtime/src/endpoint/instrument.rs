@@ -7,10 +7,10 @@
 //! span, at the dispatch frame that opened it: one sent from inside a
 //! service's yield would otherwise close the service's own spans.
 
-use kobako_transport::envelope::{span, CallReply, FieldValue, OkMessage, SpanEntry, SpanExit};
+use kobako_transport::envelope::{CallReply, FieldValue, OkMessage, SpanEntry, SpanExit, span};
 
 use crate::trace::{
-    self, Key, SpanId, Value, EXCEPTION, GUEST_SPAN, MAX_GUEST_EVENTS, MAX_TEXT_BYTES,
+    self, EXCEPTION, GUEST_SPAN, Key, MAX_GUEST_EVENTS, MAX_TEXT_BYTES, SpanId, Value,
 };
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64

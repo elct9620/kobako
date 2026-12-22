@@ -18,7 +18,7 @@ use super::basic::{IoState, Readiness, SocketIo, Wait};
 use super::sys;
 use crate::descriptors::Held;
 use crate::errno;
-use crate::io::{current_block, split_options, time_interval_of, yield_and_close, Direction};
+use crate::io::{Direction, current_block, split_options, time_interval_of, yield_and_close};
 use crate::select::is_ready_within;
 
 /// What a `TCPSocket` stands for, kept in its payload so a script's instance

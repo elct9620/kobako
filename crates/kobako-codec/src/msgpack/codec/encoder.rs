@@ -6,7 +6,7 @@ use rmp::encode::{
     write_sint, write_str, write_uint,
 };
 
-use super::{Error, EXT_HANDLE, EXT_SYMBOL, MAX_HANDLE_ID};
+use super::{EXT_HANDLE, EXT_SYMBOL, Error, MAX_HANDLE_ID};
 
 #[derive(Debug, Default)]
 pub struct Encoder {

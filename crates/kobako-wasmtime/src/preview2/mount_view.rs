@@ -17,9 +17,10 @@ use kobako_runtime::mount::{Access, Mount, MountRequest};
 use kobako_runtime::policy::Policy;
 use kobako_runtime::profile::Profile;
 use kobako_runtime::security::SecurityOperations;
-use wasmtime::component::Resource;
 use wasmtime::Store;
+use wasmtime::component::Resource;
 
+use super::IntoAnswer;
 use super::bindings::wasi::filesystem::preopens::Host as _;
 use super::bindings::wasi::filesystem::types::{
     Advice, DescriptorFlags, DescriptorStat, ErrorCode, HostDescriptor as _,
@@ -27,14 +28,13 @@ use super::bindings::wasi::filesystem::types::{
 };
 use super::io::SharedFile;
 use super::table::again;
-use super::IntoAnswer;
 use crate::cache::load_engine;
 use crate::config::Config;
 use crate::invocation::Invocation;
-use crate::testing::{symlink, HostDir};
+use crate::testing::{HostDir, symlink};
 use crate::trap::NO_TIMEOUT_EPOCH_DELTA;
 use crate::wasi::Wasi;
-use support::{contents, grant, host, AllowsAll, LinkedBeneath, Refuses};
+use support::{AllowsAll, LinkedBeneath, Refuses, contents, grant, host};
 
 /// A descriptor the guest holds, by the handle it names the descriptor by in
 /// each call.

@@ -67,7 +67,7 @@ pub(super) fn shorthand(
         ('d', false) => ASCII_DIGIT,
         ('s', false) => ASCII_SPACE,
         _ if unicode && !cfg!(feature = "unicode") && "wdsWDS".contains(letter) => {
-            return Err(ASCII_ONLY_ERROR)
+            return Err(ASCII_ONLY_ERROR);
         }
         ('w', true) if in_class => UNICODE_WORD,
         ('w', true) => UNICODE_WORD_LATIN1,

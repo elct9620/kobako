@@ -7,7 +7,7 @@
 use cap_std::fs::Dir;
 
 use super::fid::FIDS;
-use super::{open_dir_nofollow, Errno};
+use super::{Errno, open_dir_nofollow};
 
 /// The directory `names` reach beneath `dir`, a link on the way refused as
 /// a loop, walked in one call as 9p's `Twalk` walks several names. A path past
@@ -55,9 +55,9 @@ mod kernel {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use cap_std::fs::Dir;
-    use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
+    use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
 
-    use super::{to_error, Errno};
+    use super::{Errno, to_error};
 
     /// Whether this kernel has `openat2`, which arrived in Linux 5.6.
     static SUPPORTED: AtomicBool = AtomicBool::new(true);
@@ -96,7 +96,7 @@ mod kernel {
 
     use cap_std::fs::Dir;
 
-    use super::{to_error, Errno};
+    use super::{Errno, to_error};
 
     /// `O_RESOLVE_BENEATH` as `sys/fcntl.h` numbers it; the libc crate
     /// names no such flag for macOS.

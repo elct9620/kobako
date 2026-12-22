@@ -5,8 +5,8 @@ use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs;
 
 use super::support::{
-    directory_with_key, file_and_directory, host_entries, tmpfs_with, write_key, ChangesNothing,
-    FailsLookingUpDir, LinkedHost, MakesLinks, RecordsAsks, RefusesMkdir, RefusesTheRoot,
+    ChangesNothing, FailsLookingUpDir, LinkedHost, MakesLinks, RecordsAsks, RefusesMkdir,
+    RefusesTheRoot, directory_with_key, file_and_directory, host_entries, tmpfs_with, write_key,
 };
 use super::wrap::Wrap;
 use super::*;

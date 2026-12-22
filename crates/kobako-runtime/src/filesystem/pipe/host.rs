@@ -9,15 +9,15 @@ use std::collections::VecDeque;
 use std::io::{self, PipeReader, PipeWriter};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::{PipeFs, PIPE_BUF, PIPE_MNT};
+use super::{PIPE_BUF, PIPE_MNT, PipeFs};
+use crate::Errno;
 use crate::cred::Cred;
 use crate::sched::Resource;
 use crate::vfs::{
-    alloc_file_pseudo, FMode, File, FileOperations, FileType, Inode, Kiocb, Kstat, OpenHow,
-    PollMask,
+    FMode, File, FileOperations, FileType, Inode, Kiocb, Kstat, OpenHow, PollMask,
+    alloc_file_pseudo,
 };
 use crate::wait::{self, PollTable, WaitQueueHead};
-use crate::Errno;
 
 /// What a host pipe's buffer holds at most, Linux's default pipe of sixteen
 /// pages.
@@ -274,13 +274,13 @@ mod backend {
     use std::sync::{Arc, Weak};
 
     use mio::unix::pipe::{Receiver, Sender};
-    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-    use super::{HostPipe, State, Way, HOST_CHUNK, PIPE_DEF_SIZE};
+    use super::{HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State, Way};
+    use crate::Errno;
     use crate::fork::CloseOnFork;
     use crate::reactor::{Reactor, Ready, Registration};
     use crate::vfs::PollMask;
-    use crate::Errno;
 
     pub(super) enum HostEnd {
         Read(PipeReader),
@@ -483,7 +483,7 @@ mod backend {
 
     use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo};
 
-    use super::{HostPipe, State, HOST_CHUNK, PIPE_DEF_SIZE};
+    use super::{HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State};
     use crate::Errno;
 
     pub(super) enum HostEnd {
@@ -664,7 +664,7 @@ mod tests {
     use std::thread;
 
     use super::*;
-    use crate::sched::testing::{count_waits, join, wait_until, MAX_WAIT};
+    use crate::sched::testing::{MAX_WAIT, count_waits, join, wait_until};
 
     #[test]
     fn a_read_takes_what_the_host_app_wrote_then_the_end_once_it_closed() {
@@ -831,10 +831,12 @@ mod tests {
             );
             let refused = join(
                 "a probe of the Host App's writer meeting no reader",
-                thread::spawn(move || loop {
-                    match writer.write(PROBE) {
-                        Ok(_) => thread::yield_now(),
-                        refused => break refused.map_err(|err| err.kind()),
+                thread::spawn(move || {
+                    loop {
+                        match writer.write(PROBE) {
+                            Ok(_) => thread::yield_now(),
+                            refused => break refused.map_err(|err| err.kind()),
+                        }
                     }
                 }),
             );
@@ -918,12 +920,14 @@ mod tests {
         drop(reader);
         let unread = join(
             "a poll of the write end finding ERR",
-            thread::spawn(move || loop {
-                let mask = file.poll(None);
-                if mask.contains(PollMask::ERR) {
-                    break mask;
+            thread::spawn(move || {
+                loop {
+                    let mask = file.poll(None);
+                    if mask.contains(PollMask::ERR) {
+                        break mask;
+                    }
+                    thread::yield_now();
                 }
-                thread::yield_now();
             }),
         );
         assert_eq!(
@@ -990,10 +994,12 @@ mod tests {
         drop(reader);
         let refused = join(
             "a write to the host pipe failing once its reader closed",
-            thread::spawn(move || loop {
-                match file.write(b"x") {
-                    Ok(_) => thread::yield_now(),
-                    refused => break refused,
+            thread::spawn(move || {
+                loop {
+                    match file.write(b"x") {
+                        Ok(_) => thread::yield_now(),
+                        refused => break refused,
+                    }
                 }
             }),
         );

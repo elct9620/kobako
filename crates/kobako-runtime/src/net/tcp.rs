@@ -16,16 +16,16 @@ use super::connections::{ConnectionBudget, OpenConnections, Place};
 use super::namespace::Namespace;
 use super::skbuff::SkBuffHead;
 use super::socket::{
-    connect4, ensure_within, filter, filter_with, set_hop_limit, take_connect_outcome, BindHash,
-    Buffers, Destination, InetSock, ProtoOps, SkState, SockOpt,
+    BindHash, Buffers, Destination, InetSock, ProtoOps, SkState, SockOpt, connect4, ensure_within,
+    filter, filter_with, set_hop_limit, take_connect_outcome,
 };
 use super::stack::Stack;
+use crate::Errno;
 use crate::egress::{Protocol, Ruleset};
 use crate::reactor::{Reactor, Ready, Registration};
-use crate::trace::{Key, Span, Value, EXCEPTION};
+use crate::trace::{EXCEPTION, Key, Span, Value};
 use crate::vfs::PollMask;
-use crate::wait::{poll_wait, PollTable, WaitQueueHead};
-use crate::Errno;
+use crate::wait::{PollTable, WaitQueueHead, poll_wait};
 
 /// The most one host read moves at once.
 const MAX_HOST_READ: usize = 16 * 1024;
@@ -855,10 +855,10 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::net::MAX_SOCKET_BUFFER;
     use crate::net::socket::testing::wait_for;
     use crate::net::testing::Invocation;
-    use crate::net::MAX_SOCKET_BUFFER;
-    use crate::net::{sock_alloc_file, HostInet};
+    use crate::net::{HostInet, sock_alloc_file};
     use crate::vfs::File;
 
     /// A socket connecting to `addr` through the host.
@@ -1354,7 +1354,7 @@ mod tests {
     #[test]
     fn a_guests_connect_closes_its_span_as_it_settles() {
         use crate::trace::testing::first_exit;
-        use crate::trace::{Recorder, TraceBuffer, EXCEPTION};
+        use crate::trace::{EXCEPTION, Recorder, TraceBuffer};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open = listener.local_addr().unwrap();
         // A privileged port no test can bind, so the connect is refused.
@@ -1736,7 +1736,7 @@ mod tests {
     #[test]
     fn a_connect_the_guest_gives_up_closes_its_span_as_it_gives_up() {
         use crate::trace::testing::first_exit;
-        use crate::trace::{Recorder, TraceBuffer, EXCEPTION, FORCED_EXIT};
+        use crate::trace::{EXCEPTION, FORCED_EXIT, Recorder, TraceBuffer};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let exit_of = |give_up: fn(&TcpSock)| {
             let sock = dial(listener.local_addr().unwrap());

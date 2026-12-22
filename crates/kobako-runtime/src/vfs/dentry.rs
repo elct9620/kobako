@@ -18,8 +18,8 @@ use super::file::FileOperations;
 use super::inode::{Identity, Inode, InodeOperations, Lookup};
 use super::{Errno, FileType, Kstat, OpenHow, SuperBlock};
 use crate::hashtable::Hashtable;
-use crate::locking::seqlock::SeqLock;
 use crate::locking::RwSemaphoreGuard;
+use crate::locking::seqlock::SeqLock;
 use crate::sched;
 use crate::wait::{self, WaitQueueHead};
 
@@ -496,7 +496,7 @@ impl Dentry {
             let state = self.state();
             match state.asked {
                 LookupState::Allocated(walk) | LookupState::Asking(walk) if walk == current => {
-                    return Ok(true)
+                    return Ok(true);
                 }
                 LookupState::Allocated(_) | LookupState::Asking(_) => {
                     drop(state);
@@ -981,18 +981,18 @@ mod testing {
 #[cfg(test)]
 mod tests {
     use std::any::Any;
-    use std::sync::{mpsc, Arc, TryLockError};
+    use std::sync::{Arc, TryLockError, mpsc};
     use std::thread;
 
     use super::{Dentries, Dentry};
+    use crate::Errno;
     use crate::filesystem::{
         FileOperations, FileType, Filesystem, InodeOperations, Kstat, Lookup, Tmpfs,
     };
     use crate::mount::{Access, Mount};
-    use crate::sched::testing::{join, wait_until, MAX_WAIT};
-    use crate::vfs::kern_path::{dir_at, kern_path, KernPath};
+    use crate::sched::testing::{MAX_WAIT, join, wait_until};
+    use crate::vfs::kern_path::{KernPath, dir_at, kern_path};
     use crate::vfs::{self, File, Finish, Identity, Inode, OpenHow, Path};
-    use crate::Errno;
 
     /// A root of `dentries` standing for a directory, as `d_make_root` makes one.
     fn make_dir_root(dentries: &Dentries) -> Arc<Dentry> {
@@ -1268,8 +1268,8 @@ mod tests {
                     },
                     &Arc::default()
                 )
-                    .expect("the directory must open")
-                    .iterate_dir(&mut vfs::DirContext::new(0, &mut |_| true)),
+                .expect("the directory must open")
+                .iterate_dir(&mut vfs::DirContext::new(0, &mut |_| true)),
                 kern_path(tmpfs).vfs_lstat("dir/made").err()
             ),
             (

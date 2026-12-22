@@ -5,7 +5,7 @@
 //! one that does not decode answers the invocation as a boot failure before
 //! any flow runs.
 
-use kobako_transport::envelope::{Panic, Preamble, BOOT_ERROR};
+use kobako_transport::envelope::{BOOT_ERROR, Panic, Preamble};
 
 use crate::sandbox_panic;
 
@@ -59,8 +59,8 @@ mod tests {
     }
 
     #[test]
-    fn the_hosts_bytes_yield_the_decoded_preamble(
-    ) -> Result<(), kobako_transport::envelope::EncodeError> {
+    fn the_hosts_bytes_yield_the_decoded_preamble()
+    -> Result<(), kobako_transport::envelope::EncodeError> {
         let mut preamble = Preamble::default();
         preamble.bindings = Bindings {
             paths: vec!["A".into()],

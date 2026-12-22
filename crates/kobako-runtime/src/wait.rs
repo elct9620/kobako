@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
 use std::time::Instant;
 
-use crate::sched::{self, ThreadParker};
 use crate::Errno;
+use crate::sched::{self, ThreadParker};
 
 /// Where the waiters for one event stand, as Linux's `wait_queue_head_t`.
 #[derive(Default)]
@@ -170,17 +170,19 @@ fn sleep_polling<T>(
     mut poll: impl FnMut(Option<&mut PollTable>) -> Option<T>,
 ) -> Result<Option<T>, Errno> {
     let _waiting = sched::prepare_to_wait(&table.waiter);
-    sched::wait_on(resource, || loop {
-        if let Some(ends) = sched::signal_pending_state() {
-            return Err(ends);
-        }
-        let end = end();
-        if end.is_some_and(|end| Instant::now() >= end) {
-            return Ok(None);
-        }
-        sched::sleep(|| table.waiter.sleep_until(soonest(end, sched::deadline())));
-        if let Some(ready) = poll(None) {
-            return Ok(Some(ready));
+    sched::wait_on(resource, || {
+        loop {
+            if let Some(ends) = sched::signal_pending_state() {
+                return Err(ends);
+            }
+            let end = end();
+            if end.is_some_and(|end| Instant::now() >= end) {
+                return Ok(None);
+            }
+            sched::sleep(|| table.waiter.sleep_until(soonest(end, sched::deadline())));
+            if let Some(ready) = poll(None) {
+                return Ok(Some(ready));
+            }
         }
     })
 }
@@ -201,9 +203,9 @@ mod tests {
 
     use super::*;
     use crate::sched::testing::{
-        count_waits, is_paused, join, wait_until, within_max_wait, MAX_WAIT,
+        MAX_WAIT, count_waits, is_paused, join, wait_until, within_max_wait,
     };
-    use crate::sched::{run_task, Task};
+    use crate::sched::{Task, run_task};
 
     /// An end `after` from now, the same each time it is read.
     fn end_after(after: Duration) -> impl Fn() -> Option<Instant> {

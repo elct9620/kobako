@@ -14,7 +14,7 @@
 //!     the readout prints.
 
 use kobako_codec::msgpack::{
-    cautious, Decode, Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor,
+    Decode, Decoder, Encoder, Error, MapAccess, SeqAccess, Visitor, cautious,
 };
 
 /// One payload value kept as its own bytes.

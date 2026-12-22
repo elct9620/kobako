@@ -12,19 +12,19 @@
 mod frame;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use kobako_codec::msgpack::{from_slice, to_vec};
 use std::time::Duration;
 
-use serde_json::{json, Map, Value as Json};
+use serde_json::{Map, Value as Json, json};
 
 use kobako::filesystem::Tmpfs;
 use kobako::msgpack::{Arguments, RunArg, Value, ValueReceiver};
 use kobako::{
-    egress, Access, Backend, Error, Execution, Extension, Fault, FaultKind, Filesystem, Handles,
-    Lifetime, Options, Profile, Receiver, RunPayload, Sandbox, Yielder,
+    Access, Backend, Error, Execution, Extension, Fault, FaultKind, Filesystem, Handles, Lifetime,
+    Options, Profile, Receiver, RunPayload, Sandbox, Yielder, egress,
 };
 
 /// The scenario's opaque host objects by declared label, shared by the
@@ -133,7 +133,7 @@ fn to_endpoint(endpoint: &Json) -> Result<egress::Endpoint, String> {
         other => {
             return Err(format!(
                 "endpoint protocol must be tcp, udp, or http, got {other:?}"
-            ))
+            ));
         }
     };
     let addresses = endpoint["addresses"]
@@ -174,7 +174,7 @@ fn apply_mount(sandbox: &mut Sandbox, mount: &Json) -> Result<(), String> {
         other => {
             return Err(format!(
                 "mount access must be read or read_write, got {other:?}"
-            ))
+            ));
         }
     };
     let filesystem = Filesystem::new(files.collect::<Tmpfs>())

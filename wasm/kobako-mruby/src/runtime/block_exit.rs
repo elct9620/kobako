@@ -20,8 +20,8 @@
 //! `ensure` may yield again; that block running to its end leaves the
 //! held exit in place, and one exiting again replaces it, as in Ruby.
 
-use beni::sys::AsRawValue;
 use beni::Value;
+use beni::sys::AsRawValue;
 
 use kobako_core::instance_cell::InstanceCell;
 

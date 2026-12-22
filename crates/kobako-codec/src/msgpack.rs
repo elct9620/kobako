@@ -14,6 +14,6 @@ pub mod codec;
 // schema has already said which codec they mean. The module stays, so a
 // second schema is still an addition rather than a reshuffle.
 pub use codec::{
-    cautious, from_slice, to_vec, Decode, Decoder, Encode, Encoder, Error, MapAccess, SeqAccess,
-    Visitor, MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES,
+    Decode, Decoder, Encode, Encoder, Error, MAX_NESTING_DEPTH, MAX_PAYLOAD_VALUES, MapAccess,
+    SeqAccess, Visitor, cautious, from_slice, to_vec,
 };

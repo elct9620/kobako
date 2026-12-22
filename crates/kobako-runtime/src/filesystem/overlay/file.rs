@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::super::{Errno, FileOperations, Kiocb, OpenHow};
 use super::inode::OverlayFileInode;
-use crate::vfs::{generic_file_llseek, Dentry, Whence};
+use crate::vfs::{Dentry, Whence, generic_file_llseek};
 
 /// `file`, opened on `real` for the entry `inode` keeps, as `ovl_open` hands out
 /// a file over the real one.

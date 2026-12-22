@@ -15,10 +15,10 @@ use std::time::{Duration, Instant};
 
 use mio::event::Source;
 use simple_dns::rdata::RData;
-use simple_dns::{Name, Packet, PacketFlag, Question, CLASS, QCLASS, QTYPE, RCODE, TYPE};
+use simple_dns::{CLASS, Name, Packet, PacketFlag, QCLASS, QTYPE, Question, RCODE, TYPE};
 
 use super::ReadyWaker;
-use crate::net::lookup::{LookupError, Resolving, NS_MAXCDNAME};
+use crate::net::lookup::{LookupError, NS_MAXCDNAME, Resolving};
 use crate::reactor::{Reactor, Ready, Registration};
 
 /// glibc's `RES_TIMEOUT`, `RES_DFLRETRY`, `RES_MAXRETRANS`, `RES_MAXRETRY`,
@@ -181,7 +181,7 @@ async fn ask(conf: Conf, name: String) -> Result<Vec<IpAddr>, LookupError> {
                         .get_ref()
                         .is_some_and(|inner| inner.is::<UnopenedSocket>()) =>
                 {
-                    return Err(LookupError::Again)
+                    return Err(LookupError::Again);
                 }
                 _ => {}
             }

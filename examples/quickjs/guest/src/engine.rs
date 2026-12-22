@@ -8,10 +8,10 @@
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
-use kobako_core::{sandbox_panic, Outcome, Preamble, Run};
+use kobako_core::{Outcome, Preamble, Run, sandbox_panic};
 use kobako_transport::envelope::{
-    ErrorRecord, Origin, Panic, Snippet, BOOT_ERROR, BYTECODE_ERROR, NO_SERVICE_ERROR,
-    SANDBOX_ERROR, SERVICE_ARGUMENT_ERROR, SERVICE_ERROR, UNDEFINED_ENTRYPOINT_ERROR,
+    BOOT_ERROR, BYTECODE_ERROR, ErrorRecord, NO_SERVICE_ERROR, Origin, Panic, SANDBOX_ERROR,
+    SERVICE_ARGUMENT_ERROR, SERVICE_ERROR, Snippet, UNDEFINED_ENTRYPOINT_ERROR,
     UNSUPPORTED_FLAG_ERROR,
 };
 use rquickjs::context::EvalOptions;
@@ -19,7 +19,7 @@ use rquickjs::convert::Coerced;
 use rquickjs::function::Args;
 use rquickjs::promise::PromiseState;
 use rquickjs::{
-    qjs, Context, Ctx, Error, Function, Object, Persistent, Runtime, Symbol, Value as JsValue,
+    Context, Ctx, Error, Function, Object, Persistent, Runtime, Symbol, Value as JsValue, qjs,
 };
 
 use crate::convert::{Bridge, ReadError};
@@ -62,7 +62,7 @@ pub(crate) fn run(preamble: Preamble, run: Run) -> Outcome {
                 return Err(sandbox_panic(
                     SANDBOX_ERROR,
                     format!("unreadable invocation argument: {err}"),
-                ))
+                ));
             }
         };
         let entry = entrypoint(ctx, &run.entrypoint)?;

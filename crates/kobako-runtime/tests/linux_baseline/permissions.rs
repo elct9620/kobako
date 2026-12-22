@@ -16,7 +16,7 @@ use kobako_runtime::policy::Policy;
 use crate::calls::{Call, Rng};
 use crate::kobako::Kobako;
 use crate::linux::Linux;
-use crate::{assert_named, bind, class, note, seed_directory, turn, Difference, Setup, BASE};
+use crate::{BASE, Difference, Setup, assert_named, bind, class, note, seed_directory, turn};
 
 /// Landlock's right to read a file and to list a directory.
 const LANDLOCK_READ: u64 = (1 << 2) | (1 << 3);

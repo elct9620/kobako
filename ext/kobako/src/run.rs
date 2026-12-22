@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use kobako_runtime::fork::ProcessLocal;
 use kobako_runtime::sched::Task;
-use kobako_runtime::wait::{do_poll, poll_wait, PollTable, WaitQueueHead};
+use kobako_runtime::wait::{PollTable, WaitQueueHead, do_poll, poll_wait};
 use magnus::rb_sys::AsRawValue;
 use magnus::value::BoxValue;
 use magnus::{Error as MagnusError, Ruby, Value};

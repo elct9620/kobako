@@ -4,8 +4,8 @@
 //! Borrows from the buffer it decoded, so the payload reaches a frontend
 //! as a view rather than a copy.
 
-use super::bytes::{set_header, Reader, Writer};
-use super::{tag, DecodeError, EncodeError};
+use super::bytes::{Reader, Writer, set_header};
+use super::{DecodeError, EncodeError, tag};
 
 /// Whether `target` names a bound constant or a capability Handle. The tag
 /// is explicit so a side reads the routing fields without interpreting any
@@ -49,12 +49,12 @@ impl<'a> Call<'a> {
             Target::Handle(0) => {
                 return Err(DecodeError::new(
                     "Call target Handle id 0 is the invalid sentinel",
-                ))
+                ));
             }
             Target::Handle(id) if id > MAX_HANDLE_ID => {
                 return Err(DecodeError::new(
                     "Call target Handle id must be at most 0x7fff_ffff",
-                ))
+                ));
             }
             _ => {}
         }
@@ -352,8 +352,8 @@ mod tests {
     }
 
     #[test]
-    fn a_codec_that_rewrites_the_routing_still_reaches_the_same_method(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn a_codec_that_rewrites_the_routing_still_reaches_the_same_method()
+    -> Result<(), Box<dyn std::error::Error>> {
         let made = CallMessage::new(Target::Path("MyService::KV"), "put")?;
         let routing = made.routing;
         for (rewrite, payload) in [

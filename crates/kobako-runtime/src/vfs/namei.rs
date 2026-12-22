@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::attr::notify_change;
 use super::dentry::Dentry;
-use super::file::{do_dentry_open, FMode, File, FileOperations};
+use super::file::{FMode, File, FileOperations, do_dentry_open};
 use super::inode::{Finish, Inode, Mask, RenameFlag};
 use super::mount::VfsMount;
 use super::openat2::{OpenFlags, OpenHow};
@@ -25,7 +25,7 @@ use super::super_block::SuperBlock;
 use super::{Errno, FileType, Iattr, Kstat};
 use crate::cred::Cred;
 use crate::locking::RwSemaphoreGuard;
-use crate::security::{with_security_path, FileSecurity};
+use crate::security::{FileSecurity, with_security_path};
 
 use super::PATH_MAX;
 
@@ -1581,6 +1581,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    use crate::Errno;
     use crate::cred::Cred;
     use crate::filesystem::wrap::{self, Wrap};
     use crate::filesystem::{
@@ -1591,9 +1592,8 @@ mod tests {
     use crate::policy::Policy;
     use crate::sched::testing::count_waits;
     use crate::security::{FileSecurity, SecurityOperations, SecurityPath};
-    use crate::vfs::kern_path::{dir_at, kern_path, KernPath};
+    use crate::vfs::kern_path::{KernPath, dir_at, kern_path};
     use crate::vfs::{self, Dentry, FMode, Inode, Mask, OpenHow, Path, RenameFlag};
-    use crate::Errno;
 
     type Hook = Box<dyn Fn() -> Result<(), Errno> + Send + Sync>;
 
@@ -2849,14 +2849,14 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            self.0 .0.fetch_add(1, Ordering::SeqCst);
+            self.0.0.fetch_add(1, Ordering::SeqCst);
             Ok(Lookup::Absent)
         }
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
-            self.0 .1.fetch_add(1, Ordering::SeqCst);
+            self.0.1.fetch_add(1, Ordering::SeqCst);
             if how.directory {
-                self.0 .2.store(true, Ordering::SeqCst);
+                self.0.2.store(true, Ordering::SeqCst);
                 return Err(Errno::NotADirectory);
             }
             let found = Kstat::new(FileType::RegFile, 0);
@@ -2980,8 +2980,8 @@ mod tests {
         assert_eq!(
             (
                 opened.is_ok(),
-                fs.0 .0.load(Ordering::SeqCst),
-                fs.0 .1.load(Ordering::SeqCst)
+                fs.0.0.load(Ordering::SeqCst),
+                fs.0.1.load(Ordering::SeqCst)
             ),
             (true, 0, 1),
             "vfs::do_file_open to read a name no walk looked up must ask atomic_open in place of \
@@ -3002,7 +3002,7 @@ mod tests {
         };
         let answer = vfs::kern_path::filp_open(&Arc::default(), &root, "file/", &read);
         assert_eq!(
-            (answer.err(), fs.0 .2.load(Ordering::SeqCst)),
+            (answer.err(), fs.0.2.load(Ordering::SeqCst)),
             (Some(Errno::NotADirectory), true),
             "vfs::do_file_open of `file/` over a Filesystem opening in one step must ask its \
              atomic_open for a directory and answer ENOTDIR, as lookup_open adds O_DIRECTORY"
@@ -4410,10 +4410,7 @@ mod tests {
                 vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "a/b/a"),
                 hooked.renames.load(Ordering::SeqCst)
             ),
-            (
-                Err(Errno::InvalidInput),
-                0
-            ),
+            (Err(Errno::InvalidInput), 0),
             "vfs::filename_renameat2 of a directory into a directory beneath it must answer InvalidInput \
              without asking the Filesystem"
         );
@@ -4624,11 +4621,7 @@ mod tests {
         let moved = crate::sched::testing::join("the mover", mover);
         assert_eq!(
             (moved, removed, counts.load(Ordering::SeqCst) > 0),
-            (
-                Ok(()),
-                Err(Errno::NotFound),
-                true
-            ),
+            (Ok(()), Err(Errno::NotFound), true),
             "vfs::filename_unlinkat of `DIR/F` while vfs::filename_renameat2 moves `dir/f`, over a Filesystem \
              storing both as `DIR/F`, must wait for the move and then find nothing"
         );
@@ -5663,7 +5656,7 @@ mod tests {
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
             let kind = match dentry.name().as_str() {
                 "f" if !self.answered_stale.swap(true, Ordering::SeqCst) => {
-                    return Err(Errno::StaleNetworkFileHandle)
+                    return Err(Errno::StaleNetworkFileHandle);
                 }
                 "f" => FileType::RegFile,
                 _ => FileType::Symlink,
@@ -5726,7 +5719,7 @@ mod tests {
     // @behavior RT-267
     #[test]
     fn a_wait_ends_once_its_run_is_to_stop() {
-        use crate::sched::{run_task, Task};
+        use crate::sched::{Task, run_task};
         use std::time::Instant;
 
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
@@ -5774,7 +5767,7 @@ mod tests {
     #[test]
     fn a_wait_goes_on_past_a_signal_that_is_not_fatal() {
         use crate::sched::testing::{count_signals, join, wait_until};
-        use crate::sched::{run_task, Task};
+        use crate::sched::{Task, run_task};
 
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
         let held = root.dentry().inode_lock().expect("the test holds the root");
@@ -5842,7 +5835,7 @@ mod tests {
     // @behavior RT-432
     #[test]
     fn an_interruptible_wait_for_a_name_in_lookup_ends_for_a_signal() {
-        use crate::sched::testing::{run_task, waiting_interruptible, MAX_WAIT};
+        use crate::sched::testing::{MAX_WAIT, run_task, waiting_interruptible};
         use std::time::Instant;
 
         let (reached, reaching) = mpsc::channel();

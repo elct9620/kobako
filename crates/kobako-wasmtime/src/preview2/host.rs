@@ -12,15 +12,16 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kobako_runtime::Errno;
 use kobako_runtime::net::{
-    sock_alloc_file, sys_bind, AddressFamily, Namespace, ProtoOps, SockOpt, TcpSock, UdpSock,
-    MAX_DATAGRAM, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL,
+    AddressFamily, MAX_DATAGRAM, MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL, Namespace,
+    ProtoOps, SockOpt, TcpSock, UdpSock, sock_alloc_file, sys_bind,
 };
 use kobako_runtime::vfs::PollMask;
-use kobako_runtime::wait::{do_poll, PollTable};
-use kobako_runtime::Errno;
+use kobako_runtime::wait::{PollTable, do_poll};
 use wasmtime::component::Resource;
 
+use super::MAX_READ_SIZE_ALLOC;
 use super::bindings::wasi::clocks::{monotonic_clock, timezone, wall_clock};
 use super::bindings::wasi::io::{error, poll, streams};
 use super::bindings::wasi::random::{insecure, insecure_seed, random};
@@ -47,7 +48,6 @@ use super::sockets::{
 use super::table;
 use super::to_nanos;
 use super::unoffered;
-use super::MAX_READ_SIZE_ALLOC;
 use crate::invocation::Invocation;
 use crate::trap::fatal_signal_trap;
 
@@ -1575,8 +1575,8 @@ mod tests {
     //! WASI name, as a Guest Binary does, or by calling the host directly.
     use std::time::{Duration, Instant};
 
-    use wasmtime::component::{Component, ComponentNamedList, Instance, Lift, Lower};
     use wasmtime::Store;
+    use wasmtime::component::{Component, ComponentNamedList, Instance, Lift, Lower};
 
     use crate::cache::load_engine;
     use crate::component;
@@ -1617,7 +1617,7 @@ mod tests {
     use super::super::table::{again, owned};
     use super::*;
     use crate::run_task;
-    use crate::waits::{count_waits, wait_until, INTERRUPTIBLE, MAX_WAIT};
+    use crate::waits::{INTERRUPTIBLE, MAX_WAIT, count_waits, wait_until};
     use crate::wasi::Wasi;
     use kobako_runtime::egress;
     use kobako_runtime::profile::Profile;
@@ -3480,8 +3480,8 @@ mod tests {
 
     /// A hermetic guest dialing the loopback listener through a
     /// `FillsHostSendBuffer`, and that listener and stack.
-    fn guest_filling_host_send_buffer(
-    ) -> (Invocation, std::net::TcpListener, Arc<FillsHostSendBuffer>) {
+    fn guest_filling_host_send_buffer()
+    -> (Invocation, std::net::TcpListener, Arc<FillsHostSendBuffer>) {
         let (listener, endpoint) = loopback_listener();
         let stack = Arc::new(FillsHostSendBuffer::default());
         let guest = Invocation::hermetic(Some(vec![endpoint]), |config| {
@@ -3510,7 +3510,7 @@ mod tests {
                 Err(err) => {
                     return Err(wasmtime::Error::msg(format!(
                         "the stream failed while filling: {err:?}"
-                    )))
+                    )));
                 }
             }
         }

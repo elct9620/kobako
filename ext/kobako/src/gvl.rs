@@ -17,15 +17,15 @@
 //! must never cross a C frame.
 
 use std::os::raw::c_void;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::ptr;
 
+use kobako_runtime::Errno;
 use kobako_runtime::dispatch::Exception;
 use kobako_runtime::sched::{self, Task, ThreadParker};
-use kobako_runtime::trace::{Key, Payload, Span, Value as TraceValue, EXCEPTION};
-use kobako_runtime::Errno;
+use kobako_runtime::trace::{EXCEPTION, Key, Payload, Span, Value as TraceValue};
 
-use magnus::{prelude::*, Error as MagnusError, Ruby, Value};
+use magnus::{Error as MagnusError, Ruby, Value, prelude::*};
 
 use super::current;
 use super::handoff;

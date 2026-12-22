@@ -6,7 +6,7 @@
 //! registry, so the same byte means the same arm in every answer.
 
 use super::bytes::{Reader, Writer};
-use super::{tag, DecodeError, EncodeError, ErrorRecord, Fault, OkMessage, OkValue, Unsupported};
+use super::{DecodeError, EncodeError, ErrorRecord, Fault, OkMessage, OkValue, Unsupported, tag};
 
 /// The answer to one dispatch Call. The value is the message it was written
 /// into where the host builds an answer, and a borrow of the Envelope where

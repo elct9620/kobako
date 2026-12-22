@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::dentry::{Dentries, Dentry, DentryOperations};
 use super::inode::Inode;
-use crate::locking::RwSemaphore;
 use crate::Errno;
+use crate::locking::RwSemaphore;
 
 /// Why an instance `new` made has its root: `new` refuses one without.
 pub(crate) const MADE_ROOT: &str = "SuperBlock::new refuses an instance with no root";

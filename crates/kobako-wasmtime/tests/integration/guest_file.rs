@@ -4,8 +4,8 @@
 
 use crate::support;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kobako_runtime::filesystem::{
     FileOperations, FileSystemType, FileType, Filesystem, Finish, InodeOperations, Kiocb, Kstat,
@@ -537,9 +537,11 @@ fn a_path_holding_a_nul_byte_raises_argument_error() {
     };
     assert_eq!(
         answer,
-        Ok("ArgumentError,ArgumentError,ArgumentError,ArgumentError,ArgumentError,ArgumentError,\
+        Ok(
+            "ArgumentError,ArgumentError,ArgumentError,ArgumentError,ArgumentError,ArgumentError,\
             ArgumentError"
-            .to_string()),
+                .to_string()
+        ),
         "File.open, File.read, File.write, File.exist?, File.stat, Dir.exist?, and Dir.children of a \
          path holding a NUL byte through the bundled guest must each raise ArgumentError"
     );
@@ -1050,7 +1052,7 @@ fn a_write_lands_whole_when_the_filesystem_takes_it_in_parts() {
         return;
     };
     assert_eq!(
-        (answer, contents(&filesystem,"note.txt")),
+        (answer, contents(&filesystem, "note.txt")),
         (Ok("11".to_string()), b"hello world".to_vec()),
         "IO#write to a file whose Filesystem takes three bytes per write through the bundled guest \
          must answer every byte and land them all"

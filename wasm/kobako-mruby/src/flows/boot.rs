@@ -20,7 +20,7 @@ use super::panic::{boot_panic, load_panic, panic_from_error, sandbox_panic};
 use crate::runtime::Kobako;
 use beni::Ccontext;
 use beni::Mrb;
-use kobako_transport::envelope::{Flag, Origin, Panic, Preamble, Snippet, BYTECODE_ERROR};
+use kobako_transport::envelope::{BYTECODE_ERROR, Flag, Origin, Panic, Preamble, Snippet};
 
 /// Every entry starts the same way from its Preamble, so the VM an entry
 /// body runs on is set up in one place. Flags come first, since a

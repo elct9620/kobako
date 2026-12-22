@@ -10,13 +10,14 @@ use std::ops::Deref;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kobako_runtime::Errno;
 use kobako_runtime::filesystem::{FileType, Iattr, Kstat, SetTime};
 use kobako_runtime::security::WalkGuard;
 use kobako_runtime::vfs::{self, DirContext, DirEmit, File, OpenHow, Whence};
-use kobako_runtime::Errno;
 
 use wasmtime::component::Resource;
 
+use super::MAX_READ_SIZE_ALLOC;
 use super::bindings::wasi::clocks::wall_clock::Datetime;
 use super::bindings::wasi::filesystem::preopens;
 use super::bindings::wasi::filesystem::types::{
@@ -24,8 +25,7 @@ use super::bindings::wasi::filesystem::types::{
     ErrorCode, Filesize, MetadataHashValue, NewTimestamp, OpenFlags, PathFlags,
 };
 use super::error::FsError;
-use super::io::{self, lock, InputStream, OutputStream, SharedFile, Stream, StreamPosition};
-use super::MAX_READ_SIZE_ALLOC;
+use super::io::{self, InputStream, OutputStream, SharedFile, Stream, StreamPosition, lock};
 use crate::invocation::Invocation;
 
 /// How many times a call is made before a guest is answered EAGAIN, as cap-std

@@ -382,7 +382,7 @@ impl Drop for Timer {
 /// Sockets the net tests hand the reactor, and what they read of it.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::sync::{mpsc, Mutex};
+    use std::sync::{Mutex, mpsc};
 
     use super::{PollMask, Ready};
 

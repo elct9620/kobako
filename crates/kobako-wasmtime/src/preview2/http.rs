@@ -931,8 +931,9 @@ mod tests {
     use std::time::Instant;
 
     use crate::run_task;
-    use kobako_runtime::{egress, Errno};
+    use kobako_runtime::{Errno, egress};
 
+    use super::super::IntoAnswer;
     use super::super::bindings::wasi::clocks::monotonic_clock::Host as _;
     use super::super::bindings::wasi::http::outgoing_handler::Host as _;
     use super::super::bindings::wasi::http::types::{
@@ -942,7 +943,6 @@ mod tests {
     use super::super::bindings::wasi::io::poll::{Host as _, HostPollable};
     use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
     use super::super::table::{again, owned};
-    use super::super::IntoAnswer;
     use super::*;
     use crate::waits::MAX_WAIT;
 
@@ -1732,9 +1732,9 @@ mod tests {
     // @behavior NW-162
     #[test]
     fn a_requests_scheme_is_judged_where_wasmtime_judges_it() {
-        let mut guest = guest(Some(
-            vec![egress::Endpoint::new("example.com", 80).unwrap()],
-        ));
+        let mut guest = guest(Some(vec![
+            egress::Endpoint::new("example.com", 80).unwrap(),
+        ]));
         let other = |name: &str| Scheme::Other(name.to_string());
         let answers = [
             send_unnamed(&mut guest, other("not a scheme")),
@@ -1759,9 +1759,9 @@ mod tests {
     fn guest_of_a_silent_server() -> (Invocation, String, TcpListener) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let guest = guest(Some(
-            vec![egress::Endpoint::new("127.0.0.1", port).unwrap()],
-        ));
+        let guest = guest(Some(vec![
+            egress::Endpoint::new("127.0.0.1", port).unwrap(),
+        ]));
         (guest, format!("127.0.0.1:{port}"), listener)
     }
 
@@ -1821,9 +1821,9 @@ mod tests {
                 .unwrap();
             body
         });
-        let mut guest = guest(Some(
-            vec![egress::Endpoint::new("127.0.0.1", port).unwrap()],
-        ));
+        let mut guest = guest(Some(vec![
+            egress::Endpoint::new("127.0.0.1", port).unwrap(),
+        ]));
         let sent = (0..=250u8).cycle().take(8 << 20).collect::<Vec<_>>();
         let deadline = Instant::now() + MAX_WAIT;
         let (most, unready, status) = run_task(Some(deadline), || {
