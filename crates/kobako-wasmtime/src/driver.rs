@@ -159,7 +159,7 @@ impl Driver {
             let refusal = Unsupported::new("a command runs only as a process");
             return Some(Outcome::Unsupported(refusal));
         }
-        if self.template.reads_preamble {
+        if self.template.imports_preamble {
             return None;
         }
         preamble.unread_refusal()

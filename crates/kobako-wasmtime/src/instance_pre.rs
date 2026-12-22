@@ -27,10 +27,9 @@ use kobako_runtime::error::SetupError;
 #[derive(Clone)]
 pub(crate) struct Template {
     pub(crate) pre: InstancePre<Invocation>,
-    /// Whether the guest can ask for its Preamble at all. A link keeps only
-    /// the imports the guest calls, so one without it never reads what the
-    /// Host App set.
-    pub(crate) reads_preamble: bool,
+    /// Whether the guest imports the ABI's `preamble`. One that does may still
+    /// never call it; one that does not cannot read what the Host App set.
+    pub(crate) imports_preamble: bool,
     /// Whether the guest is a command, entered by `wasi:cli/run`: it runs as
     /// a process and serves no other operation.
     pub(crate) is_command: bool,
@@ -63,7 +62,7 @@ pub(crate) fn load_template(
     let entry_point = abi::verify(&pre, setup_timeout)?;
     let template = Template {
         is_command: matches!(entry_point, EntryPoint::Run(_)),
-        reads_preamble: abi::imports_preamble(pre.component())?,
+        imports_preamble: abi::imports_preamble(pre.component())?,
         pre,
     };
     cache

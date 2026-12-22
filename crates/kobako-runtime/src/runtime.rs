@@ -161,11 +161,17 @@ pub trait Runtime {
     /// `grants` are this Invocation's, each of a kind `supports` declared;
     /// the runtime presents them to the guest and keeps none afterwards.
     ///
+    /// A guest importing no `preamble` cannot judge the flags set for it, so
+    /// before starting one a runtime answers with the Preamble's
+    /// `unread_refusal`, where it has one. A guest that imports `preamble`
+    /// judges them itself.
+    ///
     /// `recorder` is where this run's tracepoints write, `None` when the
     /// frontend left the run out of its sample. Every runtime writes
     /// `sandbox:instantiate`, from entering `invoke` to calling the export, and
     /// `sandbox:guest`, while the export runs until its answer is read, so a
-    /// span tree reads the same whichever engine drove it.
+    /// span tree reads the same whichever engine drove it. An invocation
+    /// answered before its guest starts writes neither.
     fn invoke(
         &self,
         entry: Entry,
