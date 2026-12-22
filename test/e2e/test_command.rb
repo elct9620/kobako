@@ -11,9 +11,10 @@ class TestE2ECommand < Minitest::Test
   COMMAND_PATH = TestPaths.fixture("component_command.wat")
   BOTH_ENTRIES_PATH = TestPaths.fixture("component_command_beside_downcall.wat")
 
+  PREVIEW1_COMMAND_PATH = TestPaths.fixture("minimal_command_alone.wat")
+
   def setup
-    require_fixture(COMMAND_PATH)
-    require_fixture(BOTH_ENTRIES_PATH)
+    [COMMAND_PATH, BOTH_ENTRIES_PATH, PREVIEW1_COMMAND_PATH].each { |path| require_fixture(path) }
   end
 
   # @behavior PS-031
@@ -62,9 +63,39 @@ class TestE2ECommand < Minitest::Test
                "answered by the downcall"
   end
 
+  # @behavior PS-036
+  def test_a_preview1_command_reads_a_mount_through_its_policy
+    endings = [->(_, _) { true }, ->(_, _) { false }].map do |policy|
+      out, _, status = converse([], target: preview1_command_over_note(&policy))
+      [out, status.exitstatus]
+    end
+
+    assert_equal [["kept", 0], ["", 1]], endings,
+                 "Sandbox#open over a core module exporting _start alone must run it over a Mount, and end " \
+                 "with 1 once the Mount's Policy refuses the file it opens"
+  end
+
+  # @behavior PS-037
+  def test_a_command_never_asking_for_its_preamble_refuses_a_critical_flag
+    _, stdout, _, waiter = command.flag(:no_such_flag).open("echo", "ran", in: :null, err: :capture)
+    output = within("the refused command's output and its end") { stdout.read }
+    refusal = assert_raises(Kobako::UnsupportedFlagError) { waiter.value }
+
+    assert_equal ["", true], [output, refusal.message.include?("no_such_flag")],
+                 "Sandbox#open over a command importing no preamble must fail with UnsupportedFlagError naming " \
+                 "the critical flag before the command writes anything"
+  ensure
+    stdout&.close
+  end
+
   private
 
   def command(**)
     Kobako::Sandbox.new(wasm_path: COMMAND_PATH, **)
+  end
+
+  def preview1_command_over_note(&block)
+    Kobako::Sandbox.new(wasm_path: PREVIEW1_COMMAND_PATH)
+                   .mount("/", Kobako::Filesystem::Tmpfs.new("note.txt" => "kept"), access: :read, &block)
   end
 end

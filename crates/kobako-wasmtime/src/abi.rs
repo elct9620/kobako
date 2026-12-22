@@ -88,7 +88,7 @@ pub(crate) fn imports_preamble(component: &Component) -> Result<bool, SetupError
 }
 
 /// `interface` without the version it names.
-fn interface_name(interface: &str) -> &str {
+pub(crate) fn interface_name(interface: &str) -> &str {
     interface
         .split_once('@')
         .map_or(interface, |(name, _)| name)

@@ -5,27 +5,53 @@
 //! wrapped binary imports only the WASI 0.2 functions it uses.
 
 use wasi_preview1_component_adapter_provider::{
-    WASI_SNAPSHOT_PREVIEW1_ADAPTER_NAME, WASI_SNAPSHOT_PREVIEW1_REACTOR_ADAPTER,
+    WASI_SNAPSHOT_PREVIEW1_ADAPTER_NAME, WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER,
+    WASI_SNAPSHOT_PREVIEW1_REACTOR_ADAPTER,
 };
-use wasmparser::Parser;
+use wasmparser::{Parser, Payload};
 use wit_component::{ComponentEncoder, StringEncoding};
 use wit_parser::Resolve;
 
 use kobako_runtime::error::SetupError;
-use kobako_transport::abi::{WIT, WORLD};
+use kobako_transport::abi::{GUEST_INTERFACE, WIT, WORLD};
 
-/// `binary` as a component. A core module is handed the `kobako:abi` world a
+use crate::abi::interface_name;
+
+/// `binary` as a component. A core module that is a command becomes one
+/// exporting `wasi:cli/run`. Any other is handed the `kobako:abi` world a
 /// preview1 toolchain leaves out, so one built against another ABI version
 /// does not wrap.
 pub(crate) fn componentize(binary: Vec<u8>) -> Result<Vec<u8>, SetupError> {
     if !Parser::is_core_wasm(&binary) {
         return Ok(binary);
     }
+    if is_command(&binary) {
+        return wrap(&binary, WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER)
+            .map_err(|err| not_wrapped(&err));
+    }
     let mut module = binary;
     embed_world(&mut module)?;
-    // The host enters a guest only through its downcall, as a reactor's
-    // exports are entered, so a command's `_start` never runs.
+    // The host enters a guest exporting a downcall only through it, as a
+    // reactor's exports are entered, so a `_start` beside it never runs.
     wrap(&module, WASI_SNAPSHOT_PREVIEW1_REACTOR_ADAPTER).map_err(|err| not_wrapped(&err))
+}
+
+/// Whether the core module `module` is a command: it exports preview1's
+/// `_start` and no downcall. A malformed one is not, so wrapping it says why.
+fn is_command(module: &[u8]) -> bool {
+    let exports: Vec<&str> = Parser::new(0)
+        .parse_all(module)
+        .filter_map(|payload| match payload {
+            Ok(Payload::ExportSection(exports)) => Some(exports),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|export| Some(export.ok()?.name))
+        .collect();
+    let has_downcall = exports
+        .iter()
+        .any(|name| interface_name(name) == interface_name(GUEST_INTERFACE));
+    exports.contains(&"_start") && !has_downcall
 }
 
 /// `module` wrapped in the preview1 adapter it is handed, pruned to what it calls; a

@@ -402,3 +402,27 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a sandbox over a guest binary exporting a command's entry beside its downcall |
 | When | the host app runs an invocation |
 | Then | the downcall answers it, and the command's entry never runs |
+
+## `PS-036` A preview1 command runs over its mount's policy
+
+| Attribute | Value |
+| --- | --- |
+| relates | `PS-031`, `RT-451` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a core module exporting `_start` and no downcall, with a mount and its policy |
+| When | the host app opens it, and it reads a file beneath the mount |
+| Then | it reads the file where the policy allows it, and ends with status 1 where the policy refuses |
+
+## `PS-037` A command that never asks for its Preamble refuses a critical flag
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-458` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox over a command importing no `preamble`, setting a critical flag |
+| When | the host app opens it |
+| Then | the waiter raises the unsupported-flag failure, and the command never starts |

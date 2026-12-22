@@ -183,6 +183,7 @@ Hand-written text-format Guest Binaries that are programs of their own, as a com
 |---|---|
 | `component_command.wat` | `wasi:cli/run` alone; its first argument picks what it does |
 | `component_command_beside_downcall.wat` | a `run` that traps beside a downcall that answers |
+| `minimal_command_alone.wat` | preview1's `_start` alone, which copies `note.txt` of the first preopen out |
 
 ## Memory budget fixtures
 
