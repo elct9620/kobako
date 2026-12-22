@@ -243,7 +243,6 @@ impl NameLookup {
     pub fn alloc_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             read: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(LookupFile(self.clone())), &how, cred)

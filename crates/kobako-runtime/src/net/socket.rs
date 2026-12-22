@@ -634,7 +634,6 @@ pub fn sock_alloc_file(sock: Arc<dyn ProtoOps>, cred: &Arc<Cred>) -> File {
         &OpenHow {
             read: true,
             write: true,
-            nonblock: true,
             ..OpenHow::default()
         },
         Box::new(SocketFile { ops: sock }),

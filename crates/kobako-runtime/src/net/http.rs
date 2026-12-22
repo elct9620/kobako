@@ -443,7 +443,6 @@ impl RequestBody {
     pub fn alloc_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             write: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(RequestBodyFile(self.clone())), &how, cred)
@@ -957,7 +956,6 @@ impl Exchange {
     pub fn alloc_response_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             read: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(ResponseFile(self.clone())), &how, cred)
@@ -968,7 +966,6 @@ impl Exchange {
     pub fn alloc_body_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             read: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(BodyFile(self.clone())), &how, cred)

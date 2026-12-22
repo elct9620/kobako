@@ -45,8 +45,8 @@ pub struct Kiocb {
     /// Whether everything a write changed is durable before it answers, as
     /// `IOCB_SYNC` asks along with `IOCB_DSYNC`.
     pub sync: bool,
-    /// Whether a call that would wait answers EAGAIN instead, as `pipe_read`
-    /// reads the file's `O_NONBLOCK` through `ki_filp`.
+    /// Whether a call that would wait answers EAGAIN instead, as
+    /// `IOCB_NOWAIT` asks.
     pub nonblock: bool,
 }
 
@@ -336,9 +336,6 @@ pub struct File {
     mode: FMode,
     /// Whether each write lands at the end, as `O_APPEND` in `f_flags`.
     append: bool,
-    /// Whether each read and write of it is asked not to wait, as
-    /// `O_NONBLOCK` in `f_flags`.
-    nonblock: bool,
     /// Whether what each write needs read back is durable before it answers, as
     /// `O_DSYNC` in `f_flags`.
     dsync: bool,
@@ -422,7 +419,6 @@ impl File {
             ops,
             mode,
             append: how.append,
-            nonblock: how.nonblock,
             dsync: how.dsync,
             sync: how.sync,
             pos: 0,
@@ -544,13 +540,12 @@ impl File {
     }
 
     /// A call landing at `pos`, at the end where it was opened to append, and
-    /// asking the sync and the waits it was opened for, as `init_sync_kiocb`
+    /// asking the sync it was opened for, as `init_sync_kiocb`
     /// takes `IOCB_APPEND`, `IOCB_DSYNC`, and `IOCB_SYNC` from `f_flags`.
     fn kiocb(&self, pos: u64) -> Kiocb {
         let iocb = Kiocb {
             dsync: self.dsync,
             sync: self.sync,
-            nonblock: self.nonblock,
             ..Kiocb::new(pos)
         };
         if self.append {
@@ -631,8 +626,7 @@ impl File {
     }
 
     /// Read as `read` does, but answer EAGAIN where it would wait, as
-    /// `preadv2` with `RWF_NOWAIT` asks through `IOCB_NOWAIT`, whatever the
-    /// file's own `O_NONBLOCK`.
+    /// `preadv2` with `RWF_NOWAIT` asks through `IOCB_NOWAIT`.
     pub fn read_nowait(&mut self, buf: &mut [u8]) -> Result<usize, Errno> {
         self.read_iocb(buf, true)
     }
@@ -642,7 +636,7 @@ impl File {
         let ppos = self.file_ppos();
         self.rw_verify_area(ppos, buf.len())?;
         let mut iocb = self.kiocb(ppos.unwrap_or(0));
-        iocb.nonblock |= nowait;
+        iocb.nonblock = nowait;
         let count = buf.len().min(MAX_RW_COUNT);
         let read = self.ops.read_iter(&mut iocb, &mut buf[..count])?;
         if ppos.is_some() {
