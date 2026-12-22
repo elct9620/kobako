@@ -15,6 +15,10 @@ class TestSandboxCpuTimeout < Minitest::Test
   # The cap is never under several ticks, since a tick is where it is read.
   ROOM = 50
 
+  # The cpu timeouts a run that must first reach its Service is given in
+  # turn, as a loaded host may spend a short one before that.
+  CPU_TIMEOUTS = [CPU_TIMEOUT, 1, 10].freeze
+
   # @behavior S-298
   def test_a_guest_computing_past_its_cpu_timeout_raises_cpu_timeout_error
     error = assert_raises(Kobako::CpuTimeoutError,
@@ -42,13 +46,8 @@ class TestSandboxCpuTimeout < Minitest::Test
 
   # @behavior S-300
   def test_a_block_a_rescuing_service_yields_to_spends_the_cpu_timeout
-    sandbox = rescuing_sandbox(rescued = [], entries = [])
+    rescued, entries = CPU_TIMEOUTS.lazy.map { |cpu_timeout| rescued_and_entries(cpu_timeout) }.find(&:itself)
 
-    assert_raises(Kobako::CpuTimeoutError,
-                  "#eval of a block looping without end, yielded to by a Service that rescues what the block " \
-                  "raises, must raise Kobako::CpuTimeoutError") do
-      sandbox.eval("Host::Yields.call { loop {} }; Host::After.call")
-    end
     assert_equal [[Kobako::CpuTimeoutError], []], [rescued, entries],
                  "the Service must see the block fail as Kobako::CpuTimeoutError, the run's own trap, and the " \
                  "guest must run nothing after the block"
@@ -89,11 +88,26 @@ class TestSandboxCpuTimeout < Minitest::Test
     sandbox.eval(script)
   end
 
-  # A Sandbox whose Host::Yields rescues what its block raises into +rescued+
-  # and goes on, and whose Host::After counts each call into +entries+.
-  def rescuing_sandbox(rescued, entries)
-    sandbox = capped
+  # What a Service rescued from its block looping past +cpu_timeout+, and the
+  # calls the guest made after it, or +nil+ where the run ended before the
+  # Service was called.
+  def rescued_and_entries(cpu_timeout)
+    sandbox = rescuing_sandbox(called = [], rescued = [], entries = [], cpu_timeout:)
+    assert_raises(Kobako::CpuTimeoutError,
+                  "#eval of a block looping without end, yielded to by a Service that rescues what the block " \
+                  "raises, must raise Kobako::CpuTimeoutError") do
+      sandbox.eval("Host::Yields.call { loop {} }; Host::After.call")
+    end
+    [rescued, entries] if called.any?
+  end
+
+  # A Sandbox whose Host::Yields counts each call into +called+, rescues what
+  # its block raises into +rescued+, and goes on, and whose Host::After counts
+  # each call into +entries+.
+  def rescuing_sandbox(called, rescued, entries, cpu_timeout:)
+    sandbox = capped(cpu_timeout:)
     sandbox.bind("Host::Yields", lambda do |&block|
+      called << true
       block.call
     rescue Kobako::TrapError => e
       rescued << e.class
