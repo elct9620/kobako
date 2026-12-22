@@ -210,14 +210,14 @@ fn is_inet(mrb: &Mrb, family: Value) -> Result<bool, Error> {
 /// an unknown family everywhere.
 fn udp_socket_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     mrb.check_arity(args.len(), 0..=1)?;
-    if let Some(family) = args.first() {
-        if !is_inet(mrb, *family)? {
-            return Err(errno::error_by_name(
-                mrb,
-                c"EAFNOSUPPORT",
-                "socket(2) - udp",
-            ));
-        }
+    if let Some(family) = args.first()
+        && !is_inet(mrb, *family)?
+    {
+        return Err(errno::error_by_name(
+            mrb,
+            c"EAFNOSUPPORT",
+            "socket(2) - udp",
+        ));
     }
     let fd = sys::open_udp()
         .map(Held::new)

@@ -1276,10 +1276,10 @@ where
 type ConnectionTask = Option<Pin<Box<dyn Future<Output = ()> + Send>>>;
 
 fn drive(connection: &mut ConnectionTask, cx: &mut Context<'_>) {
-    if let Some(running) = connection.as_mut() {
-        if running.as_mut().poll(cx).is_ready() {
-            *connection = None;
-        }
+    if let Some(running) = connection.as_mut()
+        && running.as_mut().poll(cx).is_ready()
+    {
+        *connection = None;
     }
 }
 

@@ -265,10 +265,10 @@ impl Kobako {
             }
             let full = format!("{prefix}{name}");
             visit(dir, &name, &full);
-            if kind == FileType::Dir {
-                if let Ok(sub) = vfs::do_file_open(&self.cred, dir, &name, &directory_flags()) {
-                    self.walk(sub.path(), &format!("{full}/"), visit);
-                }
+            if kind == FileType::Dir
+                && let Ok(sub) = vfs::do_file_open(&self.cred, dir, &name, &directory_flags())
+            {
+                self.walk(sub.path(), &format!("{full}/"), visit);
             }
         }
     }

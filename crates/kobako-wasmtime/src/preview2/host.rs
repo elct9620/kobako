@@ -1522,10 +1522,10 @@ impl Invocation {
             .random();
         let mut bytes = Vec::with_capacity(len);
         while bytes.len() < len {
-            if !bytes.is_empty() {
-                if let Some(fatal) = fatal_signal_trap() {
-                    return Err(fatal);
-                }
+            if !bytes.is_empty()
+                && let Some(fatal) = fatal_signal_trap()
+            {
+                return Err(fatal);
             }
             let page = (len - bytes.len()).min(PAGE_SIZE);
             bytes.extend(random.get_random_bytes(page as u64)?);

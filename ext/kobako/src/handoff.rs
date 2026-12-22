@@ -332,10 +332,10 @@ impl Line {
     /// Hand `message` to the caller, waking it where it sleeps.
     fn tell_caller(&self, message: Message) {
         self.to_caller.put(message);
-        if self.parked.swap(false, Ordering::SeqCst) {
-            if let Some(caller) = self.caller() {
-                caller.unpark();
-            }
+        if self.parked.swap(false, Ordering::SeqCst)
+            && let Some(caller) = self.caller()
+        {
+            caller.unpark();
         }
     }
 

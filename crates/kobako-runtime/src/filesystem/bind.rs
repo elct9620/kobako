@@ -461,10 +461,8 @@ fn open_in_once(
 ) -> Result<std::fs::File, Errno> {
     let writes = how.write || how.truncate || create;
     #[cfg(target_os = "linux")]
-    if !create {
-        if let Some(file) = open_judged(dir, name, how.read, writes)? {
-            return Ok(file);
-        }
+    if !create && let Some(file) = open_judged(dir, name, how.read, writes)? {
+        return Ok(file);
     }
     let mut open = CapOpenOptions::new();
     // The host refuses one that creates or truncates without writing; the

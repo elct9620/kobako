@@ -467,10 +467,10 @@ impl types::HostOutgoingRequest for Invocation {
         this: Resource<OutgoingRequest>,
         scheme: Option<Scheme>,
     ) -> wasmtime::Result<Result<(), ()>> {
-        if let Some(Scheme::Other(other)) = &scheme {
-            if !net::is_scheme(other) {
-                return Ok(Err(()));
-            }
+        if let Some(Scheme::Other(other)) = &scheme
+            && !net::is_scheme(other)
+        {
+            return Ok(Err(()));
         }
         self.request_mut(&this)?.scheme = scheme;
         Ok(Ok(()))

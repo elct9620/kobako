@@ -100,10 +100,10 @@ impl Reactor {
     /// the owner after a reactor that stopped.
     pub(crate) fn current() -> io::Result<Arc<Self>> {
         CURRENT.with(|current| {
-            if let Some(reactor) = current.as_ref() {
-                if !reactor.stopped.load(Ordering::Acquire) {
-                    return Ok(reactor.clone());
-                }
+            if let Some(reactor) = current.as_ref()
+                && !reactor.stopped.load(Ordering::Acquire)
+            {
+                return Ok(reactor.clone());
             }
             let reactor = Self::start()?;
             *current = Some(reactor.clone());

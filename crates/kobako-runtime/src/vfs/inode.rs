@@ -347,10 +347,10 @@ impl Inode {
     /// each find none, and none finds `dentry` before a walk can.
     pub(super) fn find_alias_or_add(self: &Arc<Self>, dentry: &Dentry) -> Option<Arc<Dentry>> {
         let mut held = self.dentry();
-        if let Some(alias) = held.upgrade() {
-            if !std::ptr::eq(alias.as_ref(), dentry) {
-                return Some(alias);
-            }
+        if let Some(alias) = held.upgrade()
+            && !std::ptr::eq(alias.as_ref(), dentry)
+        {
+            return Some(alias);
         }
         dentry.__instantiate(self.clone(), &mut held);
         dentry.rehash();

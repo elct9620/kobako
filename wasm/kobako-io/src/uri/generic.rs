@@ -424,11 +424,11 @@ fn scheme(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn check_scheme(mrb: &Mrb, _self: Value, scheme: Value) -> Result<Value, Error> {
-    if let Some(scheme) = text_of(mrb, scheme)? {
-        if !is_scheme(&scheme) {
-            let message = format!("bad component(expected scheme component): {scheme}");
-            return Err(uri_error(mrb, c"InvalidComponentError", &message));
-        }
+    if let Some(scheme) = text_of(mrb, scheme)?
+        && !is_scheme(&scheme)
+    {
+        let message = format!("bad component(expected scheme component): {scheme}");
+        return Err(uri_error(mrb, c"InvalidComponentError", &message));
     }
     Ok(true.into_value(mrb))
 }

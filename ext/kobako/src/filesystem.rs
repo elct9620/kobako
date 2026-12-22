@@ -147,13 +147,11 @@ fn refusal(ruby: &Ruby, path: &str, err: &io::Error) -> MagnusError {
     if let Some(code) = err
         .raw_os_error()
         .filter(|_| is_out_of_descriptors(ruby, err))
-    {
-        if let Ok(exception) = ruby
+        && let Ok(exception) = ruby
             .exception_system_call_error()
             .new_instance((path.to_string(), code))
-        {
-            return MagnusError::from(exception);
-        }
+    {
+        return MagnusError::from(exception);
     }
     MagnusError::new(
         ruby.exception_arg_error(),

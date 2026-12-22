@@ -226,10 +226,10 @@ impl<T> ProcessLocal<T> {
         let mut ptr = self.slot.load(Ordering::Acquire);
         loop {
             // SAFETY: a slot in place is freed only as the `ProcessLocal` drops.
-            if let Some(slot) = unsafe { ptr.as_ref() } {
-                if slot.owner == current {
-                    return slot;
-                }
+            if let Some(slot) = unsafe { ptr.as_ref() }
+                && slot.owner == current
+            {
+                return slot;
             }
             let new_slot = Box::into_raw(Box::new(Slot {
                 owner: current,

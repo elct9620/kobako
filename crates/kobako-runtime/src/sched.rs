@@ -826,10 +826,10 @@ pub(crate) mod testing {
 
     impl ThreadParker for CountsSleeps {
         fn park(&self, until: Option<Instant>) {
-            if let Some(counts) = &self.counts {
-                if !self.slept.swap(true, Ordering::SeqCst) {
-                    counts.fetch_add(1, Ordering::SeqCst);
-                }
+            if let Some(counts) = &self.counts
+                && !self.slept.swap(true, Ordering::SeqCst)
+            {
+                counts.fetch_add(1, Ordering::SeqCst);
             }
             self.parker.park(until);
         }

@@ -139,11 +139,11 @@ impl HeldKinds {
             }
             Call::Close(slot) => self.kinds[*slot] = None,
             Call::Fstat(slot) => {
-                if let Some(kind) = &self.kinds[*slot] {
-                    if kind != first_word(answer) {
-                        self.changed
-                            .insert(format!("a {kind} descriptor came to report {answer}"));
-                    }
+                if let Some(kind) = &self.kinds[*slot]
+                    && kind != first_word(answer)
+                {
+                    self.changed
+                        .insert(format!("a {kind} descriptor came to report {answer}"));
                 }
             }
             _ => {}

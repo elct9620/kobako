@@ -73,10 +73,8 @@ pub(crate) fn without_gvl(
         .is_ok();
         rb_sys::Qnil as rb_sys::VALUE
     });
-    if !slept {
-        if let Some(task) = task {
-            task.signal();
-        }
+    if !slept && let Some(task) = task {
+        task.signal();
     }
     outcome.map(drop)
 }

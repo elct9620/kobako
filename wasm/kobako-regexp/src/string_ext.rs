@@ -172,10 +172,10 @@ fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 /// A replacement is a Hash or a String; anything else is refused before
 /// any match is sought, as in MRI.
 fn require_replacement(mrb: &Mrb, replacement: Option<Value>) -> Result<(), Error> {
-    if let Some(rep) = replacement {
-        if RHash::from_value(rep).is_none() {
-            RString::try_convert(rep, mrb)?;
-        }
+    if let Some(rep) = replacement
+        && RHash::from_value(rep).is_none()
+    {
+        RString::try_convert(rep, mrb)?;
     }
     Ok(())
 }
