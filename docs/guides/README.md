@@ -19,6 +19,7 @@ section mapping the Ruby calls to the SDK's.
 | let guest code reach named hosts | [Network](network.md) |
 | ship guest code with the sandbox | [Snippets](snippets.md), [Extensions](extensions.md) |
 | give the guest Regexp or JSON | [Guest Binary Variants](variants.md) |
+| run a compiled program instead of a script | [Commands](commands.md) |
 | decide what the guest may reach | [Security Model](security.md) |
 
 ## Implementer

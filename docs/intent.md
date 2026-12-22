@@ -11,7 +11,7 @@ Host App --eval / run / open--> Sandbox --> Guest Binary (a)
     +------------ Service calls <-----------------+
 ```
 
-- (a) mruby compiled to Wasm.
+- (a) mruby compiled to Wasm, or a program the Host App compiled itself.
 
 ## Users
 
@@ -36,6 +36,7 @@ host memory, I/O, or credentials. The scenarios under
 | One-shot execution | `#eval` answers a result or a categorized error |
 | Preload and dispatch | preload source or bytecode once, dispatch many `#run` calls |
 | Process execution | `#open` runs guest code as a process, its standard streams piped to the Host App |
+| Command execution | `#open` runs a compiled WASI program under the same Services and Grants |
 | Service injection | Services and Grants are guest code's only reach outside the Sandbox |
 | File access | `#mount` hands guest `File` and `Dir` a Filesystem the Host App chose |
 | Network access | `#egress` hands guest sockets and `Net::HTTP` only the endpoints the Host App named |
@@ -54,7 +55,7 @@ App or to other projects.
 | Left out | Kept in scope instead |
 |----------|-----------------------|
 | LLM integration, agent frameworks, prompt engineering | — |
-| A general-purpose wasmtime Ruby gem | — |
+| A general-purpose wasmtime Ruby gem | a WASI program run as a process |
 | mruby upstream development or distribution | — |
 | Billing, SLAs, deployment and operations tooling | — |
 | Totals across Invocations, equal shares between tenants, priorities, and aggregate metrics | no Invocation starved by what another occupies |

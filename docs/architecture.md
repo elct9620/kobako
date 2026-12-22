@@ -63,6 +63,7 @@ kobako meets WASI at one layer and follows its versions by adding encodings. Why
 |---|---|
 | where kobako replaces WASI | the WASI 0.2 imports, answered over `kobako-runtime` |
 | what a Wasm Driver runs | a component, so the Engine moves each list across |
+| how it enters one | the kobako ABI's downcall, or a command's `wasi:cli/run` where none is exported |
 | where a core module meets WASI | through the preview1 adapter its Wasm Driver wraps it in at load |
 | where a guest walks a path | the `wasi:filesystem` host |
 | how a new WASI version joins | as its own encoding; older ones adapt to it |

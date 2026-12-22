@@ -157,7 +157,6 @@ filling while you write.
 |---|---|
 | the script's end | status 0 |
 | `exit` or `exit!` | the low byte of its status; `true` is 0, `false` is 1 |
-| `exit!` whose low byte is past 125 | raises `TrapError` |
 | an exception escaping it, or a wrong argument | status 1, the message on the stderr |
 | no program named | status 2; the stdin is never the source |
 | a trap, a deadline, a memory budget, or what you raise into `waiter` | raises it, as `#eval` does |
@@ -171,6 +170,9 @@ filling while you write.
 A service, a mount's block, a Ruby filesystem, and an egress entry's policy
 or credential all run on the waiter.
 `Fiber[]` storage carries over, as `Thread.new` copies it.
+
+A guest binary that is a program of its own runs through `#open` too, which
+[Commands](commands.md) covers.
 
 ## Rust SDK
 

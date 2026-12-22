@@ -45,7 +45,9 @@ pub struct Command<'a> {
 impl Sandbox {
     /// A process running the guest from `argv`, as `ruby` takes its
     /// arguments: a program from `-e` or a path, and every word after it in
-    /// `ARGV`. The standard input is never the program's source.
+    /// `ARGV`. The standard input is never the program's source. A Guest
+    /// Binary that is a program of its own takes `argv` as its arguments
+    /// instead, and runs through here alone.
     pub fn open<I, S>(&self, argv: I) -> Command<'_>
     where
         I: IntoIterator<Item = S>,
@@ -205,7 +207,7 @@ impl Child {
 
 /// How a process ended, as `std::process::ExitStatus`: the `Execution` of
 /// its run, whose payload is the exit status, or `Error::Exit` for one the
-/// script's `exit!` gave, since only a Codec writes a payload. A piped
+/// script's `exit!` or a command gave, since only a Codec writes a payload. A piped
 /// stream leaves its capture on the `Execution` empty.
 #[derive(Debug)]
 pub struct ExitStatus {

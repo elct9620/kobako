@@ -10,7 +10,8 @@ module Kobako
   class ProcessStatus
     # The status the script ended with: 0 when it ran to its end, the status
     # its +exit+ or +exit!+ gave, 1 when an exception escaped it or an
-    # argument was wrong, and 2 when it named no program.
+    # argument was wrong, and 2 when it named no program. A command, a guest
+    # binary that is a program of its own, gives its own status.
     attr_reader :exitstatus
 
     # The Execution of the run, whose stdout and stderr are +nil+ for a
