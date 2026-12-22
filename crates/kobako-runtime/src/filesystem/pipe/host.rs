@@ -134,11 +134,11 @@ impl HostPipe {
 
     /// Run `step` once `ready` holds, moving what the host pipe can first,
     /// and waiting meanwhile on the pipe's queue, which counts as an I/O
-    /// delay; one asked not to wait answers EAGAIN instead, as `pipe_read`
-    /// does for `IOCB_NOWAIT`.
+    /// delay; one asked not to wait answers EAGAIN instead, as `pipe_read` and
+    /// `pipe_write` do for `IOCB_NOWAIT`.
     fn wait_for<T>(
         &self,
-        nonblock: bool,
+        nowait: bool,
         ready: impl Fn(&State) -> bool,
         step: impl FnOnce(&mut State) -> T,
     ) -> Result<T, Errno> {
@@ -153,7 +153,7 @@ impl HostPipe {
                 return Ok(answer);
             }
             drop(state);
-            if nonblock {
+            if nowait {
                 return Err(Errno::WouldBlock);
             }
             wait::wait_event(&self.wait, Resource::Io, || ready(&self.state()))?;
@@ -197,28 +197,28 @@ impl FileOperations for HostPipeFile {
         if buf.is_empty() {
             return Ok(0);
         }
-        self.0
-            .wait_for(iocb.nonblock, State::is_readable, |state| {
-                if state.buffer.is_empty() {
-                    return state.failure.clone().map_or(Ok(0), Err);
-                }
-                let take = state.buffer.len().min(buf.len());
-                for (to, from) in buf.iter_mut().zip(state.buffer.drain(..take)) {
-                    *to = from;
-                }
-                Ok(take)
-            })?
+        self.0.wait_for(iocb.nowait, State::is_readable, |state| {
+            if state.buffer.is_empty() {
+                return state.failure.clone().map_or(Ok(0), Err);
+            }
+            let take = state.buffer.len().min(buf.len());
+            for (to, from) in buf.iter_mut().zip(state.buffer.drain(..take)) {
+                *to = from;
+            }
+            Ok(take)
+        })?
     }
 
-    /// Put all of `buf`, waiting for room, as a blocking `pipe_write` does; no
-    /// caller asks a write not to wait. A pipe whose reader is gone fails with
-    /// EPIPE, as one with no readers does where no signal is sent.
-    fn write_iter(&mut self, _iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
+    /// Put all of `buf`, waiting for room, as `pipe_write` does; one asked not
+    /// to wait puts what fits, all or none of one no longer than `PIPE_BUF`. A
+    /// pipe whose reader is gone fails with EPIPE, as one with no readers does
+    /// where no signal is sent.
+    fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let mut done = 0;
         while done < buf.len() {
             let rest = buf.len() - done;
             let put = self.0.wait_for(
-                false,
+                iocb.nowait,
                 |state| state.is_writable(rest),
                 |state| {
                     if let Some(failure) = &state.failure {
@@ -774,6 +774,34 @@ mod tests {
             Err(Errno::BrokenPipe),
             "File::write of 3000 bytes waiting for room in a host pipe must answer EPIPE once \
              the Host App closes its end, never a count of part of them, as Linux's PIPE_BUF keeps"
+        );
+    }
+
+    // @behavior RT-459
+    #[test]
+    fn a_write_asked_not_to_wait_answers_eagain_where_the_pipe_is_full() {
+        const MORE_THAN_FITS: usize = 64 << 20;
+        let (_reader, writer) = io::pipe().unwrap();
+        let pipe = HostPipe::new(Way::Write);
+        backend::attach(&pipe, backend::HostEnd::Write(writer)).unwrap();
+        let mut file = HostPipeFile(pipe);
+        // A thread of its own, so a write that waits fails the test by name.
+        let writes = thread::spawn(move || {
+            let mut nowait = Kiocb::new(0);
+            nowait.nowait = true;
+            for _ in 0..MORE_THAN_FITS / 3000 {
+                match file.write_iter(&mut nowait, &[7; 3000]) {
+                    Ok(3000) => {}
+                    ended => return ended,
+                }
+            }
+            Ok(MORE_THAN_FITS)
+        });
+        assert_eq!(
+            join("the write the full pipe refuses", writes),
+            Err(Errno::WouldBlock),
+            "FileOperations::write_iter of 3000 bytes with Kiocb::nowait set must put them whole \
+             while a host pipe has room, then answer EAGAIN, never wait or put part of them"
         );
     }
 

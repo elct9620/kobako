@@ -4610,3 +4610,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Guest Binary that imports no `preamble`, and a Sandbox over it setting one flag |
 | When | an invocation runs, the flag critical and then advisory |
 | Then | under the critical flag it fails as the unsupported-flag failure before the guest starts. Under the advisory one it answers as it would without the flag |
+
+## `RT-459` A write to a host pipe asked not to wait answers EAGAIN
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-443` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a pipe the host app is not reading |
+| When | a caller writes chunks no longer than `PIPE_BUF`, each asked not to wait, until one is refused |
+| Then | each chunk goes whole, then the write answers EAGAIN, as Linux's `pipe_write` answers `IOCB_NOWAIT` |

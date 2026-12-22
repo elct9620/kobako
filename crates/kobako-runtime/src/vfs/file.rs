@@ -47,7 +47,7 @@ pub struct Kiocb {
     pub sync: bool,
     /// Whether a call that would wait answers EAGAIN instead, as
     /// `IOCB_NOWAIT` asks.
-    pub nonblock: bool,
+    pub nowait: bool,
 }
 
 impl Kiocb {
@@ -58,7 +58,7 @@ impl Kiocb {
             append: false,
             dsync: false,
             sync: false,
-            nonblock: false,
+            nowait: false,
         }
     }
 
@@ -636,7 +636,7 @@ impl File {
         let ppos = self.file_ppos();
         self.rw_verify_area(ppos, buf.len())?;
         let mut iocb = self.kiocb(ppos.unwrap_or(0));
-        iocb.nonblock = nowait;
+        iocb.nowait = nowait;
         let count = buf.len().min(MAX_RW_COUNT);
         let read = self.ops.read_iter(&mut iocb, &mut buf[..count])?;
         if ppos.is_some() {
