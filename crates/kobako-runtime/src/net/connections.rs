@@ -70,7 +70,9 @@ pub(crate) struct Place {
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.owners.iter().for_each(|owner| owner.cancel(self.pid));
+        for owner in &self.owners {
+            owner.cancel(self.pid);
+        }
     }
 }
 
@@ -99,7 +101,9 @@ pub(super) fn try_charge_within(
             fits
         });
         if !fits {
-            owners[..charged].iter().for_each(|owner| owner.cancel(pid));
+            for owner in &owners[..charged] {
+                owner.cancel(pid);
+            }
             return None;
         }
     }

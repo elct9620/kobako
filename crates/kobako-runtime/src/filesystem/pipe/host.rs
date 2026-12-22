@@ -723,11 +723,12 @@ mod tests {
         // buffer whatever the host pipe holds, so bytes are still on the way
         // as the guest's end closes. A poll finding room keeps a write of at
         // most `PIPE_BUF` from waiting.
+        const MORE_THAN_FITS: usize = 64 << 20;
         let mut sent = 0;
-        while sent < 64 << 20 && file.poll(None).contains(PollMask::OUT) {
+        while sent < MORE_THAN_FITS && file.poll(None).contains(PollMask::OUT) {
             sent += file.write(&[7; 1024]).unwrap();
         }
-        let filled = !file.poll(None).contains(PollMask::OUT);
+        let filled = sent < MORE_THAN_FITS;
         drop(file);
         let got = join(
             "the Host App's read to the end of what the guest wrote",
@@ -741,6 +742,38 @@ mod tests {
             (true, Ok(sent)),
             "File::write of a host pipe until a poll finds no room, then closing the guest's end, \
              must still bring the Host App every byte and then the end of file"
+        );
+    }
+
+    // @behavior RT-443
+    #[test]
+    fn a_write_within_pipe_buf_puts_nothing_once_the_reader_left_it_no_room() {
+        let (reader, writer) = io::pipe().unwrap();
+        let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
+        let (waits_tx, waits_rx) = mpsc::channel();
+        // The pipe's room is no multiple of the chunk, so the write that
+        // waits finds some room, though less than it needs.
+        let writes = thread::spawn(move || {
+            let _ = waits_tx.send(count_waits());
+            loop {
+                match file.write(&[7; 3000]) {
+                    Ok(3000) => {}
+                    ended => return ended,
+                }
+            }
+        });
+        let waits = waits_rx
+            .recv_timeout(MAX_WAIT)
+            .expect("the writing thread never started");
+        wait_until("a write sleeping on the full host pipe", || {
+            waits.load(Ordering::SeqCst) > 0
+        });
+        drop(reader);
+        assert_eq!(
+            join("the write the closed reader ends", writes),
+            Err(Errno::BrokenPipe),
+            "File::write of 3000 bytes waiting for room in a host pipe must answer EPIPE once \
+             the Host App closes its end, never a count of part of them, as Linux's PIPE_BUF keeps"
         );
     }
 

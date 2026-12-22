@@ -1589,9 +1589,9 @@ mod tests {
     /// A network whose one entry holds `endpoints`.
     fn network(endpoints: Vec<Endpoint>) -> Invocation {
         let mut entry = Builder::default();
-        endpoints.into_iter().for_each(|endpoint| {
+        for endpoint in endpoints {
             entry.endpoint(endpoint);
-        });
+        }
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         Invocation::for_egress(
             &egress,
@@ -1604,9 +1604,9 @@ mod tests {
     /// each dial it is asked for, so a request sending nothing dials nothing.
     fn counting_network(endpoints: Vec<Endpoint>) -> (Invocation, Arc<CountsDials>) {
         let mut entry = Builder::default();
-        endpoints.into_iter().for_each(|endpoint| {
+        for endpoint in endpoints {
             entry.endpoint(endpoint);
-        });
+        }
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
         let outbound = Arc::new(HyperOutbound::through(&HostInet));

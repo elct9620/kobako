@@ -590,7 +590,7 @@ impl InodeOperations for SockFs {
 /// What answers for a socket file, as `socket_file_ops` hands each call to the
 /// socket's protocol operations. The file never waits: a read or write that
 /// would wait answers EAGAIN and the guest polls, since WASI's sockets never
-/// block and no encoding clears the file's `O_NONBLOCK`.
+/// block.
 struct SocketFile {
     ops: Arc<dyn ProtoOps>,
 }

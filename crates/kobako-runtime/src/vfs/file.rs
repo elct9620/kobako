@@ -336,8 +336,8 @@ pub struct File {
     mode: FMode,
     /// Whether each write lands at the end, as `O_APPEND` in `f_flags`.
     append: bool,
-    /// Whether it asked not to wait, as `O_NONBLOCK` in `f_flags`. No file
-    /// here waits, so it only reports back.
+    /// Whether each read and write of it is asked not to wait, as
+    /// `O_NONBLOCK` in `f_flags`.
     nonblock: bool,
     /// Whether what each write needs read back is durable before it answers, as
     /// `O_DSYNC` in `f_flags`.

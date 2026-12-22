@@ -4418,6 +4418,18 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest reads it through preview2's stdin handle |
 | Then | the read answers no bytes at once, as `io.wit` makes a read non-blocking |
 
+## `RT-443` A short write to a host pipe goes whole or not at all
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-177` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a write no longer than `PIPE_BUF`, waiting on a pipe with less room than it needs |
+| When | the host app closes the reader |
+| Then | the write answers EPIPE having put nothing, as Linux's `PIPE_BUF` keeps a short write whole |
+
 ## `RT-444` A poll of a host pipe answers as Linux's pipe_poll
 
 | Attribute | Value |
