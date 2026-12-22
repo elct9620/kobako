@@ -43,7 +43,7 @@ class KobakoReleaseWiringTest < Minitest::Test
   def test_a_package_the_manifest_omits_is_reported
     manifest = MANIFEST.except("crates/kobako-transport")
 
-    assert_equal ["crates/kobako-transport"], Reader.unrecorded_packages(config: CONFIG, manifest: manifest),
+    assert_equal ["crates/kobako-transport"], Reader.unrecorded_packages(config: CONFIG, manifest:),
                  "a package declared in the config but absent from the manifest must be reported, since " \
                  "release-please reads that absence as never released and never bumps it with the group"
   end
@@ -70,7 +70,7 @@ class KobakoReleaseWiringTest < Minitest::Test
     files = [["crates/kobako-transport", "README.md", "kobako-transport = \"0.12.0\"\n"]]
 
     assert_equal ["README.md: no x-release-please-version annotation"],
-                 Reader.annotation_violations(files: files, manifest: MANIFEST),
+                 Reader.annotation_violations(files:, manifest: MANIFEST),
                  "a generic extra-file carrying no annotation must be reported, since the updater rewrites " \
                  "only an annotated line and reports success having changed nothing"
   end
@@ -79,7 +79,7 @@ class KobakoReleaseWiringTest < Minitest::Test
     files = [["crates/kobako-transport", "README.md", nil]]
 
     assert_equal ["README.md: declared as a generic extra-file but absent"],
-                 Reader.annotation_violations(files: files, manifest: MANIFEST),
+                 Reader.annotation_violations(files:, manifest: MANIFEST),
                  "a generic extra-file naming a path that does not exist must be reported as absent rather " \
                  "than as unannotated, since the two are fixed differently"
   end
@@ -88,7 +88,7 @@ class KobakoReleaseWiringTest < Minitest::Test
     files = [["crates/kobako-transport", "README.md", "kobako-transport = \"0.11.0\" # x-release-please-version\n"]]
 
     assert_equal ["README.md: annotates 0.11.0, manifest records crates/kobako-transport at 0.12.0"],
-                 Reader.annotation_violations(files: files, manifest: MANIFEST),
+                 Reader.annotation_violations(files:, manifest: MANIFEST),
                  "an annotated version disagreeing with the manifest must be reported as drift"
   end
 
@@ -103,7 +103,7 @@ class KobakoReleaseWiringTest < Minitest::Test
     files = [["crates/kobako-transport", "README.md", content]]
 
     assert_equal ["README.md: annotates 0.11.0, manifest records crates/kobako-transport at 0.12.0"],
-                 Reader.annotation_violations(files: files, manifest: MANIFEST),
+                 Reader.annotation_violations(files:, manifest: MANIFEST),
                  "a second annotated line behind the manifest must be reported, since the updater sets " \
                  "every annotated line to the releasing package's version"
   end
@@ -111,7 +111,7 @@ class KobakoReleaseWiringTest < Minitest::Test
   def test_a_file_whose_package_the_manifest_omits_is_left_to_the_manifest_check
     files = [["crates/kobako-json", "README.md", "no annotation here\n"]]
 
-    assert_empty Reader.annotation_violations(files: files, manifest: MANIFEST),
+    assert_empty Reader.annotation_violations(files:, manifest: MANIFEST),
                  "a file whose package the manifest never records must not be double-reported here, since " \
                  "the manifest check already names that package"
   end
@@ -119,7 +119,7 @@ class KobakoReleaseWiringTest < Minitest::Test
   def test_an_annotation_matching_the_manifest_yields_no_violation
     files = [["crates/kobako-transport", "README.md", "kobako-transport = \"0.12.0\" # x-release-please-version\n"]]
 
-    assert_empty Reader.annotation_violations(files: files, manifest: MANIFEST),
+    assert_empty Reader.annotation_violations(files:, manifest: MANIFEST),
                  "an annotated version matching what the manifest records must pass the annotation half"
   end
 end

@@ -63,7 +63,7 @@ module Kobako
         {
           "id" => row.id, "previous" => previous, "current" => current,
           "references" => references(row, collected["current"].rows[row.id]),
-          "gate" => Gate.verdict(previous, current, gated: gated),
+          "gate" => Gate.verdict(previous, current, gated:),
           "note" => Gate.note(previous, current)
         }
       end

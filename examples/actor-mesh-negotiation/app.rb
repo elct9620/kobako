@@ -189,7 +189,7 @@ module ActorMesh
     end
 
     def record(round:, from:, message:)
-      @entries << { round: round, from: from, message: message }
+      @entries << { round:, from:, message: }
     end
 
     def each(&block)
@@ -249,7 +249,7 @@ module ActorMesh
     def collect_bids(ask, round)
       bids = {}
       @active = @active.select do |buyer|
-        status, reply = invoke(buyer, { type: :ask, price: ask, round: round }, round, buyer.name)
+        status, reply = invoke(buyer, { type: :ask, price: ask, round: }, round, buyer.name)
         next false if status == :fault
         next false unless authorized_bid?(buyer.name, reply, round)
 
@@ -260,7 +260,7 @@ module ActorMesh
     end
 
     def ask_seller(bids, round)
-      status, reply = invoke(@seller, { type: :bids, bids: bids, round: round }, round, :seller)
+      status, reply = invoke(@seller, { type: :bids, bids:, round: }, round, :seller)
       status == :ok ? reply : nil
     end
 
@@ -268,27 +268,27 @@ module ActorMesh
       status, receipt = invoke(@settlement, { type: :settle, price: decision[:price] }, round, :settlement)
       return no_deal(:settlement_failed, round) if status == :fault
 
-      { status: :deal, buyer: decision[:buyer], price: decision[:price], round: round, receipt: receipt }
+      { status: :deal, buyer: decision[:buyer], price: decision[:price], round:, receipt: }
     end
 
     def invoke(actor, message, round, name)
       status, reply = @supervisor.guard(actor, message) do |fault|
-        @transcript.record(round: round, from: name, message: fault)
+        @transcript.record(round:, from: name, message: fault)
       end
-      @transcript.record(round: round, from: name, message: reply) if status == :ok
+      @transcript.record(round:, from: name, message: reply) if status == :ok
       [status, reply]
     end
 
     def authorized_bid?(name, reply, round)
       return true if reply[:to] == :seller
 
-      @transcript.record(round: round, from: :broker,
+      @transcript.record(round:, from: :broker,
                          message: { type: :denied, actor: name, target: reply[:to] })
       false
     end
 
     def no_deal(reason, round)
-      { status: :no_deal, reason: reason, round: round }
+      { status: :no_deal, reason:, round: }
     end
   end
 
@@ -357,9 +357,9 @@ module ActorMesh
 
     def play
       transcript = Transcript.new
-      broker = Broker.new(cast: { seller: seller, buyers: buyers, settlement: settlement },
+      broker = Broker.new(cast: { seller:, buyers:, settlement: },
                           supervisor: Supervisor.new(max_restarts: @options[:restarts]),
-                          max_rounds: @options[:rounds], transcript: transcript)
+                          max_rounds: @options[:rounds], transcript:)
       [transcript, broker.run]
     end
 

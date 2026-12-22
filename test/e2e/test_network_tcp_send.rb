@@ -34,7 +34,7 @@ class TestE2ENetworkTcpSend < Minitest::Test
   # @behavior NW-180
   def test_a_tcp_socket_sends_as_crubys_basic_socket
     with_upcase_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(SENDS, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(SENDS, port:)).value
 
       assert_equal OUTCOMES, value,
                    "TCPSocket#send must answer the bytes sent with flags 0, MSG_DONTWAIT's 64, 64.7, and a " \

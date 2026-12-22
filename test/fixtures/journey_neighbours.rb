@@ -47,8 +47,8 @@ ECHO = serve { |peer| while (line = peer.gets) do peer.write(line) end }
 CHATTY = serve { |peer| loop { peer.write("x" * 4096) } }
 
 def sandbox(timeout: NEIGHBOUR_TIMEOUT)
-  Kobako::Sandbox.new(wasm_path: WASM, timeout: timeout, **CAPS).egress(:local) do |net|
-    [ECHO, CHATTY].each { |port| net.endpoint "127.0.0.1", port: port, protocol: :tcp, addresses: [:local] }
+  Kobako::Sandbox.new(wasm_path: WASM, timeout:, **CAPS).egress(:local) do |net|
+    [ECHO, CHATTY].each { |port| net.endpoint "127.0.0.1", port:, protocol: :tcp, addresses: [:local] }
   end
 end
 
@@ -164,7 +164,7 @@ def start_computing
   end
 end
 
-def start_writer(at) = start_neighbour(sandbox.mount("/s", SHARED_TMPFS, access: :read_write), format(WRITER, at: at))
+def start_writer(at) = start_neighbour(sandbox.mount("/s", SHARED_TMPFS, access: :read_write), format(WRITER, at:))
 
 # A writer whose mount's block parks on +gate+ as it first creates
 # /s/p/park, so it holds that directory, saying so through +parked+.

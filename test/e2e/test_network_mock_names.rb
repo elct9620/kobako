@@ -23,7 +23,7 @@ class TestE2ENetworkMockNames < Minitest::Test
   RUBY
 
   def connect_each(sandbox, *hosts)
-    sandbox.eval(format(CONNECT_EACH, hosts: hosts)).value
+    sandbox.eval(format(CONNECT_EACH, hosts:)).value
   end
 
   # A Sandbox reaching `public.test` and `local.test` at the public

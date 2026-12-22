@@ -12,7 +12,7 @@ module Kobako
   class Subscribers # :nodoc:
     # A subscriber with the context it captured as a run started.
     class Captured < Data.define(:subscriber, :context)
-      def emit(execution, error) = subscriber.emit(execution, error, context: context)
+      def emit(execution, error) = subscriber.emit(execution, error, context:)
     end
 
     @list = [] # : Array[Kobako::Subscribers::subscriber]

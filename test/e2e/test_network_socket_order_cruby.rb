@@ -44,7 +44,7 @@ class TestE2ENetworkSocketOrderCruby < Minitest::Test
   # @behavior NW-189
   def test_a_socket_checks_a_call_in_crubys_order
     with_answering_peers("abcdef") do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(ORDER, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(ORDER, port:)).value
 
       assert_equal CRUBY, value,
                    "a socket must convert a read's buffer before taking a byte, close a side whatever its " \
@@ -76,7 +76,7 @@ class TestE2ENetworkSocketOrderCruby < Minitest::Test
   # @behavior NW-190
   def test_a_host_reads_as_crubys_host_str
     with_peers(nil, count: 2) do |port, mock|
-      value = loopback_sandbox(port, 1, network: mock).eval(format(HOSTS, port: port)).value
+      value = loopback_sandbox(port, 1, network: mock).eval(format(HOSTS, port:)).value
 
       assert_equal ["127.0.0.1", "127.0.0.1", "TypeError", true,
                     ["connect(2) for 2130706433 port 1", "connect(2) for nil port 1",

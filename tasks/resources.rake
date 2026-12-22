@@ -28,7 +28,7 @@ namespace :resources do
     took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
     puts format("design holds: %<ok>d, a rule taken away fails: %<violated>d, boundary: %<boundary>d, %<took>.1f s",
-                ok: met["ok"], violated: met["violated"], boundary: met["boundary"], took: took)
+                ok: met["ok"], violated: met["violated"], boundary: met["boundary"], took:)
     abort "Resource models off their expected outcome: #{failed.join(", ")}" unless failed.empty?
     abort "Resource models took over #{budget} s, as a design grown too complex does." if took > budget
   end

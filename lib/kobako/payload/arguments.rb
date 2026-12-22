@@ -26,7 +26,7 @@ module Kobako
           end
 
           args, kwargs = frame
-          new(args: args, kwargs: kwargs)
+          new(args:, kwargs:)
         end
       end
 

@@ -50,8 +50,8 @@ module Parity
       methods = backend[:methods]
       path = backend.fetch(:path)
       case backend.fetch(:lifetime)
-      when "fixed" then Kobako::Extension::Backend.new(path: path, object: Stubs.build(methods))
-      when "per_invocation" then Kobako::Extension::Backend.new(path: path, provider: -> { Stubs.build(methods) })
+      when "fixed" then Kobako::Extension::Backend.new(path:, object: Stubs.build(methods))
+      when "per_invocation" then Kobako::Extension::Backend.new(path:, provider: -> { Stubs.build(methods) })
       else raise ArgumentError, "unknown lifetime: #{backend.inspect}"
       end
     end

@@ -69,7 +69,7 @@ class TestE2ENetworkSocketEnds < Minitest::Test
   def test_a_script_reads_a_sockets_ends_as_crubys
     with_listening_server do |tcp|
       with_quiet_udp_peer do |udp|
-        value = tcp_and_udp_sandbox(tcp, udp).eval(format(ENDS, tcp: tcp, udp: udp)).value
+        value = tcp_and_udp_sandbox(tcp, udp).eval(format(ENDS, tcp:, udp:)).value
 
         assert_equal answered_ends(tcp, udp, value.dig(0, 1, 1), value.dig(3, 3, 1)), value,
                      "#getsockname and #getpeername must unpack to what #addr and #peeraddr answer, the virtual " \

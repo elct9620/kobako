@@ -26,9 +26,9 @@ class TestE2ENetworkForked < Minitest::Test
       end
     end
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).egress(:local) do |net|
-      net.endpoint "127.0.0.1", port: port, protocol: :tcp, addresses: [:local]
+      net.endpoint "127.0.0.1", port:, protocol: :tcp, addresses: [:local]
     end
-    ping = format(<<~GUEST, port: port)
+    ping = format(<<~GUEST, port:)
       socket = TCPSocket.new("127.0.0.1", %<port>d)
       socket.write("ping")
       socket.close_write

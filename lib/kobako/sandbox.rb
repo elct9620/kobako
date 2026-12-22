@@ -112,7 +112,7 @@ module Kobako
     # unknown access, and FrozenError for a call after the first invocation.
     def mount(at, filesystem, access: :read, &policy)
       refuse_once_invoked("mount")
-      @grants.register(Catalog::Mount.new(at: at, access: access, filesystem: filesystem, policy: policy))
+      @grants.register(Catalog::Mount.new(at:, access:, filesystem:, policy:))
       self
     end
 
@@ -133,7 +133,7 @@ module Kobako
     # raises ArgumentError from the invocation that compiles it.
     def egress(name, entry = nil, &builder)
       refuse_once_invoked("egress")
-      @grants.register(Catalog::Egress.new(name: name, entry: entry, &builder))
+      @grants.register(Catalog::Egress.new(name:, entry:, &builder))
       self
     end
 
@@ -153,7 +153,7 @@ module Kobako
     def preload(code: nil, name: nil, binary: nil)
       refuse_once_invoked("preload")
 
-      @snippets.register(code: code, name: name, binary: binary)
+      @snippets.register(code:, name:, binary:)
       self
     end
 
@@ -169,7 +169,7 @@ module Kobako
     def flag(name, value = "", advisory: false)
       refuse_once_invoked("flag")
 
-      @flags.register(name, value, advisory: advisory)
+      @flags.register(name, value, advisory:)
       self
     end
 
@@ -183,7 +183,7 @@ module Kobako
     # name, the arguments carry a Handle, or an argument nests past what the
     # wire carries. A failed run raises as #eval does.
     def run(target, *args, **kwargs, &block)
-      request = Transport::Run.new(entrypoint: target, args: args, kwargs: kwargs)
+      request = Transport::Run.new(entrypoint: target, args:, kwargs:)
       begin_invocation.run(request, @sampling.draw, @sampling.content?, &block)
     end
 
@@ -223,7 +223,7 @@ module Kobako
     # stream given another value, or an argument that is not UTF-8 text or
     # holds a NUL.
     def open(*argv, in: :pipe, out: :pipe, err: :pipe, &block)
-      streams = ProcessStreams.new({ in: binding.local_variable_get(:in), out: out, err: err })
+      streams = ProcessStreams.new({ in: binding.local_variable_get(:in), out:, err: })
       argv = ProcessStreams.to_argv(argv)
       context = begin_invocation
       context.prepare(&block)

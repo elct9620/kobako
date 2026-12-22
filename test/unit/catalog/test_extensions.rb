@@ -23,12 +23,12 @@ module Kobako
     def install(extension) = @extensions.install(extension, snippets: @snippets, services: @services)
 
     def extension(name:, source:, backend: nil, depends_on: [])
-      Kobako::Extension.new(name: name, source: source, backend: backend, depends_on: depends_on)
+      Kobako::Extension.new(name:, source:, backend:, depends_on:)
     end
 
-    def static_backend(path, object) = Kobako::Extension::Backend.new(path: path, object: object)
+    def static_backend(path, object) = Kobako::Extension::Backend.new(path:, object:)
 
-    def provider_backend(path, provider) = Kobako::Extension::Backend.new(path: path, provider: provider)
+    def provider_backend(path, provider) = Kobako::Extension::Backend.new(path:, provider:)
 
     # A provider that appends a fresh object per call, so a test reads the
     # invocation count off +sink.size+ and object identity off +sink.last+.
@@ -100,7 +100,7 @@ module Kobako
       [42, [42]].each do |depends_on|
         assert_raises(TypeError, "#install of an Extension with depends_on: #{depends_on.inspect} must raise " \
                                  "TypeError before any invocation") do
-          install(extension(name: :File, source: "1", depends_on: depends_on))
+          install(extension(name: :File, source: "1", depends_on:))
         end
       end
     end

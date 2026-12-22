@@ -22,7 +22,7 @@ module Kobako
       def parts(rows, previous)
         [part("Isolation Comparison", ISOLATION, Sections::ISOLATION, rows),
          part("Cost Breakdown", BREAKDOWN, [Sections::BREAKDOWN, Sections::DISTRIBUTION], rows),
-         part("Scaling", SCALING, Sections::SCALING, rows, previous: previous),
+         part("Scaling", SCALING, Sections::SCALING, rows, previous:),
          part("mruby VM vs. CRuby", VM, Sections::VM, rows)].compact
       end
 
@@ -30,7 +30,7 @@ module Kobako
       # when none of them has a table. Only a part whose values have no
       # counterpart sets them beside the +previous+ release.
       def part(heading, text, sections, rows, previous: false)
-        subsections = sections.filter_map { |section| subsection(section, rows, previous: previous) }
+        subsections = sections.filter_map { |section| subsection(section, rows, previous:) }
         ["## #{heading}", text, *subsections].join("\n\n") unless subsections.empty?
       end
 
@@ -47,7 +47,7 @@ module Kobako
 
       def table(section, rows, previous)
         case section
-        when Sections::Matrix then TableView.matrix(section, rows, previous: previous)
+        when Sections::Matrix then TableView.matrix(section, rows, previous:)
         when Sections::Comparison then TableView.overhead(section, rows)
         end
       end

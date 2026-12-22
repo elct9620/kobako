@@ -32,7 +32,7 @@ namespace :wasm do
     desc "Build the #{name.delete_prefix("build:")} variant Guest Binary (#{File.basename(output)})"
     task name => ["beni:build"] do
       KobakoWasm.ensure_cargo
-      KobakoWasm::GuestBuilder.new(features: features, output: output).build
+      KobakoWasm::GuestBuilder.new(features:, output:).build
     end
   end
 

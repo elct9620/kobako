@@ -44,7 +44,7 @@ module KobakoRoster
   # as a rival module; members are read from the tracked tree, so a new
   # crate joins with no roster edit.
   def modules(tracked_paths, categories: CATEGORIES)
-    members = tier_paths(%i[code], categories: categories)
+    members = tier_paths(%i[code], categories:)
               .select { |root| tracked_paths.include?("#{root}/Cargo.toml") }
               .flat_map { |root| workspace_members(root, tracked_paths) }
     [GEM_MODULE, *members]

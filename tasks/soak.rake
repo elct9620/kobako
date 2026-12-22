@@ -32,7 +32,7 @@ def soak_here(paths, budget)
   return puts("[soak] no test among the files named") || true if targets.empty?
 
   Rake::Task["test:oracles"].invoke if Soak.ruby_tests_among?(paths)
-  outcome = Soak.run(targets, budget: budget, logs: SOAK_LOGS, runs: Integer(ENV.fetch("SOAK_RUNS", Soak::RUNS)))
+  outcome = Soak.run(targets, budget:, logs: SOAK_LOGS, runs: Integer(ENV.fetch("SOAK_RUNS", Soak::RUNS)))
   soak_report(outcome)
   outcome.held?
 end

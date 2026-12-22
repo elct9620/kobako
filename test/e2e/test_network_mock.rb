@@ -27,7 +27,7 @@ class TestE2ENetworkMock < Minitest::Test
   RUBY
 
   def connect_each(mock, *hosts)
-    mock_sandbox(mock) { |net| add_tcp_hosts(net, *hosts) }.eval(format(CONNECT_EACH, hosts: hosts)).value
+    mock_sandbox(mock) { |net| add_tcp_hosts(net, *hosts) }.eval(format(CONNECT_EACH, hosts:)).value
   end
 
   # @behavior NW-212

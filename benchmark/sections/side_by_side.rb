@@ -20,7 +20,7 @@ module Kobako
             "`gvl: :hold`" => cell(id.call(:hold)) }
         end
         Matrix.new(
-          heading: heading, corner: "Runs", text: "#{text} The value is the time until all runs finish.",
+          heading:, corner: "Runs", text: "#{text} The value is the time until all runs finish.",
           columns: { "Sequential" => TIME, "`gvl: :release`" => TIME, "`gvl: :hold`" => TIME },
           rows: rows.merge("One per core, one shared Sandbox" =>
                              { "`gvl: :release`" => cell("headline/h3-shared-#{work}-release") }),

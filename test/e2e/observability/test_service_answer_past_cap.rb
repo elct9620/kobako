@@ -40,7 +40,7 @@ class TestObservabilityServiceAnswerPastCap < Minitest::Test
     define_method(:"test_a_block_answer_too_large_for_a_message_closes_its_yield_with_that_failure_under_#{gvl}") do
       # A guest +String+ stops at 1 MiB, so the answer is many; room to build
       # them keeps the guest's own memory cap out of the way.
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, gvl: gvl, memory_limit: 256 << 20)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, gvl:, memory_limit: 256 << 20)
       sandbox.bind("Host::Each", YieldsOnce.new)
       execution = sandbox.eval("Host::Each.each { Array.new(18) { 'x' * 1_000_000 } }")
 

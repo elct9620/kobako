@@ -29,7 +29,7 @@ class TestE2ENetworkOwnEnd < Minitest::Test
   def test_a_socket_reads_its_own_end_at_the_guests_virtual_address
     with_peers do |server, peer|
       tcp, udp = [server, peer].map { |socket| socket.addr[1] }
-      value = tcp_and_udp_sandbox(tcp, udp).eval(format(OWN_END, tcp: tcp, udp: udp)).value
+      value = tcp_and_udp_sandbox(tcp, udp).eval(format(OWN_END, tcp:, udp:)).value
 
       assert_equal [["AF_INET", 32_768, "198.19.255.254", "198.19.255.254"], ["AF_INET", 0, "0.0.0.0", "0.0.0.0"],
                     ["AF_INET", 32_768, "198.19.255.254", "198.19.255.254"], true, :refused], value,

@@ -70,7 +70,7 @@ module Kobako
       failure = @snapshot.exit_failure
       return execution(status, failed: false) unless failure
 
-      raise ExitError.new("Sandbox##{@verb} failed: #{failure}", status: status)
+      raise ExitError.new("Sandbox##{@verb} failed: #{failure}", status:)
                      .with_execution(execution(nil, failed: true))
     end
 
@@ -80,7 +80,7 @@ module Kobako
     # unresolved one names itself on the error it raises.
     def settle_outcome(entrypoint)
       payload, panic = @snapshot.outcome
-      value, carried = Codec.track_handles { Outcome.reify(payload, panic, entrypoint: entrypoint) }
+      value, carried = Codec.track_handles { Outcome.reify(payload, panic, entrypoint:) }
       value = Codec::HandleWalk.deep_restore(value, @handles) if carried
       execution(value, failed: false)
     rescue Kobako::SandboxError, Kobako::ServiceError => e

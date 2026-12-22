@@ -43,7 +43,7 @@ module Kobako
       def panic_error(panic, entrypoint)
         origin, class_name, message, backtrace, available = panic
         selected = error_class(origin, class_name)
-        attribution = { origin: origin, class_name: class_name, backtrace_lines: backtrace }
+        attribution = { origin:, class_name:, backtrace_lines: backtrace }
         return selected.new(message, **attribution) unless selected == UndefinedEntrypointError
 
         UndefinedEntrypointError.new(message, name: entrypoint, available: available.map(&:to_sym), **attribution)
@@ -77,7 +77,7 @@ module Kobako
           message,
           origin: ORIGIN_SANDBOX,
           class_name: "Kobako::Transport::Error",
-          diagnostic: diagnostic
+          diagnostic:
         )
       end
     end

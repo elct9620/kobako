@@ -23,7 +23,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
     def stat(path)
       @asked << path
       ino = @entries.fetch(path) { raise Errno::ENOENT, path }
-      FilesystemStat.new(directory: @directories.include?(path), size: 0, ino: ino)
+      FilesystemStat.new(directory: @directories.include?(path), size: 0, ino:)
     end
 
     def open(path, _flags) = raise(Errno::ENOENT, path)
@@ -61,7 +61,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
     def stat(path)
       @asked << path
       ino = @entries.fetch(path) { raise Errno::ENOENT, path }
-      FilesystemStat.new(directory: @directories.include?(path), size: 0, ino: ino).tap { move_away if path == "dir" }
+      FilesystemStat.new(directory: @directories.include?(path), size: 0, ino:).tap { move_away if path == "dir" }
     end
 
     def open(path, _flags)

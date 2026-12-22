@@ -86,7 +86,7 @@ class TestE2ENetworkMockFailures < Minitest::Test
     entry = Object.new
     entry.define_singleton_method(:endpoints) do
       seen[:reads] << :read
-      %w[refused.test ::1].map { |host| Kobako::Egress::Endpoint.new(host: host, port: 80) }
+      %w[refused.test ::1].map { |host| Kobako::Egress::Endpoint.new(host:, port: 80) }
     end
     entry.define_singleton_method(:resolve?) { |name| seen[:resolved] << name }
     entry.define_singleton_method(:connect?) { |connection| (seen[:judged] << connection.host).last != "refused.test" }

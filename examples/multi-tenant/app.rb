@@ -154,7 +154,7 @@ results.each do |tenant, execution|
         execution.stdout == "#{tenant}: #{MultiTenant::LEDGERS.fetch(tenant).size} entries\n"
   verdict = own ? "own ledger only" : "LEAKED across tenants!"
   puts format("  %<tenant>-8s total %<total>-7d %<verdict>s",
-              tenant: tenant, total: execution.value["total"], verdict: verdict)
+              tenant:, total: execution.value["total"], verdict:)
   puts "           stdout #{execution.stdout.inspect}"
 end
 puts

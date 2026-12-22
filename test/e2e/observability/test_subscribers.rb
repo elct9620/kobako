@@ -114,7 +114,7 @@ class TestObservabilitySubscribers < Minitest::Test
   def test_a_run_that_never_started_reaches_no_subscriber
     keeper = KeepsRecords.new
     backend = Kobako::Extension::Backend.new(path: "Storage", provider: -> { raise "backend unavailable" })
-    sandbox = sandbox(keeper).install(Kobako::Extension.new(name: :Storage, source: "", backend: backend))
+    sandbox = sandbox(keeper).install(Kobako::Extension.new(name: :Storage, source: "", backend:))
 
     assert_raises(RuntimeError) { sandbox.eval("1") }
     assert_empty keeper.emits, "a run whose Extension backend raised before the guest ran must reach no subscriber"

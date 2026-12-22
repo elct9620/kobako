@@ -47,7 +47,7 @@ module Kobako
       # the page in the bottom Layer and every other Layer empty.
       def overlay(layers)
         lower = Array.new(layers - 1) { Kobako::Filesystem::Tmpfs.new } << tmpfs
-        Kobako::Filesystem::Overlay.new(lower: lower, upper: Kobako::Filesystem::Tmpfs.new)
+        Kobako::Filesystem::Overlay.new(lower:, upper: Kobako::Filesystem::Tmpfs.new)
       end
 
       # A Tmpfs holding +count+ empty files in its root.

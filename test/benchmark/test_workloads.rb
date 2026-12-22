@@ -44,7 +44,7 @@ class KobakoBenchWorkloadsTest < Minitest::Test
   def test_the_store_hands_its_keys_to_a_guest_block
     store = WORKLOADS::KvStore.new
     3.times { |i| store.set("k#{i}", i) }
-    execution = WORKLOADS.code_mode_sandbox(0, store: store)
+    execution = WORKLOADS.code_mode_sandbox(0, store:)
                          .eval("keys = []; KV::Store.each_key(2) { |key| keys << key }; keys")
 
     assert_equal %w[k0 k1], execution.value, "the store must yield its first keys into the guest's block, one by one"

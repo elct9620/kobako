@@ -30,8 +30,8 @@ class KobakoBenchDriverTest < Minitest::Test
   def call(rows, pace: PACE)
     result = nil
     capture_io do
-      result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE], rows: rows,
-                                         pace: pace).call
+      result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE], rows:,
+                                         pace:).call
     end
     result
   end

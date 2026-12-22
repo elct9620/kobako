@@ -68,7 +68,7 @@ module Kobako
           raise ArgumentError, "snippet #{name_sym.inspect} already preloaded"
         end
 
-        @entries << Snippet::Source.new(name: name_sym, body: body)
+        @entries << Snippet::Source.new(name: name_sym, body:)
         nil
       end
 

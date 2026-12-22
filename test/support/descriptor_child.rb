@@ -39,7 +39,7 @@ module DescriptorChild
 
     # A sandbox with each +Bind+ of +binds+ mounted at its key.
     def sandbox(open_file_limit: 64, **binds)
-      sandbox = Kobako::Sandbox.new(wasm_path: WASM, open_file_limit: open_file_limit)
+      sandbox = Kobako::Sandbox.new(wasm_path: WASM, open_file_limit:)
       binds.each { |at, root| sandbox.mount("/\#{at}", Kobako::Filesystem::Bind.new(root), access: :read_write) }
       sandbox
     end

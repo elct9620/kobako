@@ -12,6 +12,6 @@ class Behavior
   def self.call(msg)
     price = msg[:price]
     fee = (price * FEE_RATE).round
-    { type: :receipt, id: "RCPT-#{price}", price: price, fee: fee, net: price - fee }
+    { type: :receipt, id: "RCPT-#{price}", price:, fee:, net: price - fee }
   end
 end

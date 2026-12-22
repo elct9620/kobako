@@ -102,7 +102,7 @@ class TestE2ERaiseDuringCompute < Minitest::Test
   # An +each+ Service, when given, is bound as Host::Each.
   def start_computing(gvl, script = COMPUTE, each = nil, &body)
     started = Thread::Queue.new
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl, timeout: MAX_RUN_TIME)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:, timeout: MAX_RUN_TIME)
                              .bind("Started", -> { started << true })
     sandbox.bind("Host::Each", each) if each
     runner = Thread.new { body.call(-> { sandbox.eval(script) }) }

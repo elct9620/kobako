@@ -89,7 +89,7 @@ module Kobako
 
       def run_alone(row, root, primed, collected)
         cache = row.cache == :primed ? primed : Dir.mktmpdir("cache", @dir)
-        collected.add(spawn(root, "alone", rows: [row.id], cache: cache))
+        collected.add(spawn(root, "alone", rows: [row.id], cache:))
       end
 
       # A cache directory one worker of +label+'s version filled; that
@@ -97,7 +97,7 @@ module Kobako
       # names what it loaded.
       def primed_cache(root, label, collected)
         cache = File.join(@dir, "#{label}-primed")
-        collected.add(spawn(root, "prime", cache: cache))
+        collected.add(spawn(root, "prime", cache:))
         cache
       end
 

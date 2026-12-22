@@ -44,7 +44,7 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
   end
 
   def opening_a_file_whose_stat_says(ftype)
-    filesystem = HoldsOneFile.new(KindStat.new(directory: false, size: 0, ino: 42, ftype: ftype))
+    filesystem = HoldsOneFile.new(KindStat.new(directory: false, size: 0, ino: 42, ftype:))
     Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
                    .eval('begin; File.open("/data/f"); rescue Errno::EACCES; "refused"; end').value
   end
@@ -81,7 +81,7 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
   # The inode numbers a permissive guest reads for two files on one device,
   # the first read twice.
   def inos_of(first, second)
-    mounted = [first, second].map { |ino| HoldsOneFile.new(on_device(1).new(directory: false, size: 5, ino: ino)) }
+    mounted = [first, second].map { |ino| HoldsOneFile.new(on_device(1).new(directory: false, size: 5, ino:)) }
     Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive).mount("/a", mounted[0]).mount("/b", mounted[1])
                    .eval('[File.stat("/a/f").ino, File.stat("/a/f").ino, File.stat("/b/f").ino]').value
   end

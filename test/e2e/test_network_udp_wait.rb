@@ -20,7 +20,7 @@ class TestE2ENetworkUdpWait < Minitest::Test
   # What the wait answers on +profile+ under a short timeout, or +:timed_out+
   # once the run's deadline ends it.
   def outcome_on(profile)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile, timeout: 0.3)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:, timeout: 0.3)
     sandbox.egress(:local) { |net| net.endpoint "127.0.0.1", port: 9, protocol: :udp, addresses: [:local] }
     sandbox.eval(WAIT).value
   rescue Kobako::TimeoutError

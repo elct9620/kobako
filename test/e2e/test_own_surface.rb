@@ -96,7 +96,7 @@ class TestE2EOwnSurface < Minitest::Test
   # @behavior T-208
   def test_a_provided_backend_refuses_an_inherited_method
     backend = Kobako::Extension::Backend.new(path: "App::Store", provider: -> { OwnsGet.new })
-    sandbox = Kobako::Sandbox.new.install(Kobako::Extension.new(name: :Probe, source: "nil", backend: backend))
+    sandbox = Kobako::Sandbox.new.install(Kobako::Extension.new(name: :Probe, source: "nil", backend:))
 
     assert_equal "own", sandbox.eval("App::Store.get").value
     assert_raises(Kobako::NoServiceError, "an inherited method through a provided backend must be refused") do

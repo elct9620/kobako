@@ -11,7 +11,7 @@ module ExportedSpans
 
     def should_sample?(name:, attributes:, **rest)
       @started[name] = attributes
-      OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name: name, attributes: attributes, **rest)
+      OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name:, attributes:, **rest)
     end
 
     def description = "KeepsStarts"

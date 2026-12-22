@@ -46,7 +46,7 @@ class TestE2ENetworkDialCounts < Minitest::Test
     names = %w[a.test b.test c.test d.test]
     mock = mock_resolving(names.each_with_index.to_h { |name, i| [name, "93.184.216.#{40 + i}"] })
     sandbox = mock_sandbox(mock, connection_limit: 5) { |net| add_tcp_hosts(net, *names) }
-    sandbox.eval(format(TCP_CONNECTS, names: names))
+    sandbox.eval(format(TCP_CONNECTS, names:))
 
     assert_equal [3, 2], [mock.lookups.size, mock.dialed_addresses.size],
                  "four TCPSocket.new to different names, each refused by the Mock, under connection_limit: 5 " \

@@ -32,13 +32,13 @@ module KobakoStats
   # Count the git-tracked files under +paths+ with cloc, returning one
   # totals row for the tier or per-module roll-up.
   def measure(paths, root:)
-    sum(run_cloc(paths, root: root))
+    sum(run_cloc(paths, root:))
   end
 
   # The per-language rows under +paths+, heaviest first — a single
   # module's composition for its +rake stats:<slug>+ detail table.
   def measure_languages(paths, root:)
-    by_language(run_cloc(paths, root: root))
+    by_language(run_cloc(paths, root:))
   end
 
   # Run cloc over the git-tracked files under +paths+, returning its raw
@@ -46,7 +46,7 @@ module KobakoStats
   # nothing for). +--force-lang+ folds +sig/*.rbs+ signatures into Ruby,
   # which cloc does not recognize on its own.
   def run_cloc(paths, root:)
-    files = tracked_files(paths, root: root)
+    files = tracked_files(paths, root:)
     return "" if files.empty?
 
     Tempfile.create("kobako-stats") do |list|
@@ -65,7 +65,7 @@ module KobakoStats
   # the figure the code-to-test ratio needs to count inline tests as
   # tests.
   def rust_test_loc(paths, root:)
-    tails = tracked_files(paths, root: root).filter_map do |rel|
+    tails = tracked_files(paths, root:).filter_map do |rel|
       next unless rel.end_with?(".rs")
 
       body = File.read(File.join(root, rel))
@@ -110,7 +110,7 @@ module KobakoStats
   def by_language(json_text)
     report = json_text.strip.empty? ? {} : JSON.parse(json_text)
     rows = report.except("header", "SUM").map do |name, totals|
-      { name: name, files: totals.fetch("nFiles", 0), blank: totals.fetch("blank", 0),
+      { name:, files: totals.fetch("nFiles", 0), blank: totals.fetch("blank", 0),
         comment: totals.fetch("comment", 0), code: totals.fetch("code", 0) }
     end
     rows.sort_by { |row| [-row[:code], row[:name]] }

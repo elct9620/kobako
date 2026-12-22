@@ -17,7 +17,7 @@ module KobakoStats
   # code-LOC of the Rust inline +#[cfg(test)]+ tails, moved from the code
   # side to the test side so the ratio counts them as tests.
   def table(rows, rust_test_loc: 0)
-    [grid(rows), ratio_line(rows, rust_test_loc: rust_test_loc), ""].join("\n")
+    [grid(rows), ratio_line(rows, rust_test_loc:), ""].join("\n")
   end
 
   # The framed table with its Total row, without the ratio summary — the

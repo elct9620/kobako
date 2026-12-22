@@ -59,7 +59,7 @@ class TestE2EGvlTurns < Minitest::Test
   %i[hold release].product(%i[hold release]).each do |hog_gvl, victim_gvl|
     # @behavior S-243
     define_method(:"test_a_run_beside_a_#{hog_gvl}_guest_that_never_ends_answers_under_#{victim_gvl}") do
-      assert_equal "2", run_beside(:compute, "run", hog_gvl: hog_gvl, victim_gvl: victim_gvl),
+      assert_equal "2", run_beside(:compute, "run", hog_gvl:, victim_gvl:),
                    "Sandbox#eval with gvl: :#{victim_gvl} and no deadline must answer while a Sandbox with " \
                    "gvl: :#{hog_gvl} on another Thread runs `loop { }` without a deadline"
     end

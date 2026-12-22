@@ -93,7 +93,7 @@ class TestObservabilityCallbacks < Minitest::Test
       net.credential(:bearer, placeholder: "kobako-token") { asked = true }
     end
     script = BOUND_HTTPS.sub("Bearer kobako-token", "Bearer guest-own")
-    events = sandbox.eval(format(RESCUING_SCRIPT, script: script)).events
+    events = sandbox.eval(format(RESCUING_SCRIPT, script:)).events
 
     assert_equal [false, nil], [asked, span(events, "egress:credential").first],
                  "a bound HTTPS request whose authorization header carries no placeholder must not ask the " \

@@ -32,7 +32,7 @@ class KobakoBenchRowTest < Minitest::Test
 
   def test_a_minus_step_left_without_a_sandbox_runs_on_the_rows_own
     sandbox = ->(_rate) {}
-    minus = build(sandbox: sandbox, minus: { step: ->(_) {} }).minus
+    minus = build(sandbox:, minus: { step: ->(_) {} }).minus
 
     assert_same sandbox, minus.sandbox, "a minus step given no Sandbox must run on the one the row builds"
   end

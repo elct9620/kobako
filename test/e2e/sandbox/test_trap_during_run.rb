@@ -23,7 +23,7 @@ class TestE2ETrapDuringRun < Minitest::Test
     seen = []
     gate = Dir.mktmpdir
     tmpfs = Kobako::Filesystem::Tmpfs.new
-    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl)
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:)
                              .mount("/gate", Kobako::Filesystem::Bind.new(gate), access: :read_write)
     sandbox.bind("Host::Pass", lambda do |value|
       value

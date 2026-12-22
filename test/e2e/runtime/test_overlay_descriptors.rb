@@ -30,7 +30,7 @@ class TestE2EOverlayDescriptors < Minitest::Test
       20.times { |file| File.write(File.join(root, "f#{file}"), "x") } if at.zero?
       Kobako::Filesystem::Bind.new(root)
     end
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, open_file_limit: open_file_limit)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, open_file_limit:)
     sandbox.mount("/o", Kobako::Filesystem::Overlay.new(lower: binds))
   end
 

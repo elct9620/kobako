@@ -113,7 +113,7 @@ module PolicyAsCode
       response.diagnostics.reason.map { |id| @policies[id].annotations.fetch("id", id) }
     end
 
-    def uid(type, id) = { type: type, id: id }
+    def uid(type, id) = { type:, id: }
     def uid_entity(type, id) = { uid: uid(type, id) }
   end
 
@@ -214,7 +214,7 @@ sandbox.mount("/workspace", workspace) { false }
 sandbox.egress(:api) { |egress| egress.policy(:request) { false } }
 
 runs = [%w[reader alice], %w[publisher alice], %w[publisher bob]].map do |agent, user|
-  delegation = PolicyAsCode::Delegation.new(agent: agent, user: user)
+  delegation = PolicyAsCode::Delegation.new(agent:, user:)
   steps = sandbox.eval(PolicyAsCode::GUEST) do |ctx|
     ctx.mount("/workspace", PolicyAsCode.overlay(workspace), access: :read_write, &gate.mount_for(delegation))
     ctx.egress(:api, gate.egress_for(delegation))

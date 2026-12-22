@@ -61,7 +61,7 @@ module Kobako
       # +count+ Sandboxes, each with the key-value tool, in +gvl+ mode.
       def sandboxes(count, gvl)
         Array.new(count) do
-          Kobako::Sandbox.new(sample_rate: 0, gvl: gvl).bind("KV::Store", Workloads::KvStore.new)
+          Kobako::Sandbox.new(sample_rate: 0, gvl:).bind("KV::Store", Workloads::KvStore.new)
         end
       end
 

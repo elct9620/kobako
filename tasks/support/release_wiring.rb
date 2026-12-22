@@ -27,9 +27,9 @@ module KobakoReleaseWiring
     end
     files = annotated_files(config).map { |package, path| [package, path, read_at(root, path)] }
 
-    unrecorded_packages(config: config, manifest: manifest)
+    unrecorded_packages(config:, manifest:)
       .map { |package| "#{package}: no .release-please-manifest.json entry" } +
-      manifest_pins(root, manifest.keys) + annotation_violations(files: files, manifest: manifest) +
+      manifest_pins(root, manifest.keys) + annotation_violations(files:, manifest:) +
       unbumped_dependencies(root, config)
   end
 

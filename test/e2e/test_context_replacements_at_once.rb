@@ -75,7 +75,7 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
 
   def look_up_through_own_entry(sandbox, tenant, round, judged)
     own = RecordsJudgments.new(tenant, judged)
-    sandbox.eval(format(LOOKUP_SCRIPT, tenant: tenant)) { |ctx| ctx.egress(:api, own) && round.meet }
+    sandbox.eval(format(LOOKUP_SCRIPT, tenant:)) { |ctx| ctx.egress(:api, own) && round.meet }
   end
 
   def expected_views

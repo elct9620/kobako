@@ -93,7 +93,7 @@ class TestE2EYieldBudget < Minitest::Test
   # A Service that yields twice, shrugging off whatever trap the first
   # yield raised.
   def retrying_sandbox(memory_limit:)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: memory_limit)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit:)
     sandbox.bind("Probe::Yields", lambda do |&blk|
       2.times do
         blk.call
@@ -105,7 +105,7 @@ class TestE2EYieldBudget < Minitest::Test
   end
 
   def yielding_sandbox(memory_limit:)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: memory_limit)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit:)
     sandbox.bind("Probe::Yields", ->(&blk) { blk.call })
     sandbox
   end

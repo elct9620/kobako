@@ -27,7 +27,7 @@ class TestE2ERubyFilesystem < Minitest::Test
       return FilesystemStat.new(directory: true, size: 0, ino: 1) if path.empty?
 
       size = @files.fetch(path) { raise Errno::ENOENT, path }.bytesize
-      FilesystemStat.new(directory: false, size: size, ino: @files.keys.index(path) + 2)
+      FilesystemStat.new(directory: false, size:, ino: @files.keys.index(path) + 2)
     end
   end
 
@@ -52,7 +52,7 @@ class TestE2ERubyFilesystem < Minitest::Test
   def read_note(filesystem, script = 'File.read("/data/note.txt")', access: :read)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     yield sandbox if block_given?
-    sandbox.mount("/data", filesystem, access: access).eval(script).value
+    sandbox.mount("/data", filesystem, access:).eval(script).value
   end
 
   def raising_on_open(error)

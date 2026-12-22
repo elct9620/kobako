@@ -286,7 +286,7 @@ class TestE2ESandboxOpenBounds < Minitest::Test
   def test_a_wrong_argument_ends_with_status_one
     target = sandbox.mount("/app", Kobako::Filesystem::Tmpfs.new("d/x.rb" => "", "p.rb" => "")) { |path, _| path != "/app/p.rb" }
     endings = [["-z"], ["-e"], ["/nope.rb"], ["/app/d"], ["/app/p.rb"]].map do |argv|
-      _, err, status = converse(argv, target: target)
+      _, err, status = converse(argv, target:)
       [status.exitstatus, err[/\Akobako: (.*) \(/, 1]]
     end
 

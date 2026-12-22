@@ -41,7 +41,7 @@ class TestE2ENetworkHttpRequest < Minitest::Test
   # @behavior NW-261
   def test_a_scripts_own_request_sees_every_request
     with_recording_peers(10) do |port, _seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(FUNNEL, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(FUNNEL, port:)).value
       outside = %w[GET GET HEAD POST PUT PATCH DELETE OPTIONS].flat_map { |verb| [[verb, false], :start, [verb, true]] }
 
       assert_equal outside + [:start, :request_get, ["GET", true], :start, ["GET", true]], value,
@@ -66,7 +66,7 @@ class TestE2ENetworkHttpRequest < Minitest::Test
   # @behavior NW-263
   def test_send_request_sends_the_method_it_names
     with_recording_peers(3) do |port, seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(SEND_REQUEST, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(SEND_REQUEST, port:)).value
 
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok"],
                     [["PATCH /s HTTP/1.1", "ss"], ["HEAD /sh HTTP/1.1", nil], ["PURGE /q HTTP/1.1", nil]]],
@@ -79,7 +79,7 @@ class TestE2ENetworkHttpRequest < Minitest::Test
   # @behavior NW-260
   def test_the_request_helpers_send_through_request
     with_recording_peers(4) do |port, seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(HELPERS, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(HELPERS, port:)).value
 
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok", "ok"],
                     [["GET /g HTTP/1.1", nil], ["HEAD /h HTTP/1.1", nil], ["POST /p HTTP/1.1", "pp"],

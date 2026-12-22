@@ -25,7 +25,7 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
       sandbox = http_sandbox(port, timeout: 10, network: mock)
 
       assert_equal [[[60, 60, 60], true, true], ["Net::OpenTimeout", true]],
-                   [sandbox.eval(format(SILENT_SERVER, port: port)).value, stalled_open],
+                   [sandbox.eval(format(SILENT_SERVER, port:)).value, stalled_open],
                    "Net::HTTP#get with read_timeout 0.1 against a server that never answers must raise " \
                    "Net::ReadTimeout, a Timeout::Error and a RuntimeError, each timeout must start at 60, and " \
                    "one with open_timeout 0.1 whose connect never opens must raise Net::OpenTimeout"
@@ -53,7 +53,7 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
   # @behavior NW-293
   def test_a_body_that_stalls_past_its_read_timeout_raises_net_read_timeout
     answer = with_peers(method(:stall_body)) do |port, mock|
-      http_sandbox(port, timeout: 10, network: mock).eval(format(STALLED_BODY, port: port)).value
+      http_sandbox(port, timeout: 10, network: mock).eval(format(STALLED_BODY, port:)).value
     end
 
     assert_equal "Net::ReadTimeout", answer,
@@ -93,7 +93,7 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
   # @behavior NW-177
   def test_a_timeout_crubys_would_refuse_raises_before_the_request_leaves
     with_idle_peer do |port, mock|
-      value = http_sandbox(port, network: mock).eval(format(NEGATIVE_READ, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(NEGATIVE_READ, port:)).value
 
       assert_equal [["ArgumentError", "time interval must not be negative"], []], [value, mock.dialed_addresses],
                    "Net::HTTP#get with a negative read_timeout must raise ArgumentError before the request reaches " \
@@ -116,7 +116,7 @@ class TestE2ENetworkHttpTimeout < Minitest::Test
       assert_raises(Kobako::TimeoutError,
                     "Net::HTTP#get with no timeout of its own against a server that never answers must end at " \
                     "the Sandbox's timeout") do
-        sandbox.eval(format(UNBOUNDED_REQUEST, port: port))
+        sandbox.eval(format(UNBOUNDED_REQUEST, port:))
       end
     end
   end

@@ -43,7 +43,7 @@ module UdpLoopback
   # A Sandbox whose one UDP endpoint reaches loopback +port+.
   def udp_sandbox(port)
     Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).egress(:local) do |net|
-      net.endpoint "127.0.0.1", port: port, protocol: :udp, addresses: [:local]
+      net.endpoint "127.0.0.1", port:, protocol: :udp, addresses: [:local]
     end
   end
 

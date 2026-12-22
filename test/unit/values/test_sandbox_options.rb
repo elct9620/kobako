@@ -72,7 +72,7 @@ class TestSandboxOptions < Minitest::Test
   # @behavior RT-010
   def test_known_profiles_pass_through
     %i[permissive hermetic].each do |profile|
-      assert_equal profile, options(profile: profile).profile,
+      assert_equal profile, options(profile:).profile,
                    "profile #{profile.inspect} through SandboxOptions.new must be readable back unchanged"
     end
   end

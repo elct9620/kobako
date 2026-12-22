@@ -40,7 +40,7 @@ class TestE2ENetworkUdpNamed < Minitest::Test
   def test_a_connected_udp_socket_sends_to_the_peer_it_names_again
     peers = loopback_peers
     port = peers.first.addr[1]
-    value = localhost_sandbox(port, protocol: :udp).eval(format(PEER_ADDRESSES, port: port)).value
+    value = localhost_sandbox(port, protocol: :udp).eval(format(PEER_ADDRESSES, port:)).value
 
     assert_equal [ADDRESSED_OUTCOMES, %w[a b c]], [value, receive_from_any(peers, 3).sort],
                  "UDPSocket#send naming the host #connect named in any case, or the peer's address, at its port " \

@@ -21,7 +21,7 @@ class TestE2ERubyFilesystemReplies < Minitest::Test
   end
 
   def eval_on(file_class, script, access: :read)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", OpensNote.new(file_class), access: access)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", OpensNote.new(file_class), access:)
                    .eval(script).value
   end
 

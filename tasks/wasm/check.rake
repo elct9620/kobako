@@ -41,6 +41,6 @@ namespace :coverage do
     # directly for the full per-file view.
     reads_as = "wasm32 behavior is E2E-exercised via data/kobako.wasm; behavior coverage in sumi verify"
     KobakoRustCoverage.report("coverage:wasm", scope: "guest crates", manifest: KobakoWasm::MANIFEST,
-                                               reads_as: reads_as, env: KobakoWasm::HOST_CARGO_ENV)
+                                               reads_as:, env: KobakoWasm::HOST_CARGO_ENV)
   end
 end

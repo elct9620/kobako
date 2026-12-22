@@ -24,9 +24,9 @@ class TestE2ENetworkHeaderRewrites < Minitest::Test
     handed = []
     with_http_peer do |port, seen, mock|
       value = mock_sandbox(mock) do |net|
-        net.endpoint "127.0.0.1", port: port
+        net.endpoint("127.0.0.1", port:)
         net.headers { |request| (handed << request) && rewrite.call }
-      end.eval(format(REWRITING, port: port)).value
+      end.eval(format(REWRITING, port:)).value
       [value == :refused ? value : x_headers(seen.pop.first), handed.map(&:class)]
     end
   end

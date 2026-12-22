@@ -39,7 +39,7 @@ class TestE2EThreading < Minitest::Test
   private
 
   def writing_at_once(&sandbox)
-    Array.new(4) { |i| Thread.new { sandbox.call.eval(format(MARKED_WRITES, i: i)) } }.map(&:value)
+    Array.new(4) { |i| Thread.new { sandbox.call.eval(format(MARKED_WRITES, i:)) } }.map(&:value)
   end
 
   def assert_each_captures_its_own(executions, shape)

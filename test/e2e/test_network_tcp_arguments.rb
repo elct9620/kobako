@@ -42,7 +42,7 @@ class TestE2ENetworkTcpArguments < Minitest::Test
   # @behavior NW-099
   def test_a_port_is_read_as_linux_reads_a_service
     with_peers(nil, count: 2) do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(PORTS, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(PORTS, port:)).value
 
       assert_equal [port, port, SERVICE, [0, 0, 80, 80], 80, BOUNDS], value,
                    "TCPSocket.new must reach the port a String of digits names and the low 16 bits of an " \
@@ -70,7 +70,7 @@ class TestE2ENetworkTcpArguments < Minitest::Test
   def slow_test_sandbox(mock, port)
     mock.resolve("slow.test", to: "127.0.0.1")
     mock_sandbox(mock, timeout: 5) do |net|
-      net.endpoint "slow.test", port: port, protocol: :tcp, addresses: [:local]
+      net.endpoint "slow.test", port:, protocol: :tcp, addresses: [:local]
     end
   end
 
@@ -78,8 +78,8 @@ class TestE2ENetworkTcpArguments < Minitest::Test
   def test_a_tcp_socket_bounds_its_name_lookup_by_resolv_timeout
     with_idle_peer do |port, mock|
       sandbox = slow_test_sandbox(mock, port)
-      timed_out = mock.hold("slow.test") { sandbox.eval(format(HELD_LOOKUP, port: port)).value }
-      connected = sandbox.eval(format(UNTIMED_LOOKUP, port: port)).value
+      timed_out = mock.hold("slow.test") { sandbox.eval(format(HELD_LOOKUP, port:)).value }
+      connected = sandbox.eval(format(UNTIMED_LOOKUP, port:)).value
 
       assert_equal ["Connection timed out - user specified timeout", port], [timed_out, connected],
                    "TCPSocket.new with a resolv_timeout: shorter than a lookup the resolver has not answered " \
@@ -105,7 +105,7 @@ class TestE2ENetworkTcpArguments < Minitest::Test
   # @behavior NW-101
   def test_peeraddr_takes_crubys_reverse_lookup_flags
     with_idle_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(FLAGS, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(FLAGS, port:)).value
 
       assert_equal [%w[127.0.0.1 127.0.0.1 127.0.0.1],
                     ["ArgumentError", "invalid reverse_lookup flag: :bogus"],

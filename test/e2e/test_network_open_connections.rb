@@ -20,7 +20,7 @@ class TestE2ENetworkOpenConnections < Minitest::Test
     end
   RUBY
 
-  def lookup(sandbox, host) = sandbox.eval(format(LOOKUP, host: host)).value
+  def lookup(sandbox, host) = sandbox.eval(format(LOOKUP, host:)).value
 
   # A Sandbox reaching each of +hosts+ through +mock+, one open connection
   # at a time, its invocations free to run on several Threads.

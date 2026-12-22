@@ -27,6 +27,6 @@ class TestUnreadPreamble < Minitest::Test
   private
 
   def flagged(advisory:)
-    Kobako::Sandbox.new(wasm_path: GUEST_PATH).flag(:no_such_flag, advisory: advisory)
+    Kobako::Sandbox.new(wasm_path: GUEST_PATH).flag(:no_such_flag, advisory:)
   end
 end

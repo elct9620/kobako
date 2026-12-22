@@ -31,12 +31,12 @@ class TestObservabilityNetworkSettles < Minitest::Test
   RUBY
 
   def lookup(sandbox, name)
-    execution = sandbox.eval(format(LOOKUP, name: name))
+    execution = sandbox.eval(format(LOOKUP, name:))
     [execution.value, *span(execution.events, "net:name_lookup")]
   end
 
   def connect(sandbox, port, address: "127.0.0.1", lookup: false)
-    script = format(CONNECT, address: address, port: port)
+    script = format(CONNECT, address:, port:)
     script = "Addrinfo.getaddrinfo(\"localhost\", nil, nil, :STREAM)\n#{script}" if lookup
     execution = sandbox.eval(script)
     [execution.value, *span(execution.events, "net:connect")]
@@ -50,7 +50,7 @@ class TestObservabilityNetworkSettles < Minitest::Test
   # +mock+, which answers `localhost` with the address its pairs answer.
   def localhost_through(mock, port)
     mock.resolve("localhost", to: ADDRESS)
-    mock_sandbox(mock) { |net| net.endpoint "localhost", port: port, protocol: :tcp, addresses: [:local] }
+    mock_sandbox(mock) { |net| net.endpoint "localhost", port:, protocol: :tcp, addresses: [:local] }
   end
 
   # @behavior OB-060

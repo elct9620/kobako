@@ -71,14 +71,14 @@ module Kobako
 
       # Allow +method+, or +:any+, on paths +path+ matches. Returns +self+.
       def allow(method, path)
-        @rules << HttpRule.new(allow: true, method: method, path: path)
+        @rules << HttpRule.new(allow: true, method:, path:)
         self
       end
 
       # Deny +method+, or +:any+, on paths +path+ matches; a denial wins over
       # any allowance. Returns +self+.
       def deny(method, path)
-        @rules << HttpRule.new(allow: false, method: method, path: path)
+        @rules << HttpRule.new(allow: false, method:, path:)
         self
       end
 
@@ -156,7 +156,7 @@ module Kobako
       def endpoint(host, port:, protocol: UNWRITTEN, addresses: UNWRITTEN)
         rules = Rules.new
         yield rules if block_given?
-        @endpoints << Endpoint.new(host: host, port: port, protocol: protocol, addresses: addresses,
+        @endpoints << Endpoint.new(host:, port:, protocol:, addresses:,
                                    rules: rules.to_a)
         self
       end
@@ -193,7 +193,7 @@ module Kobako
       # entry's endpoints over HTTPS, as Credential::Replace.new takes them:
       # it replaces +placeholder+ with the block's value. Returns +self+.
       def credential(placement, placeholder:, &source)
-        @credentials << Credential::Replace.new(placement, placeholder: placeholder, &source)
+        @credentials << Credential::Replace.new(placement, placeholder:, &source)
         self
       end
 

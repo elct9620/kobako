@@ -230,7 +230,7 @@ class WireValueGenerator
   def generate_array(depth:)
     len = pick_container_length(ARRAY_BANDS)
     @coverage[:nesting] += 1 if depth > 1
-    Array.new(len) { generate(depth: depth) }
+    Array.new(len) { generate(depth:) }
   end
 
   def generate_map(depth:)
@@ -238,7 +238,7 @@ class WireValueGenerator
     h = {}
     # Use unique scalar keys to avoid accidental collisions that would
     # shrink the map and skew the boundary coverage.
-    h[generate_map_key] = generate(depth: depth) while h.size < len
+    h[generate_map_key] = generate(depth:) while h.size < len
     @coverage[:nesting] += 1 if depth > 1
     h
   end

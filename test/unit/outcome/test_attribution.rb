@@ -73,7 +73,7 @@ class TestOutcomeAttributionEdgeCases < Minitest::Test
   # @behavior OC-011
   def test_a_guest_written_class_name_narrows_within_its_origins_branch
     NARROWED_CLASSES.each do |(origin, klass), expected|
-      err = assert_raises(expected) { reify_panic(origin: origin, klass: klass, message: "m") }
+      err = assert_raises(expected) { reify_panic(origin:, klass:, message: "m") }
 
       assert_instance_of expected, err,
                          "a #{origin}-origin Panic naming #{klass} must settle as that class"

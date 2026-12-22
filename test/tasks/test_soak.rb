@@ -84,7 +84,7 @@ class KobakoSoakTest < Minitest::Test
 
   def soak(*targets, runs:, budget: BACKSTOP)
     @logs = Dir.mktmpdir("kobako-soak")
-    Soak.run(targets, budget: budget, logs: @logs, copies: 2, runs: runs)
+    Soak.run(targets, budget:, logs: @logs, copies: 2, runs:)
   end
 
   def teardown

@@ -31,7 +31,7 @@ def stats_module_split(mod)
   totals = KobakoStats.measure(mod[:paths], root: STATS_ROOT)
   test = mod[:slug] == "gem" ? nil : KobakoStats.rust_test_loc(mod[:paths], root: STATS_ROOT)
   impl = test.nil? ? totals[:code] : totals[:code] - test
-  { name: mod[:name], impl: impl, test: test, comment: totals[:comment] }
+  { name: mod[:name], impl:, test:, comment: totals[:comment] }
 end
 
 desc "Report code statistics per architectural tier (rails-stats-style; not in release gate)."
@@ -47,7 +47,7 @@ task :stats do
 
   rows = KobakoRoster::CATEGORIES.map do |name, category|
     row = KobakoStats.measure(category[:paths], root: STATS_ROOT)
-    row.merge(name: name, kind: category[:kind])
+    row.merge(name:, kind: category[:kind])
   end
   rust_test = KobakoStats.rust_test_loc(KobakoRoster.tier_paths(%i[code]), root: STATS_ROOT)
   puts KobakoReport.banner("stats — size by architectural tier",

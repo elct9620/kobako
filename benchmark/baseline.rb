@@ -25,7 +25,7 @@ module Kobako
       def session(ref, rows: nil)
         stored = (stored(ref) if ref)
         refuse(Fingerprint.collect, stored["fingerprint"]) if stored
-        result = Driver.new(roots: { "current" => Build.current }, rows: rows).call
+        result = Driver.new(roots: { "current" => Build.current }, rows:).call
         result = result.merge("method" => result["method"].merge("baseline" => ref))
         stored ? attach(result, stored) : result
       end
@@ -48,7 +48,7 @@ module Kobako
       def versions(result, stored) = result["versions"].merge("previous" => stored["versions"]["current"])
 
       def judged(row, previous, gated)
-        row.merge("previous" => previous, "gate" => Gate.verdict(previous, row["current"], gated: gated),
+        row.merge("previous" => previous, "gate" => Gate.verdict(previous, row["current"], gated:),
                   "note" => Gate.note(previous, row["current"]))
       end
 

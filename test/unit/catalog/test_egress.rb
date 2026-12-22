@@ -13,7 +13,7 @@ module Kobako
     end
 
     def entry(name, &builder)
-      Catalog::Egress.new(name: name, entry: nil, &builder)
+      Catalog::Egress.new(name:, entry: nil, &builder)
     end
 
     # @behavior NW-002

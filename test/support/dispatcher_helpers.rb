@@ -30,10 +30,10 @@ module DispatcherHelpers
   # that drive the Dispatcher without including this module.
   def self.call_for(target, method, args = [], kwargs = {}, block_given: false)
     Kobako::Transport::Call.new(
-      target: target,
+      target:,
       method_name: method,
-      block_given: block_given,
-      payload: Kobako::Payload::Arguments.new(args: args, kwargs: kwargs).encode
+      block_given:,
+      payload: Kobako::Payload::Arguments.new(args:, kwargs:).encode
     )
   end
 
@@ -64,7 +64,7 @@ module DispatcherHelpers
   # constant-path String or a Handle id Integer — the two forms the core
   # envelope's +kind+ tag already discriminated.
   def call_for(target, method, args = [], kwargs = {}, block_given: false)
-    DispatcherHelpers.call_for(target, method, args, kwargs, block_given: block_given)
+    DispatcherHelpers.call_for(target, method, args, kwargs, block_given:)
   end
 
   def reify(answer) = DispatcherHelpers.reify(answer)

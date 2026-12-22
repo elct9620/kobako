@@ -75,7 +75,7 @@ class TestParityRunSnippets < Parity::Case
       hex = File.binread(TestPaths.fixture("#{fixture}.mrb")).unpack1("H*")
       assert_parity Parity::Scenario.new(
         name: fixture.tr("_", "-"),
-        preloads: [{ kind: "bytecode", hex: hex }],
+        preloads: [{ kind: "bytecode", hex: }],
         invocations: [{ verb: "eval", source: "nil" }]
       )
     end

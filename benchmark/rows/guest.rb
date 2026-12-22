@@ -25,7 +25,7 @@ empty = { step: code_mode.call("nil") }
   held = -> { users ||= guest.users(count) }
   Kobako::Bench.row(
     id: "micro/handle-call-held-#{count}-k#{count}", title: "A call on a Handle, #{count} Handles held",
-    unit: "time per call", iterations: iterations, sandbox: guest.method(:handle_sandbox),
+    unit: "time per call", iterations:, sandbox: guest.method(:handle_sandbox),
     step: ->(sandbox) { sandbox.run(:Call, count, *held.call) },
     minus: { step: ->(sandbox) { sandbox.run(:Hold, *held.call) } }, per: count
   )
@@ -93,7 +93,7 @@ end
   "namespace-each" => ["32 Services bound in a namespace each", ->(i) { "Tool#{i}::Client" }] }
   .each do |shape, (title, path)|
   Kobako::Bench.row(
-    id: "micro/bindings-32-#{shape}", title: title, unit: "time added to a step",
+    id: "micro/bindings-32-#{shape}", title:, unit: "time added to a step",
     sandbox: ->(rate) { guest.bound_sandbox(rate, Array.new(32, &path)) },
     step: ->(sandbox) { sandbox.eval("nil") },
     minus: { sandbox: ->(rate) { guest.bound_sandbox(rate, []) } }

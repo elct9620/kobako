@@ -45,7 +45,7 @@ class TestE2EFileStat < Minitest::Test
 
   def tmpfs_sandbox(profile: :hermetic, access: :read)
     filesystem = Kobako::Filesystem::Tmpfs.new("f" => "hello", "e" => "", "dir/inner" => "x")
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/d", filesystem, access: access)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:).mount("/d", filesystem, access:)
   end
 
   # @behavior FL-038

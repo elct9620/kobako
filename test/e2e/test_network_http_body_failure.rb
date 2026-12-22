@@ -28,7 +28,7 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
   # @behavior NW-230
   def test_a_request_body_a_trace_may_not_carry_raises_epipe
     with_idle_peer do |port, mock|
-      assert_equal "Errno::EPIPE", http_sandbox(port, network: mock).eval(format(LARGE_TRACE, port: port)).value,
+      assert_equal "Errno::EPIPE", http_sandbox(port, network: mock).eval(format(LARGE_TRACE, port:)).value,
                    "Net::HTTP#request of a TRACE with a 100000-byte body through Sandbox#eval must raise " \
                    "Errno::EPIPE once the body's write is refused, as a TRACE carries no content"
     end
@@ -87,7 +87,7 @@ class TestE2ENetworkHttpBodyFailure < Minitest::Test
   # with.
   def post_of(size, port, **)
     sandbox = http_sandbox(port, timeout: 10, **)
-    sandbox.eval(format(UNBOUNDED_POST, port: port, size: size)).value
+    sandbox.eval(format(UNBOUNDED_POST, port:, size:)).value
   rescue Kobako::TimeoutError => e
     e.class.to_s
   end

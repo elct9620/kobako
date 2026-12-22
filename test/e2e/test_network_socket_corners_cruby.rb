@@ -43,7 +43,7 @@ class TestE2ENetworkSocketCornersCruby < Minitest::Test
   def test_an_empty_datagram_reads_as_the_end_of_one_read
     with_empty_datagram_peer do |port|
       assert_equal ["EOFError", "EOFError", nil, nil, true, nil, "EOFError", "next"],
-                   udp_sandbox(port).eval(format(EMPTY_DATAGRAM_READS, port: port)).value,
+                   udp_sandbox(port).eval(format(EMPTY_DATAGRAM_READS, port:)).value,
                    "a UDPSocket's readpartial, sysread, and readline must raise EOFError on an empty datagram, " \
                    "read and gets answer nil, eof? true, and read_nonblock nil, as CRuby reads read(2)'s 0, and " \
                    "the next read must take the next datagram"
@@ -88,7 +88,7 @@ class TestE2ENetworkSocketCornersCruby < Minitest::Test
     with_idle_peer do |port, mock|
       assert_equal ["Errno::ENOPROTOOPT", "Errno::ENOPROTOOPT", "Errno::ENOPROTOOPT", "Errno::ENOTSUP", 7, 97,
                     "Errno::EINVAL", "Errno::EINVAL", "Errno::ENOPROTOOPT", "Errno::ENOPROTOOPT"],
-                   loopback_sandbox(port, network: mock).eval(format(OPTION_EDGES, port: port)).value,
+                   loopback_sandbox(port, network: mock).eval(format(OPTION_EDGES, port:)).value,
                    "setsockopt at a level a socket does not take must raise ENOPROTOOPT and getsockopt ENOTSUP, " \
                    "and an IP option shorter than an int must read its first byte, as Linux's do_ip_setsockopt; an " \
                    "empty value, or a short SOL_SOCKET one, raises EINVAL, " \

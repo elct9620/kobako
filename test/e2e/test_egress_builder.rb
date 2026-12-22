@@ -21,7 +21,7 @@ class TestE2EEgressBuilder < Minitest::Test
   # every connect while +refusing+.
   RefusesWhileTold = Struct.new(:port, :refusing) do
     def endpoints
-      [Kobako::Egress::Endpoint.new(host: "127.0.0.1", port: port, protocol: :tcp, addresses: [:local])]
+      [Kobako::Egress::Endpoint.new(host: "127.0.0.1", port:, protocol: :tcp, addresses: [:local])]
     end
 
     def connect?(_connection) = !refusing
@@ -32,14 +32,14 @@ class TestE2EEgressBuilder < Minitest::Test
   def connect_through(port, mock, refusing:, block_allows:)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock)
     sandbox.egress(:given, RefusesWhileTold.new(port, refusing)) { |net| net.policy(:connect) { block_allows } }
-    sandbox.eval(format(CONNECT, port: port)).value
+    sandbox.eval(format(CONNECT, port:)).value
   end
 
   # @behavior NW-020
   def test_a_block_adds_its_policy_to_the_object_given_beside_it
     with_idle_peer do |port, mock|
       answers = [[false, true], [true, true], [false, false]].map do |refusing, block_allows|
-        connect_through(port, mock, refusing: refusing, block_allows: block_allows)
+        connect_through(port, mock, refusing:, block_allows:)
       end
 
       assert_equal %i[connected refused refused], answers,

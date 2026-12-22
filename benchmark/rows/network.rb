@@ -24,7 +24,7 @@ reaching = lambda do |kind, protocol, **options, &rules|
   lambda do |rate|
     server = loopback.shared(kind)
     workloads.code_mode_sandbox(rate, **options).egress(:loopback) do |net|
-      net.endpoint(server.address, port: server.port, protocol: protocol, addresses: [:local], &rules)
+      net.endpoint(server.address, port: server.port, protocol:, addresses: [:local], &rules)
     end
   end
 end

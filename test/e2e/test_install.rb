@@ -165,11 +165,11 @@ class TestE2EInstall < Minitest::Test
     Kobako::Extension.new(
       name: :Storage,
       source: FILE_SOURCE,
-      backend: Kobako::Extension::Backend.new(path: "Storage", object: object, provider: provider)
+      backend: Kobako::Extension::Backend.new(path: "Storage", object:, provider:)
     )
   end
 
   def install_file(object: nil, provider: nil)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).install(file_extension(object: object, provider: provider))
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).install(file_extension(object:, provider:))
   end
 end

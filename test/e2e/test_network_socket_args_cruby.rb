@@ -46,7 +46,7 @@ class TestE2ENetworkSocketArgsCruby < Minitest::Test
   # @behavior NW-191
   def test_a_socket_reads_its_arguments_as_crubys
     with_idle_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(ARGS, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(ARGS, port:)).value
 
       assert_equal CRUBY, value,
                    "a socket must read shutdown's side as NUM2INT, a read's length as io_getpartial and recv's as " \
@@ -66,7 +66,7 @@ class TestE2ENetworkSocketArgsCruby < Minitest::Test
   # @behavior NW-191
   def test_a_lone_argument_answering_to_str_is_gets_separator
     with_answering_peers("a,b\\nc") do |port, mock|
-      assert_equal "a,", loopback_sandbox(port, network: mock).eval(format(SEPARATOR, port: port)).value,
+      assert_equal "a,", loopback_sandbox(port, network: mock).eval(format(SEPARATOR, port:)).value,
                    "TCPSocket#gets with one object answering to_str must split at what to_str answers, as " \
                    "CRuby's rb_io_getline_args reads it"
     end

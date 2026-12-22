@@ -142,7 +142,7 @@ class TestE2EOutcomeValues < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
 
     %w[String Array Hash].each do |base|
-      err = assert_raises(Kobako::SandboxError) { sandbox.eval(format(SUBCLASS_OUTCOME_SCRIPT, base: base)) }
+      err = assert_raises(Kobako::SandboxError) { sandbox.eval(format(SUBCLASS_OUTCOME_SCRIPT, base:)) }
 
       assert_match(/not a supported sandbox value type/, err.message,
                    "an #eval return value whose class inherits from #{base} must take the Panic path " \

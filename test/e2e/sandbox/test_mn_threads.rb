@@ -15,7 +15,7 @@ class TestE2EMnThreads < Minitest::Test
   CHILD = <<~RUBY
     require "kobako"
     answers = %i[hold release release].flat_map do |gvl|
-      sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl)
+      sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:)
       sandbox.bind("Host::Pass", ->(value) { Thread.pass; sleep 0.0005; value })
       Array.new(4) do
         Thread.new { Array.new(40) { |i| sandbox.eval("Host::Pass.call(\#{i}) + Host::Pass.call(1)").value } }
@@ -33,7 +33,7 @@ class TestE2EMnThreads < Minitest::Test
     require "kobako"
     wasm = ENV.fetch("KOBAKO_WASM")
     build_over = lambda do |upper|
-      Kobako::Filesystem::Overlay.new(lower: [Kobako::Filesystem::Tmpfs.new], upper: upper).class.name
+      Kobako::Filesystem::Overlay.new(lower: [Kobako::Filesystem::Tmpfs.new], upper:).class.name
     end
     writing = lambda do |upper, &building|
       writer = Kobako::Sandbox.new(wasm_path: wasm, gvl: :release)

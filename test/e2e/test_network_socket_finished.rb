@@ -32,7 +32,7 @@ class TestE2ENetworkSocketFinished < Minitest::Test
   # @behavior NW-222
   def test_a_tcp_socket_both_ends_finished_answers_enotconn_as_crubys
     with_upcase_peer do |tcp, mock|
-      value = loopback_sandbox(tcp, network: mock).eval(format(CALLS_AFTER_THE_PEER_FINISHES, tcp: tcp)).value
+      value = loopback_sandbox(tcp, network: mock).eval(format(CALLS_AFTER_THE_PEER_FINISHES, tcp:)).value
 
       assert_equal ANSWERS, value,
                    "after #close_write and a read to the peer's end, TCPSocket#shutdown by any side, " \

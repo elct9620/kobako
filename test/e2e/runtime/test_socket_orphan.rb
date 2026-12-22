@@ -31,7 +31,7 @@ class TestE2ESocketOrphan < Minitest::Test
       sandbox = loopback_sandbox(port, network: mock, open_file_limit: 5, open_connection_limit: 1)
                 .mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => "hello"))
 
-      assert_equal ["hello", "Errno::EAGAIN"], sandbox.eval(format(CLOSES_STILL_SENDING, port: port)).value,
+      assert_equal ["hello", "Errno::EAGAIN"], sandbox.eval(format(CLOSES_STILL_SENDING, port:)).value,
                    "TCPSocket#close with bytes a peer never reads, under open_file_limit: 5 and " \
                    "open_connection_limit: 1, must let File.open take the descriptor at once while " \
                    "TCPSocket.new raises Errno::EAGAIN until the socket closes"
