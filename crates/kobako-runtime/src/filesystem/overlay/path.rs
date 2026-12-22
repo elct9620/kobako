@@ -117,7 +117,8 @@ impl OverlayPath {
 
     pub(super) fn set_opaque(&self) -> Result<(), Errno> {
         let _held = self.inode_lock()?;
-        self.upper()?.setxattr(OPAQUE_XATTR, OPAQUE)
+        self.upper()?.setxattr(OPAQUE_XATTR, OPAQUE);
+        Ok(())
     }
 
     pub(super) fn do_whiteout(&self, name: &str) -> Result<(), Errno> {
@@ -155,7 +156,7 @@ impl OverlayPath {
         let (_held, dentry) = self.start_creating(name)?;
         may_create_dentry(&self.creator_cred, &self.filesystem, &self.dentry, &dentry)?;
         let upper = self.upper()?;
-        upper.link(file, name)?;
+        upper.link(file, name);
         if let Lookup::Found(inode) = upper.lookup(&dentry)? {
             dentry.add(Some(inode));
         }

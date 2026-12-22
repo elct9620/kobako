@@ -92,7 +92,7 @@ mod kernel {
     use std::fs::File;
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd};
-    use std::sync::OnceLock;
+    use std::sync::LazyLock;
 
     use cap_std::fs::Dir;
 
@@ -107,15 +107,15 @@ mod kernel {
     const DARWIN_OF_MACOS_26: u32 = 25;
 
     fn is_supported() -> bool {
-        static SUPPORTED: OnceLock<bool> = OnceLock::new();
-        *SUPPORTED.get_or_init(|| {
+        static SUPPORTED: LazyLock<bool> = LazyLock::new(|| {
             rustix::system::uname()
                 .release()
                 .to_str()
                 .ok()
                 .and_then(|release| release.split('.').next()?.parse::<u32>().ok())
                 .is_some_and(|major| major >= DARWIN_OF_MACOS_26)
-        })
+        });
+        *SUPPORTED
     }
 
     pub(super) fn walk(dir: &Dir, names: &[String]) -> Option<Result<Dir, Errno>> {

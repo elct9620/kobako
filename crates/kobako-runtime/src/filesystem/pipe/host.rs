@@ -478,7 +478,7 @@ mod backend {
 mod backend {
     use std::io::{self, PipeReader, PipeWriter, Read, Write};
     use std::os::windows::io::AsRawHandle;
-    use std::sync::Arc;
+    use std::sync::{Arc, PoisonError};
     use std::thread;
 
     use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo};
@@ -534,7 +534,10 @@ mod backend {
             while matches!(read, Ok(Some(n)) if PIPE_DEF_SIZE - state.buffer.len() < n)
                 && !state.released
             {
-                state = pipe.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+                state = pipe
+                    .wake
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
             }
             let go_on = match read {
                 _ if state.released => false,
@@ -566,7 +569,10 @@ mod backend {
             let bytes: Vec<u8> = {
                 let mut state = pipe.state();
                 while state.buffer.is_empty() && !state.released {
-                    state = pipe.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+                    state = pipe
+                        .wake
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner);
                 }
                 if state.buffer.is_empty() {
                     return;

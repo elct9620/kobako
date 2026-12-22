@@ -16,9 +16,8 @@ impl Tmpfs {
 
     /// Name `file` `name` in this directory, as `simple_link` names a file
     /// `O_TMPFILE` opened once `vfs_link` found the name free.
-    pub(crate) fn link(&self, file: &TmpfsFile, name: &str) -> Result<(), Errno> {
+    pub(crate) fn link(&self, file: &TmpfsFile, name: &str) {
         self.dir.state().insert(name, Node::File(file.data.clone()));
-        Ok(())
     }
 }
 

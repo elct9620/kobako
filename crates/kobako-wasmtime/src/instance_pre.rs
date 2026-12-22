@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use wasmtime::component::InstancePre;
@@ -35,7 +35,7 @@ pub(crate) struct Template {
     pub(crate) is_command: bool,
 }
 
-static TEMPLATE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Template>>> = OnceLock::new();
+static TEMPLATE_CACHE: LazyLock<Mutex<HashMap<PathBuf, Template>>> = LazyLock::new(Mutex::default);
 
 /// The probe runs only on the first load of a path, so only that load's
 /// `setup_timeout` bounds it; a path already verified is not set up again.
@@ -43,9 +43,7 @@ pub(crate) fn load_template(
     path: &Path,
     setup_timeout: Option<Duration>,
 ) -> Result<Template, SetupError> {
-    let cache = TEMPLATE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-
-    if let Some(template) = cache
+    if let Some(template) = TEMPLATE_CACHE
         .lock()
         .expect("template cache mutex poisoned")
         .get(path)
@@ -65,7 +63,7 @@ pub(crate) fn load_template(
         imports_preamble: abi::imports_preamble(pre.component())?,
         pre,
     };
-    cache
+    TEMPLATE_CACHE
         .lock()
         .expect("template cache mutex poisoned")
         .insert(path.to_path_buf(), template.clone());

@@ -34,7 +34,7 @@ use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::thread::{self, Thread};
 use std::time::{Duration, SystemTime};
 
@@ -53,7 +53,7 @@ use kobako_runtime::fork::ProcessLocal;
 use crate::componentize::componentize;
 
 static SHARED_ENGINE: OnceLock<WtEngine> = OnceLock::new();
-static COMPILED_CACHE: OnceLock<Mutex<HashMap<PathBuf, Component>>> = OnceLock::new();
+static COMPILED_CACHE: LazyLock<Mutex<HashMap<PathBuf, Component>>> = LazyLock::new(Mutex::default);
 
 /// Ticker cadence for the process-singleton epoch ticker. Bounds the
 /// granularity of the wall-clock timeout: the
@@ -181,9 +181,7 @@ impl Drop for TickedStore {
 /// `SetupError::GuestBinaryNotFound`, the common state of a fresh clone
 /// before `rake compile`.
 pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
-    let cache = COMPILED_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-
-    if let Some(compiled) = cache
+    if let Some(compiled) = COMPILED_CACHE
         .lock()
         .expect("compiled cache mutex poisoned")
         .get(path)
@@ -224,7 +222,7 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
             compiled
         }
     };
-    cache
+    COMPILED_CACHE
         .lock()
         .expect("compiled cache mutex poisoned")
         .insert(path.to_path_buf(), compiled.clone());
