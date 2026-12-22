@@ -29,7 +29,7 @@ use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, SealedPreamble}
 use kobako_runtime::sched::{self, Pauses};
 use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
-use kobako_transport::envelope::Preamble;
+use kobako_transport::envelope::{Outcome, Preamble};
 
 /// The GC heap a Store makes before its memory budget opens.
 const GC_HEAP_PAGE: u64 = 64 * 1024;
@@ -77,7 +77,7 @@ impl Driver {
             .gc_heap_grow(GC_HEAP_PAGE)
             .map_err(|err| Trap::Other(format!("failed to create the Sandbox's GC heap: {err}")))?;
         let declared_size =
-            limiter::declared_size_of(self.template.component().resources_required());
+            limiter::declared_size_of(self.template.pre.component().resources_required());
         store.data().memory_budget().arm(declared_size);
         trap::arm_ticks(&mut store);
         Ok(store)
@@ -133,6 +133,7 @@ impl Driver {
         };
         let instance = self
             .template
+            .pre
             .instantiate(store.as_context_mut())
             .map_err(not_instantiated)?;
         let exports = Exports::resolve(&instance, store.as_context_mut());
@@ -143,6 +144,15 @@ impl Driver {
         disarm_caps(store);
         let answer = result.map(|read| read.map_err(|err| Trap::Other(err.reason("result"))));
         Ok((answer, guest))
+    }
+
+    /// What an invocation answers without starting the guest, for one this
+    /// Guest Binary cannot answer itself; `None` where it can.
+    fn refusal_of(&self, preamble: &SealedPreamble) -> Option<Outcome> {
+        if self.template.reads_preamble {
+            return None;
+        }
+        preamble.unread_refusal()
     }
 
     /// Built the same for every `completion`: captures and usage must
@@ -179,6 +189,9 @@ impl ContractRuntime for Driver {
         grants: &[Grant],
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
+        if let Some(refusal) = self.refusal_of(preamble) {
+            return Ok(Snapshot::unstarted(refusal));
+        }
         let recorder = recorder.as_ref();
         let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));
         let preamble = preamble.bytes()?;

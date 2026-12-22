@@ -2,14 +2,14 @@
 //!
 //! The contract a wasm engine must satisfy to drive a kobako guest: take a
 //! per-invocation entry plus its Preamble, run one invocation on a
-//! fresh instance, and return the observable `Snapshot` — `Ok` iff the
-//! guest export ran, `Err` when the invocation never started. Nothing here
+//! fresh instance, and return the observable `Snapshot` — `Ok` once the
+//! invocation is answered, `Err` when it never started. Nothing here
 //! mentions `magnus` or a Ruby type — a frontend supplies the dispatch
 //! handler, the contract only borrows it.
 
 use std::sync::Arc;
 
-use kobako_transport::envelope::{DowncallMessage, Preamble};
+use kobako_transport::envelope::{DowncallMessage, Flag, Outcome, Preamble};
 
 use crate::dispatch::DispatchHandler;
 use crate::endpoint;
@@ -108,27 +108,49 @@ pub struct ChildPipes {
 /// as it is by every invocation after. One past the 16 MiB cap every message
 /// carries has none, so each invocation fails before anything runs.
 #[derive(Debug, Clone)]
-pub struct SealedPreamble(Option<Arc<[u8]>>);
+pub struct SealedPreamble {
+    bytes: Option<Arc<[u8]>>,
+    critical_flag: Option<Arc<Flag>>,
+}
 
 impl SealedPreamble {
     pub fn new(preamble: &Preamble) -> Self {
-        SealedPreamble(endpoint::preamble_bytes(preamble).ok().map(Arc::from))
+        SealedPreamble {
+            bytes: endpoint::preamble_bytes(preamble).ok().map(Arc::from),
+            critical_flag: preamble
+                .flags
+                .iter()
+                .find(|flag| flag.critical)
+                .cloned()
+                .map(Arc::new),
+        }
+    }
+
+    /// What an invocation answers when its guest never asks for this
+    /// Preamble: such a guest would drop a critical flag in silence, so the
+    /// runtime refuses in its place, before the guest starts. `None` where no
+    /// flag is critical.
+    pub fn unread_refusal(&self) -> Option<Outcome> {
+        self.critical_flag
+            .as_ref()
+            .map(|flag| Outcome::Panic(flag.unsupported()))
     }
 
     /// The bytes an invocation hands the guest, shared rather than copied;
     /// past the cap, a failure naming what the Preamble holds, since no
     /// argument of the invocation is too large.
     pub fn bytes(&self) -> Result<Arc<[u8]>, Trap> {
-        self.0
+        self.bytes
             .clone()
             .ok_or_else(|| Trap::Other(endpoint::OVERSIZED_PREAMBLE_MESSAGE.to_owned()))
     }
 }
 
 /// Engine-neutral runtime: drives one guest invocation on a fresh instance
-/// and returns its observable `Snapshot`. `Ok` means the guest export ran
-/// — the `Snapshot` carries the completion (outcome or trap), captures,
-/// and usage uniformly; `Err` means the invocation never started.
+/// and returns its observable `Snapshot`. `Ok` means the guest export ran,
+/// or the runtime answered for a guest that cannot — the `Snapshot` carries
+/// the completion (outcome or trap), captures, and usage uniformly; `Err`
+/// means the invocation never started.
 ///
 /// Safety contract for `handler`: the runtime only *borrows* the handler
 /// for the duration of `invoke` and never roots it. A frontend whose

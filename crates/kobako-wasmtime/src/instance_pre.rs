@@ -23,7 +23,14 @@ use kobako_runtime::error::SetupError;
 
 /// A Guest Binary linked against the host imports, each invocation
 /// instantiating its own instance from it.
-pub(crate) type Template = InstancePre<Invocation>;
+#[derive(Clone)]
+pub(crate) struct Template {
+    pub(crate) pre: InstancePre<Invocation>,
+    /// Whether the guest can ask for its Preamble at all. A link keeps only
+    /// the imports the guest calls, so one without it never reads what the
+    /// Host App set.
+    pub(crate) reads_preamble: bool,
+}
 
 static TEMPLATE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Template>>> = OnceLock::new();
 
@@ -44,12 +51,16 @@ pub(crate) fn load_template(
         return Ok(template);
     }
 
-    let template = component::linker()?
+    let pre = component::linker()?
         .instantiate_pre(&load_compiled(path)?)
         .map_err(trap::to_setup_error)?;
     // Verify before the insert, so a rejected artifact is never
     // remembered as a usable template.
-    abi::verify(&template, setup_timeout)?;
+    abi::verify(&pre, setup_timeout)?;
+    let template = Template {
+        reads_preamble: abi::imports_preamble(pre.component())?,
+        pre,
+    };
     cache
         .lock()
         .expect("template cache mutex poisoned")

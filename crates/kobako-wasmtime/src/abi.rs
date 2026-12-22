@@ -11,24 +11,25 @@
 
 use std::time::{Duration, Instant};
 
+use wasmtime::component::types::ComponentItem;
+use wasmtime::component::{Component, InstancePre};
 use wasmtime::{AsContextMut, Store as WtStore};
 
 use crate::cache::load_engine;
 use crate::exports::Exports;
-use crate::instance_pre::Template;
 use crate::invocation::Invocation;
 use crate::trap;
 use crate::wasi::Wasi;
 use kobako_runtime::error::SetupError;
 use kobako_runtime::sched;
-use kobako_transport::abi::{ABI_VERSION, DOWNCALL, GUEST_INTERFACE};
+use kobako_transport::abi::{ABI_VERSION, DOWNCALL, GUEST_INTERFACE, HOST_INTERFACE, PREAMBLE};
 
 /// A Guest Binary the host cannot call is a deterministic artifact fault,
 /// so every failure is a `SetupError`. `setup_timeout` bounds instantiating
 /// the artifact, so a start function that never returns fails construction
 /// instead of hanging it.
 pub(crate) fn verify(
-    template: &Template,
+    pre: &InstancePre<Invocation>,
     setup_timeout: Option<Duration>,
 ) -> Result<(), SetupError> {
     let wasi = Wasi::for_probe().map_err(|t| SetupError::Dead(t.to_string()))?;
@@ -39,7 +40,7 @@ pub(crate) fn verify(
     trap::arm_ticks(&mut store);
     let deadline = setup_timeout.map(|limit| Instant::now() + limit);
     let instance = sched::run_task(deadline, None, None, || {
-        template.instantiate(store.as_context_mut())
+        pre.instantiate(store.as_context_mut())
     })
     .0
     .map_err(|e| match trap::signal_of(&e) {
@@ -53,6 +54,30 @@ pub(crate) fn verify(
              rebuild it against ABI version {ABI_VERSION}"
         ))),
     }
+}
+
+/// Whether `component` imports the ABI's `preamble`. It has linked, so
+/// whichever version of the host interface it names is one the host answers.
+pub(crate) fn imports_preamble(component: &Component) -> Result<bool, SetupError> {
+    let engine = load_engine()?;
+    let host = interface_name(HOST_INTERFACE);
+    Ok(component
+        .component_type()
+        .imports(engine)
+        .filter(|(name, _)| interface_name(name) == host)
+        .any(|(_, import)| match import.ty {
+            ComponentItem::ComponentInstance(instance) => {
+                instance.get_export(engine, PREAMBLE).is_some()
+            }
+            _ => false,
+        }))
+}
+
+/// `interface` without the version it names.
+fn interface_name(interface: &str) -> &str {
+    interface
+        .split_once('@')
+        .map_or(interface, |(name, _)| name)
 }
 
 #[cfg(test)]

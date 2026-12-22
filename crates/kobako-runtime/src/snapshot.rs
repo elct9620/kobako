@@ -262,6 +262,17 @@ impl Snapshot {
         }
     }
 
+    /// What an engine hands back from an invocation it answered with
+    /// `outcome` before the guest started: nothing captured, nothing used.
+    pub fn unstarted(outcome: Outcome) -> Self {
+        Self::new(
+            Completion::Outcome(outcome),
+            Capture::default(),
+            Capture::default(),
+            Usage::default(),
+        )
+    }
+
     /// What a root exit recording content carries of the run: the value it
     /// answered, in wire bytes, and what the guest wrote to each channel.
     pub fn content(&self) -> Vec<(Key, Value)> {
