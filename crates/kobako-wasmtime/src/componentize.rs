@@ -37,7 +37,8 @@ pub(crate) fn componentize(binary: Vec<u8>) -> Result<Vec<u8>, SetupError> {
 }
 
 /// Whether the core module `module` is a command: it exports preview1's
-/// `_start` and no downcall. A malformed one is not, so wrapping it says why.
+/// `_start` and no downcall. A malformed one may read as either, and wrapping
+/// refuses it whichever way it goes.
 fn is_command(module: &[u8]) -> bool {
     let exports: Vec<&str> = Parser::new(0)
         .parse_all(module)
