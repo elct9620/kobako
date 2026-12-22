@@ -4,7 +4,7 @@
 //! transport wrote, so the request it sends is that message and nothing is
 //! copied again to frame it.
 
-use super::bytes::Writer;
+use super::bytes::{set_header, Writer};
 use super::{tag, EncodeError};
 
 /// A downcall's message as the host sends it: the transport's header, then
@@ -40,16 +40,12 @@ impl DowncallMessage {
     }
 
     fn write(header: &[u8], body: impl FnOnce(&mut Vec<u8>)) -> Self {
-        let start = header.len();
         let mut message = header.to_vec();
         body(&mut message);
-        if message.len() < start {
-            message.resize(start, 0);
-        }
-        message[..start].copy_from_slice(header);
+        set_header(&mut message, header);
         DowncallMessage {
             message,
-            body: start,
+            body: header.len(),
         }
     }
 

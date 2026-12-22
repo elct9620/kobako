@@ -4,7 +4,7 @@
 //! Borrows from the buffer it decoded, so the payload reaches a frontend
 //! as a view rather than a copy.
 
-use super::bytes::{Reader, Writer};
+use super::bytes::{set_header, Reader, Writer};
 use super::{tag, DecodeError, EncodeError};
 
 /// Whether `target` names a bound constant or a capability Handle. The tag
@@ -120,10 +120,7 @@ impl CallMessage {
     pub fn write<E>(self, payload: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {
         let routing = self.message[..self.routing].to_vec();
         let mut message = payload(self.message)?;
-        match message.get_mut(..self.routing) {
-            Some(head) => head.copy_from_slice(&routing),
-            None => message = routing,
-        }
+        set_header(&mut message, &routing);
         Ok(Self {
             message,
             routing: self.routing,

@@ -5,6 +5,7 @@
 //! answer is encoded. Every answer spells its ok arm with the same tag,
 //! which is what lets one message serve the Outcome and the Yield Reply.
 
+use super::bytes::set_header;
 use super::tag;
 
 /// An answer's message on its ok arm: the tag, then the value a codec
@@ -19,10 +20,7 @@ impl OkMessage {
     /// codec that touches the tag spoils only its own value.
     pub fn write<E>(value: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>) -> Result<Self, E> {
         let mut message = value(vec![tag::OK])?;
-        match message.first_mut() {
-            Some(first) => *first = tag::OK,
-            None => message.push(tag::OK),
-        }
+        set_header(&mut message, &[tag::OK]);
         Ok(OkMessage(message))
     }
 
