@@ -40,7 +40,7 @@ impl OverlayFs {
         (at, top): (usize, LayerEntry),
     ) -> Result<Level, Errno> {
         let mut dir_level = vec![None; level.len()];
-        let top = layer_dir(&level[at])?.beneath(top.dentry);
+        let top = layer_dir(level, at)?.beneath(top.dentry);
         let opaque = top.is_opaque();
         dir_level[at] = Some(top);
         if opaque {
@@ -98,14 +98,14 @@ impl OverlayFs {
         let ops = ops_of(kind);
         if kind != FileType::Dir {
             let inode = self.file_inode(index, &entry.dentry, ops)?;
-            let real = layer_dir(&level[index])?.beneath(entry.dentry);
+            let real = layer_dir(level, index)?.beneath(entry.dentry);
             ovl_inode_init(&inode, OverlayFileInode::new(real));
             return Ok(inode);
         }
         let dir_level = self.lookup_layers(level, name, (index, entry))?;
         let inode = match dir_level.iter().flatten().count() {
             1 => {
-                let real = layer_dir(&dir_level[index])?.dentry();
+                let real = layer_dir(&dir_level, index)?.dentry();
                 let inode = real.inode().ok_or(Errno::NotFound)?;
                 inode.with_ops(ops)
             }

@@ -49,10 +49,12 @@ fn status_of(mrb: &Mrb, exc: Value) -> Result<i32, Error> {
 /// The status `status` names, as CRuby's `exit_status_code` reads one:
 /// `true` is 0, `false` 1, and anything else as `NUM2INT` reads it.
 fn exit_status_code(mrb: &Mrb, status: Value) -> Result<i32, Error> {
-    match () {
-        _ if Qtrue::from_value(status).is_some() => Ok(0),
-        _ if Qfalse::from_value(status).is_some() => Ok(1),
-        _ => num2int(mrb, status),
+    if Qtrue::from_value(status).is_some() {
+        Ok(0)
+    } else if Qfalse::from_value(status).is_some() {
+        Ok(1)
+    } else {
+        num2int(mrb, status)
     }
 }
 
@@ -61,17 +63,16 @@ fn exit_status_code(mrb: &Mrb, status: Value) -> Result<i32, Error> {
 /// answers, a Float among them as CRuby's `Float#to_int` truncates it;
 /// `None` for an argument that is the message instead.
 fn leading_status(mrb: &Mrb, value: Value) -> Result<Option<i32>, Error> {
-    let status = match () {
-        _ if Qtrue::from_value(value).is_some() || Qfalse::from_value(value).is_some() => {
-            Some(value)
-        }
-        _ if Integer::from_value(value).is_some() || Float::from_value(value).is_some() => {
-            Some(value)
-        }
-        _ if value.is_nil() => None,
-        _ => {
-            check_funcall(mrb, value, c"to_int")?.filter(|int| Integer::from_value(*int).is_some())
-        }
+    let names_status = Qtrue::from_value(value).is_some()
+        || Qfalse::from_value(value).is_some()
+        || Integer::from_value(value).is_some()
+        || Float::from_value(value).is_some();
+    let status = if names_status {
+        Some(value)
+    } else if value.is_nil() {
+        None
+    } else {
+        check_funcall(mrb, value, c"to_int")?.filter(|int| Integer::from_value(*int).is_some())
     };
     status
         .map(|status| exit_status_code(mrb, status))

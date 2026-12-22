@@ -168,13 +168,12 @@ impl Reactor {
                     })
                     .collect()
             };
-            ready
-                .iter()
-                .for_each(|(owner, events)| owner.on_event(*events));
-            again
-                .iter()
-                .filter_map(Weak::upgrade)
-                .for_each(|owner| owner.on_event(PollMask::default()));
+            for (owner, events) in &ready {
+                owner.on_event(*events);
+            }
+            for owner in again.iter().filter_map(Weak::upgrade) {
+                owner.on_event(PollMask::default());
+            }
             self.wake_due_timers();
         }
     }
@@ -294,14 +293,18 @@ impl Drop for StopGuard<'_> {
             .values()
             .filter_map(Weak::upgrade)
             .collect();
-        owners.iter().for_each(|owner| owner.abort());
+        for owner in &owners {
+            owner.abort();
+        }
         let timers = std::mem::take(
             &mut *reactor
                 .timers
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner),
         );
-        timers.into_iter().for_each(|(_, waker)| waker.wake());
+        for (_, waker) in timers {
+            waker.wake();
+        }
     }
 }
 

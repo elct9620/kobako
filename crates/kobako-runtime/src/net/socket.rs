@@ -554,9 +554,8 @@ fn connect_outcome(
     peer: io::Result<SocketAddr>,
     take_error: impl FnOnce() -> io::Result<Option<io::Error>>,
 ) -> Option<io::Result<()>> {
-    let peer_error = match peer {
-        Ok(_) => return Some(Ok(())),
-        Err(err) => err,
+    let Err(peer_error) = peer else {
+        return Some(Ok(()));
     };
     match take_error() {
         Ok(Some(err)) | Err(err) => Some(Err(err)),

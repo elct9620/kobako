@@ -46,38 +46,29 @@ impl Encode for Arguments {
 impl Decode for Arguments {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, Error> {
         let frame = Value::decode(decoder)?;
-        // `try_into` on a Vec succeeds iff the length matches, which the
-        // guard establishes.
-        let [args_value, kwargs_value]: [Value; 2] = match frame {
-            Value::Array(items) if items.len() == 2 => items.try_into().unwrap(),
-            _ => {
-                return Err(Error::Malformed(
-                    "an invocation payload must be a 2-element array of args and kwargs",
-                ))
-            }
+        let pair: Option<[Value; 2]> = match frame {
+            Value::Array(items) => items.try_into().ok(),
+            _ => None,
         };
+        let [args, kwargs] = pair.ok_or(Error::Malformed(
+            "an invocation payload must be a 2-element array of args and kwargs",
+        ))?;
 
-        let args = match args_value {
-            Value::Array(items) => items,
-            _ => return Err(Error::Malformed("payload args must be an array")),
+        let Value::Array(args) = args else {
+            return Err(Error::Malformed("payload args must be an array"));
         };
-        let kwargs = match kwargs_value {
-            Value::Map(pairs) => {
-                let mut out = Vec::with_capacity(pairs.len());
-                for (key, value) in pairs {
-                    match key {
-                        Value::Sym(name) => out.push((name, value)),
-                        _ => {
-                            return Err(Error::Malformed(
-                                "payload kwargs keys must be Symbol (ext 0x00)",
-                            ))
-                        }
-                    }
-                }
-                out
-            }
-            _ => return Err(Error::Malformed("payload kwargs must be a map")),
+        let Value::Map(pairs) = kwargs else {
+            return Err(Error::Malformed("payload kwargs must be a map"));
         };
+        let kwargs = pairs
+            .into_iter()
+            .map(|(key, value)| match key {
+                Value::Sym(name) => Ok((name, value)),
+                _ => Err(Error::Malformed(
+                    "payload kwargs keys must be Symbol (ext 0x00)",
+                )),
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Arguments { args, kwargs })
     }
 }

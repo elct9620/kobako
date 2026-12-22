@@ -90,9 +90,8 @@ fn forward_to_dispatch(
     let kwargs_hash = args.keywords;
     let block = args.block;
 
-    let method_name = match method_sym.name(kobako.mrb()) {
-        Ok(name) => name,
-        Err(_) => return Err(kobako.transport_error("proxy method symbol name is null")),
+    let Ok(method_name) = method_sym.name(kobako.mrb()) else {
+        return Err(kobako.transport_error("proxy method symbol name is null"));
     };
 
     // Guest-side mirror of the host's reflection rejection:

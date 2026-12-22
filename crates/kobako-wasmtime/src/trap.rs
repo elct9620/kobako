@@ -90,7 +90,7 @@ pub(crate) fn arm_ticks(store: &mut Store<Invocation>) {
 /// reason is the chain's root cause and would otherwise be dropped, leaving
 /// a guest fault undiagnosable.
 fn other_trap_message(err: &wasmtime::Error) -> String {
-    let display = format!("{}", err);
+    let display = err.to_string();
     let root = err.root_cause().to_string();
     if display.contains(&root) {
         display
