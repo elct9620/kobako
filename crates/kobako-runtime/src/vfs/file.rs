@@ -497,16 +497,6 @@ impl File {
         self.mode.contains(FMode::PATH)
     }
 
-    /// Whether each write lands at the end.
-    pub fn is_append(&self) -> bool {
-        self.append
-    }
-
-    /// Whether it asked not to wait.
-    pub fn is_nonblock(&self) -> bool {
-        self.nonblock
-    }
-
     /// Whether what each write needs read back is durable before it answers.
     pub fn is_dsync(&self) -> bool {
         self.dsync
@@ -515,13 +505,6 @@ impl File {
     /// Whether everything each write changed is durable before it answers.
     pub fn is_sync(&self) -> bool {
         self.sync
-    }
-
-    /// Change the flags an open file may change, as `fcntl`'s `setfl` takes
-    /// only `SETFL_MASK`.
-    pub fn setfl(&mut self, append: bool, nonblock: bool) {
-        self.append = append;
-        self.nonblock = nonblock;
     }
 
     /// Move its position, answering where it now stands, as `vfs_llseek` refuses
@@ -1780,11 +1763,11 @@ mod tests {
         );
     }
 
-    // Linux's answer in a container: `F_GETFL` reports `O_NONBLOCK` and
-    // `O_SYNC` on a directory opened with them.
+    // Linux's answer in a container: `F_GETFL` reports `O_SYNC` on a directory
+    // opened with it.
     // @behavior RT-210
     #[test]
-    fn a_directory_opened_with_flags_reports_them() {
+    fn a_directory_opened_to_sync_reports_it() {
         let tmpfs: Arc<Tmpfs> = Arc::new([("dir/a", "x")].into_iter().collect());
         let mount = Mount::new(
             "/data",
@@ -1794,17 +1777,14 @@ mod tests {
         .expect("/data is a guest path");
         let how = OpenHow {
             read: true,
-            nonblock: true,
             sync: true,
             ..OpenHow::default()
         };
         let dir = filp_open(&Arc::default(), &Path::root(mount.mnt()), "dir", &how)
             .unwrap_or_else(|_| panic!("the directory must open"));
-        assert_eq!(
-            (dir.is_nonblock(), dir.is_sync()),
-            (true, true),
-            "File::nonblock and File::sync on a directory do_file_open opened with both must \
-             report them, as F_GETFL does"
+        assert!(
+            dir.is_sync(),
+            "File::is_sync on a directory opened to sync must report it, as F_GETFL does"
         );
     }
 

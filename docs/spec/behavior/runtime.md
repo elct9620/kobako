@@ -2162,7 +2162,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest moves one name onto the other |
 | Then | the move succeeds, and the Filesystem is not asked |
 
-## `RT-210` A directory opened with flags reports them
+## `RT-210` A directory opened to sync reports it
 
 | Attribute | Value |
 | --- | --- |
@@ -2171,8 +2171,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a directory |
-| When | the guest opens it asking not to wait and to sync |
-| Then | the open file reports both flags |
+| When | the guest opens it asking to sync |
+| Then | the open file reports that it syncs |
 
 ## `RT-211` A move acts on what stands at its names once it holds them
 
@@ -3770,7 +3770,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a connected socket's file whose peer has sent nothing, its non-blocking flag cleared |
+| Given | a connected socket's file whose peer has sent nothing |
 | When | a Wasm Driver reads it |
 | Then | the read answers EAGAIN at once. WASI's sockets never block, so no encoding needs a socket's file to wait |
 
@@ -4417,18 +4417,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a process whose stdin is a pipe the host app holds open, empty |
 | When | the guest reads it through preview2's stdin handle |
 | Then | the read answers no bytes at once, as `io.wit` makes a read non-blocking |
-
-## `RT-443` A short non-blocking write to a host pipe puts all or none
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-177` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a non-blocking write end of a pipe the host app is not reading |
-| When | the guest writes chunks no longer than `PIPE_BUF` until refused |
-| Then | each chunk goes whole, then writes answer EAGAIN and polls find no room, as Linux's `PIPE_BUF` keeps |
 
 ## `RT-444` A poll of a host pipe answers as Linux's pipe_poll
 
