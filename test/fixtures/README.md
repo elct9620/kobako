@@ -158,9 +158,17 @@ Hand-written text-format module that looks up through a directory it holds open 
 3. Make another `dir`.
 4. Stat `inner` through the descriptor opened on `dir`, and answer its errno as an Integer.
 
+## `minimal_held_directory.wat`
+
+Hand-written text-format module that opens a file through a directory it holds open. The real Guest Binary holds no directory open, so no script can. Every downcall runs these steps beneath the first preopen.
+
+1. Open `dir` as a directory.
+2. Open `inner` through that descriptor to read.
+3. Answer the errno of the open that failed, or 0, as an Integer.
+
 ## Component fixtures
 
-Hand-written text-format components, each standing in for a Guest Binary built as a component where the real one is a core module. Most mirror a `minimal_*.wat` counterpart.
+Hand-written text-format components, as the real Guest Binary is one, each doing what the real one never does. Most mirror a `minimal_*.wat` counterpart, a core module.
 
 | Fixture | Stands in for |
 |---|---|
@@ -183,6 +191,7 @@ Hand-written text-format Guest Binaries that are programs of their own, as a com
 |---|---|
 | `component_command.wat` | `wasi:cli/run` alone; its first argument picks what it does |
 | `component_command_beside_downcall.wat` | a `run` that traps beside a downcall that answers |
+| `minimal_command.wat` | preview1's `_start`, which writes `go`, beside a downcall that writes `hi` |
 | `minimal_command_alone.wat` | preview1's `_start` alone, which copies `note.txt` of the first preopen out |
 
 ## Memory budget fixtures

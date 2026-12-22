@@ -298,10 +298,10 @@ third-party needs what the bundled guest binaries never do, so only a
 third-party guest reaches it. It needs a call they do not import, listed below,
 or a walk from a directory the guest opened.
 
-| A guest call | Preview1 imports it lacks |
+| A guest call | `wasi:filesystem` functions behind it |
 |---|---|
-| set a time | `path_filestat_set_times`, `fd_filestat_set_times` |
-| make or read a link | `path_symlink`, `path_link`, `path_readlink` |
+| set a time | `set-times`, `set-times-at` |
+| make or read a link | `symlink-at`, `link-at`, `readlink-at` |
 
 ### Host Directories
 
