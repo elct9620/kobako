@@ -659,23 +659,23 @@ impl GuestThread {
         with_guest_threads(GuestThreads::take)
     }
 
-    /// A guest thread for a run that holds nothing yet, or its place among
-    /// those waiting where every thread carries a run. Taking a thread and
-    /// standing behind the others are one step, so a thread left meanwhile
-    /// is never missed.
-    pub(crate) fn take_or_queue() -> Result<Self, Arc<QueuedRun>> {
-        if let Some(guest) = Self::take() {
-            return Ok(guest);
-        }
-        let run = Arc::new(QueuedRun {
-            caller: RubyParker::for_run(),
-            guest: Mutex::new(None),
-        });
-        with_guest_threads(|guests| {
-            guests.take().ok_or_else(|| {
+    /// A guest thread for a run that holds nothing yet, handed back with its
+    /// `caller`, or its place among those waiting where every thread carries a
+    /// run. Taking a thread and standing behind the others are one step, so a
+    /// thread left meanwhile is never missed.
+    pub(crate) fn take_or_queue(
+        caller: Arc<RubyParker>,
+    ) -> Result<(Self, Arc<RubyParker>), Arc<QueuedRun>> {
+        with_guest_threads(|guests| match guests.take() {
+            Some(guest) => Ok((guest, caller)),
+            None => {
+                let run = Arc::new(QueuedRun {
+                    caller,
+                    guest: Mutex::new(None),
+                });
                 guests.queued_runs.push_back(run.clone());
-                run
-            })
+                Err(run)
+            }
         })
     }
 }
@@ -712,7 +712,7 @@ fn wake(runs: Vec<Arc<QueuedRun>>) {
 pub(crate) struct QueuedRun {
     /// What the run's caller sleeps on, as Ruby has a `Thread` wait, so a
     /// `Fiber` scheduler runs the `Thread`'s other `Fiber`s meanwhile.
-    caller: RubyParker,
+    caller: Arc<RubyParker>,
     /// The thread handed to the run, until it takes it.
     guest: Mutex<Option<GuestThread>>,
 }
@@ -727,6 +727,11 @@ impl QueuedRun {
         }
         self.caller.wait(None)?;
         Ok(self.take_handed())
+    }
+
+    /// What the run's caller sleeps on, for it to wait for its guest on too.
+    pub(crate) fn parker(&self) -> Arc<RubyParker> {
+        self.caller.clone()
     }
 
     fn take_handed(&self) -> Option<GuestThread> {
@@ -745,11 +750,12 @@ impl QueuedRun {
 }
 
 /// Start `run` on `guest` carrying `task`, and hand back the line its caller
-/// serves until `Message::Done`. The run owns all it reads, as its caller
-/// may never come back for it. A host with no thread to start for it answers
-/// why, and the run never starts.
+/// serves until `Message::Done`, sleeping on `caller`. The run owns all it
+/// reads, as its caller may never come back for it. A host with no thread to
+/// start for it answers why, and the run never starts.
 pub(crate) fn start(
     mut guest: GuestThread,
+    caller: Arc<RubyParker>,
     task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
@@ -760,7 +766,7 @@ pub(crate) fn start(
     let line = Arc::new(Line {
         to_caller: Mailbox::new(spinners.clone(), &CALLER_WINDOW),
         to_guest: Mailbox::new(spinners.clone(), &GUEST_WINDOW),
-        caller: Mutex::new(Some(Arc::new(RubyParker::for_run()))),
+        caller: Mutex::new(Some(caller)),
         parked: AtomicBool::new(false),
         keeps_gvl,
         turn: Mutex::new(Instant::now()),

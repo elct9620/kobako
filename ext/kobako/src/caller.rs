@@ -25,7 +25,6 @@ use magnus::TypedData;
 use magnus::gc::Marker;
 use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
-use magnus::value::ReprValue;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
 use super::current;
@@ -33,6 +32,7 @@ use super::errors;
 use super::fork;
 use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
+use super::park::{self, RubyParker};
 use super::run;
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
@@ -56,11 +56,12 @@ where
     F: FnOnce() -> R + Send + 'static,
 {
     run::refuse_beside_guest(ruby)?;
-    let scheduled = scheduler_takes_waits();
-    let guest = take_guest_thread(ruby, waiting_runs, scheduled)?;
+    let scheduled = park::scheduler_takes_waits();
+    let (guest, parker) = take_guest_thread(ruby, waiting_runs, scheduled)?;
+    let parker = parker.map_or_else(|| run_parker(ruby, release && scheduled), Ok)?;
     let run = run::Run::enter(ruby, waiting_runs, release && scheduled)?;
     let f = setup()?;
-    let (value, gvl) = serve(ruby, release, waiting_runs, &run, guest, f)?;
+    let (value, gvl) = serve(ruby, release, waiting_runs, &run, guest, parker, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
     // Ruby, where it would raise and be lost or panic; it is held as the run
@@ -70,27 +71,38 @@ where
     Ok((value, run.end(), gvl))
 }
 
-/// A guest thread for the run the calling `Fiber` starts. A run that holds
-/// nothing waits its turn where the process keeps no more, counted on
-/// `waiting_runs` meanwhile, and raises what Ruby raises into the wait. One that
-/// starts under another raises `TrapError` there instead, as the run it
-/// starts under keeps a thread until this one returns. `scheduled` says a
-/// `Fiber` scheduler takes the wait, whether the run keeps the GVL or not.
+/// What the run the calling `Fiber` starts sleeps on. A host that refuses it
+/// raises `TrapError`, the run not started. `scheduled` says a `Fiber`
+/// scheduler takes the run's waits.
+fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RubyParker>, MagnusError> {
+    RubyParker::for_run(ruby, scheduled)
+        .map(Arc::new)
+        .map_err(|err| errors::trap_err(ruby, format!("can't open a pipe to wait on: {err}")))
+}
+
+/// A guest thread for the run the calling `Fiber` starts, beside what the run
+/// slept on where it waited for one. A run that holds nothing waits its turn
+/// where the process keeps no more, counted on `waiting_runs` meanwhile, and
+/// raises what Ruby raises into the wait. One that starts under another raises
+/// `TrapError` there instead, as the run it starts under keeps a thread until
+/// this one returns. `scheduled` says a `Fiber` scheduler takes the wait,
+/// whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,
     waiting_runs: &Arc<AtomicUsize>,
     scheduled: bool,
-) -> Result<handoff::GuestThread, MagnusError> {
-    if run::starts_under_another(ruby, scheduled) {
-        return handoff::GuestThread::take().ok_or_else(|| {
-            errors::trap_err(
-                ruby,
-                "no guest thread is free for a run started under another",
-            )
-        });
+) -> Result<(handoff::GuestThread, Option<Arc<RubyParker>>), MagnusError> {
+    if let Some(guest) = handoff::GuestThread::take() {
+        return Ok((guest, None));
     }
-    let queued_run = match handoff::GuestThread::take_or_queue() {
-        Ok(guest) => return Ok(guest),
+    if run::starts_under_another(ruby, scheduled) {
+        return Err(errors::trap_err(
+            ruby,
+            "no guest thread is free for a run started under another",
+        ));
+    }
+    let queued_run = match handoff::GuestThread::take_or_queue(run_parker(ruby, scheduled)?) {
+        Ok((guest, parker)) => return Ok((guest, Some(parker))),
         Err(queued_run) => queued_run,
     };
     waiting_runs.fetch_add(1, Ordering::SeqCst);
@@ -117,8 +129,9 @@ fn take_guest_thread(
         }
     };
     waiter.end();
+    let parker = waiter.queued_run.parker();
     std::hint::black_box(waiter);
-    guest
+    guest.map(|guest| (guest, Some(parker)))
 }
 
 /// A run waiting for a guest thread as Ruby's collector sees it, counted
@@ -153,22 +166,25 @@ impl Drop for RunWaiter {
     }
 }
 
-/// Run `f` on `guest` carrying the run's task and serve it until it ends.
-/// Each job it hands over runs here holding the GVL, in this frame, so what a
-/// callback raises or switches to never crosses the guest's frames. A host
-/// with no thread for the guest raises `TrapError`, the guest not started.
+/// Run `f` on `guest` carrying the run's task and serve it until it ends,
+/// sleeping on `parker` meanwhile. Each job it hands over runs here holding
+/// the GVL, in this frame, so what a callback raises or switches to never
+/// crosses the guest's frames. A host with no thread for the guest raises
+/// `TrapError`, the guest not started.
 fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
     waiting_runs: &Arc<AtomicUsize>,
     run: &run::Run,
     guest: handoff::GuestThread,
+    parker: Arc<RubyParker>,
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
     let slot = Arc::new(Mutex::new(None));
     let guest_slot = slot.clone();
     let line = handoff::start(
         guest,
+        parker,
         run.task(),
         !release,
         run.pending_flag(),
@@ -350,29 +366,6 @@ fn timeslice_ms(value: &str) -> Option<u32> {
     // null `end` asks `strtol` not to say where it stopped.
     let quantum = unsafe { strtol(text.as_ptr(), ptr::null_mut(), 0) };
     u32::try_from(quantum).ok().filter(|&ms| ms > 0)
-}
-
-/// Whether a `Fiber` scheduler takes the calling `Fiber`'s wait for a guest
-/// thread, and for its guest where the run gives the GVL up. Any scheduler
-/// does where the wait is Ruby's own, as Ruby hands a scheduler each wait on
-/// a descriptor. On Windows the wait is a sleep Ruby offers to a
-/// scheduler that defines `blocking_operation_wait`, from Ruby 3.4 on.
-fn scheduler_takes_waits() -> bool {
-    // SAFETY: the caller holds the GVL, and the call only reads the calling
-    // `Fiber`'s scheduler, as a Ruby object.
-    let scheduler = unsafe { Value::from_raw(rb_sys::rb_fiber_scheduler_current()) };
-    if scheduler.is_nil() {
-        return false;
-    }
-    let offers = (
-        rb_sys::RUBY_API_VERSION_MAJOR,
-        rb_sys::RUBY_API_VERSION_MINOR,
-    ) >= (3, 4);
-    cfg!(unix)
-        || (offers
-            && scheduler
-                .respond_to("blocking_operation_wait", true)
-                .unwrap_or(false))
 }
 
 /// What the guest hands over next, the caller sleeping as Ruby has a `Thread`
