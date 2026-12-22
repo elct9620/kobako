@@ -103,7 +103,7 @@ class TestE2EHostException < Minitest::Test
     # @behavior S-306
     define_method(:"test_a_ruby_filesystem_that_rescues_a_nested_runs_interrupt_lets_its_run_go_on_under_#{gvl}") do
       filesystem = RaisesOnOpen.new { rescue_nested_interrupt(gvl) and raise Errno::ENOENT }
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl).mount("/data", filesystem)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:).mount("/data", filesystem)
 
       assert_equal "Errno::ENOENT", sandbox.eval(RESCUED_OPEN).value,
                    "under gvl: :#{gvl}, a Ruby Filesystem's open that rescues the Interrupt ending a run it " \
@@ -112,7 +112,7 @@ class TestE2EHostException < Minitest::Test
 
     # @behavior S-306
     define_method(:"test_a_mount_block_that_rescues_a_nested_runs_interrupt_lets_its_run_go_on_under_#{gvl}") do
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:)
                                .mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => "kept")) do
         rescue_nested_interrupt(gvl)
       end
@@ -136,7 +136,7 @@ class TestE2EHostException < Minitest::Test
   # Run a nested Sandbox whose Ruby Filesystem raises Interrupt, and rescue
   # what that run raises; whether it raised Interrupt.
   def rescue_nested_interrupt(gvl)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:)
                    .mount("/data", RaisesOnOpen.new { raise Interrupt })
                    .eval('File.read("/data/note.txt")')
     false

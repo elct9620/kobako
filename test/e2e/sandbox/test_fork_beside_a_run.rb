@@ -13,7 +13,7 @@ class TestE2EForkBesideARun < Minitest::Test
     print(%i[hold release].map do |gvl|
       queue = Queue.new
       blocker = BlocksUntilFilled.new(queue)
-      blocked = Kobako::Sandbox.new(wasm_path: WASM, gvl: gvl).bind("Blocker", blocker)
+      blocked = Kobako::Sandbox.new(wasm_path: WASM, gvl:).bind("Blocker", blocker)
       run = Thread.new { blocked.eval("Blocker.wait; :ended").value }
       blocker.await_arrival
       outcome = fork_within(2)
@@ -36,7 +36,7 @@ class TestE2EForkBesideARun < Minitest::Test
     Stop = Class.new(StandardError)
     print(%i[hold release].map do |gvl|
       started = Queue.new
-      computing = Kobako::Sandbox.new(wasm_path: WASM, gvl: gvl, timeout: #{MAX_LIFETIME / 2}).bind("Started", -> { started << 1 })
+      computing = Kobako::Sandbox.new(wasm_path: WASM, gvl:, timeout: #{MAX_LIFETIME / 2}).bind("Started", -> { started << 1 })
       run = Thread.new do
         computing.eval("Started.call; loop {}")
       rescue Stop, Kobako::TimeoutError => e

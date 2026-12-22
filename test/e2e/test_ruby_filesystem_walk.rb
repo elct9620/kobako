@@ -78,7 +78,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
 
     def stat(path)
       directory = @entries.fetch(path) { raise Errno::ENOENT, path }
-      FilesystemStat.new(directory: directory, size: 0, ino: @entries.keys.index(path) + 1)
+      FilesystemStat.new(directory:, size: 0, ino: @entries.keys.index(path) + 1)
     end
 
     def open(path, _flags)

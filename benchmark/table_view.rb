@@ -42,7 +42,7 @@ module Kobako
 
       def shown(matrix, previous)
         matrix.columns.flat_map do |column, quantity|
-          values = Shown.new(header: column, column: column, quantity: quantity, against: false)
+          values = Shown.new(header: column, column:, quantity:, against: false)
           compared = previous && own?(matrix, column)
           [values, *(values.with(header: "vs. previous", against: true) if compared)]
         end

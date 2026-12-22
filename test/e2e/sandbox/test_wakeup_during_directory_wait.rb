@@ -29,7 +29,7 @@ class TestE2EWakeupDuringDirectoryWait < Minitest::Test
   # A thread whose run writes into the root under +gvl+, started once it
   # waits on the directory the holder holds.
   def write_once_waiting(gvl)
-    waiting = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl, timeout: 30)
+    waiting = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:, timeout: 30)
                              .mount("/data", @tmpfs, access: :read_write)
     writer = Thread.new { waiting.eval('File.write("/data/b", "2")').value }
     wait_until_run_waits("the write never waited on the held directory, so its run failed or never asked",

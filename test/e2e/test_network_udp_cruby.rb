@@ -26,7 +26,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
     with_upcase_peer do |tcp, mock|
       sandbox = loopback_sandbox(tcp, network: mock)
 
-      assert_equal ["PING", 0, :invalid, :refused], sandbox.eval(format(BOUND_SOCKETS, tcp: tcp)).value,
+      assert_equal ["PING", 0, :invalid, :refused], sandbox.eval(format(BOUND_SOCKETS, tcp:)).value,
                    "TCPSocket.new with local end \"0.0.0.0\" port 0 must connect and UDPSocket#bind to " \
                    "\"<any>\" port \"0\" pass, as CRuby reads each with AI_PASSIVE, a second bind raise " \
                    "Errno::EINVAL, and a bind to 127.0.0.1 raise Errno::EACCES"
@@ -43,7 +43,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
   # @behavior NW-095
   def test_a_udp_socket_reads_one_whole_datagram_through_what_it_holds
     with_upcase_udp_peer do |port|
-      value = udp_sandbox(port).eval(format(READ, port: port)).value
+      value = udp_sandbox(port).eval(format(READ, port:)).value
 
       assert_equal %w[PI NG], value,
                    "UDPSocket#read(2) must take the peer's whole datagram, answering its first two bytes and " \

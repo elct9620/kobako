@@ -47,7 +47,7 @@ class TestE2ENetworkSocketChars < Minitest::Test
   # @behavior NW-134
   def test_a_script_reads_a_socket_by_byte_and_by_character_as_crubys
     with_answering_peers("héllo\n\xFFwor\nz".b) do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(CHARS, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(CHARS, port:)).value
 
       assert_equal ANSWERS, value,
                    "TCPSocket#getc, #readchar, #getbyte, and #readbyte must each take one byte, as a binary-mode " \

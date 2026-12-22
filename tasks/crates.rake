@@ -84,7 +84,7 @@ CRATES_GRAPH_PROBES = [
   *{ "kobako-transport" => CRATES_WORKSPACE_DIR,
      "kobako-core" => KobakoWasm::WASM_WORKSPACE_DIR,
      "kobako-mruby" => KobakoWasm::WASM_WORKSPACE_DIR }.map do |crate, dir|
-    CratesGraphProbe.new(crate: crate, dir: dir, edges: SHIPPED_EDGES, allowed: ROUTING_ONLY, built: true)
+    CratesGraphProbe.new(crate:, dir:, edges: SHIPPED_EDGES, allowed: ROUTING_ONLY, built: true)
   end,
   # The SDK an embedder names directly defaults to both, so each claim
   # deselects one. The codec probe keeps the engine, which its integration
@@ -105,9 +105,9 @@ GUEST_GRAPH_PROBES, HOST_GRAPH_PROBES =
 # Report whether each of +probes+ keeps its promise, as the gate +name+.
 def check_graphs(name, probes)
   violations = probes.filter_map { |probe| crates_graph_violation(probe) }
-  puts KobakoReport.gate(name: name,
+  puts KobakoReport.gate(name:,
                          ok_summary: "#{probes.size} build graphs leave out what they promise to",
-                         violations: violations, noun: "violation",
+                         violations:, noun: "violation",
                          hint: "Move the code that reaches it behind the feature that owns it; " \
                                "change a probe only when its seam is meant to change.")
 end
@@ -197,6 +197,6 @@ namespace :coverage do
     # through the gem's ext, so a partial total is E2E's tier, not a
     # unit-test gap. Run `cargo llvm-cov` directly for the full per-file view.
     reads_as = "driver paths are E2E-exercised (rake test); behavior coverage in sumi verify"
-    KobakoRustCoverage.report("coverage:crates", scope: "crates/", manifest: CRATES_MANIFEST, reads_as: reads_as)
+    KobakoRustCoverage.report("coverage:crates", scope: "crates/", manifest: CRATES_MANIFEST, reads_as:)
   end
 end

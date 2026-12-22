@@ -100,7 +100,7 @@ class TestE2EPreloadCompile < Minitest::Test
   def compiled_table(sources)
     runtime = Kobako::Runtime.from_path(REAL_WASM, **runtime_options(timeout: 10))
     table = Kobako::Catalog::Snippets.new
-    sources.each { |name, code| table.register(code: code, name: name) }
+    sources.each { |name, code| table.register(code:, name:) }
     table.compile { |entries| runtime.compile([[], entries, []]) }
     table
   end

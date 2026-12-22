@@ -132,6 +132,16 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Set the `header` a message was started with again, once whoever writes its
+/// body handed it back. One handed back shorter than the header holds the
+/// header alone.
+pub(crate) fn set_header(message: &mut Vec<u8>, header: &[u8]) {
+    if message.len() < header.len() {
+        message.resize(header.len(), 0);
+    }
+    message[..header.len()].copy_from_slice(header);
+}
+
 /// Accumulator for one message.
 #[derive(Default)]
 pub(crate) struct Writer {

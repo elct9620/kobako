@@ -104,7 +104,7 @@ module Kobako
       def footprint(pids) = pids.sum { |pid| Host.footprint(pid) }.to_f / pids.size
 
       def spawned(out, *)
-        spawn({ "RUBYOPT" => nil }, RbConfig.ruby, "-e", PROGRAM, *, out: out)
+        spawn({ "RUBYOPT" => nil }, RbConfig.ruby, "-e", PROGRAM, *, out:)
       end
 
       # Start IDLE units with +start+, each writing a line to the pipe once

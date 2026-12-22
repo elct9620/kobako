@@ -120,7 +120,7 @@ module AsyncIO
     def record(task, event)
       elapsed_ms = ((monotonic - @origin) * 1000).round
       puts format("[+%<ms>5dms] [thread %<thread>d] [req %<req>d] %<event>s",
-                  ms: elapsed_ms, thread: Thread.current.object_id, req: task, event: event)
+                  ms: elapsed_ms, thread: Thread.current.object_id, req: task, event:)
     end
 
     private
@@ -152,7 +152,7 @@ module AsyncIO
   # One Sandbox for every request: each run gets its own guest, so the
   # concurrent Fibers share no guest state.
   def self.build_sandbox(fetcher, gvl)
-    sandbox = Kobako::Sandbox.new(gvl: gvl)
+    sandbox = Kobako::Sandbox.new(gvl:)
     sandbox.bind("Resource::Fetcher", fetcher)
     sandbox.preload(code: REQUEST, name: :Request)
     sandbox.preload(code: COMPUTE, name: :Compute)

@@ -160,7 +160,7 @@ module CodeMode
       {
         status: response.code.to_i,
         headers: response.to_hash.transform_values { |values| values.join(", ") },
-        body: body
+        body:
       }
     end
   end
@@ -385,7 +385,7 @@ sandbox.bind("WebFetch::Client", CodeMode::WebFetchClient.new(allowlist))
 
 model = ENV.fetch("OPENAI_DEFAULT_MODEL", "gpt-5.4-mini")
 chat = RubyLLM
-       .chat(model: model, provider: :openai, protocol: :chat_completions, assume_model_exists: true)
+       .chat(model:, provider: :openai, protocol: :chat_completions, assume_model_exists: true)
        .with_instructions(CodeMode::SYSTEM_PROMPT)
        .with_tools(CodeMode::Execute.new(sandbox))
 

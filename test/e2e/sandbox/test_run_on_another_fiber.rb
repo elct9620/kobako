@@ -64,9 +64,9 @@ class TestE2ERunOnAnotherFiber < Minitest::Test
   # beside whether it answered within a second.
   def write_from_fiber_in_mount_block(gvl, &on_fiber)
     tmpfs = Kobako::Filesystem::Tmpfs.new
-    inner = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl, timeout: 5).mount("/data", tmpfs, access: :read_write)
+    inner = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:, timeout: 5).mount("/data", tmpfs, access: :read_write)
     seen = nil
-    outer = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl).mount("/data", tmpfs, access: :read_write) do
+    outer = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:).mount("/data", tmpfs, access: :read_write) do
       seen ||= on_fiber.call(-> { within(1) { rescue_error { inner.eval('File.write("/data/b", "2")') } } })
     end
     outer.eval('File.write("/data/a", "1")')
@@ -106,7 +106,7 @@ class TestE2ERunOnAnotherFiber < Minitest::Test
   end
 
   def pausing_sandbox(gvl)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl).tap do |sandbox|
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:).tap do |sandbox|
       sandbox.bind("Host::Pause", lambda { |tag|
         Fiber.yield
         tag
@@ -116,7 +116,7 @@ class TestE2ERunOnAnotherFiber < Minitest::Test
 
   # A sandbox whose mount's block suspends its fiber as the run writes.
   def parking_holder(tmpfs, gvl)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl).mount("/data", tmpfs, access: :read_write) do |_path, access|
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:).mount("/data", tmpfs, access: :read_write) do |_path, access|
       Fiber.yield(:parked) if access == :read_write
     end
   end

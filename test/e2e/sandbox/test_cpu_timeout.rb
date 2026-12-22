@@ -31,7 +31,7 @@ class TestSandboxCpuTimeout < Minitest::Test
   def test_a_service_and_a_sleep_outlasting_the_cpu_timeout_spend_none_of_it
     cpu_timeout = [napping(0, cpu_timeout: nil).usage.cpu_time * ROOM, CPU_TIMEOUT].max
     nap = cpu_timeout * 0.6
-    execution = napping(nap, cpu_timeout: cpu_timeout)
+    execution = napping(nap, cpu_timeout:)
 
     assert_equal :answered, execution.value,
                  "#eval calling a Service that sleeps #{nap} s and then sleeping as long, under " \
@@ -83,7 +83,7 @@ class TestSandboxCpuTimeout < Minitest::Test
   # The run of a guest that calls a Service sleeping +nap+ seconds, sleeps as
   # long itself, and answers.
   def napping(nap, cpu_timeout:)
-    sandbox = capped(profile: :permissive, cpu_timeout: cpu_timeout)
+    sandbox = capped(profile: :permissive, cpu_timeout:)
     sandbox.bind("Host::Nap", -> { sleep(nap) })
     script = "Host::Nap.call; IO.select(nil, nil, nil, #{nap}); :answered"
     sandbox.eval(script)
@@ -107,10 +107,10 @@ class TestSandboxCpuTimeout < Minitest::Test
   # long from its own call, then the one a run cut short by +cpu_timeout+
   # does. Each run is under the one cap, so no other can end it first.
   def messages_of(timeout, cpu_timeout)
-    waiting = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: timeout)
+    waiting = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout:)
     waiting.bind("Host::Nap", -> { sleep(timeout) })
     [[waiting, "Host::Nap.call; :after", Kobako::TimeoutError],
-     [capped(cpu_timeout: cpu_timeout), "loop {}", Kobako::CpuTimeoutError]].map do |sandbox, script, cap|
+     [capped(cpu_timeout:), "loop {}", Kobako::CpuTimeoutError]].map do |sandbox, script, cap|
       error = assert_raises(Kobako::TimeoutError) { sandbox.eval(script) }
       assert_instance_of cap, error, "#eval of `#{script}` must be cut short by the cap #{cap} names"
       error.message

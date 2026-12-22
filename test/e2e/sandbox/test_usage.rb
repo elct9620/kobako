@@ -104,7 +104,7 @@ class TestSandboxUsage < Minitest::Test
   # @behavior S-062
   def test_memory_limit_trap_caps_memory_peak_at_memory_limit
     memory_limit = 2 << 20 # 2 MiB
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: memory_limit)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit:)
 
     error = assert_raises(Kobako::MemoryLimitError) do
       sandbox.eval('a = []; 200.times { a << ("x" * 100_000) }; nil')

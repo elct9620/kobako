@@ -30,7 +30,7 @@ module NetworkPairs
   # handing back each request line and headers they saw.
   def with_serving_peers(count, &block)
     seen = Queue.new
-    with_peers(->(peer) { serve_status(peer, seen) }, count: count) { |port, mock| yield port, seen, mock }
+    with_peers(->(peer) { serve_status(peer, seen) }, count:) { |port, mock| yield port, seen, mock }
   end
 
   # A peer answering one request with `created` and the body it read,
@@ -44,12 +44,12 @@ module NetworkPairs
   # to a HEAD, handing back each request's line, body, and headers.
   def with_recording_peers(count)
     seen = Queue.new
-    with_peers(->(peer) { record_request(peer, seen) }, count: count) { |port, mock| yield port, seen, mock }
+    with_peers(->(peer) { record_request(peer, seen) }, count:) { |port, mock| yield port, seen, mock }
   end
 
   # +count+ peers each answering one request with +response+, written whole.
   def with_answering_peers(response, count: 1, &block)
-    with_peers(->(peer) { answer_once(peer, response) }, count: count, &block)
+    with_peers(->(peer) { answer_once(peer, response) }, count:, &block)
   end
 
   # The request line and body of each of the next +count+ requests.
@@ -80,7 +80,7 @@ module NetworkPairs
     mock.resolve(SERVER_NAME, to: TLS_ADDRESS)
     seen = Queue.new
     serve = ->(peer) { serve_tls(peer, tls_context(cert, key), seen) }
-    with_peers(serve, at: [TLS_ADDRESS, 443], mock: mock) { |port, _| yield port, seen, mock }
+    with_peers(serve, at: [TLS_ADDRESS, 443], mock:) { |port, _| yield port, seen, mock }
   end
 
   # A Mock pairing +count+ dials to the address and port +at+ names, ADDRESS

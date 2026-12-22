@@ -18,7 +18,7 @@ class TestE2ENetworkHttpEdges < Minitest::Test
       seen << read_head(peer)
       peer.write(response)
       peer.close
-    }, count: count) { |port, mock| yield port, seen, mock }
+    }, count:) { |port, mock| yield port, seen, mock }
   end
 
   CUT_BODY = <<~RUBY
@@ -34,7 +34,7 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   def test_a_response_body_cut_short_reads_as_crubys
     answers = ["content-length: 10\r\n\r\nabc", "transfer-encoding: chunked\r\n\r\n3\r\nabc\r\n"].map do |rest|
       with_answering_peers("HTTP/1.1 200 OK\r\n#{rest}") do |port, mock|
-        http_sandbox(port, network: mock).eval(format(CUT_BODY, port: port)).value
+        http_sandbox(port, network: mock).eval(format(CUT_BODY, port:)).value
       end
     end
 
@@ -66,7 +66,7 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   def test_net_http_verbs_and_setters_answer_as_crubys
     head = "HTTP/1.1 200 OK\r\ncontent-length: 5, 5\r\ncontent-type: text / html\r\n\r\nhello"
     with_repeating_peers(head, 4) do |port, seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(VERBS, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(VERBS, port:)).value
 
       depth = seen.pop.find { |line| line.downcase.start_with?("depth:") }&.split(": ", 2)&.last
 

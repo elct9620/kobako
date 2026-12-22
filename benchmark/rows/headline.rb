@@ -102,7 +102,7 @@ memory = Kobako::Bench::Memory
   "holding-1mib" => ["A 1 MiB less 1 KiB result kept", -> { memory.holding((1024 * 1024) - 1024) }] }
   .each do |name, (title, read)|
   Kobako::Bench.row(
-    id: "headline/h3-memory-#{name}", title: title, unit: "memory added",
+    id: "headline/h3-memory-#{name}", title:, unit: "memory added",
     quantities: { footprint: { reading: :median, unit: :bytes } }, iterations: 1, worker: :alone,
     sandbox: ->(_rate) {}, step: ->(_) { read.call }
   )
@@ -164,7 +164,7 @@ Kobako::Bench.row(
   id: "headline/h4-runaway-loop", title: "A runaway loop past its timeout", unit: "time past the deadline",
   quantities: { overshoot: { reading: :max, unit: :seconds } }, iterations: 10,
   sandbox: ->(_rate) { Kobako::Sandbox.new(sample_rate: 0, timeout: runaway::TIMEOUT) },
-  step: runaway.method(:overshoot), references: { kill: kill }
+  step: runaway.method(:overshoot), references: { kill: }
 )
 
 Kobako::Bench.row(
@@ -180,13 +180,13 @@ Kobako::Bench.row(
     id: "headline/h4-neighbour-#{gvl}", title: "A Code Mode step beside a runaway loop, gvl: :#{gvl}",
     unit: "time per step", quantities: { step: { reading: :median, unit: :seconds } }, iterations: 1,
     sandbox: lambda { |_rate|
-      [workloads.code_mode_sandbox(0, gvl: gvl),
-       Kobako::Sandbox.new(sample_rate: 0, gvl: gvl, timeout: runaway::NEIGHBOUR_TIMEOUT)]
+      [workloads.code_mode_sandbox(0, gvl:),
+       Kobako::Sandbox.new(sample_rate: 0, gvl:, timeout: runaway::NEIGHBOUR_TIMEOUT)]
     },
     step: ->((neighbour, sandbox)) { runaway.neighbour(neighbour, sandbox) },
     references: {
       alone: { title: "The same step with no runaway beside it",
-               work: -> { runaway.neighbour(calm ||= workloads.code_mode_sandbox(0, gvl: gvl)) } }
+               work: -> { runaway.neighbour(calm ||= workloads.code_mode_sandbox(0, gvl:)) } }
     }
   )
 end

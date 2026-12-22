@@ -15,7 +15,7 @@ use std::os::raw::{c_char, c_int, c_long};
 use std::panic::resume_unwind;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use kobako_runtime::sched::{self, Task};
@@ -322,8 +322,7 @@ fn yield_turn(task: &Task) {
 /// quantum CRuby gives each `Thread`, which Ruby 3.4 and later read from
 /// `RUBY_THREAD_TIMESLICE` as the process starts.
 fn quantum() -> Duration {
-    static QUANTUM: OnceLock<Duration> = OnceLock::new();
-    *QUANTUM.get_or_init(|| {
+    static QUANTUM: LazyLock<Duration> = LazyLock::new(|| {
         let reads_timeslice = (
             rb_sys::RUBY_API_VERSION_MAJOR,
             rb_sys::RUBY_API_VERSION_MINOR,
@@ -333,7 +332,8 @@ fn quantum() -> Duration {
             .flatten()
             .and_then(|value| timeslice_ms(&value));
         Duration::from_millis(set.unwrap_or(DEFAULT_QUANTUM_MS).into())
-    })
+    });
+    *QUANTUM
 }
 
 /// CRuby's `thread_default_quantum_ms`.

@@ -47,7 +47,7 @@ class TestE2ENetworkTcpCruby < Minitest::Test
   # @behavior NW-065
   def test_a_tcp_socket_is_an_io_that_select_waits_on
     with_upcase_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(SELECT, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(SELECT, port:)).value
 
       assert_equal [true, true, true, true, true, "PING"], value,
                    "TCPSocket must descend from IPSocket, BasicSocket, and IO with an Integer fileno, and IO.select " \
@@ -66,7 +66,7 @@ class TestE2ENetworkTcpCruby < Minitest::Test
   # @behavior NW-066
   def test_an_ipv6_family_or_literal_raises_eafnosupport
     with_idle_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(IPV6, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(IPV6, port:)).value
 
       assert_equal %i[refused refused], value,
                    "TCPSocket to ::1 and UDPSocket.new(Socket::AF_INET6) must each raise Errno::EAFNOSUPPORT"
@@ -90,7 +90,7 @@ class TestE2ENetworkTcpCruby < Minitest::Test
   # @behavior NW-067
   def test_a_tcp_socket_takes_crubys_call_shapes
     with_upcase_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(SHAPES, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(SHAPES, port:)).value
 
       assert_equal [5, "A|", "B|", "C", :refused, :refused, :refused, :refused], value,
                    "TCPSocket.new with connect_timeout:, write of several strings, gets with a separator, and " \

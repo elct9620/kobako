@@ -21,6 +21,9 @@ Style/StringLiterals:
 Style/StringLiteralsInInterpolation:
   EnforcedStyle: double_quotes
 
+Style/HashSyntax:
+  EnforcedShorthandSyntax: always
+
 # SandboxOptions.new intentionally lists one explicit typed keyword per
 # per-Sandbox option; the count does not apply to this constructor.
 Metrics/ParameterLists:

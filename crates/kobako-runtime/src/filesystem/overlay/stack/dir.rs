@@ -94,11 +94,11 @@ impl OverlayFs {
         let shown_below = ovl_lower_positive(&level, name);
         let upper_holds = self.upper_holds(dentry);
         if upper_whiteouts {
-            self.clear_empty(layer_dir(&level[UPPER])?, name)?;
+            self.clear_empty(layer_dir(&level, UPPER)?, name)?;
         }
         match (shown_below, upper_holds) {
             (true, _) => self.cleanup_and_whiteout(&self.upper_dir(dir)?, name),
-            (false, true) => ovl_cleanup(layer_dir(&level[UPPER])?, name),
+            (false, true) => ovl_cleanup(layer_dir(&level, UPPER)?, name),
             (false, false) => Err(Errno::NotFound),
         }
     }

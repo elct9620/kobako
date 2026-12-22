@@ -39,7 +39,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
     end
     overlay = Kobako::Filesystem::Overlay.new(lower: [layer], upper: Kobako::Filesystem::Tmpfs.new)
     sandbox = lambda do |gvl|
-      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl).mount("/data", overlay, access: :read_write)
+      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:).mount("/data", overlay, access: :read_write)
     end
     maker = Thread.new { sandbox.(:hold).eval('File.write("/data/new", "x"); true').value }
     asking.pop
@@ -64,7 +64,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
       true
     end
     sandbox = lambda do |gvl|
-      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl).mount("/data", tmpfs, access: :read_write, &block)
+      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:).mount("/data", tmpfs, access: :read_write, &block)
     end
     maker = Thread.new { sandbox.(:hold).eval('File.write("/data/new", "x"); true').value }
     asking.pop

@@ -15,7 +15,7 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def setup
     super
     @sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    @sandbox.bind("Rpc::Sink", ->(*args, **kwargs) { @captured = { args: args, kwargs: kwargs } })
+    @sandbox.bind("Rpc::Sink", ->(*args, **kwargs) { @captured = { args:, kwargs: } })
   end
 
   # @behavior T-059

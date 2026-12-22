@@ -107,7 +107,7 @@ class TestObservabilityGuestSpans < Minitest::Test
   # @behavior OB-049
   def test_an_instrument_payload_naming_a_key_kobako_writes_is_refused
     %w[label exception forced dropped_fields kobako.event].each do |key|
-      assert_equal :refused, sampled.eval(format(RESERVED_KEY, key: key)).value,
+      assert_equal :refused, sampled.eval(format(RESERVED_KEY, key:)).value,
                    "a guest's Kobako.instrument with the payload key #{key.inspect} must raise ArgumentError " \
                    "before its block runs"
     end
@@ -131,7 +131,7 @@ class TestObservabilityGuestSpans < Minitest::Test
   # @behavior OB-057
   def test_an_http_request_inside_an_instrument_block_closes_before_the_blocks_span
     with_http_peer do |port, _seen, mock|
-      events = http_sandbox(port, network: mock).eval(format(KEPT_RESPONSE, port: port)).events
+      events = http_sandbox(port, network: mock).eval(format(KEPT_RESPONSE, port:)).events
       order = events.select { |event| event.phase == :exit }.map(&:name) & %w[net:http_request guest:instrument]
 
       assert_equal %w[net:http_request guest:instrument], order,

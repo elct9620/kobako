@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Each descriptor this guest holds, with the opening it stands for.
 static OPEN_DESCRIPTORS: Mutex<BTreeMap<i32, u64>> = Mutex::new(BTreeMap::new());
@@ -20,9 +20,7 @@ static OPEN_DESCRIPTORS: Mutex<BTreeMap<i32, u64>> = Mutex::new(BTreeMap::new())
 static NEXT_OPENING: AtomicU64 = AtomicU64::new(1);
 
 fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Descriptor 0, 1, or 2, which the guest holds for the whole process, as

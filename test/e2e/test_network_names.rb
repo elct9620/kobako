@@ -30,7 +30,7 @@ class TestE2ENetworkNames < Minitest::Test
   # @behavior NW-033
   def test_a_tcp_socket_reaches_a_name_through_its_virtual_address
     with_upcase_server do |port|
-      value = localhost_sandbox(port).eval(format(NAMED_CONNECT, port: port)).value
+      value = localhost_sandbox(port).eval(format(NAMED_CONNECT, port:)).value
 
       assert_equal ["PING", localhost_virtual_address("127.0.0.1")], value,
                    "TCPSocket to a name an endpoint names must reach it and show the virtual address as its peer"
@@ -49,7 +49,7 @@ class TestE2ENetworkNames < Minitest::Test
   def test_a_tcp_socket_tries_each_address_a_name_leads_to_in_turn
     with_upcase_server do |port|
       sandbox = localhost_ipv4_only_sandbox(port, protocol: :tcp)
-      value = sandbox.eval(format(CONNECT_TO_EACH_ADDRESS, port: port)).value
+      value = sandbox.eval(format(CONNECT_TO_EACH_ADDRESS, port:)).value
 
       assert_equal ["PING", localhost_virtual_address("127.0.0.1")], value,
                    "TCPSocket to a name whose first addresses an endpoint refuses must try each in turn and " \
@@ -68,7 +68,7 @@ class TestE2ENetworkNames < Minitest::Test
   def test_a_udp_socket_tries_each_address_a_name_leads_to_in_turn
     with_hello_udp_peer do |port|
       sandbox = localhost_ipv4_only_sandbox(port, protocol: :udp)
-      value = sandbox.eval(format(DATAGRAM_TO_EACH_ADDRESS, port: port)).value
+      value = sandbox.eval(format(DATAGRAM_TO_EACH_ADDRESS, port:)).value
 
       assert_equal ["hello", localhost_virtual_address("127.0.0.1")], value,
                    "UDPSocket#connect to a name whose first addresses an endpoint refuses must stream with the one " \

@@ -66,8 +66,8 @@ module Kobako
         raise ArgumentError, "row #{fields[:id]} reports quantities and cannot be counted" if
           instructions && !quantities.empty?
 
-        new(**fields, references: references(fields[:references]), quantities: quantities,
-                      instructions: instructions, minus: minus(fields))
+        new(**fields, references: references(fields[:references]), quantities:,
+                      instructions:, minus: minus(fields))
       end
 
       # A minus step only reduces a timed row measured beside the others.

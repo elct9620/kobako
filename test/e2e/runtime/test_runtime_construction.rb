@@ -44,7 +44,7 @@ class TestRuntimeConstruction < Minitest::Test
                    "component_unlinkable.wat" => /matching implementation was not found/ }
     unlinkable.to_a.product(%i[permissive hermetic]) do |(artifact, refusal), profile|
       err = assert_raises(Kobako::SetupError) do
-        Kobako::Sandbox.new(wasm_path: TestPaths.fixture(artifact), profile: profile)
+        Kobako::Sandbox.new(wasm_path: TestPaths.fixture(artifact), profile:)
       end
       assert_match(refusal, err.message,
                    "a Sandbox built #{profile} from #{artifact} must link no host import beyond the ones " \

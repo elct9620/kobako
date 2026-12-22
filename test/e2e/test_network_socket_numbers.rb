@@ -31,7 +31,7 @@ class TestE2ENetworkSocketNumbers < Minitest::Test
   def test_a_scripts_socket_numbers_from_the_table_its_files_share
     with_upcase_peer do |tcp, mock|
       sandbox = loopback_sandbox(tcp, network: mock).mount("/data", Kobako::Filesystem::Tmpfs.new, access: :read_write)
-      value = sandbox.eval(format(NUMBERS, tcp: tcp)).value
+      value = sandbox.eval(format(NUMBERS, tcp:)).value
 
       assert_equal [3, %w[IO IO], "PING", true, "kept"], value,
                    "a file's, a TCPSocket's, and a UDPSocket's #fileno must differ, IO.new must wrap each " \

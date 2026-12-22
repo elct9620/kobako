@@ -27,15 +27,15 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   # The Execution of a guest's Net::HTTP#get of +path+ from a peer answering
   # `created`.
   def get(path)
-    with_http_peer { |port, _seen, mock| http_sandbox(port, network: mock).eval(format(GET, port: port, path: path)) }
+    with_http_peer { |port, _seen, mock| http_sandbox(port, network: mock).eval(format(GET, port:, path:)) }
   end
 
   # The Execution of a guest's HTTPS GET of +path+ from a peer ending TLS
   # as SERVER_NAME.
   def get_over_tls(path)
     with_tls_peer do |port, _seen, mock|
-      sandbox = mock_sandbox(mock) { |net| net.endpoint SERVER_NAME, port: port }
-      sandbox.eval(format(HTTPS_GET, name: SERVER_NAME, path: path))
+      sandbox = mock_sandbox(mock) { |net| net.endpoint(SERVER_NAME, port:) }
+      sandbox.eval(format(HTTPS_GET, name: SERVER_NAME, path:))
     end
   end
 
@@ -49,8 +49,8 @@ class TestObservabilityOpenTelemetryConventions < Minitest::Test
   def connect_to_localhost
     with_idle_peer do |port, mock|
       mock.resolve("localhost", to: ADDRESS)
-      sandbox = mock_sandbox(mock) { |net| net.endpoint "localhost", port: port, protocol: :tcp, addresses: [:local] }
-      sandbox.eval(format(CONNECT, address: LOCALHOST, port: port))
+      sandbox = mock_sandbox(mock) { |net| net.endpoint "localhost", port:, protocol: :tcp, addresses: [:local] }
+      sandbox.eval(format(CONNECT, address: LOCALHOST, port:))
     end
   end
 

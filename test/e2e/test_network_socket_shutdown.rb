@@ -62,7 +62,7 @@ class TestE2ENetworkSocketShutdown < Minitest::Test
   # @behavior NW-136
   def test_a_script_shuts_a_tcp_sockets_sides_as_crubys
     with_lingering_peers(6) do |tcp, mock|
-      value = loopback_sandbox(tcp, network: mock).eval(format(TCP_SIDES, tcp: tcp)).value
+      value = loopback_sandbox(tcp, network: mock).eval(format(TCP_SIDES, tcp:)).value
 
       assert_equal TCP_ANSWERS, value,
                    "TCPSocket#shutdown must answer 0 for each name and number CRuby takes and raise as CRuby's for " \
@@ -97,7 +97,7 @@ class TestE2ENetworkSocketShutdown < Minitest::Test
   # @behavior NW-137
   def test_a_script_shuts_a_udp_sockets_sending_side
     with_quiet_udp_peer do |udp|
-      value = udp_sandbox(udp).eval(format(UDP_SIDES, tcp: 0, udp: udp)).value
+      value = udp_sandbox(udp).eval(format(UDP_SIDES, tcp: 0, udp:)).value
 
       assert_equal UDP_SIDES_OUTCOMES, value,
                    "UDPSocket#shutdown before #connect must raise Errno::ENOTCONN yet keep the side it names shut, " \
@@ -114,6 +114,6 @@ class TestE2ENetworkSocketShutdown < Minitest::Test
       peer.write("a\nb")
       peer.read
       peer.close
-    }, count: count, &block)
+    }, count:, &block)
   end
 end

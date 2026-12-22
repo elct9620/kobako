@@ -223,7 +223,7 @@ module Workload
     # Exchange +token+ for a client token of +role+: its value and how many
     # seconds it lasts. Raises when OpenBao refuses the identity.
     def login(role, token)
-      reply = request(:post, "auth/jwt/login", { role: role, jwt: token })
+      reply = request(:post, "auth/jwt/login", { role:, jwt: token })
       auth = reply["auth"] or raise "OpenBao refused role #{role}: #{reply["errors"]&.join("; ")}"
       [auth["client_token"], auth["lease_duration"]]
     end
@@ -277,7 +277,7 @@ module Workload
     # leave one behind for every run. The +sub+ still has to match.
     def role(name, bound_claims, policy)
       admin(:post, "auth/jwt/role/#{name}", role_type: "jwt", user_claim: "tenant", bound_audiences: ["openbao"],
-                                            bound_claims_type: "glob", bound_claims: bound_claims,
+                                            bound_claims_type: "glob", bound_claims:,
                                             claim_mappings: { "tenant" => "tenant" }, token_policies: [policy],
                                             token_ttl: "5m")
     end

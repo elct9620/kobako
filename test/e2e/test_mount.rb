@@ -16,7 +16,7 @@ class TestE2EMount < Minitest::Test
 
   # What +script+ answers with +filesystem+ mounted at +/data+.
   def run_beneath(filesystem, script, access: :read)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem, access: access).eval(script).value
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem, access:).eval(script).value
   end
 
   # @behavior MT-001

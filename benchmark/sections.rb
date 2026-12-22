@@ -63,13 +63,13 @@ module Kobako
 
       module_function
 
-      def cell(row, source = nil, quantity = nil) = Cell.new(row: row, source: source, quantity: quantity)
+      def cell(row, source = nil, quantity = nil) = Cell.new(row:, source:, quantity:)
 
       # A table of one column, +column+ naming kobako's +quantity+, a line
       # for each label of +entries+ mapped to its row id, or to a Cell
       # reading another quantity; +corner+ names what the lines vary in.
       def list(text, corner, column, entries, quantity = TIME)
-        Matrix.new(heading: nil, text: text, corner: corner, columns: { column => quantity },
+        Matrix.new(heading: nil, text:, corner:, columns: { column => quantity },
                    rows: entries.transform_values { |id| { column => id.is_a?(Cell) ? id : cell(id) } }, notes: [])
       end
 
@@ -77,17 +77,17 @@ module Kobako
       # mapped to the keys the block turns into a row id, or +nil+ where
       # nothing was measured; every cell reads kobako's +quantity+.
       def grid(text, corner, lines, columns, quantity = TIME)
-        Matrix.new(heading: nil, text: text, corner: corner, columns: columns.transform_values { quantity },
+        Matrix.new(heading: nil, text:, corner:, columns: columns.transform_values { quantity },
                    rows: lines.transform_values do |line|
                      columns.transform_values { |column| (id = yield(line, column)) && cell(id) }.compact
                    end,
                    notes: [])
       end
 
-      def figure(row, source = nil, quantity = TIME) = Figure.new(row: row, source: source, quantity: quantity)
+      def figure(row, source = nil, quantity = TIME) = Figure.new(row:, source:, quantity:)
 
       def overhead(workload, row, reference = "CRuby", quantity = TIME, against: "CRuby")
-        Overhead.new(workload: workload, row: row, reference: reference, quantity: quantity, against: against)
+        Overhead.new(workload:, row:, reference:, quantity:, against:)
       end
 
       # +count+ waiting sessions' +quantity+ beside as many forked children.

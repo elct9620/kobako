@@ -38,7 +38,7 @@ class TestE2ERunAsEval < Minitest::Test
     { timeout: [Kobako::TimeoutError, "Worker = ->(*_) { loop {} }"],
       memory_limit: [Kobako::MemoryLimitError, "Worker = ->(*_) { 'a' * 1_000_000 }"] }.each do |cap, (error, code)|
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: 0.05, memory_limit: 1 << 20)
-      sandbox.preload(code: code, name: :Worker)
+      sandbox.preload(code:, name: :Worker)
 
       assert_raises(error, "#{cap} must bound an entrypoint run through #run as it bounds an evaluation") do
         sandbox.run(:Worker)
@@ -67,7 +67,7 @@ class TestE2ERunAsEval < Minitest::Test
   def test_a_module_or_instance_answering_call_is_an_entrypoint
     ENTRYPOINTS.each do |shape, code|
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-      sandbox.preload(code: code, name: :Worker)
+      sandbox.preload(code:, name: :Worker)
 
       assert_equal shape, sandbox.run(:Worker).value,
                    "a #{shape} answering call must be as valid a #run entrypoint as a Proc or a class"

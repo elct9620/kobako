@@ -45,9 +45,9 @@ pub struct Kiocb {
     /// Whether everything a write changed is durable before it answers, as
     /// `IOCB_SYNC` asks along with `IOCB_DSYNC`.
     pub sync: bool,
-    /// Whether a call that would wait answers EAGAIN instead, as `pipe_read`
-    /// reads the file's `O_NONBLOCK` through `ki_filp`.
-    pub nonblock: bool,
+    /// Whether a call that would wait answers EAGAIN instead, as
+    /// `IOCB_NOWAIT` asks.
+    pub nowait: bool,
 }
 
 impl Kiocb {
@@ -58,7 +58,7 @@ impl Kiocb {
             append: false,
             dsync: false,
             sync: false,
-            nonblock: false,
+            nowait: false,
         }
     }
 
@@ -140,12 +140,6 @@ pub trait FileOperations: Any + Send + Sync {
     /// implementing `iterate_shared` answers true here too.
     fn has_iterate_shared(&self) -> bool {
         false
-    }
-
-    /// Reserve `len` bytes from `offset`, as `f_op->fallocate` does. A file
-    /// without it refuses as Linux's `vfs_fallocate` refuses one without it.
-    fn fallocate(&mut self, _offset: u64, _len: u64) -> Result<(), Errno> {
-        Err(Errno::Unsupported)
     }
 
     /// What a call would find ready on this end, opened for `mode`, as
@@ -342,9 +336,6 @@ pub struct File {
     mode: FMode,
     /// Whether each write lands at the end, as `O_APPEND` in `f_flags`.
     append: bool,
-    /// Whether it asked not to wait, as `O_NONBLOCK` in `f_flags`. No file
-    /// here waits, so it only reports back.
-    nonblock: bool,
     /// Whether what each write needs read back is durable before it answers, as
     /// `O_DSYNC` in `f_flags`.
     dsync: bool,
@@ -428,7 +419,6 @@ impl File {
             ops,
             mode,
             append: how.append,
-            nonblock: how.nonblock,
             dsync: how.dsync,
             sync: how.sync,
             pos: 0,
@@ -503,16 +493,6 @@ impl File {
         self.mode.contains(FMode::PATH)
     }
 
-    /// Whether each write lands at the end.
-    pub fn is_append(&self) -> bool {
-        self.append
-    }
-
-    /// Whether it asked not to wait.
-    pub fn is_nonblock(&self) -> bool {
-        self.nonblock
-    }
-
     /// Whether what each write needs read back is durable before it answers.
     pub fn is_dsync(&self) -> bool {
         self.dsync
@@ -521,13 +501,6 @@ impl File {
     /// Whether everything each write changed is durable before it answers.
     pub fn is_sync(&self) -> bool {
         self.sync
-    }
-
-    /// Change the flags an open file may change, as `fcntl`'s `setfl` takes
-    /// only `SETFL_MASK`.
-    pub fn setfl(&mut self, append: bool, nonblock: bool) {
-        self.append = append;
-        self.nonblock = nonblock;
     }
 
     /// Move its position, answering where it now stands, as `vfs_llseek` refuses
@@ -555,27 +528,6 @@ impl File {
         }
     }
 
-    /// Reserve `len` bytes from `offset`, as `vfs_fallocate` refuses in this
-    /// order before it asks `f_op->fallocate`: what the call asks, the open's
-    /// mode, a FIFO, a directory, and then anything but a regular file or a
-    /// block device.
-    pub fn fallocate(&mut self, offset: u64, len: u64) -> Result<(), Errno> {
-        if offset > OFFSET_MAX || len == 0 || len > OFFSET_MAX {
-            return Err(Errno::InvalidInput);
-        }
-        self.may_write()?;
-        match self.file_type() {
-            FileType::Fifo => return Err(Errno::NotSeekable),
-            FileType::Dir => return Err(Errno::IsADirectory),
-            FileType::RegFile | FileType::Blkdev => {}
-            _ => return Err(Errno::NoSuchDevice),
-        }
-        if offset + len > OFFSET_MAX {
-            return Err(Errno::FileTooLarge);
-        }
-        self.ops.fallocate(offset, len)
-    }
-
     /// What a call would find ready, as `vfs_poll` asks `f_op->poll`,
     /// registering on `table` for a poll that will sleep.
     pub fn poll(&self, table: Option<&mut PollTable>) -> PollMask {
@@ -588,13 +540,12 @@ impl File {
     }
 
     /// A call landing at `pos`, at the end where it was opened to append, and
-    /// asking the sync and the waits it was opened for, as `init_sync_kiocb`
+    /// asking the sync it was opened for, as `init_sync_kiocb`
     /// takes `IOCB_APPEND`, `IOCB_DSYNC`, and `IOCB_SYNC` from `f_flags`.
     fn kiocb(&self, pos: u64) -> Kiocb {
         let iocb = Kiocb {
             dsync: self.dsync,
             sync: self.sync,
-            nonblock: self.nonblock,
             ..Kiocb::new(pos)
         };
         if self.append {
@@ -675,8 +626,7 @@ impl File {
     }
 
     /// Read as `read` does, but answer EAGAIN where it would wait, as
-    /// `preadv2` with `RWF_NOWAIT` asks through `IOCB_NOWAIT`, whatever the
-    /// file's own `O_NONBLOCK`.
+    /// `preadv2` with `RWF_NOWAIT` asks through `IOCB_NOWAIT`.
     pub fn read_nowait(&mut self, buf: &mut [u8]) -> Result<usize, Errno> {
         self.read_iocb(buf, true)
     }
@@ -686,7 +636,7 @@ impl File {
         let ppos = self.file_ppos();
         self.rw_verify_area(ppos, buf.len())?;
         let mut iocb = self.kiocb(ppos.unwrap_or(0));
-        iocb.nonblock |= nowait;
+        iocb.nowait = nowait;
         let count = buf.len().min(MAX_RW_COUNT);
         let read = self.ops.read_iter(&mut iocb, &mut buf[..count])?;
         if ppos.is_some() {
@@ -816,7 +766,6 @@ mod tests {
     use super::super::kern_path::filp_open;
     use super::super::vfs_fstatat;
     use super::*;
-    use crate::filesystem::{create_pipe_files, PipeInodeInfo};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::filesystem::{Filesystem, InodeOperations, Lookup, Overlay, Tmpfs};
@@ -1808,11 +1757,11 @@ mod tests {
         );
     }
 
-    // Linux's answer in a container: `F_GETFL` reports `O_NONBLOCK` and
-    // `O_SYNC` on a directory opened with them.
+    // Linux's answer in a container: `F_GETFL` reports `O_SYNC` on a directory
+    // opened with it.
     // @behavior RT-210
     #[test]
-    fn a_directory_opened_with_flags_reports_them() {
+    fn a_directory_opened_to_sync_reports_it() {
         let tmpfs: Arc<Tmpfs> = Arc::new([("dir/a", "x")].into_iter().collect());
         let mount = Mount::new(
             "/data",
@@ -1822,17 +1771,14 @@ mod tests {
         .expect("/data is a guest path");
         let how = OpenHow {
             read: true,
-            nonblock: true,
             sync: true,
             ..OpenHow::default()
         };
         let dir = filp_open(&Arc::default(), &Path::root(mount.mnt()), "dir", &how)
             .unwrap_or_else(|_| panic!("the directory must open"));
-        assert_eq!(
-            (dir.is_nonblock(), dir.is_sync()),
-            (true, true),
-            "File::nonblock and File::sync on a directory do_file_open opened with both must \
-             report them, as F_GETFL does"
+        assert!(
+            dir.is_sync(),
+            "File::is_sync on a directory opened to sync must report it, as F_GETFL does"
         );
     }
 
@@ -1856,7 +1802,6 @@ mod tests {
                 dir.write(b"xy"),
                 dir.pwrite(b"xy", 0),
                 dir.truncate(0),
-                dir.fallocate(0, 1),
                 dir.fsync(false),
                 dir.fadvise(0, 0),
             ),
@@ -1866,12 +1811,11 @@ mod tests {
                 Err(Errno::BadDescriptor),
                 Err(Errno::BadDescriptor),
                 Err(Errno::InvalidInput),
-                Err(Errno::BadDescriptor),
                 Ok(()),
                 Ok(()),
             ),
             "File calls on a directory must answer as Linux answers one open to read: EISDIR to \
-             read, EBADF to write or allocate, EINVAL to truncate, and success to sync or advise"
+             read, EBADF to write, EINVAL to truncate, and success to sync or advise"
         );
     }
 
@@ -1900,43 +1844,6 @@ mod tests {
             (Err(Errno::NotSeekable), Err(Errno::NotSeekable)),
             "File::pread and File::pwrite on a file alloc_file_pseudo made must answer ESPIPE, \
              as file_init_path gives no FMODE_PREAD or FMODE_PWRITE"
-        );
-    }
-
-    // @behavior RT-181
-    #[test]
-    fn an_allocation_refuses_in_linuxs_order() {
-        struct LacksOperations;
-        impl FileOperations for LacksOperations {}
-        let (_, mut pipe) = create_pipe_files(&PipeInodeInfo::new(1), &Arc::default());
-        let how = OpenHow {
-            write: true,
-            ..OpenHow::default()
-        };
-        let path = open(false, true).path().clone();
-        assert_eq!(
-            (
-                open(true, false).fallocate(0, 0),
-                open(true, false).fallocate(0, 1),
-                File::new(
-                    path,
-                    Box::new(LacksOperations),
-                    FMode::of(&how),
-                    &how,
-                    &Arc::default(),
-                    Vec::new()
-                )
-                .fallocate(0, 1),
-                pipe.fallocate(0, 1),
-            ),
-            (
-                Err(Errno::InvalidInput),
-                Err(Errno::BadDescriptor),
-                Err(Errno::Unsupported),
-                Err(Errno::NotSeekable),
-            ),
-            "File::fallocate must answer an empty range EINVAL, a file not open to write EBADF, \
-             a file without fallocate ENOTSUP, and a pipe ESPIPE, as vfs_fallocate does"
         );
     }
 

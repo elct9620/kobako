@@ -27,7 +27,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   def recording_stat(nlink:)
     time = Time.at(1000, 500, :nsec)
-    RecordingStat.new(directory: false, size: 5, ino: 42, nlink: nlink, atime: time, mtime: time, ctime: time)
+    RecordingStat.new(directory: false, size: 5, ino: 42, nlink:, atime: time, mtime: time, ctime: time)
   end
 
   def setup
@@ -36,7 +36,7 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   end
 
   def fields(filesystem, profile:)
-    Fields.from(Kobako::Sandbox.new(wasm_path: FIXTURE, profile: profile).mount("/", filesystem).eval("").value)
+    Fields.from(Kobako::Sandbox.new(wasm_path: FIXTURE, profile:).mount("/", filesystem).eval("").value)
   end
 
   def bare_file = StringIO.new(+"hello")

@@ -24,7 +24,7 @@ module KobakoRustCoverage
     json, status = Open3.capture2(env, "cargo", "llvm-cov", "--manifest-path", manifest, "--workspace", "--json")
     abort "#{task}: cargo llvm-cov failed" unless status.success?
 
-    puts KobakoReport.banner("#{task} — #{scope} line coverage, files below 100%", reads_as: reads_as)
+    puts KobakoReport.banner("#{task} — #{scope} line coverage, files below 100%", reads_as:)
     puts table(json, root: KobakoWasm::ROOT)
   end
 

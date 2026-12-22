@@ -18,7 +18,7 @@ class TestE2EYieldForeignFiber < Minitest::Test
   # @behavior T-290
   def test_a_block_run_on_another_thread_refuses
     %i[hold release].each do |gvl|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:)
       sandbox.bind("Probe::Runs", ->(&block) { refusal { quiet_thread { block.call }.value } })
 
       assert_equal ["ThreadError", false], sandbox.eval(GUEST).value,

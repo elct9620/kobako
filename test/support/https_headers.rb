@@ -20,7 +20,7 @@ module HttpsHeaders
   # +path+ with +headers+, through the Sandbox the block builds on a Mock.
   def sent_through(path, headers)
     seen = nil
-    script = format(REQUEST, name: SERVER_NAME, path: path, headers: headers)
+    script = format(REQUEST, name: SERVER_NAME, path:, headers:)
     code = with_tls_peer do |_, peer_saw, mock|
       seen = peer_saw
       yield(mock).eval(script).value

@@ -60,7 +60,7 @@ class TestE2ENetworkHttpUri < Minitest::Test
   # @behavior NW-265
   def test_net_http_takes_a_uri_as_crubys
     with_recording_peers(9) do |port, seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(URI_FORMS, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(URI_FORMS, port:)).value
 
       assert_equal [answers(port), SENT, true], [value, *sent_with_authorization(seen)],
                    "Net::HTTP.get, get_response, post, put, post_form, a request built from a URI, and a " \

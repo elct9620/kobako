@@ -39,7 +39,7 @@ class TestE2ENetworkHttpDest < Minitest::Test
   # @behavior NW-192
   def test_a_response_body_goes_to_a_destination_as_net_https
     with_answering_peers(HELLO, count: 5) do |port, mock|
-      value = http_sandbox(port, network: mock).eval(format(DESTS, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(DESTS, port:)).value
 
       assert_equal ["<hello", true, "hello", "hello", ["IOError", "Net::HTTPOK#read_body called twice"],
                     [nil, "x"], ["ArgumentError", "both arg and block given for HTTP method"],

@@ -29,13 +29,13 @@ class TestE2ENetworkTcp < Minitest::Test
 
   # What CONNECT answers in +sandbox+ to +port+.
   def connect_from(sandbox, port)
-    sandbox.eval(format(CONNECT, port: port)).value
+    sandbox.eval(format(CONNECT, port:)).value
   end
 
   # @behavior NW-016
   def test_a_tcp_socket_reaches_a_loopback_server_an_endpoint_names
     with_upcase_server do |port|
-      value = loopback_sandbox(port).eval(format(PING, port: port)).value
+      value = loopback_sandbox(port).eval(format(PING, port:)).value
 
       assert_equal "PING", value,
                    "TCPSocket to a loopback server an endpoint names must send and read back its bytes"
@@ -87,7 +87,7 @@ class TestE2ENetworkTcp < Minitest::Test
     with_idle_peer do |port, mock|
       assert_raises(Interrupt,
                     "an Interrupt from a connect? policy through Sandbox#eval must raise in the Host App") do
-        interrupting_sandbox(port, mock).eval(format(RESCUING_CONNECT, port: port))
+        interrupting_sandbox(port, mock).eval(format(RESCUING_CONNECT, port:))
       end
       assert_empty mock.dialed_addresses,
                    "an Interrupt from a connect? policy through Sandbox#eval must end the run before its next connect"
@@ -107,9 +107,9 @@ class TestE2ENetworkTcp < Minitest::Test
   def test_an_entry_connect_policy_is_handed_the_connection_the_guest_named
     recorder = RecordsConnections.new
     with_upcase_peer do |port, mock|
-      loopback_sandbox(port, network: mock).egress(:audit, recorder).eval(format(PING, port: port))
+      loopback_sandbox(port, network: mock).egress(:audit, recorder).eval(format(PING, port:))
 
-      assert_equal [Kobako::Egress::Connection.new(host: "127.0.0.1", port: port, protocol: :tcp)],
+      assert_equal [Kobako::Egress::Connection.new(host: "127.0.0.1", port:, protocol: :tcp)],
                    recorder.seen,
                    "an entry's connect? must be handed a Connection naming the host, port, and :tcp the guest named"
     end

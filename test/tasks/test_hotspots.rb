@@ -75,7 +75,7 @@ class KobakoHotspotsTest < Minitest::Test
     churn = { "lib/a.rb" => 2, "lib/b.rb" => 1 }
     sizes = { "lib/a.rb" => 10, "lib/b.rb" => 10 }
 
-    assert_equal 1, Hotspots.rows(churn: churn, sizes: sizes, fan_in: {}, limit: 1).size,
+    assert_equal 1, Hotspots.rows(churn:, sizes:, fan_in: {}, limit: 1).size,
                  "scored rows through rows must cut to the requested limit"
   end
 
@@ -86,7 +86,7 @@ class KobakoHotspotsTest < Minitest::Test
     churn = { "lib/a.rb" => 10, "lib/b.rb" => 2, "lib/gone.rb" => 99 }
     sizes = { "lib/a.rb" => 10, "lib/b.rb" => 500 }
 
-    assert_equal 2, Hotspots.scored_total(churn: churn, sizes: sizes),
+    assert_equal 2, Hotspots.scored_total(churn:, sizes:),
                  "scored_total counts only churned files that still have a size, matching the ranking"
   end
 

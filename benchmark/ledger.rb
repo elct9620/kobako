@@ -50,7 +50,7 @@ module Kobako
       # its text, as the README's parts are.
       def readings(rows, previous)
         Sections::READINGS.filter_map do |group|
-          Body.part(group.heading, group.text, group.tables, rows, previous: previous)
+          Body.part(group.heading, group.text, group.tables, rows, previous:)
         end
       end
 

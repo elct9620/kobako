@@ -320,7 +320,11 @@ mod tests {
         let mut standing = None;
         let answer = do_poll(end_after(Duration::from_millis(20)), |table| {
             match table {
-                Some(table) => (0..2000).for_each(|_| poll_wait(&queue, Some(&mut *table))),
+                Some(table) => {
+                    for _ in 0..2000 {
+                        poll_wait(&queue, Some(&mut *table));
+                    }
+                }
                 None => standing = Some(queue.waiters().len()),
             }
             None::<()>

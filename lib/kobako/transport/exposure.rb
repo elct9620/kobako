@@ -24,7 +24,7 @@ module Kobako
       def self.of(object, surfaces = {})
         klass = Reflection::CLASS_OF.bind_call(object)
         names = narrows_itself?(object, klass) ? nil : resolve_default_names(object, klass, surfaces)
-        new(object: object, names: names)
+        new(object:, names:)
       end
 
       # The class of +object+ when no reference may stand for it, as its

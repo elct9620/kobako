@@ -29,7 +29,7 @@ class TestSandboxValueBudget < Minitest::Test
   # @behavior S-204
   def test_an_answer_past_the_value_budget_fails_whatever_the_memory_cap
     refusals = [64 << 20, nil].map do |memory_limit|
-      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: memory_limit)
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit:)
       assert_raises(Kobako::SandboxError) { sandbox.eval(PAST_BUDGET) }.detailed_message
     end
 

@@ -34,7 +34,7 @@ class TestE2ENetworkHttps < Minitest::Test
   def test_tls_to_a_server_speaking_clear_raises_ssl_error
     with_peers(method(:answer_in_clear)) do |port, mock|
       assert_equal ["OpenSSL::SSL::SSLError", true],
-                   http_sandbox(port, network: mock).eval(format(TLS_REQUEST, port: port)).value,
+                   http_sandbox(port, network: mock).eval(format(TLS_REQUEST, port:)).value,
                    "Net::HTTP with use_ssl to a server speaking clear must raise OpenSSL::SSL::SSLError"
     end
   end
@@ -60,7 +60,7 @@ class TestE2ENetworkHttps < Minitest::Test
   # @behavior NW-225
   def test_a_handshake_the_server_ends_raises_eof_error
     with_peers(method(:close_after_hello)) do |port, mock|
-      assert_equal "EOFError", http_sandbox(port, network: mock).eval(format(HANDSHAKE_REQUEST, port: port)).value,
+      assert_equal "EOFError", http_sandbox(port, network: mock).eval(format(HANDSHAKE_REQUEST, port:)).value,
                    "Net::HTTP with use_ssl to a server that closes before answering the handshake must raise " \
                    "EOFError, as WASI names no handshake apart from the response"
     end

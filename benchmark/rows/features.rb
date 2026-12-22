@@ -56,7 +56,7 @@ full = { "regexp-k20" => ["Matching a Regexp", "time per match", features::MATCH
          "json-parse-k20" => ["Parsing JSON", "time per document", features::PARSE] }
 full.each do |name, (title, unit, script)|
   Kobako::Bench.row(
-    id: "features/#{name}", title: title, unit: unit,
+    id: "features/#{name}", title:, unit:,
     sandbox: ->(rate) { features.full_sandbox(rate) }, step: ->(sandbox) { sandbox.eval(script) },
     minus: { step: ->(sandbox) { sandbox.eval("nil") } }, per: 20,
     references: { CRuby: workloads.cruby(script, "CRuby running the same script, less an empty one") }

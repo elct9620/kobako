@@ -43,7 +43,7 @@ class TestE2ENetworkUdpFlags < Minitest::Test
   # @behavior NW-183
   def test_a_send_names_its_peer_by_sockaddr_or_addrinfo
     with_hello_udp_peer do |port|
-      value = udp_sandbox(port).eval(format(SEND_DESTS, port: port)).value
+      value = udp_sandbox(port).eval(format(SEND_DESTS, port:)).value
 
       assert_equal [1, 1, "Errno::EACCES", "TypeError", "TypeError"], value,
                    "UDPSocket#send naming the peer by a sockaddr String or an Addrinfo must send, as CRuby's " \
@@ -55,7 +55,7 @@ class TestE2ENetworkUdpFlags < Minitest::Test
   # @behavior NW-176
   def test_a_send_flag_wasi_cannot_carry_raises
     with_upcase_udp_peer do |port|
-      value = udp_sandbox(port).eval(format(SEND_FLAGS, port: port)).value
+      value = udp_sandbox(port).eval(format(SEND_FLAGS, port:)).value
 
       assert_equal [1, "Errno::ENOTSUP", "TypeError"], value,
                    "UDPSocket#send with MSG_DONTWAIT's 64 must send, as CRuby's does, while MSG_OOB's 1 raises " \

@@ -4,7 +4,7 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use super::{
@@ -293,9 +293,7 @@ impl Dir {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What stands at `name` in this directory.
@@ -310,10 +308,7 @@ impl Dir {
     /// Hand `dirs` every directory this one holds, leaving it holding
     /// nothing.
     fn take_directories(&mut self, dirs: &mut Vec<Arc<Dir>>) {
-        let state = self
-            .state
-            .get_mut()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
         for (_, node) in std::mem::take(&mut state.entries) {
             if let Node::Directory(dir) = node {
                 dirs.push(dir);
@@ -675,10 +670,9 @@ impl Tmpfs {
 
     /// Put `node` at the name `dentry` carries and record it there, as
     /// `shmem_mknod` calls `d_make_persistent`.
-    fn make(&self, dentry: &Dentry, node: Node) -> Result<(), Errno> {
+    fn make(&self, dentry: &Dentry, node: Node) {
         self.dir.state().insert(&dentry.name(), node.clone());
         dentry.add(Some(self.inode_of(node)));
-        Ok(())
     }
 }
 
@@ -721,7 +715,8 @@ impl InodeOperations for Tmpfs {
 
     fn create(&self, dentry: &Dentry) -> Result<(), Errno> {
         let data = Content::create(&self.tree)?;
-        self.make(dentry, Node::File(data))
+        self.make(dentry, Node::File(data));
+        Ok(())
     }
 
     fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
@@ -733,7 +728,8 @@ impl InodeOperations for Tmpfs {
 
     fn mkdir(&self, dentry: &Dentry) -> Result<(), Errno> {
         self.tree.space.inodes.take(1)?;
-        self.make(dentry, Node::Directory(self.new_directory()))
+        self.make(dentry, Node::Directory(self.new_directory()));
+        Ok(())
     }
 
     /// The VFS found a directory at the name, as `shmem_rmdir` leaves it to,
@@ -891,7 +887,7 @@ impl InodeOperations for TmpfsWhiteout {
 }
 
 fn lock(data: &Mutex<Content>) -> MutexGuard<'_, Content> {
-    data.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    data.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn write(data: &mut Content, buf: &[u8], start: usize) -> Result<usize, Errno> {
@@ -953,19 +949,6 @@ impl FileOperations for TmpfsFile {
     /// Nothing outlives the Tmpfs, so there is nothing to flush, as shmem's
     /// `noop_fsync`.
     fn fsync(&mut self, _datasync: bool) -> Result<(), Errno> {
-        Ok(())
-    }
-
-    /// Grow the file to where the room ends, as `shmem_fallocate` moves `i_size`
-    /// past it. A Tmpfs holds every byte up to its end, so the room is taken from
-    /// its size or refused as out of space.
-    fn fallocate(&mut self, offset: u64, len: u64) -> Result<(), Errno> {
-        let end = usize::try_from(offset + len).map_err(|_| Errno::StorageFull)?;
-        let mut data = lock(&self.data);
-        if data.bytes.len() < end {
-            data.resize(end)?;
-        }
-        data.times.touch();
         Ok(())
     }
 }

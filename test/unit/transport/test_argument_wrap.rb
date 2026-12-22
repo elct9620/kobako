@@ -49,7 +49,7 @@ class TestTransportArgumentWrap < Minitest::Test
   def test_hash_values_are_walked_keys_pass_through
     env = Object.new
 
-    wrapped = ArgumentWrap.wrap({ env: env, name: "App" }, @table)
+    wrapped = ArgumentWrap.wrap({ env:, name: "App" }, @table)
 
     assert_kind_of Kobako::Handle, wrapped[:env]
     assert_equal "App", wrapped[:name]

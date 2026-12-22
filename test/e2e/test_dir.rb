@@ -51,7 +51,7 @@ class TestE2EDir < Minitest::Test
 
   def sandbox(access: :read_write)
     filesystem = Kobako::Filesystem::Tmpfs.new("f" => "hello", "d/x" => "1", "d/y" => "2")
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", filesystem, access: access)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/m", filesystem, access:)
   end
 
   # @behavior FL-050

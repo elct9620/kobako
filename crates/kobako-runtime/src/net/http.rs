@@ -443,7 +443,6 @@ impl RequestBody {
     pub fn alloc_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             write: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(RequestBodyFile(self.clone())), &how, cred)
@@ -957,7 +956,6 @@ impl Exchange {
     pub fn alloc_response_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             read: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(ResponseFile(self.clone())), &how, cred)
@@ -968,7 +966,6 @@ impl Exchange {
     pub fn alloc_body_file(self: &Arc<Self>, cred: &Arc<Cred>) -> File {
         let how = OpenHow {
             read: true,
-            nonblock: true,
             ..OpenHow::default()
         };
         anon_inode_getfile(Box::new(BodyFile(self.clone())), &how, cred)
@@ -1589,9 +1586,9 @@ mod tests {
     /// A network whose one entry holds `endpoints`.
     fn network(endpoints: Vec<Endpoint>) -> Invocation {
         let mut entry = Builder::default();
-        endpoints.into_iter().for_each(|endpoint| {
+        for endpoint in endpoints {
             entry.endpoint(endpoint);
-        });
+        }
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         Invocation::for_egress(
             &egress,
@@ -1604,9 +1601,9 @@ mod tests {
     /// each dial it is asked for, so a request sending nothing dials nothing.
     fn counting_network(endpoints: Vec<Endpoint>) -> (Invocation, Arc<CountsDials>) {
         let mut entry = Builder::default();
-        endpoints.into_iter().for_each(|endpoint| {
+        for endpoint in endpoints {
             entry.endpoint(endpoint);
-        });
+        }
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
         let outbound = Arc::new(HyperOutbound::through(&HostInet));

@@ -226,7 +226,9 @@ fn push_literal(out: &mut String, c: char) {
 }
 
 fn push_fold(out: &mut String, folded: &str) {
-    folded.chars().for_each(|c| push_literal(out, c));
+    for c in folded.chars() {
+        push_literal(out, c);
+    }
 }
 
 /// The characters whose fold is `folded`, as a class.

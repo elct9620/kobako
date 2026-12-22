@@ -165,9 +165,9 @@ pub(crate) fn resolving_network(
     stack: Arc<ResolvesNames>,
 ) -> Invocation {
     let mut entry = Builder::default();
-    endpoints.into_iter().for_each(|endpoint| {
+    for endpoint in endpoints {
         entry.endpoint(endpoint);
-    });
+    }
     entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
     let egress = Egress::new("names", Arc::new(entry)).unwrap();
     Invocation::for_egress(&egress, stack, Arc::new(HyperOutbound::through(&HostInet)))

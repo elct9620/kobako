@@ -20,7 +20,7 @@ module Kobako
     undef_method :with
 
     def self.restore(id) # :nodoc:
-      allocate.tap { |handle| handle.send(:initialize, id: id) }
+      allocate.tap { |handle| handle.send(:initialize, id:) }
     end
   end
 end

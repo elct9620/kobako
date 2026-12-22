@@ -53,7 +53,7 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
   # @behavior OB-073
   def test_a_response_of_404_marks_its_span_as_an_error_by_its_status
     with_answering_peers(NOT_FOUND) do |port, mock|
-      span = export_span(http_sandbox(port, network: mock).eval(format(GET, port: port, path: "/missing")), "GET")
+      span = export_span(http_sandbox(port, network: mock).eval(format(GET, port:, path: "/missing")), "GET")
 
       assert_equal [OpenTelemetry::Trace::Status::ERROR, "", "404", []],
                    [span&.status&.code, span&.status&.description, span&.attributes&.fetch("error.type", nil),
@@ -77,7 +77,7 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
   def test_a_request_the_run_cuts_off_carries_its_status_without_failing
     with_stalled_body_peer do |port, mock|
       error = assert_raises(Kobako::TimeoutError) do
-        http_sandbox(port, timeout: 0.2, network: mock).eval(format(GET, port: port, path: "/"))
+        http_sandbox(port, timeout: 0.2, network: mock).eval(format(GET, port:, path: "/"))
       end
       span = export_span(error.execution, "GET")
       kept = span&.attributes.to_h.values_at("http.response.status_code", "kobako.forced", "error.type")

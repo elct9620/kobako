@@ -157,7 +157,7 @@ module Kobako
       # +stdout+, both write to a StringIO, as a guest's output is captured.
       def cruby(script, title, tools = {}, stdout: false)
         run = stdout ? ->(code) { capturing { in_cruby(code, tools) } } : ->(code) { in_cruby(code, tools) }
-        { title: title, work: -> { run.call(script) }, minus: -> { run.call("nil") } }
+        { title:, work: -> { run.call(script) }, minus: -> { run.call("nil") } }
       end
 
       # Run the block with $stdout a StringIO, restored after.

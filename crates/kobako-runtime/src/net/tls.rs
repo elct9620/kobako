@@ -3,7 +3,7 @@
 //! release; only a test's Mock names roots of its own.
 
 use std::any::Any;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
@@ -15,7 +15,11 @@ use rustls_platform_verifier::Verifier;
 use super::mock::Mock;
 use super::stack::Stack;
 
-static PLATFORM: OnceLock<Option<(Arc<CryptoProvider>, Arc<Verifier>)>> = OnceLock::new();
+static PLATFORM: LazyLock<Option<(Arc<CryptoProvider>, Arc<Verifier>)>> = LazyLock::new(|| {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = Verifier::new(provider.clone()).ok()?;
+    Some((provider, Arc::new(verifier)))
+});
 
 /// The server whose certificate the system first verified in this process,
 /// which a forked child inherits as it inherits what verifying left behind.
@@ -84,13 +88,7 @@ impl ServerCertVerifier for FirstTrustRecorder {
 /// Sandbox, rather than within a handshake beside another reading it; a later
 /// change to that environment is not seen.
 pub(crate) fn load_platform_verifier() -> Option<&'static (Arc<CryptoProvider>, Arc<Verifier>)> {
-    PLATFORM
-        .get_or_init(|| {
-            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-            let verifier = Verifier::new(provider.clone()).ok()?;
-            Some((provider, Arc::new(verifier)))
-        })
-        .as_ref()
+    PLATFORM.as_ref()
 }
 
 /// A client configuration trusting the OS's store, over aws-lc-rs, with a

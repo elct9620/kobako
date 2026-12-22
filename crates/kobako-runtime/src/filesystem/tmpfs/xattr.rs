@@ -1,7 +1,6 @@
 //! A directory's extended attributes, as tmpfs keeps the `trusted.*`
 //! ones overlayfs marks a directory opaque with.
 
-use super::super::Errno;
 use super::Tmpfs;
 
 impl Tmpfs {
@@ -12,11 +11,10 @@ impl Tmpfs {
     }
 
     /// Set the attribute `name` on this directory, as `setxattr` does.
-    pub(crate) fn setxattr(&self, name: &str, value: &[u8]) -> Result<(), Errno> {
+    pub(crate) fn setxattr(&self, name: &str, value: &[u8]) {
         self.dir
             .state()
             .xattrs
             .insert(name.to_string(), value.to_vec());
-        Ok(())
     }
 }

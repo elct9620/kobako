@@ -18,7 +18,7 @@ module HeldMessageChild
     answers = []
     loud = Class.new(Interrupt) do
       define_method(:message) do
-        answers << Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl).eval("1 + 1").value
+        answers << Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:).eval("1 + 1").value
         "loud"
       rescue Exception # rubocop:disable Lint/RescueException
         "loud"
@@ -27,7 +27,7 @@ module HeldMessageChild
     filesystem = Object.new
     filesystem.define_singleton_method(:open) { |*| raise loud }
     filesystem.define_singleton_method(:stat) { |_| File.stat(RbConfig.ruby) }
-    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl).mount("/data", filesystem)
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:).mount("/data", filesystem)
     raised = begin
       sandbox.eval('File.read("/data/note.txt")')
       nil

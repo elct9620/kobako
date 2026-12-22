@@ -143,13 +143,13 @@ class TestE2EFilesystemNeighbours < Minitest::Test
   # victim's timeout so a jammed victim never finds them gone.
   def start_attackers(filesystem, mode, crowd)
     Array.new(ATTACKS.size) do |i|
-      script = format(ATTACKER, round: format(ATTACKS[i], i: i))
+      script = format(ATTACKER, round: format(ATTACKS[i], i:))
       Thread.new { sandbox(filesystem, mode, MAX_RUN_TIME * 2).bind("Crowd::Ctl", crowd).eval(script).value }
     end
   end
 
   def sandbox(filesystem, mode, timeout)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: mode, timeout: timeout)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: mode, timeout:)
                    .mount("/s", filesystem, access: :read_write)
   end
 end

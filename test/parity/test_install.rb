@@ -48,12 +48,12 @@ class TestParityInstall < Parity::Case
   def assert_install(name:, source:, backend:, sources:)
     assert_parity Parity::Scenario.new(
       name:,
-      extensions: [{ name: "Storage", source: source, backend: backend }],
+      extensions: [{ name: "Storage", source:, backend: }],
       invocations: sources.map { |code| { verb: "eval", source: code } }
     )
   end
 
   def counter_backend(lifetime)
-    { path: "Storage", lifetime: lifetime, methods: { tick: { behavior: "counter" } } }
+    { path: "Storage", lifetime:, methods: { tick: { behavior: "counter" } } }
   end
 end

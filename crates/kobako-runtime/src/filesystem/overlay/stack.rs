@@ -154,10 +154,10 @@ fn copy_whole(
     Ok(())
 }
 
-/// The Layer's directory a level holds, which it holds wherever it shows
-/// a name.
-fn layer_dir(dir: &Option<OverlayPath>) -> Result<&OverlayPath, Errno> {
-    dir.as_ref().ok_or(Errno::NotFound)
+/// The directory `level` holds for the Layer at `index`, which it holds
+/// wherever that Layer shows a name.
+fn layer_dir(level: &Level, index: usize) -> Result<&OverlayPath, Errno> {
+    level[index].as_ref().ok_or(Errno::NotFound)
 }
 
 /// The directory `name` in `root`, made there first if it stands nowhere, as

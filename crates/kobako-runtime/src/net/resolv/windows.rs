@@ -10,7 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::pin::Pin;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
 use windows_sys::Win32::Foundation::HANDLE;
@@ -146,12 +146,11 @@ unsafe extern "system" fn on_complete(error: u32, _bytes: u32, overlapped: *cons
 
 /// Start Winsock once for the process, as a call before any socket needs.
 fn start_winsock() -> io::Result<()> {
-    static STARTED: OnceLock<i32> = OnceLock::new();
-    let code = *STARTED.get_or_init(|| {
+    static STARTED: LazyLock<i32> = LazyLock::new(|| {
         let mut data: WSADATA = unsafe { std::mem::zeroed() };
         unsafe { WSAStartup(0x202, &mut data) }
     });
-    match code {
+    match *STARTED {
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code)),
     }

@@ -50,7 +50,7 @@ module KobakoCoverage
     covered = relevant.count(&:positive?)
     {
       name: path.sub("#{LIB_ROOT}/", ""),
-      covered: covered,
+      covered:,
       relevant: relevant.size,
       pct: (covered.to_f / relevant.size * 100).round(1),
       uncov: uncovered_lines(hits)
@@ -103,7 +103,7 @@ module KobakoCoverage
   def compute_totals(entries)
     relevant = entries.sum { |e| e[:relevant] }
     covered = entries.sum { |e| e[:covered] }
-    { covered: covered, relevant: relevant, pct: (covered.to_f / relevant * 100).round(1) }
+    { covered:, relevant:, pct: (covered.to_f / relevant * 100).round(1) }
   end
 
   def column_width(entries)

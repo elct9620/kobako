@@ -37,7 +37,7 @@ module CallbackSpans
   # Evaluate +script+ in +sandbox+, answering the class of the SystemCallError
   # it raised, with the entry and exit of the +name+ span #span finds.
   def eval_rescuing(sandbox, script, name, **asked)
-    execution = sandbox.eval(format(RESCUING_SCRIPT, script: script))
+    execution = sandbox.eval(format(RESCUING_SCRIPT, script:))
     [execution.value, *span(execution.events, name, **asked)]
   end
 end

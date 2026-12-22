@@ -1755,8 +1755,8 @@ mod tests {
     /// The test guest, `GUEST_WAT` made a component of `GUEST_WIT`'s world,
     /// compiled once.
     fn guest_component() -> Component {
-        static GUEST: std::sync::OnceLock<Component> = std::sync::OnceLock::new();
-        GUEST.get_or_init(compile_guest).clone()
+        static GUEST: std::sync::LazyLock<Component> = std::sync::LazyLock::new(compile_guest);
+        GUEST.clone()
     }
 
     fn compile_guest() -> Component {

@@ -128,7 +128,7 @@ class TestE2EEgress < Minitest::Test
                                     AddressedEndpoint.new("localhost", port, [IPAddr.new("127.0.0.0/8")])])
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock).egress(:duck, entry)
 
-      assert_equal [:refused, "201"], sandbox.eval(format(LOCALHOST_GETS, public: public_port, port: port)).value,
+      assert_equal [:refused, "201"], sandbox.eval(format(LOCALHOST_GETS, public: public_port, port:)).value,
                    "an endpoint object answering only host and port must lead only to public addresses, and one " \
                    "naming an IPAddr must speak :http and lead where the IPAddr's prefix covers"
     end

@@ -28,14 +28,14 @@ class KobakoBenchSummaryTest < Minitest::Test
   end
 
   def test_a_difference_averaging_below_zero_is_spread_by_its_size
-    summary = SUMMARY.of([-1.0, -2.0, -3.0].map { |time| sample(nil, time: time) })
+    summary = SUMMARY.of([-1.0, -2.0, -3.0].map { |time| sample(nil, time:) })
 
     assert_in_delta 0.5, summary["spread"], 1e-12,
                     "a paired difference below zero must still spread, so the gate can call it unstable"
   end
 
   def test_a_row_without_counts_is_spread_by_its_time
-    summary = SUMMARY.of([1.0, 2.0, 3.0].map { |time| sample(nil, time: time) })
+    summary = SUMMARY.of([1.0, 2.0, 3.0].map { |time| sample(nil, time:) })
 
     assert_nil summary["instructions"], "a row measured without counts must carry no instruction count"
     assert_in_delta 0.5, summary["spread"], 1e-12, "a row without counts must be spread by its time"

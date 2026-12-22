@@ -72,9 +72,9 @@ class TestE2ECanonicalBoot < Minitest::Test
   # What the script above answers on a +profile+ Sandbox, and the seconds the
   # host took to see it.
   def timed_select(profile, timeout)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:)
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    answer = sandbox.eval(format(TIMED_SELECT, timeout: timeout)).value
+    answer = sandbox.eval(format(TIMED_SELECT, timeout:)).value
     [answer, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
   end
 

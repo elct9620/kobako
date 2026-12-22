@@ -127,7 +127,7 @@ class TestE2EMemoryBudget < Minitest::Test
   def test_a_call_or_a_yield_once_answered_keeps_none_of_the_memory_budget
     peaks = [5_000, 20_000].map do |calls|
       Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: nil).bind("Echo", YieldsOnce.new)
-                     .eval(format(ROUND_TRIPS, calls: calls)).usage.memory_peak
+                     .eval(format(ROUND_TRIPS, calls:)).usage.memory_peak
     end
 
     assert_equal peaks.first, peaks.last,

@@ -61,7 +61,7 @@ class TestE2ENetworkSocketConstantsCruby < Minitest::Test
   # @behavior NW-224
   def test_a_script_waits_and_looks_an_address_up_as_crubys
     with_idle_peer do |port, mock|
-      assert_equal WAIT_ANSWERS, loopback_sandbox(port, network: mock).eval(format(WAITS, port: port)).value,
+      assert_equal WAIT_ANSWERS, loopback_sandbox(port, network: mock).eval(format(WAITS, port:)).value,
                    "IO#wait must answer nil at its timeout and the IO once ready for any mode named in any " \
                    "place, the ready events for (events, timeout), raise ArgumentError for an unknown mode, " \
                    "events no positive Integer, or a second timeout, and TypeError for a nil timeout, and " \

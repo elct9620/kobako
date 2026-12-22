@@ -38,7 +38,7 @@ class TestE2EInstallConcurrency < Minitest::Test
     rendezvous = Rendezvous.new(INVOCATIONS)
     backend = Kobako::Extension::Backend.new(path: "Store", provider: -> { AnswersItsId.new })
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: :release)
-    sandbox.install(Kobako::Extension.new(name: :Store, source: "", backend: backend))
+    sandbox.install(Kobako::Extension.new(name: :Store, source: "", backend:))
     sandbox.bind("Gate::Meet", -> { rendezvous.meet })
     sandbox
   end

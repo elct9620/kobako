@@ -37,7 +37,7 @@ class TestParityNetwork < Parity::Case
   # Both frontends run +source+ in a Sandbox holding the loopback entry.
   def assert_network_parity(name, source)
     assert_parity Parity::Scenario.new(
-      name: name, egresses: LOOPBACK, invocations: [{ verb: "eval", source: source }]
+      name:, egresses: LOOPBACK, invocations: [{ verb: "eval", source: }]
     )
   end
 

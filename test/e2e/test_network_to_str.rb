@@ -29,7 +29,7 @@ class TestE2ENetworkToStr < Minitest::Test
   def test_a_value_answering_to_str_stands_where_crubys_takes_a_string
     with_idle_peer do |port, mock|
       assert_equal [port, [80, "127.0.0.1"], 1, "x", "AF_INET"],
-                   loopback_sandbox(port, network: mock).eval(format(TO_STR, port: port)).value,
+                   loopback_sandbox(port, network: mock).eval(format(TO_STR, port:)).value,
                    "a port, a packed address, an option's data, a string pushed back, and a family name each " \
                    "given as an object answering to_str must read as the String it answers, as CRuby's do"
     end

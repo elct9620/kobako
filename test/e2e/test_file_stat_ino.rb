@@ -56,7 +56,7 @@ class TestE2EFileStatIno < Minitest::Test
   # A sandbox with +filesystem+ at the root, which the fixture guest reads
   # through its one preopen.
   def sandbox(wasm_path, filesystem)
-    Kobako::Sandbox.new(wasm_path: wasm_path, profile: :permissive).mount("/", filesystem)
+    Kobako::Sandbox.new(wasm_path:, profile: :permissive).mount("/", filesystem)
   end
 
   # The inode number preview1 hands a fixture guest, and what a script reads.
@@ -70,7 +70,7 @@ class TestE2EFileStatIno < Minitest::Test
 
   def tmpfs_entries(profile)
     filesystem = Kobako::Filesystem::Tmpfs.new("f" => "", "e" => "", "dir/inner" => "")
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/d", filesystem).eval(ENTRIES).value
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:).mount("/d", filesystem).eval(ENTRIES).value
   end
 
   # A hash fills 64 bits, so an inode number saturated to mruby's 63 would
@@ -104,7 +104,7 @@ class TestE2EFileStatIno < Minitest::Test
   def test_file_identical_answers_whether_two_paths_reach_one_entry
     answers = %i[hermetic permissive].map do |profile|
       filesystem = Kobako::Filesystem::Tmpfs.new("f" => "", "e" => "")
-      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/d", filesystem).eval(IDENTICAL).value
+      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:).mount("/d", filesystem).eval(IDENTICAL).value
     end
 
     assert_equal [[true, false, false]] * 2, answers,
@@ -124,7 +124,7 @@ class TestE2EFileStatIno < Minitest::Test
   # @behavior RT-429
   def test_a_hermetic_listing_answers_an_entry_gone_since_as_a_permissive_one_does
     children = %i[hermetic permissive].map do |profile|
-      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: profile).mount("/m", VanishesAfterListing.new)
+      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:).mount("/m", VanishesAfterListing.new)
                      .eval('begin; Dir.children("/m"); rescue SystemCallError => e; e.class.to_s; end').value
     end
     assert_equal ["Errno::ENOENT"] * 2, children,

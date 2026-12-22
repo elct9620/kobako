@@ -33,7 +33,7 @@ class TestE2EIdleGuestThreads < Minitest::Test
   ONE_AFTER_ANOTHER = <<~RUBY.freeze
     #{GUEST_THREADS}
     counts = %i[hold release].map do |gvl|
-      sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: gvl)
+      sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:)
       200.times { sandbox.eval("1") }
       guest_threads
     end

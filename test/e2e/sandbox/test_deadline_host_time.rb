@@ -16,7 +16,7 @@ class TestE2EDeadlineHostTime < Minitest::Test
   # @behavior S-169
   def test_the_deadline_never_interrupts_a_service
     finished = []
-    sandbox = slow_service_sandbox(timeout: DEADLINE, finished: finished)
+    sandbox = slow_service_sandbox(timeout: DEADLINE, finished:)
 
     assert_raises(Kobako::TimeoutError) { sandbox.eval("Slow::Wait.call; :after") }
 
@@ -40,7 +40,7 @@ class TestE2EDeadlineHostTime < Minitest::Test
   def test_a_services_time_counts_in_the_reported_wall_time
     finished = []
 
-    usage = slow_service_sandbox(timeout: 5, finished: finished).eval("Slow::Wait.call").usage
+    usage = slow_service_sandbox(timeout: 5, finished:).eval("Slow::Wait.call").usage
 
     assert_operator usage.wall_time, :>=, 0.2,
                     "the wall time a run reports must include its Service callback's time"
@@ -51,7 +51,7 @@ class TestE2EDeadlineHostTime < Minitest::Test
   # Sleeps as long as the deadline from its own call, past the deadline that
   # began before it, then records that it finished.
   def slow_service_sandbox(timeout:, finished:)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout: timeout)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout:)
     sandbox.bind("Slow::Wait", lambda do
       sleep DEADLINE
       finished << true

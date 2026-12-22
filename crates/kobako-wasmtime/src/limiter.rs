@@ -53,17 +53,16 @@ impl MemoryLimiter {
         &self.budget
     }
 
-    /// A growth the budget refuses fails, as `memory.grow` answers -1, rather
-    /// than ending the run, so the guest can collect what it no longer holds
-    /// and try again, as mruby does once its allocator answers none.
-    fn charge(&mut self, bytes: usize) -> wasmtime::Result<bool> {
-        match self.budget.charge_growth(bytes) {
-            Ok(charge) => {
-                self.growth = Some(charge);
-                Ok(true)
-            }
-            Err(_) => Ok(false),
-        }
+    /// Whether the budget takes a growth of `bytes`. One it refuses fails, as
+    /// `memory.grow` answers -1, rather than ending the run, so the guest can
+    /// collect what it no longer holds and try again, as mruby does once its
+    /// allocator answers none.
+    fn charge(&mut self, bytes: usize) -> bool {
+        let Ok(charge) = self.budget.charge_growth(bytes) else {
+            return false;
+        };
+        self.growth = Some(charge);
+        true
     }
 
     fn give_back(&mut self) {
@@ -80,7 +79,7 @@ impl ResourceLimiter for MemoryLimiter {
         desired: usize,
         _maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        self.charge(desired.saturating_sub(current))
+        Ok(self.charge(desired.saturating_sub(current)))
     }
 
     fn memory_grow_failed(&mut self, _error: wasmtime::Error) -> wasmtime::Result<()> {
@@ -94,7 +93,7 @@ impl ResourceLimiter for MemoryLimiter {
         desired: usize,
         _maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        self.charge(desired.saturating_sub(current).saturating_mul(TABLE_ENTRY))
+        Ok(self.charge(desired.saturating_sub(current).saturating_mul(TABLE_ENTRY)))
     }
 
     fn table_grow_failed(&mut self, _error: wasmtime::Error) -> wasmtime::Result<()> {

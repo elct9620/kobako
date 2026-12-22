@@ -22,8 +22,6 @@ pub struct OpenHow {
     pub follow: bool,
     /// Land each write at the end, as `O_APPEND` does.
     pub append: bool,
-    /// Ask not to wait, as `O_NONBLOCK` does.
-    pub nonblock: bool,
     /// Make what each write needs read back durable before it answers, as
     /// `O_DSYNC` does.
     pub dsync: bool,

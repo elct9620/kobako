@@ -20,18 +20,18 @@ class TestE2ENetworkHttpDenial < Minitest::Test
   # allowing every path but /admin, the other with no rules.
   def two_entries(mock, port)
     sandbox = mock_sandbox(mock) do |net|
-      net.endpoint("127.0.0.1", port: port) do |rules|
+      net.endpoint("127.0.0.1", port:) do |rules|
         rules.allow :any, "/**"
         rules.deny :any, "/admin"
       end
     end
-    sandbox.egress(:open) { |net| net.endpoint "127.0.0.1", port: port }
+    sandbox.egress(:open) { |net| net.endpoint "127.0.0.1", port: }
   end
 
   # @behavior NW-272
   def test_a_denial_in_one_entry_refuses_what_another_entry_allows
     answers = with_http_peer do |port, _, mock|
-      two_entries(mock, port).eval(format(REQUESTS, port: port)).value
+      two_entries(mock, port).eval(format(REQUESTS, port:)).value
     end
 
     assert_equal [:refused, :refused, "201"], answers,

@@ -43,7 +43,7 @@ module ChildProcess
   def run_ruby(script, *, env: {}, lifetime: MAX_LIFETIME)
     reader, writer = IO.pipe
     Tempfile.create("kobako-child") do |errors|
-      pid = spawn_ruby(script, *, env: env, out: writer, err: errors.path)
+      pid = spawn_ruby(script, *, env:, out: writer, err: errors.path)
       writer.close
       check_ended(pid, lifetime, errors.path)
       reader.read

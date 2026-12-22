@@ -52,7 +52,7 @@ module Kobako
     def mount(at, filesystem, access: :read, &policy)
       refuse_once_spent(:mount)
 
-      @replacements.replace(Catalog::Mount.new(at: at, access: access, filesystem: filesystem, policy: policy),
+      @replacements.replace(Catalog::Mount.new(at:, access:, filesystem:, policy:),
                             "cannot override unmounted path #{at.inspect}")
       self
     end
@@ -67,7 +67,7 @@ module Kobako
     def egress(name, entry = nil, &builder)
       refuse_once_spent(:egress)
 
-      @replacements.replace(Catalog::Egress.new(name: name, entry: entry, &builder),
+      @replacements.replace(Catalog::Egress.new(name:, entry:, &builder),
                             "cannot override undeclared egress entry #{name.to_s.inspect}")
       self
     end
@@ -113,7 +113,7 @@ module Kobako
     # for none, and +piped_outputs+ names the outputs read through a pipe,
     # which capture nothing.
     def open(argv, ends, piped_outputs, subscribers, content) # :nodoc:
-      invoke(:open, subscribers, piped_outputs: piped_outputs) do |on_held|
+      invoke(:open, subscribers, piped_outputs:) do |on_held|
         @runtime.main(dispatch_handler, on_held, [!subscribers.nil?, content], setup, argv, ends)
       end
     end
@@ -150,8 +150,8 @@ module Kobako
     def dispatch_handler
       failure = Transport::BlockFailure.new
       lambda do |target, method_name, block_given, payload, guest_yielder|
-        call = Transport::Call.new(target: target, method_name: method_name,
-                                   block_given: block_given, payload: payload)
+        call = Transport::Call.new(target:, method_name:,
+                                   block_given:, payload:)
         Transport::Dispatcher.dispatch(call, self, @handles, failure, guest_yielder)
       end
     end
@@ -161,7 +161,7 @@ module Kobako
     # once the run has ended and before what ended it is raised again.
     def held_emitter(verb, subscribers, piped_outputs)
       lambda do |snapshot, trace, exception|
-        settlement = Settlement.new(snapshot, trace, @handles, verb, piped_outputs: piped_outputs)
+        settlement = Settlement.new(snapshot, trace, @handles, verb, piped_outputs:)
         execution = settlement.execution(nil, failed: true)
         Subscribers.emit_held(subscribers, execution, exception)
       end
@@ -175,7 +175,7 @@ module Kobako
       rescue Kobako::TrapError => e
         Settlement.raise_with_verb(e, verb)
       end
-      settlement = Settlement.new(snapshot, trace, @handles, verb, piped_outputs: piped_outputs)
+      settlement = Settlement.new(snapshot, trace, @handles, verb, piped_outputs:)
       Subscribers.observe(subscribers) { settlement.settle(entrypoint) }
     end
   end

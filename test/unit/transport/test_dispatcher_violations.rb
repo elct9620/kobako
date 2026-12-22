@@ -31,7 +31,7 @@ class TestTransportDispatchViolations < Minitest::Test
   # build.
   def payload_call(payload)
     Kobako::Transport::Call.new(target: "Logger::Echo", method_name: "call",
-                                block_given: false, payload: payload)
+                                block_given: false, payload:)
   end
 
   # @behavior T-041

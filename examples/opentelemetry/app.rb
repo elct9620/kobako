@@ -231,7 +231,7 @@ module Shop
   # A script run as a process, ending with the status its argument names.
   REFUND = <<~MRUBY
     amount = ARGV.fetch(0).to_i
-    Kobako.instrument("refund.check", amount: amount) { amount <= 1000 } or exit 3
+    Kobako.instrument("refund.check", amount:) { amount <= 1000 } or exit 3
     puts "refunded \#{amount}"
   MRUBY
 
@@ -259,7 +259,7 @@ network.route("93.184.216.34", 443, to: ["127.0.0.1", api.port])
 network.resolve("ledger.example.com", to: "93.184.216.35")
 network.refuse("93.184.216.35", 7000, Errno::ECONNREFUSED)
 
-sandbox = Kobako::Sandbox.new(network: network, timeout: 1.0)
+sandbox = Kobako::Sandbox.new(network:, timeout: 1.0)
 sandbox.bind("Shop::Pricing", Shop::Pricing.new)
 sandbox.mount("/catalog", Shop::Catalog.new) { |path, _access| path == "/catalog/prices.csv" }
 sandbox.egress(:payments) do |egress|

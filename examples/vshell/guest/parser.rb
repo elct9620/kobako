@@ -72,7 +72,7 @@ module Vshell
       end
       raise ArgumentError, "syntax error: a command is missing" if argv.empty?
 
-      { argv: argv, redirects: redirects }
+      { argv:, redirects: }
     end
 
     def redirect_target(operator)

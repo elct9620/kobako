@@ -61,7 +61,7 @@ only through the services you bind.
 require "kobako"
 
 sandbox = Kobako::Sandbox.new(timeout: 5.0)
-sandbox.bind("Orders::Count", ->(user) { Order.where(user: user).count })
+sandbox.bind("Orders::Count", ->(user) { Order.where(user:).count })
 
 script = <<~'RUBY'
   count = Orders::Count.call("user_42")

@@ -22,7 +22,7 @@ class TestE2ENetworkSocketOpen < Minitest::Test
   # @behavior NW-187
   def test_a_socket_opened_with_a_block_closes_after_it
     with_upcase_peer do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(OPENS, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(OPENS, port:)).value
 
       assert_equal [:tcp, :udp, true, true, "UDPSocket"], value,
                    "TCPSocket.open and UDPSocket.open with a block must answer the block's value and close the " \
@@ -40,7 +40,7 @@ class TestE2ENetworkSocketOpen < Minitest::Test
   # @behavior NW-188
   def test_a_tcp_socket_receives_from_no_named_sender
     with_answering_peers("hello world") do |port, mock|
-      value = loopback_sandbox(port, network: mock).eval(format(RECVFROM, port: port)).value
+      value = loopback_sandbox(port, network: mock).eval(format(RECVFROM, port:)).value
 
       assert_equal [["hello", nil], [" worl", nil], " worl"], value,
                    "TCPSocket#recvfrom must answer what comes next and nil for the sender, filling outbuf, as " \

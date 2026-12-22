@@ -308,7 +308,7 @@ end
 sandbox.bind("Secret::Issue", -> { ApiCredential.new })
 
 # guest:  cred = Secret::Issue.call            # a Handle it holds but cannot read
-#         WebFetch::Get.call(url, cred: cred)  # forwards it to another Service
+#         WebFetch::Get.call(url, cred:)       # forwards it to another Service
 # host:   WebFetch receives the real ApiCredential and calls #headers
 ```
 

@@ -20,7 +20,7 @@ class TestE2ENetworkHttpSession < Minitest::Test
   # @behavior NW-103
   def test_a_response_that_carries_no_body_answers_nil
     with_serving_peers(4) do |port, _seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(BODYLESS, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(BODYLESS, port:)).value
 
       assert_equal [nil, nil, nil, [], nil], value,
                    "the body of a HEAD response and of a 204 or 304 response must answer nil, and read_body " \
@@ -69,7 +69,7 @@ class TestE2ENetworkHttpSession < Minitest::Test
   # @behavior NW-108
   def test_net_http_objects_read_as_crubys
     with_serving_peers(2) do |port, _seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(OBJECTS, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(OBJECTS, port:)).value
 
       assert_equal [80, [443, "#<Net::HTTP 127.0.0.1:443 open=true>"], "#<Net::HTTP 127.0.0.1:#{port} open=false>",
                     "#<Net::HTTP::Get GET>", "#<Net::HTTPOK 200 OK readbody=false>",
@@ -89,7 +89,7 @@ class TestE2ENetworkHttpSession < Minitest::Test
   # @behavior NW-062
   def test_a_response_takes_the_class_crubys_net_http_gives_its_status
     with_serving_peers(4) do |port, _seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(CLASSES, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(CLASSES, port:)).value
 
       assert_equal ["Net::HTTPNonAuthoritativeInformation", "Net::HTTPUnavailableForLegalReasons",
                     "Net::HTTPNotImplemented", "Net::HTTPClientError", true, "Net::HTTPServerError"], value,
@@ -108,7 +108,7 @@ class TestE2ENetworkHttpSession < Minitest::Test
   # @behavior NW-109
   def test_net_http_is_a_subset_without_enumerator
     with_serving_peers(4) do |port, _seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(SUBSET, port: port)).value
+      value = http_sandbox(port, network: mock).eval(format(SUBSET, port:)).value
 
       assert_equal [:no_enumerator, "invalid path", "No Content", "Non-Authoritative Information",
                     "Unavailable For Legal Reasons", "HTTP Version Not Supported"], value,

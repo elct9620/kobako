@@ -1838,18 +1838,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a caller reads or writes it against its mode, or past the largest offset |
 | Then | the first answers EBADF and the second EINVAL, and the Filesystem is not asked |
 
-## `RT-181` An allocation refuses in Linux's order
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-180` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a file opened to read, a file opened to write, and a pipe's write end |
-| When | a caller allocates no bytes on the first, then some on each |
-| Then | the calls answer EINVAL, EBADF, ENOTSUP, and ESPIPE |
-
 ## `RT-182` A listing hands `.` and `..` first and goes on where it stopped
 
 | Attribute | Value |
@@ -2174,7 +2162,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest moves one name onto the other |
 | Then | the move succeeds, and the Filesystem is not asked |
 
-## `RT-210` A directory opened with flags reports them
+## `RT-210` A directory opened to sync reports it
 
 | Attribute | Value |
 | --- | --- |
@@ -2183,8 +2171,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a directory |
-| When | the guest opens it asking not to wait and to sync |
-| Then | the open file reports both flags |
+| When | the guest opens it asking to sync |
+| Then | the open file reports that it syncs |
 
 ## `RT-211` A move acts on what stands at its names once it holds them
 
@@ -2776,7 +2764,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | a call follows the link, at the end of a path or in its middle |
 | Then | the walk goes on from the directory holding the link, as Linux's `pick_link` takes it as a pure jump |
 
-## `RT-270` An allocation or advice on a FIFO answers ESPIPE
+## `RT-270` Advice on a FIFO answers ESPIPE
 
 | Attribute | Value |
 | --- | --- |
@@ -2785,8 +2773,8 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Step | Statement |
 | --- | --- |
 | Given | a FIFO open to write, whose Filesystem opens it like any file |
-| When | a caller allocates for it or advises on it |
-| Then | each call answers ESPIPE, as Linux's `vfs_fallocate` and `generic_fadvise` read what the file is |
+| When | a caller advises on it |
+| Then | the call answers ESPIPE, as Linux's `generic_fadvise` reads what the file is |
 
 ## `RT-272` A truncate follows what the Policy allowed as the file opened
 
@@ -2812,18 +2800,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Filesystem whose open marks the file it opens as a stream |
 | When | the guest seeks the file, and reads it at an offset |
 | Then | each call answers ESPIPE, as Linux's `stream_open` takes the position away |
-
-## `RT-274` An allocation on a device answers ENODEV
-
-| Attribute | Value |
-| --- | --- |
-| relates | `RT-270` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a character device open to write, whose Filesystem opens it like any file |
-| When | a caller allocates for it |
-| Then | the call answers ENODEV, as Linux's `vfs_fallocate` allocates only for a regular file or a block device |
 
 ## `RT-278` A walk ending where nothing stands answers ENOENT before where it stands
 
@@ -3058,7 +3034,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-137`, `RT-274` |
+| relates | `RT-137`, `RT-270` |
 
 | Step | Statement |
 | --- | --- |
@@ -3794,7 +3770,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a connected socket's file whose peer has sent nothing, its non-blocking flag cleared |
+| Given | a connected socket's file whose peer has sent nothing |
 | When | a Wasm Driver reads it |
 | Then | the read answers EAGAIN at once. WASI's sockets never block, so no encoding needs a socket's file to wait |
 
@@ -4442,7 +4418,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | the guest reads it through preview2's stdin handle |
 | Then | the read answers no bytes at once, as `io.wit` makes a read non-blocking |
 
-## `RT-443` A short non-blocking write to a host pipe puts all or none
+## `RT-443` A short write to a host pipe goes whole or not at all
 
 | Attribute | Value |
 | --- | --- |
@@ -4450,9 +4426,9 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a non-blocking write end of a pipe the host app is not reading |
-| When | the guest writes chunks no longer than `PIPE_BUF` until refused |
-| Then | each chunk goes whole, then writes answer EAGAIN and polls find no room, as Linux's `PIPE_BUF` keeps |
+| Given | a write no longer than `PIPE_BUF`, waiting on a pipe with less room than it needs |
+| When | the host app closes the reader |
+| Then | the write answers EPIPE having put nothing, as Linux's `PIPE_BUF` keeps a short write whole |
 
 ## `RT-444` A poll of a host pipe answers as Linux's pipe_poll
 
@@ -4634,3 +4610,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Guest Binary that imports no `preamble`, and a Sandbox over it setting one flag |
 | When | an invocation runs, the flag critical and then advisory |
 | Then | under the critical flag it fails as the unsupported-flag failure before the guest starts. Under the advisory one it answers as it would without the flag |
+
+## `RT-459` A write to a host pipe asked not to wait answers EAGAIN
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-443` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a pipe the host app is not reading |
+| When | a caller writes chunks no longer than `PIPE_BUF`, each asked not to wait, until one is refused |
+| Then | each chunk goes whole, then the write answers EAGAIN, as Linux's `pipe_write` answers `IOCB_NOWAIT` |

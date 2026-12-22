@@ -18,7 +18,7 @@ class TestTransportDispatchRouting < Minitest::Test
   # @behavior T-390
   def test_a_dispatch_it_cannot_route_answers_undefined_before_reading_the_arguments
     answers = [%w[Missing::Service call], %w[Logger::Echo instance_eval]].map do |target, method|
-      call = Kobako::Transport::Call.new(target: target, method_name: method,
+      call = Kobako::Transport::Call.new(target:, method_name: method,
                                          block_given: false, payload: UNREADABLE)
       DispatcherHelpers.reify(dispatch(call)).payload.type
     end

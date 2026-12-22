@@ -16,7 +16,7 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
     end
   RUBY
 
-  def script(port, call) = format(POLICED_REQUEST, port: port, call: call)
+  def script(port, call) = format(POLICED_REQUEST, port:, call:)
 
   # Send `call` through a Sandbox built with network: +mock+, whose endpoint
   # the block builds.
@@ -30,7 +30,7 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
     seen = []
     value = with_http_peer do |port, _, mock|
       answer(port, 'post("/items?x=1", "secret", { "X-Probe" => "yes" })', mock) do |net|
-        net.endpoint "127.0.0.1", port: port
+        net.endpoint("127.0.0.1", port:)
         net.policy(:request) { |request| (seen << request) && false }
       end
     end
@@ -41,7 +41,7 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   def test_an_endpoints_rules_admit_only_the_methods_and_paths_they_allow
     answers = %w[get("/repos/a/b") post("/repos/a/b","x")].map do |call|
       with_http_peer do |port, _, mock|
-        answer(port, call, mock) { |net| net.endpoint("127.0.0.1", port: port) { |e| e.allow :get, "/repos/**" } }
+        answer(port, call, mock) { |net| net.endpoint("127.0.0.1", port:) { |e| e.allow :get, "/repos/**" } }
       end
     end
 
@@ -57,7 +57,7 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   # credential the block answers.
   def bearer_sandbox(port, mock, &value)
     mock_sandbox(mock) do |net|
-      net.endpoint "127.0.0.1", port: port
+      net.endpoint("127.0.0.1", port:)
       net.credential(:bearer, placeholder: "kobako-token", &value)
     end
   end
@@ -66,7 +66,7 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   def test_a_credential_is_never_set_on_a_request_in_clear
     asked = 0
     with_http_peer do |port, seen, mock|
-      bearer_sandbox(port, mock) { (asked += 1) && "s3cret" }.eval(format(BEARER, port: port))
+      bearer_sandbox(port, mock) { (asked += 1) && "s3cret" }.eval(format(BEARER, port:))
       sent = seen.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
 
       assert_equal ["Bearer kobako-token", 0], [sent, asked],

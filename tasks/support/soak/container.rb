@@ -22,7 +22,7 @@ module Soak
     end
 
     def build(root: ROOT)
-      ["docker", "build", "--quiet", "--tag", IMAGE, "--build-arg", "CHANNEL=#{channel(root: root)}", DIRECTORY]
+      ["docker", "build", "--quiet", "--tag", IMAGE, "--build-arg", "CHANNEL=#{channel(root:)}", DIRECTORY]
     end
 
     # The command soaking +paths+ for +budget+ seconds in the container. A

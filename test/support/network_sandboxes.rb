@@ -14,7 +14,7 @@ module NetworkSandboxes
   # over HTTP.
   def http_sandbox(port, **options)
     Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, **options).egress(:web) do |net|
-      net.endpoint "127.0.0.1", port: port
+      net.endpoint "127.0.0.1", port:
     end
   end
 
@@ -22,7 +22,7 @@ module NetworkSandboxes
   # its resolve policy +policy+ when given.
   def localhost_sandbox(port, protocol: :tcp, &policy)
     Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).egress(:local) do |net|
-      net.endpoint "localhost", port: port, protocol: protocol, addresses: [:local]
+      net.endpoint "localhost", port:, protocol:, addresses: [:local]
       net.policy(:resolve, &policy) if policy
     end
   end
@@ -49,7 +49,7 @@ module NetworkSandboxes
 
   # Add a TCP endpoint at +port+ on loopback to the entry +net+ builds.
   def add_loopback_tcp(net, port)
-    net.endpoint "127.0.0.1", port: port, protocol: :tcp, addresses: [:local]
+    net.endpoint "127.0.0.1", port:, protocol: :tcp, addresses: [:local]
   end
 
   # The addresses the host's resolver answers for `localhost`, asked as the
@@ -95,7 +95,7 @@ module NetworkSandboxes
             "got #{localhost_answers.inspect}"
     end
     Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM).egress(:local) do |net|
-      net.endpoint "localhost", port: port, protocol: protocol, addresses: ["127.0.0.1/32"]
+      net.endpoint "localhost", port:, protocol:, addresses: ["127.0.0.1/32"]
     end
   end
 

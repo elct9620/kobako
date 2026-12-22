@@ -18,7 +18,7 @@ class TestSandboxUsageDelays < Minitest::Test
   # @behavior S-272
   def test_a_wait_on_a_socket_counts_as_an_io_delay
     with_slow_http_peer do |port, mock|
-      io = http_sandbox(port, network: mock).eval(format(SLOW_GET, port: port)).usage.delays[:io]
+      io = http_sandbox(port, network: mock).eval(format(SLOW_GET, port:)).usage.delays[:io]
 
       assert_operator io[:count], :>=, 1, "a guest's Net::HTTP to a slow server must count at least one io wait"
       assert_operator io[:total], :>, 0.0, "that io delay's total must be above zero"
@@ -29,7 +29,7 @@ class TestSandboxUsageDelays < Minitest::Test
   def test_a_wait_on_a_socket_that_times_out_still_counts_as_an_io_delay
     with_idle_peer do |port, mock|
       sandbox = loopback_sandbox(port, profile: :permissive, network: mock)
-      io = sandbox.eval(format(SELECT, port: port)).usage.delays[:io]
+      io = sandbox.eval(format(SELECT, port:)).usage.delays[:io]
 
       assert_operator io[:count], :>=, 1,
                       "a guest's IO.select on a socket that never becomes ready must count an io wait as it times out"
@@ -57,7 +57,7 @@ class TestSandboxUsageDelays < Minitest::Test
   def test_the_delays_together_never_pass_the_paused_time
     with_idle_peer do |port, mock|
       sandbox = loopback_sandbox(port, profile: :permissive, gvl: :hold, network: mock)
-      usage = sandbox.eval(format(SELECT, port: port)).usage
+      usage = sandbox.eval(format(SELECT, port:)).usage
 
       assert_operator usage.delays.values.sum { |delay| delay[:total] }, :<=, usage.wall_time - usage.cpu_time,
                       "the io, lock, and gvl totals of a run keeping the GVL must add up to at most " \

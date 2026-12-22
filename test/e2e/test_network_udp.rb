@@ -66,7 +66,7 @@ class TestE2ENetworkUdp < Minitest::Test
   # @behavior NW-158
   def test_a_udp_socket_shut_for_reading_polls_readable_yet_still_receives
     with_upcase_udp_peer do |port|
-      value = udp_sandbox(port).eval(format(READ_SHUTDOWN, port: port)).value
+      value = udp_sandbox(port).eval(format(READ_SHUTDOWN, port:)).value
 
       assert_equal [true, true, :wait_readable, "PING"], value,
                    "after UDPSocket#shutdown(SHUT_RD), IO.select and #wait_readable must find the socket readable " \
@@ -78,7 +78,7 @@ class TestE2ENetworkUdp < Minitest::Test
   # @behavior NW-079
   def test_a_udp_socket_is_an_io_that_io_select_waits_on
     with_quiet_udp_peer do |port, peer|
-      value = udp_sandbox(port).eval(format(UDP_IO, port: port)).value
+      value = udp_sandbox(port).eval(format(UDP_IO, port:)).value
 
       assert_equal [[[true, true, true, true], true, "Destination address required", 4], "abcd"],
                    [value, receive_first_datagram(peer)],
@@ -98,7 +98,7 @@ class TestE2ENetworkUdp < Minitest::Test
   # @behavior NW-056
   def test_a_udp_socket_carries_a_datagram_both_ways_with_the_peer_it_connects_to
     with_upcase_udp_peer do |port|
-      value = udp_sandbox(port).eval(format(PING, port: port)).value
+      value = udp_sandbox(port).eval(format(PING, port:)).value
 
       assert_equal ["PING", ["AF_INET", port, "127.0.0.1", "127.0.0.1"]], value,
                    "UDPSocket#recvfrom after a send to the peer #connect names, the socket bound to " \

@@ -84,7 +84,7 @@ class TestE2ECtxBind < Minitest::Test
   def test_an_override_outranks_the_object_a_provider_yields
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     backend = Kobako::Extension::Backend.new(path: "Store", provider: -> { AnswersFixed.new("provided") })
-    sandbox.install(Kobako::Extension.new(name: :Store, source: "", backend: backend))
+    sandbox.install(Kobako::Extension.new(name: :Store, source: "", backend:))
 
     result = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", AnswersFixed.new("override")) }.value
 

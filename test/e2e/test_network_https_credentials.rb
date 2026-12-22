@@ -69,7 +69,7 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
   def test_an_https_request_sends_a_tls_record_before_any_http
     first = Queue.new
     mock = mock_resolving({ SERVER_NAME => TLS_ADDRESS })
-    raised = with_peers(->(peer) { answer_in_clear(peer, first) }, at: [TLS_ADDRESS, 443], mock: mock) do
+    raised = with_peers(->(peer) { answer_in_clear(peer, first) }, at: [TLS_ADDRESS, 443], mock:) do
       mock_sandbox(mock) { |net| net.endpoint SERVER_NAME, port: 443 }.eval(format(CLEAR, name: SERVER_NAME)).value
     end
 

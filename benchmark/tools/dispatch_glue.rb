@@ -22,7 +22,7 @@ dispatcher = lambda do |target, args, kwargs|
   no_block = ->(_bytes) { raise "a dispatch without a block never yields" }
   call = Kobako::Transport::Call.new(
     target: "Bench::#{target}", method_name: "call", block_given: false,
-    payload: Kobako::Payload::Arguments.new(args: args, kwargs: kwargs).encode
+    payload: Kobako::Payload::Arguments.new(args:, kwargs:).encode
   )
   -> { Kobako::Transport::Dispatcher.dispatch(call, services, handles, failure, no_block) }
 end
@@ -35,7 +35,7 @@ end
   "return-256" => ["A call answering 256 Integers", "Large", [], {}]
 }.each do |name, (title, target, args, kwargs)|
   Kobako::Bench.row(
-    id: "dispatch_glue/#{name}", title: title, unit: "time per dispatch", iterations: 1000,
+    id: "dispatch_glue/#{name}", title:, unit: "time per dispatch", iterations: 1000,
     sandbox: ->(_rate) { dispatcher.call(target, args, kwargs) }, step: :call.to_proc
   )
 end

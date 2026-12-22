@@ -34,7 +34,7 @@ class TestE2EWakeupDuringLookup < Minitest::Test
   def lookup_while(gvl, went = [], open_timeout: OPEN_TIMEOUT, &poke)
     mock = Kobako::Network::Mock.new
     sandbox = stalled_sandbox(gvl, mock, went)
-    script = format(LOOKUP, open_timeout: open_timeout)
+    script = format(LOOKUP, open_timeout:)
     runner = Thread.new { mock.hold("stall.test") { sandbox.eval(script).value } }
     runner.report_on_exception = false
     wait_until("the guest's lookup never reached the mock") { mock.lookups.any? || !runner.alive? }
@@ -43,7 +43,7 @@ class TestE2EWakeupDuringLookup < Minitest::Test
   end
 
   def stalled_sandbox(gvl, mock, went)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: gvl, timeout: 30, network: mock)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:, timeout: 30, network: mock)
                    .egress(:web) { |net| net.endpoint "stall.test", port: 80 }
                    .bind("Host::Went", -> { went << true })
   end
