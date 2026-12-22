@@ -16,7 +16,7 @@
 [package]
 name = "kobako-wasmtime"
 version = "0.26.0"
-edition = "2021"
+edition = "2024"
 # The toolchain this crate is built and tested on, the first whose stripped
 # Apple binary macOS 26 loads.
 rust-version = "1.98"

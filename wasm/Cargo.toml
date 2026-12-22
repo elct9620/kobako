@@ -37,7 +37,7 @@
 
 [workspace]
 members = ["kobako-core", "kobako-io", "kobako-json", "kobako-mruby", "kobako-regexp", "kobako-wasm"]
-resolver = "2"
+resolver = "3"
 
 [profile.release]
 # wasm size hygiene applied to the cdylib member. Workspace-level so

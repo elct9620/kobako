@@ -119,17 +119,17 @@ impl QueryContext {
 /// Each address in `result`, in the order Windows sorted them.
 unsafe fn addresses_of(mut result: *const ADDRINFOEXW) -> Vec<IpAddr> {
     let mut addresses = Vec::new();
-    while let Some(info) = result.as_ref() {
+    while let Some(info) = unsafe { result.as_ref() } {
         let ip = match u16::try_from(info.ai_family) {
             Ok(AF_INET) => {
-                let addr = &*info.ai_addr.cast::<SOCKADDR_IN>();
-                Some(IpAddr::from(Ipv4Addr::from(u32::from_be(
-                    addr.sin_addr.S_un.S_addr,
-                ))))
+                let addr = unsafe { &*info.ai_addr.cast::<SOCKADDR_IN>() };
+                let s_addr = unsafe { addr.sin_addr.S_un.S_addr };
+                Some(IpAddr::from(Ipv4Addr::from(u32::from_be(s_addr))))
             }
             Ok(AF_INET6) => {
-                let addr = &*info.ai_addr.cast::<SOCKADDR_IN6>();
-                Some(IpAddr::from(Ipv6Addr::from(addr.sin6_addr.u.Byte)))
+                let addr = unsafe { &*info.ai_addr.cast::<SOCKADDR_IN6>() };
+                let octets = unsafe { addr.sin6_addr.u.Byte };
+                Some(IpAddr::from(Ipv6Addr::from(octets)))
             }
             _ => None,
         };
@@ -140,7 +140,7 @@ unsafe fn addresses_of(mut result: *const ADDRINFOEXW) -> Vec<IpAddr> {
 }
 
 unsafe extern "system" fn on_complete(error: u32, _bytes: u32, overlapped: *const OVERLAPPED) {
-    let context = Arc::from_raw(overlapped.cast::<QueryContext>());
+    let context = unsafe { Arc::from_raw(overlapped.cast::<QueryContext>()) };
     context.finish(error);
 }
 

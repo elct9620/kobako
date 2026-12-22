@@ -47,7 +47,7 @@ members = [
     "kobako-transport",
     "kobako-wasmtime",
 ]
-resolver = "2"
+resolver = "3"
 
 # The ext's release profile, so the oracles built into its target directory
 # reuse the dependencies its build compiled.

@@ -29,7 +29,7 @@ pub(crate) fn framed(message: Result<Vec<u8>, EncodeError>) -> Vec<u8> {
 macro_rules! host_imports {
     ($module:literal) => {
         #[link(wasm_import_module = $module)]
-        extern "C" {
+        unsafe extern "C" {
             /// The guest writes a Call at `[ptr, ptr + len)`; the host writes
             /// the Reply into room it took from `cabi_realloc` and names it in
             /// the two u32 at `ret`. Crate-internal: guests dispatch through

@@ -11,7 +11,7 @@
 [package]
 name = "kobako-parity"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
 publish = false
 description = "Differential parity runner driving the kobako host SDK."
 license = "Apache-2.0"

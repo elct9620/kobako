@@ -5,7 +5,7 @@
 //! end, so a buffer kept to the end of the invocation would fill its memory.
 
 #[cfg(target_arch = "wasm32")]
-extern "C" {
+unsafe extern "C" {
     fn aligned_alloc(align: usize, size: usize) -> *mut u8;
     #[link_name = "free"]
     fn libc_free(ptr: *mut u8);
@@ -127,7 +127,7 @@ pub fn run_ctors_once() {
     {
         static RAN: crate::instance_cell::InstanceCell<bool> =
             crate::instance_cell::InstanceCell::new(false);
-        extern "C" {
+        unsafe extern "C" {
             fn __wasm_call_ctors();
         }
         // SAFETY: no borrow of the flag is live, and wasm-ld defines

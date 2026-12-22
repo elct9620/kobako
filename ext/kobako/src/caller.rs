@@ -342,7 +342,7 @@ const DEFAULT_QUANTUM_MS: u32 = 100;
 /// The milliseconds `value` names as CRuby reads `RUBY_THREAD_TIMESLICE`:
 /// `strtol` in any base, taken only above zero and within 32 bits.
 fn timeslice_ms(value: &str) -> Option<u32> {
-    extern "C" {
+    unsafe extern "C" {
         fn strtol(text: *const c_char, end: *mut *mut c_char, base: c_int) -> c_long;
     }
     let text = CString::new(value).ok()?;

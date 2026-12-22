@@ -420,7 +420,7 @@ mod tests {
     /// holds it for the `Thread`, so the handler runs as the `Thread` next asks
     /// Ruby what woke it.
     fn a_trap_that_raises_arrives() {
-        extern "C" {
+        unsafe extern "C" {
             fn kill(pid: std::os::raw::c_int, signal: std::os::raw::c_int) -> std::os::raw::c_int;
             fn getpid() -> std::os::raw::c_int;
         }

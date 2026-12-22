@@ -12,7 +12,7 @@ members = ["./ext/kobako"]
 # the packaged gem sees, which ships the crates without their
 # workspace manifest.
 exclude = ["wasm", "vendor", "crates"]
-resolver = "2"
+resolver = "3"
 
 # Strip the local-symbol table from the shipped ext (~22% of the binary).
 # Guest wasm backtraces and Rust panic locations don't depend on it; for

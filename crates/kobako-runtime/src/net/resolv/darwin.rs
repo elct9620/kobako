@@ -46,7 +46,7 @@ const K_DNS_SERVICE_ERR_NO_SUCH_NAME: i32 = -65538;
 const K_DNS_SERVICE_ERR_BAD_PARAM: i32 = -65540;
 const K_DNS_SERVICE_ERR_NO_SUCH_RECORD: i32 = -65554;
 
-extern "C" {
+unsafe extern "C" {
     fn DNSServiceGetAddrInfo(
         sd_ref: *mut ServiceRef,
         flags: u32,
@@ -212,13 +212,13 @@ unsafe fn ip_of(address: *const libc::sockaddr) -> Option<IpAddr> {
     if address.is_null() {
         return None;
     }
-    match c_int::from((*address).sa_family) {
+    match c_int::from(unsafe { (*address).sa_family }) {
         libc::AF_INET => {
-            let addr = &*address.cast::<libc::sockaddr_in>();
+            let addr = unsafe { &*address.cast::<libc::sockaddr_in>() };
             Some(Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr)).into())
         }
         libc::AF_INET6 => {
-            let addr = &*address.cast::<libc::sockaddr_in6>();
+            let addr = unsafe { &*address.cast::<libc::sockaddr_in6>() };
             Some(Ipv6Addr::from(addr.sin6_addr.s6_addr).into())
         }
         _ => None,

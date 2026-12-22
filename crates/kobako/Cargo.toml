@@ -11,7 +11,7 @@
 [package]
 name = "kobako"
 version = "0.26.0"
-edition = "2021"
+edition = "2024"
 # The toolchain the default engine is built and tested on; the crate itself
 # needs 1.86 for the trait-upcasting `Sandbox::resolve` relies on.
 rust-version = "1.98"
