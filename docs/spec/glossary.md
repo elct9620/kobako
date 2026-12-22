@@ -31,6 +31,10 @@ The compiled artifact untrusted code runs inside. It is the isolation boundary: 
 
 A Guest Binary is built for WASI 0.2, as a component.
 
+### Command
+
+A Guest Binary that is a program of its own, such as a compiled Rust `main`. The host starts it as a process and nothing else, so it serves no script.
+
 ### preview1 adapter
 
 The component wasmtime ships that encodes WASI preview1 onto WASI 0.2. A Wasm Driver wraps a core module in it at load, so one built for preview1 runs as a component.

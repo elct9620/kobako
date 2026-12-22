@@ -17,6 +17,7 @@ use std::time::Duration;
 use wasmtime::component::InstancePre;
 
 use crate::cache::load_compiled;
+use crate::exports::EntryPoint;
 use crate::invocation::Invocation;
 use crate::{abi, component, trap};
 use kobako_runtime::error::SetupError;
@@ -30,6 +31,9 @@ pub(crate) struct Template {
     /// the imports the guest calls, so one without it never reads what the
     /// Host App set.
     pub(crate) reads_preamble: bool,
+    /// Whether the guest is a command, entered by `wasi:cli/run`: it runs as
+    /// a process and serves no other operation.
+    pub(crate) is_command: bool,
 }
 
 static TEMPLATE_CACHE: OnceLock<Mutex<HashMap<PathBuf, Template>>> = OnceLock::new();
@@ -56,8 +60,9 @@ pub(crate) fn load_template(
         .map_err(trap::to_setup_error)?;
     // Verify before the insert, so a rejected artifact is never
     // remembered as a usable template.
-    abi::verify(&pre, setup_timeout)?;
+    let entry_point = abi::verify(&pre, setup_timeout)?;
     let template = Template {
+        is_command: matches!(entry_point, EntryPoint::Run(_)),
         reads_preamble: abi::imports_preamble(pre.component())?,
         pre,
     };

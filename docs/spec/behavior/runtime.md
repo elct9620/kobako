@@ -122,11 +122,11 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | each Thread passes its own Handles back as dispatch arguments |
 | Then | each resolves only its own |
 
-## `RT-006` A guest that cannot state its ABI version does not run
+## `RT-006` A guest the host has no way into does not run
 
 | Step | Statement |
 | --- | --- |
-| Given | a Guest Binary exporting no downcall under the ABI's guest interface |
+| Given | a Guest Binary exporting neither a downcall under the ABI's guest interface nor a command's `run` |
 | When | a Sandbox is constructed over it |
 | Then | construction fails |
 

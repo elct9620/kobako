@@ -15,13 +15,13 @@ use wasmtime_wasi::I32Exit;
 
 use crate::cache::load_engine;
 use crate::config::Config;
-use crate::exports::{self, Exports};
+use crate::exports::EntryPoint;
 use crate::instance_pre::{self, Template};
 use crate::invocation::Invocation;
 use crate::wasi::{Process, Wasi};
 use crate::{component, limiter, trap};
 use kobako_runtime::dispatch::DispatchHandler;
-use kobako_runtime::endpoint;
+use kobako_runtime::endpoint::{self, INCOMPATIBLE_RUNTIME_MESSAGE};
 use kobako_runtime::error::{InvokeError, SetupError, Trap};
 use kobako_runtime::grant::{Grant, GrantKind};
 use kobako_runtime::profile::Profile;
@@ -29,13 +29,13 @@ use kobako_runtime::runtime::{Entry, Runtime as ContractRuntime, SealedPreamble}
 use kobako_runtime::sched::{self, Pauses};
 use kobako_runtime::snapshot::{self, exit_sandbox_guest_span, Completion, Snapshot, Usage};
 use kobako_runtime::trace::{Recorder, Span, SpanId, INSTANTIATE_SPAN, SANDBOX_GUEST_SPAN};
-use kobako_transport::envelope::{Outcome, Preamble};
+use kobako_transport::envelope::{Outcome, Preamble, Unsupported};
 
 /// The GC heap a Store makes before its memory budget opens.
 const GC_HEAP_PAGE: u64 = 64 * 1024;
 
-/// How a downcall ended: the call's own fault, or the answer it returned,
-/// read as bytes or refused.
+/// How entering the guest ended: the call's own fault or exit, or the answer
+/// a downcall returned, read as bytes or refused.
 type Answered = wasmtime::Result<Result<Vec<u8>, Trap>>;
 
 /// The wasmtime execution unit behind one sandbox runtime.
@@ -102,9 +102,10 @@ impl Driver {
         })
     }
 
-    /// Instantiate the guest in `store`, hand it `request`, and call the
-    /// downcall, answering the call's own fault, or its answer read as bytes
-    /// or refused. A fault before the call starts is the outer `Err`. Disarm
+    /// Instantiate the guest in `store` and enter it: by the downcall with
+    /// `request`, answering the call's own fault, or its answer read as bytes
+    /// or refused; or by a command's `run`, which takes no request and ends in
+    /// an exit or a fault. A fault before the call starts is the outer `Err`. Disarm
     /// runs whether the call returns or traps, so the `wall_time` bracket and
     /// the memory budget always close. The request and the answer cross
     /// inside the call, as wasmtime lowers and lifts them.
@@ -112,7 +113,7 @@ impl Driver {
     /// `recorder` closes `instantiate` as the call starts and opens the call as
     /// `sandbox:guest`, handed back for its caller to close once it knows how
     /// the run ended.
-    fn downcall(
+    fn enter_guest(
         &self,
         store: &mut WtStore<Invocation>,
         request: &[u8],
@@ -123,7 +124,7 @@ impl Driver {
         let not_instantiated = |e: wasmtime::Error| {
             trap::to_trap(&e).in_step("failed to instantiate the Sandbox runtime")
         };
-        let enter_guest = || {
+        let open_guest_span = || {
             recorder.and_then(|(recorder, instantiate)| {
                 if let Some(instantiate) = instantiate {
                     recorder.exit(instantiate, &[]);
@@ -136,11 +137,16 @@ impl Driver {
             .pre
             .instantiate(store.as_context_mut())
             .map_err(not_instantiated)?;
-        let exports = Exports::resolve(&instance, store.as_context_mut());
-        store.data_mut().set_exports(exports.clone());
-        let downcall = exports::require(exports.downcall.as_ref())?;
-        let guest = enter_guest();
-        let result = component::call_downcall(downcall, store.as_context_mut(), request);
+        let entry_point = EntryPoint::resolve(&instance, store.as_context_mut())
+            .ok_or_else(|| Trap::Other(INCOMPATIBLE_RUNTIME_MESSAGE.to_string()))?;
+        store.data_mut().set_entry_point(entry_point.clone());
+        let guest = open_guest_span();
+        let result = match entry_point {
+            EntryPoint::Downcall(downcall) => {
+                component::call_downcall(&downcall, store.as_context_mut(), request)
+            }
+            EntryPoint::Run(run) => Err(component::call_run(&run, store.as_context_mut())),
+        };
         disarm_caps(store);
         let answer = result.map(|read| read.map_err(|err| Trap::Other(err.reason("result"))));
         Ok((answer, guest))
@@ -148,7 +154,11 @@ impl Driver {
 
     /// What an invocation answers without starting the guest, for one this
     /// Guest Binary cannot answer itself; `None` where it can.
-    fn refusal_of(&self, preamble: &SealedPreamble) -> Option<Outcome> {
+    fn refusal_of(&self, entry: &Entry, preamble: &SealedPreamble) -> Option<Outcome> {
+        if self.template.is_command && !matches!(entry, Entry::Main { .. }) {
+            let refusal = Unsupported::new("a command runs only as a process");
+            return Some(Outcome::Unsupported(refusal));
+        }
         if self.template.reads_preamble {
             return None;
         }
@@ -189,7 +199,7 @@ impl ContractRuntime for Driver {
         grants: &[Grant],
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
-        if let Some(refusal) = self.refusal_of(preamble) {
+        if let Some(refusal) = self.refusal_of(&entry, preamble) {
             return Ok(Snapshot::unstarted(refusal));
         }
         let recorder = recorder.as_ref();
@@ -212,7 +222,7 @@ impl ContractRuntime for Driver {
         let verb = entry.verb();
         let request = endpoint::request_of(&entry)?;
         let (outcome, pauses) = self.run_under_caps(&mut store, recorder.cloned(), |store| {
-            self.downcall(
+            self.enter_guest(
                 store,
                 &request,
                 recorder.map(|recorder| (recorder, instantiate)),
@@ -225,7 +235,7 @@ impl ContractRuntime for Driver {
             )),
             other => other,
         })?;
-        // WASI's `proc_exit` ends the process rather than faulting it.
+        // `wasi:cli/exit` ends the process rather than faulting it.
         let exit = result
             .as_ref()
             .err()
@@ -264,15 +274,19 @@ impl ContractRuntime for Driver {
 
     /// Bounded by the same caps as an invocation, on an instance of its
     /// own that no script ever runs on, so what it answers carries
-    /// nothing a script could have written.
+    /// nothing a script could have written. A command compiles nothing, and
+    /// entering it would run it.
     fn compile(&self, preamble: &Preamble) -> Option<Vec<Vec<u8>>> {
+        if self.template.is_command {
+            return None;
+        }
         let bytes = Arc::from(endpoint::preamble_bytes(preamble).ok()?);
         let request = endpoint::compile_request().ok()?;
         let wasi = Wasi::for_compile(&self.config).ok()?;
         let mut store = self.store(wasi).ok()?;
         store.data_mut().set_preamble(bytes);
         let (outcome, _) = self.run_under_caps(&mut store, None, |store| {
-            self.downcall(store, &request, None)
+            self.enter_guest(store, &request, None)
         });
         let (answer, _) = outcome.ok()?;
         let bytes = answer.ok()?.ok()?;

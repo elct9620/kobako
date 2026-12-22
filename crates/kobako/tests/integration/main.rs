@@ -7,6 +7,7 @@
 mod common;
 
 mod byte_surface;
+mod command;
 mod concurrency;
 mod egress;
 mod fillable;

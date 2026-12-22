@@ -30,13 +30,11 @@ use crate::cache::load_engine;
 use crate::component;
 use crate::componentize::wrap;
 use crate::config::Config;
+use crate::exports::EntryPoint;
 use crate::invocation::Invocation;
 use crate::testing::HostDir;
 use crate::trap::arm_ticks;
 use crate::wasi::Wasi;
-
-/// The export a command runs, as `wasi:cli/run` names it at any version.
-const RUN: &str = "wasi:cli/run@";
 
 const SUITE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -75,41 +73,24 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     let module = fs::read(wasm).map_err(|err| err.to_string())?;
     let wrapped = wrap(&module, WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER)?;
     let component = Component::from_binary(engine, &wrapped).map_err(|err| err.to_string())?;
-    let run = component
-        .component_type()
-        .exports(engine)
-        .map(|(name, _)| name.to_string())
-        .find(|name| name.starts_with(RUN))
-        .ok_or("the wrapped test exports no wasi:cli/run")?;
     let linker = component::linker().map_err(|err| err.to_string())?;
-    let started = kobako_runtime::sched::run_task(Some(deadline), None, None, || {
+    let end = kobako_runtime::sched::run_task(Some(deadline), None, None, || {
         let instance = linker
             .instantiate(&mut store, &component)
             .map_err(|err| format!("{err:#}"))?;
-        let start = instance
-            .get_export_index(&mut store, None, &run)
-            .and_then(|interface| instance.get_export_index(&mut store, Some(&interface), "run"))
-            .and_then(|index| {
-                instance
-                    .get_typed_func::<(), (Result<(), ()>,)>(&mut store, index)
-                    .ok()
-            })
-            .ok_or("the wrapped test's run takes no typed call")?;
-        Ok::<_, String>(start.call(&mut store, ()))
+        match EntryPoint::resolve(&instance, &mut store) {
+            Some(EntryPoint::Run(run)) => Ok(component::call_run(&run, &mut store)),
+            _ => Err("the wrapped test exports no wasi:cli/run".to_string()),
+        }
     })
     .0?;
-    match started {
-        Ok((Ok(()),)) => Ok(0),
-        Ok((Err(()),)) => Ok(1),
-        Err(err) => match err.downcast_ref::<I32Exit>() {
-            Some(exit) => Ok(exit.0),
-            // A test aborts on its first failed assertion, which it wrote to
-            // stderr, so that says what the call answered.
-            None => Err(
-                String::from_utf8_lossy(&store.data().wasi().stderr_capture().bytes).to_string(),
-            ),
-        },
-    }
+    // A test aborts on its first failed assertion, which it wrote to stderr,
+    // so that says what the call answered.
+    end.downcast_ref::<I32Exit>()
+        .map(|exit| exit.0)
+        .ok_or_else(|| {
+            String::from_utf8_lossy(&store.data().wasi().stderr_capture().bytes).to_string()
+        })
 }
 
 fn expected_failures() -> BTreeMap<String, String> {

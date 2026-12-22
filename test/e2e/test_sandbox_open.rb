@@ -1,27 +1,16 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/process_conversation"
 require "support/sampled_subscribers"
 
-# A Sandbox of the bundled guest, and a whole conversation with a process.
-module ProcessConversation
+# A Sandbox of the bundled guest to run as a process.
+module BundledProcess
   include E2eGuestHelper
-  include Handshake
+  include ProcessConversation
 
   def sandbox(**)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, **)
-  end
-
-  # Open +argv+ with every stream piped, write +input+ and close the stdin,
-  # and answer the stdout, the stderr, and the ProcessStatus.
-  def converse(argv, input = "", target: sandbox)
-    stdin, stdout, stderr, waiter = target.open(*argv)
-    within("the process's output and its end") do
-      offer(stdin, input)
-      [stdout.read, stderr.read, waiter.value]
-    end
-  ensure
-    [stdin, stdout, stderr].each { |io| io&.close }
   end
 
   # The status and the stderr class of +script+'s error once the host app
@@ -33,22 +22,12 @@ module ProcessConversation
   ensure
     waiter&.kill
   end
-
-  # Write +input+ to +stdin+ and close it. A process that ends before reading
-  # its stdin refuses the write, as a pipe with no reader does.
-  def offer(stdin, input)
-    stdin.write(input)
-  rescue Errno::EPIPE
-    nil
-  ensure
-    stdin.close
-  end
 end
 
 # E2E — Sandbox#open runs the bundled guest as a process beside the caller:
 # its arguments, its standard streams over host pipes, and how it ends.
 class TestE2ESandboxOpen < Minitest::Test
-  include ProcessConversation
+  include BundledProcess
 
   ECHO = "while (line = $stdin.gets); print line.upcase; end"
 
@@ -178,7 +157,7 @@ end
 
 # How a process ends once the host app raises into its waiter.
 class TestE2ESandboxOpenEnded < Minitest::Test
-  include ProcessConversation
+  include BundledProcess
 
   # Open a process waiting on its stdin on +target+, raise Interrupt into
   # its waiter once it waits, and answer the streams and the waiter.
@@ -245,7 +224,7 @@ end
 
 # Sandbox#open's caps and arguments, as the guest meets them.
 class TestE2ESandboxOpenBounds < Minitest::Test
-  include ProcessConversation
+  include BundledProcess
 
   # @behavior PS-009
   def test_a_process_past_its_timeout_raises_from_the_waiter
@@ -328,7 +307,7 @@ end
 
 # How a process's exit, exit!, abort, or SystemExit sets its status.
 class TestE2ESandboxOpenStatus < Minitest::Test
-  include ProcessConversation
+  include BundledProcess
 
   # @behavior PS-015
   def test_a_scripts_exit_ends_with_the_status_it_gives

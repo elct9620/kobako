@@ -1,6 +1,6 @@
 //! A Guest Binary built as a component: the `kobako:abi` imports it links,
-//! the downcall it exports, and the instance the runtime's host ABI endpoint
-//! drives through it.
+//! the downcall or the command's `run` it exports, and the instance the
+//! runtime's host ABI endpoint drives through it.
 //!
 //! wasmtime runs the Canonical ABI for a component, lowering and lifting
 //! every `list<u8>` over the component's own memory, so each list reaches
@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use wasmtime::component::{Func, Linker, WasmList};
 use wasmtime::{AsContextMut, StoreContextMut};
+use wasmtime_wasi::I32Exit;
 
 use kobako_runtime::endpoint::{self, Calls, DowncallError, GuestInstance, ImportEnd, TooLarge};
 use kobako_runtime::error::{SetupError, Trap};
@@ -25,6 +26,7 @@ use kobako_runtime::memcg::MemoryBudget;
 use kobako_transport::abi::{HOST_INTERFACE, MAX_MESSAGE_LEN, PREAMBLE, UPCALL};
 
 use crate::cache::load_engine;
+use crate::exports::EntryPoint;
 use crate::invocation::Invocation;
 use crate::preview2;
 use crate::trap;
@@ -87,6 +89,22 @@ pub(crate) fn call_downcall(
     Ok(read_list(&answer, &store))
 }
 
+/// Call a command's `run`, answering what ended it: its exit, or its fault.
+/// A `run` that returns exits with 0, or with 1 for an `Err`, as wasmtime's
+/// command line ends one.
+pub(crate) fn call_run(
+    run: &Func,
+    mut store: impl AsContextMut<Data = Invocation>,
+) -> wasmtime::Error {
+    let returned = run
+        .typed::<(), (Result<(), ()>,)>(&store)
+        .and_then(|run| run.call(&mut store, ()));
+    match returned {
+        Ok((result,)) => I32Exit(i32::from(result.is_err())).into(),
+        Err(end) => end,
+    }
+}
+
 /// The bytes of `list`, or the refusal of one past the 16 MiB cap.
 fn read_list(
     list: &WasmList<u8>,
@@ -113,8 +131,10 @@ impl GuestInstance for ComponentGuest<'_> {
         &mut self,
         request: &[u8],
     ) -> Option<Result<Vec<u8>, DowncallError<wasmtime::Error>>> {
-        let exports = self.0.data().exports()?;
-        let answer = match call_downcall(&exports.downcall?, &mut self.0, request) {
+        let EntryPoint::Downcall(downcall) = self.0.data().entry_point()? else {
+            return None;
+        };
+        let answer = match call_downcall(&downcall, &mut self.0, request) {
             Ok(Ok(answer)) => Ok(answer),
             Ok(Err(err)) => Err(DowncallError::Unread(err)),
             Err(fault) => Err(DowncallError::Trapped(fault)),
