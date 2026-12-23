@@ -221,7 +221,8 @@ module Kobako
     #
     # Raises TypeError when an argument is no String, and ArgumentError for a
     # stream given another value, or an argument that is not UTF-8 text or
-    # holds a NUL.
+    # holds a NUL. A pipe the host refuses raises here too, as
+    # Errno::EMFILE does past the process's descriptors.
     def open(*argv, in: :pipe, out: :pipe, err: :pipe, &block)
       streams = ProcessStreams.new({ in: binding.local_variable_get(:in), out:, err: })
       argv = ProcessStreams.to_argv(argv)
