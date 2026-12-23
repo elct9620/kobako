@@ -121,15 +121,9 @@ fn read_error(mrb: &Mrb, self_: Value, err: &io::Error) -> Error {
     errno::from_transfer(mrb, err, &path, "reading")
 }
 
-/// The error a failed seek or position raises. WASI keeps no position for
-/// a directory, where Linux's would seek, so a directory raises `EISDIR`;
-/// any other failure its own name.
+/// The error a failed seek or position raises, by its own name.
 fn position_error(mrb: &Mrb, self_: Value, err: &io::Error) -> Error {
-    let path = label_of(mrb, self_);
-    if is_directory(mrb, self_) {
-        return errno::error_by_name(mrb, c"EISDIR", &path);
-    }
-    errno::from_io(mrb, err, &path)
+    errno::from_io(mrb, err, &label_of(mrb, self_))
 }
 
 /// `read` with no length reads to the end, "" at the end; with one, up

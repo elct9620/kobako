@@ -824,8 +824,8 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | a script holding a directory opened as a `File` |
-| When | it seeks, rewinds, reads its position, or sets it |
-| Then | each answers the position, as CRuby's does |
+| When | it seeks, rewinds, reads its position, or sets it, then seeks before its start |
+| Then | each answers the position, as CRuby's does, and the last seek raises `Errno::EINVAL` |
 
 ## `FL-078` A file opened only to write refuses an end check
 

@@ -20,7 +20,8 @@ class TestE2EFilePosition < Minitest::Test
     #{OUTCOME}
     dir = File.open("/data")
     [outcome.call { dir.seek(0) }, outcome.call { dir.rewind },
-     outcome.call { dir.pos }, outcome.call { dir.pos = 3 }].map { |answer| answer.is_a?(Array) ? answer.first : answer }
+     outcome.call { dir.pos }, outcome.call { dir.pos = 3 },
+     outcome.call { dir.seek(-5, IO::SEEK_CUR) }].map { |answer| answer.is_a?(Array) ? answer.first : answer }
   RUBY
 
   WRITE_ONLY = <<~RUBY.freeze
@@ -35,8 +36,9 @@ class TestE2EFilePosition < Minitest::Test
 
   # @behavior FL-077
   def test_a_directory_opened_as_a_file_keeps_a_position
-    assert_equal [0, 0, 0, 3], sandbox.eval(DIRECTORY).value,
-                 "File#seek(0), #rewind, #pos, and #pos = 3 on a directory opened as a File must keep a position"
+    assert_equal [0, 0, 0, 3, "Errno::EINVAL"], sandbox.eval(DIRECTORY).value,
+                 "File#seek(0), #rewind, #pos, and #pos = 3 on a directory opened as a File must keep a position, " \
+                 "and a seek before its start must raise Errno::EINVAL, as CRuby's does"
   end
 
   # @behavior FL-078
