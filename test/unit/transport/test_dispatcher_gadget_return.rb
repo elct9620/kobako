@@ -28,7 +28,7 @@ class TestDispatchGadgetReturn < Minitest::Test
   def dispatch(method)
     call = DispatcherHelpers.call_for("Cfg::S", method)
     DispatcherHelpers.reify(Kobako::Transport::Dispatcher.dispatch(call, @services, @handles,
-                                                                   Kobako::Transport::BlockFailure.new, @yield))
+                                                                   Kobako::Transport::YieldFailure.new, @yield))
   end
 
   # @behavior T-122 T-195 T-201
@@ -102,7 +102,7 @@ class TestDispatchGadgetReturn < Minitest::Test
     id = @handles.alloc(Struct.new(:held).new(binding)).id
     call = DispatcherHelpers.call_for(id, "held")
     DispatcherHelpers.reify(Kobako::Transport::Dispatcher.dispatch(call, @services, @handles,
-                                                                   Kobako::Transport::BlockFailure.new, @yield))
+                                                                   Kobako::Transport::YieldFailure.new, @yield))
   end
 
   def assert_gadget_refused(meth)

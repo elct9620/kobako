@@ -80,7 +80,7 @@ class TestDispatchGuestNarrowing < Minitest::Test
   def dispatch(target, method, args = [])
     call = DispatcherHelpers.call_for(target, method, args)
     DispatcherHelpers.reify(Kobako::Transport::Dispatcher.dispatch(call, @services, @handles,
-                                                                   Kobako::Transport::BlockFailure.new, @yield))
+                                                                   Kobako::Transport::YieldFailure.new, @yield))
   end
 
   # The undefined fault discloses nothing about which methods the object

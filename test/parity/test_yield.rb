@@ -108,4 +108,35 @@ class TestParityYield < Parity::Case
       invocations: BLOCK_RAISE_INVOCATIONS
     )
   end
+
+  # A guest +String+ stops at 1 MiB, so the answer past the message cap is
+  # many; room to build them keeps the guest's own memory cap out of the way.
+  OVERSIZED_ANSWER = "MyService::KV.each(1) { |_x| Array.new(18) { 'x' * 1_000_000 } }"
+
+  # @behavior T-394
+  def test_an_answer_past_the_message_cap
+    assert_parity Parity::Scenario.new(
+      name: "yield-answer-past-cap",
+      options: { memory_limit: 256 << 20 },
+      services: YIELD_SERVICE,
+      invocations: [
+        { verb: "eval", source: OVERSIZED_ANSWER },
+        { verb: "eval", source: "begin; #{OVERSIZED_ANSWER}; rescue => e; e.class.to_s + ': ' + e.message; end" }
+      ]
+    )
+  end
+
+  # The guest cannot hand a service this much, so the service makes its own.
+  # @behavior T-396
+  def test_arguments_past_the_message_cap
+    assert_parity Parity::Scenario.new(
+      name: "yield-arguments-past-cap",
+      services: [{ name: "MyService::Big", methods: { give: { behavior: "yield_sized", size: 17 << 20 } } }],
+      invocations: [
+        { verb: "eval", source: "MyService::Big.give { |_x| :ran }" },
+        { verb: "eval",
+          source: "begin; MyService::Big.give { |_x| :ran }; rescue => e; e.class.to_s + ': ' + e.message; end" }
+      ]
+    )
+  end
 end

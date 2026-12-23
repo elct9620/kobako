@@ -4,15 +4,17 @@ module Kobako
       @guest_yielder: Kobako::Transport::_GuestYielder
       @break_tag: Symbol
       @handles: Kobako::Codec::_HandleTable
-      @failure: Kobako::Transport::BlockFailure
+      @failure: Kobako::Transport::YieldFailure
 
-      def initialize: (Kobako::Transport::_GuestYielder guest_yielder, Symbol break_tag, Kobako::Codec::_HandleTable handles, Kobako::Transport::BlockFailure failure) -> void
+      def initialize: (Kobako::Transport::_GuestYielder guest_yielder, Symbol break_tag, Kobako::Codec::_HandleTable handles, Kobako::Transport::YieldFailure failure) -> void
 
       def yield: (*untyped args) -> untyped
 
       def to_proc: () -> Proc
 
       private
+
+      def reenter: (String args) -> [Symbol, String, String?]
 
       def encode_args: (Array[untyped] args) -> String
 

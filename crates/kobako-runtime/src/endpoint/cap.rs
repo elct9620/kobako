@@ -27,7 +27,7 @@ impl TooLarge {
 }
 
 /// A list's length as the ABI's width, which the cap keeps whole.
-pub(super) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
+pub(crate) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
     u32::try_from(len)
         .ok()
         .filter(|_| len <= MAX_MESSAGE_LEN)

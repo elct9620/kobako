@@ -9,6 +9,7 @@ module Parity
     # +echo_positional+ takes no keyword arguments on purpose — kwargs
     # on the wire must fail its parameter binding; +yield_each+ yields
     # each positional argument and returns the array of block results;
+    # +yield_sized+ yields a String of +size+ bytes the host makes;
     # +opaque+ hands back the same labeled non-wire object on every
     # call so identity is observable, and +read_label+ reads it off a
     # (possibly Array-nested) restored argument.
@@ -24,6 +25,7 @@ module Parity
         ->(*, **) { raise message }
       },
       "yield_each" => ->(_behavior) { ->(*args, **, &blk) { args.map { |arg| blk.call(arg) } } },
+      "yield_sized" => ->(behavior) { ->(*, **, &blk) { blk.call("x" * behavior.fetch(:size)) } },
       "opaque" => lambda { |behavior|
         constant = AnswersLabel.new(behavior.fetch(:label))
         ->(*, **) { constant }

@@ -15,20 +15,22 @@ use magnus::{
 };
 
 use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
-use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder};
+use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder, refuse_oversized};
 use kobako_transport::envelope::{
     Call, CallReply, DowncallMessage, Fault, FaultKind, Target, YieldReply,
 };
 
 /// The names each side of this seam branches on — one per Reply and
-/// Yield Reply arm. Neutral Symbols rather than the envelope's tag bytes,
-/// the same way `Snapshot#outcome` names its arms: the Envelope is
-/// this side's to read, so no byte value of it reaches Ruby.
+/// Yield Reply arm, and one for a yield refused before it is sent. Neutral
+/// Symbols rather than the envelope's tag bytes, the same way
+/// `Snapshot#outcome` names its arms: the Envelope is this side's to read,
+/// so no byte value of it reaches Ruby.
 const ARM_OK: &str = "ok";
 const ARM_FAULT: &str = "fault";
 const ARM_BREAK: &str = "break";
 const ARM_ERROR: &str = "error";
 const ARM_UNSUPPORTED: &str = "unsupported";
+const ARM_REFUSED: &str = "refused";
 
 pub(super) fn register(kobako: RModule) -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("Ruby thread");
@@ -135,8 +137,9 @@ impl GuestYielder {
         self.live.set(false);
     }
 
-    /// The arm is named here off the decoded Yield Reply, so the host
-    /// `Transport::Yielder` decodes only a payload.
+    /// The arm is named here off the decoded Yield Reply, or off the refusal
+    /// of arguments the block cannot receive, so the host `Transport::Yielder`
+    /// decodes only a payload.
     fn call(&self, args: RString) -> Result<(StaticSymbol, RString, Option<String>), MagnusError> {
         let ruby = Ruby::get().expect("Ruby handle unavailable in the block bridge");
         let innermost = self.open_frames.innermost().filter(|_| self.live.get());
@@ -154,6 +157,9 @@ impl GuestYielder {
         }
         let request =
             DowncallMessage::yield_to(self.frame, |message| crate::append_to(args, message));
+        if let Err(reason) = refuse_oversized(&request) {
+            return Ok((ruby.sym_new(ARM_REFUSED), ruby.str_new(&reason), None));
+        }
         // SAFETY: this frame is live, so the innermost frame — this one or
         // a later Call — is still on the Rust stack with its Yielder lent.
         // Only the innermost frame's Ruby code runs, so no other borrow of

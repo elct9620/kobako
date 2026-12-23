@@ -10,12 +10,23 @@
 
 use kobako_transport::envelope::{DowncallMessage, YieldReply};
 
+use crate::endpoint::checked_payload_len;
 use crate::error::Trap;
 
 /// The failure a frontend raises for a yield the guest binary answers
 /// `Unsupported`, worded by the host, which knows the operation it asked for.
 pub const UNSUPPORTED_YIELD_MESSAGE: &str =
     "the Sandbox runtime does not support yielding to a block";
+
+/// Refuse a yield whose arguments put `request` past the message cap, naming
+/// why the block cannot receive them. A frontend asks before it yields, since
+/// the service made the arguments and the block has not run: the failure is
+/// the service's, where a `Trap` is the exchange's.
+pub fn refuse_oversized(request: &DowncallMessage) -> Result<(), String> {
+    checked_payload_len(request.bytes().len())
+        .map(drop)
+        .map_err(|reason| format!("Service yielded a value the block cannot receive: {reason}"))
+}
 
 /// Host-initiated re-entry into the in-flight guest instance to run a
 /// yielded block.

@@ -382,6 +382,9 @@ enum Behavior {
     /// Yield each positional argument to the guest block and return
     /// the array of block results.
     YieldEach,
+    /// Yield a string of this many bytes, made on the host, and return
+    /// the block's result.
+    YieldSized(usize),
     /// Hand the guest a labeled opaque host object as a capability
     /// Handle — the same instance on every call, so identity is
     /// observable.
@@ -409,6 +412,11 @@ fn parse_behavior(behavior: &Json, opaques: &mut Opaques) -> Result<Behavior, St
             Ok(Behavior::Raise(format!("RuntimeError: {message}")))
         }
         Some("yield_each") => Ok(Behavior::YieldEach),
+        Some("yield_sized") => behavior["size"]
+            .as_u64()
+            .and_then(|size| usize::try_from(size).ok())
+            .map(Behavior::YieldSized)
+            .ok_or_else(|| "yield_sized behavior must carry size".into()),
         Some("opaque") => {
             let label = behavior["label"]
                 .as_str()
@@ -495,6 +503,10 @@ impl ValueReceiver for AnswersFromScenario {
             Some(Behavior::Value(value)) => Ok(value.clone()),
             Some(Behavior::Raise(message)) => Err(Fault::new(FaultKind::Runtime, message.clone())),
             Some(Behavior::YieldEach) => yield_each(args, block),
+            Some(Behavior::YieldSized(size)) => {
+                let block = block.ok_or_else(no_block)?;
+                Ok(block.call_values(&[Value::Str("x".repeat(*size))])?)
+            }
             Some(Behavior::Opaque(object)) => Ok(Value::Handle(handles.alloc(object.clone())?)),
             Some(Behavior::ReadLabel) => read_label(args, handles),
             Some(Behavior::Counter(count)) => {
@@ -548,13 +560,15 @@ fn read_label(args: &[Value], handles: &Handles<'_>) -> Result<Value, Fault> {
 
 /// A call without a block mirrors the Ruby stub's `nil.call` crash — a
 /// runtime fault, never a stub-declared one.
+fn no_block() -> Fault {
+    Fault::new(
+        FaultKind::Runtime,
+        "NoMethodError: undefined method 'call' for nil",
+    )
+}
+
 fn yield_each(args: &[Value], block: Option<&mut Yielder<'_>>) -> Result<Value, Fault> {
-    let Some(block) = block else {
-        return Err(Fault::new(
-            FaultKind::Runtime,
-            "NoMethodError: undefined method 'call' for nil",
-        ));
-    };
+    let block = block.ok_or_else(no_block)?;
     let mut out = Vec::with_capacity(args.len());
     for arg in args {
         out.push(block.call_values(std::slice::from_ref(arg))?);

@@ -17,8 +17,8 @@ use std::fmt::Display;
 use crate::error::Trap;
 use crate::memcg::MemoryBudget;
 
-pub(crate) use cap::OVERSIZED_PREAMBLE_MESSAGE;
 pub use cap::TooLarge;
+pub(crate) use cap::{OVERSIZED_PREAMBLE_MESSAGE, checked_payload_len};
 pub use dispatch::{Calls, ImportEnd, hand_preamble, handle};
 pub(crate) use invoke::unframeable;
 pub use invoke::{
