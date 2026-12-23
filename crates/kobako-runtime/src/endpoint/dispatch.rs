@@ -558,9 +558,9 @@ mod tests {
         ];
         let expected = [
             (super::INCOMPATIBLE_RUNTIME_MESSAGE, false),
-            ("payload exceeds the 16 MiB limit", false),
+            ("message exceeds the size limit", false),
             ("unreachable", true),
-            ("block result payload exceeds the 16 MiB limit", false),
+            ("block result message exceeds the size limit", false),
             ("the Sandbox returned an empty block result", false),
         ]
         .map(|(trap, kept)| (trap.to_string(), kept));

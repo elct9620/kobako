@@ -69,9 +69,9 @@ fn an_answer_larger_than_a_message_raises_a_service_failure_naming_the_limit() {
         return;
     };
 
-    let mut expected = vec![0xd9, 0x4e];
+    let mut expected = vec![0xd9, 0x4c];
     expected.extend_from_slice(
-        b"Sandbox could not write the Service's answer: payload exceeds the 16 MiB limit",
+        b"Sandbox could not write the Service's answer: message exceeds the size limit",
     );
     assert_eq!(
         outcome,

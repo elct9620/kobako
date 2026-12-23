@@ -7,17 +7,13 @@
 use kobako_transport::abi::MAX_MESSAGE_LEN;
 use kobako_transport::envelope::EncodeError;
 
-// The size-limit messages here and in the endpoint name the cap as 16 MiB, so
-// moving the cap fails the build until they are reworded with it.
-const _: () = assert!(MAX_MESSAGE_LEN == 16 << 20);
-
-/// For a payload the host would write past the cap, at any write boundary.
-const OVERSIZED_PAYLOAD_MESSAGE: &str = "payload exceeds the 16 MiB limit";
+/// For a message past the cap, at any boundary it crosses.
+const OVERSIZED_MESSAGE: &str = "message exceeds the size limit";
 
 /// For a Preamble past the cap, named by what a Host App registered into
 /// it, since no argument of the invocation it fails is too large.
 pub(crate) const OVERSIZED_PREAMBLE_MESSAGE: &str =
-    "the preloaded snippets, bound Services, and flags exceed the 16 MiB limit";
+    "the preloaded snippets, bound Services, and flags exceed the message size limit";
 
 /// A list the guest named past the cap, refused before the host copies it.
 pub struct TooLarge;
@@ -26,7 +22,7 @@ impl TooLarge {
     /// Why the host could not read the guest's `what`, whichever depth
     /// carries it.
     pub fn reason(&self, what: &str) -> String {
-        format!("{what} {OVERSIZED_PAYLOAD_MESSAGE}")
+        format!("{what} {OVERSIZED_MESSAGE}")
     }
 }
 
@@ -35,14 +31,14 @@ pub(super) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
     u32::try_from(len)
         .ok()
         .filter(|_| len <= MAX_MESSAGE_LEN)
-        .ok_or(OVERSIZED_PAYLOAD_MESSAGE)
+        .ok_or(OVERSIZED_MESSAGE)
 }
 
 /// A message the host could not encode, read as past the cap: a field
 /// outgrew its `u32` prefix, and the ABI names a message's length in a
 /// `u32` too, so no cap holds such a message.
 pub(super) fn oversized(_: EncodeError) -> &'static str {
-    OVERSIZED_PAYLOAD_MESSAGE
+    OVERSIZED_MESSAGE
 }
 
 /// `bytes`, held to the cap before the host hands them to the guest.

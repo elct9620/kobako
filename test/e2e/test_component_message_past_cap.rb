@@ -25,7 +25,7 @@ class TestComponentMessagePastCap < Minitest::Test
   def test_an_upcall_past_the_cap_is_answered_with_a_fault
     sandbox = Kobako::Sandbox.new(wasm_path: REQUEST_PATH, memory_limit: MEMORY_LIMIT)
 
-    assert_equal "request payload exceeds the 16 MiB limit", sandbox.eval("").value,
+    assert_equal "request message exceeds the size limit", sandbox.eval("").value,
                  "a component sending an upcall one byte past 16 MiB through Sandbox#eval must be answered " \
                  "with a Fault saying the request is past the cap"
   end
@@ -33,7 +33,7 @@ class TestComponentMessagePastCap < Minitest::Test
   # @behavior WE-060
   def test_a_dispatch_answer_past_the_cap_fails_the_run
     error = assert_raises(Kobako::TrapError) { @sandbox.eval("") }
-    assert_match(/result payload exceeds the 16 MiB limit/, error.message,
+    assert_match(/result message exceeds the size limit/, error.message,
                  "a component answering its dispatch one byte past 16 MiB through Sandbox#eval must fail " \
                  "the run as past the cap")
   end
@@ -44,7 +44,7 @@ class TestComponentMessagePastCap < Minitest::Test
     @sandbox.bind("S", recorder)
 
     @sandbox.run(:Anything)
-    assert_match(/block result payload exceeds the 16 MiB limit/, recorder.failure&.message.to_s,
+    assert_match(/block result message exceeds the size limit/, recorder.failure&.message.to_s,
                  "a component answering a yield one byte past 16 MiB through Sandbox#run must fail the " \
                  "Service's yield as past the cap")
   end

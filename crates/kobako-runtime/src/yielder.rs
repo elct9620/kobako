@@ -25,8 +25,8 @@ pub const UNSUPPORTED_YIELD_MESSAGE: &str =
 /// open Call its frame names, and returns the decoded Yield Reply,
 /// `Unsupported` arm included, or a `Trap` — surfaced through the
 /// frontend's trap-error mapping — when the re-entry traps, the guest
-/// returns an empty or unframeable result, or a payload exceeds the
-/// 16 MiB cap.
+/// returns an empty or unframeable result, or a message exceeds the
+/// message cap.
 pub trait Yielder {
     /// The frame of the Call this Yielder was lent for.
     fn frame(&self) -> u32;

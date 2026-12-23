@@ -1316,7 +1316,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 | Step | Statement |
 | --- | --- |
-| Given | a sandbox whose sample rate is one, and a service whose answer exceeds the 16 MiB message cap |
+| Given | a sandbox whose sample rate is one, and a service whose answer exceeds the message cap |
 | When | the guest calls the service and rescues the failure |
 | Then | the `service:call` exit carries `Kobako::SandboxError` and the reason the answer could not be written, as the guest read it |
 
@@ -1342,7 +1342,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox whose sample rate is one, and a service that yields to the guest's block |
-| When | the block answers past the 16 MiB message cap, and the service rescues what its yield raises |
+| When | the block answers past the message cap, and the service rescues what its yield raises |
 | Then | the `service:yield` exit carries `Kobako::SandboxError` and why the answer could not be read, not forced, as the block answered |
 
 ## `OB-114` A process's root span is a child of the span current where it was opened

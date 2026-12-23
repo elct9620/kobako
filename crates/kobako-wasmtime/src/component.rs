@@ -4,7 +4,7 @@
 //!
 //! wasmtime runs the Canonical ABI for a component, lowering and lifting
 //! every `list<u8>` over the component's own memory, so each list reaches
-//! this module as bytes. What stays the host's is the 16 MiB message cap,
+//! this module as bytes. What stays the host's is the message cap,
 //! judged on a list's length before it is copied out. wasmtime's own
 //! hostcall fuel, which the run's `memory_limit` sets, stops a list past
 //! that limit first, as it does every copy out of the guest.
@@ -105,7 +105,7 @@ pub(crate) fn call_run(
     }
 }
 
-/// The bytes of `list`, or the refusal of one past the 16 MiB cap.
+/// The bytes of `list`, or the refusal of one past the message cap.
 fn read_list(
     list: &WasmList<u8>,
     store: impl wasmtime::AsContext<Data = Invocation>,
