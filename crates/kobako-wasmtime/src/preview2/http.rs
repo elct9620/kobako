@@ -709,8 +709,11 @@ impl types::HostIncomingBody for Invocation {
         self.table_mut().push(FutureTrailers { taken: false })
     }
 
+    /// A body dropped ends its exchange though the guest still holds the
+    /// response, whose head is all that is left to read.
     fn drop(&mut self, handle: Resource<IncomingBody>) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+        self.table_mut().delete(handle)?.exchange.release();
+        Ok(())
     }
 }
 
@@ -1445,7 +1448,6 @@ mod tests {
                     .expect("the server answered");
                 HostFutureIncomingResponse::drop(guest, future)?;
                 let body = guest.consume(again(&response))?.expect("consumed once");
-                HostIncomingResponse::drop(guest, response)?;
                 Ok::<_, wasmtime::Error>(body)
             })
             .expect("the head answers");
@@ -1462,7 +1464,8 @@ mod tests {
             (dropped, ended),
             (true, true),
             "a server holding a response body open must read the connection closed once the \
-             guest drops the body unfinished, and once the Invocation ends holding it"
+             guest drops the body unfinished, though it still holds the response, and once the \
+             Invocation ends holding both"
         );
     }
 

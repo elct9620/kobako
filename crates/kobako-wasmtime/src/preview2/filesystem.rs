@@ -179,8 +179,9 @@ fn to_iattr(atime: NewTimestamp, mtime: NewTimestamp) -> Result<Option<Iattr<'st
     let time = |new| match new {
         NewTimestamp::NoChange => Ok(None),
         NewTimestamp::Now => Ok(Some(SetTime::Now)),
-        NewTimestamp::Timestamp(at) => UNIX_EPOCH
-            .checked_add(Duration::new(at.seconds, at.nanoseconds))
+        NewTimestamp::Timestamp(at) => Duration::from_secs(at.seconds)
+            .checked_add(Duration::from_nanos(at.nanoseconds.into()))
+            .and_then(|since| UNIX_EPOCH.checked_add(since))
             .map(|at| Some(SetTime::At(at)))
             .ok_or(Errno::InvalidInput),
     };
@@ -283,7 +284,8 @@ impl From<&Errno> for ErrorCode {
 /// through the judgments every encoding shares.
 impl types::HostDescriptor for Invocation {
     /// A stream reading the file from `offset`, apart from any other
-    /// stream's position.
+    /// stream's position. A directory has none, refused here as wasmtime-wasi
+    /// refuses it rather than by the stream's first read.
     fn read_via_stream(
         &mut self,
         this: Resource<Descriptor>,
@@ -291,6 +293,9 @@ impl types::HostDescriptor for Invocation {
     ) -> Result<Resource<InputStream>, FsError> {
         let file = self.descriptor(&this)?;
         lock(&file).may_pread(offset)?;
+        if lock(&file).file_type() == FileType::Dir {
+            return Err(Errno::IsADirectory.into());
+        }
         let stream = io::InputStream::new(Stream::At(file, StreamPosition::at(offset)));
         Ok(self.table_mut().share(stream, &this)?)
     }

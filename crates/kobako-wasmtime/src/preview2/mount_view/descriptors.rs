@@ -465,6 +465,59 @@ fn a_file_a_stream_keeps_open_counts_until_the_stream_goes() {
     );
 }
 
+// @behavior RT-464
+#[test]
+fn a_directory_hands_out_no_read_stream() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let root = guest.root();
+    let answer = guest
+        .host()
+        .read_via_stream(root.handle(), 0)
+        .into_answer()
+        .expect("read-via-stream must answer the guest")
+        .map(drop);
+    assert_eq!(
+        answer,
+        Err(ErrorCode::IsDirectory),
+        "read-via-stream of a directory through wasi:filesystem must answer is-directory itself, \
+         as wasmtime-wasi does"
+    );
+}
+
+// The last second a u64 counts leaves no room for the one these nanoseconds
+// carry into it.
+// @behavior RT-465
+#[test]
+fn a_time_past_what_a_clock_counts_is_invalid() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
+        .expect("file.txt must open to write");
+    let past = |seconds, nanoseconds| {
+        NewTimestamp::Timestamp(Datetime {
+            seconds,
+            nanoseconds,
+        })
+    };
+    let answers = [(u64::MAX, 1_000_000_000), (u64::MAX, 0)].map(|(seconds, nanoseconds)| {
+        guest
+            .host()
+            .set_times(
+                file.handle(),
+                NewTimestamp::NoChange,
+                past(seconds, nanoseconds),
+            )
+            .into_answer()
+            .expect("set-times must answer the guest")
+    });
+    assert_eq!(
+        answers,
+        [Err(ErrorCode::Invalid); 2],
+        "set-times through wasi:filesystem to a time past what the host's clock counts must \
+         answer invalid, its nanoseconds carrying past the last second or not"
+    );
+}
+
 // @behavior RT-461
 #[test]
 fn a_directory_listing_takes_an_open_file() {

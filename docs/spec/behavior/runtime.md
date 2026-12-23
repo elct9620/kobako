@@ -4670,3 +4670,27 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a file whose Filesystem takes no byte of a write |
 | When | a guest writes it through `blocking-write-and-flush` |
 | Then | the call fails as `write` does, rather than write again |
+
+## `RT-464` A directory hands out no read stream
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-184` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest holding a directory's descriptor |
+| When | it asks for a stream reading it |
+| Then | the call answers `is-directory` itself, as wasmtime-wasi does, rather than the stream's first read |
+
+## `RT-465` A time past what a clock counts is invalid
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-186` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file a guest may write |
+| When | the guest sets a time whose seconds and nanoseconds together pass what the host's clock counts |
+| Then | the call answers `invalid`, and the run goes on |

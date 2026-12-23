@@ -1077,7 +1077,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an `http` endpoint naming a server that sends a response's head and holds its body open |
 | When | the guest drops the response's body without finishing it, or the Invocation ends while the guest holds it |
-| Then | the server reads the connection closed. Nothing of the exchange outlives what the guest holds of it |
+| Then | the server reads the connection closed, though the guest still holds the response. Nothing of the exchange outlives what the guest holds of it |
 
 ## `NW-083` What a network policy raises beyond StandardError ends the run
 
@@ -3572,7 +3572,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an unbound TCP socket |
 | When | the guest sets a listen backlog, starts a listen, finishes it, and accepts |
-| Then | the listen answers `access-denied`, since an egress entry only reaches a peer. The backlog is taken as wasmtime-wasi takes one ahead of a listen, zero refused. Finishing answers `not-in-progress`, accepting `invalid-state`, and the socket never reads as listening |
+| Then | the listen answers `access-denied`, since an egress entry only reaches a peer. A backlog of zero is refused. Any other is taken until the socket connects, as `tcp.wit` has it. Finishing answers `not-in-progress`, accepting `invalid-state`, and the socket never reads as listening |
 
 ## `NW-284` A UDP socket's remote end is the peer it streams to
 

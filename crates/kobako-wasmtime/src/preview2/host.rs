@@ -623,9 +623,9 @@ impl tcp::HostTcpSocket for Invocation {
         self.tcp_mut(&this).map(|_| false)
     }
 
-    /// A backlog is taken as wasmtime takes one ahead of a listen: zero is
-    /// refused, and only an unbound socket takes one. No socket listens, so
-    /// it changes nothing.
+    /// A backlog is taken ahead of a listen: zero is refused, and so is a
+    /// socket connecting or connected, the states `tcp.wit` refuses. No socket
+    /// listens, so it changes nothing.
     fn set_listen_backlog_size(
         &mut self,
         this: Resource<TcpSocket>,
@@ -634,7 +634,7 @@ impl tcp::HostTcpSocket for Invocation {
         let socket = self.tcp_mut(&this)?;
         match (value, socket.state) {
             (0, _) => Err(ErrorCode::InvalidArgument.into()),
-            (_, TcpState::Unbound) => Ok(()),
+            (_, TcpState::Unbound | TcpState::Binding | TcpState::Bound) => Ok(()),
             (_, TcpState::Closed(code)) => Err(code.into()),
             _ => Err(ErrorCode::InvalidState.into()),
         }
@@ -2963,9 +2963,46 @@ mod tests {
                 Some(ErrorCode::InvalidState),
                 false
             ),
-            "a TCP socket must take a nonzero backlog as wasmtime-wasi does, refuse a listen with \
-             access-denied, answer finish-listen not-in-progress and accept invalid-state, and \
-             never read as listening"
+            "a TCP socket must take a nonzero backlog, refuse a listen with access-denied, answer \
+             finish-listen not-in-progress and accept invalid-state, and never read as listening"
+        );
+    }
+
+    // @behavior NW-283
+    #[test]
+    fn a_tcp_socket_takes_a_backlog_until_it_connects() {
+        let (mut guest, listener) = guest_and_listener();
+        let port = listener.local_addr().unwrap().port();
+        let answers = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let network = guest.instance_network()?;
+            let tcp = guest
+                .create_tcp_socket(IpAddressFamily::Ipv4)
+                .into_answer()?
+                .expect("a network makes a socket");
+            let any = ipv4((0, 0, 0, 0), 0);
+            HostTcpSocket::start_bind(&mut guest, again(&tcp), again(&network), any)
+                .into_answer()?
+                .expect("an ephemeral bind is the implicit one");
+            let binding = guest
+                .set_listen_backlog_size(again(&tcp), 128)
+                .into_answer()?;
+            HostTcpSocket::finish_bind(&mut guest, again(&tcp))
+                .into_answer()?
+                .expect("the bind settles");
+            let bound = guest
+                .set_listen_backlog_size(again(&tcp), 128)
+                .into_answer()?;
+            let (connected, _, _) = connect_loopback(&mut guest, &network, port)?;
+            let connected = guest
+                .set_listen_backlog_size(again(&connected), 128)
+                .into_answer()?;
+            Ok::<_, wasmtime::Error>([binding, bound, connected])
+        });
+        assert_eq!(
+            answers.ok(),
+            Some([Ok(()), Ok(()), Err(ErrorCode::InvalidState)]),
+            "set-listen-backlog-size must take a backlog on a socket binding or bound, and answer \
+             invalid-state on one connected, the states tcp.wit names"
         );
     }
 
