@@ -28,4 +28,35 @@ class TestE2EForkWaitingCount < Minitest::Test
                  "Sandbox#stat(:waiting_runs) must count a Sandbox#eval waiting while Kernel#fork stops in a " \
                  "_fork hook, and count no run once the fork returned and the run went on into a Service"
   end
+
+  # Two runs waiting on the fork take both guest threads, so the third waits
+  # for one behind them.
+  COUNT_IN_A_CHILD = <<~RUBY
+    Kobako.max_guest_threads = 2
+    waiting = sandbox
+    forking = pause_a_fork
+    runs = Array.new(3) { |at| Thread.new { waiting.eval(at.to_s).value } }
+    ChildHandshake.wait_until("the runs never all waited") { waiting.stat(:waiting_runs) == 3 }
+    reader, writer = IO.pipe
+    pid = fork do
+      inherited = waiting.stat(:waiting_runs)
+      GC.start(full_mark: true, immediate_sweep: true)
+      writer.write([inherited, waiting.stat(:waiting_runs)].inspect)
+      writer.close
+      exit!(0)
+    end
+    writer.close
+    Process.wait(pid)
+    parent = waiting.stat(:waiting_runs)
+    $resume << 1
+    forking.value
+    print [reader.read, parent, runs.map(&:value), waiting.stat(:waiting_runs)].inspect
+  RUBY
+
+  # @behavior S-320
+  def test_a_forked_child_counts_none_of_its_parents_runs_waiting
+    assert_equal '["[0, 0]", 3, [0, 1, 2], 0]', run_forking_child(PAUSING_HOOK + COUNT_IN_A_CHILD),
+                 "Sandbox#stat(:waiting_runs) must answer 0 in a child forked beside three Sandbox#eval that wait, " \
+                 "before and after it collects garbage, and in the parent 3 until they go on and 0 once they answered"
+  end
 end

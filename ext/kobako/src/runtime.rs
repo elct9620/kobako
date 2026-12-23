@@ -29,7 +29,6 @@ use magnus::{
 };
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -46,7 +45,7 @@ use kobako_wasmtime::{Config, Driver};
 
 use crate::{
     append_to, caller, egress, errors, filesystem, gvl, handoff, name_of, network, run,
-    symbol_name_of, to_bytes, value_by_name,
+    symbol_name_of, to_bytes, value_by_name, waiting::WaitingRuns,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -530,9 +529,8 @@ struct Runtime {
     // construction; a `bool` carries no interior mutability, so the type
     // stays `Send + Sync`.
     release_gvl: bool,
-    // How many of its runs wait now, on a lock or an event, as each run's
-    // guest counts while it waits. An atomic, so the type stays `Send + Sync`.
-    waiting_runs: Arc<AtomicUsize>,
+    // Its runs waiting now, as each run counts its own waits.
+    waiting_runs: Arc<WaitingRuns>,
 }
 
 impl DataTypeFunctions for Runtime {}
@@ -781,10 +779,7 @@ impl Runtime {
     fn stat(&self) -> Result<RHash, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let stat = ruby.hash_new();
-        stat.aset(
-            ruby.sym_new("waiting_runs"),
-            self.waiting_runs.load(Ordering::SeqCst),
-        )?;
+        stat.aset(ruby.sym_new("waiting_runs"), self.waiting_runs.count())?;
         Ok(stat)
     }
 

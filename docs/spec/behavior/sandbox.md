@@ -3207,3 +3207,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a process whose runs waited for a guest thread and all ended |
 | When | it forks before collecting them, and the child collects them |
 | Then | the child holds none of the descriptors those runs waited on. So neither process takes a wake meant for the other |
+
+## `S-320` A forked child counts none of its parent's runs waiting
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-264` |
+| relates | `S-249`, `S-265` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose runs wait on a fork under way, one of them behind the others for a guest thread |
+| When | another fork goes on, and the child reads `Sandbox#stat(:waiting_runs)` before and after it collects garbage |
+| Then | the child counts no run waiting each time. The parent goes on counting its own |

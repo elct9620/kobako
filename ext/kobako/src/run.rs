@@ -19,7 +19,7 @@
 //! `Fiber` outside any run holds nothing, since no run would raise it again.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use kobako_runtime::fork::{Loan, ProcessLocal};
@@ -32,6 +32,7 @@ use magnus::{Error as MagnusError, Ruby, Value};
 use super::errors;
 use super::gvl;
 use super::handoff::{self, Line};
+use super::waiting::{Waiting, WaitingRuns};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -276,7 +277,7 @@ impl Run {
     /// wait.
     pub(super) fn enter(
         ruby: &Ruby,
-        waiting_runs: &AtomicUsize,
+        waiting_runs: &Arc<WaitingRuns>,
         scheduler_waits: bool,
     ) -> Result<Self, MagnusError> {
         let fiber = fiber_id();
@@ -293,7 +294,8 @@ impl Run {
                     runs.forks == 0
                 });
                 if !entered {
-                    handoff::count_waiting(waiting_runs, || wait_for_forks(ruby, fiber))?;
+                    let _waiting = Waiting::new(waiting_runs);
+                    wait_for_forks(ruby, fiber)?;
                 }
                 state
             }

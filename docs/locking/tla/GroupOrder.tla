@@ -54,15 +54,15 @@ Groups == [
   \* The runs in progress, which a fork checks and a run enters, and each
   \* run's own: the activation of each run within it, what each of those,
   \* or a Thread outside any run, holds for the host, and the Ruby objects it
-  \* pins.
-  runs     |-> {"RUNS", "run_escape", "run_activations", "run_pins"},
+  \* pins. A Sandbox counts its runs waiting.
+  runs     |-> {"RUNS", "run_escape", "run_activations", "run_pins", "waiting_runs"},
   \* A sampled run's trace, written by its tracepoints, which call nothing
   \* while they hold it.
   trace    |-> {"trace_buffer"}
 ]
 
 LockSet == UNION {Groups[g] : g \in DOMAIN Groups}
-\* What a run holds for itself, each taken alone.
+\* What a run or its Sandbox holds for itself, each taken alone.
 RunOwn == Groups.runs \ {"RUNS"}
 GroupOf(l) == CHOOSE g \in DOMAIN Groups : l \in Groups[g]
 
@@ -158,6 +158,9 @@ Edges ==
   \* drops under, and takes nothing more
   \cup UNION {E(l, {"run_pins"}) :
               l \in (Groups.vfs \cup Groups.dcache \cup Groups.fsi \cup {"GVL"})}
+  \* runs: a wait counts itself as it first sleeps and as it ends, under the
+  \* sleeping locks its run holds, and a caller in line under the GVL
+  \cup UNION {E(l, {"waiting_runs"}) : l \in (Groups.vfs \cup {"GVL"})}
   \* trace: a frontend writes a run's root holding the GVL, and a guest under
   \* :hold writes its setup and its `sandbox:guest` span with it held
   \cup E("GVL", {"trace_buffer"})
@@ -201,7 +204,8 @@ ASSUME \A g, h \in DOMAIN Groups : g # h => Groups[g] \cap Groups[h] = {}
 ASSUME \A e \in Edges : e[1] \in LockSet /\ e[2] \in LockSet
 ASSUME Acyclic(LockEdges)
 ASSUME Acyclic(GroupEdges)
-\* A run's own state and a task's state take nothing while held.
+\* A run's own state, its Sandbox's count, and a task's state take nothing
+\* while held.
 ASSUME \A e \in Edges : e[1] \notin RunOwn \cup {"task_state"}
 
 VARIABLE checked

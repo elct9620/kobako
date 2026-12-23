@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_long};
 use std::panic::resume_unwind;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -34,6 +34,7 @@ use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
 use super::park::{self, RubyParker};
 use super::run;
+use super::waiting::{Waiting, WaitingRuns};
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
@@ -48,7 +49,7 @@ use super::run;
 pub(crate) fn run<R, F>(
     ruby: &Ruby,
     release: bool,
-    waiting_runs: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<WaitingRuns>,
     setup: impl FnOnce() -> Result<F, MagnusError>,
 ) -> Result<(R, Option<run::Escape>, Delay), MagnusError>
 where
@@ -89,7 +90,7 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RubyParker>, MagnusErr
 /// whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,
-    waiting_runs: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<WaitingRuns>,
     scheduled: bool,
 ) -> Result<(handoff::GuestThread, Option<Arc<RubyParker>>), MagnusError> {
     if let Some(guest) = handoff::GuestThread::take() {
@@ -105,12 +106,10 @@ fn take_guest_thread(
         Ok((guest, parker)) => return Ok((guest, Some(parker))),
         Err(queued_run) => queued_run,
     };
-    waiting_runs.fetch_add(1, Ordering::SeqCst);
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
-        waiting_runs: waiting_runs.clone(),
         thread: ruby.thread_current().as_raw(),
-        in_line: Mutex::new(Some(run::InLine::new(ruby))),
+        stay: Mutex::new(Some((Waiting::new(waiting_runs), run::InLine::new(ruby)))),
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -144,11 +143,11 @@ fn take_guest_thread(
 #[magnus(class = "Kobako::RunWaiter", free_immediately, mark, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
-    waiting_runs: Arc<AtomicUsize>,
-    /// The `Thread` waiting, marked so it stays where `in_line` knows it.
+    /// The `Thread` waiting, marked so it stays where its `InLine` knows it.
     thread: rb_sys::VALUE,
-    /// Held until the wait ends.
-    in_line: Mutex<Option<run::InLine>>,
+    /// The run's place among its Sandbox's waiting and its `Thread`'s in line,
+    /// held until the wait ends.
+    stay: Mutex<Option<(Waiting, run::InLine)>>,
 }
 
 impl RunWaiter {
@@ -157,16 +156,15 @@ impl RunWaiter {
     /// run waited in its parent's line, whose locks a guest's thread left
     /// behind may hold.
     fn end(&self) {
-        let in_line = self
-            .in_line
+        let stay = self
+            .stay
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some(mut in_line) = in_line {
-            self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
-            if in_line.end() {
-                self.queued_run.leave();
-            }
+        if let Some((_waiting, mut in_line)) = stay
+            && in_line.end()
+        {
+            self.queued_run.leave();
         }
     }
 }
@@ -192,7 +190,7 @@ impl Drop for RunWaiter {
 fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
-    waiting_runs: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<WaitingRuns>,
     run: &run::Run,
     guest: handoff::GuestThread,
     parker: Arc<RubyParker>,
@@ -419,7 +417,7 @@ mod tests {
 
     /// Whether a run whose guest does nothing held something for its caller.
     fn held_by_an_empty_run(ruby: &Ruby) -> bool {
-        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let waiting_runs = Arc::default();
         let (_, held, _) = run(ruby, true, &waiting_runs, || {
             Ok(|| AS_THE_GUEST_ENDS.reach())
         })
@@ -431,7 +429,7 @@ mod tests {
     fn a_run_keeps_the_fiber_it_is_on_from_moving() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let waiting_runs = Arc::default();
         let (pinned, _, _) = run(&ruby, true, &waiting_runs, || {
             let fiber = run::fiber_id();
             let pinned = run::current_run().is_some_and(|run| run.pins().contains(&fiber));
@@ -470,9 +468,11 @@ mod tests {
         let parker = RubyParker::for_run(&ruby, false).expect("a parker opens");
         let waiter = RunWaiter {
             queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
-            waiting_runs: Arc::new(AtomicUsize::new(1)),
             thread: ruby.thread_current().as_raw(),
-            in_line: Mutex::new(Some(run::InLine::new(&ruby))),
+            stay: Mutex::new(Some((
+                Waiting::new(&Arc::default()),
+                run::InLine::new(&ruby),
+            ))),
         };
         let max_wait = testing::MAX_WAIT
             .as_secs()
