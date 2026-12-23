@@ -14,8 +14,10 @@ use super::support::{
 use super::wrap::Wrap;
 use super::*;
 use crate::preview2::bindings::wasi::clocks::wall_clock::Datetime;
-use crate::preview2::bindings::wasi::filesystem::types::DescriptorType;
-use crate::preview2::bindings::wasi::io::streams::HostOutputStream as _;
+use crate::preview2::bindings::wasi::filesystem::types::{
+    self, DescriptorType, HostDirectoryEntryStream,
+};
+use crate::preview2::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
 
 /// The access, modification, and status-change times `stat` reports.
 fn times(stat: DescriptorStat) -> [Option<(u64, u32)>; 3] {
@@ -397,6 +399,90 @@ fn a_full_table_answers_io_whatever_the_path_names() {
         "open-at of a missing, empty, NUL-holding, or too long path through wasi:filesystem \
          with no file left to open must answer io, the code wasi:filesystem gives EMFILE, as \
          Linux's FD_ADD takes one before do_file_open answers for the name"
+    );
+}
+
+/// Whether `file.txt` opens again while a stream `make` took from it outlives
+/// its descriptor, and once `drop` lets the stream go, in a guest with one
+/// file left past the standard streams and the root.
+fn reopens_beside<S>(
+    make: fn(&mut Invocation, Resource<SharedFile>) -> Resource<S>,
+    drop: fn(&mut Invocation, Resource<S>) -> wasmtime::Result<()>,
+) -> [Result<(), ErrorCode>; 2] {
+    let mut guest =
+        Guest::with_open_file_limit(Some(5), &[mounted(file_and_directory(), Access::ReadWrite)]);
+    let both = DescriptorFlags::READ | DescriptorFlags::WRITE;
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), both)
+        .expect("one file is left");
+    let stream = make(guest.host(), file.handle());
+    types::HostDescriptor::drop(guest.host(), Resource::new_own(file.0))
+        .expect("a descriptor drops beside its stream");
+    let beside = guest.open("file.txt", OpenFlags::empty(), both).map(|_| ());
+    drop(guest.host(), stream).expect("the stream drops");
+    let after = guest.open("file.txt", OpenFlags::empty(), both).map(|_| ());
+    [beside, after]
+}
+
+// @behavior RT-460
+#[test]
+fn a_file_a_stream_keeps_open_counts_until_the_stream_goes() {
+    let answers = [
+        reopens_beside(
+            |host, file| {
+                host.read_via_stream(file, 0)
+                    .into_answer()
+                    .unwrap()
+                    .unwrap()
+            },
+            HostInputStream::drop,
+        ),
+        reopens_beside(
+            |host, file| {
+                host.write_via_stream(file, 0)
+                    .into_answer()
+                    .unwrap()
+                    .unwrap()
+            },
+            HostOutputStream::drop,
+        ),
+        reopens_beside(
+            |host, file| host.append_via_stream(file).into_answer().unwrap().unwrap(),
+            HostOutputStream::drop,
+        ),
+    ];
+    assert_eq!(
+        answers,
+        [[Err(ErrorCode::Io), Ok(())]; 3],
+        "a file whose descriptor is dropped while a read, a write, or an append stream stands \
+         on it must count against the open file limit until that stream drops, as Linux counts \
+         a descriptor until its close"
+    );
+}
+
+// @behavior RT-461
+#[test]
+fn a_directory_listing_takes_an_open_file() {
+    let mut guest =
+        Guest::with_open_file_limit(Some(5), &[mounted(file_and_directory(), Access::Read)]);
+    let root = guest.root();
+    let mut begin = || {
+        guest
+            .host()
+            .read_directory(root.handle())
+            .into_answer()
+            .unwrap()
+    };
+    let first = begin().expect("one file is left");
+    let past = begin().map(|_| ());
+    HostDirectoryEntryStream::drop(guest.host(), first).expect("the listing drops");
+    let freed = guest.list(root).map(|names| names.is_empty());
+    assert_eq!(
+        (past, freed),
+        (Err(ErrorCode::Io), Ok(false)),
+        "read-directory with one file left under the open file limit must take it, answer io, \
+         the code wasi:filesystem gives EMFILE, for a second listing, and list again once the \
+         first is dropped"
     );
 }
 

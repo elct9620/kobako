@@ -1,8 +1,13 @@
 //! The bytes a stream holds, as Linux's `sk_buff_head` chains a socket's
-//! buffers: each push is a buffer of its own, sized to what it holds, freed
-//! once wholly read.
+//! buffers: each is sized to what it holds and freed once wholly read, and a
+//! small push joins the last one.
 
 use std::collections::VecDeque;
+
+/// The most a buffer holds once a push joined it, so any two neighbours hold
+/// more than this between them and the queue spends little beside its bytes,
+/// however small the pushes.
+const MAX_JOINED_BUFFER: usize = 4096;
 
 /// A stream's queued bytes, oldest first.
 #[derive(Default)]
@@ -23,16 +28,40 @@ impl SkBuffHead {
         self.len == 0
     }
 
-    /// Queue `bytes` as one buffer of their own.
+    /// Queue `bytes`, in the last buffer where they fit, as `tcp_sendmsg`
+    /// fills the tail `sk_buff` before it allocates another.
     pub(crate) fn push(&mut self, bytes: &[u8]) {
-        self.push_buffer(bytes.to_vec());
+        if !self.join(bytes) {
+            self.link(bytes.to_vec());
+        }
     }
 
-    /// Queue `buffer` as it is, as `__skb_queue_tail` links an `sk_buff`.
+    /// Queue `buffer` as it is unless its bytes fit the last one, as
+    /// `tcp_queue_rcv` links an `sk_buff` it could not coalesce.
     pub(crate) fn push_buffer(&mut self, buffer: Vec<u8>) {
-        if buffer.is_empty() {
-            return;
+        if !self.join(&buffer) {
+            self.link(buffer);
         }
+    }
+
+    /// Copy `bytes` onto the last buffer, answering whether they fit it. The
+    /// buffer grows by no more than they take, so it stays sized to what it
+    /// holds.
+    fn join(&mut self, bytes: &[u8]) -> bool {
+        let Some(last) = self
+            .buffers
+            .back_mut()
+            .filter(|last| last.len() + bytes.len() <= MAX_JOINED_BUFFER)
+        else {
+            return bytes.is_empty();
+        };
+        last.reserve_exact(bytes.len());
+        last.extend_from_slice(bytes);
+        self.len += bytes.len();
+        true
+    }
+
+    fn link(&mut self, buffer: Vec<u8>) {
         self.len += buffer.len();
         self.buffers.push_back(buffer);
     }
@@ -90,9 +119,10 @@ mod tests {
     #[test]
     fn a_queue_answers_its_bytes_in_order_and_frees_each_buffer_wholly_read() {
         let mut queue = SkBuffHead::default();
-        queue.push(b"hello");
-        queue.push(b"world");
-        let mut buf = [0; 7];
+        let bytes: Vec<u8> = (0..=250).cycle().take(10_000).collect();
+        queue.push(&bytes[..5000]);
+        queue.push(&bytes[5000..]);
+        let mut buf = [0; 7000];
         let copied = queue.read_into(&mut buf);
         assert_eq!(
             (
@@ -101,9 +131,48 @@ mod tests {
                 queue.buffers.len(),
                 queue.front()
             ),
-            (&b"hellowo"[..], 3, 1, &b"rld"[..]),
-            "a queue of two 5-byte buffers read 7 bytes into must answer them in order, \
+            (&bytes[..7000], 3000, 1, &bytes[7000..]),
+            "a queue of two 5000-byte buffers read 7000 bytes into must answer them in order, \
              keep only the buffer still partly unread, and answer its rest first"
+        );
+    }
+
+    #[test]
+    fn a_queue_of_small_pushes_spends_little_beside_its_bytes() {
+        let bytes: Vec<u8> = (0..=250).cycle().take(64 * 1024).collect();
+        let spent_by = |push: fn(&mut SkBuffHead, &[u8]), sizes: &[usize]| {
+            let mut queue = SkBuffHead::default();
+            let mut rest = &bytes[..];
+            for &size in sizes.iter().cycle() {
+                if rest.is_empty() {
+                    break;
+                }
+                let (taken, left) = rest.split_at(size.min(rest.len()));
+                push(&mut queue, taken);
+                rest = left;
+            }
+            let spent = queue
+                .buffers
+                .iter()
+                .map(|buffer| buffer.capacity() + size_of::<Vec<u8>>())
+                .sum::<usize>();
+            let mut read = vec![0; bytes.len()];
+            let whole = queue.read_into(&mut read) == bytes.len() && read == bytes;
+            (whole, spent)
+        };
+        let linked: fn(&mut SkBuffHead, &[u8]) = |queue, bytes| queue.push_buffer(bytes.to_vec());
+        let spent = [
+            spent_by(SkBuffHead::push, &[1]),
+            spent_by(SkBuffHead::push, &[1, MAX_JOINED_BUFFER]),
+            spent_by(SkBuffHead::push, &[3, 2100]),
+            spent_by(linked, &[1]),
+        ];
+        assert!(
+            spent
+                .iter()
+                .all(|&(whole, spent)| whole && spent < bytes.len() + 4096),
+            "64 KiB queued a byte at a time, or a few bytes between larger pushes, must read \
+             back whole and in order and spend under 4 KiB beside its bytes; got {spent:?}"
         );
     }
 }

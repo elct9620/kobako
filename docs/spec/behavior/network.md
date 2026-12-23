@@ -3180,7 +3180,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a guest whose open files fill its open file limit |
 | When | it builds a header list, or reads a response's headers as a copy |
-| Then | the call traps, since it has no error for it. A request built from a list takes the list's place. `handle` hands the request's place to the response's future |
+| Then | the call traps, since it has no error for it. A request built from a list takes the list's place. `handle` hands the request's place to the response's future. The response shares it, and keeps it once the future is dropped |
 
 ## `NW-253` A lookup past the connection limit asks no resolver
 
@@ -3695,3 +3695,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a peer that sends part of a sized body, then stalls holding the connection open |
 | When | the script reads the body with `read_timeout` set to a tenth of a second |
 | Then | it raises `Net::ReadTimeout` once the limit passes, as CRuby's does, rather than answering what arrived. The host bounds each part of the body by `read_timeout`, as it bounds the head |
+
+## `NW-294` A request body nothing will send is let go
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-251` |
+| relates | `NW-252` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request body holding bytes the guest wrote |
+| When | the guest drops the request, `handle` refuses it, or no server takes its connection |
+| Then | the host keeps none of the bytes. A flush returns at once, and the next `check-write` answers closed |

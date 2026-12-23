@@ -74,6 +74,8 @@ The runtime and the kernel are the invocation's overhead, as a virtual machine's
 | a TLS session, an exchange's buffers | `open_connection_limit` | the library's own buffers |
 | a host socket's buffers | `open_connection_limit` | the host's autotuning maximum |
 | a listing, an overlay's merge | `open_file_limit` | the directory's own names |
+| a request's body, a response's head | `open_file_limit` | one socket buffer, and one head |
+| a resource that keeps no file open | wasmtime's `ResourceTable`, 1,000,000 | one table entry |
 | a lifted list | one host call | the hostcall fuel, set to `memory_limit` |
 | a hermetic guest's inode numbers | 32,768, as Linux's `PID_MAX_DEFAULT` | one identity and its number |
 | a sampled run's events | `MAX_EVENTS`, 2048 | one event, its text at `MAX_TEXT_BYTES` |

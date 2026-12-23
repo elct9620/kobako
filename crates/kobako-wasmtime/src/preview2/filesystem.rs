@@ -292,7 +292,7 @@ impl types::HostDescriptor for Invocation {
         let file = self.descriptor(&this)?;
         lock(&file).may_pread(offset)?;
         let stream = io::InputStream::new(Stream::At(file, StreamPosition::at(offset)));
-        Ok(self.table_mut().push(stream)?)
+        Ok(self.table_mut().share(stream, &this)?)
     }
 
     /// A stream writing the file from `offset`.
@@ -304,7 +304,7 @@ impl types::HostDescriptor for Invocation {
         let file = self.descriptor(&this)?;
         lock(&file).may_pwrite(offset)?;
         let stream = io::OutputStream::new(Stream::At(file, StreamPosition::at(offset)));
-        Ok(self.table_mut().push(stream)?)
+        Ok(self.table_mut().share(stream, &this)?)
     }
 
     /// A stream writing at the file's end, wherever that is as it writes.
@@ -315,7 +315,7 @@ impl types::HostDescriptor for Invocation {
         let file = self.descriptor(&this)?;
         lock(&file).may_write()?;
         let stream = io::OutputStream::new(Stream::At(file, StreamPosition::at_end()));
-        Ok(self.table_mut().push(stream)?)
+        Ok(self.table_mut().share(stream, &this)?)
     }
 
     fn advise(
@@ -402,12 +402,17 @@ impl types::HostDescriptor for Invocation {
         self.on_file(&this, |_, file| Ok(file.pwrite(&buffer, offset)? as u64))
     }
 
+    /// The directory's names, read whole. They take a file's room of their
+    /// own, since a guest may ask one descriptor for any number of listings.
     fn read_directory(
         &mut self,
         this: Resource<Descriptor>,
     ) -> Result<Resource<DirectoryEntryStream>, FsError> {
+        let room = self.wasi().table().reserve_file()?;
         let entries = self.on_file(&this, |_, dir| list(dir))?;
-        Ok(self.table_mut().push(DirectoryEntryStream(entries))?)
+        Ok(self
+            .table_mut()
+            .install(room, DirectoryEntryStream(entries)))
     }
 
     fn sync_data(&mut self, this: Resource<Descriptor>) -> Result<(), FsError> {

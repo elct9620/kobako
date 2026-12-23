@@ -4622,3 +4622,27 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a pipe the host app is not reading |
 | When | a caller writes chunks no longer than `PIPE_BUF`, each asked not to wait, until one is refused |
 | Then | each chunk goes whole, then the write answers EAGAIN, as Linux's `pipe_write` answers `IOCB_NOWAIT` |
+
+## `RT-460` A file a stream keeps open counts until the stream goes
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-190`, `RT-341` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest with one file left under its open file limit |
+| When | it opens a file, takes a stream over it, then drops the descriptor and keeps the stream |
+| Then | the next open answers `io` until the stream is dropped, as Linux counts a descriptor until its `close` |
+
+## `RT-461` A directory listing takes an open file
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-190`, `RT-460` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest with one file left under its open file limit |
+| When | it begins two listings of one directory |
+| Then | the first takes the file, and the second answers `io` until the first is dropped. A listing holds the directory's names on the host |

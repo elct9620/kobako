@@ -59,7 +59,6 @@ impl Request {
 pub(crate) enum FutureState {
     /// Sent, with the file its response's arrival wakes, made as it leaves.
     Sent(Arc<Exchange>, SharedFile),
-    Refused(ErrorCode),
     /// Its response was taken.
     Taken,
 }
@@ -233,9 +232,16 @@ impl Invocation {
     }
 
     /// Hand `request` to the L7 proxy, which judges it here on the guest
-    /// thread before it is sent. Its body streams as the guest writes it; one
-    /// the guest never asked for is empty.
-    fn send(&mut self, request: Request) -> FutureState {
+    /// thread before it is sent, answering the future its response arrives
+    /// in. Its body streams as the guest writes it; one the guest never asked
+    /// for is empty.
+    fn send(&mut self, request: Request) -> Result<Resource<FutureIncomingResponse>, ErrorCode> {
+        if self.wasi().net_ns().is_none() {
+            return Err(ErrorCode::HttpRequestDenied);
+        }
+        let Some(room) = self.wasi().table().reserve_producer() else {
+            return Err(ErrorCode::ConnectionLimitReached);
+        };
         if !request.link.handed.load(Ordering::Acquire) {
             request.link.body.finish();
         }
@@ -246,11 +252,11 @@ impl Invocation {
             Some(Scheme::Other(other)) => match other.as_str() {
                 "http" => net::Scheme::Http,
                 "https" => net::Scheme::Https,
-                _ => return FutureState::Refused(ErrorCode::HttpProtocolError),
+                _ => return Err(ErrorCode::HttpProtocolError),
             },
         };
         let Some(authority) = request.authority else {
-            return FutureState::Refused(ErrorCode::HttpRequestUriInvalid);
+            return Err(ErrorCode::HttpRequestUriInvalid);
         };
         let mut net_request = net::OutgoingRequest::new(method, scheme, authority);
         if let Some(path) = request.path_with_query {
@@ -259,14 +265,10 @@ impl Invocation {
         net_request.headers = request.headers.entries();
         net_request.body = request.link.body.clone();
         net_request.timeouts = request.timeouts;
-        let cred = self.wasi().cred();
-        match self.wasi().send(net_request) {
-            Ok(exchange) => {
-                let file = Arc::new(Mutex::new(exchange.alloc_response_file(cred)));
-                FutureState::Sent(exchange, file)
-            }
-            Err(err) => FutureState::Refused(err.into()),
-        }
+        let exchange = self.wasi().send(net_request)?;
+        let file = exchange.alloc_response_file(self.wasi().cred());
+        let sent = FutureState::Sent(exchange, Arc::new(Mutex::new(file)));
+        Ok(self.table_mut().install(room, FutureIncomingResponse(sent)))
     }
 }
 
@@ -523,8 +525,11 @@ impl types::HostOutgoingRequest for Invocation {
         )
     }
 
+    /// A request dropped unsent leaves nothing to send its body, which the
+    /// guest may still hold.
     fn drop(&mut self, handle: Resource<OutgoingRequest>) -> wasmtime::Result<()> {
-        self.table_mut().delete(handle).map(drop)
+        self.table_mut().delete(handle)?.0.link.body.close();
+        Ok(())
     }
 }
 
@@ -596,7 +601,6 @@ impl types::HostFutureIncomingResponse for Invocation {
         let state = self.future_mut(&this)?;
         let answer = match state {
             FutureState::Taken => return Ok(Some(Err(()))),
-            FutureState::Refused(code) => Err(code.clone()),
             FutureState::Sent(exchange, _) => match exchange.response() {
                 None => return Ok(None),
                 Some(Ok(head)) => Ok((head.status, exchange.clone())),
@@ -605,13 +609,18 @@ impl types::HostFutureIncomingResponse for Invocation {
         };
         *state = FutureState::Taken;
         match answer {
+            // The response keeps the exchange's head, so it shares the room its
+            // future took.
             Ok((status, exchange)) => self
                 .table_mut()
-                .push(IncomingResponse {
-                    status,
-                    exchange,
-                    consumed: false,
-                })
+                .share(
+                    IncomingResponse {
+                        status,
+                        exchange,
+                        consumed: false,
+                    },
+                    &this,
+                )
                 .map(|response| Some(Ok(Ok(response)))),
             Err(code) => Ok(Some(Ok(Err(code)))),
         }
@@ -805,19 +814,11 @@ impl outgoing_handler::Host for Invocation {
             .map(|options| self.table_mut().delete(options))
             .transpose()?;
         request.timeouts = options.unwrap_or_default().0;
-        if self.wasi().net_ns().is_none() {
-            return Err(ErrorCode::HttpRequestDenied.into());
-        }
-        let Some(room) = self.wasi().table().reserve_producer() else {
-            return Err(ErrorCode::ConnectionLimitReached.into());
-        };
-        let future = self.send(request);
-        if let FutureState::Refused(code) = future {
-            return Err(code.into());
-        }
-        Ok(self
-            .table_mut()
-            .install(room, FutureIncomingResponse(future)))
+        let link = request.link.clone();
+        self.send(request).map_err(|code| {
+            link.body.close();
+            code.into()
+        })
     }
 }
 
@@ -942,6 +943,7 @@ mod tests {
     };
     use super::super::bindings::wasi::io::poll::{Host as _, HostPollable};
     use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
+    use super::super::error::StreamError;
     use super::super::table::{again, owned};
     use super::*;
     use crate::waits::MAX_WAIT;
@@ -1032,6 +1034,14 @@ mod tests {
     /// A guest holding the response a loopback server answers with an empty
     /// body.
     fn guest_with_response() -> (Invocation, Resource<IncomingResponse>) {
+        guest_with_response_within(None)
+    }
+
+    /// A guest as `guest_with_response` makes one, holding at most
+    /// `open_file_limit` files, its request's future already dropped.
+    fn guest_with_response_within(
+        open_file_limit: Option<usize>,
+    ) -> (Invocation, Resource<IncomingResponse>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
@@ -1046,7 +1056,9 @@ mod tests {
                 .unwrap();
         });
         let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
-        let mut guest = guest(Some(vec![endpoint]));
+        let mut guest = Invocation::hermetic(Some(vec![endpoint]), |config| {
+            config.limits.open_file_limit = open_file_limit;
+        });
         let started = Instant::now();
         let response = run_task(Some(started + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
@@ -1056,12 +1068,13 @@ mod tests {
                 .expect("an endpoint names the authority");
             let ready = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
             guest.block(again(&ready))?;
-            Ok::<_, wasmtime::Error>(
-                HostFutureIncomingResponse::get(&mut guest, again(&future))?
-                    .expect("the head arrived")
-                    .expect("handed out once")
-                    .expect("the server answered"),
-            )
+            HostPollable::drop(&mut guest, ready)?;
+            let response = HostFutureIncomingResponse::get(&mut guest, again(&future))?
+                .expect("the head arrived")
+                .expect("handed out once")
+                .expect("the server answered");
+            HostFutureIncomingResponse::drop(&mut guest, future)?;
+            Ok::<_, wasmtime::Error>(response)
         })
         .expect(
             "a loopback server's head answers; if not, look at the request before the response",
@@ -1976,6 +1989,93 @@ mod tests {
             (true, Some(ErrorCode::HttpProtocolError)),
             "future-incoming-response.get must wait while the outgoing-body is open, and answer \
              HTTP-protocol-error once the body is dropped unfinished"
+        );
+    }
+
+    /// What a body holding written bytes answers once `end` left nothing to
+    /// send its request: whether a flush returns and the next `check-write`
+    /// answers closed, and how many bytes the host still holds.
+    fn left_of_a_body(
+        guest: &mut Invocation,
+        authority: &str,
+        end: impl FnOnce(&mut Invocation, Resource<OutgoingRequest>) -> wasmtime::Result<()>,
+    ) -> (bool, bool, usize) {
+        let written = vec![b'x'; 4096];
+        run_task(Some(Instant::now() + MAX_WAIT), || {
+            let request = greeting_request(guest, authority)?;
+            let body = guest
+                .body(again(&request))?
+                .expect("the body is handed out once");
+            let output = HostOutgoingBody::write(guest, again(&body))?
+                .expect("the stream is handed out once");
+            let link = guest.table_mut().get(&body)?.link.clone();
+            let empty = link.body.room();
+            let permit = guest.check_write(again(&output)).into_answer()?;
+            assert!(permit.is_ok_and(|permit| permit >= written.len() as u64));
+            HostOutputStream::write(guest, again(&output), written)
+                .into_answer()?
+                .expect("the permit covers the write");
+            end(guest, request)?;
+            let flushed = guest.blocking_flush(again(&output)).into_answer()?.is_ok();
+            let closed = matches!(
+                guest.check_write(again(&output)).into_answer()?,
+                Err(StreamError::Closed)
+            );
+            Ok::<_, wasmtime::Error>((flushed, closed, empty - link.body.room()))
+        })
+        .expect("a flush of a body nothing sends must return before the deadline")
+    }
+
+    // @behavior NW-294
+    #[test]
+    fn a_body_nothing_will_send_is_let_go() {
+        let refuse = |guest: &mut Invocation, request| {
+            let refused = guest.handle(request, None).into_answer()?;
+            assert!(refused.is_err(), "nothing lets the request out");
+            Ok(())
+        };
+        let unused = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let mut without_network = guest(None);
+        let mut with_endpoint = guest(Some(vec![
+            egress::Endpoint::new("127.0.0.1", unused).unwrap(),
+        ]));
+        let authority = format!("127.0.0.1:{unused}");
+        let left = [
+            left_of_a_body(&mut without_network, &authority, HostOutgoingRequest::drop),
+            left_of_a_body(&mut without_network, &authority, refuse),
+            left_of_a_body(&mut with_endpoint, "other.example", refuse),
+            left_of_a_body(&mut with_endpoint, &authority, |guest, request| {
+                let future = guest
+                    .handle(request, None)
+                    .into_answer()?
+                    .expect("an endpoint names the authority");
+                let ready = HostFutureIncomingResponse::subscribe(guest, again(&future))?;
+                guest.block(ready)
+            }),
+        ];
+        assert_eq!(
+            left,
+            [(true, true, 0); 4],
+            "an outgoing-body holding 4096 written bytes, whose request is dropped, refused with \
+             no network or by its endpoints, or finds no server, must flush at once, answer \
+             closed to the next check-write, and leave none of the bytes on the host"
+        );
+    }
+
+    // @behavior NW-252
+    #[test]
+    fn a_response_keeps_its_requests_open_file() {
+        let (mut guest, response) = guest_with_response_within(Some(4));
+        let beside = HostFields::new(&mut guest).is_err();
+        HostIncomingResponse::drop(&mut guest, response).unwrap();
+        let after = HostFields::new(&mut guest).is_ok();
+        assert!(
+            beside && after,
+            "a response whose future is dropped must keep the one file left past the standard \
+             streams, so fields.constructor traps, until the response drops"
         );
     }
 }
