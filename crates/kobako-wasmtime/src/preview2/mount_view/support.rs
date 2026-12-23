@@ -570,6 +570,31 @@ impl Hook for CountsChanges {
     }
 }
 
+/// A Tmpfs whose files poll ready and answer every read and write as this
+/// does, never moving a byte.
+pub(super) struct MovesNothing(pub(super) fn() -> Result<usize, Errno>);
+
+impl FileOperations for MovesNothing {
+    fn read_iter(&mut self, _iocb: &mut Kiocb, _buf: &mut [u8]) -> Result<usize, Errno> {
+        self.0()
+    }
+
+    fn write_iter(&mut self, _iocb: &mut Kiocb, _buf: &[u8]) -> Result<usize, Errno> {
+        self.0()
+    }
+}
+
+impl Hook for MovesNothing {
+    fn open(
+        &self,
+        _inner: &dyn InodeOperations,
+        _dentry: &Dentry,
+        _how: &OpenHow,
+    ) -> Result<Box<dyn FileOperations>, Errno> {
+        Ok(Box::new(Self(self.0)))
+    }
+}
+
 /// A Tmpfs whose files take another writer's `bbb` at their end as one
 /// is written, once the length the write would land at is known and
 /// before it lands, as another invocation sharing the file could.

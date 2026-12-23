@@ -128,6 +128,12 @@ impl StreamPosition {
     }
 }
 
+/// The failure of a write a file took no byte of, which writing again would
+/// repeat forever.
+pub(crate) fn took_none() -> Errno {
+    Errno::Other("the file took none of a write".into())
+}
+
 impl From<File> for Stream {
     /// A stream over `file`, which it holds alone.
     fn from(file: File) -> Self {
@@ -180,7 +186,7 @@ impl Stream {
         }
         while !buf.is_empty() {
             match self.write(buf)? {
-                0 => return Err(Errno::Other("the file took none of a write".into())),
+                0 => return Err(took_none()),
                 written => buf = &buf[written..],
             }
         }

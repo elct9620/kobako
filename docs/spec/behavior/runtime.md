@@ -4646,3 +4646,27 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a guest with one file left under its open file limit |
 | When | it begins two listings of one directory |
 | Then | the first takes the file, and the second answers `io` until the first is dropped. A listing holds the directory's names on the host |
+
+## `RT-462` A blocking stream call that never moves a byte ends at the deadline
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-074`, `FL-112` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose Filesystem has it poll ready and answer EAGAIN to each read and write |
+| When | a guest reads or writes it through a blocking `wasi:io` call |
+| Then | the run ends as timed out at its deadline, as Linux looks for a signal before each retry |
+
+## `RT-463` A blocking stream write a file takes none of fails
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-112`, `RT-462` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose Filesystem takes no byte of a write |
+| When | a guest writes it through `blocking-write-and-flush` |
+| Then | the call fails as `write` does, rather than write again |

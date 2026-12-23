@@ -932,6 +932,7 @@ mod tests {
     use std::time::Instant;
 
     use crate::run_task;
+    use crate::waits::{count_waits, wait_until};
     use kobako_runtime::{Errno, egress};
 
     use super::super::IntoAnswer;
@@ -2062,6 +2063,38 @@ mod tests {
             "an outgoing-body holding 4096 written bytes, whose request is dropped, refused with \
              no network or by its endpoints, or finds no server, must flush at once, answer \
              closed to the next check-write, and leave none of the bytes on the host"
+        );
+    }
+
+    // @behavior NW-231
+    #[test]
+    fn a_blocking_flush_whose_body_closes_as_it_waits_answers_success() {
+        let mut guest = guest(None);
+        let answer = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let request = greeting_request(&mut guest, "example.com")?;
+            let body = guest
+                .body(again(&request))?
+                .expect("the body is handed out once");
+            let output = HostOutgoingBody::write(&mut guest, again(&body))?
+                .expect("the stream is handed out once");
+            let link = guest.table_mut().get(&body)?.link.clone();
+            let waits = count_waits();
+            // Nothing sends the request, so what is written stays until the
+            // body closes, as a server going away closes it.
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    wait_until("the flush waiting", || waits.load(Ordering::SeqCst) > 0);
+                    link.body.close();
+                });
+                guest
+                    .blocking_write_and_flush(again(&output), b"hello".to_vec())
+                    .into_answer()
+            })
+        });
+        assert!(
+            matches!(answer, Ok(Ok(()))),
+            "output-stream.blocking-write-and-flush to a request body that took every byte and \
+             closes while the call waits for them to leave must answer success, not {answer:?}"
         );
     }
 

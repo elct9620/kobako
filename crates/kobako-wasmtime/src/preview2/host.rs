@@ -49,7 +49,7 @@ use super::table;
 use super::to_nanos;
 use super::unoffered;
 use crate::invocation::Invocation;
-use crate::trap::fatal_signal_trap;
+use crate::trap::trap_if_fatal;
 
 /// The most one `blocking-write-and-flush` takes, past which `io.wit` says the
 /// call traps.
@@ -181,11 +181,7 @@ impl Invocation {
                 // A signal ended the wait: a fatal one stops the run, and any
                 // other is taken and the wait made again, as Linux restarts
                 // a call a signal interrupted.
-                Err(_) => {
-                    if let Some(trap) = fatal_signal_trap() {
-                        return Err(trap);
-                    }
-                }
+                Err(_) => trap_if_fatal()?,
             }
         }
     }
@@ -319,8 +315,9 @@ impl Invocation {
             loop {
                 host.wait_on(&stream, PollMask::OUT)?;
                 match stream.write(rest) {
+                    Ok(0) if !rest.is_empty() => return Err(io::took_none().into()),
                     Ok(n) => rest = &rest[n..],
-                    Err(Errno::WouldBlock) => {}
+                    Err(Errno::WouldBlock) => trap_if_fatal()?,
                     Err(err) => return Err(err.into()),
                 }
                 if rest.is_empty() {
@@ -1170,7 +1167,7 @@ impl streams::HostInputStream for Invocation {
                         buf.truncate(n);
                         return Ok(buf);
                     }
-                    Err(Errno::WouldBlock) => {}
+                    Err(Errno::WouldBlock) => trap_if_fatal()?,
                     Err(err) => return Err(err.into()),
                 }
             }
@@ -1329,7 +1326,7 @@ impl streams::HostOutputStream for Invocation {
             let pollable = self.output_pollable(&this)?;
             self.poll_ready(vec![pollable])?;
             match streams::HostOutputStream::check_write(self, Resource::new_borrow(this.rep()))? {
-                0 => {}
+                0 => trap_if_fatal()?,
                 permit => break permit,
             }
         };
@@ -1522,10 +1519,8 @@ impl Invocation {
             .random();
         let mut bytes = Vec::with_capacity(len);
         while bytes.len() < len {
-            if !bytes.is_empty()
-                && let Some(fatal) = fatal_signal_trap()
-            {
-                return Err(fatal);
+            if !bytes.is_empty() {
+                trap_if_fatal()?;
             }
             let page = (len - bytes.len()).min(PAGE_SIZE);
             bytes.extend(random.get_random_bytes(page as u64)?);

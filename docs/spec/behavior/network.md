@@ -2922,7 +2922,7 @@ endpoint "api.example.com", port: 443
 | Attribute | Value |
 | --- | --- |
 | refines | `NW-229` |
-| unverifiable | only another thread, such as one ending an HTTP body, closes the stream between the call's writes |
+| relates | `NW-294` |
 
 | Step | Statement |
 | --- | --- |

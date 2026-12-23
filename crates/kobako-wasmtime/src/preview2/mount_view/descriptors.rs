@@ -1,13 +1,15 @@
 //! What a directory descriptor holds as its directory moves, is removed, or
 //! loses its identity, and what a listing, a stat, and a file's times show.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use kobako_runtime::Errno;
+use kobako_runtime::sched::FatalSignal;
 use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs::{self, PATH_MAX};
 
 use super::support::{
-    AppendsMeanwhile, FailsPastTheDots, ListsNames, NamesNoIdentity, ReusesInodes,
+    AppendsMeanwhile, FailsPastTheDots, ListsNames, MovesNothing, NamesNoIdentity, ReusesInodes,
     directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace, overwrite,
     tmpfs_with,
 };
@@ -18,6 +20,9 @@ use crate::preview2::bindings::wasi::filesystem::types::{
     self, DescriptorType, HostDirectoryEntryStream,
 };
 use crate::preview2::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
+use crate::run_task;
+use crate::trap::signal_of;
+use crate::waits::MAX_WAIT;
 
 /// The access, modification, and status-change times `stat` reports.
 fn times(stat: DescriptorStat) -> [Option<(u64, u32)>; 3] {
@@ -561,6 +566,65 @@ fn an_append_lands_after_another_writers_append() {
         (true, Some(b"grantedbbbhello".to_vec())),
         "a write through append-via-stream beneath a Mount through wasi:filesystem must land \
          after what another writer appended meanwhile"
+    );
+}
+
+/// How a blocking read and a blocking write of a file moving nothing, as
+/// `answer` says, end within a run whose deadline is `deadline` away.
+fn blocking_on_nothing(
+    answer: fn() -> Result<usize, Errno>,
+    deadline: Duration,
+) -> [Result<bool, FatalSignal>; 2] {
+    let shared = Wrap::new(
+        tmpfs_with("file.txt", "granted"),
+        Arc::new(MovesNothing(answer)),
+    );
+    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+    let both = DescriptorFlags::READ | DescriptorFlags::WRITE;
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), both)
+        .expect("file.txt must open")
+        .handle();
+    let host = guest.host();
+    let input = host.read_via_stream(again(&file), 0).into_answer();
+    let input = input.unwrap().expect("the file is readable");
+    let output = host.write_via_stream(file, 0).into_answer();
+    let output = output.unwrap().expect("the file is writable");
+    let ended = |trap: wasmtime::Error| signal_of(&trap).expect("only a signal ends the run");
+    let read = run_task(Some(Instant::now() + deadline), || {
+        host.blocking_read(input, 8).into_answer()
+    });
+    let written = run_task(Some(Instant::now() + deadline), || {
+        host.blocking_write_and_flush(output, b"hello".to_vec())
+            .into_answer()
+    });
+    [
+        read.map(|answer| answer.is_ok()).map_err(ended),
+        written.map(|answer| answer.is_ok()).map_err(ended),
+    ]
+}
+
+// @behavior RT-462
+#[test]
+fn a_blocking_call_on_a_file_never_moving_a_byte_ends_at_the_deadline() {
+    let answers = blocking_on_nothing(|| Err(Errno::WouldBlock), Duration::from_millis(50));
+    assert_eq!(
+        answers,
+        [Err(FatalSignal::Deadline); 2],
+        "input-stream.blocking-read and output-stream.blocking-write-and-flush of a file that \
+         polls ready and answers EAGAIN each time must end the run as timed out at its deadline"
+    );
+}
+
+// @behavior RT-463
+#[test]
+fn a_blocking_write_a_file_takes_none_of_fails() {
+    let [_, written] = blocking_on_nothing(|| Ok(0), MAX_WAIT);
+    assert_eq!(
+        written,
+        Ok(false),
+        "output-stream.blocking-write-and-flush to a file taking no byte of a write must fail, \
+         as Rust's write_all fails on one, rather than write again until the deadline"
     );
 }
 
