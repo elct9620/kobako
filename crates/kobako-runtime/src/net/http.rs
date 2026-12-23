@@ -1197,9 +1197,9 @@ impl Outbound for HyperOutbound {
     }
 }
 
-/// `response` with every header whose value holds one of `secrets` removed,
-/// so a server echoing a credential hands the guest none. The body is the
-/// server's, and goes as sent.
+/// `response` with every header whose value holds one of `secrets` whole
+/// removed, so a server echoing a request's headers hands the guest none. A
+/// header holding only part of one passes, and the body goes as sent.
 fn without_secrets(mut response: Response, secrets: &[Secret]) -> Response {
     let holds = |value: &[u8], secret: &[u8]| {
         !secret.is_empty() && value.windows(secret.len()).any(|window| window == secret)

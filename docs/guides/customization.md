@@ -82,7 +82,7 @@ The types those seams carry, by grade:
 
 | Grade | Names |
 |---|---|
-| **stable** | `export_guest!` · `kobako_core::proxy::{dispatch, enter_span, exit_span}` · `kobako_core::abi::*` · `kobako_mruby::{Kobako, dispatch, MsgpackCodec}` · `kobako_codec::msgpack::{Encode, Decode, to_vec, from_slice, cautious, Encoder, Decoder, Visitor, SeqAccess, MapAccess, MAX_NESTING_DEPTH}` · `kobako::{Sandbox, Execution, Context, Handles, RunPayload, Yielder, HandleExhaustedError, Command, Child, ExitStatus}` · `kobako::extension::ProviderFn` · `kobako::handles::DetachedHandles` · `kobako::msgpack::IntoReceiver` · `kobako_wasmtime::Driver` |
+| **stable** | `export_guest!` · `kobako_core::proxy::{dispatch, enter_span, exit_span, ReplyValue}` · `kobako_core::abi::*` · `kobako_mruby::{Kobako, dispatch, MsgpackCodec}` · `kobako_codec::msgpack::{Encode, Decode, to_vec, from_slice, cautious, Encoder, Decoder, Visitor, SeqAccess, MapAccess, MAX_NESTING_DEPTH}` · `kobako::{Sandbox, Execution, Context, Handles, RunPayload, Yielder, HandleExhaustedError, Command, Child, ExitStatus}` · `kobako::extension::ProviderFn` · `kobako::handles::DetachedHandles` · `kobako::msgpack::IntoReceiver` · `kobako_wasmtime::Driver` |
 | **stable** | `kobako_runtime::{Tmpfs, Bind, Overlay}` · `kobako_runtime::filesystem::{Filesystem, Rdir}` · `kobako_runtime::vfs::{Dentry, DirContext, FMode, Identity, Inode, Mask, PollMask, SuperBlock, VfsMount, dir_emit_dots, generic_file_llseek, generic_read_dir, generic_write_sync, fileid_to_ino, get_anon_bdev, NAME_MAX}` · `kobako_runtime::cred::Cred` · `kobako_runtime::security::FileSecurity` · `kobako_runtime::wait::{WaitQueueHead, PollTable, poll_wait}` |
 | **stable** | `kobako_runtime::egress::{Secret, EntryError, CredentialUnavailable, Refused, Builder, replace}` · `kobako_runtime::net::{Stack, Resolver, Resolving, HostInet, OpenConnections, process_connections}` |
 | **stable · exhaustive** | `kobako_mruby::Arguments` · `kobako_runtime::{Profile, Access}` · `kobako_runtime::vfs::{Lookup, SetTime, Whence}` · `kobako_runtime::security::SecurityPath` · `kobako::{Backend, Lifetime, msgpack::{RunArg, Value, Arguments}}` · `kobako_runtime::egress::{Action, HeaderEdit}` |
@@ -90,11 +90,11 @@ The types those seams carry, by grade:
 | **append-only, read by an older peer as `Undefined`** | `kobako_transport::envelope::FaultKind` |
 | **append-only, read by an older peer as `Unknown`** | `kobako_transport::envelope::{Downcall, Upcall}` |
 | **append-only, a record an older peer skips or refuses as its sender marked** | `kobako_transport::envelope::Preamble`, re-exported from `kobako_core` |
-| **stable · exhaustive, and governed by the ABI version too** | `kobako_transport::abi::*` · every other `kobako_transport::envelope::*`, six re-exported from `kobako_core` |
+| **stable · exhaustive, and governed by the ABI version too** | `kobako_transport::abi::*` · every other `kobako_transport::envelope::*`, seven re-exported from `kobako_core` |
 | **experimental** | `kobako_runtime::{Runtime, GuestInstance, DispatchHandler, Answer, Exception, Yielder, Parker, ThreadParker, Recorder, TraceBuffer}` · `kobako_runtime::sched::pause` · every other public name of `kobako-runtime` |
 
 A re-export keeps the grade of what it re-exports. The `kobako` root re-exports
-`Usage`, `Delays`, `Delay`, `Event`, `Fault`, `FaultKind`, `Access`, `Policy`, `MountRequest`, `Profile`, and `Filesystem`.
+`Usage`, `Delays`, `Delay`, `Event`, `Fault`, `FaultKind`, `OkMessage`, `Access`, `Policy`, `MountRequest`, `Profile`, and `Filesystem`.
 `kobako::trace` re-exports what an `Event` is made of: `Event`, `SpanId`, `Key`, `Phase`, and `Value`.
 `kobako::filesystem` re-exports `kobako_runtime::filesystem`, which names every type
 a filesystem's operations take, so each name there keeps the grade above.

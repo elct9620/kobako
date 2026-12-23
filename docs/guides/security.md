@@ -138,11 +138,12 @@ A read answers the socket's own setting, so the host's defaults never reach the 
 
 ### Echoing Endpoints
 
-A credential is set only on the way out. A response header carrying a
-credential's value is removed, but the body passes untouched. An endpoint that
-echoes a request back in its body hands the secret to the guest. Bind a credential
-only to an endpoint that never echoes it. A TRACE is echoed by definition, so
-kobako sets no credential on one and refuses one with a body.
+A credential is set only on the way out. A response header carrying the whole
+value a credential set is removed, such as `Bearer` with its token. A header
+carrying only the token passes, and so does the body. An endpoint that echoes
+either one hands the secret to the guest. Bind a credential only to an endpoint
+that never echoes it. A TRACE is echoed by definition, so kobako sets no
+credential on one and refuses one with a body.
 
 | Endpoint | Bind a credential to it |
 |---|---|
