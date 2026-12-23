@@ -34,7 +34,7 @@ The Context follows Linux's three layers: the Wasm Driver in the syscall's place
 +-------------------------------------------+
 ```
 
-- (a) `kobako-wasmtime`: decoding, errno, the fd table, rights, the Cred, syscall-entry checks.
+- (a) `kobako-wasmtime`: decoding, errno, the fd table, the Cred, syscall-entry checks.
 - (b) `kobako_runtime::vfs`: namei, dentries, inodes, vfsmounts and the mount namespace, open files, the dentry cache.
 - (c) In order: kobako's rules, which hold whatever a Mount allows; the modules in `kobako_wasmtime::Config::security`; each Mount's Policy.
 - (d) kobako ships Bind, Tmpfs, and Overlay. Ruby lets a Host App write its own in Ruby; pipe serves the standard streams, behind no Mount.
@@ -61,7 +61,7 @@ Each role keeps to its own work, so a change that crosses roles is a change in t
 
 | Role | Owns |
 |---|---|
-| Wasm Driver | decoding, errno, fd table, rights, syscall-entry checks, the order a Cred is set up in |
+| Wasm Driver | decoding, errno, fd table, syscall-entry checks, the order a Cred is set up in |
 | VFS | the walk, dentries, inodes, open files, mounts, operation tables, what an entry lacks |
 | Security hooks | whether a path may be reached, `WalkGuard`, the Cred's restriction |
 | Filesystem | what one entry answers, its own state on a dentry or inode |

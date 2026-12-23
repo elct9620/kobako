@@ -1,14 +1,17 @@
 //! The resource table preview2 hands the guest its handles from: wasmtime's
-//! `ResourceTable`, with each handle that holds a file counted against the
-//! open files until the handle is gone, as Linux's `RLIMIT_NOFILE` counts a
-//! descriptor until its `close`.
+//! `ResourceTable`, with each file its handles keep open counted against the
+//! open files until the last of them is gone, as Linux's `RLIMIT_NOFILE`
+//! counts a descriptor until its `close`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use kobako_runtime::Errno;
 use kobako_runtime::vfs::OpenFiles;
 use wasmtime::component::{Resource, ResourceTable};
+
+use crate::invocation::Invocation;
 
 /// The room one file takes against the open files, taken before the file
 /// opens, as Linux's `get_unused_fd_flags` counts it before the walk. Dropped,
@@ -27,8 +30,9 @@ impl Drop for FileRoom {
 /// `struct file` knows nothing of its descriptor.
 pub(crate) struct Table {
     resources: ResourceTable,
-    /// The room each handle holding a file takes, by the handle's number.
-    files: BTreeMap<u32, FileRoom>,
+    /// The room each handle holding a file takes, by the handle's number;
+    /// every handle keeping one file open shares its room.
+    files: BTreeMap<u32, Arc<FileRoom>>,
     open_files: OpenFiles,
 }
 
@@ -60,14 +64,34 @@ impl Table {
         Ok(FileRoom(self.open_files.clone()))
     }
 
-    /// Hand out a handle for `resource`, a file opened into `room`.
-    pub(crate) fn install<T: Any + Send>(&mut self, room: FileRoom, resource: T) -> Resource<T> {
+    /// Hand out a handle for `resource`, a file opened into `room`, or one
+    /// going on in the room `take` gave.
+    pub(crate) fn install<T: Any + Send>(
+        &mut self,
+        room: impl Into<Arc<FileRoom>>,
+        resource: T,
+    ) -> Resource<T> {
         let handle = self
             .resources
             .push(resource)
             .expect("the room was taken while the table had space");
-        self.files.insert(handle.rep(), room);
+        self.files.insert(handle.rep(), room.into());
         handle
+    }
+
+    /// Hand out a handle for `resource`, which keeps open what `holder` does
+    /// and may outlive it. The two share one room, given back with the last
+    /// of them, as a descriptor `dup` copied keeps one `struct file` open.
+    pub(crate) fn share<T: Any + Send, H: 'static>(
+        &mut self,
+        resource: T,
+        holder: &Resource<H>,
+    ) -> wasmtime::Result<Resource<T>> {
+        let handle = self.push(resource)?;
+        if let Some(room) = self.files.get(&holder.rep()).cloned() {
+            self.files.insert(handle.rep(), room);
+        }
+        Ok(handle)
     }
 
     /// Hand out a handle for `resource`, a view that holds no file of its
@@ -110,11 +134,25 @@ impl Table {
     /// the Canonical ABI traps on a handle of the wrong type, and the WIT on
     /// a parent dropped first.
     pub(crate) fn delete<T: Any>(&mut self, handle: Resource<T>) -> wasmtime::Result<T> {
+        self.take(handle).map(|(resource, _)| resource)
+    }
+
+    /// Take `handle` out of the table as `delete` does, with the room of the
+    /// file it held, for the resource that goes on holding it.
+    pub(crate) fn take<T: Any>(
+        &mut self,
+        handle: Resource<T>,
+    ) -> wasmtime::Result<(T, Option<Arc<FileRoom>>)> {
         self.get(&handle)?;
         let index = handle.rep();
         let resource = self.resources.delete(handle)?;
-        self.files.remove(&index);
-        Ok(resource)
+        Ok((resource, self.files.remove(&index)))
+    }
+}
+
+impl Invocation {
+    pub(super) fn table_mut(&mut self) -> &mut Table {
+        self.wasi_mut().table_mut()
     }
 }
 

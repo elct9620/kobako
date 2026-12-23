@@ -57,6 +57,13 @@ pub(crate) fn fatal_signal_trap() -> Option<wasmtime::Error> {
     sched::exit_to_user_mode_loop().map(error_of)
 }
 
+/// End the run on a fatal signal before a host call asks again what its wait
+/// found ready and its call did not, since such a wait never sleeps to meet
+/// one.
+pub(crate) fn trap_if_fatal() -> wasmtime::Result<()> {
+    fatal_signal_trap().map_or(Ok(()), Err)
+}
+
 /// The error a run ends with for the fatal `signal` it took, which traps it.
 pub(crate) fn error_of(signal: FatalSignal) -> wasmtime::Error {
     wasmtime::Error::new(SignalTrap(signal))

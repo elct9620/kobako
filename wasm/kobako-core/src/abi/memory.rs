@@ -8,7 +8,7 @@
 unsafe extern "C" {
     fn aligned_alloc(align: usize, size: usize) -> *mut u8;
     #[link_name = "free"]
-    fn libc_free(ptr: *mut u8);
+    fn libc_free(ptr: *mut core::ffi::c_void);
 }
 
 /// Give back the `size` bytes at `ptr`, taken at `align` through
@@ -26,7 +26,7 @@ pub unsafe fn dealloc(ptr: u32, size: u32, align: u32) {
         // alignment.
         let _ = align;
         // SAFETY: the caller's promise above.
-        unsafe { libc_free(ptr as *mut u8) };
+        unsafe { libc_free(ptr as *mut core::ffi::c_void) };
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (ptr, size, align);

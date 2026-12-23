@@ -44,7 +44,7 @@ class TestObservabilityServiceAnswerPastCap < Minitest::Test
       sandbox.bind("Host::Each", YieldsOnce.new)
       execution = sandbox.eval("Host::Each.each { Array.new(18) { 'x' * 1_000_000 } }")
 
-      assert_equal ["Kobako::SandboxError", "block result payload exceeds the 16 MiB limit"],
+      assert_equal ["Kobako::SandboxError", "block result message exceeds the size limit"],
                    exit_payload_of(execution.events, "service:yield")[:exception],
                    "a guest block answering past the 16 MiB message cap must close its service:yield span " \
                    "with Kobako::SandboxError and why the answer could not be read, under gvl: #{gvl}"

@@ -143,9 +143,19 @@ The L7 proxy judges a request on the guest thread, where Ruby policies, header r
 +--------------+               +-----------+        +----------+
 ```
 
-Edits are the entry's header rewrites, then an `https` request's credentials, each handed the request as the rewrites left it; a TRACE takes the rewrites but no credential. Each header has one writer, and a reserved header has none. The response loses any header carrying a credential's value. The connector resolves the authority and tries each admitted address in turn, as hyper-util's `HttpConnector` does. Each dial passes the socket layer as the Invocation, so the ruleset and the connection limits judge it as they judge a guest socket. A Wasm Driver of one's own may replace the proxy, but not the socket layer beneath it.
+The connector resolves the authority and tries each admitted address in turn, as hyper-util's `HttpConnector` does. Each dial passes the socket layer as the Invocation, so the ruleset and the connection limits judge it as they judge a guest socket. A Wasm Driver of one's own may replace the proxy, but not the socket layer beneath it.
 
-The request carries the authority the rules judged, so a server routing by `Host` reads what was admitted. The response head reaches the guest whole, where wasmtime strips its forbidden fields. The guest's `Net::HTTP` reads `transfer-encoding` to tell a sized body from a chunked one, as CRuby's does.
+#### Header Edits
+
+Each header has one writer, and a reserved header has none. The request carries the authority the rules judged, so a server routing by `Host` reads what was admitted.
+
+| Order | Edit | A TRACE |
+|---|---|---|
+| 1 | the entry's header rewrites | takes them |
+| 2 | an `https` request's credentials, each handed what the rewrites left | takes none |
+| 3 | the response loses any header carrying the whole value a credential set | set none |
+
+Every other response header reaches the guest, where wasmtime strips its forbidden fields. The guest's `Net::HTTP` reads `transfer-encoding` to tell a sized body from a chunked one, as CRuby's does.
 
 ### Connection Ownership
 

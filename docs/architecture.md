@@ -224,6 +224,8 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a frontend stopping a run its host gave up, or ending one wait of it | `Task::interrupt`, `Task::signal` |
 | a wait no Frontend schedules, sleeping on its own | `sched::own_parker` |
 | a Frontend's state a forked child must not inherit | `fork::ProcessLocal` |
+| what a Frontend's process lends a run and alone takes back | `fork::Loan` |
+| a descriptor a Frontend holds for a run yet to start, which a forked child closes | `fork::CloseOnFork` |
 | what a process lets go of, or refuses, before it forks | `Bind::drop_kept_directories`, `net::first_trusted_host` |
 | a frontend's own call into the runtime, its signals held until the call returns | `sched::run_syscall` |
 | a frontend's thread waiting for its frontend to let it run again | `sched::wait_to_run` |

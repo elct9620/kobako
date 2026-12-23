@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Instant;
 
 use kobako_runtime::Errno;
 use kobako_runtime::filesystem::{
@@ -17,6 +18,7 @@ use kobako_runtime::vfs::{self, Dentry, Inode, Path};
 
 use super::wrap::{Hook, Wrap};
 use crate::testing::{HostDir, symlink};
+use crate::waits::MAX_WAIT;
 
 /// The root of `filesystem` as the host reaches it through the VFS, a
 /// writer of its own beside the guest.
@@ -567,6 +569,44 @@ impl Hook for CountsChanges {
     ) -> Result<(), Errno> {
         self.change();
         inner.rename(old, new_dir, new, flags)
+    }
+}
+
+/// A Tmpfs whose files poll ready and answer every read and write as this
+/// does, never moving a byte. One still asked past `MAX_WAIT` fails the test,
+/// as nothing else ends a caller that never stops asking.
+pub(super) struct MovesNothing(pub(super) fn() -> Result<usize, Errno>);
+
+struct MovesNothingSince(fn() -> Result<usize, Errno>, Instant);
+
+impl MovesNothingSince {
+    fn answer(&self) -> Result<usize, Errno> {
+        assert!(
+            self.1.elapsed() < MAX_WAIT,
+            "a blocking call still asks a file that moves no byte past {MAX_WAIT:?}"
+        );
+        self.0()
+    }
+}
+
+impl FileOperations for MovesNothingSince {
+    fn read_iter(&mut self, _iocb: &mut Kiocb, _buf: &mut [u8]) -> Result<usize, Errno> {
+        self.answer()
+    }
+
+    fn write_iter(&mut self, _iocb: &mut Kiocb, _buf: &[u8]) -> Result<usize, Errno> {
+        self.answer()
+    }
+}
+
+impl Hook for MovesNothing {
+    fn open(
+        &self,
+        _inner: &dyn InodeOperations,
+        _dentry: &Dentry,
+        _how: &OpenHow,
+    ) -> Result<Box<dyn FileOperations>, Errno> {
+        Ok(Box::new(MovesNothingSince(self.0, Instant::now())))
     }
 }
 

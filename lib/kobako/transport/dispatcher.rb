@@ -3,9 +3,9 @@
 require_relative "../codec"
 require_relative "../errors"
 require_relative "../payload"
-require_relative "block_failure"
 require_relative "call"
 require_relative "reflection"
+require_relative "yield_failure"
 require_relative "yielder"
 
 module Kobako
@@ -97,12 +97,11 @@ module Kobako
         # does not name: it is the +<class>: <message>+ shape a Host App is
         # told to keep secrets out of, so wearing it says the Service raised.
         #
-        # The guest's own block failing is not the Service's to report at
-        # all, so the Yielder that raised it is asked first — it recognises
-        # its own by identity and words the failure the guest's way.
+        # A yield's failure is not the Service's to report at all, so what the
+        # Yielder raised is asked first.
         def fault_of(error, failure)
-          block_failure = failure.fault_text(error)
-          return fault("block", block_failure) if block_failure
+          type, message = failure.fault_of(error)
+          return fault(type, message) if type && message
 
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }
           return fault(bare.last, error.message) if bare

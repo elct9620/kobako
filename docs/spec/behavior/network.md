@@ -116,7 +116,6 @@ endpoint "api.example.com", port: 443
 - `crates/kobako-runtime/src/net/resolv/stub/tests.rs`
 - `crates/kobako-runtime/src/net/udp.rs`
 - `crates/kobako-runtime/src/reactor.rs`
-- `crates/kobako-wasmtime/src/preview2/host.rs`
 - `crates/kobako-wasmtime/src/preview2/http.rs`
 - `crates/kobako-wasmtime/src/preview2/sockets.rs`
 - `crates/kobako-wasmtime/tests/integration/network_stack.rs`
@@ -1077,7 +1076,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an `http` endpoint naming a server that sends a response's head and holds its body open |
 | When | the guest drops the response's body without finishing it, or the Invocation ends while the guest holds it |
-| Then | the server reads the connection closed. Nothing of the exchange outlives what the guest holds of it |
+| Then | the server reads the connection closed, though the guest still holds the response. Nothing of the exchange outlives what the guest holds of it |
 
 ## `NW-083` What a network policy raises beyond StandardError ends the run
 
@@ -2922,7 +2921,7 @@ endpoint "api.example.com", port: 443
 | Attribute | Value |
 | --- | --- |
 | refines | `NW-229` |
-| unverifiable | only another thread, such as one ending an HTTP body, closes the stream between the call's writes |
+| relates | `NW-294` |
 
 | Step | Statement |
 | --- | --- |
@@ -3180,7 +3179,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a guest whose open files fill its open file limit |
 | When | it builds a header list, or reads a response's headers as a copy |
-| Then | the call traps, since it has no error for it. A request built from a list takes the list's place. `handle` hands the request's place to the response's future |
+| Then | the call traps, since it has no error for it. A request built from a list takes the list's place. `handle` hands the request's place to the response's future. The response and each body share it, and the last of them dropped gives it back |
 
 ## `NW-253` A lookup past the connection limit asks no resolver
 
@@ -3572,7 +3571,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an unbound TCP socket |
 | When | the guest sets a listen backlog, starts a listen, finishes it, and accepts |
-| Then | the listen answers `access-denied`, since an egress entry only reaches a peer. The backlog is taken as wasmtime-wasi takes one ahead of a listen, zero refused. Finishing answers `not-in-progress`, accepting `invalid-state`, and the socket never reads as listening |
+| Then | the listen answers `access-denied`, since an egress entry only reaches a peer. A backlog of zero is refused. Any other is taken until the socket connects, as `tcp.wit` has it. Finishing answers `not-in-progress`, accepting `invalid-state`, and the socket never reads as listening |
 
 ## `NW-284` A UDP socket's remote end is the peer it streams to
 
@@ -3695,3 +3694,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint naming a peer that sends part of a sized body, then stalls holding the connection open |
 | When | the script reads the body with `read_timeout` set to a tenth of a second |
 | Then | it raises `Net::ReadTimeout` once the limit passes, as CRuby's does, rather than answering what arrived. The host bounds each part of the body by `read_timeout`, as it bounds the head |
+
+## `NW-294` A request body nothing will send is let go
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-251` |
+| relates | `NW-252` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request body holding bytes the guest wrote |
+| When | the guest drops the request, `handle` refuses it, or no server takes its connection |
+| Then | the host keeps none of the bytes. A flush returns at once, and the next `check-write` answers closed |

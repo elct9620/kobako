@@ -277,7 +277,7 @@ A bytecode entry is what a bytecode Snippet carries, so the host replays it unch
 | error or unsupported | no bytecode came back |
 | a reply the host cannot frame | nothing readable came back |
 | ok, count not the source Snippets' count | no entry pairs with each source |
-| ok, replay past 16 MiB | the Preamble would turn every Invocation the source fits into a Trap (→ § Message Bounds) |
+| ok, replay past the message cap | the Preamble would turn every Invocation the source fits into a Trap (→ § Message Bounds) |
 
 ---
 
@@ -355,13 +355,13 @@ Snippets replay in insertion order, and a source snippet's backtraces show `(sni
 
 ## Message Bounds
 
-Every message, the Preamble included, is at most 16 MiB, a size of exactly 16 MiB included. A larger one is a wire violation, refused before anything is allocated for it. A guest-supplied length thus never makes the host allocate past the cap.
+The message cap is the most bytes one message may hold, the Preamble included: 16 MiB, which a message may reach exactly. A larger one is a wire violation, refused before anything is allocated for it. A guest-supplied length thus never makes the host allocate past the cap.
 
 | Direction | Messages under the cap |
 |-----------|------------------------|
 | guest → host | Call, Outcome, Yield Reply, Compile Reply |
 | host → guest | downcall request, Reply, Preamble |
 
-A `memory_limit` below 16 MiB binds first, since the guest grows memory to hold what it reads.
+A `memory_limit` below the cap binds first, since the guest grows memory to hold what it reads.
 
 This layer is non-recursive, so it has no depth to budget. Each payload has its own (→ [`payload-msgpack.md`](payload-msgpack.md) § Structural Nesting Depth).

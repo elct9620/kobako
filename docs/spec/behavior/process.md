@@ -324,8 +324,8 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Step | Statement |
 | --- | --- |
 | Given | a host process with room for a pipe's two ends and no more |
-| When | the host app opens a script with its stdin piped and waits on it |
-| Then | the wait raises `Errno::EMFILE`, which `Open3.popen3` raises from its call. The run takes its ends on the waiter |
+| When | the host app opens a script with its stdin piped |
+| Then | the call raises `Errno::EMFILE`, as `Open3.popen3` raises it from its own |
 
 ## `PS-029` A process's failure raises from its waiter alone
 
@@ -426,3 +426,16 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a sandbox over a command importing no `preamble`, setting a critical flag |
 | When | the host app opens it |
 | Then | the waiter raises the unsupported-flag failure, and the command never starts |
+
+## `PS-038` A child forked before a process starts holds none of its pipes
+
+| Attribute | Value |
+| --- | --- |
+| refines | `PS-026` |
+| relates | `S-249` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a fork under way, and a process the host app opens meanwhile, which waits for it |
+| When | the fork returns, and the host app reads the process's stdout while the child lives |
+| Then | it reads every byte and then the end, as `Open3.popen3` closes a child's ends before it returns |

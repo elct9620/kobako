@@ -90,7 +90,7 @@ fn a_service_answer_too_large_for_a_message_closes_its_call_with_that_failure() 
             Value::List(vec![
                 Value::Text("Kobako::SandboxError".into()),
                 Value::Text(
-                    "Sandbox could not write the Service's answer: payload exceeds the 16 MiB limit"
+                    "Sandbox could not write the Service's answer: message exceeds the size limit"
                         .into()
                 )
             ])
@@ -263,7 +263,7 @@ fn a_block_answer_too_large_for_a_message_closes_its_yield_with_that_failure() {
             Key::Borrowed("exception"),
             Value::List(vec![
                 Value::Text("Kobako::SandboxError".into()),
-                Value::Text("block result payload exceeds the 16 MiB limit".into())
+                Value::Text("block result message exceeds the size limit".into())
             ])
         )]),
         "a guest block answering past the 16 MiB message cap inside a Rust service's yield must close \

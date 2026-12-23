@@ -105,8 +105,8 @@ pub struct ChildPipes {
 }
 
 /// A Preamble encoded once, when a Sandbox's registration closes, and sent
-/// as it is by every invocation after. One past the 16 MiB cap every message
-/// carries has none, so each invocation fails before anything runs.
+/// as it is by every invocation after. One past the message cap has none, so
+/// each invocation fails before anything runs.
 #[derive(Debug, Clone)]
 pub struct SealedPreamble {
     bytes: Option<Arc<[u8]>>,

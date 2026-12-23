@@ -143,7 +143,6 @@ directory. Where they differ, they only refuse more.
 | an `Integer` mode holds a flag kobako does not honor, or `WRONLY` beside `RDWR` | `Errno::EINVAL` |
 | `IO.new` wraps stdout or stderr in a mode other than `"w"` | `ArgumentError` |
 | `IO#advise` names a negative offset | `Errno::EINVAL`, where CRuby answers `nil` |
-| a directory opened as a `File` seeks or asks its position | `Errno::EISDIR`, as WASI keeps no directory position |
 | the critical flag `disable_file` is set | no `File` or `Dir` constant |
 
 ### File Reports
@@ -157,11 +156,11 @@ than read a wrong answer.
 | ways to ask | `File.stat`, `File.lstat`, `File::Stat.new`, `File#stat`, `File#lstat` |
 | answers | `ino`, `nlink`, `size`, `size?`, `zero?`, `ftype`, and the kind predicates |
 | class calls | `File.ftype`, `File.symlink?`, `File.size?`, `File.zero?`, `File.empty?`, `File.identical?` |
-| undefined | times, `<=>`, `==`, `dev`, `mode`, owners, permissions, `pipe?`, `blockdev?` |
+| undefined | times, `<=>`, `==`, `dev`, `mode`, owners, permissions |
 
-The kind predicates are `file?`, `directory?`, `symlink?`, `chardev?`, and
-`socket?`. A FIFO's and a block device's `ftype` read `"unknown"`, and a
-hermetic guest reads each `ino` as the order its invocation first met the entry.
+The kind predicates are `file?`, `directory?`, `symlink?`, `chardev?`,
+`blockdev?`, `pipe?`, and `socket?`. A hermetic guest reads each `ino` as the
+order its invocation first met the entry.
 One invocation numbers 32,768 entries. A stat or a listing that meets one more
 raises `Errno::EOVERFLOW`, and `profile: :permissive` lifts the bound.
 

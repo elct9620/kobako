@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crate::Errno;
-use crate::fork::{Pid, ProcessLocal};
+use crate::fork::{Loan, ProcessLocal};
 
 /// The process's own count, which bounds nothing until a Host App sets a
 /// limit: what its Sandboxes hold together is the Host App's to size, as the
@@ -47,31 +47,25 @@ impl OpenConnections {
         *self.limit.lock().unwrap_or_else(PoisonError::into_inner) = limit;
     }
 
-    /// One given back at this level alone, counted in `pid`, as
-    /// `pids_cancel` takes one off a single cgroup; one a parent counted is
-    /// not this process's to give back.
-    fn cancel(&self, pid: Pid) {
-        if pid.is_current() {
-            self.count.with(|count| {
-                if let Some(count) = count {
-                    *count -= 1;
-                }
-            });
-        }
+    /// One given back at this level alone, as `pids_cancel` takes one off a
+    /// single cgroup.
+    fn cancel(&self) {
+        self.count.with(|count| {
+            if let Some(count) = count {
+                *count -= 1;
+            }
+        });
     }
 }
 
 /// One connection's place against its Sandbox and the process, given back at
 /// both as it drops, as `pids_uncharge` gives a task back up its hierarchy.
-pub(crate) struct Place {
-    owners: [Arc<OpenConnections>; 2],
-    pid: Pid,
-}
+pub(crate) struct Place(Loan<[Arc<OpenConnections>; 2]>);
 
 impl Drop for Place {
     fn drop(&mut self) {
-        for owner in &self.owners {
-            owner.cancel(self.pid);
+        for owner in self.0.take_back().iter().flatten() {
+            owner.cancel();
         }
     }
 }
@@ -90,7 +84,6 @@ pub(super) fn try_charge_within(
     sandbox: &Arc<OpenConnections>,
     process: &Arc<OpenConnections>,
 ) -> Option<Place> {
-    let pid = Pid::current();
     let owners = [sandbox.clone(), process.clone()];
     for (charged, owner) in owners.iter().enumerate() {
         let limit = *owner.limit.lock().unwrap_or_else(PoisonError::into_inner);
@@ -102,12 +95,12 @@ pub(super) fn try_charge_within(
         });
         if !fits {
             for owner in &owners[..charged] {
-                owner.cancel(pid);
+                owner.cancel();
             }
             return None;
         }
     }
-    Some(Place { owners, pid })
+    Some(Place(Loan::new(owners)))
 }
 
 /// The connections one Invocation may still make, as a Worker spends its
@@ -131,7 +124,7 @@ impl ConnectionBudget {
         let Some(left) = &self.left else {
             return Ok(());
         };
-        left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+        left.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
             .map(drop)
             .map_err(|_| Errno::WouldBlock)
     }
@@ -182,6 +175,20 @@ mod tests {
         assert!(
             try_charge(&sandbox).is_some(),
             "a connection count inherited across a fork must start from none in the child"
+        );
+    }
+
+    // @behavior NW-022
+    #[test]
+    fn a_place_another_process_counted_is_not_given_back() {
+        let sandbox = OpenConnections::new(Some(1));
+        let mut inherited = try_charge(&sandbox).expect("a place is free");
+        inherited.0.inherit();
+        drop(inherited);
+        assert!(
+            try_charge(&sandbox).is_none(),
+            "a connection's place a parent counted must free none in the forked child that \
+             drops it"
         );
     }
 

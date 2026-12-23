@@ -179,8 +179,9 @@ fn to_iattr(atime: NewTimestamp, mtime: NewTimestamp) -> Result<Option<Iattr<'st
     let time = |new| match new {
         NewTimestamp::NoChange => Ok(None),
         NewTimestamp::Now => Ok(Some(SetTime::Now)),
-        NewTimestamp::Timestamp(at) => UNIX_EPOCH
-            .checked_add(Duration::new(at.seconds, at.nanoseconds))
+        NewTimestamp::Timestamp(at) => Duration::from_secs(at.seconds)
+            .checked_add(Duration::from_nanos(at.nanoseconds.into()))
+            .and_then(|since| UNIX_EPOCH.checked_add(since))
             .map(|at| Some(SetTime::At(at)))
             .ok_or(Errno::InvalidInput),
     };
@@ -283,7 +284,8 @@ impl From<&Errno> for ErrorCode {
 /// through the judgments every encoding shares.
 impl types::HostDescriptor for Invocation {
     /// A stream reading the file from `offset`, apart from any other
-    /// stream's position.
+    /// stream's position. A directory has none, refused here as wasmtime-wasi
+    /// refuses it rather than by the stream's first read.
     fn read_via_stream(
         &mut self,
         this: Resource<Descriptor>,
@@ -291,8 +293,11 @@ impl types::HostDescriptor for Invocation {
     ) -> Result<Resource<InputStream>, FsError> {
         let file = self.descriptor(&this)?;
         lock(&file).may_pread(offset)?;
+        if lock(&file).file_type() == FileType::Dir {
+            return Err(Errno::IsADirectory.into());
+        }
         let stream = io::InputStream::new(Stream::At(file, StreamPosition::at(offset)));
-        Ok(self.table_mut().push(stream)?)
+        Ok(self.table_mut().share(stream, &this)?)
     }
 
     /// A stream writing the file from `offset`.
@@ -304,7 +309,7 @@ impl types::HostDescriptor for Invocation {
         let file = self.descriptor(&this)?;
         lock(&file).may_pwrite(offset)?;
         let stream = io::OutputStream::new(Stream::At(file, StreamPosition::at(offset)));
-        Ok(self.table_mut().push(stream)?)
+        Ok(self.table_mut().share(stream, &this)?)
     }
 
     /// A stream writing at the file's end, wherever that is as it writes.
@@ -315,7 +320,7 @@ impl types::HostDescriptor for Invocation {
         let file = self.descriptor(&this)?;
         lock(&file).may_write()?;
         let stream = io::OutputStream::new(Stream::At(file, StreamPosition::at_end()));
-        Ok(self.table_mut().push(stream)?)
+        Ok(self.table_mut().share(stream, &this)?)
     }
 
     fn advise(
@@ -402,12 +407,17 @@ impl types::HostDescriptor for Invocation {
         self.on_file(&this, |_, file| Ok(file.pwrite(&buffer, offset)? as u64))
     }
 
+    /// The directory's names, read whole. They take a file's room of their
+    /// own, since a guest may ask one descriptor for any number of listings.
     fn read_directory(
         &mut self,
         this: Resource<Descriptor>,
     ) -> Result<Resource<DirectoryEntryStream>, FsError> {
+        let room = self.wasi().table().reserve_file()?;
         let entries = self.on_file(&this, |_, dir| list(dir))?;
-        Ok(self.table_mut().push(DirectoryEntryStream(entries))?)
+        Ok(self
+            .table_mut()
+            .install(room, DirectoryEntryStream(entries)))
     }
 
     fn sync_data(&mut self, this: Resource<Descriptor>) -> Result<(), FsError> {

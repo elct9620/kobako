@@ -1,21 +1,28 @@
 //! What a directory descriptor holds as its directory moves, is removed, or
 //! loses its identity, and what a listing, a stat, and a file's times show.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use kobako_runtime::Errno;
+use kobako_runtime::sched::FatalSignal;
 use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs::{self, PATH_MAX};
 
 use super::support::{
-    AppendsMeanwhile, FailsPastTheDots, ListsNames, NamesNoIdentity, ReusesInodes,
+    AppendsMeanwhile, FailsPastTheDots, ListsNames, MovesNothing, NamesNoIdentity, ReusesInodes,
     directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace, overwrite,
     tmpfs_with,
 };
 use super::wrap::Wrap;
 use super::*;
 use crate::preview2::bindings::wasi::clocks::wall_clock::Datetime;
-use crate::preview2::bindings::wasi::filesystem::types::DescriptorType;
-use crate::preview2::bindings::wasi::io::streams::HostOutputStream as _;
+use crate::preview2::bindings::wasi::filesystem::types::{
+    self, DescriptorType, HostDirectoryEntryStream,
+};
+use crate::preview2::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
+use crate::run_task;
+use crate::trap::signal_of;
+use crate::waits::MAX_WAIT;
 
 /// The access, modification, and status-change times `stat` reports.
 fn times(stat: DescriptorStat) -> [Option<(u64, u32)>; 3] {
@@ -400,6 +407,143 @@ fn a_full_table_answers_io_whatever_the_path_names() {
     );
 }
 
+/// Whether `file.txt` opens again while a stream `make` took from it outlives
+/// its descriptor, and once `drop` lets the stream go, in a guest with one
+/// file left past the standard streams and the root.
+fn reopens_beside<S>(
+    make: fn(&mut Invocation, Resource<SharedFile>) -> Resource<S>,
+    drop: fn(&mut Invocation, Resource<S>) -> wasmtime::Result<()>,
+) -> [Result<(), ErrorCode>; 2] {
+    let mut guest =
+        Guest::with_open_file_limit(Some(5), &[mounted(file_and_directory(), Access::ReadWrite)]);
+    let both = DescriptorFlags::READ | DescriptorFlags::WRITE;
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), both)
+        .expect("one file is left");
+    let stream = make(guest.host(), file.handle());
+    types::HostDescriptor::drop(guest.host(), Resource::new_own(file.0))
+        .expect("a descriptor drops beside its stream");
+    let beside = guest.open("file.txt", OpenFlags::empty(), both).map(|_| ());
+    drop(guest.host(), stream).expect("the stream drops");
+    let after = guest.open("file.txt", OpenFlags::empty(), both).map(|_| ());
+    [beside, after]
+}
+
+// @behavior RT-460
+#[test]
+fn a_file_a_stream_keeps_open_counts_until_the_stream_goes() {
+    let answers = [
+        reopens_beside(
+            |host, file| {
+                host.read_via_stream(file, 0)
+                    .into_answer()
+                    .unwrap()
+                    .unwrap()
+            },
+            HostInputStream::drop,
+        ),
+        reopens_beside(
+            |host, file| {
+                host.write_via_stream(file, 0)
+                    .into_answer()
+                    .unwrap()
+                    .unwrap()
+            },
+            HostOutputStream::drop,
+        ),
+        reopens_beside(
+            |host, file| host.append_via_stream(file).into_answer().unwrap().unwrap(),
+            HostOutputStream::drop,
+        ),
+    ];
+    assert_eq!(
+        answers,
+        [[Err(ErrorCode::Io), Ok(())]; 3],
+        "a file whose descriptor is dropped while a read, a write, or an append stream stands \
+         on it must count against the open file limit until that stream drops, as Linux counts \
+         a descriptor until its close"
+    );
+}
+
+// @behavior RT-464
+#[test]
+fn a_directory_hands_out_no_read_stream() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let root = guest.root();
+    let answer = guest
+        .host()
+        .read_via_stream(root.handle(), 0)
+        .into_answer()
+        .expect("read-via-stream must answer the guest")
+        .map(drop);
+    assert_eq!(
+        answer,
+        Err(ErrorCode::IsDirectory),
+        "read-via-stream of a directory through wasi:filesystem must answer is-directory itself, \
+         as wasmtime-wasi does"
+    );
+}
+
+// The last second a u64 counts leaves no room for the one these nanoseconds
+// carry into it.
+// @behavior RT-465
+#[test]
+fn a_time_past_what_a_clock_counts_is_invalid() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
+        .expect("file.txt must open to write");
+    let past = |seconds, nanoseconds| {
+        NewTimestamp::Timestamp(Datetime {
+            seconds,
+            nanoseconds,
+        })
+    };
+    let answers = [(u64::MAX, 1_000_000_000), (u64::MAX, 0)].map(|(seconds, nanoseconds)| {
+        guest
+            .host()
+            .set_times(
+                file.handle(),
+                NewTimestamp::NoChange,
+                past(seconds, nanoseconds),
+            )
+            .into_answer()
+            .expect("set-times must answer the guest")
+    });
+    assert_eq!(
+        answers,
+        [Err(ErrorCode::Invalid); 2],
+        "set-times through wasi:filesystem to a time past what the host's clock counts must \
+         answer invalid, its nanoseconds carrying past the last second or not"
+    );
+}
+
+// @behavior RT-461
+#[test]
+fn a_directory_listing_takes_an_open_file() {
+    let mut guest =
+        Guest::with_open_file_limit(Some(5), &[mounted(file_and_directory(), Access::Read)]);
+    let root = guest.root();
+    let mut begin = || {
+        guest
+            .host()
+            .read_directory(root.handle())
+            .into_answer()
+            .unwrap()
+    };
+    let first = begin().expect("one file is left");
+    let past = begin().map(|_| ());
+    HostDirectoryEntryStream::drop(guest.host(), first).expect("the listing drops");
+    let freed = guest.list(root).map(|names| names.is_empty());
+    assert_eq!(
+        (past, freed),
+        (Err(ErrorCode::Io), Ok(false)),
+        "read-directory with one file left under the open file limit must take it, answer io, \
+         the code wasi:filesystem gives EMFILE, for a second listing, and list again once the \
+         first is dropped"
+    );
+}
+
 // @behavior RT-118
 #[test]
 fn a_directory_moved_back_to_its_path_is_reached_through_its_descriptor_again() {
@@ -475,6 +619,65 @@ fn an_append_lands_after_another_writers_append() {
         (true, Some(b"grantedbbbhello".to_vec())),
         "a write through append-via-stream beneath a Mount through wasi:filesystem must land \
          after what another writer appended meanwhile"
+    );
+}
+
+/// How a blocking read and a blocking write of a file moving nothing, as
+/// `answer` says, end within a run whose deadline is `deadline` away.
+fn blocking_on_nothing(
+    answer: fn() -> Result<usize, Errno>,
+    deadline: Duration,
+) -> [Result<bool, FatalSignal>; 2] {
+    let shared = Wrap::new(
+        tmpfs_with("file.txt", "granted"),
+        Arc::new(MovesNothing(answer)),
+    );
+    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+    let both = DescriptorFlags::READ | DescriptorFlags::WRITE;
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), both)
+        .expect("file.txt must open")
+        .handle();
+    let host = guest.host();
+    let input = host.read_via_stream(again(&file), 0).into_answer();
+    let input = input.unwrap().expect("the file is readable");
+    let output = host.write_via_stream(file, 0).into_answer();
+    let output = output.unwrap().expect("the file is writable");
+    let ended = |trap: wasmtime::Error| signal_of(&trap).expect("only a signal ends the run");
+    let read = run_task(Some(Instant::now() + deadline), || {
+        host.blocking_read(input, 8).into_answer()
+    });
+    let written = run_task(Some(Instant::now() + deadline), || {
+        host.blocking_write_and_flush(output, b"hello".to_vec())
+            .into_answer()
+    });
+    [
+        read.map(|answer| answer.is_ok()).map_err(ended),
+        written.map(|answer| answer.is_ok()).map_err(ended),
+    ]
+}
+
+// @behavior RT-462
+#[test]
+fn a_blocking_call_on_a_file_never_moving_a_byte_ends_at_the_deadline() {
+    let answers = blocking_on_nothing(|| Err(Errno::WouldBlock), Duration::from_millis(50));
+    assert_eq!(
+        answers,
+        [Err(FatalSignal::Deadline); 2],
+        "input-stream.blocking-read and output-stream.blocking-write-and-flush of a file that \
+         polls ready and answers EAGAIN each time must end the run as timed out at its deadline"
+    );
+}
+
+// @behavior RT-463
+#[test]
+fn a_blocking_write_a_file_takes_none_of_fails() {
+    let [_, written] = blocking_on_nothing(|| Ok(0), MAX_WAIT);
+    assert_eq!(
+        written,
+        Ok(false),
+        "output-stream.blocking-write-and-flush to a file taking no byte of a write must fail, \
+         as Rust's write_all fails on one, rather than write again until the deadline"
     );
 }
 

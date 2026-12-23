@@ -99,7 +99,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `crates/kobako-runtime/src/memcg.rs`
 - `crates/kobako-wasmtime/src/trap.rs`
 - `crates/kobako-wasmtime/src/limiter.rs`
-- `crates/kobako-wasmtime/src/preview2/host.rs`
+- `crates/kobako-wasmtime/src/preview2/sockets.rs`
 - `crates/kobako/src/sandbox.rs`
 - `crates/kobako/src/snippet.rs`
 - `crates/kobako/src/catalog.rs`
@@ -2326,7 +2326,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a fork stopped in a `_fork` hook prepended before the first Sandbox |
 | When | another Thread starts a run |
-| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps no other fork back |
+| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps no other fork back, nor does one waiting behind it for a guest thread |
 
 ## `S-250` A run waiting on a fork enters as that fork returns
 
@@ -3114,7 +3114,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a sandbox, and run arguments past the 16 MiB message cap |
+| Given | a sandbox, and run arguments past the message cap |
 | When | `Sandbox#run` is called with them, inside the host app's own rescue or outside any |
 | Then | it raises a `Kobako::TrapError` naming `Sandbox#run`. Its cause is what the host app was handling, as a trap after the guest ran has |
 
@@ -3165,7 +3165,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a sandbox whose preloaded snippets pass the 16 MiB message cap |
+| Given | a sandbox whose preloaded snippets pass the message cap |
 | When | it is invoked twice, each time with a small argument |
 | Then | each invocation raises a `Kobako::TrapError` before anything runs. The message names the preloaded snippets, bound Services, and flags, not the argument |
 
@@ -3182,3 +3182,41 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a host process with no descriptor free, garbage collected once |
 | When | Fibers of one Thread each run a Sandbox, waiting for a guest thread or releasing the GVL to their guest |
 | Then | each run answers, or raises `Kobako::TrapError` naming the host's refusal before its guest starts. None keeps the Thread from the Fibers it waits on |
+
+## `S-318` A fork beside a run in line for a guest thread raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-236` |
+| relates | `S-291` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber scheduler, and a Fiber whose run waits for a guest thread |
+| When | the same Thread forks before that run starts, every other run having ended |
+| Then | the fork raises `RuntimeError` and no child starts. The guest thread would stay behind while the child went on with the run. A fork after the run answered goes on |
+
+## `S-319` A forked child holds no pipe its parent's runs waited on
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-223`, `S-293` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose runs waited for a guest thread and all ended |
+| When | it forks before collecting them, and the child collects them |
+| Then | the child holds none of the descriptors those runs waited on. So neither process takes a wake meant for the other |
+
+## `S-320` A forked child counts none of its parent's runs waiting
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-264` |
+| relates | `S-249`, `S-265` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose runs wait on a fork under way, one of them behind the others for a guest thread |
+| When | another fork goes on, and the child reads `Sandbox#stat(:waiting_runs)` before and after it collects garbage |
+| Then | the child counts no run waiting each time. The parent goes on counting its own |

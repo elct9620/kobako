@@ -27,11 +27,11 @@ pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
 fn prepare() -> Result<(), MagnusError> {
     let ruby = Ruby::get().expect("a fork's prepare runs on a Ruby thread");
     refuse_past_trust(&ruby)?;
-    if !run::hold_runs_back() {
+    if !run::hold_runs_back(&ruby) {
         return Err(MagnusError::new(
             ruby.exception_runtime_error(),
             "cannot fork while a Sandbox run is in progress, as the child would inherit \
-             the locks it holds; fork again once no run is in progress",
+             what it holds; fork again once no run is in progress",
         ));
     }
     Bind::drop_kept_directories();

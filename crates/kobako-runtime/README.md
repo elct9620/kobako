@@ -16,7 +16,7 @@ engine stays swappable.
 | `profile` | the isolation `Profile` a runtime declares |
 | `grant` | the `Grant` each invocation receives, the supported `GrantKind`s, and the `Policy` |
 | `mount` | the `Mount` at a guest path, its `Access`, and the `MountRequest` its `Policy` judges |
-| `network` | a named `Network` entry: its endpoints, credentials, and `Policies` |
+| `egress` | a named `Egress` entry: its endpoints, credentials, and `Policies` |
 | `net` | the `Namespace` behind the guest's sockets and HTTP, and its seams |
 | `filesystem` | the `FileSystemType` and `InodeOperations` traits and the three kinds kobako ships |
 | `endpoint` | the host side of the kobako ABI, over the `GuestInstance` an engine implements |

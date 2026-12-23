@@ -17,6 +17,8 @@
 name = "kobako-baker"
 version = "0.26.0"
 edition = "2024"
+# The toolchain this crate is built and tested on.
+rust-version = "1.100"
 description = "Build-time pre-initializer for kobako Guest Binaries — bakes the canonical boot state via wizer."
 license = "Apache-2.0"
 repository = "https://github.com/elct9620/kobako"

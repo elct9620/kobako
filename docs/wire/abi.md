@@ -153,12 +153,12 @@ A Sandbox is short-lived, so no connection or stored payload outlasts a version.
 
 ### Version 6
 
-Version `6` takes the Canonical ABI's core shape, so the Guest Binary imports WASI 0.2 as a core module and wraps into a component unchanged.
+Version `6` takes the Canonical ABI's core shape. A Guest Binary built for WASI 0.2 links into a component, and a core module built for preview1 wraps into one unchanged.
 
 | Decision | Consequence |
 |----------|-------------|
 | names in the legacy core form | the version rides in a name, never in a call |
-| a component of the same WIT runs too | the Canonical ABI moves its lists |
+| the Guest Binary runs as a component of the WIT | the Canonical ABI moves its lists |
 | one allocator, `cabi_realloc`, that traps | the host never writes at an address it was not given |
 | answers through a return area | no packed i64 crosses the boundary |
 | the Preamble from an import, not stdin | descriptor 0 is free for the script's own input |

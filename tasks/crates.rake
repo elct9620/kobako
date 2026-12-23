@@ -169,7 +169,7 @@ namespace :crates do
     begin
       sh "docker", "run", "--rm", "--name", name, "--privileged", "-v", "#{root}:/src",
          "-v", "kobako-linux-target:/target", "-v", "kobako-linux-cargo:/usr/local/cargo/registry",
-         "-e", "CARGO_TARGET_DIR=/target", "-w", "/src/crates", "rust:1.98-slim",
+         "-e", "CARGO_TARGET_DIR=/target", "-w", "/src/crates", "rust:1.100-slim",
          "cargo", "test", "-p", "kobako-runtime", "--release", "--test", "linux_baseline"
     ensure
       # The container belongs to dockerd, so a run interrupted here would leave it going.

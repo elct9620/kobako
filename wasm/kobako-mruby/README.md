@@ -101,7 +101,7 @@ kobako_core::export_guest!(MyGuest);
 // and run kobako-baker over the linked component. A world exporting
 // `wizer-initialize: func()`, handed to the link with
 // `--component-type`, lifts this export into the component.
-#[export_name = "cm32p2||wizer-initialize"]
+#[unsafe(export_name = "cm32p2||wizer-initialize")]
 pub extern "C" fn wizer_initialize() {
     <MyGuest as kobako_mruby::MrbGuest>::bake_boot();
 }

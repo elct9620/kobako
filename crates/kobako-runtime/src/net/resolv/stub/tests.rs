@@ -83,11 +83,23 @@ fn tcp_and_udp_on_one_port() -> (TcpListener, UdpSocket) {
     panic!("no loopback port free over both TCP and UDP in 64 tries");
 }
 
+/// Servers that answer all they are asked, given as long as `wait_for` waits,
+/// so a busy host's late answer still counts.
 fn conf_of(nameservers: Vec<SocketAddr>) -> Conf {
     Conf {
         nameservers,
-        timeout: Duration::from_millis(300),
+        timeout: Duration::from_secs(10),
         attempts: 1,
+    }
+}
+
+/// Servers a test keeps silent, so each silence ends soon; an answer a busy
+/// host sends too late is asked for again, until `wait_for` gives up.
+fn conf_of_silent(nameservers: Vec<SocketAddr>) -> Conf {
+    Conf {
+        timeout: Duration::from_secs(1),
+        attempts: u32::MAX,
+        ..conf_of(nameservers)
     }
 }
 
@@ -246,7 +258,7 @@ fn a_server_answering_one_question_gives_that_answer() {
             _ if failing == RCODE::NoError => None,
             _ => Some(reply_to(query, &[], failing, false)),
         });
-        wait_for(ask(conf_of(vec![server]), "app.test".into())).map(|found| found.ok())
+        wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|found| found.ok())
     };
     let a_only = Some(Some(vec!["93.184.216.34".parse().unwrap()]));
     assert_eq!(
@@ -271,7 +283,7 @@ fn a_question_lost_once_is_asked_again_alone() {
         _ => Some(reply_to(query, &[], RCODE::NoError, false)),
     });
     assert_eq!(
-        wait_for(ask(conf_of(vec![server]), "app.test".into())).map(|found| found.ok()),
+        wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|found| found.ok()),
         Some(Some(vec!["93.184.216.34".parse().unwrap()])),
         "a server whose A reply is lost once must be asked for A again alone, as glibc's \
          send_dg resends in single-request mode, and its answer taken"
@@ -289,7 +301,11 @@ fn a_silent_server_gives_way_to_the_next() {
         Some(reply_to(query, &answer, RCODE::NoError, false))
     });
     assert_eq!(
-        wait_for(ask(conf_of(vec![silent, answering]), "app.test".into())).map(|found| found.ok()),
+        wait_for(ask(
+            conf_of_silent(vec![silent, answering]),
+            "app.test".into()
+        ))
+        .map(|found| found.ok()),
         Some(Some(vec!["93.184.216.34".parse().unwrap()])),
         "a server silent past the timeout must give way to the next one in resolv.conf"
     );
@@ -299,10 +315,14 @@ fn a_silent_server_gives_way_to_the_next() {
 #[test]
 fn no_server_answering_is_a_temporary_failure_and_an_unaskable_name_no_name() {
     let silent = serve_udp(|_| None);
+    let once = Conf {
+        attempts: 1,
+        ..conf_of_silent(vec![silent])
+    };
     let long_label = format!("{}.test.", "a".repeat(64));
     assert_eq!(
         (
-            wait_for(ask(conf_of(vec![silent]), "app.test".into())),
+            wait_for(ask(once, "app.test".into())),
             wait_for(resolve(&long_label)),
         ),
         (

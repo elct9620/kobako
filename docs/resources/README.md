@@ -74,6 +74,8 @@ The runtime and the kernel are the invocation's overhead, as a virtual machine's
 | a TLS session, an exchange's buffers | `open_connection_limit` | the library's own buffers |
 | a host socket's buffers | `open_connection_limit` | the host's autotuning maximum |
 | a listing, an overlay's merge | `open_file_limit` | the directory's own names |
+| a request's body, a response's head | `open_file_limit` | one socket buffer, and one head |
+| a resource that keeps no file open | wasmtime's `ResourceTable`, 1,000,000 | one table entry |
 | a lifted list | one host call | the hostcall fuel, set to `memory_limit` |
 | a hermetic guest's inode numbers | 32,768, as Linux's `PID_MAX_DEFAULT` | one identity and its number |
 | a sampled run's events | `MAX_EVENTS`, 2048 | one event, its text at `MAX_TEXT_BYTES` |
@@ -229,7 +231,7 @@ A run starts under another in a callback, or on another Fiber of its Thread that
 
 ## Fork Gate
 
-A fork never waits for an invocation. It raises while any is in progress, and a run waits only while a fork holds the gate.
+A fork never waits for an invocation. It raises while any is in progress, or in line for a guest thread on the forking Thread, and a run waits only while a fork holds the gate.
 
 | Step | Rule |
 |---|---|
@@ -238,6 +240,8 @@ A fork never waits for an invocation. It raises while any is in progress, and a 
 | open | the waiter is handed the gate in the same step |
 
 Opening that only woke a waiter would let repeated forks keep it out for ever. Locking's `ForkGate` model proves the gate.
+
+A child starts with threads, pipes, and counts of its own, so the two processes never jam each other. [Forked Resources](../locking/README.md#forked-resources) sets how.
 
 ## Sleeping Locks
 
@@ -320,7 +324,7 @@ A rule enters a model only where taking it away jams another invocation. So the 
 
 ### Model Suite
 
-Each tier but the fork gate has one model, and the whole has two. The fork gate's is locking's `ForkGate`. A model of each broken rule must still fail, so each rule is proved to hold the design up.
+Each tier but the fork gate has one model, and the whole has two. The fork gate's are locking's `ForkGate` and `ForkInherit`. A model of each broken rule must still fail, so each rule is proved to hold the design up.
 
 | Model | Checks |
 |---|---|

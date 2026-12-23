@@ -47,7 +47,7 @@ Each cap has a default and its own way to end a run.
 | `setup_timeout` | 10.0 s | `Kobako::SetupError` at `new` |
 | `memory_limit` | 4 MiB | `Kobako::MemoryLimitError`, once the guest cannot free room |
 | `stdout_limit`, `stderr_limit` | 1 MiB each | output clipped; `Errno::EPIPE` in the guest |
-| `open_file_limit` | 16 | `Errno::EMFILE` in the guest |
+| `open_file_limit` | 16 | `Errno::EIO` in the guest for a file or a listing, `Errno::EMFILE` for a socket |
 | `open_connection_limit` | 6 | `Errno::EAGAIN` in the guest |
 | `connection_limit` | 50 | `Errno::EAGAIN` in the guest |
 
@@ -62,7 +62,7 @@ global budget.
 | `cpu_timeout` | the run's `usage.cpu_time` |
 | `setup_timeout` | instantiating a guest binary to check the host can call it, not compiling it |
 | `memory_limit` | memory, table, and GC heap growth past what the guest binary declares |
-| `open_file_limit` | each descriptor, socket, lookup, HTTP request, and header list one run holds |
+| `open_file_limit` | each file, listing, socket, lookup, HTTP request, and header list one run holds |
 
 `setup_timeout` applies the first time a path is loaded, and later sandboxes on
 that path skip the check.
@@ -76,12 +76,13 @@ times a fixed size. A host app adds them up for one run's worst case.
 | Held for the run | Count | Each at most |
 |---|---|---|
 | a socket's queues | `open_connection_limit` | 64 KiB each way |
-| an HTTP request body | `open_connection_limit` | 64 KiB |
+| an HTTP request body, sent or not | `open_file_limit` | 64 KiB |
 | an HTTP response body | `open_connection_limit` | 64 KiB and one 128 KiB read |
-| an HTTP response's head | `open_connection_limit` | 128 KiB |
+| an HTTP response's head | `open_file_limit` | 128 KiB |
 | a header list, an unsent request | `open_file_limit` | 128 KiB |
 | a TLS session | `open_connection_limit` | rustls's bounded buffers |
 | a listing | `open_file_limit` | the directory's names |
+| a WASI handle on no file, as a pollable | 1,000,000 | about 130 bytes |
 | a stream `#open` pipes | up to three | 64 KiB, an output's past the run until the host app reads or closes it |
 | a name's virtual addresses | the run | 131070 addresses |
 | one host call's copy of guest data | one at a time | `memory_limit`, or 128 MiB with none |
@@ -102,6 +103,7 @@ places.
 | the standard three and the root | 1 each | — |
 | a standard stream `#open` pipes | 1, as above | its pipe end, an output's until the host app reads or closes it |
 | a file, a socket, an HTTP request, a lookup | 1 each | — |
+| a directory a script is listing | 2, itself and its names | — |
 | an overlay directory | 1 | a directory for each `Bind` layer holding it |
 | a connection closed with bytes unsent | 0 | its socket and its place in `open_connection_limit`, until the peer takes them |
 

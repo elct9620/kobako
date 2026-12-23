@@ -81,14 +81,16 @@ sandbox.eval("Seq::Map.call([1, 2, 3]) { |x| x * 2 }").value # => [2, 4, 6]
 
 A `yield` that cannot complete raises at the service's call site, so the
 service may rescue it. Left unrescued, a `BlockError` hands the guest its own
-exception back, and the others fail the service call.
+exception back. A `TrapError` for an oversized answer reaches the guest as
+`Kobako::Transport::Error`, and the others fail the service call.
 
 | Class | Raised at `yield` when |
 |---|---|
 | `Kobako::BlockError` | the guest block raised |
-| `Kobako::YieldValueError` | an argument cannot cross to the guest |
+| `Kobako::YieldValueError` | an argument cannot cross to the guest, as one past the message cap |
 | `Kobako::UnsupportedError` | the guest binary supports no block |
 | `Kobako::TrapError` | the guest trapped in the block, by the run's own subclass, as `Kobako::TimeoutError` |
+| `Kobako::TrapError` | the block's answer is past the message cap; the run goes on |
 | `ThreadError` | the block runs off the calling `Fiber` |
 | what another `Thread` raised | it landed while the block ran, which ends the run |
 

@@ -10,7 +10,7 @@
 use std::fmt;
 
 use kobako_runtime::error::Trap;
-use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder as RawYielder};
+use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder as RawYielder, refuse_oversized};
 #[cfg(test)]
 use kobako_transport::envelope::Downcall;
 use kobako_transport::envelope::{DowncallMessage, OkValue, YieldReply};
@@ -39,9 +39,9 @@ pub enum YieldError {
     /// The re-entry itself failed — the guest trapped mid-block or
     /// answered with malformed Yield Reply bytes.
     Aborted(String),
-    /// A yield argument the host cannot write, so the round-trip never
-    /// started and the block never ran. The receiver may recover, or
-    /// propagate it as its own failure.
+    /// Yield arguments the host cannot write, or past the message cap, so
+    /// the round-trip never started and the block never ran. The receiver
+    /// may recover, or propagate it as its own failure.
     Refused(String),
     /// The guest supports no block, so the block never ran. The receiver
     /// may recover, or propagate it as its own failure.
@@ -150,8 +150,9 @@ impl<'y> Yielder<'y> {
 
     /// Run the guest block once with `request`.
     pub(crate) fn send(&mut self, request: DowncallMessage) -> Result<OkValue, YieldError> {
+        refuse_oversized(&request).map_err(YieldError::Refused)?;
         let reply = self.raw.yield_to_block(request).map_err(|trap| {
-            let error = YieldError::Aborted(format!("yield re-entry trapped: {trap:?}"));
+            let error = YieldError::Aborted(trap.to_string());
             self.trap = Some((trap, Fault::from(error.clone())));
             error
         })?;
@@ -235,6 +236,7 @@ impl RawYielder for RepliesFromScript {
 
 #[cfg(test)]
 mod tests {
+    use kobako_transport::abi::MAX_MESSAGE_LEN;
     use kobako_transport::envelope::ErrorRecord;
 
     use super::*;
@@ -327,6 +329,19 @@ mod tests {
         assert!(
             matches!(block.call_payload(&[]), Err(YieldError::Aborted(_))),
             "a guest that trapped mid-block must abort the yield rather than answer it"
+        );
+    }
+
+    // @behavior T-396
+    #[test]
+    fn arguments_past_the_message_cap_are_refused_before_the_block_runs() {
+        let mut raw = RepliesFromScript::new(vec![Ok(YieldReply::Ok(Vec::new().into()))]);
+        let answer = Yielder::new(&mut raw).call_payload(&vec![0; MAX_MESSAGE_LEN]);
+
+        assert!(
+            matches!(answer, Err(YieldError::Refused(_))) && raw.sent.is_empty(),
+            "a receiver yielding arguments past the message cap through Yielder::call_payload \
+             must meet YieldError::Refused, the block never having run"
         );
     }
 

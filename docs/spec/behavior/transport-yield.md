@@ -674,3 +674,53 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a sandbox whose memory cap refused a growth of its guest |
 | When | the guest's block then traps inside a service's yield |
 | Then | the yield fails as the memory cap's trap, before the run settles |
+
+## `T-394` A yield that brings back no block outcome is the exchange's failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-184` |
+| relates | `OB-113` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service yielding to a block and rescuing nothing |
+| When | the block answers past the message cap |
+| Then | the guest's call raises `Kobako::Transport::Error` with the reason, the same through both frontends |
+
+## `T-395` A trap a service raises of its own stays the service's failure
+
+| Attribute | Value |
+| --- | --- |
+| relates | `T-394`, `T-202` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service that runs a sandbox of its own inside a call carrying a block |
+| When | that run's `Kobako::TrapError` leaves the service |
+| Then | the guest's run fails as a service failure naming the class |
+
+## `T-396` A yield whose arguments pass the message cap refuses at the yield site
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-184` |
+| relates | `T-216`, `T-394` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service yielding arguments past the message cap, which rescues the refusal or lets it through |
+| When | guest code calls it with a block |
+| Then | the block never runs. Rescued, the call answers what the service returned. Let through, it is the service's failure in both frontends |
+
+## `T-397` A refused yield argument tells the guest nothing of what it held
+
+| Attribute | Value |
+| --- | --- |
+| relates | `T-158`, `T-396` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service yielding a host object, or a string past the message cap, and rescuing nothing |
+| When | the guest reads the failure's message |
+| Then | the message carries neither the argument's contents nor its class |

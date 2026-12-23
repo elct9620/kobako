@@ -19,10 +19,10 @@
 //! `Fiber` outside any run holds nothing, since no run would raise it again.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use kobako_runtime::fork::ProcessLocal;
+use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::Task;
 use kobako_runtime::wait::{PollTable, WaitQueueHead, do_poll, poll_wait};
 use magnus::rb_sys::AsRawValue;
@@ -32,6 +32,7 @@ use magnus::{Error as MagnusError, Ruby, Value};
 use super::errors;
 use super::gvl;
 use super::handoff::{self, Line};
+use super::waiting::{Waiting, WaitingRuns};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -44,6 +45,9 @@ struct Runs {
     /// The guests of runs whose caller was collected, in progress until each
     /// ends. The `Fiber`'s address is free for another run once collected.
     ending_lines: Vec<Arc<Line>>,
+    /// The `Thread` of each run in line for a guest thread, or handed one and
+    /// not entered.
+    in_line: Vec<rb_sys::VALUE>,
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return.
@@ -58,6 +62,42 @@ impl Runs {
     fn is_in_progress(&mut self) -> bool {
         self.ending_lines.retain(|line| !line.has_ended());
         !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
+    }
+}
+
+/// A run's stay in line for a guest thread, which refuses its `Thread` a fork
+/// until it ends: another `Fiber` of the `Thread` would go on with the run in
+/// the child. A run in line on another `Thread` stays behind, so it refuses
+/// none.
+pub(super) struct InLine(Loan<rb_sys::VALUE>);
+
+impl InLine {
+    /// The calling `Thread`'s run in line. Its holder keeps the `Thread` where
+    /// it stands until the stay ends.
+    pub(super) fn new(ruby: &Ruby) -> Self {
+        let thread = ruby.thread_current().as_raw();
+        with_runs(|runs| runs.in_line.push(thread));
+        Self(Loan::new(thread))
+    }
+
+    /// End the stay, answering whether it was this process's to end. A forked
+    /// child only holds a copy of its parent's.
+    pub(super) fn end(&mut self) -> bool {
+        let Some(thread) = self.0.take_back() else {
+            return false;
+        };
+        with_runs(|runs| {
+            if let Some(at) = runs.in_line.iter().position(|&other| other == thread) {
+                runs.in_line.swap_remove(at);
+            }
+        });
+        true
+    }
+}
+
+impl Drop for InLine {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -97,11 +137,12 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
 }
 
 /// Hold new runs back for a fork, unless a run is in progress, which a forked
-/// child would inherit the locks of. Checking and holding back are one step,
-/// so no run starts between them.
-pub(super) fn hold_runs_back() -> bool {
+/// child would inherit the locks of, or in line on the calling `Thread`.
+/// Checking and holding back are one step, so no run starts between them.
+pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
+    let thread = ruby.thread_current().as_raw();
     with_runs(|runs| {
-        let held = !runs.is_in_progress();
+        let held = !runs.is_in_progress() && !runs.in_line.contains(&thread);
         if held {
             runs.forks += 1;
         }
@@ -236,7 +277,7 @@ impl Run {
     /// wait.
     pub(super) fn enter(
         ruby: &Ruby,
-        waiting_runs: &AtomicUsize,
+        waiting_runs: &Arc<WaitingRuns>,
         scheduler_waits: bool,
     ) -> Result<Self, MagnusError> {
         let fiber = fiber_id();
@@ -253,7 +294,8 @@ impl Run {
                     runs.forks == 0
                 });
                 if !entered {
-                    handoff::count_waiting(waiting_runs, || wait_for_forks(ruby, fiber))?;
+                    let _waiting = Waiting::new(waiting_runs);
+                    wait_for_forks(ruby, fiber)?;
                 }
                 state
             }

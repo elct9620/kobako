@@ -68,7 +68,11 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 - `crates/kobako-wasmtime/src/cache.rs`
 - `crates/kobako-wasmtime/src/abi.rs`
 - `crates/kobako-wasmtime/src/wasi.rs`
-- `crates/kobako-wasmtime/src/preview2/host.rs`
+- `crates/kobako-wasmtime/src/preview2/clocks.rs`
+- `crates/kobako-wasmtime/src/preview2/guest.rs`
+- `crates/kobako-wasmtime/src/preview2/io.rs`
+- `crates/kobako-wasmtime/src/preview2/random.rs`
+- `crates/kobako-wasmtime/src/preview2/sockets.rs`
 - `crates/kobako-wasmtime/src/preview2/filesystem.rs`
 - `crates/kobako-wasmtime/src/preview2/mount_view.rs`
 - `crates/kobako-wasmtime/src/preview2/mount_view/*.rs`
@@ -4622,3 +4626,75 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a pipe the host app is not reading |
 | When | a caller writes chunks no longer than `PIPE_BUF`, each asked not to wait, until one is refused |
 | Then | each chunk goes whole, then the write answers EAGAIN, as Linux's `pipe_write` answers `IOCB_NOWAIT` |
+
+## `RT-460` A file a stream keeps open counts until the stream goes
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-190`, `RT-341` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest with one file left under its open file limit |
+| When | it opens a file, takes a stream over it, then drops the descriptor and keeps the stream |
+| Then | the next open answers `io` until the stream is dropped, as Linux counts a descriptor until its `close` |
+
+## `RT-461` A directory listing takes an open file
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-190`, `RT-460` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest with one file left under its open file limit |
+| When | it begins two listings of one directory |
+| Then | the first takes the file, and the second answers `io` until the first is dropped. A listing holds the directory's names on the host |
+
+## `RT-462` A blocking stream call that never moves a byte ends at the deadline
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-074`, `FL-112` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose Filesystem has it poll ready and answer EAGAIN to each read and write |
+| When | a guest reads or writes it through a blocking `wasi:io` call |
+| Then | the run ends as timed out at its deadline, as Linux looks for a signal before each retry |
+
+## `RT-463` A blocking stream write a file takes none of fails
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-112`, `RT-462` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose Filesystem takes no byte of a write |
+| When | a guest writes it through `blocking-write-and-flush` |
+| Then | the call fails as `write` does, rather than write again |
+
+## `RT-464` A directory hands out no read stream
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-184` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest holding a directory's descriptor |
+| When | it asks for a stream reading it |
+| Then | the call answers `is-directory` itself, as wasmtime-wasi does, rather than the stream's first read |
+
+## `RT-465` A time past what a clock counts is invalid
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-186` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file a guest may write |
+| When | the guest sets a time whose seconds and nanoseconds together pass what the host's clock counts |
+| Then | the call answers `invalid`, and the run goes on |

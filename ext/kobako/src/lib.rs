@@ -23,6 +23,7 @@ mod runtime;
 mod spin;
 #[cfg(test)]
 mod testing;
+mod waiting;
 mod wire;
 
 // Native memory a Ruby object owns, as a Tmpfs's files, goes only when Ruby

@@ -364,7 +364,7 @@ impl Counter {
     fn take(&self, amount: usize) -> Result<(), Errno> {
         let limit = self.limit.load(Ordering::Relaxed);
         self.used
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 used.checked_add(amount).filter(|&total| total <= limit)
             })
             .map(drop)

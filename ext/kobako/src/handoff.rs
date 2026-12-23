@@ -24,18 +24,19 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::{self, LocalKey};
 use std::time::{Duration, Instant};
 
 use kobako_runtime::Delay;
-use kobako_runtime::fork::ProcessLocal;
+use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::{self, Task};
 use magnus::Error as MagnusError;
 
 use super::park::RubyParker;
 use super::spin::{Spinners, Window};
+use super::waiting::{Waiting, WaitingRuns};
 
 /// The stack a guest's thread runs on: the Engine's Wasm stack and the host
 /// frames of the calls beneath it.
@@ -225,7 +226,7 @@ pub(crate) struct Line {
     interrupt: Task,
     /// How many runs of the caller's Sandbox wait now, this one among them
     /// while it waits.
-    waiting_runs: Arc<AtomicUsize>,
+    waiting_runs: Arc<WaitingRuns>,
     /// When the guest last asked its caller for an answer, until the caller
     /// takes the ask up.
     asked_at: Mutex<Option<Instant>>,
@@ -478,8 +479,9 @@ pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
 /// one for a lock sleeps again once its turn is handed to it, and the run
 /// waits through all of them.
 pub(crate) struct CountedWait {
-    waiting_runs: Arc<AtomicUsize>,
-    slept: AtomicBool,
+    waiting_runs: Arc<WaitingRuns>,
+    /// Set by the first sleep.
+    waiting: OnceLock<Waiting>,
 }
 
 impl CountedWait {
@@ -489,43 +491,17 @@ impl CountedWait {
         Self::new(line.waiting_runs.clone())
     }
 
-    fn new(waiting_runs: Arc<AtomicUsize>) -> Self {
+    fn new(waiting_runs: Arc<WaitingRuns>) -> Self {
         Self {
             waiting_runs,
-            slept: AtomicBool::new(false),
+            waiting: OnceLock::new(),
         }
     }
 
     /// Count the wait from this sleep on, if no sleep of its counted it yet.
     pub(crate) fn count_sleep(&self) {
-        if !self.slept.swap(true, Ordering::SeqCst) {
-            self.waiting_runs.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-}
-
-impl Drop for CountedWait {
-    fn drop(&mut self) {
-        if *self.slept.get_mut() {
-            self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-}
-
-/// Run `wait`, counted in `waiting_runs`, a Sandbox's runs waiting, until it
-/// returns, whatever way it ends.
-pub(crate) fn count_waiting<R>(waiting_runs: &AtomicUsize, wait: impl FnOnce() -> R) -> R {
-    waiting_runs.fetch_add(1, Ordering::SeqCst);
-    let _ends = WaitEnd(waiting_runs);
-    wait()
-}
-
-/// Takes a wait off the count of its Sandbox's runs waiting once it goes.
-struct WaitEnd<'a>(&'a AtomicUsize);
-
-impl Drop for WaitEnd<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.waiting
+            .get_or_init(|| Waiting::new(&self.waiting_runs));
     }
 }
 
@@ -626,15 +602,19 @@ fn with_guest_threads<R>(f: impl FnOnce(&mut GuestThreads) -> R) -> R {
 /// back as it lets go.
 pub(crate) struct GuestThread {
     /// The thread waiting for the run's job, or none where the run has
-    /// leave to start one, counted among the threads started.
-    worker: Option<Worker>,
+    /// leave to start one, counted among the threads started. A forked child
+    /// has neither: the thread stayed with its parent.
+    worker: Loan<Option<Worker>>,
     /// Whether the run still holds the thread, its job not handed over.
     held: bool,
 }
 
 impl GuestThread {
     fn new(worker: Option<Worker>) -> Self {
-        Self { worker, held: true }
+        Self {
+            worker: Loan::new(worker),
+            held: true,
+        }
     }
 
     /// The most guest threads that carry a run at once.
@@ -682,8 +662,10 @@ impl GuestThread {
 
 impl Drop for GuestThread {
     fn drop(&mut self) {
-        if self.held {
-            give(self.worker.take());
+        if self.held
+            && let Some(worker) = self.worker.take_back()
+        {
+            give(worker);
         }
     }
 }
@@ -747,6 +729,23 @@ impl QueuedRun {
         with_guest_threads(|guests| guests.queued_runs.retain(|run| !Arc::ptr_eq(run, self)));
         drop(self.take_handed());
     }
+
+    /// A run in line no guest thread was handed to, whatever threads are free.
+    #[cfg(all(test, unix))]
+    pub(crate) fn unserved(caller: Arc<RubyParker>) -> Arc<Self> {
+        Arc::new(Self {
+            caller,
+            guest: Mutex::new(None),
+        })
+    }
+
+    /// Run `f` while the run's lock is held, as a guest's thread handing
+    /// itself over holds it.
+    #[cfg(all(test, unix))]
+    pub(crate) fn while_handing_over<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _guest = self.guest.lock().unwrap_or_else(PoisonError::into_inner);
+        f()
+    }
 }
 
 /// Start `run` on `guest` carrying `task`, and hand back the line its caller
@@ -759,7 +758,7 @@ pub(crate) fn start(
     task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
-    waiting_runs: Arc<AtomicUsize>,
+    waiting_runs: Arc<WaitingRuns>,
     run: impl FnOnce() + Send + 'static,
 ) -> io::Result<Arc<Line>> {
     let spinners = with_guest_threads(|guests| guests.spinners.clone());
@@ -930,8 +929,8 @@ mod tests {
 
     #[test]
     fn a_wait_counts_once_from_its_first_sleep_until_it_goes_however_often_it_sleeps() {
-        let waiting_runs = Arc::new(AtomicUsize::new(0));
-        let counted = || waiting_runs.load(Ordering::SeqCst);
+        let waiting_runs = Arc::<WaitingRuns>::default();
+        let counted = || waiting_runs.count();
         let wait = CountedWait::new(waiting_runs.clone());
         let before = counted();
         wait.count_sleep();

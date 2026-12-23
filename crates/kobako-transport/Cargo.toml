@@ -14,6 +14,8 @@
 name = "kobako-transport"
 version = "0.26.0"
 edition = "2024"
+# The toolchain this crate is built and tested on.
+rust-version = "1.100"
 description = "The kobako Envelope —the fixed host↔guest wire frame every assembly shares."
 license = "Apache-2.0"
 repository = "https://github.com/elct9620/kobako"

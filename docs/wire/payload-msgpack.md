@@ -116,7 +116,7 @@ values in a guest payload <= 262144, whatever the memory cap
 
 The host refuses a payload past the budget as it refuses one nested too deep. The Codec runs outside the guest's memory, so its bound is its own, as msgpack-python's `Unpacker` bounds a read whoever calls it. The amount is what the default 4 MiB memory cap allowed before. A payload the host sends needs no budget, since the guest pays for it in its own memory.
 
-A fault's text quotes the method name a payload carried, and an error record holds the lines the guest sent. Both grow only with those bytes, held to the 16 MiB a message carries.
+A fault's text quotes the method name a payload carried, and an error record holds the lines the guest sent. Both grow only with those bytes, held to the message cap (→ [`envelope.md`](envelope.md) § Message Bounds).
 
 ### NaN Keys
 

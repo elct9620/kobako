@@ -108,13 +108,12 @@ module Kobako
       @extension_exposures = @extensions.resolve.transform_values { |object| Transport::Exposure.of(object) }
     end
 
-    # Run the guest as a process from +argv+. +ends+ holds the guest's end of
-    # each standard stream's pipe, which the run takes and closes, or +nil+
-    # for none, and +piped_outputs+ names the outputs read through a pipe,
-    # which capture nothing.
-    def open(argv, ends, piped_outputs, subscribers, content) # :nodoc:
+    # Run the guest as a process from +argv+. +pipes+ holds the guest's end of
+    # each standard stream piped, which the run takes, and +piped_outputs+
+    # names the outputs read through a pipe, which capture nothing.
+    def open(argv, pipes, piped_outputs, subscribers, content) # :nodoc:
       invoke(:open, subscribers, piped_outputs:) do |on_held|
-        @runtime.main(dispatch_handler, on_held, [!subscribers.nil?, content], setup, argv, ends)
+        @runtime.main(dispatch_handler, on_held, [!subscribers.nil?, content], setup, argv, pipes)
       end
     end
 
@@ -146,9 +145,9 @@ module Kobako
     # Handed to the Runtime as a call argument, so the Runtime holds no
     # dispatch state and the Proc stays GC-rooted for the synchronous call.
     # Built once per invocation, so every Call it answers shares one
-    # BlockFailure.
+    # YieldFailure.
     def dispatch_handler
-      failure = Transport::BlockFailure.new
+      failure = Transport::YieldFailure.new
       lambda do |target, method_name, block_given, payload, guest_yielder|
         call = Transport::Call.new(target:, method_name:,
                                    block_given:, payload:)

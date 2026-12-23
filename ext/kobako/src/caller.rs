@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_long};
 use std::panic::resume_unwind;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ use kobako_runtime::sched::{self, Task};
 
 use magnus::TypedData;
 use magnus::gc::Marker;
-use magnus::rb_sys::FromRawValue;
+use magnus::rb_sys::{AsRawValue, FromRawValue};
 use magnus::typed_data::DataTypeFunctions;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
@@ -34,6 +34,7 @@ use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
 use super::park::{self, RubyParker};
 use super::run;
+use super::waiting::{Waiting, WaitingRuns};
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
@@ -48,7 +49,7 @@ use super::run;
 pub(crate) fn run<R, F>(
     ruby: &Ruby,
     release: bool,
-    waiting_runs: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<WaitingRuns>,
     setup: impl FnOnce() -> Result<F, MagnusError>,
 ) -> Result<(R, Option<run::Escape>, Delay), MagnusError>
 where
@@ -89,7 +90,7 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RubyParker>, MagnusErr
 /// whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,
-    waiting_runs: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<WaitingRuns>,
     scheduled: bool,
 ) -> Result<(handoff::GuestThread, Option<Arc<RubyParker>>), MagnusError> {
     if let Some(guest) = handoff::GuestThread::take() {
@@ -105,11 +106,10 @@ fn take_guest_thread(
         Ok((guest, parker)) => return Ok((guest, Some(parker))),
         Err(queued_run) => queued_run,
     };
-    waiting_runs.fetch_add(1, Ordering::SeqCst);
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
-        waiting_runs: waiting_runs.clone(),
-        ended: AtomicBool::new(false),
+        thread: ruby.thread_current().as_raw(),
+        stay: Mutex::new(Some((Waiting::new(waiting_runs), run::InLine::new(ruby)))),
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -140,25 +140,41 @@ fn take_guest_thread(
 /// the wait and never resumed, and the wait ends the same way as one the
 /// caller left.
 #[derive(TypedData)]
-#[magnus(class = "Kobako::RunWaiter", free_immediately, size)]
+#[magnus(class = "Kobako::RunWaiter", free_immediately, mark, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
-    waiting_runs: Arc<AtomicUsize>,
-    ended: AtomicBool,
+    /// The `Thread` waiting, marked so it stays where its `InLine` knows it.
+    thread: rb_sys::VALUE,
+    /// The run's place among its Sandbox's waiting and its `Thread`'s in line,
+    /// held until the wait ends.
+    stay: Mutex<Option<(Waiting, run::InLine)>>,
 }
 
 impl RunWaiter {
     /// End the wait once: the run is counted waiting no more, and its place
-    /// goes to the next one waiting.
+    /// goes to the next one waiting. A forked child gives no place up, as the
+    /// run waited in its parent's line, whose locks a guest's thread left
+    /// behind may hold.
     fn end(&self) {
-        if !self.ended.swap(true, Ordering::SeqCst) {
-            self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
+        let stay = self
+            .stay
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some((_waiting, mut in_line)) = stay
+            && in_line.end()
+        {
             self.queued_run.leave();
         }
     }
 }
 
-impl DataTypeFunctions for RunWaiter {}
+impl DataTypeFunctions for RunWaiter {
+    fn mark(&self, marker: &Marker) {
+        // SAFETY: the `Thread` is live, as this mark keeps it.
+        marker.mark(unsafe { Value::from_raw(self.thread) });
+    }
+}
 
 impl Drop for RunWaiter {
     fn drop(&mut self) {
@@ -174,7 +190,7 @@ impl Drop for RunWaiter {
 fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
-    waiting_runs: &Arc<AtomicUsize>,
+    waiting_runs: &Arc<WaitingRuns>,
     run: &run::Run,
     guest: handoff::GuestThread,
     parker: Arc<RubyParker>,
@@ -401,7 +417,7 @@ mod tests {
 
     /// Whether a run whose guest does nothing held something for its caller.
     fn held_by_an_empty_run(ruby: &Ruby) -> bool {
-        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let waiting_runs = Arc::default();
         let (_, held, _) = run(ruby, true, &waiting_runs, || {
             Ok(|| AS_THE_GUEST_ENDS.reach())
         })
@@ -413,7 +429,7 @@ mod tests {
     fn a_run_keeps_the_fiber_it_is_on_from_moving() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let waiting_runs = Arc::new(AtomicUsize::new(0));
+        let waiting_runs = Arc::default();
         let (pinned, _, _) = run(&ruby, true, &waiting_runs, || {
             let fiber = run::fiber_id();
             let pinned = run::current_run().is_some_and(|run| run.pins().contains(&fiber));
@@ -439,6 +455,50 @@ mod tests {
             Some(true),
             "a Thread#raise landing after a run's guest ended and before its caller takes the \
              GVL back must be held for the caller to raise, not raised while the run settles"
+        );
+    }
+
+    /// The lock is held across the fork as a guest's thread left behind holds
+    /// it, so a child that takes it waits until its alarm kills it.
+    #[cfg(unix)]
+    #[ruby_test]
+    fn a_forked_child_ends_a_wait_without_its_parents_line() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let parker = RubyParker::for_run(&ruby, false).expect("a parker opens");
+        let waiter = RunWaiter {
+            queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
+            thread: ruby.thread_current().as_raw(),
+            stay: Mutex::new(Some((
+                Waiting::new(&Arc::default()),
+                run::InLine::new(&ruby),
+            ))),
+        };
+        let max_wait = testing::MAX_WAIT
+            .as_secs()
+            .try_into()
+            .expect("the longest wait fits an alarm");
+        let mut status: c_int = 0;
+        waiter.queued_run.while_handing_over(|| {
+            // SAFETY: the child ends the wait and exits, touching no Ruby.
+            let child = unsafe { libc::fork() };
+            if child == 0 {
+                // SAFETY: SIGALRM's default action ends the child.
+                unsafe {
+                    libc::signal(libc::SIGALRM, libc::SIG_DFL);
+                    libc::alarm(max_wait);
+                }
+                waiter.end();
+                // SAFETY: the child exits at once.
+                unsafe { libc::_exit(0) };
+            }
+            // SAFETY: reaping the child this test forked.
+            unsafe { libc::waitpid(child, &raw mut status, 0) };
+        });
+        assert!(
+            libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
+            "a forked child collecting a run its parent had in line must end that wait without \
+             a lock a guest's thread left behind may hold"
         );
     }
 }

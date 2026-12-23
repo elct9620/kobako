@@ -489,8 +489,19 @@ impl RequestBody {
         self.end(BodyEnd::Failed(code));
     }
 
+    /// Let go of a body nothing will send any more: what the guest wrote is
+    /// freed, a flush waiting on it is done, and a later write answers
+    /// `EPIPE`.
+    pub fn close(&self) {
+        self.end(BodyEnd::Closed);
+    }
+
     fn end(&self, end: BodyEnd) {
         let mut pipe = self.pipe();
+        if end == BodyEnd::Closed {
+            pipe.buffer = BytesMut::new();
+            pipe.frozen = None;
+        }
         if pipe.end != BodyEnd::Open {
             return;
         }
@@ -594,7 +605,7 @@ struct StreamedBody(Arc<RequestBody>);
 /// so a writer waiting for room wakes to `EPIPE`.
 impl Drop for StreamedBody {
     fn drop(&mut self) {
-        self.0.end(BodyEnd::Closed);
+        self.0.close();
     }
 }
 
@@ -829,8 +840,12 @@ impl Exchange {
         connector.wait = Some(wait.clone());
         let budget = connector.poll_budget.clone();
         let _ = request.body.exchange.set(Arc::downgrade(&exchange));
+        // The body closes with the task however it ends, since a request that
+        // failed before its connection opened never streamed it.
+        let streamed = StreamedBody(request.body.clone());
         let reply = seam.send_request(request, connector);
         let work = async move {
+            let _streamed = streamed;
             match reply.await {
                 Ok(response) => {
                     {
@@ -1182,9 +1197,9 @@ impl Outbound for HyperOutbound {
     }
 }
 
-/// `response` with every header whose value holds one of `secrets` removed,
-/// so a server echoing a credential hands the guest none. The body is the
-/// server's, and goes as sent.
+/// `response` with every header whose value holds one of `secrets` whole
+/// removed, so a server echoing a request's headers hands the guest none. A
+/// header holding only part of one passes, and the body goes as sent.
 fn without_secrets(mut response: Response, secrets: &[Secret]) -> Response {
     let holds = |value: &[u8], secret: &[u8]| {
         !secret.is_empty() && value.windows(secret.len()).any(|window| window == secret)
@@ -3338,6 +3353,37 @@ mod tests {
                 ("x-part".to_string(), b"s3cret".to_vec()),
             ],
             "a response header whose value holds a value a credential set must be removed, and              every other header must reach the guest"
+        );
+    }
+
+    // @behavior NW-294
+    #[test]
+    fn a_request_that_fails_before_its_body_streams_lets_the_body_go() {
+        let mut entry = Builder::default();
+        entry.endpoint(Endpoint::new("api.example.com", 443).unwrap());
+        let egress = Egress::new("api", Arc::new(entry)).unwrap();
+        // The seam keeps the request, as one asking for TLS with none to use
+        // never makes its body a stream.
+        let net =
+            Invocation::for_egress(&egress, Arc::new(HostInet), Arc::<RecordsSent>::default());
+        let body = RequestBody::new();
+        let mut request = OutgoingRequest::new("POST", Scheme::Https, "api.example.com:443");
+        request.body = body.clone();
+        let wrote = body.write(b"hello");
+        let exchange = net
+            .send(&prepare_creds(&[], None), request)
+            .expect("an endpoint names the authority");
+        let failed = settled(&exchange).err();
+        assert_eq!(
+            (wrote, failed, body.is_drained(), body.write(b"more")),
+            (
+                Ok(5),
+                Some(HttpError::Internal),
+                true,
+                Err(Errno::BrokenPipe)
+            ),
+            "a request failing before anything streams its body must free the 5 bytes written, \
+             so a flush is done, and answer EPIPE to a later write"
         );
     }
 
