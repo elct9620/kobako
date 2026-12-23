@@ -731,7 +731,7 @@ impl QueuedRun {
     }
 
     /// A run in line no guest thread was handed to, whatever threads are free.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn unserved(caller: Arc<RubyParker>) -> Arc<Self> {
         Arc::new(Self {
             caller,
@@ -741,7 +741,7 @@ impl QueuedRun {
 
     /// Run `f` while the run's lock is held, as a guest's thread handing
     /// itself over holds it.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn while_handing_over<R>(&self, f: impl FnOnce() -> R) -> R {
         let _guest = self.guest.lock().unwrap_or_else(PoisonError::into_inner);
         f()
