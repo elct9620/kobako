@@ -64,13 +64,18 @@ impl Table {
         Ok(FileRoom(self.open_files.clone()))
     }
 
-    /// Hand out a handle for `resource`, a file opened into `room`.
-    pub(crate) fn install<T: Any + Send>(&mut self, room: FileRoom, resource: T) -> Resource<T> {
+    /// Hand out a handle for `resource`, a file opened into `room`, or one
+    /// going on in the room `take` gave.
+    pub(crate) fn install<T: Any + Send>(
+        &mut self,
+        room: impl Into<Arc<FileRoom>>,
+        resource: T,
+    ) -> Resource<T> {
         let handle = self
             .resources
             .push(resource)
             .expect("the room was taken while the table had space");
-        self.files.insert(handle.rep(), Arc::new(room));
+        self.files.insert(handle.rep(), room.into());
         handle
     }
 
@@ -129,11 +134,19 @@ impl Table {
     /// the Canonical ABI traps on a handle of the wrong type, and the WIT on
     /// a parent dropped first.
     pub(crate) fn delete<T: Any>(&mut self, handle: Resource<T>) -> wasmtime::Result<T> {
+        self.take(handle).map(|(resource, _)| resource)
+    }
+
+    /// Take `handle` out of the table as `delete` does, with the room of the
+    /// file it held, for the resource that goes on holding it.
+    pub(crate) fn take<T: Any>(
+        &mut self,
+        handle: Resource<T>,
+    ) -> wasmtime::Result<(T, Option<Arc<FileRoom>>)> {
         self.get(&handle)?;
         let index = handle.rep();
         let resource = self.resources.delete(handle)?;
-        self.files.remove(&index);
-        Ok(resource)
+        Ok((resource, self.files.remove(&index)))
     }
 }
 

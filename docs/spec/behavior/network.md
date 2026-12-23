@@ -3179,7 +3179,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a guest whose open files fill its open file limit |
 | When | it builds a header list, or reads a response's headers as a copy |
-| Then | the call traps, since it has no error for it. A request built from a list takes the list's place. `handle` hands the request's place to the response's future. The response shares it, and keeps it once the future is dropped |
+| Then | the call traps, since it has no error for it. A request built from a list takes the list's place. `handle` hands the request's place to the response's future. The response and each body share it, and the last of them dropped gives it back |
 
 ## `NW-253` A lookup past the connection limit asks no resolver
 

@@ -233,15 +233,16 @@ impl Invocation {
 
     /// Hand `request` to the L7 proxy, which judges it here on the guest
     /// thread before it is sent, answering the future its response arrives
-    /// in. Its body streams as the guest writes it; one the guest never asked
-    /// for is empty.
-    fn send(&mut self, request: Request) -> Result<Resource<FutureIncomingResponse>, ErrorCode> {
+    /// in, which goes on in the request's `room`. Its body streams as the
+    /// guest writes it; one the guest never asked for is empty.
+    fn send(
+        &mut self,
+        request: Request,
+        room: Arc<table::FileRoom>,
+    ) -> Result<Resource<FutureIncomingResponse>, ErrorCode> {
         if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::HttpRequestDenied);
         }
-        let Some(room) = self.wasi().table().reserve_producer() else {
-            return Err(ErrorCode::ConnectionLimitReached);
-        };
         if !request.link.handed.load(Ordering::Acquire) {
             request.link.body.finish();
         }
@@ -428,12 +429,11 @@ impl types::HostOutgoingRequest for Invocation {
         if link.handed.swap(true, Ordering::AcqRel) {
             return Ok(Err(()));
         }
-        self.table_mut()
-            .push(OutgoingBody {
-                link,
-                stream_handed: false,
-            })
-            .map(Ok)
+        let body = OutgoingBody {
+            link,
+            stream_handed: false,
+        };
+        self.table_mut().share(body, &this).map(Ok)
     }
 
     fn set_method(
@@ -664,13 +664,11 @@ impl types::HostIncomingResponse for Invocation {
         if std::mem::replace(&mut response.consumed, true) {
             return Ok(Err(()));
         }
-        let exchange = response.exchange.clone();
-        self.table_mut()
-            .push(IncomingBody {
-                exchange,
-                stream_handed: false,
-            })
-            .map(Ok)
+        let body = IncomingBody {
+            exchange: response.exchange.clone(),
+            stream_handed: false,
+        };
+        self.table_mut().share(body, &this).map(Ok)
     }
 
     /// A response dropped with its body never asked for lets the exchange go.
@@ -812,13 +810,14 @@ impl outgoing_handler::Host for Invocation {
         request: Resource<OutgoingRequest>,
         options: Option<Resource<RequestOptions>>,
     ) -> Result<Resource<FutureIncomingResponse>, error::HttpError> {
-        let mut request = self.table_mut().delete(request)?.0;
+        let (OutgoingRequest(mut request), room) = self.table_mut().take(request)?;
+        let room = room.expect("a request is made in a room of its own");
         let options = options
             .map(|options| self.table_mut().delete(options))
             .transpose()?;
         request.timeouts = options.unwrap_or_default().0;
         let link = request.link.clone();
-        self.send(request).map_err(|code| {
+        self.send(request, room).map_err(|code| {
             link.body.close();
             code.into()
         })
@@ -2040,20 +2039,14 @@ mod tests {
             assert!(refused.is_err(), "nothing lets the request out");
             Ok(())
         };
-        let unused = {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap().port()
-        };
         let mut without_network = guest(None);
-        let mut with_endpoint = guest(Some(vec![
-            egress::Endpoint::new("127.0.0.1", unused).unwrap(),
-        ]));
-        let authority = format!("127.0.0.1:{unused}");
+        let mut with_endpoint = guest(Some(vec![egress::Endpoint::new("127.0.0.1", 1).unwrap()]));
+        let authority = "127.0.0.1:1";
         let left = [
-            left_of_a_body(&mut without_network, &authority, HostOutgoingRequest::drop),
-            left_of_a_body(&mut without_network, &authority, refuse),
+            left_of_a_body(&mut without_network, authority, HostOutgoingRequest::drop),
+            left_of_a_body(&mut without_network, authority, refuse),
             left_of_a_body(&mut with_endpoint, "other.example", refuse),
-            left_of_a_body(&mut with_endpoint, &authority, |guest, request| {
+            left_of_a_body(&mut with_endpoint, authority, |guest, request| {
                 let future = guest
                     .handle(request, None)
                     .into_answer()?
@@ -2169,13 +2162,63 @@ mod tests {
     #[test]
     fn a_response_keeps_its_requests_open_file() {
         let (mut guest, response) = guest_with_response_within(Some(4));
-        let beside = HostFields::new(&mut guest).is_err();
+        let with_response = HostFields::new(&mut guest).is_err();
+        let body = guest
+            .consume(again(&response))
+            .unwrap()
+            .expect("the body is handed out once");
         HostIncomingResponse::drop(&mut guest, response).unwrap();
+        let with_body = HostFields::new(&mut guest).is_err();
+        HostIncomingBody::drop(&mut guest, body).unwrap();
         let after = HostFields::new(&mut guest).is_ok();
+        assert_eq!(
+            (with_response, with_body, after),
+            (true, true, true),
+            "a response whose future is dropped, then its body once the response is, must each \
+             keep the one file left past the standard streams, so fields.constructor traps, \
+             until the body drops"
+        );
+    }
+
+    // @behavior NW-252
+    #[test]
+    fn a_request_body_keeps_its_requests_open_file() {
+        let mut guest =
+            Invocation::hermetic(None, |config| config.limits.open_file_limit = Some(4));
+        let request = greeting_request(&mut guest, "example.com").unwrap();
+        let body = guest
+            .body(again(&request))
+            .unwrap()
+            .expect("the body is handed out once");
+        HostOutgoingRequest::drop(&mut guest, request).unwrap();
+        let with_body = HostFields::new(&mut guest).is_err();
+        HostOutgoingBody::drop(&mut guest, body).unwrap();
+        let after = HostFields::new(&mut guest).is_ok();
+        assert_eq!(
+            (with_body, after),
+            (true, true),
+            "an outgoing-body whose request is dropped must keep the one file left past the \
+             standard streams, so fields.constructor traps, until the body drops"
+        );
+    }
+
+    // @behavior NW-252
+    #[test]
+    fn a_request_sent_with_its_body_held_takes_one_open_file() {
+        let endpoint = egress::Endpoint::new("example.com", 80).unwrap();
+        let mut guest = Invocation::hermetic(Some(vec![endpoint]), |config| {
+            config.limits.open_file_limit = Some(4)
+        });
+        let request = greeting_request(&mut guest, "example.com").unwrap();
+        let _body = guest
+            .body(again(&request))
+            .unwrap()
+            .expect("the body is handed out once");
+        let handled = guest.handle(request, None).into_answer().unwrap();
         assert!(
-            beside && after,
-            "a response whose future is dropped must keep the one file left past the standard \
-             streams, so fields.constructor traps, until the response drops"
+            handled.is_ok(),
+            "with one file left past the standard streams, outgoing-handler.handle of a request \
+             whose body the guest holds must send it in the place the two share"
         );
     }
 }
