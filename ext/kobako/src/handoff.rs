@@ -753,6 +753,23 @@ impl QueuedRun {
         with_guest_threads(|guests| guests.queued_runs.retain(|run| !Arc::ptr_eq(run, self)));
         drop(self.take_handed());
     }
+
+    /// A run in line no guest thread was handed to, whatever threads are free.
+    #[cfg(test)]
+    pub(crate) fn unserved(caller: Arc<RubyParker>) -> Arc<Self> {
+        Arc::new(Self {
+            caller,
+            guest: Mutex::new(None),
+        })
+    }
+
+    /// Run `f` while the run's lock is held, as a guest's thread handing
+    /// itself over holds it.
+    #[cfg(test)]
+    pub(crate) fn while_handing_over<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _guest = self.guest.lock().unwrap_or_else(PoisonError::into_inner);
+        f()
+    }
 }
 
 /// Start `run` on `guest` carrying `task`, and hand back the line its caller

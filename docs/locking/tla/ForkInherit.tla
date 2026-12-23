@@ -8,7 +8,7 @@
 \* Breaks takes one rule away:
 \*   "none"        each rule holds
 \*   "takes back"  a process takes back what another lent
-\*   "forks"       a fork goes on beside a run in line
+\*   "forks"       a fork goes on beside its own Thread's run in line
 CONSTANT Breaks
 VARIABLES holder, beside, gate, child, shares
 vars == <<holder, beside, gate, child, shares>>
@@ -54,7 +54,8 @@ Collect == /\ holder = "garbage"
            /\ holder' = "none"
            /\ UNCHANGED <<beside, gate, child, shares>>
 
-InProgress == holder = "run" \/ (holder = "line" /\ Breaks # "forks")
+\* A run in line on another Thread stays behind, so it keeps no fork back.
+InProgress == holder = "run" \/ (holder = "line" /\ beside /\ Breaks # "forks")
 
 Close == /\ gate = "open"
          /\ child = "none"

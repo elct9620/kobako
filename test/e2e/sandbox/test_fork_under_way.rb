@@ -34,6 +34,26 @@ class TestE2EForkUnderWay < Minitest::Test
                  "waiting run must go on"
   end
 
+  # Two runs waiting on the fork take both guest threads, so the third waits
+  # for one behind them.
+  WAIT_BEHIND_WAITING_RUNS = <<~RUBY
+    Kobako.max_guest_threads = 2
+    waiting = sandbox
+    forking = pause_a_fork
+    runs = Array.new(3) { |at| Thread.new { waiting.eval(at.to_s).value } }
+    ChildHandshake.wait_until("the runs never all waited") { waiting.stat(:waiting_runs) == 3 }
+    beside = fork_within(10)
+    $resume << 1
+    print [beside, forking.value, runs.map(&:value)].inspect
+  RUBY
+
+  # @behavior S-249
+  def test_a_run_waiting_for_a_guest_thread_behind_a_fork_keeps_no_other_fork_back
+    assert_equal "[:forked, :forked, [0, 1, 2]]", run_forking_child(PAUSING_HOOK + WAIT_BEHIND_WAITING_RUNS),
+                 "with Kobako.max_guest_threads at 2, a Kernel#fork beside three Sandbox#eval that all wait while " \
+                 "another fork stops in a _fork hook must go on, and each run must answer once that fork returns"
+  end
+
   # A hook prepended after the first sandbox stands outside kobako's, so it
   # forks again the moment the gate opens, before the waiting run's thread
   # could take a turn of its own.

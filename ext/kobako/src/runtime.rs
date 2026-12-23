@@ -399,7 +399,7 @@ impl HeldPipes {
     /// Hand the ends over to the run, none on a second call.
     fn to_child_pipes(&self) -> ChildPipes {
         let ends = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
-        let [stdin, stdout, stderr] = ends.map(|end| end.map(pipe_end::release));
+        let [stdin, stdout, stderr] = ends.map(|end| end.and_then(pipe_end::release));
         ChildPipes {
             stdin: stdin.map(std::io::PipeReader::from),
             stdout: stdout.map(std::io::PipeWriter::from),
@@ -452,16 +452,17 @@ mod pipe_end {
         end
     }
 
-    /// The end for the run that starts, no fork going on meanwhile.
+    /// The end for the run that starts, no fork going on meanwhile, and none
+    /// in a forked child.
     #[cfg(unix)]
-    pub(super) fn release(end: Held) -> Owned {
+    pub(super) fn release(end: Held) -> Option<Owned> {
         end.into_inner()
     }
 
     /// The end for the run that starts.
     #[cfg(windows)]
-    pub(super) fn release(end: Held) -> Owned {
-        end
+    pub(super) fn release(end: Held) -> Option<Owned> {
+        Some(end)
     }
 
     /// A duplicate of the pipe end `fd` names.

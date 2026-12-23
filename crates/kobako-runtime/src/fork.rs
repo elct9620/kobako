@@ -135,12 +135,16 @@ impl<T: std::os::fd::AsRawFd> CloseOnFork<T> {
     }
 
     /// The descriptor without its mark, which a forked child keeps from
-    /// here on.
-    pub fn into_inner(self) -> T {
+    /// here on: none in a child of the process that marked it, which closed
+    /// it as it started.
+    pub fn into_inner(self) -> Option<T> {
+        if !self.maker.is_current() {
+            return None;
+        }
         let mut held = std::mem::ManuallyDrop::new(self);
         unmark(&mut marks(), held.fd);
         // SAFETY: taken once, here, as `held` never drops.
-        unsafe { std::mem::ManuallyDrop::take(&mut held.io) }
+        Some(unsafe { std::mem::ManuallyDrop::take(&mut held.io) })
     }
 }
 
@@ -565,9 +569,34 @@ mod tests {
         let fd = reader.as_raw_fd();
         let reader = CloseOnFork::new(reader).into_inner();
         assert_eq!(
-            (reader.as_raw_fd(), marks().contains(&fd)),
-            (fd, false),
+            (
+                reader.as_ref().map(AsRawFd::as_raw_fd),
+                marks().contains(&fd)
+            ),
+            (Some(fd), false),
             "CloseOnFork::into_inner must hand the descriptor back open and unmarked"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_close_on_fork_another_process_made_hands_no_descriptor_out() {
+        let (reader, _writer) = std::io::pipe().unwrap();
+        let fd = reader.as_raw_fd();
+        let mut close_on_fork = CloseOnFork::new(reader);
+        close_on_fork.maker = Pid::parent();
+        let handed_out = close_on_fork.into_inner();
+        if handed_out.is_none() {
+            let mut fds = marks();
+            // SAFETY: nothing else closes it where none was handed out; under
+            // the marks' lock, as another test may open the number at once.
+            unsafe { libc::close(fd) };
+            unmark(&mut fds, fd);
+        }
+        assert!(
+            handed_out.is_none(),
+            "a forked child must be handed no descriptor its parent marked, as the number may be \
+             one the child opened since"
         );
     }
 

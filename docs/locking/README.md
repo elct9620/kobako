@@ -357,7 +357,7 @@ No rule keeps a fork away from a background thread, the engine's own included. S
 
 #### Fork Gate
 
-A fork through Ruby raises while any run is in progress or in line for a guest thread. So the child inherits no lock a run held, and no fork waits for a run. Otherwise the fork closes the gate in the same step, and opens it as it returns in the parent.
+A fork through Ruby raises while any run is in progress, or in line for a guest thread on the forking Thread. So the child inherits no lock a run held, and no fork waits for a run. Otherwise the fork closes the gate in the same step, and opens it as it returns in the parent.
 
 ```
 fork        prepare           runs
@@ -396,8 +396,8 @@ A process lends its runs what it takes back: a guest thread, a pipe to wait on, 
 
 | Rule | Without it |
 |---|---|
-| only the process that lent a thing takes it back | the child's collector keeps its parent's pipe, and each reads the other's wakes |
-| a run in line for a guest thread refuses a fork | another Fiber of the forking Thread waits in the child for a thread left behind |
+| only the process that lent a thing takes it back | the child's collector keeps its parent's pipe, or waits on its parent's line |
+| a run in line for a guest thread refuses its Thread a fork | another Fiber of the forking Thread waits in the child for a thread left behind |
 
 `Loan` in `kobako-runtime` keeps the first for everything lent. `ForkInherit.tla` checks both, and `ForkInheritTakesBack` and `ForkInheritInLine` each take one away.
 
@@ -440,7 +440,7 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateHookWaits` | a `_fork` hook inside the gate waiting for a run | deadlock |
 | `ForkInherit` | a child's copy of what its parent lent a run | ok |
 | `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |
-| `ForkInheritInLine` | the same with a fork beside a run in line | violated |
+| `ForkInheritInLine` | the same with a fork beside its own Thread's run in line | violated |
 | `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry | ok |
 | `WaitSignalInterrupt` | the same with nobody making the call again | violated |
 | `WaitSignalInPlace` | the same asked inside the wait | violated |

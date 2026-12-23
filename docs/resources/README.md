@@ -231,7 +231,7 @@ A run starts under another in a callback, or on another Fiber of its Thread that
 
 ## Fork Gate
 
-A fork never waits for an invocation. It raises while any is in progress or in line for a guest thread, and a run waits only while a fork holds the gate.
+A fork never waits for an invocation. It raises while any is in progress, or in line for a guest thread on the forking Thread, and a run waits only while a fork holds the gate.
 
 | Step | Rule |
 |---|---|

@@ -23,7 +23,7 @@ use kobako_runtime::sched::{self, Task};
 
 use magnus::TypedData;
 use magnus::gc::Marker;
-use magnus::rb_sys::FromRawValue;
+use magnus::rb_sys::{AsRawValue, FromRawValue};
 use magnus::typed_data::DataTypeFunctions;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
@@ -109,7 +109,8 @@ fn take_guest_thread(
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
         waiting_runs: waiting_runs.clone(),
-        in_line: Mutex::new(Some(run::InLine::new())),
+        thread: ruby.thread_current().as_raw(),
+        in_line: Mutex::new(Some(run::InLine::new(ruby))),
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -140,31 +141,42 @@ fn take_guest_thread(
 /// the wait and never resumed, and the wait ends the same way as one the
 /// caller left.
 #[derive(TypedData)]
-#[magnus(class = "Kobako::RunWaiter", free_immediately, size)]
+#[magnus(class = "Kobako::RunWaiter", free_immediately, mark, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
     waiting_runs: Arc<AtomicUsize>,
+    /// The `Thread` waiting, marked so it stays where `in_line` knows it.
+    thread: rb_sys::VALUE,
     /// Held until the wait ends.
     in_line: Mutex<Option<run::InLine>>,
 }
 
 impl RunWaiter {
     /// End the wait once: the run is counted waiting no more, and its place
-    /// goes to the next one waiting.
+    /// goes to the next one waiting. A forked child gives no place up, as the
+    /// run waited in its parent's line, whose locks a guest's thread left
+    /// behind may hold.
     fn end(&self) {
         let in_line = self
             .in_line
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if in_line.is_some() {
+        if let Some(mut in_line) = in_line {
             self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
-            self.queued_run.leave();
+            if in_line.end() {
+                self.queued_run.leave();
+            }
         }
     }
 }
 
-impl DataTypeFunctions for RunWaiter {}
+impl DataTypeFunctions for RunWaiter {
+    fn mark(&self, marker: &Marker) {
+        // SAFETY: the `Thread` is live, as this mark keeps it.
+        marker.mark(unsafe { Value::from_raw(self.thread) });
+    }
+}
 
 impl Drop for RunWaiter {
     fn drop(&mut self) {
@@ -445,6 +457,48 @@ mod tests {
             Some(true),
             "a Thread#raise landing after a run's guest ended and before its caller takes the \
              GVL back must be held for the caller to raise, not raised while the run settles"
+        );
+    }
+
+    /// The lock is held across the fork as a guest's thread left behind holds
+    /// it, so a child that takes it waits until its alarm kills it.
+    #[cfg(unix)]
+    #[ruby_test]
+    fn a_forked_child_ends_a_wait_without_its_parents_line() {
+        let ruby = Ruby::get().unwrap();
+        testing::kobako(&ruby);
+        let parker = RubyParker::for_run(&ruby, false).expect("a parker opens");
+        let waiter = RunWaiter {
+            queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
+            waiting_runs: Arc::new(AtomicUsize::new(1)),
+            thread: ruby.thread_current().as_raw(),
+            in_line: Mutex::new(Some(run::InLine::new(&ruby))),
+        };
+        let max_wait = testing::MAX_WAIT
+            .as_secs()
+            .try_into()
+            .expect("the longest wait fits an alarm");
+        let mut status: c_int = 0;
+        waiter.queued_run.while_handing_over(|| {
+            // SAFETY: the child ends the wait and exits, touching no Ruby.
+            let child = unsafe { libc::fork() };
+            if child == 0 {
+                // SAFETY: SIGALRM's default action ends the child.
+                unsafe {
+                    libc::signal(libc::SIGALRM, libc::SIG_DFL);
+                    libc::alarm(max_wait);
+                }
+                waiter.end();
+                // SAFETY: the child exits at once.
+                unsafe { libc::_exit(0) };
+            }
+            // SAFETY: reaping the child this test forked.
+            unsafe { libc::waitpid(child, &raw mut status, 0) };
+        });
+        assert!(
+            libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
+            "a forked child collecting a run its parent had in line must end that wait without \
+             a lock a guest's thread left behind may hold"
         );
     }
 }

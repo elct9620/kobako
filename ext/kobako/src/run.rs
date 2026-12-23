@@ -44,8 +44,9 @@ struct Runs {
     /// The guests of runs whose caller was collected, in progress until each
     /// ends. The `Fiber`'s address is free for another run once collected.
     ending_lines: Vec<Arc<Line>>,
-    /// The runs in line for a guest thread, or handed one and not entered.
-    in_line: usize,
+    /// The `Thread` of each run in line for a guest thread, or handed one and
+    /// not entered.
+    in_line: Vec<rb_sys::VALUE>,
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return.
@@ -56,30 +57,46 @@ struct Runs {
 
 impl Runs {
     /// Whether a run is in progress, one whose caller was collected included
-    /// until its guest ends, and one in line included, as another `Fiber` of
-    /// the forking `Thread` would go on with it in the child.
+    /// until its guest ends.
     fn is_in_progress(&mut self) -> bool {
         self.ending_lines.retain(|line| !line.has_ended());
-        !self.by_fiber.is_empty() || !self.ending_lines.is_empty() || self.in_line > 0
+        !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
     }
 }
 
-/// A run's stay in line for a guest thread, which refuses a fork until it
-/// drops.
-pub(super) struct InLine(Loan<()>);
+/// A run's stay in line for a guest thread, which refuses its `Thread` a fork
+/// until it ends: another `Fiber` of the `Thread` would go on with the run in
+/// the child. A run in line on another `Thread` stays behind, so it refuses
+/// none.
+pub(super) struct InLine(Loan<rb_sys::VALUE>);
 
 impl InLine {
-    pub(super) fn new() -> Self {
-        with_runs(|runs| runs.in_line += 1);
-        Self(Loan::new(()))
+    /// The calling `Thread`'s run in line. Its holder keeps the `Thread` where
+    /// it stands until the stay ends.
+    pub(super) fn new(ruby: &Ruby) -> Self {
+        let thread = ruby.thread_current().as_raw();
+        with_runs(|runs| runs.in_line.push(thread));
+        Self(Loan::new(thread))
+    }
+
+    /// End the stay, answering whether it was this process's to end. A forked
+    /// child only holds a copy of its parent's.
+    pub(super) fn end(&mut self) -> bool {
+        let Some(thread) = self.0.take_back() else {
+            return false;
+        };
+        with_runs(|runs| {
+            if let Some(at) = runs.in_line.iter().position(|&other| other == thread) {
+                runs.in_line.swap_remove(at);
+            }
+        });
+        true
     }
 }
 
 impl Drop for InLine {
     fn drop(&mut self) {
-        if self.0.take_back().is_some() {
-            with_runs(|runs| runs.in_line -= 1);
-        }
+        self.end();
     }
 }
 
@@ -119,11 +136,12 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
 }
 
 /// Hold new runs back for a fork, unless a run is in progress, which a forked
-/// child would inherit the locks of. Checking and holding back are one step,
-/// so no run starts between them.
-pub(super) fn hold_runs_back() -> bool {
+/// child would inherit the locks of, or in line on the calling `Thread`.
+/// Checking and holding back are one step, so no run starts between them.
+pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
+    let thread = ruby.thread_current().as_raw();
     with_runs(|runs| {
-        let held = !runs.is_in_progress();
+        let held = !runs.is_in_progress() && !runs.in_line.contains(&thread);
         if held {
             runs.forks += 1;
         }
