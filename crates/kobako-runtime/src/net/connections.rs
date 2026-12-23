@@ -124,7 +124,7 @@ impl ConnectionBudget {
         let Some(left) = &self.left else {
             return Ok(());
         };
-        left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+        left.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
             .map(drop)
             .map_err(|_| Errno::WouldBlock)
     }
