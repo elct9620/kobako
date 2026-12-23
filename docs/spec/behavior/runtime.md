@@ -68,7 +68,11 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 - `crates/kobako-wasmtime/src/cache.rs`
 - `crates/kobako-wasmtime/src/abi.rs`
 - `crates/kobako-wasmtime/src/wasi.rs`
-- `crates/kobako-wasmtime/src/preview2/host.rs`
+- `crates/kobako-wasmtime/src/preview2/clocks.rs`
+- `crates/kobako-wasmtime/src/preview2/guest.rs`
+- `crates/kobako-wasmtime/src/preview2/io.rs`
+- `crates/kobako-wasmtime/src/preview2/random.rs`
+- `crates/kobako-wasmtime/src/preview2/sockets.rs`
 - `crates/kobako-wasmtime/src/preview2/filesystem.rs`
 - `crates/kobako-wasmtime/src/preview2/mount_view.rs`
 - `crates/kobako-wasmtime/src/preview2/mount_view/*.rs`

@@ -116,7 +116,6 @@ endpoint "api.example.com", port: 443
 - `crates/kobako-runtime/src/net/resolv/stub/tests.rs`
 - `crates/kobako-runtime/src/net/udp.rs`
 - `crates/kobako-runtime/src/reactor.rs`
-- `crates/kobako-wasmtime/src/preview2/host.rs`
 - `crates/kobako-wasmtime/src/preview2/http.rs`
 - `crates/kobako-wasmtime/src/preview2/sockets.rs`
 - `crates/kobako-wasmtime/tests/integration/network_stack.rs`

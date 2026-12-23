@@ -936,6 +936,7 @@ mod tests {
 
     use crate::run_task;
     use crate::waits::{count_waits, wait_until};
+    use kobako_runtime::profile::Profile;
     use kobako_runtime::{Errno, egress};
 
     use super::super::IntoAnswer;
@@ -948,6 +949,7 @@ mod tests {
     use super::super::bindings::wasi::io::poll::{Host as _, HostPollable};
     use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
     use super::super::error::StreamError;
+    use super::super::guest::call;
     use super::super::table::{again, owned};
     use super::*;
     use crate::waits::MAX_WAIT;
@@ -2098,6 +2100,68 @@ mod tests {
             matches!(answer, Ok(Ok(()))),
             "output-stream.blocking-write-and-flush to a request body that took every byte and \
              closes while the call waits for them to leave must answer success, not {answer:?}"
+        );
+    }
+
+    // @behavior NW-163
+    #[test]
+    fn a_handle_the_guest_does_not_hold_traps_as_it_is_lifted() {
+        let (mut store, instance) = super::super::guest::guest(Profile::Hermetic, None);
+        let mut request = || {
+            call::<(), (i32,)>(&mut store, &instance, "request", ())
+                .expect("the guest makes a request")
+                .0
+        };
+        let (named, unnamed) = (request(), request());
+        // The call answered first, as the trap leaves the instance unenterable.
+        let without = call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (unnamed, 0, 0));
+        let with_options =
+            call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (named, 1, 7));
+        assert!(
+            with_options.is_err() && without.is_ok(),
+            "outgoing-handler.handle naming request-options the guest was never handed must trap \
+             as the handle is lifted, and a request with no options must be answered; got \
+             {with_options:?} and {without:?}"
+        );
+    }
+
+    // @behavior NW-252
+    #[test]
+    fn a_header_list_and_an_unsent_request_each_take_an_open_file() {
+        let endpoint = egress::Endpoint::new("example.com", 80).unwrap();
+        let mut guest = Invocation::hermetic(Some(vec![endpoint]), |config| {
+            config.limits.open_file_limit = Some(4)
+        });
+        let headers = HostFields::new(&mut guest).expect("one file is left for a list");
+        let full = HostFields::new(&mut guest)
+            .map(drop)
+            .map_err(|trap| trap.to_string());
+        let request = HostOutgoingRequest::new(&mut guest, headers).expect("the list's place");
+        let still_full = HostFields::new(&mut guest)
+            .map(drop)
+            .map_err(|trap| trap.to_string());
+        guest
+            .set_scheme(again(&request), Some(Scheme::Http))
+            .unwrap()
+            .unwrap();
+        guest
+            .set_authority(again(&request), Some("example.com".to_string()))
+            .unwrap()
+            .unwrap();
+        let handed = guest
+            .handle(owned(&request), None)
+            .into_answer()
+            .map(|answer| answer.is_ok());
+        let after_handle = HostFields::new(&mut guest)
+            .map(drop)
+            .map_err(|trap| trap.to_string());
+        let trap = Err("the guest's open files leave no room for what the host holds".to_string());
+        assert_eq!(
+            (full, still_full, handed.ok(), after_handle),
+            (trap.clone(), trap.clone(), Some(true), trap),
+            "with one file left past the standard streams, fields.constructor must take it and \
+             trap past it, outgoing-request.constructor must take the list's place, and \
+             outgoing-handler.handle must hand the request's place to its future"
         );
     }
 

@@ -11,6 +11,8 @@ use kobako_runtime::Errno;
 use kobako_runtime::vfs::OpenFiles;
 use wasmtime::component::{Resource, ResourceTable};
 
+use crate::invocation::Invocation;
+
 /// The room one file takes against the open files, taken before the file
 /// opens, as Linux's `get_unused_fd_flags` counts it before the walk. Dropped,
 /// whether unused or with the handle that held it, it gives the count back.
@@ -132,6 +134,12 @@ impl Table {
         let resource = self.resources.delete(handle)?;
         self.files.remove(&index);
         Ok(resource)
+    }
+}
+
+impl Invocation {
+    pub(super) fn table_mut(&mut self) -> &mut Table {
+        self.wasi_mut().table_mut()
     }
 }
 

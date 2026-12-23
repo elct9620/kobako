@@ -3,13 +3,16 @@
 //! Driver answers one host trait per WIT interface and resource.
 
 mod cli;
+mod clocks;
 mod error;
 pub(crate) mod filesystem;
-mod host;
+#[cfg(test)]
+mod guest;
 mod http;
 pub(crate) mod io;
 #[cfg(test)]
 mod mount_view;
+mod random;
 mod sockets;
 pub(crate) mod table;
 
