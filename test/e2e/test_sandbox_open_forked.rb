@@ -55,6 +55,36 @@ class TestE2ESandboxOpenForked < Minitest::Test
     Process.wait(pid)
   RUBY
 
+  # A fork stops in a hook inside kobako's own, so the process opened beside
+  # it holds its pipes and has not started when the child is made.
+  FORKED_BEFORE_THE_START = <<~RUBY.freeze
+    require "kobako"
+    #{ForkingChild::PAUSING_HOOK}
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"))
+    hold, release = IO.pipe
+    pids = Queue.new
+    $pause = true
+    forking = Thread.new do
+      pids << fork do
+        release.close
+        hold.read
+        exit!(0)
+      end
+    end
+    $paused.pop
+    $pause = false
+    _, stdout, _, waiter = sandbox.open("-e", "print 'hi'", in: :null, err: :capture)
+    ChildHandshake.wait_until("the process never waited on the fork") { sandbox.stat(:waiting_runs) == 1 }
+    $resume << 1
+    pid = pids.pop
+    hold.close
+    print stdout.read
+    release.close
+    waiter.value
+    forking.join
+    Process.wait(pid)
+  RUBY
+
   def setup
     super
     require_fork
@@ -72,5 +102,12 @@ class TestE2ESandboxOpenForked < Minitest::Test
     assert_equal "hi", run_ruby(FORKED_FROM_SUBSCRIBER),
                  "Sandbox#open's stdout must read its output and then the end while a child a " \
                  "subscriber forked once the process ended still lives"
+  end
+
+  # @behavior PS-038
+  def test_a_child_forked_before_a_process_starts_holds_none_of_its_pipes
+    assert_equal "hi", run_ruby(FORKED_BEFORE_THE_START, lifetime: 20),
+                 "Sandbox#open's stdout must read its output and then the end while a child forked " \
+                 "as that process waited to start still lives"
   end
 end

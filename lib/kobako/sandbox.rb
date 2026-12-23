@@ -229,8 +229,8 @@ module Kobako
       context.prepare(&block)
       subscribers = @sampling.draw
       content = @sampling.content?
-      streams.spawn do |ends, piped_outputs|
-        ProcessStatus.new(context.open(argv, ends, piped_outputs, subscribers, content))
+      streams.spawn do |pipes, piped_outputs|
+        ProcessStatus.new(context.open(argv, pipes, piped_outputs, subscribers, content))
       end
     end
 

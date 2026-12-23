@@ -71,7 +71,7 @@ fn watch_forks() {
         if let Some(mut fds) = MARKS_ACROSS_FORK.take() {
             for fd in fds.drain(..) {
                 // SAFETY: each descriptor is the parent's own, closed once
-                // here, as the child holds no `CloseOnFork` of its own.
+                // here, as the child's copy of a `CloseOnFork` closes nothing.
                 unsafe { libc::close(fd) };
             }
         }
@@ -111,23 +111,44 @@ fn marks() -> MutexGuard<'static, Vec<std::os::fd::RawFd>> {
 /// it starts, as POSIX's `FD_CLOFORK` marks one where Linux offers none. It
 /// closes and loses its mark under the marks' lock, as Linux closes and
 /// copies descriptors under one `file_lock`: a fork finds it marked or
-/// closed, and no child closes a number the parent has since reused.
+/// closed, and no child closes a number the parent has since reused. The
+/// child's copy closes nothing as it drops, as the number may be its own by
+/// then.
 #[cfg(unix)]
-pub(crate) struct CloseOnFork<T: std::os::fd::AsRawFd> {
+pub struct CloseOnFork<T: std::os::fd::AsRawFd> {
     fd: std::os::fd::RawFd,
     io: std::mem::ManuallyDrop<T>,
+    maker: Pid,
 }
 
 #[cfg(unix)]
 impl<T: std::os::fd::AsRawFd> CloseOnFork<T> {
-    pub(crate) fn new(io: T) -> Self {
-        watch_forks();
+    pub fn new(io: T) -> Self {
+        let maker = Pid::current();
         let fd = io.as_raw_fd();
         marks().push(fd);
         Self {
             fd,
             io: std::mem::ManuallyDrop::new(io),
+            maker,
         }
+    }
+
+    /// The descriptor without its mark, which a forked child keeps from
+    /// here on.
+    pub fn into_inner(self) -> T {
+        let mut held = std::mem::ManuallyDrop::new(self);
+        unmark(&mut marks(), held.fd);
+        // SAFETY: taken once, here, as `held` never drops.
+        unsafe { std::mem::ManuallyDrop::take(&mut held.io) }
+    }
+}
+
+/// Take `fd`'s mark off `fds`.
+#[cfg(unix)]
+fn unmark(fds: &mut Vec<std::os::fd::RawFd>, fd: std::os::fd::RawFd) {
+    if let Some(at) = fds.iter().position(|&marked| marked == fd) {
+        fds.swap_remove(at);
     }
 }
 
@@ -150,14 +171,15 @@ impl<T: std::os::fd::AsRawFd> std::ops::DerefMut for CloseOnFork<T> {
 #[cfg(unix)]
 impl<T: std::os::fd::AsRawFd> Drop for CloseOnFork<T> {
     fn drop(&mut self) {
+        if !self.maker.is_current() {
+            return;
+        }
         let mut fds = marks();
         // SAFETY: dropped once, here, and never touched after.
         unsafe { std::mem::ManuallyDrop::drop(&mut self.io) };
         #[cfg(test)]
         testing::closed_still_marked();
-        if let Some(at) = fds.iter().position(|&fd| fd == self.fd) {
-            fds.swap_remove(at);
-        }
+        unmark(&mut fds, self.fd);
     }
 }
 
@@ -510,6 +532,42 @@ mod tests {
             [0, 1],
             "a forked child must start with a descriptor CloseOnFork marks closed, and one it \
              does not mark still open"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_close_on_fork_another_process_made_closes_nothing_as_it_drops() {
+        let (reader, _writer) = std::io::pipe().unwrap();
+        let fd = reader.as_raw_fd();
+        let mut close_on_fork = CloseOnFork::new(reader);
+        close_on_fork.maker = Pid::parent();
+        drop(close_on_fork);
+        // SAFETY: asking after a descriptor's flags changes nothing.
+        let open = unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1;
+        let mut fds = marks();
+        // SAFETY: the reader never closed it, so the test does, under the
+        // marks' lock, as another test may open the number at once.
+        unsafe { libc::close(fd) };
+        unmark(&mut fds, fd);
+        drop(fds);
+        assert!(
+            open,
+            "a forked child letting go of a descriptor its parent marked must leave the number \
+             alone, as one the child opened since may bear it"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_descriptor_taken_out_of_close_on_fork_bears_no_mark() {
+        let (reader, _writer) = std::io::pipe().unwrap();
+        let fd = reader.as_raw_fd();
+        let reader = CloseOnFork::new(reader).into_inner();
+        assert_eq!(
+            (reader.as_raw_fd(), marks().contains(&fd)),
+            (fd, false),
+            "CloseOnFork::into_inner must hand the descriptor back open and unmarked"
         );
     }
 

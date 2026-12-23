@@ -32,25 +32,25 @@ module Kobako
     end
 
     # Open a pipe for each piped stream and run +run+ on a Thread of its own,
-    # handing it the guest's end of each stream, or +nil+, and the outputs
-    # piped. Answers the host app's ends and the Thread. The run takes the
-    # guest's ends and closes them before the guest starts, so a piped output
-    # reads its end once the run lets go of its own.
+    # handing it the guest's ends and the outputs piped. Answers the host
+    # app's ends and the Thread. The guest's ends leave Ruby before that
+    # Thread starts, so a child the caller forks next holds none of them, and
+    # a piped output reads its end once the run lets go of its own.
     def spawn(&run)
       ends = @modes.map { |name, mode| mode == :pipe ? open_pipe(name) : [nil, nil] }
-      waiter = start(ends.map(&:last), &run)
+      waiter = start(Runtime::ChildPipes.take(ends.map(&:last)), &run)
       stdin, stdout, stderr = ends.map(&:first)
       [stdin, stdout, stderr, waiter]
     end
 
     private
 
-    def start(guest_ends)
+    def start(guest_pipes)
       piped_outputs = %i[out err].select { |name| @modes[name] == :pipe }
       ProcessWaiter.new do
-        yield(guest_ends, piped_outputs)
+        yield(guest_pipes, piped_outputs)
       ensure
-        guest_ends.each { |io| io&.close }
+        guest_pipes.close
       end
     end
 

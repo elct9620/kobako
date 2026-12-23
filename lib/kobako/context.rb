@@ -112,9 +112,9 @@ module Kobako
     # each standard stream's pipe, which the run takes and closes, or +nil+
     # for none, and +piped_outputs+ names the outputs read through a pipe,
     # which capture nothing.
-    def open(argv, ends, piped_outputs, subscribers, content) # :nodoc:
+    def open(argv, pipes, piped_outputs, subscribers, content) # :nodoc:
       invoke(:open, subscribers, piped_outputs:) do |on_held|
-        @runtime.main(dispatch_handler, on_held, [!subscribers.nil?, content], setup, argv, ends)
+        @runtime.main(dispatch_handler, on_held, [!subscribers.nil?, content], setup, argv, pipes)
       end
     end
 

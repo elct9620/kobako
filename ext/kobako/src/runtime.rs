@@ -29,8 +29,8 @@ use magnus::{
 };
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kobako_runtime::dispatch::{DispatchHandler, Exception};
@@ -208,6 +208,14 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
         ruby.class_object(),
     )?;
     sealed.define_singleton_method("new", function!(SealedPreamble::new, 1))?;
+    let child_pipes = crate::define_wrapped_subclass::<HeldPipes>(
+        ruby,
+        runtime,
+        "ChildPipes",
+        ruby.class_object(),
+    )?;
+    child_pipes.define_singleton_method("take", function!(HeldPipes::take, 1))?;
+    child_pipes.define_method("close", method!(HeldPipes::close, 0))?;
     runtime.const_set("DEFAULT_OPTIONS", Runtime::default_options(ruby)?)?;
     runtime.define_singleton_method("normalize_caps", function!(normalize_caps, 1))?;
     runtime.define_singleton_method("max_guest_threads", function!(max_guest_threads, 0))?;
@@ -362,32 +370,47 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
     }
 }
 
-/// The guest's ends of the host pipes `ios` holds, one IO per standard
-/// stream or `nil` for none, taken from the caller: each IO closes once its
-/// end is taken, before the run, as Open3 closes a child's ends once it has
-/// spawned, so no fork after the run inherits one.
-fn to_child_pipes(ruby: &Ruby, ios: RArray) -> Result<ChildPipes, MagnusError> {
-    let ios: Vec<Option<Value>> = (0..3)
-        .map(|index| ios.entry(index))
-        .collect::<Result<_, _>>()?;
-    let ends = ios
-        .iter()
-        .map(|io| {
-            io.map(|io| {
-                pipe_end::dup(io.funcall("fileno", ())?).map_err(|err| dup_refusal(ruby, &err))
-            })
-            .transpose()
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    for io in ios.into_iter().flatten() {
-        let _: Value = io.funcall("close", ())?;
+/// The guest's ends of a process's host pipes, one for each standard stream
+/// piped, held from before `Sandbox#open` returns until its run takes them. A
+/// forked child holds none, as `Open3` closes a child's ends before it returns.
+#[derive(TypedData)]
+#[magnus(class = "Kobako::Runtime::ChildPipes", free_immediately, size)]
+struct HeldPipes(Mutex<[Option<pipe_end::Held>; 3]>);
+
+impl DataTypeFunctions for HeldPipes {}
+
+impl HeldPipes {
+    /// Take the ends `ios` holds, an IO or `nil` for each standard stream,
+    /// closing each IO.
+    fn take(ruby: &Ruby, ios: RArray) -> Result<Self, MagnusError> {
+        let mut ends = [None, None, None];
+        for (index, end) in (0..).zip(&mut ends) {
+            let Some(io) = ios.entry::<Option<Value>>(index)? else {
+                continue;
+            };
+            let dup =
+                pipe_end::dup(io.funcall("fileno", ())?).map_err(|err| dup_refusal(ruby, &err))?;
+            *end = Some(pipe_end::hold(dup));
+            let _: Value = io.funcall("close", ())?;
+        }
+        Ok(Self(Mutex::new(ends)))
     }
-    let [stdin, stdout, stderr] = <[_; 3]>::try_from(ends).expect("three standard streams");
-    Ok(ChildPipes {
-        stdin: stdin.map(std::io::PipeReader::from),
-        stdout: stdout.map(std::io::PipeWriter::from),
-        stderr: stderr.map(std::io::PipeWriter::from),
-    })
+
+    /// Hand the ends over to the run, none on a second call.
+    fn to_child_pipes(&self) -> ChildPipes {
+        let ends = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+        let [stdin, stdout, stderr] = ends.map(|end| end.map(pipe_end::release));
+        ChildPipes {
+            stdin: stdin.map(std::io::PipeReader::from),
+            stdout: stdout.map(std::io::PipeWriter::from),
+            stderr: stderr.map(std::io::PipeWriter::from),
+        }
+    }
+
+    /// Close the ends no run took.
+    fn close(&self) {
+        drop(self.to_child_pipes());
+    }
 }
 
 /// Why the host refused to copy a pipe end: the `SystemCallError` its errno
@@ -410,6 +433,36 @@ mod pipe_end {
     pub(super) type Owned = std::os::fd::OwnedFd;
     #[cfg(windows)]
     pub(super) type Owned = std::os::windows::io::OwnedHandle;
+
+    /// An end held for a run yet to start, which a forked child closes.
+    #[cfg(unix)]
+    pub(super) type Held = kobako_runtime::fork::CloseOnFork<Owned>;
+    #[cfg(windows)]
+    pub(super) type Held = Owned;
+
+    /// Hold `end` for a run yet to start.
+    #[cfg(unix)]
+    pub(super) fn hold(end: Owned) -> Held {
+        Held::new(end)
+    }
+
+    /// Hold `end` for a run yet to start. Windows forks no child to close it.
+    #[cfg(windows)]
+    pub(super) fn hold(end: Owned) -> Held {
+        end
+    }
+
+    /// The end for the run that starts, no fork going on meanwhile.
+    #[cfg(unix)]
+    pub(super) fn release(end: Held) -> Owned {
+        end.into_inner()
+    }
+
+    /// The end for the run that starts.
+    #[cfg(windows)]
+    pub(super) fn release(end: Held) -> Owned {
+        end
+    }
 
     /// A duplicate of the pipe end `fd` names.
     #[cfg(unix)]
@@ -586,6 +639,7 @@ impl Runtime {
             recording,
             setup,
             Entry::eval(|message| append_to(source, message)),
+            None,
         )
     }
 
@@ -603,12 +657,10 @@ impl Runtime {
             append_to(payload, message)
         })
         .map_err(|trap| errors::from_trap(&ruby, &trap))?;
-        self.invoke(on_dispatch, on_held, recording, setup, entry)
+        self.invoke(on_dispatch, on_held, recording, setup, entry, None)
     }
 
-    /// Run the guest as a process from `argv`. `ios` holds, for each standard
-    /// stream, the IO of the guest's end of a host pipe, which the run takes
-    /// and closes, or `nil` for none.
+    /// Run the guest as a process from `argv`, its standard streams on `held`.
     fn main(
         &self,
         on_dispatch: Value,
@@ -616,16 +668,18 @@ impl Runtime {
         recording: (bool, bool),
         setup: RArray,
         argv: Vec<String>,
-        ios: RArray,
+        held: &HeldPipes,
     ) -> Result<RunOutput, MagnusError> {
-        let ruby = Ruby::get().expect("Ruby thread");
-        let pipes = to_child_pipes(&ruby, ios)?;
         self.invoke(
             on_dispatch,
             on_held,
             recording,
             setup,
-            Entry::Main { argv, pipes },
+            Entry::Main {
+                argv,
+                pipes: ChildPipes::default(),
+            },
+            Some(held),
         )
     }
 
@@ -639,13 +693,17 @@ impl Runtime {
     /// again, since the caller never sees its `Snapshot`; `on_held` runs once
     /// the run has ended, so a run it starts is a run of its own, and a
     /// `throw` keeps its target across it.
+    ///
+    /// A process takes the pipes it stands on from `held` once it is in
+    /// progress, so no fork finds them unmarked.
     fn invoke(
         &self,
         on_dispatch: Value,
         on_held: Value,
         (sampled, content): (bool, bool),
         setup: RArray,
-        entry: Entry,
+        mut entry: Entry,
+        held: Option<&HeldPipes>,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let handler = handler(on_dispatch);
@@ -663,6 +721,9 @@ impl Runtime {
                 let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(2)?)?;
                 grants.extend(egresses);
                 pins.extend(egress_pins);
+                if let (Entry::Main { pipes, .. }, Some(held)) = (&mut entry, held) {
+                    *pipes = held.to_child_pipes();
+                }
                 // The closure touches no Ruby VALUE (the runtime is magnus-free, and
                 // a guest→host dispatch, or a mount's block, comes back to this
                 // `Fiber`), and owns all it reads, as the guest's thread runs it. It

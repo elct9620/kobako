@@ -57,6 +57,12 @@ module Kobako
       def self.new: (Kobako::Context::preamble parts) -> SealedPreamble
     end
 
+    class ChildPipes
+      def self.take: (Array[IO?] ios) -> ChildPipes
+
+      def close: () -> void
+    end
+
     type setup = [
       SealedPreamble,
       Array[Kobako::Catalog::Mount::tuple],
@@ -86,7 +92,7 @@ module Kobako
       [bool, bool] recording,
       setup setup,
       Array[String] argv,
-      Array[IO?] ios
+      ChildPipes pipes
     ) -> [Kobako::Snapshot, Kobako::Trace?]
 
     def profile: () -> Symbol
