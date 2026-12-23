@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use kobako_runtime::fork::ProcessLocal;
+use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::Task;
 use kobako_runtime::wait::{PollTable, WaitQueueHead, do_poll, poll_wait};
 use magnus::rb_sys::AsRawValue;
@@ -44,6 +44,8 @@ struct Runs {
     /// The guests of runs whose caller was collected, in progress until each
     /// ends. The `Fiber`'s address is free for another run once collected.
     ending_lines: Vec<Arc<Line>>,
+    /// The runs in line for a guest thread, or handed one and not entered.
+    in_line: usize,
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return.
@@ -54,10 +56,30 @@ struct Runs {
 
 impl Runs {
     /// Whether a run is in progress, one whose caller was collected included
-    /// until its guest ends.
+    /// until its guest ends, and one in line included, as another `Fiber` of
+    /// the forking `Thread` would go on with it in the child.
     fn is_in_progress(&mut self) -> bool {
         self.ending_lines.retain(|line| !line.has_ended());
-        !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
+        !self.by_fiber.is_empty() || !self.ending_lines.is_empty() || self.in_line > 0
+    }
+}
+
+/// A run's stay in line for a guest thread, which refuses a fork until it
+/// drops.
+pub(super) struct InLine(Loan<()>);
+
+impl InLine {
+    pub(super) fn new() -> Self {
+        with_runs(|runs| runs.in_line += 1);
+        Self(Loan::new(()))
+    }
+}
+
+impl Drop for InLine {
+    fn drop(&mut self) {
+        if self.0.take_back().is_some() {
+            with_runs(|runs| runs.in_line -= 1);
+        }
     }
 }
 

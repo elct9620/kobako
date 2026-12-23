@@ -30,7 +30,7 @@ use std::thread::{self, LocalKey};
 use std::time::{Duration, Instant};
 
 use kobako_runtime::Delay;
-use kobako_runtime::fork::ProcessLocal;
+use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::{self, Task};
 use magnus::Error as MagnusError;
 
@@ -626,15 +626,19 @@ fn with_guest_threads<R>(f: impl FnOnce(&mut GuestThreads) -> R) -> R {
 /// back as it lets go.
 pub(crate) struct GuestThread {
     /// The thread waiting for the run's job, or none where the run has
-    /// leave to start one, counted among the threads started.
-    worker: Option<Worker>,
+    /// leave to start one, counted among the threads started. A forked child
+    /// has neither: the thread stayed with its parent.
+    worker: Loan<Option<Worker>>,
     /// Whether the run still holds the thread, its job not handed over.
     held: bool,
 }
 
 impl GuestThread {
     fn new(worker: Option<Worker>) -> Self {
-        Self { worker, held: true }
+        Self {
+            worker: Loan::new(worker),
+            held: true,
+        }
     }
 
     /// The most guest threads that carry a run at once.
@@ -682,8 +686,10 @@ impl GuestThread {
 
 impl Drop for GuestThread {
     fn drop(&mut self) {
-        if self.held {
-            give(self.worker.take());
+        if self.held
+            && let Some(worker) = self.worker.take_back()
+        {
+            give(worker);
         }
     }
 }

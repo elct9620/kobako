@@ -285,7 +285,7 @@ raises while any run is in progress. `Kernel#fork`, `IO.popen("-")`, and
 | Fork | Outcome |
 |---|---|
 | while no run is in progress, as a preloading server does | forks at once |
-| while a run on any `Thread` is in progress | raises `RuntimeError`; fork again once it ends |
+| while a run on any `Thread` is in progress, or waits for a guest thread | raises `RuntimeError`; fork again once it ends |
 | on macOS, after a guest's HTTPS | raises `RuntimeError` naming that server |
 
 A run is in progress until its guest ends, its caller collected or not. A run

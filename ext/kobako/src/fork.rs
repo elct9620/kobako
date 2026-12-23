@@ -31,7 +31,7 @@ fn prepare() -> Result<(), MagnusError> {
         return Err(MagnusError::new(
             ruby.exception_runtime_error(),
             "cannot fork while a Sandbox run is in progress, as the child would inherit \
-             the locks it holds; fork again once no run is in progress",
+             what it holds; fork again once no run is in progress",
         ));
     }
     Bind::drop_kept_directories();

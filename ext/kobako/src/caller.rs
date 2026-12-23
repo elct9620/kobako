@@ -109,7 +109,7 @@ fn take_guest_thread(
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
         waiting_runs: waiting_runs.clone(),
-        ended: AtomicBool::new(false),
+        in_line: Mutex::new(Some(run::InLine::new())),
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -144,14 +144,20 @@ fn take_guest_thread(
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
     waiting_runs: Arc<AtomicUsize>,
-    ended: AtomicBool,
+    /// Held until the wait ends.
+    in_line: Mutex<Option<run::InLine>>,
 }
 
 impl RunWaiter {
     /// End the wait once: the run is counted waiting no more, and its place
     /// goes to the next one waiting.
     fn end(&self) {
-        if !self.ended.swap(true, Ordering::SeqCst) {
+        let in_line = self
+            .in_line
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if in_line.is_some() {
             self.waiting_runs.fetch_sub(1, Ordering::SeqCst);
             self.queued_run.leave();
         }

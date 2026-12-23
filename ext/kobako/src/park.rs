@@ -222,7 +222,7 @@ mod pipe {
     use std::ptr;
     use std::time::Instant;
 
-    use kobako_runtime::fork::ProcessLocal;
+    use kobako_runtime::fork::{Loan, ProcessLocal};
     use magnus::Error as MagnusError;
 
     use crate::gvl::keep_held_jump;
@@ -453,8 +453,10 @@ mod pipe {
     }
 
     /// A pipe one `Thread` waits on: the kept one, or one opened for the wait
-    /// and closed after it where the kept one is taken.
-    pub(crate) struct WaitPipe(Option<Pipe>);
+    /// and closed after it where the kept one is taken. A forked child closes
+    /// its copy of one it inherits, never keeping or reading it, as a wake
+    /// read there is one its parent never sees.
+    pub(crate) struct WaitPipe(Loan<Pipe>);
 
     impl WaitPipe {
         /// A pipe to wait on, or why the host refused one where the kept one is
@@ -463,25 +465,21 @@ mod pipe {
             KEPT_PIPE
                 .with(Option::take)
                 .map_or_else(Pipe::open, Ok)
-                .map(|pipe| Self(Some(pipe)))
-        }
-
-        fn pipe(&self) -> &Pipe {
-            self.0.as_ref().expect("a lent pipe stays until dropped")
+                .map(|pipe| Self(Loan::new(pipe)))
         }
 
         pub(super) fn wait(&self, until: Option<Instant>) -> Result<bool, MagnusError> {
-            self.pipe().wait(until)
+            self.0.wait(until)
         }
 
         pub(super) fn wake(&self) {
-            self.pipe().wake();
+            self.0.wake();
         }
     }
 
     impl Drop for WaitPipe {
         fn drop(&mut self) {
-            let Some(pipe) = self.0.take() else {
+            let Some(pipe) = self.0.take_back() else {
                 return;
             };
             pipe.drain();

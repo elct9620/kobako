@@ -182,6 +182,55 @@ pub(crate) mod testing {
     }
 }
 
+/// A value a process hands out and takes back: a place in a count, a thread
+/// from a pool, a descriptor kept for the next one to wait. A forked child
+/// inherits the holder but lent it nothing, so what it lets go of never
+/// reaches the child's own count, pool, or slot.
+pub struct Loan<T> {
+    value: Option<T>,
+    lender: Pid,
+}
+
+impl<T> Loan<T> {
+    /// `value` lent by this process.
+    pub fn new(value: T) -> Self {
+        Self {
+            value: Some(value),
+            lender: Pid::current(),
+        }
+    }
+
+    /// The value for its lender to take back, once: none in a process that
+    /// did not lend it, where it drops with the loan.
+    pub fn take_back(&mut self) -> Option<T> {
+        self.value.take_if(|_| self.lender.is_current())
+    }
+
+    /// Stand in for a fork: another process lent the value.
+    #[cfg(test)]
+    pub(crate) fn inherit(&mut self) {
+        self.lender = Pid::parent();
+    }
+}
+
+impl<T> std::ops::Deref for Loan<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.value
+            .as_ref()
+            .expect("a loan is read until given back")
+    }
+}
+
+impl<T> std::ops::DerefMut for Loan<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.value
+            .as_mut()
+            .expect("a loan is read until given back")
+    }
+}
+
 /// A value of the process that made it, as `thread_local!` keeps one per
 /// thread: a forked child, which inherits the memory but none of the parent's
 /// other threads, sees none until it makes its own.
@@ -304,6 +353,31 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn a_loan_goes_back_once_in_the_process_that_lent_it() {
+        let mut loan = Loan::new(1);
+        assert_eq!(
+            [loan.take_back(), loan.take_back()],
+            [Some(1), None],
+            "a value lent in this process must go back to it, once"
+        );
+    }
+
+    #[test]
+    fn a_loan_another_process_lent_drops_without_going_back() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut loan = Loan::new(CountsDrops(drops.clone()));
+        loan.inherit();
+        let given_back = loan.take_back().is_some();
+        drop(loan);
+        assert_eq!(
+            (given_back, drops.load(Ordering::SeqCst)),
+            (false, 1),
+            "a value a parent lent must never go back to its forked child, and must drop there \
+             with its holder"
+        );
     }
 
     #[test]

@@ -3182,3 +3182,28 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a host process with no descriptor free, garbage collected once |
 | When | Fibers of one Thread each run a Sandbox, waiting for a guest thread or releasing the GVL to their guest |
 | Then | each run answers, or raises `Kobako::TrapError` naming the host's refusal before its guest starts. None keeps the Thread from the Fibers it waits on |
+
+## `S-318` A fork beside a run in line for a guest thread raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-236` |
+| relates | `S-291` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber scheduler, and a Fiber whose run waits for a guest thread |
+| When | the same Thread forks before that run starts, every other run having ended |
+| Then | the fork raises `RuntimeError` and no child starts. The guest thread would stay behind while the child went on with the run. A fork after the run answered goes on |
+
+## `S-319` A forked child holds no pipe its parent's runs waited on
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-223`, `S-293` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process whose runs waited for a guest thread and all ended |
+| When | it forks before collecting them, and the child collects them |
+| Then | the child holds none of the descriptors those runs waited on. So neither process takes a wake meant for the other |
