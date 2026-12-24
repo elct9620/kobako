@@ -2249,6 +2249,7 @@ mod tests {
     fn a_response_keeps_its_requests_open_file() {
         let (mut guest, response) = guest_with_response_within(Some(4));
         let with_response = HostFields::new(&mut guest).is_err();
+        let its_headers = HostIncomingResponse::headers(&mut guest, again(&response)).is_err();
         let body = guest
             .consume(again(&response))
             .unwrap()
@@ -2258,11 +2259,11 @@ mod tests {
         HostIncomingBody::drop(&mut guest, body).unwrap();
         let after = HostFields::new(&mut guest).is_ok();
         assert_eq!(
-            (with_response, with_body, after),
-            (true, true, true),
+            (with_response, its_headers, with_body, after),
+            (true, true, true, true),
             "a response whose future is dropped, then its body once the response is, must each \
-             keep the one file left past the standard streams, so fields.constructor traps, \
-             until the body drops"
+             keep the one file left past the standard streams, so fields.constructor and \
+             incoming-response.headers trap, until the body drops"
         );
     }
 

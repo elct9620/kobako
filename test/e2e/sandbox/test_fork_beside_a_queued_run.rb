@@ -76,7 +76,8 @@ class TestE2EForkBesideAQueuedRun < Minitest::Test
     rescue Errno::EBADF
       false
     end
-    def descriptors = Dir.children("/dev/fd").map(&:to_i)
+    # Every descriptor but the one the listing itself opens.
+    def descriptors = Dir.open("/dev/fd") { |dir| dir.children.map(&:to_i) - [dir.fileno] }
 
     Thread.new {}.join
     standing = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM))
