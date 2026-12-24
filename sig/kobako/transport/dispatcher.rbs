@@ -19,7 +19,7 @@ module Kobako
 
       def self.resolve_call_args: (Kobako::Payload::Arguments arguments, Kobako::Codec::_HandleTable handles, bool carried_handle) -> [Array[untyped], Hash[Symbol, untyped]]
 
-      def self.fault_of: (StandardError error, Kobako::Transport::YieldExits exits) -> [String, String]
+      def self.fault_of: (StandardError error, Kobako::Transport::YieldExits exits) -> [String, String, Integer?]
 
       def self.message_of: (StandardError error) -> String?
 
@@ -37,7 +37,7 @@ module Kobako
 
       def self.encode_ok: (untyped value, Kobako::Codec::_HandleTable handles) -> String
 
-      def self.fault: (String type, String message) -> [String, String]
+      def self.fault: (String type, String message, ?Integer? seq) -> [String, String, Integer?]
 
       def self.to_utf8: (String text) -> String
     end

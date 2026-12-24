@@ -10,7 +10,9 @@
 use std::fmt;
 
 use kobako_runtime::error::Trap;
-use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder as RawYielder, refuse_oversized};
+use kobako_runtime::yielder::{
+    UNSUPPORTED_YIELD_MESSAGE, YieldAnswer, Yielder as RawYielder, refuse_oversized,
+};
 #[cfg(test)]
 use kobako_transport::envelope::Downcall;
 use kobako_transport::envelope::{DowncallMessage, OkValue, YieldReply};
@@ -34,8 +36,13 @@ pub enum YieldError {
     Break,
     /// The block body raised, or its value could not ride the wire.
     /// The receiver observes it at the yield site and may recover or
-    /// propagate.
-    Failure { name: String, message: String },
+    /// propagate, after later yields too: `seq` is the yield it failed,
+    /// by which the guest finds the exception its block raised.
+    Failure {
+        name: String,
+        message: String,
+        seq: u32,
+    },
     /// The re-entry itself failed — the guest trapped mid-block or
     /// answered with malformed Yield Reply bytes.
     Aborted(String),
@@ -52,7 +59,7 @@ impl fmt::Display for YieldError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             YieldError::Break => f.write_str("guest block break crossed the receiver"),
-            YieldError::Failure { name, message } => write!(f, "{name}: {message}"),
+            YieldError::Failure { name, message, .. } => write!(f, "{name}: {message}"),
             YieldError::Aborted(message)
             | YieldError::Refused(message)
             | YieldError::Unsupported(message) => f.write_str(message),
@@ -72,12 +79,15 @@ impl From<YieldError> for Fault {
     /// exchange itself going wrong: a propagated `Break` never reaches the
     /// guest at all, since the dispatch answers with a break first.
     fn from(err: YieldError) -> Self {
-        let kind = match err {
-            YieldError::Failure { .. } => FaultKind::Block,
-            YieldError::Refused(_) | YieldError::Unsupported(_) => FaultKind::Runtime,
-            _ => FaultKind::Internal,
+        let (kind, seq) = match err {
+            YieldError::Failure { seq, .. } => (FaultKind::Block, Some(seq)),
+            YieldError::Refused(_) | YieldError::Unsupported(_) => (FaultKind::Runtime, None),
+            _ => (FaultKind::Internal, None),
         };
-        Fault::new(kind, err.to_string())
+        Fault {
+            seq,
+            ..Fault::new(kind, err.to_string())
+        }
     }
 }
 
@@ -153,7 +163,7 @@ impl<'y> Yielder<'y> {
     /// Run the guest block once with `request`.
     pub(crate) fn send(&mut self, request: DowncallMessage) -> Result<OkValue, YieldError> {
         refuse_oversized(&request).map_err(YieldError::Refused)?;
-        let reply = self.raw.yield_to_block(request).map_err(|trap| {
+        let YieldAnswer { reply, seq } = self.raw.yield_to_block(request).map_err(|trap| {
             let error = YieldError::Aborted(trap.to_string());
             let fault = Fault::from(error.clone());
             if self.trap_of(&fault).is_none() {
@@ -170,6 +180,7 @@ impl<'y> Yielder<'y> {
             YieldReply::Error(record) => Err(YieldError::Failure {
                 name: record.name,
                 message: record.message,
+                seq,
             }),
             YieldReply::Unsupported(_) => {
                 Err(YieldError::Unsupported(UNSUPPORTED_YIELD_MESSAGE.into()))
@@ -230,13 +241,17 @@ impl RawYielder for RepliesFromScript {
         Self::FRAME
     }
 
-    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap> {
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldAnswer, Trap> {
+        let seq = u32::try_from(self.sent.len()).expect("a script is short");
         let Ok(Downcall::Yield { frame, args }) = Downcall::decode(request.bytes()) else {
             panic!("a Yielder is handed a yield downcall");
         };
         self.frames.push(frame);
         self.sent.push(args.to_vec());
-        self.replies.pop_front().expect("script exhausted")
+        self.replies
+            .pop_front()
+            .expect("script exhausted")
+            .map(|reply| YieldAnswer { reply, seq })
     }
 }
 
@@ -307,6 +322,7 @@ mod tests {
             Err(YieldError::Failure {
                 name: "LocalJumpError".into(),
                 message: "boom".into(),
+                seq: 0,
             }),
             "a block that raised must reach the receiver as its own error name and message"
         );
@@ -357,6 +373,29 @@ mod tests {
         );
     }
 
+    // Two blocks raising alike are told apart by nothing but their yields.
+    // @behavior T-402
+    #[test]
+    fn a_block_failure_let_go_after_a_later_one_names_its_own_yield() {
+        let raised = || {
+            Ok(YieldReply::Error(ErrorRecord {
+                name: "ArgumentError".into(),
+                message: "bad".into(),
+                backtrace: Vec::new(),
+            }))
+        };
+        let mut raw = RepliesFromScript::new(vec![raised(), raised()]);
+        let mut block = Yielder::new(&mut raw);
+        let faults = [(); 2].map(|()| Fault::from(block.call_payload(&[]).unwrap_err()));
+
+        assert_eq!(
+            faults.map(|fault| (fault.kind, fault.seq)),
+            [(FaultKind::Block, Some(0)), (FaultKind::Block, Some(1))],
+            "a receiver returning a block failure it rescued before yielding again must answer \
+             with the yield that failure came from, not the newest"
+        );
+    }
+
     // @behavior T-396
     #[test]
     fn arguments_past_the_message_cap_are_refused_before_the_block_runs() {
@@ -376,6 +415,7 @@ mod tests {
         let failure = YieldError::Failure {
             name: "LocalJumpError".into(),
             message: "crossed".into(),
+            seq: 0,
         };
         let fault = Fault::from(failure);
         assert_eq!(

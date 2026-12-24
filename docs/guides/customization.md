@@ -282,6 +282,17 @@ That tier carries no payload codec, so the gem still names its own. It writes th
 payload straight into the `CallMessage` before calling and decodes the answer after,
 so a guest-side raise stays clear of the parked block.
 
+### Block Failures
+
+A service that lets a block's failure go answers the call with a `block` fault. Its
+`seq` names the yield that failed, counted from `0` as the host sends them.
+
+| Guest | Answers a `block` fault by |
+|---|---|
+| `kobako-mruby` | continuing the exception that yield's block raised |
+| another, counting its yields | the same, from what it kept |
+| another, ignoring `seq` | reporting it as any other fault |
+
 ## Flags
 
 `MrbGuest::apply_flag` receives each flag the host set, before any binding or snippet,

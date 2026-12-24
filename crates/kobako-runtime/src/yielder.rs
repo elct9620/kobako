@@ -28,19 +28,28 @@ pub fn refuse_oversized(request: &DowncallMessage) -> Result<(), String> {
         .map_err(|reason| format!("Service yielded a value the block cannot receive: {reason}"))
 }
 
+/// What the guest answered one yield with.
+pub struct YieldAnswer {
+    pub reply: YieldReply,
+    /// The yield, counted from `0` at the invocation's first one the guest
+    /// was sent. A `block` Fault carries it, so the guest knows which of its
+    /// blocks failed.
+    pub seq: u32,
+}
+
 /// Host-initiated re-entry into the in-flight guest instance to run a
 /// yielded block.
 ///
 /// Each open Call has a `frame`, counted from `0` at the outermost.
 /// `yield_to_block` sends `request`, a yield downcall to the block of the
 /// open Call its frame names, and returns the decoded Yield Reply,
-/// `Unsupported` arm included, or a `Trap` — surfaced through the
-/// frontend's trap-error mapping — when the re-entry traps, the guest
-/// returns an empty or unframeable result, or a message exceeds the
-/// message cap.
+/// `Unsupported` arm included, with the number of the yield, or a `Trap` —
+/// surfaced through the frontend's trap-error mapping — when the re-entry
+/// traps, the guest returns an empty or unframeable result, or a message
+/// exceeds the message cap.
 pub trait Yielder {
     /// The frame of the Call this Yielder was lent for.
     fn frame(&self) -> u32;
 
-    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap>;
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldAnswer, Trap>;
 }

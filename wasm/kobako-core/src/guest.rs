@@ -34,6 +34,10 @@ pub trait Guest {
     /// the open Call `frame` names. The host counts every Call the guest
     /// has open, block or not, from `0` at the outermost, so a guest
     /// counts them the same way. `args` carries the yield arguments.
+    ///
+    /// A `block` Fault names the yield whose block failed in its `seq`,
+    /// counted from `0` at the invocation's first call to this entry. A guest
+    /// that continues what its blocks raised counts them to find which.
     fn yield_to_block(_frame: u32, _args: &[u8]) -> YieldReply<OkMessage> {
         YieldReply::Unsupported(Unsupported::new("this guest supports no block"))
     }

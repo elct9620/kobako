@@ -1,7 +1,7 @@
 module Kobako
   module Transport
     class YieldExits
-      @block_error: Kobako::BlockError?
+      @block_errors: ObjectSpace::WeakMap[Exception, Integer?]
       @traps: ObjectSpace::WeakMap[Exception, bool]
 
       def initialize: () -> void
@@ -10,11 +10,11 @@ module Kobako
 
       def throw_break: () -> bot
 
-      def remember_block_error: (Kobako::BlockError error) -> Kobako::BlockError
+      def remember_block_error: (Kobako::BlockError error, Integer? seq) -> Kobako::BlockError
 
       def remember_trap: (Kobako::TrapError error) -> Kobako::TrapError
 
-      def fault_of: (Exception error) -> [String, String]?
+      def fault_of: (untyped error) -> [String, String, Integer?]?
     end
   end
 end

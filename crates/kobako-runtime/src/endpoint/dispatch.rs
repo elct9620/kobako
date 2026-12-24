@@ -25,15 +25,17 @@ use crate::dispatch::{Answer, DispatchHandler, Exception, unwritable_answer};
 use crate::error::Trap;
 use crate::sched::FatalSignal;
 use crate::trace::{self, ARGUMENTS, EXCEPTION, Key, RESULT, Span, Value};
-use crate::yielder::Yielder;
+use crate::yielder::{YieldAnswer, Yielder};
 use crate::{sched, snapshot};
 
 /// The state of the Calls open on one instance: who answers them, how many
-/// stand open, and the first trap a callback into the guest raised, as the
-/// guest counts the Calls it has open.
+/// stand open, how many yields the guest was sent, and the first trap a
+/// callback into the guest raised. The guest counts the Calls it has open
+/// and the yields it was sent the same way.
 pub struct Calls<F> {
     on_dispatch: Option<Arc<dyn DispatchHandler>>,
     open: u32,
+    yields: u32,
     reentry_trap: Option<F>,
     spans: Spans,
 }
@@ -43,6 +45,7 @@ impl<F> Default for Calls<F> {
         Self {
             on_dispatch: None,
             open: 0,
+            yields: 0,
             reentry_trap: None,
             spans: Spans::default(),
         }
@@ -97,7 +100,9 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         self.frame
     }
 
-    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldReply, Trap> {
+    fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldAnswer, Trap> {
+        // Read before the block runs, since the block may yield in turn.
+        let seq = self.guest.calls().yields;
         // A yield opens under its frame's `service:call`, the innermost span
         // open as the service yields.
         let content = trace::records_content();
@@ -136,7 +141,7 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
                 Err(_) => drop(span),
             }
         }
-        reply
+        reply.map(|reply| YieldAnswer { reply, seq })
     }
 }
 
@@ -352,13 +357,16 @@ fn refuse_after_trap<G: GuestInstance>(guest: &mut G) -> Result<(), &'static str
 
 /// Run the guest's block for the yield `request` names, answering the list it
 /// answered with, or why the host could not read it. Its request is held to
-/// the message cap before the guest is handed it.
+/// the message cap before the guest is handed it, and only a request handed
+/// over counts as a yield, since the guest counts what reaches it.
 fn drive_yield<G: GuestInstance>(
     guest: &mut G,
     request: &DowncallMessage,
 ) -> Result<Result<Vec<u8>, TooLarge>, &'static str> {
     checked_payload_len(request.bytes().len())?;
     refuse_after_trap(guest)?;
+    let calls = guest.calls();
+    calls.yields = calls.yields.wrapping_add(1);
     match guest
         .downcall(request.bytes())
         .ok_or(INCOMPATIBLE_RUNTIME_MESSAGE)?
@@ -390,7 +398,7 @@ mod tests {
     use std::sync::Arc;
 
     use kobako_transport::abi::MAX_MESSAGE_LEN;
-    use kobako_transport::envelope::DowncallMessage;
+    use kobako_transport::envelope::{DowncallMessage, OkMessage, YieldReply};
 
     use super::{Calls, FrameYielder};
     use crate::endpoint::{DowncallError, GuestInstance, TooLarge};
@@ -512,6 +520,37 @@ mod tests {
             };
             (trap, guest.calls.reentry_trap.is_some())
         })
+    }
+
+    // @behavior T-403
+    #[test]
+    fn a_yield_the_guest_was_never_sent_takes_no_number() {
+        crate::sched::testing::run_task(None, || {
+            let mut guest = Answers {
+                calls: Calls::default(),
+                answer: None,
+            };
+            let mut seq_of = |args: &[u8]| {
+                guest.answer = Some(Ok(YieldReply::<OkMessage>::Break
+                    .encode()
+                    .unwrap_or_default()));
+                let request =
+                    DowncallMessage::yield_to(0, |message| message.extend_from_slice(args));
+                FrameYielder {
+                    guest: &mut guest,
+                    frame: 0,
+                }
+                .yield_to_block(request)
+                .ok()
+                .map(|answer| answer.seq)
+            };
+            assert_eq!(
+                [seq_of(b""), seq_of(&vec![0; MAX_MESSAGE_LEN]), seq_of(b""),],
+                [Some(0), None, Some(1)],
+                "a yield refused before the guest was sent it must leave the next one the number \
+                 the guest counts it by"
+            );
+        });
     }
 
     #[test]

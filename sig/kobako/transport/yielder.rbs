@@ -13,7 +13,7 @@ module Kobako
 
       private
 
-      def reenter: (String args) -> [Symbol, String, String?]
+      def reenter: (String args) -> [Symbol, String, String?, Integer?]
 
       def encode_args: (Array[untyped] args) -> String
 

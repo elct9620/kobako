@@ -55,7 +55,7 @@ A Call the host cannot answer is answered on the fault arm, naming why. When not
 
 ### Call Nesting
 
-Initiators alternate by depth, and every Reply is the return value of the call at its depth. Correlation comes from the Wasm call stack, so no answer carries an id. A Yield alone names a Call: the open Call whose Block it runs.
+Initiators alternate by depth, and every Reply is the return value of the call at its depth. Correlation comes from the Wasm call stack, so no answer carries an id. Two messages name an earlier one, by a count both sides keep. A Yield names the open Call whose Block it runs. A Fault of kind `block` names the Yield whose Block failed (→ [`envelope.md`](envelope.md) § Fault).
 
 ```
 downcall{run}                  <- host, depth 0

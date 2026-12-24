@@ -105,6 +105,9 @@ impl FaultKind {
 pub struct Fault {
     pub kind: FaultKind,
     pub message: String,
+    /// On `FaultKind::Block`, the yield whose block failed, counted from `0`
+    /// at the invocation's first Yield Call. No other kind carries it.
+    pub seq: Option<u32>,
 }
 
 impl Fault {
@@ -112,21 +115,30 @@ impl Fault {
         Fault {
             kind,
             message: message.into(),
+            seq: None,
         }
     }
 
     pub(crate) fn read(reader: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let kind = FaultKind::from_tag(reader.read_u8()?);
         let message = reader.read_text()?.to_owned();
+        let seq = match kind {
+            FaultKind::Block if !reader.remaining().is_empty() => Some(reader.read_u32()?),
+            _ => None,
+        };
         // A Fault gains fields as the contract does, and it is the last
         // thing a Reply carries, so whatever follows the fields this
         // reader knows belongs to a later version of them.
         reader.skip_unknown_fields();
-        Ok(Fault { kind, message })
+        Ok(Fault { kind, message, seq })
     }
 
     pub(crate) fn write<'w>(&self, writer: &'w mut Writer) -> Result<&'w mut Writer, EncodeError> {
-        writer.u8(self.kind.tag()).bytes(self.message.as_bytes())
+        let writer = writer.u8(self.kind.tag()).bytes(self.message.as_bytes())?;
+        Ok(match (self.kind, self.seq) {
+            (FaultKind::Block, Some(seq)) => writer.u32(seq),
+            _ => writer,
+        })
     }
 }
 
@@ -201,6 +213,37 @@ mod tests {
             ],
             "the Fault byte layout must stay fixed for both peers to agree"
         );
+        Ok(())
+    }
+
+    // @behavior WE-098 WE-099
+    #[test]
+    fn a_block_fault_names_its_yield_after_the_message() -> Result<(), EncodeError> {
+        let unnamed = Fault::new(FaultKind::Block, "m");
+        let named = Fault {
+            seq: Some(7),
+            ..unnamed.clone()
+        };
+        let layouts: [(Fault, &[u8]); 2] = [
+            (unnamed, &[4, 0, 0, 0, 1, b'm']),
+            (named, &[4, 0, 0, 0, 1, b'm', 0, 0, 0, 7]),
+        ];
+        for (fault, bytes) in layouts {
+            let mut w = Writer::new();
+            fault.write(&mut w)?;
+            assert_eq!(
+                w.into_bytes(),
+                bytes,
+                "a block Fault must write its yield's number after its message, and nothing \
+                 where it names none"
+            );
+            assert_eq!(
+                Fault::read(&mut Reader::new(bytes)),
+                Ok(fault),
+                "a block Fault must read back with the yield it names, or none where it ends \
+                 at its message"
+            );
+        }
         Ok(())
     }
 

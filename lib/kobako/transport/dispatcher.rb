@@ -11,8 +11,9 @@ require_relative "yielder"
 module Kobako
   module Transport
     # Answers a routed Call with one arm per Reply variant:
-    # +[:ok, body, nil, nil]+, +[:fault, message, fault_type, exception]+, or
-    # +[:break, "", nil, nil]+ — a block exit the guest kept carries nothing.
+    # +[:ok, body, nil, nil, nil]+, +[:fault, message, fault_type, seq,
+    # exception]+, or +[:break, "", nil, nil, nil]+ — a block exit the guest
+    # kept carries nothing. A +block+ fault's +seq+ is the yield that failed.
     # It never raises, so every failure reaches the guest as a fault. The
     # fault's +exception+ is the +[class, message]+ the host records of it;
     # it stays on the host, since the wire's fault names no class.
@@ -48,8 +49,8 @@ module Kobako
       # accessors for it.
       def self.dispatch(call, resolver, handles, exits, guest_yielder)
         yielder = Yielder.new(guest_yielder, handles, exits) if call.block_given
-        exits.catch_break { return [:ok, encode_ok(run(call, resolver, handles, yielder), handles), nil, nil] }
-        [:break, "", nil, nil] # : Kobako::Transport::answer
+        exits.catch_break { return [:ok, encode_ok(run(call, resolver, handles, yielder), handles), nil, nil, nil] }
+        [:break, "", nil, nil, nil] # : Kobako::Transport::answer
       # StandardError is the boundary by intent: a Service method's
       # application fault folds into a guest-rescuable fault, while a
       # host-process failure (NoMemoryError, SignalException, a bare Exception)
@@ -94,8 +95,8 @@ module Kobako
         # A yield's failure is not the Service's to report at all, so what the
         # Yielder raised is asked first.
         def fault_of(error, exits)
-          type, message = exits.fault_of(error)
-          return fault(type, message) if type && message
+          type, message, seq = exits.fault_of(error)
+          return fault(type, message, seq) if type && message
 
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }
           return fault(bare.last, message_of(error).to_s) if bare
@@ -166,8 +167,8 @@ module Kobako
           raise Kobako::SandboxError, "Sandbox could not write the Service's answer: #{e.message}"
         end
 
-        def fault(type, message)
-          [to_utf8(message), type] # : [String, String]
+        def fault(type, message, seq = nil)
+          [to_utf8(message), type, seq] # : [String, String, Integer?]
         end
 
         # Ruby core builds some exception messages as ASCII-8BIT (the arity

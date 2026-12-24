@@ -762,4 +762,43 @@ The last two exits have no parity scenario, because the frontends close them at 
 | --- | --- |
 | Given | a service that yields over and over within one Call, rescuing whatever a yield raises |
 | When | the blocks together allocate more than `memory_limit` |
-| Then | the run goes on, as each finished yield's objects can be collected |
+| Then | the run goes on, as a finished yield's objects can be collected, but for the raises the guest still keeps |
+
+## `T-402` A block raise a Service lets go after yielding again stays the guest's own
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-095` |
+| relates | `T-097`, `T-399` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service that yields again after a block raised, from an `ensure` or after rescuing it |
+| When | it lets go what the first block raised, whether the later block raised or answered |
+| Then | the guest can rescue the very exception the first block raised |
+
+## `T-403` A yield that never reached the guest is not counted
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-402` |
+| relates | `T-396` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service that rescues a yield refused for its arguments |
+| When | its next yield's block raises and nobody rescues it |
+| Then | the guest can rescue the very exception that block raised |
+
+## `T-404` A block raise older than the newest sixteen answers as a Service failure
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-402` |
+| relates | `T-401` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service that rescued a block's raise in the bundled guest, then sixteen more |
+| When | it lets go the first |
+| Then | the guest's call raises `Kobako::ServiceError` naming the class and message the block raised |

@@ -9,7 +9,8 @@ module Parity
     # +echo_positional+ takes no keyword arguments on purpose — kwargs
     # on the wire must fail its parameter binding; +yield_each+ yields
     # each positional argument and returns the array of block results;
-    # +yield_sized+ yields a String of +size+ bytes the host makes;
+    # +yield_all+ does so past any that fails, then lets the first failure
+    # go; +yield_sized+ yields a String of +size+ bytes the host makes;
     # +opaque+ hands back the same labeled non-wire object on every
     # call so identity is observable, and +read_label+ reads it off a
     # (possibly Array-nested) restored argument.
@@ -25,6 +26,7 @@ module Parity
         ->(*, **) { raise message }
       },
       "yield_each" => ->(_behavior) { ->(*args, **, &blk) { args.map { |arg| blk.call(arg) } } },
+      "yield_all" => ->(_behavior) { ->(*args, **, &blk) { Stubs.yield_all(args, blk) } },
       "yield_sized" => ->(behavior) { ->(*, **, &blk) { blk.call("x" * behavior.fetch(:size)) } },
       "opaque" => lambda { |behavior|
         constant = AnswersLabel.new(behavior.fetch(:label))
@@ -58,6 +60,18 @@ module Parity
       allowed = exposed.map(&:to_s)
       stub.define_singleton_method(:respond_to_guest?) { |name| allowed.include?(name.to_s) }
       stub.singleton_class.class_eval { private :respond_to_guest? }
+    end
+
+    def self.yield_all(args, block)
+      failures = []
+      results = args.map do |arg|
+        block.call(arg)
+      rescue Kobako::BlockError => e
+        failures << e
+      end
+      raise failures.first if failures.any?
+
+      results
     end
 
     def self.body(behavior)

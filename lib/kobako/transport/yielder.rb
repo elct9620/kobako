@@ -16,10 +16,10 @@ module Kobako
       # in it is restored. A block exit stays in the guest, so the Service
       # is only unwound.
       def yield(*args)
-        arm, body, class_name = reenter(encode_args(args))
+        arm, body, class_name, seq = reenter(encode_args(args))
         raise UnsupportedError, body if arm == :unsupported
         raise YieldValueError, body if arm == :refused
-        raise @exits.remember_block_error(BlockError.new(body, class_name:)) if arm == :error
+        raise @exits.remember_block_error(BlockError.new(body, class_name:), seq) if arm == :error
 
         @exits.throw_break if arm == :break
 

@@ -192,6 +192,9 @@ A Fault is the host refusing or failing a Call. Every byte is kobako's, so it ri
 |-------|------|---------|
 | `kind` | `u8` | the failure category, below |
 | `message` | `bytes` | a UTF-8 description |
+| `seq` | `u32`, optional | on kind `block`, the Yield Call whose block failed |
+
+Both sides count the Invocation's Yield Calls from `0` as the host sends them, so `seq` names one without its Yield Reply carrying a number. A guest that keeps what its blocks raised continues the one named. A guest that keeps none may ignore it.
 
 A Fault carries no backtrace, path, or object graph: a host backtrace names code the guest cannot see. A Panic and a Yield Reply error carry one because they flow untrusted to trusted.
 

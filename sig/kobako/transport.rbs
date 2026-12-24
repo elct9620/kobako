@@ -2,19 +2,20 @@ module Kobako
   module Transport
     # The guest re-entry callable a dispatch hands to a Yielder: invoked
     # with the encoded yield args, it returns the decoded Yield Reply as an
-    # +[arm, body, class_name]+ triple, or +:refused+ with the reason for
-    # args past the message cap, the guest never entered.
+    # +[arm, body, class_name, seq]+ tuple, whose last two name what a failed
+    # block raised and the yield it failed, or +:refused+ with the reason
+    # for args past the message cap, the guest never entered.
     # The ext's Kobako::GuestYielder is the production conformer;
     # modelled structurally so the Transport layer needs no upward
     # dependency on Runtime.
     interface _GuestYielder
-      def call: (String) -> [Symbol, String, String?]
+      def call: (String) -> [Symbol, String, String?, Integer?]
     end
 
     # What a dispatch answers: the arm and body it puts on the Reply, the
-    # fault's category, and the exception behind a fault, which the host
-    # records.
-    type answer = [Symbol, String, String?, StandardError?]
+    # fault's category, the yield a block's fault names, and the exception
+    # behind a fault, which the host records.
+    type answer = [Symbol, String, String?, Integer?, StandardError?]
 
     # The per-invocation dispatch Proc, taking the routing fields the native
     # side already decoded off the envelope and answering what it puts on the
