@@ -306,6 +306,7 @@ The order covers what kobako owns. Each system outside it meets the order at one
 | Ruby's collector | a caller that never returns | `ForkGateCollectedEarly` |
 | another process | a fork's copy of the memory | `ForkGate`, `ForkInherit` |
 | the host's kernel | a socket, a file, a descriptor | none; taken to answer as documented |
+| a network peer | a wait it may never answer | none; [the wait ends by itself](../network/README.md#body-write-ends) |
 
 The models rest on one premise: what a process lends its runs serves that process alone. [Forked Resources](#forked-resources) keeps it across a fork.
 
