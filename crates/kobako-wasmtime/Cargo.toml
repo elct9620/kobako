@@ -57,17 +57,18 @@ wasmtime = { version = "51.0.0", default-features = false, features = [
     "call-hook",
 ] }
 # wat turns a text-format Guest Binary into its binary, and wasmparser reads
-# from that binary whether it is a core module or a component. Both are the
-# versions wasmtime already builds.
-wat = "1.263.0"
-wasmparser = "0.263.0"
+# from that binary whether it is a core module or a component. wasmtime is
+# handed bytes alone, so either may be newer than the version it builds, at
+# the size of a second copy.
+wat = "1.264.0"
+wasmparser = "0.264.0"
 # wit-component wraps a core module built for preview1 in the preview1
 # adapter the provider carries, after wit-parser reads the `kobako:abi` world
 # such a toolchain leaves out, so the module loads as a component. The
 # provider rides wasmtime's release train; wit-component and wit-parser are
 # the versions wasmparser is.
-wit-component = "0.263.0"
-wit-parser = "0.263.0"
+wit-component = "0.264.0"
+wit-parser = "0.264.0"
 wasi-preview1-component-adapter-provider = "51.0.1"
 # wasmtime-wasi holds what a guest reads of its process: its arguments,
 # environment, and working directory, its clocks, and its entropy, which
