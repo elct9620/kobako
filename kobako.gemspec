@@ -30,7 +30,8 @@ Gem::Specification.new do |spec|
   # The deny prefixes exclude dev-only / non-runtime artifacts:
   #   * source-tree tooling: bin/ tasks/ build_config/ .github/ .powerloop/
   #     .claude/ Rakefile .rubocop.yml Steepfile rbs_collection.yaml
-  #     rbs_collection.lock.yaml — `gem install` uses extconf.rb, not rake
+  #     rbs_collection.lock.yaml .ruby-version — `gem install` uses
+  #     extconf.rb, not rake
   #   * non-runtime content: test/ wasm/ docs/ benchmark/ examples/
   #     AGENTS.md .spec/ .sumi.json
   #   * placeholder: data/.keep — superseded by the appended data/kobako.wasm
@@ -60,7 +61,7 @@ Gem::Specification.new do |spec|
                           tasks/ build_config/ wasm/ docs/ benchmark/ examples/ .powerloop/
                           .spec/ .sumi.json .claude/ AGENTS.md Rakefile Steepfile
                           rbs_collection.yaml rbs_collection.lock.yaml sig/_external/ data/.keep
-                          rust-toolchain.toml])
+                          rust-toolchain.toml .ruby-version])
     end
   end
   # Bypass-path guard: `gem build kobako.gemspec` direct invocation would
