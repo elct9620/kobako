@@ -63,12 +63,22 @@ impl Runs {
         self.ending_lines.retain(|line| !line.has_ended());
         !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
     }
+
+    /// Whether `thread` has a run yet to start: one in line, or one waiting for
+    /// a fork under way. Its child would go on with that run, waiting for a
+    /// thread or a fork that stayed behind.
+    fn is_waiting_on(&self, thread: rb_sys::VALUE) -> bool {
+        self.in_line.contains(&thread)
+            || self
+                .fork_waiters
+                .iter()
+                .any(|(_, state)| state.thread == thread)
+    }
 }
 
 /// A run's stay in line for a guest thread, which refuses its `Thread` a fork
-/// until it ends: another `Fiber` of the `Thread` would go on with the run in
-/// the child. A run in line on another `Thread` stays behind, so it refuses
-/// none.
+/// until it ends. A run in line on another `Thread` stays behind, so it
+/// refuses none.
 pub(super) struct InLine(Loan<rb_sys::VALUE>);
 
 impl InLine {
@@ -137,12 +147,12 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
 }
 
 /// Hold new runs back for a fork, unless a run is in progress, which a forked
-/// child would inherit the locks of, or in line on the calling `Thread`.
+/// child would inherit the locks of, or waits to start on the calling `Thread`.
 /// Checking and holding back are one step, so no run starts between them.
 pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
     let thread = ruby.thread_current().as_raw();
     with_runs(|runs| {
-        let held = !runs.is_in_progress() && !runs.in_line.contains(&thread);
+        let held = !runs.is_in_progress() && !runs.is_waiting_on(thread);
         if held {
             runs.forks += 1;
         }

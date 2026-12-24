@@ -3,86 +3,112 @@
 \* back: a guest thread, a pipe to wait on, a place in a count. One holder
 \* takes it, stands in line, runs, and ends; the collector lets it go later,
 \* since the run's caller may never come back. The child gets a copy of the
-\* holder, and of the forking Thread alone.
+\* holder, and of the forking Thread alone. Another Thread's fork may be under
+\* way meanwhile, which the holder waits for before it runs.
 \*
 \* Breaks takes one rule away:
 \*   "none"        each rule holds
 \*   "takes back"  a process takes back what another lent
 \*   "forks"       a fork goes on beside its own Thread's run in line
+\*   "forks again" a fork goes on beside its own Thread's run waiting for one
 CONSTANT Breaks
-VARIABLES holder, beside, gate, child, shares
-vars == <<holder, beside, gate, child, shares>>
+VARIABLES holder, beside, gate, other, child, shares
+vars == <<holder, beside, gate, other, child, shares>>
 
-\* holder  "none", "line", "run", or "garbage": over, but not collected
-\* beside  the holder is another Fiber of the forking Thread
-\* gate    whether a fork holds runs back
+\* holder  "none", "line", "waits" for a fork to return, "run", or "garbage":
+\*         over, but not collected
+\* beside  the holder is the forking Thread's own, on another Fiber or under a
+\*         trap handler that forks
+\* gate    whether the fork holds runs back
+\* other   whether another Thread's fork holds them back
 \* child   "none", then what it still has of the holder: "bare", "garbage",
-\*         or "fiber", which goes on in the child
+\*         or "goes on", a run that goes on in the child
 \* shares  the child uses what its parent lent
-TypeOK == /\ holder \in {"none", "line", "run", "garbage"}
+TypeOK == /\ holder \in {"none", "line", "waits", "run", "garbage"}
           /\ beside \in BOOLEAN
           /\ gate \in {"open", "closed"}
-          /\ child \in {"none", "bare", "garbage", "fiber"}
+          /\ other \in BOOLEAN
+          /\ child \in {"none", "bare", "garbage", "goes on"}
           /\ shares \in BOOLEAN
 
 Init == /\ holder = "none"
         /\ beside \in BOOLEAN
         /\ gate = "open"
+        /\ other = FALSE
         /\ child = "none"
         /\ shares = FALSE
 
-\* A Fiber of the forking Thread takes no step while that Thread forks.
+HeldBack == gate = "closed" \/ other
+
+\* The forking Thread takes no other step while it forks.
 Steps == gate = "open" \/ ~beside
 
 Take == /\ Steps
         /\ holder = "none"
         /\ holder' = "line"
-        /\ UNCHANGED <<beside, gate, child, shares>>
+        /\ UNCHANGED <<beside, gate, other, child, shares>>
 
-\* A run meeting the gate closed waits outside it.
 Enter == /\ holder = "line"
-         /\ gate = "open"
-         /\ holder' = "run"
-         /\ UNCHANGED <<beside, gate, child, shares>>
+         /\ Steps
+         /\ holder' = IF HeldBack THEN "waits" ELSE "run"
+         /\ UNCHANGED <<beside, gate, other, child, shares>>
 
-End == /\ holder \in {"line", "run"}
+End == /\ holder \in {"line", "waits", "run"}
        /\ Steps
        /\ holder' = "garbage"
-       /\ UNCHANGED <<beside, gate, child, shares>>
+       /\ UNCHANGED <<beside, gate, other, child, shares>>
 
 Collect == /\ holder = "garbage"
            /\ holder' = "none"
-           /\ UNCHANGED <<beside, gate, child, shares>>
+           /\ UNCHANGED <<beside, gate, other, child, shares>>
 
-\* A run in line on another Thread stays behind, so it keeps no fork back.
-InProgress == holder = "run" \/ (holder = "line" /\ beside /\ Breaks # "forks")
+\* A run waiting on another Thread stays behind, so it keeps no fork back.
+Refuses == \/ holder = "run"
+           \/ holder = "line" /\ beside /\ Breaks # "forks"
+           \/ holder = "waits" /\ beside /\ Breaks # "forks again"
 
 Close == /\ gate = "open"
          /\ child = "none"
-         /\ ~InProgress
+         /\ ~Refuses
          /\ gate' = "closed"
-         /\ UNCHANGED <<holder, beside, child, shares>>
+         /\ UNCHANGED <<holder, beside, other, child, shares>>
+
+\* The last fork to return enters the run waiting for it.
+EnteredBy(last) == IF holder = "waits" /\ last THEN "run" ELSE holder
 
 Fork == /\ gate = "closed"
         /\ gate' = "open"
         /\ child' = CASE holder = "none" -> "bare"
-                      [] holder = "line" /\ beside -> "fiber"
+                      [] holder \in {"line", "waits"} /\ beside -> "goes on"
                       [] OTHER -> "garbage"
-        /\ UNCHANGED <<holder, beside, shares>>
+        /\ holder' = EnteredBy(~other)
+        /\ UNCHANGED <<beside, other, shares>>
+
+OtherCloses == /\ ~other
+               /\ holder # "run"
+               /\ other' = TRUE
+               /\ UNCHANGED <<holder, beside, gate, child, shares>>
+
+OtherReturns == /\ other
+                /\ other' = FALSE
+                /\ holder' = EnteredBy(gate = "open")
+                /\ UNCHANGED <<beside, gate, child, shares>>
 
 \* The child's collector lets the copy of the holder go, which gives back.
 ChildCollects == /\ child = "garbage"
                  /\ child' = "bare"
                  /\ shares' = (Breaks = "takes back")
-                 /\ UNCHANGED <<holder, beside, gate>>
+                 /\ UNCHANGED <<holder, beside, gate, other>>
 
-\* The child's Fiber waits on the pipe, or for the thread, it was lent.
-ChildGoesOn == /\ child = "fiber"
+\* The child's run waits on the pipe, for the thread, or for the fork that its
+\* parent has.
+ChildGoesOn == /\ child = "goes on"
                /\ child' = "bare"
                /\ shares' = TRUE
-               /\ UNCHANGED <<holder, beside, gate>>
+               /\ UNCHANGED <<holder, beside, gate, other>>
 
 Next == Take \/ Enter \/ End \/ Collect \/ Close \/ Fork
+        \/ OtherCloses \/ OtherReturns
         \/ ChildCollects \/ ChildGoesOn \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars
 

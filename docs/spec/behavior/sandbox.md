@@ -3220,3 +3220,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox whose runs wait on a fork under way, one of them behind the others for a guest thread |
 | When | another fork goes on, and the child reads `Sandbox#stat(:waiting_runs)` before and after it collects garbage |
 | Then | the child counts no run waiting each time. The parent goes on counting its own |
+
+## `S-321` A fork by the Thread whose run waits on a fork raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-236` |
+| relates | `S-249`, `S-318` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose run waits for another Thread's fork to return |
+| When | a trap handler on that Thread forks |
+| Then | the fork raises `RuntimeError` and no child starts. The run would wait in the child for a fork that stayed behind. The run answers once the first fork returns, and a fork after it goes on |
