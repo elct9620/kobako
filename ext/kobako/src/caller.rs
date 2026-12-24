@@ -34,7 +34,7 @@ use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
 use super::park::{self, RubyParker};
 use super::run;
-use super::waiting::{Waiting, WaitingRuns};
+use super::waiting::{WaitingRun, WaitingRuns};
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
@@ -109,7 +109,10 @@ fn take_guest_thread(
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
         thread: ruby.thread_current().as_raw(),
-        stay: Mutex::new(Some((Waiting::new(waiting_runs), run::InLine::new(ruby)))),
+        stay: Mutex::new(Some((
+            WaitingRun::new(waiting_runs),
+            run::PlaceInLine::new(ruby),
+        ))),
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -143,11 +146,11 @@ fn take_guest_thread(
 #[magnus(class = "Kobako::RunWaiter", free_immediately, mark, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
-    /// The `Thread` waiting, marked so it stays where its `InLine` knows it.
+    /// The `Thread` waiting, marked so it stays where its `PlaceInLine` knows it.
     thread: rb_sys::VALUE,
     /// The run's place among its Sandbox's waiting and its `Thread`'s in line,
     /// held until the wait ends.
-    stay: Mutex<Option<(Waiting, run::InLine)>>,
+    stay: Mutex<Option<(WaitingRun, run::PlaceInLine)>>,
 }
 
 impl RunWaiter {
@@ -470,8 +473,8 @@ mod tests {
             queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
             thread: ruby.thread_current().as_raw(),
             stay: Mutex::new(Some((
-                Waiting::new(&Arc::default()),
-                run::InLine::new(&ruby),
+                WaitingRun::new(&Arc::default()),
+                run::PlaceInLine::new(&ruby),
             ))),
         };
         let max_wait = testing::MAX_WAIT

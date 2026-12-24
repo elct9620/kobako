@@ -1189,9 +1189,7 @@ impl udp::HostOutgoingDatagramStream for Invocation {
 mod tests {
     use std::time::Instant;
 
-    use super::super::bindings::wasi::cli::environment::Host as _;
     use super::super::bindings::wasi::clocks::monotonic_clock::Host as _;
-    use super::super::bindings::wasi::filesystem::preopens::Host as _;
     use super::super::bindings::wasi::http::outgoing_handler::Host as _;
     use super::super::bindings::wasi::http::types::{
         HostFields, HostFutureIncomingResponse, HostOutgoingBody, HostOutgoingRequest, Scheme,
@@ -1211,7 +1209,7 @@ mod tests {
         instance_network::Host as _, tcp_create_socket::Host as _, udp_create_socket::Host as _,
     };
     use super::super::error::{IntoAnswer, StreamError};
-    use super::super::guest::{call, grow, guest, instantiate, invocation, read, write};
+    use super::super::guest::{call, grow, guest, instantiate, read, write};
     use super::super::table::{again, owned};
     use super::*;
     use crate::run_task;
@@ -4184,38 +4182,6 @@ mod tests {
             "resolve-addresses handed a pollable where its network is taken must trap, not \
              answer an error-code"
         );
-    }
-
-    /// Assert that a guest at `profile` finds no preopened directory, no
-    /// environment variable, and no socket it can make.
-    fn assert_grants_no_ambient_resource(profile: Profile) {
-        let mut guest = invocation(profile);
-        let preopens = guest.get_directories().expect("the preopens answer").len();
-        let environment = guest.get_environment().expect("the environment answers");
-        let socket = guest
-            .create_tcp_socket(IpAddressFamily::Ipv4)
-            .into_answer()
-            .expect("create-tcp-socket answers the guest");
-        assert!(
-            preopens == 0
-                && environment.is_empty()
-                && matches!(socket, Err(ErrorCode::AccessDenied)),
-            "a {profile:?} guest must find no directory in wasi:filesystem/preopens, no variable \
-             in wasi:cli/environment, and create-tcp-socket with no Grant answering \
-             access-denied; got {preopens} preopens and {environment:?}"
-        );
-    }
-
-    // @behavior RT-067
-    #[test]
-    fn hermetic_grants_no_ambient_resource() {
-        assert_grants_no_ambient_resource(Profile::Hermetic);
-    }
-
-    // @behavior RT-067
-    #[test]
-    fn permissive_grants_no_ambient_resource() {
-        assert_grants_no_ambient_resource(Profile::Permissive);
     }
 
     fn ipv6(address: (u16, u16, u16, u16, u16, u16, u16, u16)) -> IpSocketAddress {

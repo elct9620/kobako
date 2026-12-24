@@ -374,7 +374,7 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
 /// forked child holds none, as `Open3` closes a child's ends before it returns.
 #[derive(TypedData)]
 #[magnus(class = "Kobako::Runtime::ChildPipes", free_immediately, size)]
-struct HeldPipes(Mutex<[Option<pipe_end::Held>; 3]>);
+struct HeldPipes(Mutex<[Option<pipe_end::HeldEnd>; 3]>);
 
 impl DataTypeFunctions for HeldPipes {}
 
@@ -435,32 +435,32 @@ mod pipe_end {
 
     /// An end held for a run yet to start, which a forked child closes.
     #[cfg(unix)]
-    pub(super) type Held = kobako_runtime::fork::CloseOnFork<Owned>;
+    pub(super) type HeldEnd = kobako_runtime::fork::CloseOnFork<Owned>;
     #[cfg(windows)]
-    pub(super) type Held = Owned;
+    pub(super) type HeldEnd = Owned;
 
     /// Hold `end` for a run yet to start.
     #[cfg(unix)]
-    pub(super) fn hold(end: Owned) -> Held {
-        Held::new(end)
+    pub(super) fn hold(end: Owned) -> HeldEnd {
+        HeldEnd::new(end)
     }
 
     /// Hold `end` for a run yet to start. Windows forks no child to close it.
     #[cfg(windows)]
-    pub(super) fn hold(end: Owned) -> Held {
+    pub(super) fn hold(end: Owned) -> HeldEnd {
         end
     }
 
     /// The end for the run that starts, no fork going on meanwhile, and none
     /// in a forked child.
     #[cfg(unix)]
-    pub(super) fn release(end: Held) -> Option<Owned> {
+    pub(super) fn release(end: HeldEnd) -> Option<Owned> {
         end.into_inner()
     }
 
     /// The end for the run that starts.
     #[cfg(windows)]
-    pub(super) fn release(end: Held) -> Option<Owned> {
+    pub(super) fn release(end: HeldEnd) -> Option<Owned> {
         Some(end)
     }
 

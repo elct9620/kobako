@@ -18,17 +18,17 @@ impl WaitingRuns {
     }
 }
 
-/// One run's wait, counted until it drops.
-pub(crate) struct Waiting(Loan<Arc<WaitingRuns>>);
+/// One of them, counted until it drops.
+pub(crate) struct WaitingRun(Loan<Arc<WaitingRuns>>);
 
-impl Waiting {
+impl WaitingRun {
     pub(crate) fn new(waiting_runs: &Arc<WaitingRuns>) -> Self {
         waiting_runs.0.with(|count| *count.get_or_insert(0) += 1);
         Self(Loan::new(waiting_runs.clone()))
     }
 }
 
-impl Drop for Waiting {
+impl Drop for WaitingRun {
     fn drop(&mut self) {
         if let Some(waiting_runs) = self.0.take_back() {
             waiting_runs.0.with(|count| {
@@ -49,11 +49,11 @@ mod tests {
     #[test]
     fn a_wait_a_forked_child_inherits_takes_nothing_off_the_childs_own_count() {
         let waiting_runs = Arc::default();
-        let inherited = Waiting::new(&waiting_runs);
+        let inherited = WaitingRun::new(&waiting_runs);
         // SAFETY: the child counts and exits, touching no Ruby.
         let child = unsafe { libc::fork() };
         if child == 0 {
-            let _own = Waiting::new(&waiting_runs);
+            let _own = WaitingRun::new(&waiting_runs);
             drop(inherited);
             let counted = c_int::try_from(waiting_runs.count()).unwrap_or(c_int::MAX);
             // SAFETY: the child exits at once.

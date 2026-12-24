@@ -32,7 +32,7 @@ use magnus::{Error as MagnusError, Ruby, Value};
 use super::errors;
 use super::gvl;
 use super::handoff::{self, Line};
-use super::waiting::{Waiting, WaitingRuns};
+use super::waiting::{WaitingRun, WaitingRuns};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -79,9 +79,9 @@ impl Runs {
 /// A run's stay in line for a guest thread, which refuses its `Thread` a fork
 /// until it ends. A run in line on another `Thread` stays behind, so it
 /// refuses none.
-pub(super) struct InLine(Loan<rb_sys::VALUE>);
+pub(super) struct PlaceInLine(Loan<rb_sys::VALUE>);
 
-impl InLine {
+impl PlaceInLine {
     /// The calling `Thread`'s run in line. Its holder keeps the `Thread` where
     /// it stands until the stay ends.
     pub(super) fn new(ruby: &Ruby) -> Self {
@@ -105,7 +105,7 @@ impl InLine {
     }
 }
 
-impl Drop for InLine {
+impl Drop for PlaceInLine {
     fn drop(&mut self) {
         self.end();
     }
@@ -304,7 +304,7 @@ impl Run {
                     runs.forks == 0
                 });
                 if !entered {
-                    let _waiting = Waiting::new(waiting_runs);
+                    let _waiting = WaitingRun::new(waiting_runs);
                     wait_for_forks(ruby, fiber)?;
                 }
                 state
