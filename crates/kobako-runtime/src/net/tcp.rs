@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use socket2::{SockRef, Socket, TcpKeepalive};
 
-use super::connections::{ConnectionBudget, OpenConnections, Place};
+use super::connections::{ConnectionBudget, ConnectionCharge, OpenConnections};
 use super::namespace::Namespace;
 use super::skbuff::SkBuffHead;
 use super::socket::{
@@ -214,10 +214,10 @@ impl TcpSock {
         budget: &ConnectionBudget,
     ) -> Result<(), Errno> {
         let mut state = self.state();
-        let place = state.inet.open_place(open_connections)?;
+        let charge = state.inet.charge_connection(open_connections)?;
         budget.spend()?;
-        if let Some(place) = place {
-            state.inet.place = Some(place);
+        if let Some(charge) = charge {
+            state.inet.charge = Some(charge);
         }
         self.start_connect(&mut state, addr, peer);
         Ok(())
@@ -239,20 +239,20 @@ impl TcpSock {
     /// its name, through what the socket layer judges after the hooks: the
     /// socket's state, a port from `ports`, and `ruleset`'s filter. The hooks
     /// already judged the name the guest asked for, so they see no real
-    /// address. The socket holds `place`, the request's own, so a socket
+    /// address. The socket holds `charge`, the request's own, so a socket
     /// still sending once the request is released counts against the caps
-    /// until it closes, as a guest's socket keeps its place. `spend` is asked
+    /// until it closes, as a guest's socket keeps its own. `spend` is asked
     /// once the filter admits the address, before the SYN leaves.
     pub(crate) fn connect_upstream(
         &self,
         ports: &Arc<BindHash>,
         ruleset: &Ruleset,
         dest: &Destination,
-        place: &Arc<Place>,
+        charge: &Arc<ConnectionCharge>,
         spend: impl FnOnce() -> Result<(), Errno>,
     ) -> Result<(), Errno> {
         self.check_state()?;
-        self.state().inet.place = Some(place.clone());
+        self.state().inet.charge = Some(charge.clone());
         self.connect_from_port(ports, || {
             let real = filter_with(ruleset, &*self.stack, dest, Protocol::Http)?;
             spend()?;
@@ -508,7 +508,7 @@ impl TcpSock {
         }
     }
 
-    /// Give back the socket's place and memory and close the host socket,
+    /// Give back the socket's charge and memory and close the host socket,
     /// answering the hold an orphan kept on itself.
     fn let_go(state: &mut State) -> Option<Arc<TcpSock>> {
         // A connect under way ends with the socket, as `tcp_close` takes one
@@ -756,7 +756,7 @@ impl ProtoOps for TcpSock {
     /// and answers `ENOTCONN`. One still connecting is disconnected instead,
     /// back to unconnected with nothing marked and `ECONNRESET` pending, as
     /// `inet_shutdown` disconnects one in `TCP_SYN_SENT` and
-    /// `tcp_disconnect` sets `sk_err`; it keeps its place until released.
+    /// `tcp_disconnect` sets `sk_err`; it keeps its charge until released.
     fn shutdown(&self, how: Shutdown) -> Result<(), Errno> {
         let mut state = self.state();
         if state.phase == Phase::Connecting {
@@ -827,7 +827,7 @@ impl ProtoOps for TcpSock {
 
     /// Let go of the socket once every view is gone, as `sock_close` runs on
     /// the last `fput` and `__tcp_close` closes it: bytes still queued leave
-    /// before the FIN, the socket holding itself and its place until then,
+    /// before the FIN, the socket holding itself and its charge until then,
     /// as Linux's orphan holds no descriptor yet stays a connection, and
     /// bytes that arrived unread reset the connection instead.
     fn release(&self) {
@@ -1711,7 +1711,7 @@ mod tests {
             let state = sock.state();
             (
                 (state.inet.rcv_shutdown, state.inet.send_shutdown),
-                state.inet.place.is_some(),
+                state.inet.charge.is_some(),
             )
         };
         assert_eq!(

@@ -99,7 +99,7 @@ impl UdpSock {
     /// `open_connections` and the process until released, and each dial
     /// spends one of `budget` before it reaches the stack; a full count or a
     /// spent budget answers `EAGAIN`. Connecting again moves the peer and
-    /// keeps the place, and within one family the host socket and its port,
+    /// keeps the charge, and within one family the host socket and its port,
     /// as `__ip4_datagram_connect` repoints a socket.
     pub(crate) fn dial(
         &self,
@@ -109,7 +109,7 @@ impl UdpSock {
         open_connections: &Arc<OpenConnections>,
         budget: &ConnectionBudget,
     ) -> Result<(), Errno> {
-        let place = self.state().inet.open_place(open_connections)?;
+        let charge = self.state().inet.charge_connection(open_connections)?;
         budget.spend()?;
         {
             let mut state = self.state();
@@ -163,8 +163,8 @@ impl UdpSock {
         state.host = Some((socket, registration));
         state.inet.peer = Some(peer);
         state.writable = true;
-        if let Some(place) = place {
-            state.inet.place = Some(place);
+        if let Some(charge) = charge {
+            state.inet.charge = Some(charge);
         }
         Ok(())
     }

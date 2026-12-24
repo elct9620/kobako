@@ -29,7 +29,7 @@ const HOST_CHUNK: usize = 16 * 1024;
 /// The guest's file reading what the Host App writes into `reader`'s pipe,
 /// opened as `cred`, as a child's standard input reads its parent's pipe.
 pub fn host_pipe_reader(reader: PipeReader, cred: &Arc<Cred>) -> io::Result<File> {
-    let pipe = HostPipe::new(Way::Read);
+    let pipe = HostPipe::new(FMode::READ);
     backend::attach(&pipe, backend::HostEnd::Read(reader))?;
     Ok(open(pipe, cred))
 }
@@ -37,13 +37,13 @@ pub fn host_pipe_reader(reader: PipeReader, cred: &Arc<Cred>) -> io::Result<File
 /// The guest's file writing into `writer`'s pipe, which the Host App reads,
 /// opened as `cred`, as a child's standard output writes its parent's pipe.
 pub fn host_pipe_writer(writer: PipeWriter, cred: &Arc<Cred>) -> io::Result<File> {
-    let pipe = HostPipe::new(Way::Write);
+    let pipe = HostPipe::new(FMode::WRITE);
     backend::attach(&pipe, backend::HostEnd::Write(writer))?;
     Ok(open(pipe, cred))
 }
 
 fn open(pipe: Arc<HostPipe>, cred: &Arc<Cred>) -> File {
-    let read = pipe.way == Way::Read;
+    let read = pipe.mode.contains(FMode::READ);
     let inode = Inode::new(&Kstat::new(FileType::Fifo, 0), Arc::new(PipeFs));
     alloc_file_pseudo(
         inode,
@@ -58,17 +58,11 @@ fn open(pipe: Arc<HostPipe>, cred: &Arc<Cred>) -> File {
     )
 }
 
-/// Which way the guest's end of a pipe goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Way {
-    Read,
-    Write,
-}
-
 /// One host pipe and the buffer the guest meets, as Linux's
 /// `pipe_inode_info` holds a pipe's buffers and its wait queue.
 struct HostPipe {
-    way: Way,
+    /// Which end the guest holds: `FMode::READ` or `FMode::WRITE`.
+    mode: FMode,
     state: Mutex<State>,
     wait: Arc<WaitQueueHead>,
     /// Where the Windows thread waits for room to fill or bytes to send.
@@ -118,9 +112,9 @@ impl State {
 }
 
 impl HostPipe {
-    fn new(way: Way) -> Arc<Self> {
+    fn new(mode: FMode) -> Arc<Self> {
         Arc::new(Self {
-            way,
+            mode,
             state: Mutex::default(),
             wait: Arc::default(),
             #[cfg(windows)]
@@ -166,14 +160,15 @@ impl HostPipe {
         let mut state = self.state();
         backend::pump(&mut state);
         let mut mask = PollMask::default();
-        let (ready, ready_mask, ended_mask) = match self.way {
-            Way::Read => (!state.buffer.is_empty(), PollMask::IN, PollMask::HUP),
+        let (ready, ready_mask, ended_mask) = if self.mode.contains(FMode::READ) {
+            (!state.buffer.is_empty(), PollMask::IN, PollMask::HUP)
+        } else {
             // Room for a `PIPE_BUF` write, as `pipe_poll` wants a free slot.
-            Way::Write => (
+            (
                 PIPE_DEF_SIZE - state.buffer.len() >= PIPE_BUF,
                 PollMask::OUT,
                 PollMask::ERR,
-            ),
+            )
         };
         if ready {
             mask = mask | ready_mask;
@@ -276,7 +271,7 @@ mod backend {
     use mio::unix::pipe::{Receiver, Sender};
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-    use super::{HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State, Way};
+    use super::{FMode, HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State};
     use crate::Errno;
     use crate::fork::CloseOnFork;
     use crate::reactor::{Reactor, Ready, Registration};
@@ -400,7 +395,7 @@ mod backend {
         let mut state = pipe.state();
         state.released = true;
         pump(&mut state);
-        if is_settled(pipe.way, &state) {
+        if is_settled(pipe.mode, &state) {
             close(&mut state);
         } else {
             state.orphan = Some(pipe.clone());
@@ -408,8 +403,11 @@ mod backend {
     }
 
     /// Whether a released end has nothing left to move.
-    fn is_settled(way: Way, state: &State) -> bool {
-        way == Way::Read || state.buffer.is_empty() || state.ended || state.failure.is_some()
+    fn is_settled(mode: FMode, state: &State) -> bool {
+        mode.contains(FMode::READ)
+            || state.buffer.is_empty()
+            || state.ended
+            || state.failure.is_some()
     }
 
     /// End a write end whose reader left while it held nothing, which no
@@ -451,7 +449,7 @@ mod backend {
             let mut state = self.state();
             hear_reader_gone(&mut state);
             pump(&mut state);
-            let orphan = (state.released && is_settled(self.way, &state)).then(|| {
+            let orphan = (state.released && is_settled(self.mode, &state)).then(|| {
                 close(&mut state);
                 state.orphan.take()
             });
@@ -782,7 +780,7 @@ mod tests {
     fn a_write_asked_not_to_wait_answers_eagain_where_the_pipe_is_full() {
         const MORE_THAN_FITS: usize = 64 << 20;
         let (_reader, writer) = io::pipe().unwrap();
-        let pipe = HostPipe::new(Way::Write);
+        let pipe = HostPipe::new(FMode::WRITE);
         backend::attach(&pipe, backend::HostEnd::Write(writer)).unwrap();
         let mut file = HostPipeFile(pipe);
         // A thread of its own, so a write that waits fails the test by name.

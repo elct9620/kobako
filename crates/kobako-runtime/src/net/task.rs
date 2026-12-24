@@ -38,14 +38,14 @@ impl PollBudget {
 
     /// A step to take, or `Pending` with the task woken once none is left,
     /// as `poll_proceed`; the step is given back unless it made progress.
-    pub(crate) fn poll_proceed(&self, cx: &mut Context<'_>) -> Poll<Step<'_>> {
+    pub(crate) fn poll_proceed(&self, cx: &mut Context<'_>) -> Poll<RestoreOnPending<'_>> {
         let outcome = self
             .0
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                 left.checked_sub(1)
             });
         match outcome {
-            Ok(_) => Poll::Ready(Step {
+            Ok(_) => Poll::Ready(RestoreOnPending {
                 budget: self,
                 progressed: false,
             }),
@@ -57,20 +57,20 @@ impl PollBudget {
     }
 }
 
-/// One step a resource took, given back as it drops unless it made
-/// progress, as tokio's `RestoreOnPending`.
-pub(crate) struct Step<'a> {
+/// Gives the step a resource took back as it drops, unless it made
+/// progress, as tokio's own does.
+pub(crate) struct RestoreOnPending<'a> {
     budget: &'a PollBudget,
     progressed: bool,
 }
 
-impl Step<'_> {
+impl RestoreOnPending<'_> {
     pub(crate) fn made_progress(mut self) {
         self.progressed = true;
     }
 }
 
-impl Drop for Step<'_> {
+impl Drop for RestoreOnPending<'_> {
     fn drop(&mut self) {
         if !self.progressed {
             self.budget.0.fetch_add(1, Ordering::Relaxed);

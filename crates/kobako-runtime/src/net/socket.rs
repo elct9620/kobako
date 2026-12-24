@@ -17,7 +17,7 @@ use crate::vfs::{
 };
 use crate::wait::PollTable;
 
-use super::connections::{ConnectionBudget, OpenConnections, Place, try_charge};
+use super::connections::{ConnectionBudget, ConnectionCharge, OpenConnections, try_charge};
 use super::namespace::TcpSockets;
 use super::{Namespace, Stack, TcpSock, UdpSock};
 use crate::egress::{Connection, Protocol, Ruleset};
@@ -44,8 +44,8 @@ pub trait ProtoOps: Send + Sync {
     /// passed it, as `->connect` runs after `__sys_connect` asks
     /// `security_socket_connect`: the socket's own state is checked first,
     /// then `net` translates `addr` as cgroup `connect4` does and its ruleset
-    /// judges the real destination. The connection holds one of
-    /// `open_connections`' places and spends one of `budget`.
+    /// judges the real destination. The connection is charged to
+    /// `open_connections` and spends one of `budget`.
     fn connect(
         &self,
         net: &Namespace,
@@ -258,9 +258,9 @@ pub(crate) struct InetSock {
     pub(crate) rcv_shutdown: bool,
     /// The guest shut its writing side down, as `SEND_SHUTDOWN`.
     pub(crate) send_shutdown: bool,
-    /// The socket's place against its Sandbox's cap and the process's, given
+    /// The socket's charge to its Sandbox's cap and the process's, given
     /// back as it is released; an upstream socket shares its request's.
-    pub(crate) place: Option<Arc<Place>>,
+    pub(crate) charge: Option<Arc<ConnectionCharge>>,
     /// Whether the bind named its port, which the socket then keeps once it
     /// closes, as `SOCK_BINDPORT_LOCK` does.
     bindport_locked: bool,
@@ -279,7 +279,7 @@ impl InetSock {
             err: None,
             rcv_shutdown: false,
             send_shutdown: false,
-            place: None,
+            charge: None,
             bindport_locked: false,
         }
     }
@@ -355,17 +355,17 @@ impl InetSock {
         Ok(())
     }
 
-    /// A new place against `open_connections` and the process, or `None`
+    /// A new charge to `open_connections` and the process, or `None`
     /// when the socket holds one already, so a socket connecting again
     /// counts once; either cap full answers `EAGAIN`.
-    pub(crate) fn open_place(
+    pub(crate) fn charge_connection(
         &self,
         open_connections: &Arc<OpenConnections>,
-    ) -> Result<Option<Arc<Place>>, Errno> {
-        match self.place {
+    ) -> Result<Option<Arc<ConnectionCharge>>, Errno> {
+        match self.charge {
             Some(_) => Ok(None),
             None => try_charge(open_connections)
-                .map(|place| Some(Arc::new(place)))
+                .map(|charge| Some(Arc::new(charge)))
                 .ok_or(Errno::WouldBlock),
         }
     }
@@ -388,10 +388,10 @@ impl InetSock {
         }
     }
 
-    /// Give back the socket's place, as `sk_free` does once the socket is
+    /// Give back the socket's charge, as `sk_free` does once the socket is
     /// released.
     pub(crate) fn release(&mut self) {
-        self.place = None;
+        self.charge = None;
     }
 
     /// What `opt` reads at the socket and IP levels, as `sk_getsockopt` and

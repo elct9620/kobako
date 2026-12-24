@@ -19,7 +19,7 @@ use http_body_util::BodyExt;
 use http_body_util::combinators::UnsyncBoxBody;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::connections::{OpenConnections, Place, try_charge};
+use super::connections::{ConnectionCharge, OpenConnections, try_charge};
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::tls::tls_through;
@@ -795,8 +795,8 @@ pub struct Exchange {
     state: Arc<Mutex<State>>,
     wait: Arc<WaitQueueHead>,
     task: Mutex<Option<Arc<Task>>>,
-    /// The request's place against its Sandbox's cap and the process's.
-    place: Mutex<Option<Arc<Place>>>,
+    /// The request's charge to its Sandbox's cap and the process's.
+    charge: Mutex<Option<Arc<ConnectionCharge>>>,
     timeouts: Timeouts,
     started_at: Instant,
     /// When the connector's connect opened, which starts the wait for the
@@ -806,20 +806,20 @@ pub struct Exchange {
 
 impl Exchange {
     /// Send `request` through `seam` on the asking thread, dialing through the
-    /// connector `connector_for` makes with the request's place; it counts
+    /// connector `connector_for` makes with the request's charge; it counts
     /// against `open_connections` and the process until
     /// released and its connection closed, and a full count answers
     /// `ConnectionLimitReached`.
     pub(crate) fn start(
         seam: &dyn Outbound,
         request: OutgoingRequest,
-        connector_for: impl FnOnce(Arc<Place>) -> Result<Connector, HttpError>,
+        connector_for: impl FnOnce(Arc<ConnectionCharge>) -> Result<Connector, HttpError>,
         open_connections: &Arc<OpenConnections>,
     ) -> Result<Arc<Self>, HttpError> {
-        let place =
+        let charge =
             Arc::new(try_charge(open_connections).ok_or(HttpError::ConnectionLimitReached)?);
-        let mut connector = connector_for(place.clone())?;
-        let place = Some(place);
+        let mut connector = connector_for(charge.clone())?;
+        let charge = Some(charge);
         let exchange = Arc::new(Self {
             state: Arc::new(Mutex::new(State {
                 phase: Phase::Sending,
@@ -834,7 +834,7 @@ impl Exchange {
             })),
             wait: Arc::default(),
             task: Mutex::new(None),
-            place: Mutex::new(place),
+            charge: Mutex::new(charge),
             timeouts: request.timeouts,
             started_at: Instant::now(),
             connected_at: connector.connected_at.clone(),
@@ -1047,7 +1047,7 @@ impl Exchange {
         let outcome = outcome_of(&state.phase);
         let span = state.span.take();
         drop(state);
-        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.charge.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if let Some(span) = span {
             span.exit(outcome.as_slice());
         }

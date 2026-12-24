@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
-use super::connections::{ConnectionBudget, OpenConnections, Place, try_charge};
+use super::connections::{ConnectionBudget, ConnectionCharge, OpenConnections, try_charge};
 use super::task::Task;
 use crate::cred::Cred;
 use crate::filesystem::anon_inode_getfile;
@@ -77,8 +77,8 @@ pub struct NameLookup {
 }
 
 impl NameLookup {
-    /// A lookup of `name` through `resolver` holding one of
-    /// `open_connections`' places and spending one of `budget` before the
+    /// A lookup of `name` through `resolver`, charged to
+    /// `open_connections` and spending one of `budget` before the
     /// query leaves; a full count or a spent budget answers at once as a
     /// temporary failure, asking no resolver. A recorded run traces the
     /// guest's query as `net:name_lookup` until it answers.
@@ -92,19 +92,19 @@ impl NameLookup {
             "net:name_lookup",
             &[(Key::Borrowed("name"), Value::text(name.as_str()))],
         );
-        let place = try_charge(open_connections)
+        let charge = try_charge(open_connections)
             .ok_or(LookupError::Again)
-            .and_then(|place| {
+            .and_then(|charge| {
                 budget
                     .spend()
-                    .map(|()| place)
+                    .map(|()| charge)
                     .map_err(|_| LookupError::Again)
             });
-        match place {
-            Ok(place) => Ok(Self::query(
+        match charge {
+            Ok(charge) => Ok(Self::query(
                 resolver,
                 name,
-                Arc::new(place),
+                Arc::new(charge),
                 span.map(Span::detach),
             )),
             Err(error) => {
@@ -116,23 +116,23 @@ impl NameLookup {
         }
     }
 
-    /// A lookup of `name` through `resolver` holding `place`, which its
-    /// caller already counts, its query sent on the asking thread. The query
-    /// holds the place until it answers or the lookup drops and cancels it,
-    /// so a lookup nobody waits for gives its place back at once.
+    /// A lookup of `name` through `resolver` holding `charge`, which its
+    /// caller already made, its query sent on the asking thread. The query
+    /// holds the charge until it answers or the lookup drops and cancels it,
+    /// so a lookup nobody waits for gives its charge back at once.
     pub(crate) fn start_holding(
         resolver: &dyn Resolver,
         name: String,
-        place: Arc<Place>,
+        charge: Arc<ConnectionCharge>,
     ) -> Arc<Self> {
-        Self::query(resolver, name, place, None)
+        Self::query(resolver, name, charge, None)
     }
 
     /// As `start_holding`, closing `span` with the answer as it arrives.
     fn query(
         resolver: &dyn Resolver,
         name: String,
-        place: Arc<Place>,
+        charge: Arc<ConnectionCharge>,
         span: Option<Span>,
     ) -> Arc<Self> {
         let answer = Answer::default();
@@ -142,7 +142,7 @@ impl NameLookup {
             {
                 let (answer, wait) = (answer.clone(), wait.clone());
                 async move {
-                    let _place = place;
+                    let _charge = charge;
                     let outcome = match resolution.await {
                         Ok(addresses) if addresses.is_empty() => Err(LookupError::NoName),
                         Ok(mut addresses) => {
@@ -304,8 +304,8 @@ mod tests {
         let resolver = Arc::new(StallsLookups::new(started));
         let invocation = OpenConnections::new(Some(1));
         let process = OpenConnections::new(Some(1));
-        let place = try_charge_within(&invocation, &process).expect("both counts have room");
-        let lookup = NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(place));
+        let charge = try_charge_within(&invocation, &process).expect("both counts have room");
+        let lookup = NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(charge));
         drop(lookup);
         assert_eq!(
             (
@@ -380,14 +380,15 @@ mod tests {
     fn a_slow_lookup_delays_no_other_socket() {
         let (polling, polled) = mpsc::channel();
         let invocation = OpenConnections::new(None);
-        let place = try_charge(&invocation).expect("the count has room");
+        let charge = try_charge(&invocation).expect("the count has room");
         let (release, released) = mpsc::channel();
         let resolver = Arc::new(TakesLong {
             polling: Mutex::new(polling),
             release: Arc::new(Mutex::new(released)),
         });
         let asking = std::thread::spawn(move || {
-            let lookup = NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(place));
+            let lookup =
+                NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(charge));
             while lookup.answer().is_none() {}
         });
         polled
