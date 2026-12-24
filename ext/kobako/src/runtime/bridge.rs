@@ -170,13 +170,13 @@ impl GuestYielder {
         // the frames between it and its target.
         let reply = self
             .block_run
-            .reenter(|line| {
-                crate::caller::run_on_guest_stack(line, || yielder.yield_to_block(request))
+            .reenter(|mailboxes| {
+                crate::caller::run_on_guest_stack(mailboxes, || yielder.yield_to_block(request))
             })
             .map_err(|t| {
                 self.block_run.take().map_or_else(
                     || crate::errors::from_trap(&ruby, &t),
-                    |escape| escape.into_error(),
+                    |pending_error| pending_error.into_error(),
                 )
             })?;
         Ok(match reply {

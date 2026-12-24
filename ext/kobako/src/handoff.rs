@@ -36,7 +36,7 @@ use magnus::Error as MagnusError;
 
 use super::park::RubyParker;
 use super::spin::{Spinners, Window};
-use super::waiting::{WaitingRun, WaitingRuns};
+use super::waiting::{WaitingRunGuard, WaitingRuns};
 
 /// The stack a guest's thread runs on: the Engine's Wasm stack and the host
 /// frames of the calls beneath it.
@@ -201,8 +201,9 @@ impl<T> Mailbox<T> {
     }
 }
 
-/// Both directions between one run's caller and its guest's thread.
-pub(crate) struct Line {
+/// The two mailboxes one run's caller and its guest's thread hand each other
+/// messages through, and what each side keeps of the other's waits.
+pub(crate) struct Mailboxes {
     to_caller: Mailbox<Message>,
     to_guest: Mailbox<Reply>,
     /// What the caller sleeps on while it waits for its guest having given
@@ -238,7 +239,7 @@ pub(crate) struct Line {
     answering: AtomicBool,
 }
 
-impl Line {
+impl Mailboxes {
     /// Whether the guest waits for its caller to answer what it asked, so a
     /// run the caller starts now nests in this one.
     pub(crate) fn is_answering(&self) -> bool {
@@ -375,7 +376,7 @@ impl Line {
     }
 
     /// Hand `f` to the guest's thread, which waits for an answer of its own,
-    /// to run on the guest's stack, while `serve` serves the line until
+    /// to run on the guest's stack, while `serve` serves the mailboxes until
     /// `Message::Answer` and hands back the panic it carried.
     pub(crate) fn hand_guest<R>(
         &self,
@@ -424,30 +425,30 @@ impl Line {
 
 thread_local! {
     // The run a guest's thread carries out, while it does.
-    static LINE: RefCell<Option<Arc<Line>>> = const { RefCell::new(None) };
+    static MAILBOXES: RefCell<Option<Arc<Mailboxes>>> = const { RefCell::new(None) };
 }
 
-fn line() -> Option<Arc<Line>> {
-    LINE.with(|line| line.borrow().clone())
+fn mailboxes() -> Option<Arc<Mailboxes>> {
+    MAILBOXES.with(|mailboxes| mailboxes.borrow().clone())
 }
 
 /// Whether the calling thread is a guest's, asking its caller for what needs
 /// Ruby.
 pub(crate) fn is_on_guest() -> bool {
-    LINE.with(|line| line.borrow().is_some())
+    MAILBOXES.with(|mailboxes| mailboxes.borrow().is_some())
 }
 
 /// The run's pending flag, on a guest's thread.
 pub(crate) fn pending_flag() -> Option<Arc<AtomicBool>> {
-    line().map(|line| line.pending.clone())
+    mailboxes().map(|mailboxes| mailboxes.pending.clone())
 }
 
 /// Run `f` on the caller of the guest the calling thread carries, holding the
 /// GVL, and answer what it does; `None` once the caller is gone, as nothing
 /// of Ruby is left to run it.
 pub(crate) fn run_on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
-    let line = line().expect("only a guest's thread hands work to its caller");
-    if line.is_abandoned() {
+    let mailboxes = mailboxes().expect("only a guest's thread hands work to its caller");
+    if mailboxes.is_abandoned() {
         return None;
     }
     let mut result = None;
@@ -456,7 +457,7 @@ pub(crate) fn run_on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
     // ran the job, caught its panic, or is gone and never runs it, so nothing
     // it borrows is gone first.
     let job: Job = unsafe { std::mem::transmute(job) };
-    line.ask(Message::Job(job));
+    mailboxes.ask(Message::Job(job));
     result
 }
 
@@ -465,13 +466,13 @@ pub(crate) fn run_on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
 /// waits for its caller to hold the GVL again, which is no part of what it
 /// slept on.
 pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
-    let line = line().expect("only a guest's thread waits through its caller");
-    if !line.keeps_gvl || line.is_abandoned() {
+    let mailboxes = mailboxes().expect("only a guest's thread waits through its caller");
+    if !mailboxes.keeps_gvl || mailboxes.is_abandoned() {
         return sleep();
     }
-    line.tell_caller(Message::Wait(true));
+    mailboxes.tell_caller(Message::Wait(true));
     sleep();
-    sched::wait_to_run(|| line.ask(Message::Wait(false)));
+    sched::wait_to_run(|| mailboxes.ask(Message::Wait(false)));
 }
 
 /// One wait of a guest's thread, counted among its Sandbox's runs waiting
@@ -481,14 +482,14 @@ pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
 pub(crate) struct CountedWait {
     waiting_runs: Arc<WaitingRuns>,
     /// Set by the first sleep.
-    waiting: OnceLock<WaitingRun>,
+    waiting: OnceLock<WaitingRunGuard>,
 }
 
 impl CountedWait {
     /// A wait of the calling guest's thread, not yet asleep.
     pub(crate) fn for_guest() -> Self {
-        let line = line().expect("only a guest's thread waits through its caller");
-        Self::new(line.waiting_runs.clone())
+        let mailboxes = mailboxes().expect("only a guest's thread waits through its caller");
+        Self::new(mailboxes.waiting_runs.clone())
     }
 
     fn new(waiting_runs: Arc<WaitingRuns>) -> Self {
@@ -501,7 +502,7 @@ impl CountedWait {
     /// Count the wait from this sleep on, if no sleep of its counted it yet.
     pub(crate) fn count_sleep(&self) {
         self.waiting
-            .get_or_init(|| WaitingRun::new(&self.waiting_runs));
+            .get_or_init(|| WaitingRunGuard::new(&self.waiting_runs));
     }
 }
 
@@ -730,7 +731,7 @@ impl QueuedRun {
         drop(self.take_handed());
     }
 
-    /// A run in line no guest thread was handed to, whatever threads are free.
+    /// A queued run no guest thread was handed to, whatever threads are free.
     #[cfg(all(test, unix))]
     pub(crate) fn unserved(caller: Arc<RubyParker>) -> Arc<Self> {
         Arc::new(Self {
@@ -748,7 +749,7 @@ impl QueuedRun {
     }
 }
 
-/// Start `run` on `guest` carrying `task`, and hand back the line its caller
+/// Start `run` on `guest` carrying `task`, and hand back the mailboxes its caller
 /// serves until `Message::Done`, sleeping on `caller`. The run owns all it
 /// reads, as its caller may never come back for it. A host with no thread to
 /// start for it answers why, and the run never starts.
@@ -760,9 +761,9 @@ pub(crate) fn start(
     pending: Arc<AtomicBool>,
     waiting_runs: Arc<WaitingRuns>,
     run: impl FnOnce() + Send + 'static,
-) -> io::Result<Arc<Line>> {
+) -> io::Result<Arc<Mailboxes>> {
     let spinners = with_guest_threads(|guests| guests.spinners.clone());
-    let line = Arc::new(Line {
+    let mailboxes = Arc::new(Mailboxes {
         to_caller: Mailbox::new(spinners.clone(), &CALLER_WINDOW),
         to_guest: Mailbox::new(spinners.clone(), &GUEST_WINDOW),
         caller: Mutex::new(Some(caller)),
@@ -778,13 +779,13 @@ pub(crate) fn start(
         gvl_waits: Mutex::new((0, Duration::ZERO)),
         answering: AtomicBool::new(false),
     });
-    let guest_line = line.clone();
+    let guest_mailboxes = mailboxes.clone();
     let guest_job: GuestJob = Box::new(move || {
-        LINE.with(|line| *line.borrow_mut() = Some(guest_line.clone()));
+        MAILBOXES.with(|mailboxes| *mailboxes.borrow_mut() = Some(guest_mailboxes.clone()));
         let panic = catch_unwind(AssertUnwindSafe(|| task.carry(run))).err();
-        LINE.with(|line| *line.borrow_mut() = None);
-        guest_line.ended.store(true, Ordering::SeqCst);
-        Box::new(move || guest_line.tell_caller(Message::Done(panic)))
+        MAILBOXES.with(|mailboxes| *mailboxes.borrow_mut() = None);
+        guest_mailboxes.ended.store(true, Ordering::SeqCst);
+        Box::new(move || guest_mailboxes.tell_caller(Message::Done(panic)))
     });
     match guest.worker.take() {
         Some(worker) => worker.jobs.put(guest_job),
@@ -792,7 +793,7 @@ pub(crate) fn start(
         None => spawn(guest_job, spinners)?,
     }
     guest.held = false;
-    Ok(line)
+    Ok(mailboxes)
 }
 
 /// Start a guest's thread on `first`, which waits for the next once a run
