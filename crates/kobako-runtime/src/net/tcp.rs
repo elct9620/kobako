@@ -945,6 +945,30 @@ mod tests {
         (sock, file, peer)
     }
 
+    /// What tells that the reactor ran it.
+    struct TellsTurn(Mutex<std::sync::mpsc::Sender<()>>);
+
+    impl Ready for TellsTurn {
+        fn on_event(&self, _events: PollMask) {
+            let _ = self.0.lock().unwrap().send(());
+        }
+
+        fn abort(&self) {}
+    }
+
+    /// Wait until the reactor handed out every event it took before now, as
+    /// it runs a repoll past those events: the one a connect ended on wakes
+    /// its waiters only after a poll can find the socket connected.
+    fn wait_for_a_reactor_turn(sock: &TcpSock) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let turn: Arc<dyn Ready> = Arc::new(TellsTurn(Mutex::new(tx)));
+        if let Some((_, registration)) = sock.state().host.as_ref() {
+            registration.repoll(Arc::downgrade(&turn));
+        }
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
+            .expect("the reactor runs what asked for a turn");
+    }
+
     /// Wait until what the socket wrote reached `peer`, so its close finds
     /// bytes unread and resets, as Linux's `tcp_close` does.
     fn wait_until_arrived(peer: &std::net::TcpStream) {
@@ -1040,7 +1064,8 @@ mod tests {
     // @behavior NW-257
     #[test]
     fn a_quiet_connection_leaves_its_waiter_asleep() {
-        let (_sock, file, _peer) = connected_socket();
+        let (sock, file, _peer) = connected_socket();
+        wait_for_a_reactor_turn(&sock);
         let waited = crate::net::socket::testing::looks_waiting_to_read(
             |table| file.poll(table),
             Duration::from_millis(200),
