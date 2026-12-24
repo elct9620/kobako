@@ -75,7 +75,7 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
     // of the GC arena.
     match result {
         Ok(value) => value_reply::<G>(&kobako, value),
-        Err(beni::Error::Exception(exc)) => exit_reply(&kobako, seq, exc),
+        Err(beni::Error::Exception(exc)) => exit_reply(mrb, &kobako, seq, exc),
         // Calling a block compiles nothing, so no parse failure reaches
         // here, and a Rust panic inside the protected yield surfaces
         // only under unwinding panics — the guest builds with
@@ -90,15 +90,16 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
 /// keeps it and the Service only unwinds; the exit continues when that
 /// Service's Call answers.
 fn exit_reply(
+    mrb: &'static beni::Mrb,
     kobako: &crate::runtime::Kobako,
     seq: u32,
     exc: beni::Value,
 ) -> YieldReply<OkMessage> {
     use beni::ReprValue;
     if exc.as_break().is_none() {
-        return exception_reply(kobako, seq, exc);
+        return exception_reply(mrb, kobako, seq, exc);
     }
-    crate::runtime::block_exit::BLOCK_EXIT.set(kobako.mrb(), exc);
+    crate::runtime::block_exit::BLOCK_EXIT.set(mrb, exc);
     YieldReply::Break
 }
 
@@ -120,6 +121,7 @@ fn value_reply<G: crate::MrbGuest>(
 }
 
 fn exception_reply(
+    mrb: &'static beni::Mrb,
     kobako: &crate::runtime::Kobako,
     seq: u32,
     exc: beni::Value,
@@ -128,7 +130,7 @@ fn exception_reply(
     // Held past the round-trip: the Service may rescue this, and once it
     // lets it go, its dispatch re-raises this very object rather than a
     // class and message rebuilt from the wire.
-    crate::runtime::block_exit::BLOCK_RAISES.hold(kobako.mrb(), seq, exc);
+    crate::runtime::block_exit::BLOCK_RAISES.hold(mrb, seq, exc);
     error_reply(&class, &message, backtrace)
 }
 

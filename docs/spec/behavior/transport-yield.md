@@ -802,3 +802,15 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a Service that rescued a block's raise in the bundled guest, then sixteen more |
 | When | it lets go the first |
 | Then | the guest's call raises `Kobako::ServiceError` naming the class and message the block raised |
+
+## `T-405` One exception two yields raised answers for each of them
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-402` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service whose two yields raised the same exception object |
+| When | it lets the first go, and a later Call lets the second go |
+| Then | the guest can rescue that exception from both calls |

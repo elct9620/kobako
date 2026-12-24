@@ -134,7 +134,7 @@ fn forward_to_dispatch(
             // nothing held under its yield has no exception to continue,
             // as a refused block value, and takes the ordinary path.
             let raised = (fault.kind == FaultKind::Block)
-                .then(|| super::block_exit::BLOCK_RAISES.take(kobako.mrb(), fault.seq))
+                .then(|| super::block_exit::BLOCK_RAISES.take(fault.seq))
                 .flatten();
             Err(raised.map_or_else(|| kobako.service_error(&fault), beni::Error::Exception))
         }
@@ -142,7 +142,7 @@ fn forward_to_dispatch(
         // continues from this call as it would through a plain method. A
         // break with nothing held is a peer reporting an exit this guest
         // did not take.
-        Err(DispatchError::Break) => match super::block_exit::BLOCK_EXIT.take(kobako.mrb()) {
+        Err(DispatchError::Break) => match super::block_exit::BLOCK_EXIT.take() {
             Some(exit) => Err(beni::Error::Exception(exit)),
             None => Err(kobako.transport_error(PROXY_DISPATCH_FAILED_MESSAGE)),
         },

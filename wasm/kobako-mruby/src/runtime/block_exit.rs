@@ -16,49 +16,38 @@
 //! waits for the break answer alone. A Service unwinding through its
 //! `ensure` may yield again; that block running to its end leaves the
 //! held exit in place, and one exiting again replaces it, as in Ruby.
+//!
+//! The mruby frame an exit left has already unwound by the time the host
+//! answers, so nothing else keeps it alive and each slot roots its own. One
+//! taken loses that root, and the caller either re-raises it, which roots it
+//! again through mruby's own exception slot, or drops it.
 
 use std::collections::VecDeque;
 
-use beni::Value;
-use beni::sys::AsRawValue;
+use beni::value::BoxValue;
+use beni::{Mrb, Value};
 
 use kobako_core::instance_cell::InstanceCell;
 
-/// Root `exit` against GC: the mruby frame it left has already unwound by
-/// the time the host answers, so nothing else keeps it alive.
-fn root(mrb: &beni::Mrb, exit: Value) {
-    // SAFETY: `exit` is live on this VM, and `unroot` pairs with this as it
-    // leaves its slot.
-    unsafe { beni::sys::mrb_gc_register(mrb.as_ptr(), exit.as_raw()) };
-}
-
-/// Release the root of an `exit` leaving its slot. The caller either
-/// re-raises it, which roots it again through mruby's own exception slot,
-/// or drops it.
-fn unroot(mrb: &beni::Mrb, exit: Value) -> Value {
-    // SAFETY: paired with the register in `root`.
-    unsafe { beni::sys::mrb_gc_unregister(mrb.as_ptr(), exit.as_raw()) };
-    exit
-}
+/// An exit rooted on the instance's one VM.
+type Rooted = BoxValue<'static, Value>;
 
 /// The slot for the `break` or `return` a guest block left with. Each method
 /// holds its borrow only for its own body, so none outlives a write.
-pub(crate) struct HeldExit(InstanceCell<Option<Value>>);
+pub(crate) struct HeldExit(InstanceCell<Option<Rooted>>);
 
 impl HeldExit {
     /// Hold `exit` in place of whatever was held.
-    pub(crate) fn set(&self, mrb: &beni::Mrb, exit: Value) {
-        let _ = self.take(mrb);
-        root(mrb, exit);
+    pub(crate) fn set(&self, mrb: &'static Mrb, exit: Value) {
         // SAFETY: see type doc.
-        unsafe { *self.0.get() = Some(exit) };
+        unsafe { *self.0.get() = Some(BoxValue::new(mrb, exit)) };
     }
 
     /// Take the held exit.
-    pub(crate) fn take(&self, mrb: &beni::Mrb) -> Option<Value> {
+    pub(crate) fn take(&self) -> Option<Value> {
         // SAFETY: see type doc.
         let exit = unsafe { (*self.0.get()).take() }?;
-        Some(unroot(mrb, exit))
+        Some(*exit)
     }
 }
 
@@ -75,7 +64,7 @@ pub(crate) struct HeldRaises(InstanceCell<Raises>);
 struct Raises {
     /// How many yields the host sent, which numbers the next one.
     yields: u32,
-    held: VecDeque<(u32, Value)>,
+    held: VecDeque<(u32, Rooted)>,
 }
 
 impl HeldRaises {
@@ -90,28 +79,24 @@ impl HeldRaises {
     }
 
     /// Hold what the block of the yield `seq` raised.
-    pub(crate) fn hold(&self, mrb: &beni::Mrb, seq: u32, exception: Value) {
-        root(mrb, exception);
+    pub(crate) fn hold(&self, mrb: &'static Mrb, seq: u32, exception: Value) {
         // SAFETY: see type doc.
         let raises = unsafe { &mut *self.0.get() };
-        let oldest = (raises.held.len() == HELD_RAISES)
-            .then(|| raises.held.pop_front())
-            .flatten();
-        raises.held.push_back((seq, exception));
-        if let Some((_, spent)) = oldest {
-            unroot(mrb, spent);
+        if raises.held.len() == HELD_RAISES {
+            raises.held.pop_front();
         }
+        raises.held.push_back((seq, BoxValue::new(mrb, exception)));
     }
 
     /// Take what the block of the yield `seq` raised. A host that names no
     /// yield means the newest one it sent.
-    pub(crate) fn take(&self, mrb: &beni::Mrb, seq: Option<u32>) -> Option<Value> {
+    pub(crate) fn take(&self, seq: Option<u32>) -> Option<Value> {
         // SAFETY: see type doc.
         let raises = unsafe { &mut *self.0.get() };
         let seq = seq.unwrap_or(raises.yields.wrapping_sub(1));
         let at = raises.held.iter().position(|(held, _)| *held == seq)?;
         let (_, exception) = raises.held.remove(at)?;
-        Some(unroot(mrb, exception))
+        Some(*exception)
     }
 }
 
