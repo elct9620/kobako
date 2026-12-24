@@ -265,7 +265,7 @@ The reactor serves every invocation's sockets, and on Unix its host pipes, on on
 | starvation freedom | leftover work goes behind new events, and none is dropped |
 | forward progress | a bounded share for each socket or pipe, one waiter for each source |
 
-A closed connection returns once its peer takes it, or at the latest as its invocation ends. Until then it keeps its place among the invocation's connections.
+A closed connection returns once its peer takes it, or at the latest as its invocation ends. Until then it keeps its charge to the invocation's connections.
 
 ## GVL
 
