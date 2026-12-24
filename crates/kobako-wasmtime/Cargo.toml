@@ -60,7 +60,7 @@ wasmtime = { version = "51.0.0", default-features = false, features = [
 # from that binary whether it is a core module or a component. Both are the
 # versions wasmtime already builds.
 wat = "1.263.0"
-wasmparser = "0.263.0"
+wasmparser = "0.264.0"
 # wit-component wraps a core module built for preview1 in the preview1
 # adapter the provider carries, after wit-parser reads the `kobako:abi` world
 # such a toolchain leaves out, so the module loads as a component. The
