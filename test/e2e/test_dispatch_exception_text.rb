@@ -15,6 +15,11 @@ class TestE2EDispatchExceptionText < Minitest::Test
     def message = raise("nothing to say")
   end
 
+  # The same of an argument it refuses.
+  class MuteArgument < ArgumentError
+    def message = raise("nothing to say")
+  end
+
   PREFIX = "TestE2EDispatchExceptionText"
 
   # @behavior T-400
@@ -40,6 +45,14 @@ class TestE2EDispatchExceptionText < Minitest::Test
   def test_an_exception_whose_message_raises_arrives_as_its_class
     assert_equal "#{PREFIX}::Mute", raised_by { raise Mute },
                  "a service's exception whose message raises must reach the host named by its class"
+  end
+
+  # An ArgumentError answers with its message alone, so there the class is
+  # all a guest would read.
+  # @behavior T-400
+  def test_an_argument_error_whose_message_raises_arrives_as_its_class
+    assert_equal "#{PREFIX}::MuteArgument", raised_by { raise MuteArgument },
+                 "a service's ArgumentError whose message raises must reach the host named by its class"
   end
 
   private

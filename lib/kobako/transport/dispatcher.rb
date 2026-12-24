@@ -98,10 +98,12 @@ module Kobako
           type, message, seq = exits.fault_of(error)
           return fault(type, message, seq) if type && message
 
+          name = to_utf8(error.class.to_s)
+          message = message_of(error)
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }
-          return fault(bare.last, message_of(error).to_s) if bare
+          return fault(bare.last, message || name) if bare
 
-          fault("runtime", [to_utf8(error.class.to_s), message_of(error)].compact.join(": "))
+          fault("runtime", [name, message].compact.join(": "))
         end
 
         # What +error+ says, in UTF-8 before anything is joined to it, or nil
