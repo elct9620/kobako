@@ -3,7 +3,7 @@
 require "test_helper"
 
 # E2E — the Net::HTTP edges a script shares with CRuby, through the real Guest
-# Binary against peers the test holds: a body cut short, the verbs that take
+# Binary against peers the test holds: a body cut short, the methods that take
 # no block, the header setters, and where a session connects. Each expected
 # value is what CRuby 3.4's net/http answers for the same script.
 class TestE2ENetworkHttpEdges < Minitest::Test
@@ -43,7 +43,7 @@ class TestE2ENetworkHttpEdges < Minitest::Test
                  "and of a chunked body that closes early raise EOFError, as CRuby's ignore_eof reads each"
   end
 
-  VERBS = <<~RUBY
+  METHODS = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     chunks = []
     bodies = [http.delete("/") { |c| chunks << c }, http.options("/") { |c| chunks << c },
@@ -59,18 +59,18 @@ class TestE2ENetworkHttpEdges < Minitest::Test
     [bodies, chunks, inside, response.content_length, response.content_type, auth, unset, ssl]
   RUBY
 
-  VERBS_IN_CRUBY = [%w[hello hello hello], [], true, 5, "text/html", ["Basic dTpw"],
-                    "undefined method '+' for nil", "use_ssl value changed, but session already started"].freeze
+  METHODS_IN_CRUBY = [%w[hello hello hello], [], true, 5, "text/html", ["Basic dTpw"],
+                      "undefined method '+' for nil", "use_ssl value changed, but session already started"].freeze
 
   # @behavior NW-120
-  def test_net_http_verbs_and_setters_answer_as_crubys
+  def test_net_http_request_methods_and_setters_answer_as_crubys
     head = "HTTP/1.1 200 OK\r\ncontent-length: 5, 5\r\ncontent-type: text / html\r\n\r\nhello"
     with_repeating_peers(head, 4) do |port, seen, mock|
-      value = http_sandbox(port, network: mock).eval(format(VERBS, port:)).value
+      value = http_sandbox(port, network: mock).eval(format(METHODS, port:)).value
 
       depth = seen.pop.find { |line| line.downcase.start_with?("depth:") }&.split(": ", 2)&.last
 
-      assert_equal [VERBS_IN_CRUBY, "Infinity"], [value, depth],
+      assert_equal [METHODS_IN_CRUBY, "Infinity"], [value, depth],
                    "Net::HTTP#delete, #options, and #put must read their bodies whole, delete send Depth: Infinity, " \
                    "started? answer true inside a request, and the headers and setters answer as CRuby's"
     end
@@ -106,7 +106,7 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   RUBY
 
   # @behavior NW-198
-  def test_a_net_http_verb_names_the_count_it_takes
+  def test_a_net_http_request_method_names_the_count_it_takes
     value = http_sandbox(1).eval(format(ARITY, port: 1)).value
 
     assert_equal ["wrong number of arguments (given 4, expected 1..3)",

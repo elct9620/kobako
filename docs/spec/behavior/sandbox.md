@@ -3183,7 +3183,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | Fibers of one Thread each run a Sandbox, waiting for a guest thread or releasing the GVL to their guest |
 | Then | each run answers, or raises `Kobako::TrapError` naming the host's refusal before its guest starts. None keeps the Thread from the Fibers it waits on |
 
-## `S-318` A fork beside a run in line for a guest thread raises
+## `S-318` A fork beside a run queued for a guest thread raises
 
 | Attribute | Value |
 | --- | --- |

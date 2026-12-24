@@ -1531,7 +1531,7 @@ endpoint "api.example.com", port: 443
 | When | the script gets a body its `content-length` bounds, then one sent in chunks |
 | Then | the first answers what arrived, as CRuby's `ignore_eof` reads it. The chunked one raises `EOFError` |
 
-## `NW-120` A script's Net::HTTP verbs and setters answer as CRuby's
+## `NW-120` A script's Net::HTTP request methods and setters answer as CRuby's
 
 | Attribute | Value |
 | --- | --- |
@@ -2499,7 +2499,7 @@ endpoint "api.example.com", port: 443
 | When | it looks up a name no A-label spells. It looks up a name beneath the wildcard holding a backslash, a space, or a slash |
 | Then | each lookup is refused as `invalid-argument` before it reaches the resolver, as WASI calls a syntactically invalid domain name. A name is read as wasmtime-wasi reads a URL host |
 
-## `NW-198` A Net::HTTP verb given too many arguments names the count it takes
+## `NW-198` A Net::HTTP request method given too many arguments names the count it takes
 
 | Attribute | Value |
 | --- | --- |
@@ -3291,7 +3291,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | an `http` endpoint naming a peer, and a script prepending a module to `Net::HTTP` |
-| When | the script sends `request`, each verb, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
+| When | the script sends `request`, each request method, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
 | Then | each reaches the module's `request`. One outside a session reaches it unstarted, then through `start` started, as CRuby's does |
 
 ## `NW-262` A script's generic Net::HTTP request names its own method, as CRuby's
@@ -3320,7 +3320,7 @@ endpoint "api.example.com", port: 443
 | When | the script calls `send_request` for `PATCH` with data, then for `HEAD` and `PURGE` without |
 | Then | the server reads each method, path, and data. A `HEAD` answer's body is `nil`, as CRuby's `send_request` permits it none |
 
-## `NW-264` A script's Net::HTTP sends TRACE and the WebDAV verbs, as CRuby's
+## `NW-264` A script's Net::HTTP sends TRACE and the WebDAV methods, as CRuby's
 
 | Attribute | Value |
 | --- | --- |

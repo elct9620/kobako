@@ -42,10 +42,10 @@ class TestE2ENetworkHttpRequest < Minitest::Test
   def test_a_scripts_own_request_sees_every_request
     with_recording_peers(10) do |port, _seen, mock|
       value = http_sandbox(port, network: mock).eval(format(FUNNEL, port:)).value
-      outside = %w[GET GET HEAD POST PUT PATCH DELETE OPTIONS].flat_map { |verb| [[verb, false], :start, [verb, true]] }
+      outside = %w[GET GET HEAD POST PUT PATCH DELETE OPTIONS].flat_map { |name| [[name, false], :start, [name, true]] }
 
       assert_equal outside + [:start, :request_get, ["GET", true], :start, ["GET", true]], value,
-                   "a module prepended to Net::HTTP must see each verb and Net::HTTP.get reach request, one " \
+                   "a module prepended to Net::HTTP must see each method and Net::HTTP.get reach request, one " \
                    "outside a session twice through start, as CRuby's net/http calls them"
     end
   end

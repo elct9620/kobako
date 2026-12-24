@@ -194,7 +194,7 @@ what the scheduler raised.
 
 ### Waiting Fibers
 
-Off Windows, each run a `Fiber` waits on holds two descriptors, in line for a guest
+Off Windows, each run a `Fiber` waits on holds two descriptors, queued for a guest
 thread or on its guest. A process out of them refuses the next run, as § Host
 Limits says. A semaphore keeps the `Fiber`s past its limit waiting with none:
 
