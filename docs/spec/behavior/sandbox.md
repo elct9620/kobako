@@ -2326,7 +2326,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a fork stopped in a `_fork` hook prepended before the first Sandbox |
 | When | another Thread starts a run |
-| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps no other fork back, nor does one waiting behind it for a guest thread |
+| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps back no fork of another Thread. Nor does one waiting behind it for a guest thread |
 
 ## `S-250` A run waiting on a fork enters as that fork returns
 
