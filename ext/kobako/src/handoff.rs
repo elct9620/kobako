@@ -891,6 +891,10 @@ mod tests {
         Mailbox::new(Arc::new(Spinners::new()), &IDLE_WINDOW)
     }
 
+    /// How long the window of `open_window` spins: 10 microseconds, doubled
+    /// by each wait after the first.
+    const OPEN_FOR: Duration = Duration::from_micros(160);
+
     /// A window five waits met just after their spin opened.
     fn open_window() -> Window {
         (0..5).fold(Window::new(), |window, _| {
@@ -906,9 +910,7 @@ mod tests {
             assert!(mailbox.take_within(Duration::ZERO).is_none());
             (begun.elapsed(), IDLE_WINDOW.with(Cell::get))
         };
-        // The first wait also pays for what a thread sets up once.
-        given_up(Window::new());
-        let (unspun, window) = given_up(Window::new());
+        let (_, window) = given_up(Window::new());
         assert_eq!(
             window,
             Window::new(),
@@ -916,9 +918,9 @@ mod tests {
         );
         let (spun, window) = given_up(open_window());
         assert!(
-            spun >= unspun + Duration::from_micros(100),
-            "a wait whose last ones were met soon must spin before it gives up, \
-             and took {spun:?} where one that never spins took {unspun:?}"
+            spun >= OPEN_FOR,
+            "a wait whose last ones were met soon must spin for {OPEN_FOR:?} before it gives up, \
+             and took {spun:?}"
         );
         assert_ne!(
             window,
