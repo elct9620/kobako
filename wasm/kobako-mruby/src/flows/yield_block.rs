@@ -42,6 +42,10 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
     // current invocation, satisfying `from_mrb_unchecked`'s precondition; the
     // active VM behind `mrb` outlives the returned token.
     let kobako = unsafe { Kobako::from_mrb_unchecked(mrb) };
+    // Only bytes leave this yield, and an exit it holds is rooted, so what
+    // it allocated is the collector's again. The Call it runs in would
+    // otherwise keep every yield's garbage until its Service returned.
+    let _scope = mrb.arena_scope();
     // Re-entering a block means the Service continued past whatever the
     // last one raised, which is what rescuing it means. Cleared before the
     // arguments are read so a refusal there — which holds no exception of

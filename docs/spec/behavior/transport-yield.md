@@ -751,3 +751,15 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a service that rescues the trap of one yield, then the failure of another |
 | When | it raises the trap it rescued |
 | Then | the guest's call raises `Kobako::Transport::Error` with the trap's reason |
+
+## `T-401` A service yielding many times keeps no finished yield's memory
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-097` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service that yields over and over within one Call, rescuing whatever a yield raises |
+| When | the blocks together allocate more than `memory_limit` |
+| Then | the run goes on, as each finished yield's objects can be collected |
