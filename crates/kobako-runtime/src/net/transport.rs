@@ -259,13 +259,23 @@ impl AsyncRead for Transport {
 }
 
 impl AsyncWrite for Transport {
+    /// Queue what fits of `buf`. A peer that closed takes it as if sent and
+    /// leaves the failure to the read past what arrived, since hyper ends the
+    /// connection on a failed write with the response unread, where CRuby's
+    /// `Net::HTTP` reads it past an `EPIPE`.
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        let written = this.attempt(cx, || this.sock.sendmsg(buf));
+        let written = this.attempt(cx, || match this.sock.sendmsg(buf) {
+            Err(err @ (Errno::ConnectionReset | Errno::ConnectionAborted | Errno::BrokenPipe)) => {
+                this.sock.report_error(err);
+                Ok(buf.len())
+            }
+            written => written,
+        });
         this.unsent.store(written.is_pending(), Ordering::Release);
         written.map_err(to_io)
     }

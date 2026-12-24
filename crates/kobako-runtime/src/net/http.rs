@@ -3974,6 +3974,15 @@ mod tests {
             }
         }
 
+        /// Write until the body takes no more, its server reading none.
+        #[cfg(not(windows))]
+        fn write_some(&self) {
+            crate::sched::testing::wait_until("the body full", || {
+                self.exchange.poll_sending();
+                self.body.write(&[b'x'; 4096]) == Err(Errno::WouldBlock)
+            });
+        }
+
         /// Write the whole body, answering whether the host still holds some.
         fn write_whole(&mut self) -> bool {
             let mut left = Self::SIZE;
@@ -4048,6 +4057,64 @@ mod tests {
             Upload::SIZE,
             "a 1 MiB request body must reach its server whole while the response, past what the \
              host holds of it, waits for the guest to read any"
+        );
+    }
+
+    /// What a guest still writing its body reads of `response`, whose server
+    /// resets the connection behind it: the bytes, and how they ended; then
+    /// how its writes ended.
+    #[cfg(not(windows))]
+    fn read_past_a_reset(response: &[u8]) -> (Vec<u8>, Result<usize, Errno>, Errno) {
+        let mut upload = Upload::start();
+        upload.write_some();
+        upload.peer.write_all(response).unwrap();
+        socket2::SockRef::from(&upload.peer)
+            .set_linger(Some(Duration::ZERO))
+            .unwrap();
+        let Upload {
+            exchange,
+            body,
+            peer,
+            net: _net,
+            ..
+        } = upload;
+        drop(peer);
+        let mut wrote = Errno::WouldBlock;
+        crate::sched::testing::wait_until("the writes refused", || {
+            exchange.poll_sending();
+            wrote = body.write(&[b'x'; 4096]).err().unwrap_or(wrote.clone());
+            wrote != Errno::WouldBlock
+        });
+        let (mut read, mut buf) = (Vec::new(), [0; 64]);
+        loop {
+            match exchange.read(&mut buf) {
+                Ok(n) if n > 0 => read.extend_from_slice(&buf[..n]),
+                ended => return (read, ended, wrote),
+            }
+        }
+    }
+
+    // Windows discards what arrived once the peer resets.
+    // @behavior NW-298
+    #[cfg(not(windows))]
+    #[test]
+    fn a_response_ahead_of_a_reset_is_read_and_one_it_cut_short_fails() {
+        assert_eq!(
+            [
+                read_past_a_reset(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"),
+                read_past_a_reset(b"HTTP/1.1 200 OK\r\n\r\nok"),
+            ],
+            [
+                (b"ok".to_vec(), Ok(0), Errno::BrokenPipe),
+                (
+                    b"ok".to_vec(),
+                    Err(Errno::ConnectionReset),
+                    Errno::BrokenPipe
+                ),
+            ],
+            "a server that answers, then resets the connection with the request's body unread, \
+             must leave a sized response whole, end one no length bounds with ECONNRESET rather \
+             than as if whole, and refuse the rest of the body with EPIPE"
         );
     }
 
