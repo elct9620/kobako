@@ -240,6 +240,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | a run a Frontend opens as a process, and the host pipes its standard streams stand on | `Entry::Main`, `ChildPipes` |
 | a guest file an Engine opens over a host pipe | `filesystem::host_pipe_reader`, `filesystem::host_pipe_writer` |
 | the failure a Frontend's yield raises for a block the Guest Binary does not serve | `yielder::UNSUPPORTED_YIELD_MESSAGE` |
+| the refusal of a yield whose arguments pass the message cap | `yielder::refuse_oversized` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |
 | where a sampled run's tracepoints write | a `Recorder`, handed to `invoke` |
 | a Frontend's own tracepoint, as a callback into the Host App; forced when let go | `trace::Span` |
