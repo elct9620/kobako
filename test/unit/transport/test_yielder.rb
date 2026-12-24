@@ -19,9 +19,9 @@ class TestYielder < Minitest::Test
 
   # Build a Yielder whose guest re-entry always answers on +arm+ carrying
   # +value+ (the bound Handle unless overridden), in the +[arm, body,
-  # class]+ shape the ext's GuestYielder hands back.
+  # class, seq]+ shape the ext's GuestYielder hands back.
   def yielder_answering(arm, value: @handle)
-    reply = [arm, Kobako::Codec::Encoder.encode(value), nil]
+    reply = [arm, Kobako::Codec::Encoder.encode(value), nil, nil]
     Yielder.new(->(_args) { reply }, @table, Kobako::Transport::YieldExits.new)
   end
 

@@ -382,6 +382,9 @@ enum Behavior {
     /// Yield each positional argument to the guest block and return
     /// the array of block results.
     YieldEach,
+    /// Like `YieldEach`, but past any yield that fails, then failing as
+    /// the first that did.
+    YieldAll,
     /// Yield a string of this many bytes, made on the host, and return
     /// the block's result.
     YieldSized(usize),
@@ -412,6 +415,7 @@ fn parse_behavior(behavior: &Json, opaques: &mut Opaques) -> Result<Behavior, St
             Ok(Behavior::Raise(format!("RuntimeError: {message}")))
         }
         Some("yield_each") => Ok(Behavior::YieldEach),
+        Some("yield_all") => Ok(Behavior::YieldAll),
         Some("yield_sized") => behavior["size"]
             .as_u64()
             .and_then(|size| usize::try_from(size).ok())
@@ -503,6 +507,7 @@ impl ValueReceiver for AnswersFromScenario {
             Some(Behavior::Value(value)) => Ok(value.clone()),
             Some(Behavior::Raise(message)) => Err(Fault::new(FaultKind::Runtime, message.clone())),
             Some(Behavior::YieldEach) => yield_each(args, block),
+            Some(Behavior::YieldAll) => yield_all(args, block),
             Some(Behavior::YieldSized(size)) => {
                 let block = block.ok_or_else(no_block)?;
                 Ok(block.call_values(&[Value::Str("x".repeat(*size))])?)
@@ -574,6 +579,16 @@ fn yield_each(args: &[Value], block: Option<&mut Yielder<'_>>) -> Result<Value, 
         out.push(block.call_values(std::slice::from_ref(arg))?);
     }
     Ok(Value::Array(out))
+}
+
+fn yield_all(args: &[Value], block: Option<&mut Yielder<'_>>) -> Result<Value, Fault> {
+    let block = block.ok_or_else(no_block)?;
+    let answers: Vec<_> = args
+        .iter()
+        .map(|arg| block.call_values(std::slice::from_ref(arg)))
+        .collect();
+    let values: Result<Vec<Value>, _> = answers.into_iter().collect();
+    Ok(Value::Array(values?))
 }
 
 /// `late_bind` runs no guest, so it has no Execution and reports the empty

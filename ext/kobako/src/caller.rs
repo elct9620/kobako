@@ -14,8 +14,7 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_long};
 use std::panic::resume_unwind;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kobako_runtime::Delay;
@@ -60,16 +59,25 @@ where
     let scheduled = park::scheduler_takes_waits();
     let (guest, parker) = take_guest_thread(ruby, waiting_runs, scheduled)?;
     let parker = parker.map_or_else(|| run_parker(ruby, release && scheduled), Ok)?;
-    let run = run::Run::enter(ruby, waiting_runs, release && scheduled)?;
+    let caller = ruby.obj_wrap(RunCaller {
+        run: run::Run::new(ruby, release && scheduled),
+        unstarted: Mutex::new(Some((guest, parker))),
+        waiting: Mutex::new(None),
+    });
+    let returning = Returning(&caller);
+    caller.wait_for_forks(ruby, waiting_runs)?;
     let f = setup()?;
-    let (value, gvl) = serve(ruby, release, waiting_runs, &run, guest, parker, f)?;
+    let (value, gvl) = serve(ruby, release, waiting_runs, &caller, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
     // Ruby, where it would raise and be lost or panic; it is held as the run
     // holds any other, and raised again once the run settles.
     run::hold_interrupts();
     fork::tell_pitchfork_past_trust(ruby);
-    Ok((value, run.end(), gvl))
+    let held = caller.run.end();
+    drop(returning);
+    std::hint::black_box(caller);
+    Ok((value, held, gvl))
 }
 
 /// What the run the calling `Fiber` starts sleeps on. A host that refuses it
@@ -186,20 +194,22 @@ impl Drop for RunWaiter {
     }
 }
 
-/// Run `f` on `guest` carrying the run's task and serve it until it ends,
-/// sleeping on `parker` meanwhile. Each job it hands over runs here holding
-/// the GVL, in this frame, so what a callback raises or switches to never
-/// crosses the guest's frames. A host with no thread for the guest raises
-/// `TrapError`, the guest not started.
+/// Run `f` on the guest thread `caller` holds, carrying the run's task, and
+/// serve it until it ends, sleeping on the caller's parker meanwhile. Each job
+/// it hands over runs here holding the GVL, in this frame, so what a callback
+/// raises or switches to never crosses the guest's frames. A host with no
+/// thread for the guest raises `TrapError`, the guest not started.
 fn serve<R: Send + 'static>(
     ruby: &Ruby,
     release: bool,
     waiting_runs: &Arc<WaitingRuns>,
-    run: &run::Run,
-    guest: handoff::GuestThread,
-    parker: Arc<RubyParker>,
+    caller: &RunCaller,
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
+    let run = &caller.run;
+    let (guest, parker) = lock(&caller.unstarted)
+        .take()
+        .expect("a run starts its guest once");
     let slot = Arc::new(Mutex::new(None));
     let guest_slot = slot.clone();
     let mailboxes = handoff::start(
@@ -215,17 +225,9 @@ fn serve<R: Send + 'static>(
         },
     )
     .map_err(|err| errors::trap_err(ruby, format!("can't create Thread: {err}")))?;
-    let caller = ruby.obj_wrap(RunCaller {
-        mailboxes: mailboxes.clone(),
-        fiber: run::fiber_id(),
-        run: run.state().clone(),
-        served: AtomicBool::new(false),
-    });
     run.set_mailboxes(mailboxes.clone());
     let panic = sched::run_syscall(|| serve_mailboxes(&mailboxes));
     mailboxes.leave();
-    caller.served.store(true, Ordering::SeqCst);
-    std::hint::black_box(caller);
     if let Some(panic) = panic {
         resume_unwind(panic);
     }
@@ -236,35 +238,64 @@ fn serve<R: Send + 'static>(
     ))
 }
 
-/// A run's caller as Ruby's collector sees it. It stands on the caller's stack
-/// while the caller serves the run, so the collector frees it with a `Fiber` left
-/// suspended in a callback and never resumed, and the guest then goes on
-/// without its caller, every wait of it interrupted. It marks the Ruby objects
-/// the run pinned, so they go with it.
+/// A run's caller as Ruby's collector sees it, with all the run holds. It
+/// stands on the caller's stack from the run's start to its end, so the
+/// collector frees it with a `Fiber` left suspended in the run and never
+/// resumed, wherever a trap handler or a callback switched away, and the run
+/// ends without its caller. It marks the Ruby objects the run pinned, so they
+/// go with it.
 #[derive(TypedData)]
 #[magnus(class = "Kobako::RunCaller", free_immediately, mark, size)]
 struct RunCaller {
-    mailboxes: Arc<handoff::Mailboxes>,
-    fiber: run::FiberId,
-    run: Arc<run::RunState>,
-    served: AtomicBool,
+    run: run::Run,
+    /// The guest thread the run took and what its caller sleeps on, until its
+    /// guest starts.
+    unstarted: Mutex<Option<(handoff::GuestThread, Arc<RubyParker>)>>,
+    /// What counts the run among its Sandbox's waiting while it waits for a
+    /// fork.
+    waiting: Mutex<Option<WaitingRunGuard>>,
+}
+
+impl RunCaller {
+    /// Wait until no fork is under way, counted in `waiting_runs`, its
+    /// Sandbox's runs waiting, and raise what interrupts that wait. The GVL is
+    /// given up meanwhile.
+    fn wait_for_forks(
+        &self,
+        ruby: &Ruby,
+        waiting_runs: &Arc<WaitingRuns>,
+    ) -> Result<(), MagnusError> {
+        if !self.run.waits_for_forks() {
+            return Ok(());
+        }
+        *lock(&self.waiting) = Some(WaitingRunGuard::new(waiting_runs));
+        let waited = self.run.wait_for_forks(ruby);
+        lock(&self.waiting).take();
+        waited
+    }
+}
+
+/// Ends a run as its caller returns, by an error or a panic included, rather
+/// than once the collector comes to it.
+struct Returning<'a>(&'a RunCaller);
+
+impl Drop for Returning<'_> {
+    fn drop(&mut self) {
+        self.0.run.end();
+        lock(&self.0.unstarted).take();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl DataTypeFunctions for RunCaller {
     fn mark(&self, marker: &Marker) {
-        for pin in self.run.pins() {
+        for pin in self.run.state().pins() {
             // SAFETY: each is a live object the run pinned, unpinned only once
             // its holder lets it go.
             marker.mark(unsafe { Value::from_raw(pin) });
-        }
-    }
-}
-
-impl Drop for RunCaller {
-    fn drop(&mut self) {
-        if !self.served.load(Ordering::SeqCst) {
-            self.mailboxes.abandon();
-            run::forget(self.fiber, &self.mailboxes);
         }
     }
 }

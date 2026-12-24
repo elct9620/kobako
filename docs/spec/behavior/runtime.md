@@ -4159,7 +4159,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | another thread asks for it shared |
 | Then | that thread holds it at once |
 
-## `RT-421` A release with a reader first in line lets every waiting reader in
+## `RT-421` A release with a reader first in the queue lets every waiting reader in
 
 | Attribute | Value |
 | --- | --- |

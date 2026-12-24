@@ -14,10 +14,12 @@ class TestE2EUnconvertibleString < Minitest::Test
 
   # @behavior T-397
   def test_a_yield_argument_spells_none_of_its_bytes
-    assert_equal "Service yielded a value the block cannot receive: String cannot be converted to UTF-8",
-                 message_read_from(->(&block) { block.call(UNCONVERTIBLE) }),
-                 "the message a guest reads for a yielded String that cannot be converted to UTF-8 must be the " \
-                 "host's own wording, spelling none of its bytes"
+    [UNCONVERTIBLE, "s3cr3t\xFF"].each do |argument|
+      assert_equal "Service yielded a value the block cannot receive: String cannot be converted to UTF-8",
+                   message_read_from(->(&block) { block.call(argument) }),
+                   "the message a guest reads for a yielded String tagged #{argument.encoding} over bytes that " \
+                   "are not must be the host's own wording, spelling none of its bytes"
+    end
   end
 
   # @behavior CD-056
@@ -30,16 +32,36 @@ class TestE2EUnconvertibleString < Minitest::Test
 
   # @behavior CD-057
   def test_a_run_argument_raises_argument_error
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.preload(code: "Echo = ->(value) { value }", name: :Echo)
-    error = assert_raises(ArgumentError) { sandbox.run(:Echo, UNCONVERTIBLE) }
+    [UNCONVERTIBLE, "\xFF"].each do |argument|
+      error = assert_raises(ArgumentError) { marking_sandbox([]).run(:Echo, argument) }
 
-    assert_equal "a #run argument cannot cross the sandbox boundary: String cannot be converted to UTF-8",
-                 error.message,
-                 "Sandbox#run with a String that cannot be converted to UTF-8 must raise ArgumentError saying so"
+      assert_equal "a #run argument cannot cross the sandbox boundary: String cannot be converted to UTF-8",
+                   error.message,
+                   "Sandbox#run with a String tagged #{argument.encoding} over bytes that are not must raise " \
+                   "ArgumentError saying so"
+    end
+  end
+
+  # @behavior CD-057
+  def test_a_refused_run_argument_reaches_no_guest_code
+    ran = []
+    sandbox = marking_sandbox(ran)
+    assert_raises(ArgumentError) { sandbox.run(:Echo, UNCONVERTIBLE) }
+
+    assert_empty ran, "Sandbox#run refusing its argument must run no guest code, the preloaded code included"
+    sandbox.run(:Echo, "text")
+    refute_empty ran, "the same sandbox given text must run the guest code this test watches for"
   end
 
   private
+
+  # A sandbox whose preloaded code reports to +ran+ as it runs.
+  def marking_sandbox(ran)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    sandbox.bind("Probe::Ran", -> { (ran << true) && nil })
+    sandbox.preload(code: "Echo = ->(value) { Probe::Ran.call; value }", name: :Echo)
+    sandbox
+  end
 
   def message_read_from(service)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)

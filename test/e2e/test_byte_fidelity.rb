@@ -135,15 +135,25 @@ class TestE2EByteFidelity < Minitest::Test
   end
 
   # @behavior CD-049
-  def test_a_utf8_tagged_host_string_of_invalid_bytes_fails_the_invocation
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Probe::Bytes", -> { NON_UTF8.dup.force_encoding(Encoding::UTF_8) })
+  def test_a_utf8_tagged_host_string_of_invalid_bytes_is_the_services_failure
+    [NON_UTF8, [1, NON_UTF8], { "key" => NON_UTF8 }, { NON_UTF8 => 1 }].each do |answer|
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+      sandbox.bind("Probe::Bytes", -> { answer })
+      error = assert_raises(Kobako::ServiceError) { sandbox.eval("Probe::Bytes.call") }
 
-    assert_raises(Kobako::Transport::Error,
-                  "a UTF-8-tagged String whose bytes are not UTF-8 through a Service answer must " \
-                  "fail the invocation rather than deliver bytes the wire family forbids") do
-      sandbox.eval("Probe::Bytes.call")
+      assert_equal "Sandbox could not write the Service's answer: String cannot be converted to UTF-8", error.message,
+                   "a Service answering #{answer.inspect}, tagged UTF-8 over bytes that are not, must fail as the " \
+                   "Service's own failure, saying which value could not cross"
     end
+  end
+
+  # @behavior CD-058
+  def test_a_host_symbol_in_another_encoding_arrives_under_its_own_name
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    sandbox.bind("Probe::Name", -> { "sあ".encode(Encoding::UTF_16LE).to_sym })
+
+    assert_equal "sあ", sandbox.eval("Probe::Name.call.to_s").value,
+                 "a Symbol whose name is in UTF-16 through a Service answer must read as the same characters"
   end
 
   private

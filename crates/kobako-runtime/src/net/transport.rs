@@ -11,6 +11,7 @@ use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, Shutdown, SocketAddr};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, ready};
 use std::time::Instant;
@@ -48,6 +49,9 @@ pub struct Connector {
     /// When a connect opened, which its exchange's wait for the head starts
     /// from.
     pub(crate) connected_at: Arc<OnceLock<Instant>>,
+    /// Whether the connection holds bytes the host has not taken, which a
+    /// flush of the request's body waits for.
+    pub(crate) unsent: Arc<AtomicBool>,
     /// The queue its exchange's waiters sleep on, woken as the connect opens,
     /// so a wait bound by the connect's timeout takes the head's.
     pub(crate) wait: Option<Arc<WaitQueueHead>>,
@@ -89,6 +93,7 @@ impl Connector {
             charge,
             budget: budget.clone(),
             connected_at: Arc::default(),
+            unsent: Arc::default(),
             wait: None,
             poll_budget: Arc::default(),
         })
@@ -154,6 +159,7 @@ impl Connector {
             let connection = Transport {
                 sock,
                 poll_budget: self.poll_budget.clone(),
+                unsent: self.unsent.clone(),
             };
             match connection.wait_for_connect().await {
                 Ok(()) => {
@@ -196,6 +202,9 @@ impl fmt::Debug for Connector {
 pub struct Transport {
     sock: Arc<TcpSock>,
     poll_budget: Arc<PollBudget>,
+    /// Set while a write or a flush waits, so it reads as the last of them
+    /// left it: hyper flushes after each write it makes.
+    unsent: Arc<AtomicBool>,
 }
 
 impl Transport {
@@ -256,11 +265,24 @@ impl AsyncWrite for Transport {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        this.attempt(cx, || this.sock.sendmsg(buf)).map_err(to_io)
+        let written = this.attempt(cx, || this.sock.sendmsg(buf));
+        this.unsent.store(written.is_pending(), Ordering::Release);
+        written.map_err(to_io)
     }
 
-    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+    /// Wait until the host took every byte queued, which the socket's end
+    /// lets go of too.
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let flushed = this.attempt(cx, || {
+            if this.sock.is_drained() {
+                Ok(())
+            } else {
+                Err(Errno::WouldBlock)
+            }
+        });
+        this.unsent.store(flushed.is_pending(), Ordering::Release);
+        flushed.map_err(to_io)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {

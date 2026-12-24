@@ -1231,3 +1231,15 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | Given | a guest that did not implement running as a process |
 | When | a main request reaches it |
 | Then | it answers that it does not serve the operation |
+
+## `T-400` A Service's exception reaches the guest whatever its text is
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-140` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service raising an exception whose class name or message is not in UTF-8, or whose `message` itself raises |
+| When | the guest calls it |
+| Then | the call raises the Service's failure naming the class. It carries the message in UTF-8, or no message where asking for it raised |

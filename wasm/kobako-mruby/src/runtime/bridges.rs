@@ -116,11 +116,7 @@ fn forward_to_dispatch(
     // The block parks for the call's duration inside `dispatch`, so every
     // raise above this line — an unreadable symbol, a denied name, an
     // argument this schema cannot carry — long-jumps past no guard.
-    let answer = dispatch(message, block);
-    // Asked on every arm: a failure the Service rescued is spent, and one
-    // it did not is this answer's, whichever Call's block raised it.
-    let block_error = super::block_exit::BLOCK_RAISE.take(kobako.mrb());
-    match answer {
+    match dispatch(message, block) {
         // A dispatch return value the guest's codec cannot read raises in
         // the calling guest code.
         Ok(body) => match codec_slot::get().decode_reply_value(kobako, &body) {
@@ -130,24 +126,23 @@ fn forward_to_dispatch(
         // The fault arm is the normal path for a Service raising. The
         // envelope typed it, so there is nothing left to decode and no
         // codec to consult.
-        Err(DispatchError::Fault(fault)) => match (fault.kind, block_error) {
-            // The Service did not rescue what a block it ran raised, so
-            // the exception continues from where it was raised — the same
-            // thing it would do with no host in between. A `block` fault
-            // with nothing held is a peer reporting a failure this guest
-            // did not produce, which has no exception to continue and
-            // takes the ordinary path.
-            // The exception continues as itself rather than as a
-            // reconstruction; `exc` was held live by the GC root the take
-            // just released.
-            (FaultKind::Block, Some(exc)) => Err(beni::Error::Exception(exc)),
-            _ => Err(kobako.service_error(&fault)),
-        },
+        Err(DispatchError::Fault(fault)) => {
+            // The Service let go what a block it ran raised, so the
+            // exception continues from where it was raised — the same
+            // thing it would do with no host in between. It continues as
+            // itself rather than as a reconstruction. A `block` fault with
+            // nothing held under its yield has no exception to continue,
+            // as a refused block value, and takes the ordinary path.
+            let raised = (fault.kind == FaultKind::Block)
+                .then(|| super::block_exit::BLOCK_RAISES.take(fault.seq))
+                .flatten();
+            Err(raised.map_or_else(|| kobako.service_error(&fault), beni::Error::Exception))
+        }
         // A block's `break` or `return` unwound the Service, so the exit
         // continues from this call as it would through a plain method. A
         // break with nothing held is a peer reporting an exit this guest
         // did not take.
-        Err(DispatchError::Break) => match super::block_exit::BLOCK_EXIT.take(kobako.mrb()) {
+        Err(DispatchError::Break) => match super::block_exit::BLOCK_EXIT.take() {
             Some(exit) => Err(beni::Error::Exception(exit)),
             None => Err(kobako.transport_error(PROXY_DISPATCH_FAILED_MESSAGE)),
         },

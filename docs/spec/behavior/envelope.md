@@ -789,3 +789,28 @@ These rules let every other undefined value be a refusal. The extension point is
 | Given | a field or a count longer than the four bytes that prefix it can name |
 | When | it is written |
 | Then | the write is refused rather than naming a shorter length |
+
+## `WE-098` A block Fault names the yield whose block failed after its message
+
+| Attribute | Value |
+| --- | --- |
+| refines | `WE-041` |
+| relates | `WE-040` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fault of kind `block` carrying the number of a yield |
+| When | it is written |
+| Then | the bytes are the kind, then the message, then the number |
+
+## `WE-099` A block Fault naming no yield reads as naming none
+
+| Attribute | Value |
+| --- | --- |
+| refines | `WE-098` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fault of kind `block` that ends at its message |
+| When | it is read |
+| Then | it reads as a block failure without a number |

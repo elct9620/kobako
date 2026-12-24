@@ -126,7 +126,7 @@ The constant a Snippet defines for a Run to call.
 
 ### Run
 
-An Invocation that names an entrypoint already loaded in the guest, instead of supplying source to execute. In lower case, a run is any Invocation in progress, whichever Verb started it.
+An Invocation that names an entrypoint already loaded in the guest, instead of supplying source to execute. In lower case, a run is any Invocation, whichever Verb started it.
 
 ### Invocation
 

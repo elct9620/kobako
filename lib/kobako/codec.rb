@@ -3,7 +3,6 @@
 require_relative "codec/error"
 require_relative "codec/boundary"
 require_relative "codec/handle_walk"
-require_relative "codec/nesting"
 require_relative "codec/state"
 require_relative "codec/value_budget"
 require_relative "codec/ext_types"

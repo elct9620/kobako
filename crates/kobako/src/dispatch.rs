@@ -164,7 +164,7 @@ mod tests {
         fn yield_to_block(
             &mut self,
             _request: DowncallMessage,
-        ) -> Result<YieldReply, kobako_runtime::error::Trap> {
+        ) -> Result<kobako_runtime::yielder::YieldAnswer, kobako_runtime::error::Trap> {
             panic!("dispatch under test must not yield");
         }
     }

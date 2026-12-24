@@ -2,12 +2,10 @@
 
 require "test_helper"
 
-# E2E — how long a guest block's failure stays available to be
-# continued. The guest holds the exception
-# only until it learns whether the Service rescued it; once the Service
-# runs the block again or the dispatch answers, the failure is spent and
-# must not be handed to any later one. What an unrescued failure becomes
-# lives in test_yield_block_failure.rb.
+# E2E — a guest block's failure its Service rescued answers for no other
+# yield, so nothing the Service does next is mistaken for it. A failure let
+# go after later yields lives in test_yield_block_later.rb, and what an
+# unrescued one becomes in test_yield_block_failure.rb.
 class TestE2EYieldBlockSpent < Minitest::Test
   include E2eGuestHelper
 
@@ -55,8 +53,7 @@ class TestE2EYieldBlockSpent < Minitest::Test
 
   # The same block can fail twice in one dispatch. The second failure here
   # refused a value, so it holds no exception of its own — and the first
-  # one, which the Service rescued, is spent rather than available to
-  # answer it.
+  # one, which the Service rescued, does not answer in its place.
   SPENT_PROBE = <<~RUBY
     Probe::Twice.call do |n|
       n == 1 ? raise('the rescued one') : Object.new

@@ -80,8 +80,9 @@ sandbox.eval("Seq::Map.call([1, 2, 3]) { |x| x * 2 }").value # => [2, 4, 6]
 ```
 
 A `yield` that cannot complete raises at the service's call site, so the
-service may rescue it. Left unrescued, a `BlockError` hands the guest its own
-exception back. A `TrapError` for an oversized answer reaches the guest as
+service may rescue it. Left unrescued, or raised again after later yields, a
+`BlockError` hands the guest its own exception back. The bundled guest keeps the
+newest sixteen, and an older one fails the service call. A `TrapError` for an oversized answer reaches the guest as
 `Kobako::Transport::Error`, and the others fail the service call.
 
 | Class | Raised at `yield` when |

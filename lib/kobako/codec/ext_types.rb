@@ -41,8 +41,15 @@ module Kobako
       class << self
         private
 
+        # The packer writes an ext's payload as it stands, so a name in another
+        # encoding is converted here, as the packer converts a String.
         def pack_symbol(symbol)
-          symbol.name
+          name = symbol.name
+          return name if name.ascii_only? || name.encoding == Encoding::UTF_8
+
+          name.encode(Encoding::UTF_8)
+        rescue ::EncodingError
+          raise InvalidEncodingError, "Symbol cannot be converted to UTF-8"
         end
 
         def pack_handle(handle)

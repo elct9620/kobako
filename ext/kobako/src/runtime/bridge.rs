@@ -15,7 +15,7 @@ use magnus::{
 };
 
 use kobako_runtime::dispatch::{Answer, DispatchHandler, Exception};
-use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, Yielder, refuse_oversized};
+use kobako_runtime::yielder::{UNSUPPORTED_YIELD_MESSAGE, YieldAnswer, Yielder, refuse_oversized};
 use kobako_transport::envelope::{
     Call, CallReply, DowncallMessage, Fault, FaultKind, Target, YieldReply,
 };
@@ -140,7 +140,7 @@ impl GuestYielder {
     /// The arm is named here off the decoded Yield Reply, or off the refusal
     /// of arguments the block cannot receive, so the host `Transport::Yielder`
     /// decodes only a payload.
-    fn call(&self, args: RString) -> Result<(StaticSymbol, RString, Option<String>), MagnusError> {
+    fn call(&self, args: RString) -> Result<ReplyFields, MagnusError> {
         let ruby = Ruby::get().expect("Ruby handle unavailable in the block bridge");
         let innermost = self.open_frames.innermost().filter(|_| self.live.get());
         let Some(mut ptr) = innermost else {
@@ -158,7 +158,7 @@ impl GuestYielder {
         let request =
             DowncallMessage::yield_to(self.frame, |message| crate::append_to(args, message));
         if let Err(reason) = refuse_oversized(&request) {
-            return Ok((ruby.sym_new(ARM_REFUSED), ruby.str_new(&reason), None));
+            return Ok((ruby.sym_new(ARM_REFUSED), ruby.str_new(&reason), None, None));
         }
         // SAFETY: this frame is live, so the innermost frame — this one or
         // a later Call — is still on the Rust stack with its Yielder lent.
@@ -168,7 +168,7 @@ impl GuestYielder {
         // A block the run ended for what it holds raises that in the
         // yielding service, as Ruby passes a `throw` or an interrupt through
         // the frames between it and its target.
-        let reply = self
+        let YieldAnswer { reply, seq } = self
             .block_run
             .reenter(|mailboxes| {
                 crate::caller::run_on_guest_stack(mailboxes, || yielder.yield_to_block(request))
@@ -180,21 +180,32 @@ impl GuestYielder {
                 )
             })?;
         Ok(match reply {
-            YieldReply::Ok(body) => (ruby.sym_new(ARM_OK), ruby.str_from_slice(&body), None),
-            YieldReply::Break => (ruby.sym_new(ARM_BREAK), ruby.str_from_slice(&[]), None),
+            YieldReply::Ok(body) => (ruby.sym_new(ARM_OK), ruby.str_from_slice(&body), None, None),
+            YieldReply::Break => (
+                ruby.sym_new(ARM_BREAK),
+                ruby.str_from_slice(&[]),
+                None,
+                None,
+            ),
             YieldReply::Error(record) => (
                 ruby.sym_new(ARM_ERROR),
                 ruby.str_new(&record.message),
                 Some(record.name),
+                Some(seq),
             ),
             YieldReply::Unsupported(_) => (
                 ruby.sym_new(ARM_UNSUPPORTED),
                 ruby.str_new(UNSUPPORTED_YIELD_MESSAGE),
                 None,
+                None,
             ),
         })
     }
 }
+
+/// What a yield hands Ruby: the arm, its body, and for a block that failed
+/// the class it raised under and the yield it failed.
+type ReplyFields = (StaticSymbol, RString, Option<String>, Option<u32>);
 
 /// The Ruby-Proc bridge: a `DispatchHandler` backed by the per-invocation
 /// dispatch `Proc` handed to `Runtime#eval`, `#run`, or `#main` as a call argument.
@@ -203,33 +214,36 @@ impl GuestYielder {
 /// on the Ruby stack for the synchronous call; this struct holds an
 /// `Opaque` copy of the same handle.
 /// What the dispatch Proc answers: the arm, its body, the fault's category,
-/// and the exception behind a fault.
-type ProcAnswer = (Symbol, RString, Option<RString>, Option<magnus::Exception>);
+/// the yield a block's fault names, and the exception behind a fault.
+type ProcAnswer = (
+    Symbol,
+    RString,
+    Option<RString>,
+    Option<u32>,
+    Option<magnus::Exception>,
+);
 
 /// The Answer the Proc's arm names. The ok arm carries payload bytes the
-/// codec owns; the fault arm carries the Fault's own two fields, which the
+/// codec owns; the fault arm carries the Fault's own fields, which the
 /// envelope types — so Ruby names a category rather than encoding one —
 /// beside the exception behind it, which only the run's trace carries. A
 /// block exit carries nothing, since nothing of it crosses. An arm or
 /// category outside the closed set cannot come from the public API, so it
 /// fails the dispatch rather than degrading.
-fn answer_of(
-    ruby: &Ruby,
-    arm: Symbol,
-    body: RString,
-    kind: Option<RString>,
-    raised_exception: Option<magnus::Exception>,
-) -> Option<Answer> {
+fn answer_of(ruby: &Ruby, (arm, body, kind, seq, raised_exception): ProcAnswer) -> Option<Answer> {
     match arm.name().ok()?.as_ref() {
         ARM_OK => Some(Answer::new(CallReply::Ok(crate::copy_into(body)))),
         ARM_BREAK => Some(Answer::new(CallReply::Break)),
         ARM_FAULT => {
             let exception = super::exception_of(ruby, &MagnusError::from(raised_exception?))?;
             Some(Answer::with_exception(
-                CallReply::Fault(Fault::new(
-                    FaultKind::from_name(&kind?.to_string().ok()?)?,
-                    body.to_string().ok()?,
-                )),
+                CallReply::Fault(Fault {
+                    seq,
+                    ..Fault::new(
+                        FaultKind::from_name(&kind?.to_string().ok()?)?,
+                        body.to_string().ok()?,
+                    )
+                }),
                 exception,
             ))
         }
@@ -302,15 +316,14 @@ impl DispatchHandler for RubyDispatchHandler {
             // fault, so what escapes it was never the Service's: an interrupt
             // landing before the Proc's own rescue, or the host's own
             // exception. Either is held for the host.
-            let (arm, body, kind, exception) = match answer {
-                Ok(answer) => answer,
+            match answer {
+                Ok(answer) => answer_of(&ruby, answer).ok_or(None),
                 Err(error) => {
                     let exception = super::exception_of(&ruby, &error);
                     crate::run::keep(error);
-                    return Err(exception);
+                    Err(exception)
                 }
-            };
-            answer_of(&ruby, arm, body, kind, exception).ok_or(None)
+            }
         })
         .unwrap_or(Err(None))
     }

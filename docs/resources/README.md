@@ -231,7 +231,7 @@ A run starts under another in a callback, or on another Fiber of its Thread that
 
 ## Fork Gate
 
-A fork never waits for an invocation. It raises while any is in progress, or queued for a guest thread on the forking Thread, and a run waits only while a fork holds the gate.
+A fork never waits for an invocation. It raises while any is in progress, or while one on the forking Thread waits for a guest thread or another fork. A run waits only while a fork holds the gate.
 
 | Step | Rule |
 |---|---|
@@ -265,7 +265,7 @@ The reactor serves every invocation's sockets, and on Unix its host pipes, on on
 | starvation freedom | leftover work goes behind new events, and none is dropped |
 | forward progress | a bounded share for each socket or pipe, one waiter for each source |
 
-A closed connection returns once its peer takes it, or at the latest as its invocation ends. Until then it keeps its place among the invocation's connections.
+A closed connection returns once its peer takes it, or at the latest as its invocation ends. Until then it keeps its charge to the invocation's connections.
 
 ## GVL
 

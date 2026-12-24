@@ -6,68 +6,106 @@
 //! the exit the block took rather than a reconstruction of it, which is
 //! what the same frames would do with no Sandbox between them.
 //!
-//! A raise waits only while the Service may still rescue it. The wait ends
-//! the moment the guest runs again for any other reason:
-//! `crate::runtime::bridges` takes on every dispatch answer, whatever the
-//! arm, and `crate::flows::yield_block` clears on every re-entry, since a
-//! Service reaching a second yield continued past the first failure —
-//! which is what rescuing it means. Left behind past either point, a spent
-//! exception would be handed to a later failure that has none of its own,
-//! such as a refused block value.
+//! A Service may let a raise go long after it rescued it, having yielded
+//! again since, so a raise waits under the number of its yield and only an
+//! answer naming that number takes it. A failure with no exception of its
+//! own, such as a refused block value, finds nothing under its number and
+//! so is never answered with another's.
 //!
 //! A `break` or `return` cannot be rescued, only unwound through, so it
 //! waits for the break answer alone. A Service unwinding through its
 //! `ensure` may yield again; that block running to its end leaves the
 //! held exit in place, and one exiting again replaces it, as in Ruby.
+//!
+//! The mruby frame an exit left has already unwound by the time the host
+//! answers, so nothing else keeps it alive and each slot roots its own. One
+//! taken loses that root, and the caller either re-raises it, which roots it
+//! again through mruby's own exception slot, or drops it.
 
-use beni::Value;
-use beni::sys::AsRawValue;
+use std::collections::VecDeque;
+
+use beni::value::BoxValue;
+use beni::{Mrb, Value};
 
 use kobako_core::instance_cell::InstanceCell;
 
-/// The slot for the object a guest block left with. Each method holds its
-/// borrow only for its own body, so none outlives a write.
-pub(crate) struct HeldExit(InstanceCell<Option<Value>>);
+/// An exit rooted on the instance's one VM.
+type Rooted = BoxValue<'static, Value>;
+
+/// The slot for the `break` or `return` a guest block left with. Each method
+/// holds its borrow only for its own body, so none outlives a write.
+pub(crate) struct HeldExit(InstanceCell<Option<Rooted>>);
 
 impl HeldExit {
-    const fn new() -> Self {
-        Self(InstanceCell::new(None))
-    }
-
-    /// Hold `exit`, rooting it against GC: the mruby frame it left has
-    /// already unwound by the time the host answers, so nothing else keeps
-    /// it alive.
-    pub(crate) fn set(&self, mrb: &beni::Mrb, exit: Value) {
-        self.clear(mrb);
+    /// Hold `exit` in place of whatever was held.
+    pub(crate) fn set(&self, mrb: &'static Mrb, exit: Value) {
         // SAFETY: see type doc.
-        unsafe { *self.0.get() = Some(exit) };
-        // SAFETY: `exit` is live on this VM; the paired unregister runs in
-        // `take` or in the next `clear`.
-        unsafe { beni::sys::mrb_gc_register(mrb.as_ptr(), exit.as_raw()) };
+        unsafe { *self.0.get() = Some(BoxValue::new(mrb, exit)) };
     }
 
-    /// Release whatever is held, dropping its GC root.
-    pub(crate) fn clear(&self, mrb: &beni::Mrb) {
-        let _ = self.take(mrb);
-    }
-
-    /// Take the held exit, releasing its GC root. The caller either
-    /// re-raises it — which roots it again through mruby's own exception
-    /// slot — or drops it, having answered on an arm that does not continue
-    /// it.
-    pub(crate) fn take(&self, mrb: &beni::Mrb) -> Option<Value> {
+    /// Take the held exit.
+    pub(crate) fn take(&self) -> Option<Value> {
         // SAFETY: see type doc.
-        let value = unsafe { (*self.0.get()).take() }?;
-        // SAFETY: paired with the register in `set`.
-        unsafe { beni::sys::mrb_gc_unregister(mrb.as_ptr(), value.as_raw()) };
-        Some(value)
+        let exit = unsafe { (*self.0.get()).take() }?;
+        Some(*exit)
     }
 }
 
-/// The exception the most recent guest block raised, if it is still
-/// waiting for the answer that says whether the Service rescued it.
-pub(crate) static BLOCK_RAISE: HeldExit = HeldExit::new();
+/// How many raises wait at once, as many as JNI promises a native method
+/// local references. One past it lets the oldest go, so a Service yielding
+/// without end cannot fill the guest's memory with what it rescued.
+const HELD_RAISES: usize = 16;
+
+/// The exceptions guest blocks raised, each under its yield's number, oldest
+/// first. Each method holds its borrow only for its own body, so none
+/// outlives a write.
+pub(crate) struct HeldRaises(InstanceCell<Raises>);
+
+struct Raises {
+    /// How many yields the host sent, which numbers the next one.
+    yields: u32,
+    held: VecDeque<(u32, Rooted)>,
+}
+
+impl HeldRaises {
+    /// The number of the yield the host just sent, counted from `0` as the
+    /// host counts it. Every yield is counted, whether its block runs or not.
+    pub(crate) fn count_yield(&self) -> u32 {
+        // SAFETY: see type doc.
+        let raises = unsafe { &mut *self.0.get() };
+        let seq = raises.yields;
+        raises.yields = seq.wrapping_add(1);
+        seq
+    }
+
+    /// Hold what the block of the yield `seq` raised.
+    pub(crate) fn hold(&self, mrb: &'static Mrb, seq: u32, exception: Value) {
+        // SAFETY: see type doc.
+        let raises = unsafe { &mut *self.0.get() };
+        if raises.held.len() == HELD_RAISES {
+            raises.held.pop_front();
+        }
+        raises.held.push_back((seq, BoxValue::new(mrb, exception)));
+    }
+
+    /// Take what the block of the yield `seq` raised. A host that names no
+    /// yield means the newest one it sent.
+    pub(crate) fn take(&self, seq: Option<u32>) -> Option<Value> {
+        // SAFETY: see type doc.
+        let raises = unsafe { &mut *self.0.get() };
+        let seq = seq.unwrap_or(raises.yields.wrapping_sub(1));
+        let at = raises.held.iter().position(|(held, _)| *held == seq)?;
+        let (_, exception) = raises.held.remove(at)?;
+        Some(*exception)
+    }
+}
+
+/// What guest blocks raised, waiting for a Service to let one go.
+pub(crate) static BLOCK_RAISES: HeldRaises = HeldRaises(InstanceCell::new(Raises {
+    yields: 0,
+    held: VecDeque::new(),
+}));
 
 /// The `break` or `return` the most recent guest block left with, waiting
 /// for the Service it unwinds to answer.
-pub(crate) static BLOCK_EXIT: HeldExit = HeldExit::new();
+pub(crate) static BLOCK_EXIT: HeldExit = HeldExit(InstanceCell::new(None));

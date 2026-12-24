@@ -1029,7 +1029,7 @@ mod tests {
 
     // @behavior NW-088
     #[test]
-    fn a_socket_connected_again_keeps_its_place() {
+    fn a_socket_connected_again_keeps_its_charge() {
         let first = UdpSocket::bind("127.0.0.1:0").unwrap();
         let second = UdpSocket::bind("127.0.0.1:0").unwrap();
         let stack: Arc<dyn Stack> = Arc::new(HostInet);
@@ -1057,7 +1057,7 @@ mod tests {
                 first_heard.is_some() && first_heard == second_heard
             ),
             (Ok(()), Ok(()), true),
-            "a UDP socket's connect to a second peer under a cap of one must keep the place the \
+            "a UDP socket's connect to a second peer under a cap of one must keep the charge the \
              socket holds, not answer EAGAIN, and the second peer must hear from the port the \
              first heard"
         );

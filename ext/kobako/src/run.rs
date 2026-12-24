@@ -32,7 +32,6 @@ use magnus::{Error as MagnusError, Ruby, Value};
 use super::errors;
 use super::gvl;
 use super::handoff::{self, Mailboxes};
-use super::waiting::{WaitingRunGuard, WaitingRuns};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -50,8 +49,9 @@ struct Runs {
     queued_threads: Vec<rb_sys::VALUE>,
     /// The forks under way, each found no run in progress.
     forks: usize,
-    /// The outermost runs waiting for the forks under way to return.
-    fork_waiters: Vec<(FiberId, Arc<RunState>)>,
+    /// The outermost runs waiting for the forks under way to return, each with
+    /// the runs a trap handler starts on its `Fiber` meanwhile.
+    fork_waiters: HashMap<FiberId, Arc<RunState>>,
     /// Woken as the last fork under way returns.
     gate_wait: Arc<WaitQueueHead>,
 }
@@ -72,8 +72,23 @@ impl Runs {
         self.queued_threads.contains(&thread)
             || self
                 .fork_waiters
-                .iter()
-                .any(|(_, state)| state.thread == thread)
+                .values()
+                .any(|state| state.thread == thread)
+    }
+
+    /// The run on `fiber`, in progress or waiting for a fork under way.
+    fn on_fiber(&self, fiber: FiberId) -> Option<&Arc<RunState>> {
+        self.by_fiber
+            .get(&fiber)
+            .or_else(|| self.fork_waiters.get(&fiber))
+    }
+
+    /// A run on `thread`, in progress or waiting for a fork under way.
+    fn on_thread(&self, thread: rb_sys::VALUE) -> Option<&Arc<RunState>> {
+        self.by_fiber
+            .values()
+            .chain(self.fork_waiters.values())
+            .find(|state| state.thread == thread)
     }
 }
 
@@ -118,36 +133,6 @@ impl Drop for QueuedRunGuard {
 /// Run `f` on the runs in progress.
 fn with_runs<R>(f: impl FnOnce(&mut Runs) -> R) -> R {
     RUNS.with(|runs| f(runs.get_or_insert_with(Runs::default)))
-}
-
-/// Forget the run on `fiber`.
-fn remove(fiber: FiberId) {
-    with_runs(|runs| runs.by_fiber.remove(&fiber));
-}
-
-/// Wait, without the GVL, until the last fork under way enters the run on
-/// `fiber`. An interrupt ends the wait, and the run gives back its place,
-/// whether still waiting or entered as the interrupt came.
-fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
-    let entered = |table: Option<&mut PollTable>| {
-        with_runs(|runs| {
-            poll_wait(&runs.gate_wait, table);
-            runs.by_fiber.contains_key(&fiber).then_some(())
-        })
-    };
-    loop {
-        match gvl::restart_call(ruby, || do_poll(|| None, &entered)) {
-            Ok(Ok(Some(()))) => return Ok(()),
-            Ok(_) => {}
-            Err(interrupt) => {
-                with_runs(|runs| {
-                    runs.fork_waiters.retain(|(waiter, _)| *waiter != fiber);
-                    runs.by_fiber.remove(&fiber);
-                });
-                return Err(interrupt);
-            }
-        }
-    }
 }
 
 /// Hold new runs back for a fork, unless a run is in progress, which a forked
@@ -237,10 +222,6 @@ impl Activation {
 }
 
 impl RunState {
-    fn is_running(&self) -> bool {
-        !lock(&self.activations).is_empty()
-    }
-
     /// The innermost run in progress.
     fn innermost_activation(&self) -> Option<Arc<Activation>> {
         lock(&self.activations).last().cloned()
@@ -277,63 +258,73 @@ pub(super) struct Run {
     fiber: FiberId,
     state: Arc<RunState>,
     activation: Arc<Activation>,
-    finished: bool,
 }
 
 impl Run {
-    /// Enter a run on the calling `Fiber`: a nested one shares the run its
-    /// `Fiber` is in, an outermost one starts a run of its own. Locks know an
-    /// outermost one as the run another `Fiber` of the `Thread` has in progress,
-    /// as CRuby refuses a Mutex another `Fiber` of the `Thread` owns, unless
-    /// `scheduler_waits` says a `Fiber` scheduler takes the run's waits, as
-    /// CRuby leaves a Mutex wait to the scheduler.
+    /// A run on the calling `Fiber`: a nested one shares the run its `Fiber`
+    /// is in, or waits to enter as a trap handler starts one there, and an
+    /// outermost one starts a run of its own. Locks know an outermost one as
+    /// the run another `Fiber` of the `Thread` has, as CRuby refuses a Mutex
+    /// another `Fiber` of the `Thread` owns, unless `scheduler_waits` says a
+    /// `Fiber` scheduler takes the run's waits, as CRuby leaves a Mutex wait to
+    /// the scheduler.
     ///
-    /// An outermost run waits while a fork is under way, counted in
-    /// `waiting_runs`, its Sandbox's runs waiting, and raises what interrupts that
-    /// wait.
-    pub(super) fn enter(
-        ruby: &Ruby,
-        waiting_runs: &Arc<WaitingRuns>,
-        scheduler_waits: bool,
-    ) -> Result<Self, MagnusError> {
+    /// An outermost run is in progress at once, or waits while a fork is
+    /// under way, which `wait_for_forks` sees to.
+    pub(super) fn new(ruby: &Ruby, scheduler_waits: bool) -> Self {
         let fiber = fiber_id();
-        let state = match with_runs(|runs| runs.by_fiber.get(&fiber).cloned()) {
-            Some(state) => state,
-            None => {
-                let state = start(ruby, fiber, scheduler_waits);
-                let entered = with_runs(|runs| {
-                    if runs.forks == 0 {
-                        runs.by_fiber.insert(fiber, state.clone());
-                    } else {
-                        runs.fork_waiters.push((fiber, state.clone()));
-                    }
-                    runs.forks == 0
-                });
-                if !entered {
-                    let _waiting = WaitingRunGuard::new(waiting_runs);
-                    wait_for_forks(ruby, fiber)?;
-                }
-                state
-            }
-        };
-        // Only this `Fiber` pushes, so the task is made between the two
-        // guards, none of the run's locks held while it reads the owner.
-        let task = if state.is_running() {
+        let outer = with_runs(|runs| runs.on_fiber(fiber).cloned());
+        let is_nested = outer.is_some();
+        let state = outer.unwrap_or_else(|| start(ruby, fiber, scheduler_waits));
+        let task = if is_nested {
             Task::with_owner(&state.owner)
         } else {
             state.owner.clone()
         };
         let activation = Arc::new(Activation::new(task));
         lock(&state.activations).push(activation.clone());
-        Ok(Self {
+        if !is_nested {
+            with_runs(|runs| {
+                let entered = if runs.forks == 0 {
+                    &mut runs.by_fiber
+                } else {
+                    &mut runs.fork_waiters
+                };
+                entered.insert(fiber, state.clone());
+            });
+        }
+        Self {
             fiber,
             state,
             activation,
-            finished: false,
-        })
+        }
     }
 
-    pub(super) fn state(&self) -> &Arc<RunState> {
+    /// Whether the run waits for a fork under way to return.
+    pub(super) fn waits_for_forks(&self) -> bool {
+        with_runs(|runs| runs.fork_waiters.contains_key(&self.fiber))
+    }
+
+    /// Wait, without the GVL, until the last fork under way enters the run. An
+    /// interrupt ends the wait, and the run gives back its place as it ends,
+    /// whether still waiting or entered as the interrupt came. A run a trap
+    /// handler starts meanwhile enters with this one and ends first, so this
+    /// one is still in progress once the handler returns.
+    pub(super) fn wait_for_forks(&self, ruby: &Ruby) -> Result<(), MagnusError> {
+        let entered = |table: Option<&mut PollTable>| {
+            with_runs(|runs| {
+                poll_wait(&runs.gate_wait, table);
+                runs.by_fiber.contains_key(&self.fiber).then_some(())
+            })
+        };
+        loop {
+            if let Ok(Some(())) = gvl::restart_call(ruby, || do_poll(|| None, &entered))? {
+                return Ok(());
+            }
+        }
+    }
+
+    pub(super) fn state(&self) -> &RunState {
         &self.state
     }
 
@@ -354,34 +345,55 @@ impl Run {
         let _ = self.activation.mailboxes.set(mailboxes);
     }
 
-    /// End this run, handing back what it held for its caller to raise.
-    pub(super) fn end(mut self) -> Option<PendingError> {
-        self.finished = true;
+    /// End this run once, handing back what it held for its caller to raise.
+    /// Its `Fiber` is out of a run with the last one to end there.
+    pub(super) fn end(&self) -> Option<PendingError> {
+        let is_last = {
+            let mut activations = lock(&self.state.activations);
+            activations.retain(|activation| !Arc::ptr_eq(activation, &self.activation));
+            activations.is_empty()
+        };
+        if is_last {
+            with_runs(|runs| {
+                for registry in [&mut runs.by_fiber, &mut runs.fork_waiters] {
+                    if registry
+                        .get(&self.fiber)
+                        .is_some_and(|state| Arc::ptr_eq(state, &self.state))
+                    {
+                        registry.remove(&self.fiber);
+                    }
+                }
+            });
+        }
         self.activation.take()
+    }
+
+    /// End this run as the collector freed its caller, its `Fiber` suspended
+    /// in it: a guest that started goes on without its caller, every wait of
+    /// it interrupted, and is in progress until it ends. The `Fiber`'s address
+    /// is free for another run.
+    fn abandon(&self) {
+        if let Some(mailboxes) = self.activation.guest_mailboxes() {
+            mailboxes.abandon();
+            with_runs(|runs| runs.ending_mailboxes.push(mailboxes.clone()));
+        }
+        self.end();
     }
 }
 
 impl Drop for Run {
     fn drop(&mut self) {
-        if !self.finished {
-            self.activation.take();
-        }
-        let mut activations = lock(&self.state.activations);
-        activations.pop();
-        if activations.is_empty() {
-            drop(activations);
-            remove(self.fiber);
-        }
+        self.abandon();
     }
 }
 
 /// Start an outermost run on the calling `Fiber`. Unless a `Fiber` scheduler takes
-/// its waits, locks know it as a run another `Fiber` of the `Thread` has in
-/// progress: no such run goes on while this `Thread` waits.
+/// its waits, locks know it as a run another `Fiber` of the `Thread` has: no
+/// such run goes on while this `Thread` waits.
 fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
     let thread = ruby.thread_current().as_raw();
     let owner = (!scheduler_waits)
-        .then(|| run_by_thread(thread))
+        .then(|| with_runs(|runs| runs.on_thread(thread).cloned()))
         .flatten()
         .map_or_else(Task::default, |run| Task::with_owner(&run.owner));
     Arc::new(RunState {
@@ -393,38 +405,16 @@ fn start(ruby: &Ruby, fiber: FiberId, scheduler_waits: bool) -> Arc<RunState> {
 }
 
 /// Whether a run the calling `Fiber` starts now starts under another: nested
-/// in a callback of its own run, or beside a run another `Fiber` of the `Thread`
-/// has in progress while no `Fiber` scheduler takes this one's wait for a guest
-/// thread, as `scheduled` says. That run goes on only once this one returns.
+/// in a callback of its own run, in a trap handler as that run waits for a
+/// fork, or beside a run another `Fiber` of the `Thread` has while no `Fiber`
+/// scheduler takes this one's wait for a guest thread, as `scheduled` says.
+/// That run holds a guest thread and goes on only once this one returns.
 pub(super) fn starts_under_another(ruby: &Ruby, scheduled: bool) -> bool {
     let fiber = fiber_id();
-    with_runs(|runs| runs.by_fiber.contains_key(&fiber))
-        || (!scheduled && run_by_thread(ruby.thread_current().as_raw()).is_some())
-}
-
-/// A run another `Fiber` has in progress on `thread`.
-fn run_by_thread(thread: rb_sys::VALUE) -> Option<Arc<RunState>> {
-    let states: Vec<Arc<RunState>> = with_runs(|runs| {
-        runs.by_fiber
-            .values()
-            .filter(|state| state.thread == thread)
-            .cloned()
-            .collect()
-    });
-    states.into_iter().find(|state| state.is_running())
-}
-
-/// Keep the run `fiber` is in by the `mailboxes` it shares with its guest, as
-/// the collector freed the `Fiber` while it was suspended in a callback: the
-/// run stays in progress until that guest ends, and the `Fiber`'s address is
-/// free for another run.
-pub(super) fn forget(fiber: FiberId, mailboxes: &Arc<Mailboxes>) {
+    let thread = ruby.thread_current().as_raw();
     with_runs(|runs| {
-        runs.by_fiber.remove(&fiber);
-        if !mailboxes.has_ended() {
-            runs.ending_mailboxes.push(mailboxes.clone());
-        }
-    });
+        runs.on_fiber(fiber).is_some() || (!scheduled && runs.on_thread(thread).is_some())
+    })
 }
 
 /// A `Fiber` as a run knows it: the `Fiber` itself, pinned by the run it starts,

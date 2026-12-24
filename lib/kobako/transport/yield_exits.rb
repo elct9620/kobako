@@ -3,13 +3,14 @@
 module Kobako
   module Transport
     # The nonlocal exits by which the yields of one invocation leave a
-    # Service: a block exit unwinds it, and a failure is raised to it. Both are the invocation's rather than
-    # one Call's, since a Service may run a block stored from an earlier Call
-    # still open. They are never another invocation's: a Service may run a
-    # sandbox of its own while its block is open.
+    # Service: a block exit unwinds it, and a failure is raised to it. Both
+    # are the invocation's rather than one Call's, since a Service may run a
+    # block stored from an earlier Call still open. They are never another
+    # invocation's: a Service may run a sandbox of its own while its block is
+    # open.
     class YieldExits # :nodoc:
       def initialize
-        @block_error = nil
+        @block_errors = ObjectSpace::WeakMap.new
         @traps = ObjectSpace::WeakMap.new
       end
 
@@ -21,14 +22,14 @@ module Kobako
       # Unwind the Service to the innermost #catch_break of this invocation.
       def throw_break = throw(self)
 
-      # Only the newest BlockError is kept: a Service that rescued an earlier
-      # one and yielded again has already handled it.
-      def remember_block_error(error)
-        @block_error = error
+      # Every failure a yield raised is kept, as none becomes the Service's
+      # own by being rescued. A block's is kept with +seq+, the yield it
+      # failed, by which the guest finds the exception its block raised.
+      def remember_block_error(error, seq)
+        @block_errors[error] = seq
+        error
       end
 
-      # Every trap is kept, as none becomes the Service's own by being
-      # rescued.
       def remember_trap(error)
         @traps[error] = true
         error
@@ -48,10 +49,9 @@ module Kobako
       # failure is an exception the guest holds — a block value the guest
       # refused has a class to raise under and no object to continue.
       def fault_of(error)
-        return ["internal", error.message] if @traps.key?(error)
+        return ["internal", error.message, nil] if @traps.key?(error)
 
-        raised = @block_error
-        ["block", "#{raised.class_name}: #{raised.message}"] if raised && error.equal?(raised)
+        ["block", "#{error.class_name}: #{error.message}", @block_errors[error]] if @block_errors.key?(error)
       end
     end
   end

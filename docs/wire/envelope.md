@@ -192,6 +192,7 @@ A Fault is the host refusing or failing a Call. Every byte is kobako's, so it ri
 |-------|------|---------|
 | `kind` | `u8` | the failure category, below |
 | `message` | `bytes` | a UTF-8 description |
+| `seq` | `u32`, optional | on kind `block`, the Yield Call whose block failed |
 
 A Fault carries no backtrace, path, or object graph: a host backtrace names code the guest cannot see. A Panic and a Yield Reply error carry one because they flow untrusted to trusted.
 
@@ -210,6 +211,17 @@ The reserved kinds keep their meaning across releases.
 | `4` | `block` | the caller's block failed, unrescued |
 
 `undefined` covers every unresolved cause, so an opaque target discloses nothing about its methods. `argument` covers a call that will not bind and an `ArgumentError` the Service raised, which a Ruby caller cannot tell apart either. `internal` stays apart from `runtime` because a retry against a working host could succeed.
+
+### Failed Yield
+
+Both sides count the Invocation's Yield Calls from `0` as the host sends them, so `seq` names one without its Yield Reply carrying a number.
+
+| Guest | On a `block` Fault |
+|---|---|
+| keeps what its blocks raised | continues the exception of the yield `seq` names |
+| keeps none | may ignore `seq` |
+
+`seq` holds only what the guest can count itself. It tells the guest which of its own blocks' failures the Service let go, and nothing else about the host. A yield the host refuses before sending takes no number, so no gap shows it.
 
 ---
 

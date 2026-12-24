@@ -34,6 +34,20 @@ module ForkingChild
     end
   RUBY
 
+  # Beside PAUSING_HOOK: signals the main Thread once the run of +waiting+
+  # waits on the paused fork, and lets that fork go once the block answers,
+  # when the trap handler got as far as the script needs.
+  SIGNAL_THE_WAITING_THREAD = <<~RUBY
+    def signal_as_it_waits(waiting)
+      Thread.new do
+        ChildHandshake.wait_until("the run never waited on the fork") { waiting.stat(:waiting_runs) == 1 }
+        Process.kill("USR1", Process.pid)
+        ChildHandshake.wait_until("the handler never got there") { yield }
+        $resume << 1
+      end
+    end
+  RUBY
+
   PRELUDE = <<~RUBY.freeze
     require "kobako"
     require "stringio"

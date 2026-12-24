@@ -1489,7 +1489,7 @@ mod tests {
     #[test]
     fn a_socket_whose_connect_failed_answers_the_failure_then_connects_afresh() {
         let refused_at = SocketAddr::from(([127, 0, 0, 1], 1));
-        // One place, which the failed socket still holds, so connecting
+        // One charge, which the failed socket still holds, so connecting
         // afresh must reuse it rather than ask the full cap for another.
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
         let open_at = listener.local_addr().unwrap();
@@ -1501,7 +1501,7 @@ mod tests {
         let connect = || proto_connect(&net, &sock, open_at);
         let message = "a TCP socket's connect after its connect was refused must answer \
                        ECONNREFUSED and dial nothing, then connect afresh under a cap of one, on \
-                       the place it holds, with none of the failure left, as Linux disconnects a \
+                       the charge it holds, with none of the failure left, as Linux disconnects a \
                        failed socket";
         let tries = (connect(), connect());
         assert_eq!(tries, (Err(Errno::ConnectionRefused), Ok(())), "{message}");
@@ -1726,7 +1726,7 @@ mod tests {
             ),
             "a shutdown of a socket still connecting must answer success and leave it \
              unconnected with ECONNRESET pending, its poll showing ERR, so finishing the connect \
-             answers ECONNRESET once and then ENOTCONN, mark neither side, and keep its place \
+             answers ECONNRESET once and then ENOTCONN, mark neither side, and keep its charge \
              until released, as inet_shutdown disconnects a socket in TCP_SYN_SENT and \
              tcp_disconnect sets sk_err"
         );

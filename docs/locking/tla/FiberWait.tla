@@ -28,8 +28,8 @@ Waiting(w) == {f \in Fibers : c[f] = "wait" /\ how[f] = w}
 Piped == {f \in Fibers : how[f] = "pipe" /\ c[f] # "end"}
 \* The Thread runs a Fiber unless another sleeps the whole of it.
 Runs(f) == Waiting("keepsThread") \ {f} = {}
-\* A sleep to offload stands in line until a worker is free.
-Asks(w) == IF w = "offloaded" THEN "line" ELSE "wait"
+\* A sleep to offload is queued until a worker is free.
+Asks(w) == IF w = "offloaded" THEN "queued" ELSE "wait"
 
 Start(f) ==
   /\ c[f] = "start" /\ Runs(f) /\ UNCHANGED msg
@@ -39,7 +39,7 @@ Start(f) ==
               /\ how' = [how EXCEPT ![f] = w]
               /\ c' = [c EXCEPT ![f] = Asks(w)]
               /\ g' = [g EXCEPT ![f] = "work"]
-Offload(f) == /\ c[f] = "line" /\ Cardinality(Waiting("offloaded")) < Workers
+Offload(f) == /\ c[f] = "queued" /\ Cardinality(Waiting("offloaded")) < Workers
               /\ c' = [c EXCEPT ![f] = "wait"] /\ UNCHANGED <<g, msg, how>>
 Serve(f) ==
   /\ c[f] = "wait" /\ msg[f] # "none" /\ Runs(f) /\ UNCHANGED how

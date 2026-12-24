@@ -18,30 +18,30 @@ EXTENDS Sequences
 CONSTANT Breaks
 Tasks == {"v", "a", "b"}
 
-VARIABLES st, line, handed
-vars == <<st, line, handed>>
+VARIABLES st, queue, handed
+vars == <<st, queue, handed>>
 
 Free == \A t \in Tasks : st[t] # "hold"
-Init == st = [t \in Tasks |-> "idle"] /\ line = <<>> /\ handed = "none"
+Init == st = [t \in Tasks |-> "idle"] /\ queue = <<>> /\ handed = "none"
 Ask(t) == /\ st[t] = "idle"
-          /\ st' = [st EXCEPT ![t] = "wait"] /\ line' = Append(line, t)
+          /\ st' = [st EXCEPT ![t] = "wait"] /\ queue' = Append(queue, t)
           /\ UNCHANGED handed
-Expire == /\ Breaks # "noHandoff" /\ handed = "none" /\ line # <<>>
-          /\ handed' = Head(line) /\ UNCHANGED <<st, line>>
+Expire == /\ Breaks # "noHandoff" /\ handed = "none" /\ queue # <<>>
+          /\ handed' = Head(queue) /\ UNCHANGED <<st, queue>>
 Take(t) == /\ st[t] = "wait" /\ Free /\ handed \in {"none", t}
            /\ st' = [st EXCEPT ![t] = "hold"]
-           /\ line' = SelectSeq(line, LAMBDA x : x # t)
+           /\ queue' = SelectSeq(queue, LAMBDA x : x # t)
            /\ handed' = "none"
 Leave(t) == /\ t # "v" /\ st[t] = "wait"
             /\ st' = [st EXCEPT ![t] = "gone"]
-            /\ line' = SelectSeq(line, LAMBDA x : x # t)
+            /\ queue' = SelectSeq(queue, LAMBDA x : x # t)
             /\ handed' = IF handed = t /\ Breaks # "keptOnLeave" THEN "none" ELSE handed
 Signal(t) == /\ Breaks = "losesPlace" /\ st[t] = "wait"
-             /\ line' = Append(SelectSeq(line, LAMBDA x : x # t), t)
+             /\ queue' = Append(SelectSeq(queue, LAMBDA x : x # t), t)
              /\ handed' = IF handed = t THEN "none" ELSE handed
              /\ UNCHANGED st
 Release(t) == /\ st[t] = "hold" /\ ~(Breaks = "endless" /\ t # "v")
-              /\ st' = [st EXCEPT ![t] = "idle"] /\ UNCHANGED <<line, handed>>
+              /\ st' = [st EXCEPT ![t] = "idle"] /\ UNCHANGED <<queue, handed>>
 Next == Expire \/ \E t \in Tasks : Ask(t) \/ Take(t) \/ Leave(t) \/ Signal(t) \/ Release(t)
 Spec == /\ Init /\ [][Next]_vars /\ WF_vars(Expire) /\ WF_vars(Ask("v"))
         /\ \A t \in Tasks : WF_vars(Take(t)) /\ WF_vars(Release(t))
