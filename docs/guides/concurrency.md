@@ -306,7 +306,7 @@ Pitchfork forks from another worker.
 | a `fork(2)` another C extension makes | it skips the check; make it while no run is in progress |
 | a `_fork` hook prepended after the first sandbox that stops a service | it runs before the check; restart the service in `ensure` |
 | a `_fork` hook prepended before the first sandbox that awaits a run | that run waits for the fork, which waits for it |
-| a trap handler that awaits a run while a fork is under way | the same |
+| a trap handler that awaits a run on the `Thread` whose fork is under way | the same |
 | a `Fiber` left suspended in a run | every fork raises until the `Fiber` is collected and its guest ends |
 | `Thread`s forking so often their forks always overlap | a starting run waits until they stop |
 

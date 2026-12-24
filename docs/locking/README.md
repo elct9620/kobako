@@ -386,10 +386,12 @@ The one wait left is a run entering while a fork is under way. These rules keep 
 |---|---|
 | the last fork to open enters every waiting run in that step | the next fork finds them in progress |
 | a run is in progress until its guest ends | a collected caller's guest holds its locks until then |
+| runs on one Fiber share its place, held until the last ends | a trap handler's run leaves the waiting one its place |
+| a run starting under a waiting one never queues for a guest thread | the waiting one holds a thread until the handler returns |
 | a `_fork` hook inside the gate never waits for a run | that run waits on the gate; the Host App's boundary |
 | the child opens nothing | its run registry is process-local |
 
-`ForkGate.tla` checks the gate with each rule in place. `ForkGateWaits`, `ForkGateCheckApart`, and `ForkGateCollectedEarly` each take one rule away, and `ForkGateHookWaits` reaches the boundary.
+`ForkGate.tla` checks the gate with each rule in place. `ForkGateWaits`, `ForkGateCheckApart`, and `ForkGateCollectedEarly` each take one rule away, and `ForkGateHookWaits` reaches the boundary. `ForkGateHandler.tla` checks one Fiber's place beside a trap handler, and its three variants each take a rule away.
 
 #### Forked Resources
 
@@ -397,7 +399,7 @@ A process lends its runs what it takes back: a guest thread, a pipe to wait on, 
 
 | Rule | Without it |
 |---|---|
-| only the process that lent a thing takes it back | the child's collector keeps its parent's pipe, or waits on its parent's line |
+| only the process that lent a thing takes it back | the child's collector keeps its parent's pipe, or waits on its parent's queue |
 | a run queued for a guest thread refuses its Thread a fork | another Fiber of the forking Thread waits in the child for a thread left behind |
 | a run waiting for a fork refuses its Thread another | the run waits in the child for a fork left behind |
 
@@ -405,12 +407,13 @@ A process lends its runs what it takes back: a guest thread, a pipe to wait on, 
 
 #### Collected Callers
 
-A run's caller never returns when its Fiber is left suspended in a callback, or a longjmp passes over its frame.
+A run's caller never returns when its Fiber is left suspended in a callback or in a trap handler, or a longjmp passes over its frame.
 
 | Step | What happens |
 |---|---|
 | nothing reaches the caller any more | the object it kept on its stack, `RunCaller`, goes too |
-| the collector frees `RunCaller` | the guest is interrupted, and its calls into Ruby answer nothing |
+| the collector frees `RunCaller` before the guest started | its place at the gate, its count, and its guest thread are given back |
+| it frees one whose guest runs | the guest is interrupted, and its calls into Ruby answer nothing |
 | the guest ends | its locks go, and the run is no longer in progress |
 
 `RunCaller` marks the Ruby objects the run pinned rather than rooting them, so none of them keeps the Fiber alive.
@@ -440,6 +443,10 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateCheckApart` | the same with the check and the close apart | deadlock |
 | `ForkGateCollectedEarly` | a collected run counted out before its guest ends | deadlock |
 | `ForkGateHookWaits` | a `_fork` hook inside the gate waiting for a run | deadlock |
+| `ForkGateHandler` | a trap handler running or leaving, as its Fiber's run waits for a fork | ok |
+| `ForkGateHandlerOnePlace` | the same with the first run to end taking the Fiber's place | deadlock |
+| `ForkGateHandlerQueues` | the same with the handler's run queueing for a guest thread | deadlock |
+| `ForkGateHandlerKeeps` | the same with a collected run keeping its place | violated |
 | `ForkInherit` | a child's copy of what its parent lent a run | ok |
 | `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |
 | `ForkInheritInLine` | the same with a fork beside its own Thread's queued run | violated |
@@ -454,7 +461,7 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `FiberWaitKeepsThread` | the same with that caller sleeping the whole Thread | deadlock |
 | `FiberWaitOneWorker` | the same with both sleeping on a scheduler's one worker | deadlock |
 
-`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla` and `ForkInherit.tla` stand apart too, as they model runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, `Park.tla` as it models one wait, and `FiberWait.tla` as it models one Thread's Fibers.
+`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla`, `ForkGateHandler.tla`, and `ForkInherit.tla` stand apart too, as they model runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, `Park.tla` as it models one wait, and `FiberWait.tla` as it models one Thread's Fibers.
 
 ### Model Checks
 

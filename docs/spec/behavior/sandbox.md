@@ -83,6 +83,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_descriptors.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
+- `test/e2e/sandbox/test_run_beside_a_fork_wait.rb`
 - `test/e2e/test_execution.rb`
 - `test/e2e/test_outcome_values.rb`
 - `test/e2e/test_canonical_boot.rb`
@@ -3233,3 +3234,42 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Thread whose run waits for another Thread's fork to return |
 | When | a trap handler on that Thread forks |
 | Then | the fork raises `RuntimeError` and no child starts. The run would wait in the child for a fork that stayed behind. The run answers once the first fork returns, and a fork after it goes on |
+
+## `S-322` A run a trap handler starts leaves the run waiting on a fork its place
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-249` |
+| relates | `S-321` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose run waits for another Thread's fork to return |
+| When | a trap handler on that Thread starts a run, which answers or is stopped as it waits |
+| Then | the waiting run answers once the fork returns, and a fork after both goes on |
+
+## `S-323` A trap handler's run with no guest thread left raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-322` |
+| relates | `S-292` |
+
+| Step | Statement |
+| --- | --- |
+| Given | runs waiting for a fork that hold every guest thread |
+| When | a trap handler on the Thread of one starts a run |
+| Then | it raises `TrapError`, as the run it interrupts keeps its thread until the handler returns. The waiting runs answer once the fork returns |
+
+## `S-324` A Fiber collected as its run waits for a fork gives back what it holds
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-249` |
+| relates | `S-226`, `S-293` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber whose run waits for a fork, suspended by a trap handler that switches away for good |
+| When | the fork returns and the collector frees the Fiber |
+| Then | the Sandbox counts that run waiting no more. Its guest thread carries a later run, and a later fork goes on |
