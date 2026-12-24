@@ -2064,6 +2064,92 @@ mod tests {
         );
     }
 
+    /// Answers no name, so a request to one never connects and nothing on the
+    /// host wakes it.
+    struct AnswersNoName;
+
+    impl net::Resolver for AnswersNoName {
+        fn resolve(&self, _name: &str) -> net::Resolving {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// What the future of a request that never connects answers, once its
+    /// connect timeout closed the stream of a body the guest keeps full,
+    /// waiting each time by `wait`.
+    fn error_after_body_waits(
+        wait: impl Fn(&mut Invocation, Resource<OutputStream>) -> wasmtime::Result<()>,
+    ) -> Option<ErrorCode> {
+        let mut guest = Invocation::hermetic(
+            Some(vec![egress::Endpoint::new("held.test", 80).unwrap()]),
+            |config| config.resolver = Arc::new(AnswersNoName),
+        );
+        let future = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let request = greeting_request(&mut guest, "held.test")?;
+            let body = guest
+                .body(again(&request))?
+                .expect("the body is handed out once");
+            let output = HostOutgoingBody::write(&mut guest, again(&body))?
+                .expect("the stream is handed out once");
+            let options = HostRequestOptions::new(&mut guest)?;
+            guest
+                .set_connect_timeout(again(&options), Some(100_000_000))?
+                .expect("a connect timeout is taken");
+            let future = guest
+                .handle(request, Some(options))
+                .into_answer()?
+                .expect("an endpoint names the authority");
+            loop {
+                match guest.check_write(again(&output)).into_answer()? {
+                    Ok(0) => wait(&mut guest, again(&output))?,
+                    Ok(permit) => {
+                        let filler = vec![b'x'; usize::try_from(permit).expect("a permit fits")];
+                        let _ = HostOutputStream::write(&mut guest, again(&output), filler)
+                            .into_answer()?;
+                    }
+                    // A wait the run's deadline woke finds the timeout passed
+                    // too, so only a run still within its own ended by it.
+                    Err(_) => {
+                        crate::trap::trap_if_fatal()?;
+                        return Ok::<_, wasmtime::Error>(future);
+                    }
+                }
+            }
+        })
+        .expect("a wait to write a body must end at its request's timeout, not the run's deadline");
+        settled_error(&mut guest, &future)
+    }
+
+    // @behavior NW-295
+    #[test]
+    fn a_wait_to_write_a_body_ends_at_its_requests_timeout() {
+        let errors = [
+            error_after_body_waits(|guest, output| {
+                let ready = HostOutputStream::subscribe(guest, output)?;
+                guest.block(again(&ready))?;
+                HostPollable::drop(guest, ready)
+            }),
+            error_after_body_waits(|guest, output| {
+                guest
+                    .blocking_write_and_flush(output, b"x".to_vec())
+                    .into_answer()
+                    .map(drop)
+            }),
+            error_after_body_waits(|guest, output| {
+                guest.blocking_flush(output).into_answer().map(drop)
+            }),
+        ];
+        assert!(
+            errors
+                .iter()
+                .all(|error| matches!(error, Some(ErrorCode::ConnectionTimeout))),
+            "an outgoing-body kept full for a request that never connects must close at the \
+             connect timeout, whether the guest waits by pollable.block, \
+             blocking-write-and-flush, or blocking-flush, and its future must answer \
+             connection-timeout; got {errors:?}"
+        );
+    }
+
     // @behavior NW-231
     #[test]
     fn a_blocking_flush_whose_body_closes_as_it_waits_answers_success() {

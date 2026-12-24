@@ -234,6 +234,15 @@ impl Stream {
         }
     }
 
+    /// When a wait to write ends by itself, as a request's timeout ends its
+    /// body's.
+    fn write_due(&self) -> Option<Instant> {
+        match self {
+            Stream::RequestBody(body, _) => body.deadline(),
+            Stream::Socket(_) | Stream::At(..) | Stream::File(_) => None,
+        }
+    }
+
     /// What a poll finds, registering on `table` for a poll that will sleep.
     pub(crate) fn poll(&self, table: Option<&mut PollTable>) -> PollMask {
         self.lock().poll(table)
@@ -404,6 +413,7 @@ impl Pollable {
         match self {
             Pollable::Clock { at } => Some(*at),
             Pollable::Exchange(_, exchange) => exchange.deadline(),
+            Pollable::Output(stream, ..) => stream.write_due(),
             _ => None,
         }
     }
@@ -486,10 +496,12 @@ impl Invocation {
             .push_child(Pollable::File(file, mask), parent)
     }
 
-    /// Wait until `stream`'s poll finds `mask`, or an error or a hang-up.
-    fn wait_on(&self, stream: &Stream, mask: PollMask) -> wasmtime::Result<()> {
-        let pollable = Pollable::File(stream.shared_file(), mask);
-        self.wait_for(|| None, |table| pollable.is_ready(table).then_some(()))
+    /// Wait until `stream` takes a write, or fails or hangs up.
+    fn wait_for_room(&self, stream: &Stream) -> wasmtime::Result<()> {
+        self.wait_for(
+            || stream.write_due(),
+            |table| stream.poll(table).is_ready_for(PollMask::OUT).then_some(()),
+        )
     }
 
     /// Wait until what was written to `stream` has left, or it fails or hangs
@@ -498,7 +510,7 @@ impl Invocation {
     /// after each chunk it sends.
     fn drain(&self, stream: &Stream) -> Result<(), StreamError> {
         self.wait_for(
-            || None,
+            || stream.write_due(),
             |table| {
                 let ended = stream.poll(table).is_ready_for(PollMask::ERR);
                 (ended || stream.is_drained()).then_some(())
@@ -526,7 +538,7 @@ impl Invocation {
             let stream = host.table_mut().get(this)?.stream.clone();
             let mut rest = contents;
             loop {
-                host.wait_on(&stream, PollMask::OUT)?;
+                host.wait_for_room(&stream)?;
                 match stream.write(rest) {
                     Ok(0) if !rest.is_empty() => return Err(took_none().into()),
                     Ok(n) => rest = &rest[n..],

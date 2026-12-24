@@ -64,6 +64,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_exhausted_host.rb`
 - `test/e2e/test_network_http.rb`
 - `test/e2e/test_network_http_body_failure.rb`
+- `test/e2e/test_network_http_body_timeout.rb`
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
@@ -3707,3 +3708,16 @@ endpoint "api.example.com", port: 443
 | Given | a request body holding bytes the guest wrote |
 | When | the guest drops the request, `handle` refuses it, or no server takes its connection |
 | Then | the host keeps none of the bytes. A flush returns at once, and the next `check-write` answers closed |
+
+## `NW-295` A request's timeouts end a wait to write its body
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-205` |
+| relates | `NW-068`, `NW-238`, `NW-294` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose connect never opens, or whose server reads nothing |
+| When | the guest waits to write a body past the connect's or the head's timeout |
+| Then | the stream closes, and the response answers that timeout. A script's `Net::HTTP` raises `Net::OpenTimeout` or `Net::ReadTimeout`, as for a short body. Once the head arrived, no timeout of the request ends a write |
