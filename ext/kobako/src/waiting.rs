@@ -18,7 +18,7 @@ impl WaitingRuns {
     }
 }
 
-/// One of them, counted until it drops.
+/// One waiting run, counted until it drops.
 pub(crate) struct WaitingRun(Loan<Arc<WaitingRuns>>);
 
 impl WaitingRun {
