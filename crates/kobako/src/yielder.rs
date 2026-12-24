@@ -114,7 +114,9 @@ impl From<YieldError> for Fault {
 pub struct Yielder<'y> {
     raw: &'y mut dyn RawYielder,
     broken: bool,
-    trap: Option<(Trap, Fault)>,
+    /// Every trap a yield failed with, beside the fault a receiver
+    /// propagates it as: rescuing one does not make it the receiver's own.
+    traps: Vec<(Trap, Fault)>,
 }
 
 impl<'y> Yielder<'y> {
@@ -122,7 +124,7 @@ impl<'y> Yielder<'y> {
         Yielder {
             raw,
             broken: false,
-            trap: None,
+            traps: Vec::new(),
         }
     }
 
@@ -153,7 +155,10 @@ impl<'y> Yielder<'y> {
         refuse_oversized(&request).map_err(YieldError::Refused)?;
         let reply = self.raw.yield_to_block(request).map_err(|trap| {
             let error = YieldError::Aborted(trap.to_string());
-            self.trap = Some((trap, Fault::from(error.clone())));
+            let fault = Fault::from(error.clone());
+            if self.trap_of(&fault).is_none() {
+                self.traps.push((trap, fault));
+            }
             error
         })?;
         match reply {
@@ -182,8 +187,9 @@ impl<'y> Yielder<'y> {
     /// receiver propagated it; read by the dispatch frame once the receiver
     /// returns.
     pub(crate) fn trap_of(&self, fault: &Fault) -> Option<&Trap> {
-        let (trap, failure) = self.trap.as_ref()?;
-        (failure == fault).then_some(trap)
+        self.traps
+            .iter()
+            .find_map(|(trap, failure)| (failure == fault).then_some(trap))
     }
 }
 
@@ -329,6 +335,25 @@ mod tests {
         assert!(
             matches!(block.call_payload(&[]), Err(YieldError::Aborted(_))),
             "a guest that trapped mid-block must abort the yield rather than answer it"
+        );
+    }
+
+    // @behavior T-399
+    #[test]
+    fn a_trap_a_receiver_rescued_is_still_known_after_another_yield_failed() {
+        let mut raw = RepliesFromScript::new(vec![
+            Err(Trap::Timeout("first".into())),
+            Err(Trap::Timeout("second".into())),
+        ]);
+        let mut block = Yielder::new(&mut raw);
+        let first = Fault::from(block.call_payload(&[]).unwrap_err());
+        let second = Fault::from(block.call_payload(&[]).unwrap_err());
+
+        assert_eq!(
+            [&first, &second].map(|fault| block.trap_of(fault).map(ToString::to_string)),
+            [&first, &second].map(|fault| Some(fault.message.clone())),
+            "a receiver returning the failure of its first yield, after rescuing the failure of a \
+             second, must still fail as the trap that yield failed with"
         );
     }
 
