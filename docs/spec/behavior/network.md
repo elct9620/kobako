@@ -66,6 +66,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_body_failure.rb`
 - `test/e2e/test_network_http_body_timeout.rb`
 - `test/e2e/test_network_http_early_response.rb`
+- `test/e2e/test_network_http_refused_body.rb`
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
@@ -3748,3 +3749,16 @@ endpoint "api.example.com", port: 443
 | Given | a request body written past what its server read |
 | When | the guest flushes it, and its invocation ends once the flush is done |
 | Then | the flush waits while kobako holds any of the body, and the server reads every byte written |
+
+## `NW-298` A response that arrived is read though its server closed on the request
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-296` |
+| relates | `NW-119` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server answers, then closes with the request's body unread |
+| When | the script posts a body past what the host takes at once |
+| Then | `Net::HTTP` answers the response, as CRuby's reads one past the `EPIPE` its write met. A response the reset cut short fails as one cut short |

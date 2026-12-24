@@ -328,9 +328,11 @@ impl TcpSock {
     }
 
     /// End the socket on `err`, as `tcp_done_with_error` does after a failed
-    /// connect or a reset: `tcp_done`, with the failure pending.
+    /// connect or a reset: what is queued to send dropped, then `tcp_done`,
+    /// with the failure pending.
     fn done_with_error(state: &mut State, err: Errno) {
         Self::end_connect_span(state, &err);
+        state.write_queue.purge();
         Self::done(state);
         state.inet.err = Some(err);
     }
@@ -420,10 +422,26 @@ impl TcpSock {
     }
 
     /// Read what arrived and write what is queued, until the host socket
-    /// would block; a failure either way is the connection's end. The
-    /// receive queue takes no more than its buffer, so the host socket keeps
-    /// the rest and pushes back on the peer.
+    /// would block; a failure either way is the connection's end. What
+    /// arrived before a write failed is read first, as `tcp_reset` leaves
+    /// the receive queue to be read. A write answering ECONNRESET took the
+    /// host socket's failure, so the zero read after it is no peer's end;
+    /// a reset past the peer's FIN answers EPIPE.
     fn move_bytes(state: &mut State) -> Result<(), Errno> {
+        Self::receive(state)?;
+        let ended = state.received_end;
+        Self::transmit(state).inspect_err(|err| {
+            let _ = Self::receive(state);
+            if *err == Errno::ConnectionReset {
+                state.received_end = ended;
+            }
+        })
+    }
+
+    /// Read what arrived until the host socket would block. The receive
+    /// queue takes no more than its buffer, so the host socket keeps the rest
+    /// and pushes back on the peer.
+    fn receive(state: &mut State) -> Result<(), Errno> {
         let Some((stream, _)) = state.host.as_mut() else {
             return Ok(());
         };
@@ -439,6 +457,15 @@ impl TcpSock {
                 Err(err) => return Err(Errno::from_io_error(&err)),
             }
         }
+        Ok(())
+    }
+
+    /// Write what is queued until the host socket would block, then the FIN
+    /// a writing side shut down owes.
+    fn transmit(state: &mut State) -> Result<(), Errno> {
+        let Some((stream, _)) = state.host.as_mut() else {
+            return Ok(());
+        };
         let queued = state.write_queue.len();
         while !state.write_queue.is_empty() {
             match stream.write(state.write_queue.front()) {
@@ -594,6 +621,11 @@ impl TcpSock {
         state.write_queue.push(buf);
         self.pump_and_wake(state);
         Ok(())
+    }
+
+    /// Leave `err`, which a send took, for the read that follows what arrived.
+    pub(crate) fn report_error(&self, err: Errno) {
+        self.state().inet.err = Some(err);
     }
 
     /// Whether everything sent has left for the host, as Linux's `SIOCOUTQ`
@@ -913,6 +945,30 @@ mod tests {
         (sock, file, peer)
     }
 
+    /// What tells that the reactor ran it.
+    struct TellsTurn(Mutex<std::sync::mpsc::Sender<()>>);
+
+    impl Ready for TellsTurn {
+        fn on_event(&self, _events: PollMask) {
+            let _ = self.0.lock().unwrap().send(());
+        }
+
+        fn abort(&self) {}
+    }
+
+    /// Wait until the reactor handed out every event it took before now, as
+    /// it runs a repoll past those events: the one a connect ended on wakes
+    /// its waiters only after a poll can find the socket connected.
+    fn wait_for_a_reactor_turn(sock: &TcpSock) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let turn: Arc<dyn Ready> = Arc::new(TellsTurn(Mutex::new(tx)));
+        if let Some((_, registration)) = sock.state().host.as_ref() {
+            registration.repoll(Arc::downgrade(&turn));
+        }
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
+            .expect("the reactor runs what asked for a turn");
+    }
+
     /// Wait until what the socket wrote reached `peer`, so its close finds
     /// bytes unread and resets, as Linux's `tcp_close` does.
     fn wait_until_arrived(peer: &std::net::TcpStream) {
@@ -1008,7 +1064,8 @@ mod tests {
     // @behavior NW-257
     #[test]
     fn a_quiet_connection_leaves_its_waiter_asleep() {
-        let (_sock, file, _peer) = connected_socket();
+        let (sock, file, _peer) = connected_socket();
+        wait_for_a_reactor_turn(&sock);
         let waited = crate::net::socket::testing::looks_waiting_to_read(
             |table| file.poll(table),
             Duration::from_millis(200),
