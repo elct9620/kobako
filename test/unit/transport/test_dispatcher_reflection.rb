@@ -38,7 +38,7 @@ class TestDispatchReflectionRefusal < Minitest::Test
   def dispatch(target, method, args)
     call = DispatcherHelpers.call_for(target, method, args)
     DispatcherHelpers.reify(Kobako::Transport::Dispatcher.dispatch(call, @services, @handles,
-                                                                   Kobako::Transport::YieldFailure.new, @yield))
+                                                                   Kobako::Transport::YieldExits.new, @yield))
   end
 
   # @behavior T-116

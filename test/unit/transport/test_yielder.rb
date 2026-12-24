@@ -10,7 +10,6 @@ require "test_helper"
 # unchanged.
 class TestYielder < Minitest::Test
   Yielder = Kobako::Transport::Yielder
-  BREAK_TAG = :__test_break__
 
   def setup
     @table = Kobako::Catalog::Handles.new
@@ -23,7 +22,7 @@ class TestYielder < Minitest::Test
   # class]+ shape the ext's GuestYielder hands back.
   def yielder_answering(arm, value: @handle)
     reply = [arm, Kobako::Codec::Encoder.encode(value), nil]
-    Yielder.new(->(_args) { reply }, BREAK_TAG, @table, Kobako::Transport::YieldFailure.new)
+    Yielder.new(->(_args) { reply }, @table, Kobako::Transport::YieldExits.new)
   end
 
   # @behavior T-100

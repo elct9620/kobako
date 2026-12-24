@@ -10,7 +10,9 @@ module Kobako
     module Encoder # :nodoc:
       # The rescue maps the two violations the factory's +BasicObject+ guard
       # does not reach: an integer outside i64..u64 (+RangeError+) and any
-      # packer-internal +NoMethodError+.
+      # packer-internal +NoMethodError+. A String the packer cannot convert to
+      # UTF-8 is named without Ruby's message, which spells its bytes: a guest
+      # may read the refusal of a value it was never given.
       #
       # The caller bounds +value+'s nesting first (Nesting): the packer takes
       # no depth limit and walks a list or map in frames that carry no stack
@@ -20,6 +22,8 @@ module Kobako
         FACTORY.dump(value)
       rescue ::RangeError, ::NoMethodError => e
         raise UnsupportedTypeError, e.message
+      rescue ::EncodingError
+        raise InvalidEncodingError, "String cannot be converted to UTF-8"
       end
     end
   end

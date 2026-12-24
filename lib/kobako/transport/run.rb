@@ -27,6 +27,8 @@ module Kobako
           args: ArgumentWrap.wrap(args, handles, 1),
           kwargs: ArgumentWrap.wrap(kwargs, handles, 1)
         ).encode
+      rescue Codec::InvalidEncodingError => e
+        raise ArgumentError, "a #run argument cannot cross the sandbox boundary: #{e.message}"
       end
 
       private

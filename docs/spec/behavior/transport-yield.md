@@ -27,6 +27,7 @@ The last two exits have no parity scenario, because the frontends close them at 
 ## Includes
 
 - `test/e2e/test_yield*.rb`
+- `test/e2e/test_unconvertible_string.rb`
 - `test/unit/transport/test_yielder.rb`
 - `test/parity/test_yield.rb`
 - `crates/kobako/src/dispatch.rs`
@@ -721,6 +722,32 @@ The last two exits have no parity scenario, because the frontends close them at 
 
 | Step | Statement |
 | --- | --- |
-| Given | a service yielding a host object, or a string past the message cap, and rescuing nothing |
+| Given | a service rescuing nothing, which yields a host object, a string past the message cap, or one unconvertible to UTF-8 |
 | When | the guest reads the failure's message |
 | Then | the message carries neither the argument's contents nor its class |
+
+## `T-398` A break from a block run inside another sandbox's Call ends the Call that carried it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-089` |
+| relates | `T-285` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service that keeps its block and runs another sandbox, whose own service calls that block |
+| When | the block breaks with a value |
+| Then | the first Call answers that value, with neither service finishing. The other sandbox's guest never sees the break, nor goes on |
+
+## `T-399` A yield's trap stays the exchange's failure however late the service raises it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-394` |
+| relates | `T-184` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service that rescues the trap of one yield, then the failure of another |
+| When | it raises the trap it rescued |
+| Then | the guest's call raises `Kobako::Transport::Error` with the trap's reason |

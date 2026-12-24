@@ -36,6 +36,7 @@ The table is specified with the wire format, and its scenarios are the payload e
 - `test/e2e/test_byte_fidelity.rb`
 - `test/e2e/test_integer_range.rb`
 - `test/e2e/test_answer_value_refusal.rb`
+- `test/e2e/test_unconvertible_string.rb`
 - `test/e2e/test_container_forgery.rb`
 - `test/e2e/test_guest_value_refusal.rb`
 - `test/fuzz/test_roundtrip_fuzz.rb`
@@ -454,3 +455,28 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a Sandbox with a bound Service |
 | When | guest code passes a keyword whose name is an Integer, `nil`, or an Array |
 | Then | the guest sees a `TypeError`, since the wire carries a keyword name only as text. CRuby passes such a name through unchanged |
+
+## `CD-056` A service answer that cannot be converted to UTF-8 is refused in kobako's own wording
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-019` |
+| relates | `CD-049`, `T-397` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service answering a String tagged Shift_JIS whose bytes are not Shift_JIS |
+| When | guest code calls it and reads the failure's message |
+| Then | the message says the String cannot be converted, and spells none of its bytes |
+
+## `CD-057` A `#run` argument that cannot be converted to UTF-8 raises ArgumentError
+
+| Attribute | Value |
+| --- | --- |
+| relates | `CD-056` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with an entrypoint |
+| When | the host app runs it with a String tagged Shift_JIS whose bytes are not Shift_JIS |
+| Then | it raises `ArgumentError` naming the refusal, and no guest code runs |

@@ -70,7 +70,7 @@ class TestDispatchAuthorship < Minitest::Test
   def dispatch(target, method, args = [])
     call = DispatcherHelpers.call_for(target, method, args)
     DispatcherHelpers.reify(Kobako::Transport::Dispatcher.dispatch(call, @services, @handles,
-                                                                   Kobako::Transport::YieldFailure.new,
+                                                                   Kobako::Transport::YieldExits.new,
                                                                    ->(_bytes) { raise "no block" }))
   end
 
