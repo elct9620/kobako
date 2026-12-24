@@ -93,26 +93,18 @@ class TestCodecContainers < Minitest::Test
                    "not a host SystemStackError the dispatcher's rescue StandardError would miss"
   end
 
-  # Characterization of the one asymmetry left in this codec. The msgpack
-  # gem bounds its unpacker at the wire bound but offers no limit to set on
-  # its packer, so this host writes a value its own reader refuses. Nothing
-  # crosses that should not: every position that hands this writer a value
-  # bounds it first, and the guest's encoder carries the bound itself.
-  PAST_BOUND = (1..(Kobako::Codec::MAX_NESTING_DEPTH + 1)).reduce([]) { |inner, _| [inner] }
-
   # @behavior WP-036
-  def test_the_encoder_writes_past_the_bound_its_own_decoder_enforces
-    refute_empty Encoder.encode(PAST_BOUND),
-                 "a value nesting past the wire bound through Encoder.encode must be written"
-  end
+  # The msgpack gem offers no limit to set on its packer, so without the
+  # refusal a cycle would exhaust the machine stack.
+  def test_the_encoder_refuses_a_value_past_the_bound
+    past_bound = (1..(Kobako::Codec::MAX_NESTING_DEPTH + 1)).reduce([]) { |inner, _| [inner] }
+    cycle = {}
+    cycle["self"] = [cycle]
 
-  # @behavior WP-101
-  def test_the_decoder_refuses_what_its_own_encoder_wrote_past_the_bound
-    bytes = Encoder.encode(PAST_BOUND)
-
-    assert_raises(InvalidTypeError,
-                  "bytes nesting past the wire bound through Decoder.decode must be refused") do
-      Decoder.decode(bytes)
+    { "nesting past the wire bound" => past_bound, "holding itself" => cycle }.each do |what, value|
+      assert_raises(InvalidTypeError, "a value #{what} through Encoder.encode must be refused") do
+        Encoder.encode(value)
+      end
     end
   end
 

@@ -21,6 +21,8 @@ module Kobako
 
       def self.fault_of: (StandardError error, Kobako::Transport::YieldExits exits) -> [String, String]
 
+      def self.message_of: (StandardError error) -> String?
+
       def self.invoke: (Kobako::Transport::Exposure exposure, String method, Array[untyped] args, Hash[Symbol, untyped] kwargs, Kobako::Transport::Yielder? yielder) -> untyped
 
       def self.reject_unreachable: (Kobako::Transport::Exposure exposure, Symbol name) -> void

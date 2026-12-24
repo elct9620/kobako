@@ -98,9 +98,18 @@ module Kobako
           return fault(type, message) if type && message
 
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }
-          return fault(bare.last, error.message) if bare
+          return fault(bare.last, message_of(error).to_s) if bare
 
-          fault("runtime", "#{error.class}: #{error.message}")
+          fault("runtime", [to_utf8(error.class.to_s), message_of(error)].compact.join(": "))
+        end
+
+        # What +error+ says, in UTF-8 before anything is joined to it, or nil
+        # where a Service's own #message raises: its class is then all there
+        # is to report, as Ruby prints one it cannot ask.
+        def message_of(error)
+          to_utf8(error.message.to_s)
+        rescue StandardError
+          nil
         end
 
         def invoke(exposure, method, args, kwargs, yielder)
@@ -150,7 +159,6 @@ module Kobako
         # Service can change — so it is named here, where the direction is
         # known, instead of falling to the boundary's codec floor.
         def encode_ok(value, handles)
-          Kobako::Codec::Nesting.assert_within_bound(value)
           Kobako::Codec::Encoder.encode(value)
         rescue Kobako::Codec::UnsupportedTypeError
           encode_ok(handles.alloc(value), handles)
@@ -164,9 +172,12 @@ module Kobako
 
         # Ruby core builds some exception messages as ASCII-8BIT (the arity
         # ArgumentError, for one), and the envelope requires UTF-8 of the
-        # text it carries.
+        # text it carries. An encoding Ruby has no converter from, as UTF-7,
+        # keeps what of it reads as ASCII.
         def to_utf8(text)
           text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+        rescue Encoding::ConverterNotFoundError
+          text.b.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
         end
       end
     end

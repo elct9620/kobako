@@ -1,0 +1,53 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — the text of an exception a service raises, which Ruby lets be in any
+# encoding, or not be there to ask for.
+class TestE2EDispatchExceptionText < Minitest::Test
+  include E2eGuestHelper
+
+  # A class whose name is beyond ASCII, as a Host App's own may be.
+  ACCENTED = const_set("Éclair", Class.new(StandardError))
+
+  # An exception that cannot say what happened.
+  class Mute < StandardError
+    def message = raise("nothing to say")
+  end
+
+  PREFIX = "TestE2EDispatchExceptionText"
+
+  # @behavior T-400
+  def test_a_message_in_another_encoding_arrives_in_utf8
+    assert_equal "IOError: é", raised_by { raise IOError, "é".encode(Encoding::UTF_16LE) },
+                 "a service's exception whose message is in UTF-16 must reach the host as the same characters"
+  end
+
+  # @behavior T-400
+  def test_a_message_in_an_encoding_without_a_converter_keeps_its_ascii
+    assert_equal "IOError: disk gone", raised_by { raise IOError, "disk gone".dup.force_encoding(Encoding::UTF_7) },
+                 "a service's exception whose message Ruby cannot convert must reach the host with its ASCII kept"
+  end
+
+  # @behavior T-400
+  def test_a_class_name_beyond_ascii_joins_a_message_of_bytes
+    assert_equal "#{PREFIX}::Éclair: \u{FFFD}", raised_by { raise ACCENTED, "\xFF".b },
+                 "a service's exception whose class name is beyond ASCII and whose message is bytes must reach " \
+                 "the host as its class and message"
+  end
+
+  # @behavior T-400
+  def test_an_exception_whose_message_raises_arrives_as_its_class
+    assert_equal "#{PREFIX}::Mute", raised_by { raise Mute },
+                 "a service's exception whose message raises must reach the host named by its class"
+  end
+
+  private
+
+  # The message of the ServiceError an unrescued call ends the run with.
+  def raised_by(&service)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    sandbox.bind("Probe::Fail", -> { service.call })
+    assert_raises(Kobako::ServiceError) { sandbox.eval("Probe::Fail.call") }.message
+  end
+end

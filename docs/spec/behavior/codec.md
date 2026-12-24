@@ -388,13 +388,17 @@ The table is specified with the wire format, and its scenarios are the payload e
 | When | guest code returns that answer to the host |
 | Then | it arrives with the same bytes, tagged as text |
 
-## `CD-049` A host String claiming text it does not hold fails the invocation
+## `CD-049` A service answer claiming text it does not hold is the Service's failure
+
+| Attribute | Value |
+| --- | --- |
+| relates | `CD-048`, `CD-056` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a Service answering a String tagged UTF-8 whose bytes are not UTF-8 |
+| Given | a service answering a String tagged UTF-8 whose bytes are not UTF-8, alone or inside a list or map |
 | When | guest code calls it |
-| Then | the invocation fails as a malformed payload does, rather than delivering the bytes |
+| Then | the call raises the Service's failure, saying the String cannot be converted |
 
 ## `CD-050` Either host implementation reads back what the other wrote
 
@@ -478,5 +482,17 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox with an entrypoint |
-| When | the host app runs it with a String tagged Shift_JIS whose bytes are not Shift_JIS |
+| When | the host app runs it with a String tagged Shift_JIS or UTF-8 whose bytes are not of that encoding |
 | Then | it raises `ArgumentError` naming the refusal, and no guest code runs |
+
+## `CD-058` A host Symbol in another encoding arrives under its own name
+
+| Attribute | Value |
+| --- | --- |
+| relates | `CD-048`, `CD-056` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service answering a Symbol whose name is in UTF-16 |
+| When | guest code reads the name |
+| Then | it reads the same characters in UTF-8 |

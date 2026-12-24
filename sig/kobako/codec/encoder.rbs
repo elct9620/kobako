@@ -2,6 +2,12 @@ module Kobako
   module Codec
     module Encoder
       def self.encode: (untyped value) -> String
+
+      private
+
+      def self.assert_encodable: (untyped value, Integer depth) -> void
+
+      def self.assert_members_encodable: (Array[untyped] members, Integer depth) -> void
     end
   end
 end

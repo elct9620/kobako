@@ -313,13 +313,17 @@ Those values are left without a scenario here, since a test that cannot run safe
 | When | they are read |
 | Then | a wire violation is raised that a caller can rescue |
 
-## `WP-036` This writer will write nesting its own reader refuses
+## `WP-036` Writing past the nesting bound is a wire violation, not a crash
+
+| Attribute | Value |
+| --- | --- |
+| relates | `WP-034`, `WP-037` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a value nesting one step past the wire bound |
+| Given | a value nesting one step past the wire bound, or holding itself |
 | When | it is written |
-| Then | the write succeeds |
+| Then | a wire violation is raised that a caller can rescue |
 
 ## `WP-037` The depth the reader refuses at is the one the wire states
 
@@ -832,14 +836,6 @@ Those values are left without a scenario here, since a test that cannot run safe
 | Given | bytes whose holder declares them binary though they read as text |
 | When | they are written and read back |
 | Then | they arrive unchanged and as bytes |
-
-## `WP-101` This reader refuses nesting its own writer wrote
-
-| Step | Statement |
-| --- | --- |
-| Given | the bytes this writer wrote for a value nesting one step past the wire bound |
-| When | they are read back |
-| Then | the read refuses them |
 
 ## `WP-102` A reservation by a hint stops at a mebibyte
 
