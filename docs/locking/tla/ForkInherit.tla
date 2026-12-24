@@ -1,7 +1,7 @@
 ---- MODULE ForkInherit ----
 \* What a forked child inherits of a resource its parent lends out and takes
-\* back: a guest thread, a pipe to wait on, a place in a count. One holder
-\* takes it, stands in line, runs, and ends; the collector lets it go later,
+\* back: a guest thread, a pipe to wait on, a charge to a count. One holder
+\* takes it, is queued, runs, and ends; the collector lets it go later,
 \* since the run's caller may never come back. The child gets a copy of the
 \* holder, and of the forking Thread alone. Another Thread's fork may be under
 \* way meanwhile, which the holder waits for before it runs.
@@ -9,13 +9,13 @@
 \* Breaks takes one rule away:
 \*   "none"        each rule holds
 \*   "takes back"  a process takes back what another lent
-\*   "forks"       a fork goes on beside its own Thread's run in line
+\*   "forks"       a fork goes on beside its own Thread's queued run
 \*   "forks again" a fork goes on beside its own Thread's run waiting for one
 CONSTANT Breaks
 VARIABLES holder, beside, gate, other, child, shares
 vars == <<holder, beside, gate, other, child, shares>>
 
-\* holder  "none", "line", "waits" for a fork to return, "run", or "garbage":
+\* holder  "none", "queued", "waits" for a fork to return, "run", or "garbage":
 \*         over, but not collected
 \* beside  the holder is the forking Thread's own, on another Fiber or under a
 \*         trap handler that forks
@@ -24,7 +24,7 @@ vars == <<holder, beside, gate, other, child, shares>>
 \* child   "none", then what it still has of the holder: "bare", "garbage",
 \*         or "goes on", a run that goes on in the child
 \* shares  the child uses what its parent lent
-TypeOK == /\ holder \in {"none", "line", "waits", "run", "garbage"}
+TypeOK == /\ holder \in {"none", "queued", "waits", "run", "garbage"}
           /\ beside \in BOOLEAN
           /\ gate \in {"open", "closed"}
           /\ other \in BOOLEAN
@@ -45,15 +45,15 @@ Steps == gate = "open" \/ ~beside
 
 Take == /\ Steps
         /\ holder = "none"
-        /\ holder' = "line"
+        /\ holder' = "queued"
         /\ UNCHANGED <<beside, gate, other, child, shares>>
 
-Enter == /\ holder = "line"
+Enter == /\ holder = "queued"
          /\ Steps
          /\ holder' = IF HeldBack THEN "waits" ELSE "run"
          /\ UNCHANGED <<beside, gate, other, child, shares>>
 
-End == /\ holder \in {"line", "waits", "run"}
+End == /\ holder \in {"queued", "waits", "run"}
        /\ Steps
        /\ holder' = "garbage"
        /\ UNCHANGED <<beside, gate, other, child, shares>>
@@ -64,7 +64,7 @@ Collect == /\ holder = "garbage"
 
 \* A run waiting on another Thread stays behind, so it keeps no fork back.
 Refuses == \/ holder = "run"
-           \/ holder = "line" /\ beside /\ Breaks # "forks"
+           \/ holder = "queued" /\ beside /\ Breaks # "forks"
            \/ holder = "waits" /\ beside /\ Breaks # "forks again"
 
 Close == /\ gate = "open"
@@ -79,7 +79,7 @@ EnteredBy(last) == IF holder = "waits" /\ last THEN "run" ELSE holder
 Fork == /\ gate = "closed"
         /\ gate' = "open"
         /\ child' = CASE holder = "none" -> "bare"
-                      [] holder \in {"line", "waits"} /\ beside -> "goes on"
+                      [] holder \in {"queued", "waits"} /\ beside -> "goes on"
                       [] OTHER -> "garbage"
         /\ holder' = EnteredBy(~other)
         /\ UNCHANGED <<beside, other, shares>>

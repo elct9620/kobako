@@ -159,7 +159,7 @@ Edges ==
   \cup UNION {E(l, {"run_pins"}) :
               l \in (Groups.vfs \cup Groups.dcache \cup Groups.fsi \cup {"GVL"})}
   \* runs: a wait counts itself as it first sleeps and as it ends, under the
-  \* sleeping locks its run holds, and a caller in line under the GVL
+  \* sleeping locks its run holds, and a queued caller under the GVL
   \cup UNION {E(l, {"waiting_runs"}) : l \in (Groups.vfs \cup {"GVL"})}
   \* trace: a frontend writes a run's root holding the GVL, and a guest under
   \* :hold writes its setup and its `sandbox:guest` span with it held

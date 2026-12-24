@@ -3,10 +3,11 @@
 module Kobako
   module Transport
     # The nonlocal exits by which the yields of one invocation leave a
-    # Service: a block exit unwinds it, and a failure is raised to it. Both are the invocation's rather than
-    # one Call's, since a Service may run a block stored from an earlier Call
-    # still open. They are never another invocation's: a Service may run a
-    # sandbox of its own while its block is open.
+    # Service: a block exit unwinds it, and a failure is raised to it. Both
+    # are the invocation's rather than one Call's, since a Service may run a
+    # block stored from an earlier Call still open. They are never another
+    # invocation's: a Service may run a sandbox of its own while its block is
+    # open.
     class YieldExits # :nodoc:
       def initialize
         @block_error = nil

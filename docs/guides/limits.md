@@ -105,7 +105,7 @@ places.
 | a file, a socket, an HTTP request, a lookup | 1 each | — |
 | a directory a script is listing | 2, itself and its names | — |
 | an overlay directory | 1 | a directory for each `Bind` layer holding it |
-| a connection closed with bytes unsent | 0 | its socket and its place in `open_connection_limit`, until the peer takes them |
+| a connection closed with bytes unsent | 0 | its socket and its charge to `open_connection_limit`, until the peer takes them |
 
 Sixteen leaves twelve past the standard three and the root, so six files stay
 open with every connection open.

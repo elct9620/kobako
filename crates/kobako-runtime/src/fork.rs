@@ -208,7 +208,7 @@ pub(crate) mod testing {
     }
 }
 
-/// A value a process hands out and takes back: a place in a count, a thread
+/// A value a process hands out and takes back: a charge to a count, a thread
 /// from a pool, a descriptor kept for the next one to wait. A forked child
 /// inherits the holder but lent it nothing, so what it lets go of never
 /// reaches the child's own count, pool, or slot.

@@ -2215,7 +2215,7 @@ mod tests {
         let full = HostFields::new(&mut guest)
             .map(drop)
             .map_err(|trap| trap.to_string());
-        let request = HostOutgoingRequest::new(&mut guest, headers).expect("the list's place");
+        let request = HostOutgoingRequest::new(&mut guest, headers).expect("the list's own file");
         let still_full = HostFields::new(&mut guest)
             .map(drop)
             .map_err(|trap| trap.to_string());
@@ -2239,8 +2239,8 @@ mod tests {
             (full, still_full, handed.ok(), after_handle),
             (trap.clone(), trap.clone(), Some(true), trap),
             "with one file left past the standard streams, fields.constructor must take it and \
-             trap past it, outgoing-request.constructor must take the list's place, and \
-             outgoing-handler.handle must hand the request's place to its future"
+             trap past it, outgoing-request.constructor must take the list's file over, and \
+             outgoing-handler.handle must hand the request's file to its future"
         );
     }
 
@@ -2305,7 +2305,7 @@ mod tests {
         assert!(
             handled.is_ok(),
             "with one file left past the standard streams, outgoing-handler.handle of a request \
-             whose body the guest holds must send it in the place the two share"
+             whose body the guest holds must send it on the file the two share"
         );
     }
 }

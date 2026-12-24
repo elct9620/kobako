@@ -1395,7 +1395,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an HTTP endpoint naming a peer |
 | When | the script sets `use_ssl` after `new`, and calls `Net::HTTP.start` with `use_ssl: true`. Then it inspects each object and lists its instance variables |
-| Then | the first keeps port 80 and the second takes 443, as CRuby's do. Each `inspect` answers CRuby's form, a response unread within its block as `readbody=false`. No object lists what a verb kept for its request, as CRuby keeps that in a block's closure |
+| Then | the first keeps port 80 and the second takes 443, as CRuby's do. Each `inspect` answers CRuby's form, a response unread within its block as `readbody=false`. No object lists what a method kept for its request, as CRuby keeps that in a block's closure |
 
 ## `NW-109` A script's Net::HTTP is a subset without Enumerator
 

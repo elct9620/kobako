@@ -111,7 +111,7 @@ Each lock belongs to one lock group, and the groups form an order with no cycle.
 | dcache | an inode's dentry, the dentry tables, the rename lock, a dentry's state, the LRU | other |
 | fsi | a Filesystem's own state | other |
 | gate | a fork's closed gate | sleeping |
-| netg | the guest's open sockets, a request's place and header lists | other |
+| netg | the guest's open sockets, a request's charge and header lists | other |
 | request | an exchange's or a lookup's future | other |
 | sock | a socket's state, an exchange's state, a request body's buffer, a host pipe's buffer | other |
 
@@ -317,7 +317,7 @@ The order keeps threads from waiting on each other; a lifecycle keeps every wait
 | Owner | Ends | Wakes its waiters by |
 |---|---|---|
 | a `RwSemaphoreGuard` | its hold | releasing on drop |
-| a waiter leaving a `RwSemaphore`'s line | its place | passing the handoff to whoever still waits, as `rwsem_del_waiter` |
+| a waiter leaving a `RwSemaphore`'s queue | its place | passing the handoff to whoever still waits, as `rwsem_del_waiter` |
 | a walk holding a dentry in lookup | the lookup | `lookup_done` on drop, as Linux's `d_lookup_done` |
 | a `SeqLock` write | the write | ending its count on drop, as `write_sequnlock` |
 | the `Namespace` | every TCP socket left | aborting it, as `tcp_abort` |
@@ -395,7 +395,7 @@ The one wait left is a run entering while a fork is under way. These rules keep 
 
 #### Forked Resources
 
-A process lends its runs what it takes back: a guest thread, a pipe to wait on, a place in a count. A forked child copies the holder but lent it nothing, so three rules keep the processes apart.
+A process lends its runs what it takes back: a guest thread, a pipe to wait on, a charge to a count. A forked child copies the holder but lent it nothing, so three rules keep the processes apart.
 
 | Rule | Without it |
 |---|---|
@@ -403,7 +403,7 @@ A process lends its runs what it takes back: a guest thread, a pipe to wait on, 
 | a run queued for a guest thread refuses its Thread a fork | another Fiber of the forking Thread waits in the child for a thread left behind |
 | a run waiting for a fork refuses its Thread another | the run waits in the child for a fork left behind |
 
-`Loan` in `kobako-runtime` keeps the first for everything lent. `ForkInherit.tla` checks all three. `ForkInheritTakesBack`, `ForkInheritInLine`, and `ForkInheritWaiting` each take one away.
+`Loan` in `kobako-runtime` keeps the first for everything lent. `ForkInherit.tla` checks all three. `ForkInheritTakesBack`, `ForkInheritQueued`, and `ForkInheritWaiting` each take one away.
 
 #### Collected Callers
 
@@ -449,7 +449,7 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateHandlerKeeps` | the same with a collected run keeping its place | violated |
 | `ForkInherit` | a child's copy of what its parent lent a run | ok |
 | `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |
-| `ForkInheritInLine` | the same with a fork beside its own Thread's queued run | violated |
+| `ForkInheritQueued` | the same with a fork beside its own Thread's queued run | violated |
 | `ForkInheritWaiting` | the same with a fork beside its own Thread's run waiting for one | violated |
 | `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry | ok |
 | `WaitSignalInterrupt` | the same with nobody making the call again | violated |

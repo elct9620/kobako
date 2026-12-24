@@ -299,7 +299,7 @@ mod tests {
 
     // @behavior NW-085
     #[test]
-    fn a_dropped_lookup_cancels_its_query_and_gives_both_places_back_at_once() {
+    fn a_dropped_lookup_cancels_its_query_and_is_uncharged_at_both_counts_at_once() {
         let (started, _) = mpsc::channel();
         let resolver = Arc::new(StallsLookups::new(started));
         let invocation = OpenConnections::new(Some(1));
@@ -314,7 +314,7 @@ mod tests {
             ),
             (true, 1),
             "a lookup dropped while its resolver has not answered must cancel the resolver's \
-             query and give its place back to the invocation's count and the process's at once"
+             query and leave the invocation's count and the process's at once"
         );
     }
 

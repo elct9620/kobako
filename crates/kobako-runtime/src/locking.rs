@@ -49,7 +49,7 @@ impl From<DownError> for Errno {
 /// Held shared by any number of threads or exclusive by one, each waiter
 /// served in turn, as Linux's rwsem. A thread arriving takes it ahead of the
 /// waiters only where nobody holds it and none was handed it; a reader first
-/// in line lets every waiting reader in with it; and a first waiter past
+/// in the queue lets every waiting reader in with it; and a first waiter past
 /// `RWSEM_WAIT_TIMEOUT` is handed it, so nobody arriving later keeps it out.
 /// A thread asking again for a hold it could only get once it let go of its
 /// own is refused as a Deadlock; a thread already holding it shared may hold
@@ -75,16 +75,16 @@ struct State {
     /// holding it shared is refused it exclusive, and takes it shared again
     /// past a waiting writer that waits on that task anyway.
     readers: Vec<TaskId>,
-    /// Who waits, first in line first, as rwsem's `wait_list`.
+    /// The queue of who waits, as rwsem's `wait_list`.
     wait_list: VecDeque<Waiter>,
     /// The waiters a release let in, holding it before they woke, as
     /// `rwsem_mark_wake` grants a reader before it runs.
     granted: Vec<u64>,
     /// Whether the first waiter was handed it, so it alone may take it next,
-    /// as `RWSEM_FLAG_HANDOFF`. It stays with the line while anyone waits.
+    /// as `RWSEM_FLAG_HANDOFF`. It stays with the queue while anyone waits.
     handoff: bool,
     tickets: u64,
-    /// Every thread waiting in line or let in and not yet awake, as each
+    /// Every thread queued, or let in and not yet awake, as each
     /// `rwsem_waiter` keeps the task to wake.
     sleepers: Vec<Arc<wait::Waiter>>,
 }
@@ -132,8 +132,8 @@ impl State {
         true
     }
 
-    /// Let up to `most` waiting readers in, wherever they stand in line, as
-    /// `rwsem_mark_wake` wakes the readers once one stands first.
+    /// Let up to `most` waiting readers in, wherever they are queued, as
+    /// `rwsem_mark_wake` wakes the readers once one is first.
     fn grant_readers(&mut self, most: usize) {
         let mut left = most;
         self.wait_list.retain(|waiter| {
@@ -157,7 +157,7 @@ impl State {
         true
     }
 
-    /// Wake every thread waiting in line or let in, so each looks again, as
+    /// Wake every thread queued or let in, so each looks again, as
     /// `rwsem_mark_wake` wakes the tasks it chose through `wake_up_q`. Each
     /// decides for itself here, so all of them wake.
     fn wake_up_all(&self) {
@@ -166,7 +166,7 @@ impl State {
         }
     }
 
-    /// Take the waiter `ticket` out of line, the handoff staying with whoever
+    /// Take the waiter `ticket` off the queue, the handoff staying with whoever
     /// still waits, as `rwsem_del_waiter` clears it only once nobody does.
     fn leave(&mut self, ticket: u64) {
         self.wait_list.retain(|waiter| waiter.ticket != ticket);
@@ -179,7 +179,7 @@ impl RwSemaphore {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Hold it shared, waiting while a writer holds it or the line keeps the
+    /// Hold it shared, waiting while a writer holds it or the queue keeps the
     /// thread out.
     pub(crate) fn down_read(self: &Arc<Self>) -> Result<RwSemaphoreGuard, DownError> {
         let current = sched::current();
@@ -191,9 +191,9 @@ impl RwSemaphore {
                 state.readers.push(current);
                 return Ok(self.guard(current, false));
             }
-            // A reader steals it from the line only where it would hold it alone,
-            // as `rwsem_down_read_slowpath` steals, then lets in the readers
-            // standing first.
+            // A reader steals it from the queue only where it would hold it
+            // alone, as `rwsem_down_read_slowpath` steals, then lets in the
+            // readers queued where one is first.
             None if state.readers.is_empty() && !state.handoff => {
                 state.readers.push(current);
                 if state
@@ -211,7 +211,7 @@ impl RwSemaphore {
         self.down_slowpath(state, current, false)
     }
 
-    /// Hold it exclusive, waiting while anyone holds it or the line keeps the
+    /// Hold it exclusive, waiting while anyone holds it or the queue keeps the
     /// thread out.
     pub(crate) fn down_write(self: &Arc<Self>) -> Result<RwSemaphoreGuard, DownError> {
         let current = sched::current();
@@ -261,7 +261,7 @@ impl RwSemaphore {
         }
     }
 
-    /// Wait in line until the thread holds it, as `rwsem_down_read_slowpath`
+    /// Wait in the queue until the thread holds it, as `rwsem_down_read_slowpath`
     /// and `rwsem_down_write_slowpath` call `schedule`, until the run is to
     /// stop, as a killable wait looks at `fatal_signal_pending` each time it
     /// wakes. A hold a release granted counts even as the run stops, as Linux
@@ -334,7 +334,7 @@ impl RwSemaphore {
         outcome.map(|()| self.guard(owner, exclusive))
     }
 
-    /// How many threads wait in line, for a test to see each one queued.
+    /// How many threads are queued, for a test to see each one wait.
     #[cfg(test)]
     pub(crate) fn queued(&self) -> usize {
         self.state().wait_list.len()
@@ -460,7 +460,7 @@ mod tests {
     }
 
     fn wait_until_queued(rwsem: &Arc<RwSemaphore>, count: usize) {
-        wait_until(&format!("{count} threads waiting in line"), || {
+        wait_until(&format!("{count} threads being queued"), || {
             rwsem.queued() == count
         });
     }
@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(
             (answers, order.lock().expect("never poisoned").clone()),
             ((Ok(()), Ok(()), Ok(())), vec!["reader", "reader", "writer"]),
-            "a release with a reader first in line must let every waiting reader in \
+            "a release with a reader first in the queue must let every waiting reader in \
              before the writer between them, as rwsem_mark_wake wakes the readers"
         );
     }

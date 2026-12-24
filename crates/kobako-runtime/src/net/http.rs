@@ -1761,7 +1761,7 @@ mod tests {
 
     // @behavior NW-022
     #[test]
-    fn a_released_requests_upstream_still_sending_holds_its_place() {
+    fn a_released_requests_upstream_still_sending_holds_its_charge() {
         // A released connection's queue only shrinks, so one still holding
         // bytes after the second request was sent held them while it was
         // sent. A try whose queue drained first proves nothing and goes again.
@@ -1878,7 +1878,7 @@ mod tests {
 
     // @behavior NW-085
     #[test]
-    fn a_released_requests_lookup_is_cancelled_and_gives_its_place_back_at_once() {
+    fn a_released_requests_lookup_is_cancelled_and_uncharged_at_once() {
         let (started, resolving) = std::sync::mpsc::channel();
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
@@ -1889,7 +1889,7 @@ mod tests {
         let cred = prepare_creds(&[], None);
         let first = net
             .send(&cred, greeting_request("api.example.com"))
-            .expect("the first request has a place");
+            .expect("the count has room for the first request");
         resolving
             .recv_timeout(Duration::from_secs(5))
             .expect("the request's lookup starts");
@@ -1899,14 +1899,14 @@ mod tests {
             (next.is_ok(), stack.cancelled()),
             (true, 1),
             "with an open_connection_limit of 1, a request sent after one released while its \
-             authority still resolves must take the place at once, the released request's query \
+             authority still resolves must find room at once, the released request's query \
              cancelled though the resolver never answered"
         );
     }
 
     // @behavior NW-022
     #[test]
-    fn a_lookup_or_a_request_holding_the_last_place_makes_a_connect_answer_eagain() {
+    fn a_lookup_or_a_request_charged_up_to_the_limit_makes_a_connect_answer_eagain() {
         let (started, resolving) = std::sync::mpsc::channel();
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
@@ -1932,7 +1932,7 @@ mod tests {
         let past_lookup = connect().err();
         drop(lookup);
         let mut request = None;
-        crate::sched::testing::wait_until("the lookup's place coming back", || {
+        crate::sched::testing::wait_until("the lookup's charge coming back", || {
             request = net.send(&cred, greeting_request("api.example.com")).ok();
             request.is_some()
         });
@@ -1944,8 +1944,8 @@ mod tests {
         assert_eq!(
             (past_lookup, past_request),
             (Some(Errno::WouldBlock), Some(Errno::WouldBlock)),
-            "a socket's connect must answer EAGAIN while a guest's lookup, or a request's, holds \
-             the last place of an open_connection_limit of 1"
+            "a socket's connect must answer EAGAIN while a guest's lookup, or a request's, fills \
+             an open_connection_limit of 1"
         );
     }
 
@@ -4144,7 +4144,7 @@ mod tests {
     }
 
     // The guest lets the exchange go with a body that never ends still
-    // filling. The exchange held the only place, so the next request is
+    // filling. The exchange held the only charge, so the next request is
     // answered only if nothing of the exchange outlived the guest's hold.
     // @behavior NW-082
     #[test]
@@ -4164,7 +4164,8 @@ mod tests {
             )
         };
         let status = |exchange: &Exchange| exchange.response().map(|head| head.map(|h| h.status));
-        let exchange = send().unwrap_or_else(|_| panic!("the first request has a place"));
+        let exchange =
+            send().unwrap_or_else(|_| panic!("the count has room for the first request"));
         let (answered, read) = (status(&exchange), exchange.read(&mut [0; 1]));
         drop(exchange);
         let next = send().map(|next| status(&next));
