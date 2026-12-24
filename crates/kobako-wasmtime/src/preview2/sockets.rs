@@ -386,11 +386,11 @@ impl Invocation {
             IpAddressFamily::Ipv6 => AddressFamily::Inet6,
         };
         let sock = create(&self.wasi().joined_net_ns().namespace, address_family)?;
-        let Some(room) = self.wasi().table().reserve_producer() else {
+        let Some(fd) = self.wasi().table().reserve_producer() else {
             return Err(ErrorCode::NewSocketLimit.into());
         };
         let socket = SocketFile::new(sock.clone(), family, sock_alloc_file(sock, &cred));
-        Ok(self.table_mut().install(room, resource(socket)))
+        Ok(self.table_mut().install(fd, resource(socket)))
     }
 
     /// Start a bind of `sock`, standing at `standing`, to `local_address`, as
@@ -478,13 +478,13 @@ impl ip_name_lookup::Host for Invocation {
         if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::PermanentResolverFailure.into());
         }
-        let Some(room) = self.wasi().table().reserve_producer() else {
+        let Some(fd) = self.wasi().table().reserve_producer() else {
             return Err(ErrorCode::NewSocketLimit.into());
         };
         let lookup = self.wasi().resolve(&name).map_err(ErrorCode::from)?;
         let file = lookup.alloc_file(self.wasi().cred());
         Ok(self.table_mut().install(
-            room,
+            fd,
             ResolveAddressStream {
                 lookup,
                 file: Arc::new(Mutex::new(file)),

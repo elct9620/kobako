@@ -215,10 +215,10 @@ impl Invocation {
         }
     }
 
-    /// Room for a header list or a request the host holds for the guest, which
-    /// takes an open file as a host-side producer does; none left traps,
+    /// The descriptor a header list or a request the host holds for the guest
+    /// takes, as a host-side producer does; none left traps,
     /// since no constructor has an error for it.
-    fn reserve_held(&self) -> wasmtime::Result<table::FileRoom> {
+    fn reserve_held(&self) -> wasmtime::Result<table::HeldFd> {
         self.wasi().table().reserve_producer().ok_or_else(|| {
             wasmtime::Error::msg("the guest's open files leave no room for what the host holds")
         })
@@ -233,12 +233,12 @@ impl Invocation {
 
     /// Hand `request` to the L7 proxy, which judges it here on the guest
     /// thread before it is sent, answering the future its response arrives
-    /// in, which goes on in the request's `room`. Its body streams as the
+    /// in, which goes on in the request's `fd`. Its body streams as the
     /// guest writes it; one the guest never asked for is empty.
     fn send(
         &mut self,
         request: Request,
-        room: Arc<table::FileRoom>,
+        fd: Arc<table::HeldFd>,
     ) -> Result<Resource<FutureIncomingResponse>, ErrorCode> {
         if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::HttpRequestDenied);
@@ -269,7 +269,7 @@ impl Invocation {
         let exchange = self.wasi().send(net_request)?;
         let file = exchange.alloc_response_file(self.wasi().cred());
         let sent = FutureState::Sent(exchange, Arc::new(Mutex::new(file)));
-        Ok(self.table_mut().install(room, FutureIncomingResponse(sent)))
+        Ok(self.table_mut().install(fd, FutureIncomingResponse(sent)))
     }
 }
 
@@ -293,9 +293,9 @@ impl types::Host for Invocation {
 
 impl types::HostFields for Invocation {
     fn new(&mut self) -> wasmtime::Result<Resource<Fields>> {
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: net::Fields::new(),
                 mutable: true,
@@ -332,9 +332,9 @@ impl types::HostFields for Invocation {
         for (name, value) in entries {
             list.append(&name, value).map_err(to_header_error)?;
         }
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: list,
                 mutable: true,
@@ -379,9 +379,9 @@ impl types::HostFields for Invocation {
     /// A list the guest may change, holding what this one holds now.
     fn clone(&mut self, this: Resource<Fields>) -> wasmtime::Result<Resource<Fields>> {
         let entries = self.table_mut().get(&this)?.entries.entries();
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: net::Fields::with_entries(entries),
                 mutable: true,
@@ -401,9 +401,9 @@ impl types::HostFields for Invocation {
 impl types::HostOutgoingRequest for Invocation {
     /// A GET with `headers`, which it takes, and a body the guest may ask for.
     fn new(&mut self, headers: Resource<Fields>) -> wasmtime::Result<Resource<OutgoingRequest>> {
-        // The list's own place goes with its handle, so the request takes it.
+        // The list's own descriptor goes with its handle, so the request takes it.
         let headers = self.table_mut().delete(headers)?;
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         let link = Arc::new(BodyLink {
             body: RequestBody::new(),
             handed: AtomicBool::new(false),
@@ -417,7 +417,7 @@ impl types::HostOutgoingRequest for Invocation {
             link,
             timeouts: net::Timeouts::default(),
         };
-        Ok(self.table_mut().install(room, OutgoingRequest(request)))
+        Ok(self.table_mut().install(fd, OutgoingRequest(request)))
     }
 
     /// The body, handed out once.
@@ -609,8 +609,8 @@ impl types::HostFutureIncomingResponse for Invocation {
         };
         *state = FutureState::Taken;
         match answer {
-            // The response keeps the exchange's head, so it shares the room its
-            // future took.
+            // The response keeps the exchange's head, so it shares the
+            // descriptor its future took.
             Ok((status, exchange)) => self
                 .table_mut()
                 .share(
@@ -645,9 +645,9 @@ impl types::HostIncomingResponse for Invocation {
             Some(Ok(head)) => head.headers,
             _ => unreachable!("a response is handed out only once its head arrived"),
         };
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: net::Fields::with_entries(headers),
                 mutable: false,
@@ -810,14 +810,14 @@ impl outgoing_handler::Host for Invocation {
         request: Resource<OutgoingRequest>,
         options: Option<Resource<RequestOptions>>,
     ) -> Result<Resource<FutureIncomingResponse>, error::HttpError> {
-        let (OutgoingRequest(mut request), room) = self.table_mut().take(request)?;
-        let room = room.expect("a request is made in a room of its own");
+        let (OutgoingRequest(mut request), fd) = self.table_mut().take(request)?;
+        let fd = fd.expect("a request is made in a descriptor of its own");
         let options = options
             .map(|options| self.table_mut().delete(options))
             .transpose()?;
         request.timeouts = options.unwrap_or_default().0;
         let link = request.link.clone();
-        self.send(request, room).map_err(|code| {
+        self.send(request, fd).map_err(|code| {
             link.body.close();
             code.into()
         })
