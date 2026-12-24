@@ -32,7 +32,7 @@ use crate::wasi::{MAX_READ, wait_within, write_within};
 /// How much of a streamed body passes between collections.
 const BYTES_PER_COLLECTION: usize = 1 << 20;
 
-// What a verb leaves on the objects its request passes through, where CRuby
+// What a method leaves on the objects its request passes through, where CRuby
 // keeps it in a block's closure. Each object is a data carrier, so these
 // names lack `@` and no script reads or lists them; Ruby references keep
 // each reachable however a script's `request` holds them.
@@ -297,9 +297,9 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     generic.define_method(mrb, c"form_data=", beni::method!(request_set_form_data, -1))?;
     let request = net.define_class(mrb, c"HTTPRequest", generic)?;
     request.define_method(mrb, c"initialize", beni::method!(request_initialize, -1))?;
-    for &(name, verb, request_has_body, response_has_body) in REQUEST_CLASSES {
+    for &(name, method, request_has_body, response_has_body) in REQUEST_CLASSES {
         let class = http.define_class(mrb, name, request)?;
-        class.const_set(mrb, c"METHOD", mrb.str_new(verb.as_bytes())?)?;
+        class.const_set(mrb, c"METHOD", mrb.str_new(method.as_bytes())?)?;
         class.const_set(mrb, c"REQUEST_HAS_BODY", request_has_body)?;
         class.const_set(mrb, c"RESPONSE_HAS_BODY", response_has_body)?;
     }
@@ -670,7 +670,7 @@ fn http_s_put(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> 
     send_entity_to(mrb, class, "put", args)
 }
 
-/// The verb `name` of `url`, its data, and its header, within a session for
+/// The method `name` of `url`, its data, and its header, within a session for
 /// `url`.
 fn send_entity_to(mrb: &Mrb, class: RClass, name: &str, args: &[Value]) -> Result<Value, Error> {
     mrb.check_arity(args.len(), 2..=3)?;
@@ -752,73 +752,79 @@ fn http_get(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 
 /// `head(path, initheader = nil)`.
 fn http_head(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Head", args, (Takes::Path, None))
+    send_method(mrb, self_, c"Head", args, (MethodArgs::Path, None))
 }
 
 /// `delete(path, initheader = {"Depth" => "Infinity"})`.
 fn http_delete(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Delete", args, (Takes::Path, Some("Infinity")))
+    send_method(
+        mrb,
+        self_,
+        c"Delete",
+        args,
+        (MethodArgs::Path, Some("Infinity")),
+    )
 }
 
 /// `options(path, initheader = nil)`.
 fn http_options(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Options", args, (Takes::Path, None))
+    send_method(mrb, self_, c"Options", args, (MethodArgs::Path, None))
 }
 
 /// `trace(path, initheader = nil)`.
 fn http_trace(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Trace", args, (Takes::Path, None))
+    send_method(mrb, self_, c"Trace", args, (MethodArgs::Path, None))
 }
 
 /// `copy(path, initheader = nil)`.
 fn http_copy(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Copy", args, (Takes::Path, None))
+    send_method(mrb, self_, c"Copy", args, (MethodArgs::Path, None))
 }
 
 /// `move(path, initheader = nil)`.
 fn http_move(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Move", args, (Takes::Path, None))
+    send_method(mrb, self_, c"Move", args, (MethodArgs::Path, None))
 }
 
 /// `put(path, data, initheader = nil)`.
 fn http_put(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Put", args, (Takes::Body, None))
+    send_method(mrb, self_, c"Put", args, (MethodArgs::Body, None))
 }
 
 /// `proppatch(path, body, initheader = nil)`.
 fn http_proppatch(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Proppatch", args, (Takes::Body, None))
+    send_method(mrb, self_, c"Proppatch", args, (MethodArgs::Body, None))
 }
 
 /// `lock(path, body, initheader = nil)`.
 fn http_lock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Lock", args, (Takes::Body, None))
+    send_method(mrb, self_, c"Lock", args, (MethodArgs::Body, None))
 }
 
 /// `unlock(path, body, initheader = nil)`.
 fn http_unlock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Unlock", args, (Takes::Body, None))
+    send_method(mrb, self_, c"Unlock", args, (MethodArgs::Body, None))
 }
 
 /// `propfind(path, body = nil, initheader = {"Depth" => "0"})`.
 fn http_propfind(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(
+    send_method(
         mrb,
         self_,
         c"Propfind",
         args,
-        (Takes::OptionalBody, Some("0")),
+        (MethodArgs::OptionalBody, Some("0")),
     )
 }
 
 /// `mkcol(path, body = nil, initheader = nil)`.
 fn http_mkcol(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    send_verb(mrb, self_, c"Mkcol", args, (Takes::OptionalBody, None))
+    send_method(mrb, self_, c"Mkcol", args, (MethodArgs::OptionalBody, None))
 }
 
-/// The arguments a verb handing no block takes after its path, as
-/// net-http defines each.
-enum Takes {
+/// The arguments a request method handing no block takes, as net-http defines
+/// each.
+enum MethodArgs {
     /// `(path, initheader)`.
     Path,
     /// `(path, body, initheader = nil)`.
@@ -828,20 +834,20 @@ enum Takes {
 }
 
 /// A `Net::HTTP::<class>` of the path, body, and headers among `args`, as
-/// `takes` places them, sent through `request` and read whole. Headers left
-/// out default to a `Depth` of `depth` where the verb names one, as
+/// `method_args` places them, sent through `request` and read whole. Headers
+/// left out default to a `Depth` of `depth` where the method names one, as
 /// net-http's `delete` and `propfind` do.
-fn send_verb(
+fn send_method(
     mrb: &Mrb,
     http: Value,
     class: &core::ffi::CStr,
     args: &[Value],
-    (takes, depth): (Takes, Option<&str>),
+    (method_args, depth): (MethodArgs, Option<&str>),
 ) -> Result<Value, Error> {
-    let (least, header_at) = match takes {
-        Takes::Path => (1, 1),
-        Takes::Body => (2, 2),
-        Takes::OptionalBody => (1, 2),
+    let (least, header_at) = match method_args {
+        MethodArgs::Path => (1, 1),
+        MethodArgs::Body => (2, 2),
+        MethodArgs::OptionalBody => (1, 2),
     };
     mrb.check_arity(args.len(), least..=header_at + 1)?;
     let header = match (args.get(header_at), depth) {
@@ -853,9 +859,9 @@ fn send_verb(
             header.as_value()
         }
     };
-    let body = match takes {
-        Takes::Path => None,
-        Takes::Body | Takes::OptionalBody => {
+    let body = match method_args {
+        MethodArgs::Path => None,
+        MethodArgs::Body | MethodArgs::OptionalBody => {
             Some(args.get(1).copied().unwrap_or(qnil().as_value()))
         }
     };
@@ -888,7 +894,7 @@ fn send_entity(
 }
 
 /// Send `request` through `request` with a block reading the response's
-/// body into `dest` or the block the verb was given, and answer the
+/// body into `dest` or the block the method was given, and answer the
 /// response that block saw, as net-http's `get` and `send_entity` do.
 fn request_reading_body(
     mrb: &Mrb,
@@ -994,7 +1000,7 @@ fn request_through(
 }
 
 /// `http.request(request, data) { ... }` through method dispatch, so a
-/// script's own `request` sees every request, as net-http's verbs call it.
+/// script's own `request` sees every request, as net-http's methods call it.
 fn call_request(
     mrb: &Mrb,
     http: Value,

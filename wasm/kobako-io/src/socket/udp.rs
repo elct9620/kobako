@@ -14,12 +14,12 @@ use beni::{Error, IntoValue, Mrb, RClass, TryConvert, TypedData, Value};
 use super::address::{end_of, ends_of, local_of, no_timeout};
 use super::addrinfo::{IPPROTO_UDP, SOCK_DGRAM};
 use super::basic::{
-    IoState, PastBuffer, Readiness, ReceivedBytes, SocketIo, Wait, exception_option_of, ready_of,
+    IoState, Readiness, ReceivedBytes, RecvType, SocketIo, Wait, exception_option_of, ready_of,
     receive_past_buffer, send_args_of,
 };
 use super::ip::local_end_of;
 use super::{AF_INET, family_of, sys};
-use crate::descriptors::Held;
+use crate::descriptors::SocketFd;
 use crate::errno;
 use crate::io::Direction;
 
@@ -27,7 +27,7 @@ use crate::io::Direction;
 type Datagram = (Vec<u8>, (Ipv4Addr, u16));
 
 struct OpenSocket {
-    fd: Held,
+    fd: SocketFd,
     /// The peer the last `connect` reached, as the guest named it.
     peer: Option<(Ipv4Addr, u16)>,
     /// `shutdown` shut the sending side, so a send answers `EPIPE`. WASI 0.2
@@ -220,7 +220,7 @@ fn udp_socket_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, E
         ));
     }
     let fd = sys::open_udp()
-        .map(Held::new)
+        .map(SocketFd::new)
         .map_err(|err| errno::from_io(mrb, &err, "socket(2) - udp"))?;
     let datagrams = Datagrams {
         open: RefCell::new(Some(OpenSocket {
@@ -366,6 +366,6 @@ fn receive_from(
 /// `exception: false`.
 fn udp_socket_recvfrom_nonblock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (args, exception) = exception_option_of(mrb, args)?;
-    let past = PastBuffer::new(Wait::DontWait, true).with_exception(exception);
-    receive_past_buffer(mrb, self_, args, past)
+    let recv_type = RecvType::new(Wait::DontWait, true).with_exception(exception);
+    receive_past_buffer(mrb, self_, args, recv_type)
 }

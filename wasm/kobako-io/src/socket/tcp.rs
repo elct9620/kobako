@@ -16,7 +16,7 @@ use super::address::{ends_of, local_of};
 use super::addrinfo::{IPPROTO_TCP, SOCK_STREAM};
 use super::basic::{IoState, Readiness, SocketIo, Wait};
 use super::sys;
-use crate::descriptors::Held;
+use crate::descriptors::SocketFd;
 use crate::errno;
 use crate::io::{Direction, current_block, split_options, time_interval_of, yield_and_close};
 use crate::select::is_ready_within;
@@ -25,7 +25,7 @@ use crate::select::is_ready_within;
 /// variables cannot rewrite it; `None` once closed.
 #[beni::wrap(class = "TCPSocket", name = "Kobako::TCPSocket")]
 pub(super) struct Connection {
-    open: RefCell<Option<Held>>,
+    open: RefCell<Option<SocketFd>>,
     io: IoState,
 }
 
@@ -251,7 +251,7 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
                 }
                 _ => errno::from_io(mrb, &err, &call),
             };
-            let socket = match sys::open_tcp().map(Held::new) {
+            let socket = match sys::open_tcp().map(SocketFd::new) {
                 Ok(socket) => socket,
                 Err(err) => return Ok(Err(failed(err))),
             };
