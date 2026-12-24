@@ -66,7 +66,7 @@ wasmparser = "0.263.0"
 # such a toolchain leaves out, so the module loads as a component. The
 # provider rides wasmtime's release train; wit-component and wit-parser are
 # the versions wasmparser is.
-wit-component = "0.263.0"
+wit-component = "0.264.0"
 wit-parser = "0.263.0"
 wasi-preview1-component-adapter-provider = "51.0.1"
 # wasmtime-wasi holds what a guest reads of its process: its arguments,
