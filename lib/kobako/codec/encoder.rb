@@ -41,9 +41,8 @@ module Kobako
         end
 
         # Check the members of one container at +depth+, each sitting one
-        # level deeper. A member is matched by class rather than asked about
-        # itself, since it may be a BasicObject, and members that are all
-        # numbers or all Symbols hold nothing to check.
+        # level deeper. Members that are all numbers or all Symbols hold
+        # nothing to check.
         def assert_members_encodable(members, depth)
           return if members.empty?
           if depth >= MAX_NESTING_DEPTH
@@ -52,7 +51,19 @@ module Kobako
           end
           return if members.all?(::Numeric) || members.all?(::Symbol)
 
-          members.each { |member| assert_encodable(member, depth + 1) }
+          assert_each_encodable(members, depth + 1)
+        end
+
+        # A member is matched by class rather than asked about itself, since it
+        # may be a BasicObject. An answer pays for its size here, so a String
+        # is checked in place and only a container costs a call.
+        def assert_each_encodable(members, depth)
+          members.each do |member|
+            case member
+            when ::String then raise ::EncodingError unless member.valid_encoding?
+            when ::Array, ::Hash then assert_encodable(member, depth)
+            end
+          end
         end
       end
     end
