@@ -34,7 +34,7 @@ use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
 use super::park::{self, RubyParker};
 use super::run;
-use super::waiting::{Waiting, WaitingRuns};
+use super::waiting::{WaitingRunGuard, WaitingRuns};
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
@@ -51,7 +51,7 @@ pub(crate) fn run<R, F>(
     release: bool,
     waiting_runs: &Arc<WaitingRuns>,
     setup: impl FnOnce() -> Result<F, MagnusError>,
-) -> Result<(R, Option<run::Escape>, Delay), MagnusError>
+) -> Result<(R, Option<run::PendingError>, Delay), MagnusError>
 where
     R: Send + 'static,
     F: FnOnce() -> R + Send + 'static,
@@ -109,7 +109,10 @@ fn take_guest_thread(
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
         thread: ruby.thread_current().as_raw(),
-        stay: Mutex::new(Some((Waiting::new(waiting_runs), run::InLine::new(ruby)))),
+        guards: Mutex::new(Some((
+            WaitingRunGuard::new(waiting_runs),
+            run::QueuedRunGuard::new(ruby),
+        ))),
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -143,26 +146,27 @@ fn take_guest_thread(
 #[magnus(class = "Kobako::RunWaiter", free_immediately, mark, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
-    /// The `Thread` waiting, marked so it stays where its `InLine` knows it.
+    /// The `Thread` waiting, marked so it stays where its `QueuedRunGuard`
+    /// knows it.
     thread: rb_sys::VALUE,
-    /// The run's place among its Sandbox's waiting and its `Thread`'s in line,
-    /// held until the wait ends.
-    stay: Mutex<Option<(Waiting, run::InLine)>>,
+    /// What counts the run among its Sandbox's waiting and its `Thread` among
+    /// those with a run queued, held until the wait ends.
+    guards: Mutex<Option<(WaitingRunGuard, run::QueuedRunGuard)>>,
 }
 
 impl RunWaiter {
     /// End the wait once: the run is counted waiting no more, and its place
     /// goes to the next one waiting. A forked child gives no place up, as the
-    /// run waited in its parent's line, whose locks a guest's thread left
+    /// run waited in its parent's queue, whose locks a guest's thread left
     /// behind may hold.
     fn end(&self) {
-        let stay = self
-            .stay
+        let guards = self
+            .guards
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some((_waiting, mut in_line)) = stay
-            && in_line.end()
+        if let Some((_waiting, mut queued_thread)) = guards
+            && queued_thread.end()
         {
             self.queued_run.leave();
         }
@@ -198,7 +202,7 @@ fn serve<R: Send + 'static>(
 ) -> Result<(R, Delay), MagnusError> {
     let slot = Arc::new(Mutex::new(None));
     let guest_slot = slot.clone();
-    let line = handoff::start(
+    let mailboxes = handoff::start(
         guest,
         parker,
         run.task(),
@@ -212,14 +216,14 @@ fn serve<R: Send + 'static>(
     )
     .map_err(|err| errors::trap_err(ruby, format!("can't create Thread: {err}")))?;
     let caller = ruby.obj_wrap(RunCaller {
-        line: line.clone(),
+        mailboxes: mailboxes.clone(),
         fiber: run::fiber_id(),
         run: run.state().clone(),
         served: AtomicBool::new(false),
     });
-    run.set_line(line.clone());
-    let panic = sched::run_syscall(|| serve_line(&line));
-    line.leave();
+    run.set_mailboxes(mailboxes.clone());
+    let panic = sched::run_syscall(|| serve_mailboxes(&mailboxes));
+    mailboxes.leave();
     caller.served.store(true, Ordering::SeqCst);
     std::hint::black_box(caller);
     if let Some(panic) = panic {
@@ -228,7 +232,7 @@ fn serve<R: Send + 'static>(
     let value = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
     Ok((
         value.expect("a run that ended without a panic answered"),
-        line.gvl_delay(),
+        mailboxes.gvl_delay(),
     ))
 }
 
@@ -240,7 +244,7 @@ fn serve<R: Send + 'static>(
 #[derive(TypedData)]
 #[magnus(class = "Kobako::RunCaller", free_immediately, mark, size)]
 struct RunCaller {
-    line: Arc<handoff::Line>,
+    mailboxes: Arc<handoff::Mailboxes>,
     fiber: run::FiberId,
     run: Arc<run::RunState>,
     served: AtomicBool,
@@ -259,8 +263,8 @@ impl DataTypeFunctions for RunCaller {
 impl Drop for RunCaller {
     fn drop(&mut self) {
         if !self.served.load(Ordering::SeqCst) {
-            self.line.abandon();
-            run::forget(self.fiber, &self.line);
+            self.mailboxes.abandon();
+            run::forget(self.fiber, &self.mailboxes);
         }
     }
 }
@@ -279,37 +283,37 @@ pub(crate) fn register(kobako: RModule) -> Result<(), MagnusError> {
 
 /// Run `f` on the guest's own stack, as a guest block a callback calls
 /// re-enters the guest where its frames stand, serving the run meanwhile.
-pub(crate) fn run_on_guest_stack<R>(line: &handoff::Line, f: impl FnOnce() -> R) -> R {
-    line.hand_guest(f, || serve_line(line))
+pub(crate) fn run_on_guest_stack<R>(mailboxes: &handoff::Mailboxes, f: impl FnOnce() -> R) -> R {
+    mailboxes.hand_guest(f, || serve_mailboxes(mailboxes))
 }
 
 /// Serve what the guest hands over until the run ends or what was handed to it
 /// is answered, with the panic it ended by.
-fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
+fn serve_mailboxes(mailboxes: &handoff::Mailboxes) -> Option<handoff::Panic> {
     let task = Task::current();
-    let release = !line.keeps_gvl();
+    let release = !mailboxes.keeps_gvl();
     let mut gives_up = release;
     loop {
         let message = if gives_up {
-            take_released(line, &task)
+            take_released(mailboxes, &task)
         } else {
-            take_in_turn(line, &task)
+            take_in_turn(mailboxes, &task)
         };
         match message {
             Message::Job(job) => {
-                line.count_gvl_wait();
+                mailboxes.count_gvl_wait();
                 // What Ruby delivered while the guest ran is the run's, held
                 // before the callback starts, so it never lands in the
                 // callback as if the callback raised it.
                 keep_held_jump(run::hold_interrupts);
-                line.answer(job);
+                mailboxes.answer(job);
             }
             Message::Wait(true) => gives_up = true,
             Message::Wait(false) => {
-                line.count_gvl_wait();
+                mailboxes.count_gvl_wait();
                 gives_up = release;
-                line.begin_turn();
-                line.resume();
+                mailboxes.begin_turn();
+                mailboxes.resume();
             }
             Message::Answer(panic) | Message::Done(panic) => return panic,
         }
@@ -322,13 +326,13 @@ fn serve_line(line: &handoff::Line) -> Option<handoff::Panic> {
 /// before the time is judged, and nothing handed over starts the quantum
 /// again, so a guest that never comes back, or one that never stops asking,
 /// still lets the other `Thread`s run.
-fn take_in_turn(line: &handoff::Line, task: &Task) -> Message {
+fn take_in_turn(mailboxes: &handoff::Mailboxes, task: &Task) -> Message {
     loop {
-        if let Some(message) = line.take_within(line.turn_left(quantum())) {
+        if let Some(message) = mailboxes.take_within(mailboxes.turn_left(quantum())) {
             return message;
         }
         yield_turn(task);
-        line.begin_turn();
+        mailboxes.begin_turn();
     }
 }
 
@@ -390,9 +394,9 @@ fn timeslice_ms(value: &str) -> Option<u32> {
 /// for, and interrupts the run where that raised, as the sender of a fatal
 /// signal ends a Linux task's killable waits; the guest's own waits sleep on
 /// meanwhile. The run holds what Ruby raised and raises it once it ends.
-fn take_released(line: &handoff::Line, task: &Task) -> Message {
+fn take_released(mailboxes: &handoff::Mailboxes, task: &Task) -> Message {
     loop {
-        match line.take_parked() {
+        match mailboxes.take_parked() {
             Ok(Some(message)) => return message,
             Ok(None) => keep_held_jump(run::hold_interrupts),
             Err(error) => {
@@ -462,16 +466,16 @@ mod tests {
     /// it, so a child that takes it waits until its alarm kills it.
     #[cfg(unix)]
     #[ruby_test]
-    fn a_forked_child_ends_a_wait_without_its_parents_line() {
+    fn a_forked_child_ends_a_wait_without_its_parents_queue() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
         let parker = RubyParker::for_run(&ruby, false).expect("a parker opens");
         let waiter = RunWaiter {
             queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
             thread: ruby.thread_current().as_raw(),
-            stay: Mutex::new(Some((
-                Waiting::new(&Arc::default()),
-                run::InLine::new(&ruby),
+            guards: Mutex::new(Some((
+                WaitingRunGuard::new(&Arc::default()),
+                run::QueuedRunGuard::new(&ruby),
             ))),
         };
         let max_wait = testing::MAX_WAIT
@@ -497,7 +501,7 @@ mod tests {
         });
         assert!(
             libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
-            "a forked child collecting a run its parent had in line must end that wait without \
+            "a forked child collecting a run its parent had queued must end that wait without \
              a lock a guest's thread left behind may hold"
         );
     }

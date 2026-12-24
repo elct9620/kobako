@@ -25,6 +25,7 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 - `test/e2e/test_sandbox_open.rb`
 - `crates/kobako/tests/integration/process.rs`
 - `test/e2e/test_sandbox_open_forked.rb`
+- `test/e2e/test_sandbox_open_stopped.rb`
 - `test/e2e/test_sandbox_open_out_of_descriptors.rb`
 - `test/e2e/test_command.rb`
 - `crates/kobako/tests/integration/command.rs`
@@ -439,3 +440,15 @@ Each frontend pins the scenarios its own surface shapes, as the parity harness s
 | Given | a fork under way, and a process the host app opens meanwhile, which waits for it |
 | When | the fork returns, and the host app reads the process's stdout while the child lives |
 | Then | it reads every byte and then the end, as `Open3.popen3` closes a child's ends before it returns |
+
+## `PS-039` A process stopped before it starts still ends its piped outputs
+
+| Attribute | Value |
+| --- | --- |
+| refines | `PS-012` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process the host app opened, its waiter yet to run |
+| When | the host app kills the waiter, or raises into it |
+| Then | each piped output reads its end |

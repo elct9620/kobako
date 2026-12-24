@@ -215,10 +215,10 @@ impl Invocation {
         }
     }
 
-    /// Room for a header list or a request the host holds for the guest, which
-    /// takes an open file as a host-side producer does; none left traps,
+    /// The descriptor a header list or a request the host holds for the guest
+    /// takes, as a host-side producer does; none left traps,
     /// since no constructor has an error for it.
-    fn reserve_held(&self) -> wasmtime::Result<table::FileRoom> {
+    fn reserve_held(&self) -> wasmtime::Result<table::HeldFd> {
         self.wasi().table().reserve_producer().ok_or_else(|| {
             wasmtime::Error::msg("the guest's open files leave no room for what the host holds")
         })
@@ -233,12 +233,12 @@ impl Invocation {
 
     /// Hand `request` to the L7 proxy, which judges it here on the guest
     /// thread before it is sent, answering the future its response arrives
-    /// in, which goes on in the request's `room`. Its body streams as the
+    /// in, which goes on in the request's `fd`. Its body streams as the
     /// guest writes it; one the guest never asked for is empty.
     fn send(
         &mut self,
         request: Request,
-        room: Arc<table::FileRoom>,
+        fd: Arc<table::HeldFd>,
     ) -> Result<Resource<FutureIncomingResponse>, ErrorCode> {
         if self.wasi().net_ns().is_none() {
             return Err(ErrorCode::HttpRequestDenied);
@@ -269,7 +269,7 @@ impl Invocation {
         let exchange = self.wasi().send(net_request)?;
         let file = exchange.alloc_response_file(self.wasi().cred());
         let sent = FutureState::Sent(exchange, Arc::new(Mutex::new(file)));
-        Ok(self.table_mut().install(room, FutureIncomingResponse(sent)))
+        Ok(self.table_mut().install(fd, FutureIncomingResponse(sent)))
     }
 }
 
@@ -293,9 +293,9 @@ impl types::Host for Invocation {
 
 impl types::HostFields for Invocation {
     fn new(&mut self) -> wasmtime::Result<Resource<Fields>> {
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: net::Fields::new(),
                 mutable: true,
@@ -332,9 +332,9 @@ impl types::HostFields for Invocation {
         for (name, value) in entries {
             list.append(&name, value).map_err(to_header_error)?;
         }
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: list,
                 mutable: true,
@@ -379,9 +379,9 @@ impl types::HostFields for Invocation {
     /// A list the guest may change, holding what this one holds now.
     fn clone(&mut self, this: Resource<Fields>) -> wasmtime::Result<Resource<Fields>> {
         let entries = self.table_mut().get(&this)?.entries.entries();
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: net::Fields::with_entries(entries),
                 mutable: true,
@@ -401,9 +401,9 @@ impl types::HostFields for Invocation {
 impl types::HostOutgoingRequest for Invocation {
     /// A GET with `headers`, which it takes, and a body the guest may ask for.
     fn new(&mut self, headers: Resource<Fields>) -> wasmtime::Result<Resource<OutgoingRequest>> {
-        // The list's own place goes with its handle, so the request takes it.
+        // The list's own descriptor goes with its handle, so the request takes it.
         let headers = self.table_mut().delete(headers)?;
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         let link = Arc::new(BodyLink {
             body: RequestBody::new(),
             handed: AtomicBool::new(false),
@@ -417,7 +417,7 @@ impl types::HostOutgoingRequest for Invocation {
             link,
             timeouts: net::Timeouts::default(),
         };
-        Ok(self.table_mut().install(room, OutgoingRequest(request)))
+        Ok(self.table_mut().install(fd, OutgoingRequest(request)))
     }
 
     /// The body, handed out once.
@@ -609,8 +609,8 @@ impl types::HostFutureIncomingResponse for Invocation {
         };
         *state = FutureState::Taken;
         match answer {
-            // The response keeps the exchange's head, so it shares the room its
-            // future took.
+            // The response keeps the exchange's head, so it shares the
+            // descriptor its future took.
             Ok((status, exchange)) => self
                 .table_mut()
                 .share(
@@ -645,9 +645,9 @@ impl types::HostIncomingResponse for Invocation {
             Some(Ok(head)) => head.headers,
             _ => unreachable!("a response is handed out only once its head arrived"),
         };
-        let room = self.reserve_held()?;
+        let fd = self.reserve_held()?;
         Ok(self.table_mut().install(
-            room,
+            fd,
             Fields {
                 entries: net::Fields::with_entries(headers),
                 mutable: false,
@@ -810,14 +810,14 @@ impl outgoing_handler::Host for Invocation {
         request: Resource<OutgoingRequest>,
         options: Option<Resource<RequestOptions>>,
     ) -> Result<Resource<FutureIncomingResponse>, error::HttpError> {
-        let (OutgoingRequest(mut request), room) = self.table_mut().take(request)?;
-        let room = room.expect("a request is made in a room of its own");
+        let (OutgoingRequest(mut request), fd) = self.table_mut().take(request)?;
+        let fd = fd.expect("a request is made in a descriptor of its own");
         let options = options
             .map(|options| self.table_mut().delete(options))
             .transpose()?;
         request.timeouts = options.unwrap_or_default().0;
         let link = request.link.clone();
-        self.send(request, room).map_err(|code| {
+        self.send(request, fd).map_err(|code| {
             link.body.close();
             code.into()
         })
@@ -2064,6 +2064,92 @@ mod tests {
         );
     }
 
+    /// Answers no name, so a request to one never connects and nothing on the
+    /// host wakes it.
+    struct AnswersNoName;
+
+    impl net::Resolver for AnswersNoName {
+        fn resolve(&self, _name: &str) -> net::Resolving {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// What the future of a request that never connects answers, once its
+    /// connect timeout closed the stream of a body the guest keeps full,
+    /// waiting each time by `wait`.
+    fn error_after_body_waits(
+        wait: impl Fn(&mut Invocation, Resource<OutputStream>) -> wasmtime::Result<()>,
+    ) -> Option<ErrorCode> {
+        let mut guest = Invocation::hermetic(
+            Some(vec![egress::Endpoint::new("held.test", 80).unwrap()]),
+            |config| config.resolver = Arc::new(AnswersNoName),
+        );
+        let future = run_task(Some(Instant::now() + MAX_WAIT), || {
+            let request = greeting_request(&mut guest, "held.test")?;
+            let body = guest
+                .body(again(&request))?
+                .expect("the body is handed out once");
+            let output = HostOutgoingBody::write(&mut guest, again(&body))?
+                .expect("the stream is handed out once");
+            let options = HostRequestOptions::new(&mut guest)?;
+            guest
+                .set_connect_timeout(again(&options), Some(100_000_000))?
+                .expect("a connect timeout is taken");
+            let future = guest
+                .handle(request, Some(options))
+                .into_answer()?
+                .expect("an endpoint names the authority");
+            loop {
+                match guest.check_write(again(&output)).into_answer()? {
+                    Ok(0) => wait(&mut guest, again(&output))?,
+                    Ok(permit) => {
+                        let filler = vec![b'x'; usize::try_from(permit).expect("a permit fits")];
+                        let _ = HostOutputStream::write(&mut guest, again(&output), filler)
+                            .into_answer()?;
+                    }
+                    // A wait the run's deadline woke finds the timeout passed
+                    // too, so only a run still within its own ended by it.
+                    Err(_) => {
+                        crate::trap::trap_if_fatal()?;
+                        return Ok::<_, wasmtime::Error>(future);
+                    }
+                }
+            }
+        })
+        .expect("a wait to write a body must end at its request's timeout, not the run's deadline");
+        settled_error(&mut guest, &future)
+    }
+
+    // @behavior NW-295
+    #[test]
+    fn a_wait_to_write_a_body_ends_at_its_requests_timeout() {
+        let errors = [
+            error_after_body_waits(|guest, output| {
+                let ready = HostOutputStream::subscribe(guest, output)?;
+                guest.block(again(&ready))?;
+                HostPollable::drop(guest, ready)
+            }),
+            error_after_body_waits(|guest, output| {
+                guest
+                    .blocking_write_and_flush(output, b"x".to_vec())
+                    .into_answer()
+                    .map(drop)
+            }),
+            error_after_body_waits(|guest, output| {
+                guest.blocking_flush(output).into_answer().map(drop)
+            }),
+        ];
+        assert!(
+            errors
+                .iter()
+                .all(|error| matches!(error, Some(ErrorCode::ConnectionTimeout))),
+            "an outgoing-body kept full for a request that never connects must close at the \
+             connect timeout, whether the guest waits by pollable.block, \
+             blocking-write-and-flush, or blocking-flush, and its future must answer \
+             connection-timeout; got {errors:?}"
+        );
+    }
+
     // @behavior NW-231
     #[test]
     fn a_blocking_flush_whose_body_closes_as_it_waits_answers_success() {
@@ -2163,6 +2249,7 @@ mod tests {
     fn a_response_keeps_its_requests_open_file() {
         let (mut guest, response) = guest_with_response_within(Some(4));
         let with_response = HostFields::new(&mut guest).is_err();
+        let its_headers = HostIncomingResponse::headers(&mut guest, again(&response)).is_err();
         let body = guest
             .consume(again(&response))
             .unwrap()
@@ -2172,11 +2259,11 @@ mod tests {
         HostIncomingBody::drop(&mut guest, body).unwrap();
         let after = HostFields::new(&mut guest).is_ok();
         assert_eq!(
-            (with_response, with_body, after),
-            (true, true, true),
+            (with_response, its_headers, with_body, after),
+            (true, true, true, true),
             "a response whose future is dropped, then its body once the response is, must each \
-             keep the one file left past the standard streams, so fields.constructor traps, \
-             until the body drops"
+             keep the one file left past the standard streams, so fields.constructor and \
+             incoming-response.headers trap, until the body drops"
         );
     }
 

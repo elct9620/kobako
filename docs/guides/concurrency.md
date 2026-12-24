@@ -194,7 +194,7 @@ what the scheduler raised.
 
 ### Waiting Fibers
 
-Off Windows, each run a `Fiber` waits on holds two descriptors, in line for a guest
+Off Windows, each run a `Fiber` waits on holds two descriptors, queued for a guest
 thread or on its guest. A process out of them refuses the next run, as § Host
 Limits says. A semaphore keeps the `Fiber`s past its limit waiting with none:
 
@@ -286,7 +286,7 @@ raises while any run is in progress. `Kernel#fork`, `IO.popen("-")`, and
 |---|---|
 | while no run is in progress, as a preloading server does | forks at once |
 | while a run on any `Thread` is in progress | raises `RuntimeError`; fork again once it ends |
-| while another `Fiber` of the `Thread` waits for a guest thread | the same |
+| while a run of the same `Thread` waits for a guest thread or a fork | the same |
 | on macOS, after a guest's HTTPS | raises `RuntimeError` naming that server |
 
 A run is in progress until its guest ends, its caller collected or not. A run

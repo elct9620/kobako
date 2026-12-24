@@ -45,12 +45,16 @@ module Kobako
 
     private
 
+    # A Thread stopped before its block begins runs no +ensure+, so what is
+    # raised into the waiter lands only once the block stands.
     def start(guest_pipes)
       piped_outputs = %i[out err].select { |name| @modes[name] == :pipe }
-      ProcessWaiter.new do
-        yield(guest_pipes, piped_outputs)
-      ensure
-        guest_pipes.close
+      Thread.handle_interrupt(Object => :never) do
+        ProcessWaiter.new do
+          Thread.handle_interrupt(Object => :immediate) { yield(guest_pipes, piped_outputs) }
+        ensure
+          guest_pipes.close
+        end
       end
     end
 

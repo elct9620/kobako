@@ -64,6 +64,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_exhausted_host.rb`
 - `test/e2e/test_network_http.rb`
 - `test/e2e/test_network_http_body_failure.rb`
+- `test/e2e/test_network_http_body_timeout.rb`
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
@@ -1530,7 +1531,7 @@ endpoint "api.example.com", port: 443
 | When | the script gets a body its `content-length` bounds, then one sent in chunks |
 | Then | the first answers what arrived, as CRuby's `ignore_eof` reads it. The chunked one raises `EOFError` |
 
-## `NW-120` A script's Net::HTTP verbs and setters answer as CRuby's
+## `NW-120` A script's Net::HTTP request methods and setters answer as CRuby's
 
 | Attribute | Value |
 | --- | --- |
@@ -2498,7 +2499,7 @@ endpoint "api.example.com", port: 443
 | When | it looks up a name no A-label spells. It looks up a name beneath the wildcard holding a backslash, a space, or a slash |
 | Then | each lookup is refused as `invalid-argument` before it reaches the resolver, as WASI calls a syntactically invalid domain name. A name is read as wasmtime-wasi reads a URL host |
 
-## `NW-198` A Net::HTTP verb given too many arguments names the count it takes
+## `NW-198` A Net::HTTP request method given too many arguments names the count it takes
 
 | Attribute | Value |
 | --- | --- |
@@ -3290,7 +3291,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | an `http` endpoint naming a peer, and a script prepending a module to `Net::HTTP` |
-| When | the script sends `request`, each verb, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
+| When | the script sends `request`, each request method, `Net::HTTP.get`, and `get` within `Net::HTTP.start` |
 | Then | each reaches the module's `request`. One outside a session reaches it unstarted, then through `start` started, as CRuby's does |
 
 ## `NW-262` A script's generic Net::HTTP request names its own method, as CRuby's
@@ -3319,7 +3320,7 @@ endpoint "api.example.com", port: 443
 | When | the script calls `send_request` for `PATCH` with data, then for `HEAD` and `PURGE` without |
 | Then | the server reads each method, path, and data. A `HEAD` answer's body is `nil`, as CRuby's `send_request` permits it none |
 
-## `NW-264` A script's Net::HTTP sends TRACE and the WebDAV verbs, as CRuby's
+## `NW-264` A script's Net::HTTP sends TRACE and the WebDAV methods, as CRuby's
 
 | Attribute | Value |
 | --- | --- |
@@ -3707,3 +3708,16 @@ endpoint "api.example.com", port: 443
 | Given | a request body holding bytes the guest wrote |
 | When | the guest drops the request, `handle` refuses it, or no server takes its connection |
 | Then | the host keeps none of the bytes. A flush returns at once, and the next `check-write` answers closed |
+
+## `NW-295` A request's timeouts end a wait to write its body
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-205` |
+| relates | `NW-068`, `NW-238`, `NW-294` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose connect never opens, or whose server reads nothing |
+| When | the guest waits to write a body past the connect's or the head's timeout |
+| Then | the stream closes, and the response answers that timeout. A script's `Net::HTTP` raises `Net::OpenTimeout` or `Net::ReadTimeout`, as for a short body. Once the head arrived, no timeout of the request ends a write |

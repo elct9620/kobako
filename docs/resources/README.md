@@ -224,14 +224,14 @@ A process keeps one guest thread for each CPU and never fewer than two, until th
 | Promise | Kept by |
 |---|---|
 | lock ordering | a run that starts under another is refused, never waiting |
-| starvation freedom | a thread left goes to the first in line in the same step |
-| forward progress | a run's end, and a Fiber in line leaving its Thread to the others |
+| starvation freedom | a thread left goes to the first run queued in the same step |
+| forward progress | a run's end, and a queued run's Fiber leaving its Thread to the others |
 
 A run starts under another in a callback, or on another Fiber of its Thread that no Fiber scheduler waits for. Its outer run keeps a thread until it returns, so it raises where none is free. One Thread nesting one run is never refused, as two threads cover it.
 
 ## Fork Gate
 
-A fork never waits for an invocation. It raises while any is in progress, or in line for a guest thread on the forking Thread, and a run waits only while a fork holds the gate.
+A fork never waits for an invocation. It raises while any is in progress, or queued for a guest thread on the forking Thread, and a run waits only while a fork holds the gate.
 
 | Step | Rule |
 |---|---|
@@ -330,7 +330,7 @@ Each tier but the fork gate has one model, and the whole has two. The fork gate'
 |---|---|
 | `ResourceOrder` | every edge added to `GroupOrder` still runs downward |
 | `Assembly` | the promises alone leave nobody jammed |
-| `GuestThreads` | the fixed count, the line, and the refused nested run |
+| `GuestThreads` | the fixed count, the queue, and the refused nested run |
 | `SleepingLocks` | the handoff and the bounded operation |
 | `Reactor` | the bounded turn and its order |
 | `Gvl` | the yield without a guest's help |

@@ -61,14 +61,14 @@ fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
     verb: &str,
-    escape: Option<&run::Escape>,
+    pending_error: Option<&run::PendingError>,
 ) -> Vec<(Key, TraceValue)> {
     let exception = |failure: Exception| vec![(EXCEPTION, TraceValue::from(&failure))];
-    if let Some(escape) = escape {
-        if let ErrorType::Jump(tag) = escape.error().error_type() {
+    if let Some(pending_error) = pending_error {
+        if let ErrorType::Jump(tag) = pending_error.error().error_type() {
             return vec![(ABORTED, TraceValue::text(tag.to_string().to_lowercase()))];
         }
-        return exception_of(ruby, escape.error())
+        return exception_of(ruby, pending_error.error())
             .map(exception)
             .unwrap_or_default();
     }
@@ -374,7 +374,7 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
 /// forked child holds none, as `Open3` closes a child's ends before it returns.
 #[derive(TypedData)]
 #[magnus(class = "Kobako::Runtime::ChildPipes", free_immediately, size)]
-struct HeldPipes(Mutex<[Option<pipe_end::Held>; 3]>);
+struct HeldPipes(Mutex<[Option<pipe_end::HeldEnd>; 3]>);
 
 impl DataTypeFunctions for HeldPipes {}
 
@@ -435,32 +435,32 @@ mod pipe_end {
 
     /// An end held for a run yet to start, which a forked child closes.
     #[cfg(unix)]
-    pub(super) type Held = kobako_runtime::fork::CloseOnFork<Owned>;
+    pub(super) type HeldEnd = kobako_runtime::fork::CloseOnFork<Owned>;
     #[cfg(windows)]
-    pub(super) type Held = Owned;
+    pub(super) type HeldEnd = Owned;
 
     /// Hold `end` for a run yet to start.
     #[cfg(unix)]
-    pub(super) fn hold(end: Owned) -> Held {
-        Held::new(end)
+    pub(super) fn hold(end: Owned) -> HeldEnd {
+        HeldEnd::new(end)
     }
 
     /// Hold `end` for a run yet to start. Windows forks no child to close it.
     #[cfg(windows)]
-    pub(super) fn hold(end: Owned) -> Held {
+    pub(super) fn hold(end: Owned) -> HeldEnd {
         end
     }
 
     /// The end for the run that starts, no fork going on meanwhile, and none
     /// in a forked child.
     #[cfg(unix)]
-    pub(super) fn release(end: Held) -> Option<Owned> {
+    pub(super) fn release(end: HeldEnd) -> Option<Owned> {
         end.into_inner()
     }
 
     /// The end for the run that starts.
     #[cfg(windows)]
-    pub(super) fn release(end: Held) -> Option<Owned> {
+    pub(super) fn release(end: HeldEnd) -> Option<Owned> {
         Some(end)
     }
 
@@ -714,7 +714,7 @@ impl Runtime {
             .as_ref()
             .and_then(|buffer| buffer.enter(ROOT_SPAN, None, root_entry.as_slice()));
         let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
-        let (answer, escape, gvl) =
+        let (answer, pending_error, gvl) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
                 let (mut grants, mut pins) = filesystem::to_grants(setup.entry(1)?)?;
                 let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(2)?)?;
@@ -740,15 +740,15 @@ impl Runtime {
         let (snapshot, verb_name) = match answer {
             Ok(answered) => answered,
             Err(error) => {
-                return Err(match escape {
-                    Some(escape) => escape.into_error(),
+                return Err(match pending_error {
+                    Some(pending_error) => pending_error.into_error(),
                     None => errors::from_invoke(&ruby, error),
                 });
             }
         };
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                let mut exit = root_exit_of(&ruby, &snapshot, verb_name, escape.as_ref());
+                let mut exit = root_exit_of(&ruby, &snapshot, verb_name, pending_error.as_ref());
                 if content {
                     exit.extend(snapshot.content());
                 }
@@ -757,11 +757,11 @@ impl Runtime {
             Trace::new(buffer.finish())
         });
         let snapshot = Snapshot::new(snapshot, verb_name, gvl);
-        let Some(escape) = escape else {
+        let Some(pending_error) = pending_error else {
             return Ok((snapshot, trace));
         };
         if let Some(trace) = trace {
-            let exception = escape.error().value();
+            let exception = pending_error.error().value();
             let outcome = gvl::keep_jump(|| {
                 on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception))
             });
@@ -771,7 +771,7 @@ impl Runtime {
                 return Err(error);
             }
         }
-        Err(escape.into_error())
+        Err(pending_error.into_error())
     }
 
     /// What this Runtime's runs are doing now, as `GC.stat` answers the
@@ -793,12 +793,12 @@ impl Runtime {
         let ruby = Ruby::get().expect("Ruby thread");
         let preamble = to_preamble(&ruby, preamble)?;
         let runtime = self.runtime.clone();
-        let (bytecodes, escape, _) =
+        let (bytecodes, pending_error, _) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
                 Ok(move || runtime.compile(&preamble))
             })?;
-        if let Some(escape) = escape {
-            return Err(escape.into_error());
+        if let Some(pending_error) = pending_error {
+            return Err(pending_error.into_error());
         }
         Ok(bytecodes.map(|bytecodes| {
             ruby.ary_from_iter(

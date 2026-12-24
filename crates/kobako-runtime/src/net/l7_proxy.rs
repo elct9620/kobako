@@ -116,7 +116,7 @@ impl L7Proxy {
     /// clear takes none, since the server echoes what it reads. Each answers
     /// here, on the guest thread, so its time counts against the deadline.
     /// Any refusal answers `Denied`, and
-    /// nothing is sent. The request holds one of `open_connections`' places
+    /// nothing is sent. The request is charged to `open_connections`
     /// while open and spends one of `budget` before it first leaves.
     ///
     /// A recorded run traces the request as `net:http_request` from here
@@ -286,7 +286,7 @@ impl L7Proxy {
         Exchange::start(
             &*self.outbound,
             request,
-            |place| Connector::new(&self.net, &self.resolver, budget, destination, port, place),
+            |charge| Connector::new(&self.net, &self.resolver, budget, destination, port, charge),
             open_connections,
         )
     }

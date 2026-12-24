@@ -8,7 +8,7 @@ use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, Qtrue, RArray, RClass, Symbol, Value};
 
 use super::address::{addresses_of, host_and_service_of, node_of};
-use super::basic::{PastBuffer, Wait, open_socket_of, receive_past_buffer};
+use super::basic::{RecvType, Wait, open_socket_of, receive_past_buffer};
 use crate::errno::{self, argument_error};
 
 /// Define `IPSocket.getaddress`, `IPSocket#addr`, `IPSocket#peeraddr`, and
@@ -26,7 +26,7 @@ pub(super) fn init(mrb: &Mrb, ip: RClass) -> Result<(), Error> {
 /// a stream names no sender, so a `TCPSocket` answers `[mesg, nil]`, as
 /// CRuby's `ip_recvfrom` does.
 fn ip_socket_recvfrom(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    receive_past_buffer(mrb, self_, args, PastBuffer::new(Wait::Blocking, true))
+    receive_past_buffer(mrb, self_, args, RecvType::new(Wait::Blocking, true))
 }
 
 /// `addr(reverse_lookup = nil)` answers the socket's own end: the virtual

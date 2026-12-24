@@ -306,6 +306,7 @@ The order covers what kobako owns. Each system outside it meets the order at one
 | Ruby's collector | a caller that never returns | `ForkGateCollectedEarly` |
 | another process | a fork's copy of the memory | `ForkGate`, `ForkInherit` |
 | the host's kernel | a socket, a file, a descriptor | none; taken to answer as documented |
+| a network peer | a wait it may never answer | none; [the wait ends by itself](../network/README.md#body-write-ends) |
 
 The models rest on one premise: what a process lends its runs serves that process alone. [Forked Resources](#forked-resources) keeps it across a fork.
 
@@ -357,7 +358,7 @@ No rule keeps a fork away from a background thread, the engine's own included. S
 
 #### Fork Gate
 
-A fork through Ruby raises while any run is in progress, or in line for a guest thread on the forking Thread. So the child inherits no lock a run held, and no fork waits for a run. Otherwise the fork closes the gate in the same step, and opens it as it returns in the parent.
+A fork through Ruby raises while any run is in progress, or one of the forking Thread's waits to start. So the child inherits no lock a run held, and no fork waits for a run. Otherwise the fork closes the gate in the same step, and opens it as it returns in the parent.
 
 ```
 fork        prepare           runs
@@ -392,14 +393,15 @@ The one wait left is a run entering while a fork is under way. These rules keep 
 
 #### Forked Resources
 
-A process lends its runs what it takes back: a guest thread, a pipe to wait on, a place in a count. A forked child copies the holder but lent it nothing, so two rules keep the processes apart.
+A process lends its runs what it takes back: a guest thread, a pipe to wait on, a place in a count. A forked child copies the holder but lent it nothing, so three rules keep the processes apart.
 
 | Rule | Without it |
 |---|---|
 | only the process that lent a thing takes it back | the child's collector keeps its parent's pipe, or waits on its parent's line |
-| a run in line for a guest thread refuses its Thread a fork | another Fiber of the forking Thread waits in the child for a thread left behind |
+| a run queued for a guest thread refuses its Thread a fork | another Fiber of the forking Thread waits in the child for a thread left behind |
+| a run waiting for a fork refuses its Thread another | the run waits in the child for a fork left behind |
 
-`Loan` in `kobako-runtime` keeps the first for everything lent. `ForkInherit.tla` checks both, and `ForkInheritTakesBack` and `ForkInheritInLine` each take one away.
+`Loan` in `kobako-runtime` keeps the first for everything lent. `ForkInherit.tla` checks all three. `ForkInheritTakesBack`, `ForkInheritInLine`, and `ForkInheritWaiting` each take one away.
 
 #### Collected Callers
 
@@ -440,7 +442,8 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateHookWaits` | a `_fork` hook inside the gate waiting for a run | deadlock |
 | `ForkInherit` | a child's copy of what its parent lent a run | ok |
 | `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |
-| `ForkInheritInLine` | the same with a fork beside its own Thread's run in line | violated |
+| `ForkInheritInLine` | the same with a fork beside its own Thread's queued run | violated |
+| `ForkInheritWaiting` | the same with a fork beside its own Thread's run waiting for one | violated |
 | `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry | ok |
 | `WaitSignalInterrupt` | the same with nobody making the call again | violated |
 | `WaitSignalInPlace` | the same asked inside the wait | violated |

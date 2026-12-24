@@ -81,7 +81,7 @@ class TestE2ENetworkHttpMethods < Minitest::Test
     ["UNLOCK /u HTTP/1.1", nil, ["content-type: application/x-www-form-urlencoded"]]
   ].freeze
 
-  # The request line, body, and the headers a WebDAV verb names, of the next
+  # The request line, body, and the headers a WebDAV method names, of the next
   # +count+ requests.
   def webdav_sent(seen, count)
     Array.new(count) do
@@ -91,12 +91,12 @@ class TestE2ENetworkHttpMethods < Minitest::Test
   end
 
   # @behavior NW-264
-  def test_trace_and_the_webdav_verbs_send_as_crubys
+  def test_trace_and_the_webdav_methods_send_as_crubys
     with_recording_peers(10) do |port, seen, mock|
       value = http_sandbox(port, network: mock).eval(format(WEBDAV, port:)).value
 
       assert_equal [WEBDAV_ANSWERS, WEBDAV_SENT], [value, webdav_sent(seen, 10)],
-                   "Net::HTTP#trace and the WebDAV verbs must send their method, body, and default Depth, and " \
+                   "Net::HTTP#trace and the WebDAV methods must send their name, body, and default Depth, and " \
                    "take the arguments CRuby's do"
     end
   end

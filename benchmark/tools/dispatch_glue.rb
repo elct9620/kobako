@@ -18,13 +18,13 @@ dispatcher = lambda do |target, args, kwargs|
   services = Kobako::Catalog::Services.new
   bound.each { |name, service| services.bind("Bench::#{name}", service) }
   handles = Kobako::Catalog::Handles.new
-  failure = Kobako::Transport::YieldFailure.new
+  exits = Kobako::Transport::YieldExits.new
   no_block = ->(_bytes) { raise "a dispatch without a block never yields" }
   call = Kobako::Transport::Call.new(
     target: "Bench::#{target}", method_name: "call", block_given: false,
     payload: Kobako::Payload::Arguments.new(args:, kwargs:).encode
   )
-  -> { Kobako::Transport::Dispatcher.dispatch(call, services, handles, failure, no_block) }
+  -> { Kobako::Transport::Dispatcher.dispatch(call, services, handles, exits, no_block) }
 end
 
 {

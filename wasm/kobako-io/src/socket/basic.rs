@@ -429,25 +429,25 @@ pub(super) fn ensure_flags_carried(mrb: &Mrb, flags: i32, call: &str) -> Result<
 /// What a receive past a socket's buffer takes, as CRuby's
 /// `rsock_s_recvfrom` reads it before it takes the open socket: `flags` as
 /// `NUM2INT`, then `maxlen`, and an `outbuf` as `StringValue`.
-pub(super) struct DirectArgs {
+pub(super) struct RecvArgs {
     pub(super) maxlen: usize,
     flags: i32,
     pub(super) outbuf: Option<Value>,
 }
 
-pub(super) fn direct_args_of(mrb: &Mrb, args: &[Value]) -> Result<DirectArgs, Error> {
+pub(super) fn recv_args_of(mrb: &Mrb, args: &[Value]) -> Result<RecvArgs, Error> {
     mrb.check_arity(args.len(), 1..=3)?;
     let (maxlen, flags, outbuf) = (args[0], args.get(1).copied(), args.get(2).copied());
     let flags = crate::convert::num2int_or_zero(mrb, flags)?;
     let maxlen = strbuf_length_of(mrb, maxlen)?;
-    Ok(DirectArgs {
+    Ok(RecvArgs {
         maxlen,
         flags,
         outbuf: outbuf_of(mrb, outbuf)?,
     })
 }
 
-impl DirectArgs {
+impl RecvArgs {
     /// Refuse a read `source` cannot take past its buffer: bytes a read held
     /// back raise `IOError` naming `refusal`, as CRuby's, and then a flag WASI
     /// carries none of raises `Errno::ENOTSUP`.
@@ -563,20 +563,20 @@ fn socket_closed_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
 /// leaving `outbuf` as it was. Like CRuby's `recvfrom(2)`, it reads whether
 /// or not `close_read` closed the reading side.
 fn socket_recv(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let past = PastBuffer::new(Wait::Blocking, false);
-    receive_past_buffer(mrb, self_, args, past)
+    let recv_type = RecvType::new(Wait::Blocking, false);
+    receive_past_buffer(mrb, self_, args, recv_type)
 }
 
-/// How a receive past the buffer reads: whether it waits, and whether it
-/// answers the sender too.
+/// Which receive past the buffer this is, as CRuby's `sock_recv_type` tells
+/// them apart by the sender they answer, and how it waits.
 #[derive(Clone, Copy)]
-pub(super) struct PastBuffer {
+pub(super) struct RecvType {
     wait: Wait,
     exception: bool,
     with_sender: bool,
 }
 
-impl PastBuffer {
+impl RecvType {
     pub(super) fn new(wait: Wait, with_sender: bool) -> Self {
         Self {
             wait,
@@ -610,23 +610,24 @@ pub(super) fn receive_past_buffer(
     mrb: &Mrb,
     self_: Value,
     args: &[Value],
-    past: PastBuffer,
+    recv_type: RecvType,
 ) -> Result<Value, Error> {
-    let direct = direct_args_of(mrb, args)?;
+    let recv_args = recv_args_of(mrb, args)?;
     let source = open_socket_of(mrb, self_)?;
-    direct.ensure_takes(mrb, source, past.buffered_refusal())?;
-    let (maxlen, outbuf) = (direct.maxlen, direct.outbuf);
+    recv_args.ensure_takes(mrb, source, recv_type.buffered_refusal())?;
+    let (maxlen, outbuf) = (recv_args.maxlen, recv_args.outbuf);
     // Every receive is CRuby's one `recvfrom(2)`.
     let call = "recvfrom(2)";
-    let Poll::Ready(received_bytes) = source.receive_from(mrb, maxlen, past.wait, call)? else {
+    let Poll::Ready(received_bytes) = source.receive_from(mrb, maxlen, recv_type.wait, call)?
+    else {
         let message = format!("{call} would block");
-        return would_wait(mrb, Direction::Read, &message, past.exception);
+        return would_wait(mrb, Direction::Read, &message, recv_type.exception);
     };
     let Some((bytes, sender)) = received_bytes else {
         return Ok(qnil().as_value());
     };
     let mesg = fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value())?;
-    if !past.with_sender {
+    if !recv_type.with_sender {
         return Ok(mesg);
     }
     let sender = match sender {
@@ -643,13 +644,13 @@ pub(super) fn receive_past_buffer(
 fn socket_sysread(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     mrb.check_arity(args.len(), 1..=2)?;
     let outbuf = args.get(1).copied().unwrap_or(qnil().as_value());
-    let direct = direct_args_of(mrb, &[args[0], qnil().as_value(), outbuf])?;
-    let (maxlen, outbuf) = (direct.maxlen, direct.outbuf);
+    let recv_args = recv_args_of(mrb, &[args[0], qnil().as_value(), outbuf])?;
+    let (maxlen, outbuf) = (recv_args.maxlen, recv_args.outbuf);
     if maxlen == 0 {
         return fill(mrb, outbuf, mrb.str_new_static(b"").as_value());
     }
     let source = reader_of(mrb, self_)?;
-    direct.ensure_takes(mrb, source, "sysread for buffered IO")?;
+    recv_args.ensure_takes(mrb, source, "sysread for buffered IO")?;
     match ready_of(source.receive(mrb, maxlen, Wait::Blocking)?) {
         Some(bytes) => fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value()),
         None => Err(eof_error(mrb)),
@@ -662,8 +663,8 @@ fn socket_sysread(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
 /// `exception: false`. Bytes a read held back raise `IOError`, as CRuby's.
 fn socket_recv_nonblock(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let (args, exception) = exception_option_of(mrb, args)?;
-    let past = PastBuffer::new(Wait::DontWait, false).with_exception(exception);
-    receive_past_buffer(mrb, self_, args, past)
+    let recv_type = RecvType::new(Wait::DontWait, false).with_exception(exception);
+    receive_past_buffer(mrb, self_, args, recv_type)
 }
 
 /// A call a socket has no position for raises `Errno::ESPIPE`, as Linux's

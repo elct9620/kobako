@@ -145,13 +145,13 @@ module Kobako
     # Handed to the Runtime as a call argument, so the Runtime holds no
     # dispatch state and the Proc stays GC-rooted for the synchronous call.
     # Built once per invocation, so every Call it answers shares one
-    # YieldFailure.
+    # YieldExits.
     def dispatch_handler
-      failure = Transport::YieldFailure.new
+      exits = Transport::YieldExits.new
       lambda do |target, method_name, block_given, payload, guest_yielder|
         call = Transport::Call.new(target:, method_name:,
                                    block_given:, payload:)
-        Transport::Dispatcher.dispatch(call, self, @handles, failure, guest_yielder)
+        Transport::Dispatcher.dispatch(call, self, @handles, exits, guest_yielder)
       end
     end
 

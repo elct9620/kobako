@@ -27,7 +27,7 @@ class TestDispatchPermissiveReturn < Minitest::Test
   def dispatch(method)
     call = DispatcherHelpers.call_for("Dsl::S", method)
     DispatcherHelpers.reify(Kobako::Transport::Dispatcher.dispatch(call, @services, @handles,
-                                                                   Kobako::Transport::YieldFailure.new, @yield))
+                                                                   Kobako::Transport::YieldExits.new, @yield))
   end
 
   # @behavior T-160

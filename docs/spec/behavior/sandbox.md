@@ -2326,7 +2326,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a fork stopped in a `_fork` hook prepended before the first Sandbox |
 | When | another Thread starts a run |
-| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps no other fork back, nor does one waiting behind it for a guest thread |
+| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps back no fork of another Thread. Nor does one waiting behind it for a guest thread |
 
 ## `S-250` A run waiting on a fork enters as that fork returns
 
@@ -3183,7 +3183,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | Fibers of one Thread each run a Sandbox, waiting for a guest thread or releasing the GVL to their guest |
 | Then | each run answers, or raises `Kobako::TrapError` naming the host's refusal before its guest starts. None keeps the Thread from the Fibers it waits on |
 
-## `S-318` A fork beside a run in line for a guest thread raises
+## `S-318` A fork beside a run queued for a guest thread raises
 
 | Attribute | Value |
 | --- | --- |
@@ -3220,3 +3220,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox whose runs wait on a fork under way, one of them behind the others for a guest thread |
 | When | another fork goes on, and the child reads `Sandbox#stat(:waiting_runs)` before and after it collects garbage |
 | Then | the child counts no run waiting each time. The parent goes on counting its own |
+
+## `S-321` A fork by the Thread whose run waits on a fork raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-236` |
+| relates | `S-249`, `S-318` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose run waits for another Thread's fork to return |
+| When | a trap handler on that Thread forks |
+| Then | the fork raises `RuntimeError` and no child starts. The run would wait in the child for a fork that stayed behind. The run answers once the first fork returns, and a fork after it goes on |

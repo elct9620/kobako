@@ -19,7 +19,7 @@ use http_body_util::BodyExt;
 use http_body_util::combinators::UnsyncBoxBody;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::connections::{OpenConnections, Place, try_charge};
+use super::connections::{ConnectionCharge, OpenConnections, try_charge};
 use super::skbuff::SkBuffHead;
 use super::task::Task;
 use super::tls::tls_through;
@@ -415,12 +415,15 @@ impl RequestBody {
         })
     }
 
-    /// Move the exchange sending the body as far as it goes, so the seam
-    /// takes what was written.
-    fn move_exchange(&self) -> Option<Arc<Exchange>> {
-        let exchange = self.exchange.get()?.upgrade()?;
-        exchange.poll_task();
-        Some(exchange)
+    /// The exchange sending the body, while something holds it.
+    fn exchange(&self) -> Option<Arc<Exchange>> {
+        self.exchange.get()?.upgrade()
+    }
+
+    /// When a wait to write the body ends by itself, as its request's connect
+    /// or head is due.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.exchange()?.sending_deadline()
     }
 
     /// A body already finished with `bytes`, as a request built whole sends.
@@ -475,7 +478,9 @@ impl RequestBody {
         if let Some(reader) = reader {
             reader.wake();
         }
-        self.move_exchange();
+        if let Some(exchange) = self.exchange() {
+            exchange.poll_sending();
+        }
         Ok(take)
     }
 
@@ -651,9 +656,9 @@ impl FileOperations for RequestBodyFile {
     /// before it moves the exchange, as the response's file does, so a wake
     /// the move leaves for later reaches it.
     fn poll(&self, _mode: FMode, mut table: Option<&mut PollTable>) -> PollMask {
-        if let Some(exchange) = self.0.exchange.get().and_then(Weak::upgrade) {
+        if let Some(exchange) = self.0.exchange() {
             poll_wait(&exchange.wait, table.as_deref_mut());
-            exchange.poll_task();
+            exchange.poll_sending();
         }
         poll_wait(&self.0.wait, table);
         let pipe = self.0.pipe();
@@ -790,8 +795,8 @@ pub struct Exchange {
     state: Arc<Mutex<State>>,
     wait: Arc<WaitQueueHead>,
     task: Mutex<Option<Arc<Task>>>,
-    /// The request's place against its Sandbox's cap and the process's.
-    place: Mutex<Option<Arc<Place>>>,
+    /// The request's charge to its Sandbox's cap and the process's.
+    charge: Mutex<Option<Arc<ConnectionCharge>>>,
     timeouts: Timeouts,
     started_at: Instant,
     /// When the connector's connect opened, which starts the wait for the
@@ -801,20 +806,20 @@ pub struct Exchange {
 
 impl Exchange {
     /// Send `request` through `seam` on the asking thread, dialing through the
-    /// connector `connector_for` makes with the request's place; it counts
+    /// connector `connector_for` makes with the request's charge; it counts
     /// against `open_connections` and the process until
     /// released and its connection closed, and a full count answers
     /// `ConnectionLimitReached`.
     pub(crate) fn start(
         seam: &dyn Outbound,
         request: OutgoingRequest,
-        connector_for: impl FnOnce(Arc<Place>) -> Result<Connector, HttpError>,
+        connector_for: impl FnOnce(Arc<ConnectionCharge>) -> Result<Connector, HttpError>,
         open_connections: &Arc<OpenConnections>,
     ) -> Result<Arc<Self>, HttpError> {
-        let place =
+        let charge =
             Arc::new(try_charge(open_connections).ok_or(HttpError::ConnectionLimitReached)?);
-        let mut connector = connector_for(place.clone())?;
-        let place = Some(place);
+        let mut connector = connector_for(charge.clone())?;
+        let charge = Some(charge);
         let exchange = Arc::new(Self {
             state: Arc::new(Mutex::new(State {
                 phase: Phase::Sending,
@@ -829,7 +834,7 @@ impl Exchange {
             })),
             wait: Arc::default(),
             task: Mutex::new(None),
-            place: Mutex::new(place),
+            charge: Mutex::new(charge),
             timeouts: request.timeouts,
             started_at: Instant::now(),
             connected_at: connector.connected_at.clone(),
@@ -899,6 +904,29 @@ impl Exchange {
         if let Some(task) = task {
             task.poll();
         }
+    }
+
+    /// Move the request on for a guest writing its body, whose connect or head
+    /// may be past its timeout. The timeout between the response's parts is
+    /// left to a guest reading them, as wasmtime-wasi-http's is.
+    fn poll_sending(&self) {
+        self.poll_task();
+        let expired = {
+            let mut state = lock(&self.state);
+            state.phase == Phase::Sending && self.expire(&mut state)
+        };
+        if expired {
+            self.cancel_task();
+        }
+    }
+
+    /// The deadline of the connect or the head, `None` once the head arrived.
+    fn sending_deadline(&self) -> Option<Instant> {
+        let state = lock(&self.state);
+        if state.phase != Phase::Sending {
+            return None;
+        }
+        self.deadline_of(&state).map(|(at, _)| at)
     }
 
     /// Drop the task sending the request, with the connection it holds.
@@ -1019,7 +1047,7 @@ impl Exchange {
         let outcome = outcome_of(&state.phase);
         let span = state.span.take();
         drop(state);
-        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.charge.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if let Some(span) = span {
             span.exit(outcome.as_slice());
         }
@@ -3787,6 +3815,56 @@ mod tests {
              one connected whose head outlasts its first-byte timeout connection-read-timeout, \
              and one setting no timeout must wait on, its connect bounded 600 seconds after it \
              was sent and its head 600 seconds after it connected"
+        );
+    }
+
+    // @behavior NW-295
+    #[test]
+    fn a_body_written_past_its_response_head_meets_no_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            (&stream)
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n")
+                .unwrap();
+            // Hold the connection open until the client lets it go.
+            let _ = reader.read_to_end(&mut Vec::new());
+        });
+        let net = network(vec![
+            Endpoint::new("127.0.0.1", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
+        let body = RequestBody::new();
+        let mut request = OutgoingRequest::new("POST", Scheme::Http, format!("127.0.0.1:{port}"));
+        request.body = body.clone();
+        request.timeouts.between_bytes = Some(Duration::ZERO);
+        let exchange = net
+            .send(&prepare_creds(&[], None), request)
+            .expect("the endpoint names the authority");
+        let give_up = Instant::now() + Duration::from_secs(10);
+        // Only the body is looked at, as a guest still writing it does.
+        while lock(&exchange.state).phase == Phase::Sending {
+            assert!(Instant::now() < give_up, "a loopback server's head arrives");
+            body.write(b"").expect("the body is open");
+            thread::sleep(Duration::from_millis(1));
+        }
+        let answered = matches!(lock(&exchange.state).phase, Phase::Answered(_));
+        let wrote = [body.write(b"late"), body.write(b"more")];
+        let due = body.deadline();
+        exchange.release();
+        server.join().unwrap();
+        assert_eq!(
+            (answered, wrote, due),
+            (true, [Ok(4), Ok(4)], None),
+            "a request body still written once its response's head arrived must take each write \
+             past a between-bytes timeout of zero, which bounds only a read of the response"
         );
     }
 

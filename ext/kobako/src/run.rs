@@ -31,8 +31,8 @@ use magnus::{Error as MagnusError, Ruby, Value};
 
 use super::errors;
 use super::gvl;
-use super::handoff::{self, Line};
-use super::waiting::{Waiting, WaitingRuns};
+use super::handoff::{self, Mailboxes};
+use super::waiting::{WaitingRunGuard, WaitingRuns};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -44,10 +44,10 @@ struct Runs {
     by_fiber: HashMap<FiberId, Arc<RunState>>,
     /// The guests of runs whose caller was collected, in progress until each
     /// ends. The `Fiber`'s address is free for another run once collected.
-    ending_lines: Vec<Arc<Line>>,
-    /// The `Thread` of each run in line for a guest thread, or handed one and
+    ending_mailboxes: Vec<Arc<Mailboxes>>,
+    /// The `Thread` of each run queued for a guest thread, or handed one and
     /// not entered.
-    in_line: Vec<rb_sys::VALUE>,
+    queued_threads: Vec<rb_sys::VALUE>,
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return.
@@ -60,42 +60,56 @@ impl Runs {
     /// Whether a run is in progress, one whose caller was collected included
     /// until its guest ends.
     fn is_in_progress(&mut self) -> bool {
-        self.ending_lines.retain(|line| !line.has_ended());
-        !self.by_fiber.is_empty() || !self.ending_lines.is_empty()
+        self.ending_mailboxes
+            .retain(|mailboxes| !mailboxes.has_ended());
+        !self.by_fiber.is_empty() || !self.ending_mailboxes.is_empty()
+    }
+
+    /// Whether `thread` has a run yet to start: one queued, or one waiting for
+    /// a fork under way. Its child would go on with that run, waiting for a
+    /// thread or a fork that stayed behind.
+    fn is_waiting_on(&self, thread: rb_sys::VALUE) -> bool {
+        self.queued_threads.contains(&thread)
+            || self
+                .fork_waiters
+                .iter()
+                .any(|(_, state)| state.thread == thread)
     }
 }
 
-/// A run's stay in line for a guest thread, which refuses its `Thread` a fork
-/// until it ends: another `Fiber` of the `Thread` would go on with the run in
-/// the child. A run in line on another `Thread` stays behind, so it refuses
-/// none.
-pub(super) struct InLine(Loan<rb_sys::VALUE>);
+/// Refuses a `Thread` with a run queued for a guest thread a fork until it
+/// drops. A run queued on another `Thread` stays behind, so it refuses none.
+pub(super) struct QueuedRunGuard(Loan<rb_sys::VALUE>);
 
-impl InLine {
-    /// The calling `Thread`'s run in line. Its holder keeps the `Thread` where
-    /// it stands until the stay ends.
+impl QueuedRunGuard {
+    /// Guards the calling `Thread`. Its holder keeps the `Thread` where it
+    /// stands until the guard ends.
     pub(super) fn new(ruby: &Ruby) -> Self {
         let thread = ruby.thread_current().as_raw();
-        with_runs(|runs| runs.in_line.push(thread));
+        with_runs(|runs| runs.queued_threads.push(thread));
         Self(Loan::new(thread))
     }
 
-    /// End the stay, answering whether it was this process's to end. A forked
+    /// End the guard, answering whether it was this process's to end. A forked
     /// child only holds a copy of its parent's.
     pub(super) fn end(&mut self) -> bool {
         let Some(thread) = self.0.take_back() else {
             return false;
         };
         with_runs(|runs| {
-            if let Some(at) = runs.in_line.iter().position(|&other| other == thread) {
-                runs.in_line.swap_remove(at);
+            if let Some(at) = runs
+                .queued_threads
+                .iter()
+                .position(|&other| other == thread)
+            {
+                runs.queued_threads.swap_remove(at);
             }
         });
         true
     }
 }
 
-impl Drop for InLine {
+impl Drop for QueuedRunGuard {
     fn drop(&mut self) {
         self.end();
     }
@@ -137,12 +151,12 @@ fn wait_for_forks(ruby: &Ruby, fiber: FiberId) -> Result<(), MagnusError> {
 }
 
 /// Hold new runs back for a fork, unless a run is in progress, which a forked
-/// child would inherit the locks of, or in line on the calling `Thread`.
+/// child would inherit the locks of, or waits to start on the calling `Thread`.
 /// Checking and holding back are one step, so no run starts between them.
 pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
     let thread = ruby.thread_current().as_raw();
     with_runs(|runs| {
-        let held = !runs.is_in_progress() && !runs.in_line.contains(&thread);
+        let held = !runs.is_in_progress() && !runs.is_waiting_on(thread);
         if held {
             runs.forks += 1;
         }
@@ -190,33 +204,35 @@ struct Activation {
     /// outermost's owner, so the signals its caller sends it end with it, as
     /// `Task::with_owner` keeps them.
     task: Task,
-    escape: EscapeSlot,
-    /// Whether `escape` holds an error, read by the guest's own thread.
+    pending_error: PendingErrorSlot,
+    /// Whether `pending_error` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
-    /// The line to the run's guest, once its caller serves it.
-    line: OnceLock<Arc<Line>>,
+    /// The mailboxes the run shares with its guest, once its caller serves it.
+    mailboxes: OnceLock<Arc<Mailboxes>>,
 }
 
 impl Activation {
     fn new(task: Task) -> Self {
         Self {
             task,
-            escape: EscapeSlot::default(),
+            pending_error: PendingErrorSlot::default(),
             pending: Arc::default(),
-            line: OnceLock::new(),
+            mailboxes: OnceLock::new(),
         }
     }
 
-    /// The line to the run's guest while that guest lasts.
-    fn guest_line(&self) -> Option<&Arc<Line>> {
-        self.line.get().filter(|line| !line.has_ended())
+    /// The mailboxes the run shares with its guest while that guest lasts.
+    fn guest_mailboxes(&self) -> Option<&Arc<Mailboxes>> {
+        self.mailboxes
+            .get()
+            .filter(|mailboxes| !mailboxes.has_ended())
     }
 
     /// Take back what the run holds.
-    fn take(&self) -> Option<Escape> {
-        let escape = self.escape.take();
+    fn take(&self) -> Option<PendingError> {
+        let pending_error = self.pending_error.take();
         self.pending.store(false, Ordering::SeqCst);
-        escape
+        pending_error
     }
 }
 
@@ -294,7 +310,7 @@ impl Run {
                     runs.forks == 0
                 });
                 if !entered {
-                    let _waiting = Waiting::new(waiting_runs);
+                    let _waiting = WaitingRunGuard::new(waiting_runs);
                     wait_for_forks(ruby, fiber)?;
                 }
                 state
@@ -331,15 +347,15 @@ impl Run {
         self.activation.pending.clone()
     }
 
-    /// Take `line` as the line to this run's guest, so a guest block its
-    /// callbacks call finds the guest it belongs to. A run serves one guest,
-    /// so its line is set once.
-    pub(super) fn set_line(&self, line: Arc<Line>) {
-        let _ = self.activation.line.set(line);
+    /// Keep the `mailboxes` this run shares with its guest, so a guest block
+    /// its callbacks call finds the guest it belongs to. A run serves one
+    /// guest, so they are set once.
+    pub(super) fn set_mailboxes(&self, mailboxes: Arc<Mailboxes>) {
+        let _ = self.activation.mailboxes.set(mailboxes);
     }
 
     /// End this run, handing back what it held for its caller to raise.
-    pub(super) fn end(mut self) -> Option<Escape> {
+    pub(super) fn end(mut self) -> Option<PendingError> {
         self.finished = true;
         self.activation.take()
     }
@@ -398,15 +414,15 @@ fn run_by_thread(thread: rb_sys::VALUE) -> Option<Arc<RunState>> {
     states.into_iter().find(|state| state.is_running())
 }
 
-/// Move the run `fiber` is in to the guest `line` leads to, as the collector
-/// freed the `Fiber` while it was suspended in a callback: the run stays in
-/// progress until that guest ends, and the `Fiber`'s address is free for
-/// another run.
-pub(super) fn forget(fiber: FiberId, line: &Arc<Line>) {
+/// Keep the run `fiber` is in by the `mailboxes` it shares with its guest, as
+/// the collector freed the `Fiber` while it was suspended in a callback: the
+/// run stays in progress until that guest ends, and the `Fiber`'s address is
+/// free for another run.
+pub(super) fn forget(fiber: FiberId, mailboxes: &Arc<Mailboxes>) {
     with_runs(|runs| {
         runs.by_fiber.remove(&fiber);
-        if !line.has_ended() {
-            runs.ending_lines.push(line.clone());
+        if !mailboxes.has_ended() {
+            runs.ending_mailboxes.push(mailboxes.clone());
         }
     });
 }
@@ -433,8 +449,8 @@ pub(crate) fn fiber_id() -> FiberId {
 pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
     let beside = innermost_activation().is_some_and(|activation| {
         activation
-            .guest_line()
-            .is_some_and(|line| !line.is_answering())
+            .guest_mailboxes()
+            .is_some_and(|mailboxes| !mailboxes.is_answering())
     });
     if beside {
         Err(errors::trap_err(
@@ -457,8 +473,8 @@ fn innermost_activation() -> Option<Arc<Activation>> {
     current_run().and_then(|state| state.innermost_activation())
 }
 
-/// The run a guest block belongs to: the line its guest stands on, and what
-/// the run holds for the host.
+/// The run a guest block belongs to: the mailboxes it shares with its guest,
+/// and what the run holds for the host.
 pub(super) struct BlockRun(Arc<Activation>);
 
 impl BlockRun {
@@ -470,10 +486,10 @@ impl BlockRun {
         )
     }
 
-    /// Run `f` on the block's line with its run innermost again, whichever
-    /// run's service calls the block, so what Ruby raises meanwhile is held
-    /// by the run whose guest runs.
-    pub(super) fn reenter<R>(&self, f: impl FnOnce(&Line) -> R) -> R {
+    /// Run `f` on the mailboxes of the block's guest, with its run innermost
+    /// again whichever run's service calls the block, so what Ruby raises
+    /// meanwhile is held by the run whose guest runs.
+    pub(super) fn reenter<R>(&self, f: impl FnOnce(&Mailboxes) -> R) -> R {
         /// Lets the block's run go however `f` ends.
         struct Reentry<'a>(&'a RunState);
 
@@ -483,21 +499,21 @@ impl BlockRun {
             }
         }
 
-        let line = self
+        let mailboxes = self
             .0
-            .line
+            .mailboxes
             .get()
             .expect("a guest block's run serves its guest");
         let state = current_run().expect("a guest block re-enters inside its run");
         lock(&state.activations).push(self.0.clone());
         let _reentry = Reentry(&state);
-        f(line)
+        f(mailboxes)
     }
 
     /// Take back what the block's run holds, so the service that called the
     /// block raises it and its own run holds it next, as a nested
     /// invocation's end does.
-    pub(super) fn take(&self) -> Option<Escape> {
+    pub(super) fn take(&self) -> Option<PendingError> {
         self.0.take()
     }
 }
@@ -506,16 +522,17 @@ impl BlockRun {
 /// Reading the copy may call Ruby, which may start a run of its own, so it is
 /// read with none of the run's own state taken.
 pub(super) fn held_error() -> Option<MagnusError> {
-    innermost_activation().and_then(|activation| activation.escape.error())
+    innermost_activation().and_then(|activation| activation.pending_error.error())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The error and, when it carries one, its exception kept rooted while
-/// the guest finishes unwinding.
-pub(crate) struct Escape {
+/// An error held until control is back in Ruby, as CRuby keeps a `Thread`'s
+/// pending interrupt until it may raise there. Its exception, when it carries
+/// one, is kept rooted while the guest finishes unwinding.
+pub(crate) struct PendingError {
     error: MagnusError,
     _rooted: Option<BoxValue<Value>>,
 }
@@ -524,20 +541,20 @@ pub(crate) struct Escape {
 /// the first error kept, until it is taken. Its lock is taken holding the
 /// GVL, and takes nothing while held.
 #[derive(Default)]
-pub(crate) struct EscapeSlot(Mutex<Option<Escape>>);
+pub(crate) struct PendingErrorSlot(Mutex<Option<PendingError>>);
 
-impl EscapeSlot {
+impl PendingErrorSlot {
     /// Keep `error` unless the slot holds one already. Rooting the error may
     /// run Ruby's collector, whose marking takes a run's pins, so it is
     /// rooted before the slot is taken and a spare one let go after.
     pub(crate) fn keep_first(&self, error: MagnusError) {
-        let escape = Escape::new(error);
+        let pending_error = PendingError::new(error);
         let spare = {
             let mut slot = lock(&self.0);
             if slot.is_some() {
-                Some(escape)
+                Some(pending_error)
             } else {
-                *slot = Some(escape);
+                *slot = Some(pending_error);
                 None
             }
         };
@@ -545,17 +562,19 @@ impl EscapeSlot {
     }
 
     /// Take what the slot holds.
-    pub(crate) fn take(&self) -> Option<Escape> {
+    pub(crate) fn take(&self) -> Option<PendingError> {
         lock(&self.0).take()
     }
 
     /// A copy of the error the slot holds, leaving it held.
     fn error(&self) -> Option<MagnusError> {
-        lock(&self.0).as_ref().map(|escape| escape.error().clone())
+        lock(&self.0)
+            .as_ref()
+            .map(|pending_error| pending_error.error().clone())
     }
 }
 
-impl Escape {
+impl PendingError {
     /// Keep `error`, its exception rooted, on a thread holding the GVL.
     fn new(error: MagnusError) -> Self {
         Self {
@@ -575,10 +594,10 @@ impl Escape {
     }
 }
 
-// SAFETY: an `Escape` is made, read, and dropped only on a thread holding the
+// SAFETY: a `PendingError` is made, read, and dropped only on a thread holding the
 // GVL, which is what its Ruby values need; the run's other threads see only the
 // `pending` flag beside it.
-unsafe impl Send for Escape {}
+unsafe impl Send for PendingError {}
 
 /// Hold `error` unless it is a `StandardError`, which comes back for the
 /// callback to answer the guest with.
@@ -605,7 +624,7 @@ pub(super) fn keep(error: MagnusError) {
     let Some(activation) = innermost_activation() else {
         return;
     };
-    activation.escape.keep_first(error);
+    activation.pending_error.keep_first(error);
     activation.pending.store(true, Ordering::SeqCst);
 }
 

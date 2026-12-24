@@ -407,17 +407,15 @@ impl types::HostDescriptor for Invocation {
         self.on_file(&this, |_, file| Ok(file.pwrite(&buffer, offset)? as u64))
     }
 
-    /// The directory's names, read whole. They take a file's room of their
+    /// The directory's names, read whole. They take a descriptor of their
     /// own, since a guest may ask one descriptor for any number of listings.
     fn read_directory(
         &mut self,
         this: Resource<Descriptor>,
     ) -> Result<Resource<DirectoryEntryStream>, FsError> {
-        let room = self.wasi().table().reserve_file()?;
+        let fd = self.wasi().table().reserve_file()?;
         let entries = self.on_file(&this, |_, dir| list(dir))?;
-        Ok(self
-            .table_mut()
-            .install(room, DirectoryEntryStream(entries)))
+        Ok(self.table_mut().install(fd, DirectoryEntryStream(entries)))
     }
 
     fn sync_data(&mut self, this: Resource<Descriptor>) -> Result<(), FsError> {
@@ -529,11 +527,11 @@ impl types::HostDescriptor for Invocation {
         flags: DescriptorFlags,
     ) -> Result<Resource<Descriptor>, FsError> {
         let op = vfs::build_open_flags(&to_open_how(path_flags, open_flags, flags))?;
-        let room = self.wasi().table().reserve_file()?;
+        let fd = self.wasi().table().reserve_file()?;
         let file = self.walk(&this, |host, start| {
             vfs::do_file_open(host.wasi().cred(), &start, &path, &op)
         })?;
-        Ok(self.table_mut().install(room, Arc::new(Mutex::new(file))))
+        Ok(self.table_mut().install(fd, Arc::new(Mutex::new(file))))
     }
 
     fn remove_directory_at(

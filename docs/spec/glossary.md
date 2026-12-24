@@ -90,7 +90,7 @@ A message asking the other side to run one method. The guest issues one to reach
 
 ### Reply
 
-The return value of one request on either channel, as ONC RPC replies to every call. A Call's Reply is a value, a Fault, a break, or Unsupported. A Yield Reply, a Compile Reply, and an Outcome are the replies to a yield, a compile, and a run. A break carries nothing; it continues the exit a Block took.
+The return value of one request in either direction, as ONC RPC replies to every call. A Call's Reply is a value, a Fault, a break, or Unsupported. A Yield Reply, a Compile Reply, and an Outcome are the replies to a yield, a compile, and a run. A break carries nothing; it continues the exit a Block took.
 
 ```
 Call  -> value | Fault | break | Unsupported
@@ -126,7 +126,7 @@ The constant a Snippet defines for a Run to call.
 
 ### Run
 
-An Invocation that names an entrypoint already loaded in the guest, instead of supplying source to execute.
+An Invocation that names an entrypoint already loaded in the guest, instead of supplying source to execute. In lower case, a run is any Invocation in progress, whichever Verb started it.
 
 ### Invocation
 
@@ -138,7 +138,7 @@ An invocation run beside the host app, as `Open3.popen3` runs a command. Guest c
 
 ### Verb
 
-The `Sandbox` method that starts an invocation: `eval`, `run`, or `open`. The execution names it, so a reader knows what its value is, as a process's exit status.
+The `Sandbox` method that starts an invocation: `eval`, `run`, or `open`. The execution names it, so a reader knows what its value is, as a process's exit status. What an HTTP request asks for is its method.
 
 ### Execution
 

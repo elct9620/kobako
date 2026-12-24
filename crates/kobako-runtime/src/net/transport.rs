@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::connections::{ConnectionBudget, Place};
+use super::connections::{ConnectionBudget, ConnectionCharge};
 use super::http::HttpError;
 use super::lookup::{NameLookup, Resolver};
 use super::namespace::TcpSockets;
@@ -40,8 +40,8 @@ pub struct Connector {
     target: Target,
     ports: Arc<BindHash>,
     tcp_sockets: Arc<TcpSockets>,
-    /// The request's place, which a lookup of the authority holds too.
-    place: Arc<Place>,
+    /// The request's charge, which a lookup of the authority holds too.
+    charge: Arc<ConnectionCharge>,
     /// The Invocation's connection budget, which each address past the
     /// first spends.
     budget: Arc<ConnectionBudget>,
@@ -57,7 +57,7 @@ pub struct Connector {
 
 impl Connector {
     /// The connector for `host` at `port` in `net`, asking `resolver` for a
-    /// named host and holding the request's `place`, which that lookup holds
+    /// named host and holding the request's `charge`, which that lookup holds
     /// too. It spends one of `budget` before its lookup or first dial leaves,
     /// as a Worker counts a `fetch` once; a spent budget answers
     /// `ConnectionLimitReached`.
@@ -67,7 +67,7 @@ impl Connector {
         budget: &Arc<ConnectionBudget>,
         host: Host,
         port: u16,
-        place: Arc<Place>,
+        charge: Arc<ConnectionCharge>,
     ) -> Result<Self, HttpError> {
         budget
             .spend()
@@ -75,7 +75,7 @@ impl Connector {
         let target = match host {
             Host::Address(ip) => Target::Address(ip),
             Host::Name(name) => Target::Named {
-                lookup: NameLookup::start_holding(&**resolver, name.clone(), place.clone()),
+                lookup: NameLookup::start_holding(&**resolver, name.clone(), charge.clone()),
                 name,
             },
         };
@@ -86,7 +86,7 @@ impl Connector {
             target,
             ports: net.ports_of(Protocol::Http).clone(),
             tcp_sockets: net.tcp_sockets().clone(),
-            place,
+            charge,
             budget: budget.clone(),
             connected_at: Arc::default(),
             wait: None,
@@ -142,7 +142,7 @@ impl Connector {
                     self.budget.spend().inspect_err(|_| exhausted.set(true))
                 }
             };
-            match sock.connect_upstream(&self.ports, &self.ruleset, dest, &self.place, spend) {
+            match sock.connect_upstream(&self.ports, &self.ruleset, dest, &self.charge, spend) {
                 Err(_) if exhausted.get() => return Err(HttpError::ConnectionLimitReached),
                 Err(Errno::PermissionDenied) => continue,
                 Err(err) => {
@@ -214,7 +214,7 @@ impl Transport {
         cx: &mut Context<'_>,
         mut op: impl FnMut() -> Result<T, Errno>,
     ) -> Poll<Result<T, Errno>> {
-        let step = ready!(self.poll_budget.poll_proceed(cx));
+        let coop = ready!(self.poll_budget.poll_proceed(cx));
         let outcome = match op() {
             Err(Errno::WouldBlock) => {
                 self.sock.sk_sleep().add(cx.waker());
@@ -225,7 +225,7 @@ impl Transport {
             }
             outcome => outcome,
         };
-        step.made_progress();
+        coop.made_progress();
         Poll::Ready(outcome)
     }
 }

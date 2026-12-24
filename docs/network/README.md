@@ -291,7 +291,32 @@ One reactor thread per process waits on every host socket, as a softirq fills a 
 | a guest's timeout | a clock the guest polls beside the socket |
 | an HTTP request's timeout | the exchange's next deadline, read as the wait turns |
 
-A lookup, a response, and a request body are each a file on one anonymous inode, as an eventfd is. A Wasm Driver therefore waits on files alone, and the profile decides when a clock beside them is due. An exchange keeps no timer: its timeout ends a wait by its deadline, which the exchange answers when asked. The reactor's timers bound only the resolver's own retries. A timeout the request leaves unset lasts 600 seconds, as wasmtime-wasi-http's does, so a wait ends even in a run with no deadline. A wait the deadline ends traps the run, and the run's end aborts every socket it held.
+A lookup, a response, and a request body are each a file on one anonymous inode, as an eventfd is. A Wasm Driver therefore waits on files alone, and the profile decides when a clock beside them is due. The reactor's timers bound only the resolver's own retries. A wait the run's deadline ends traps the run, and the run's end aborts every socket it held.
+
+### Request Timeouts
+
+An exchange keeps no timer: its timeout ends a wait by its deadline, which the exchange answers when asked. One the request leaves unset lasts 600 seconds, as wasmtime-wasi-http's does.
+
+| Timeout | Ends a wait for | Ends a wait to write the body |
+|---|---|---|
+| connect | the response | yes |
+| first byte | the response | yes |
+| between bytes | the body's next part | no |
+
+### Body Write Ends
+
+A body streams through one bounded buffer, so a guest writing past it waits on a peer that may never read. Each way that wait ends has its own keeper, and a new wait on a request needs every row.
+
+| The wait ends as | Kept by |
+|---|---|
+| the buffer has room | the wait standing on its queue before it moves the request |
+| the request fails, is cancelled, or is let go | the body closing as the request drops it |
+| the guest drops a request it never sent | the body closing with it |
+| the connect's or the head's timeout passes | the exchange's deadline, read as the wait turns |
+| the guest's own timeout passes | the clock it polls beside the stream |
+| the run ends or is stopped | the run's fatal signal |
+
+Once the head arrived, only the last two end a wait on a peer that stopped reading.
 
 ### Host Events
 

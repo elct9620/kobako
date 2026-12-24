@@ -7,6 +7,11 @@ use wasmtime::component::{Component, ComponentNamedList, Instance, Lift, Lower};
 
 use kobako_runtime::profile::Profile;
 
+use super::bindings::wasi::cli::environment::Host as _;
+use super::bindings::wasi::filesystem::preopens::Host as _;
+use super::bindings::wasi::sockets::network::{ErrorCode, IpAddressFamily};
+use super::bindings::wasi::sockets::tcp_create_socket::Host as _;
+use super::error::IntoAnswer;
 use crate::cache::load_engine;
 use crate::component;
 use crate::config::Config;
@@ -254,6 +259,36 @@ pub(super) fn invocation(profile: Profile) -> Invocation {
     let wasi = Wasi::for_invocation(&Config::for_profile(profile), &[], None)
         .expect("WASI context must build");
     Invocation::new(wasi)
+}
+
+/// Assert that a guest at `profile` finds no preopened directory, no
+/// environment variable, and no socket it can make.
+fn assert_grants_no_ambient_resource(profile: Profile) {
+    let mut guest = invocation(profile);
+    let preopens = guest.get_directories().expect("the preopens answer").len();
+    let environment = guest.get_environment().expect("the environment answers");
+    let socket = guest
+        .create_tcp_socket(IpAddressFamily::Ipv4)
+        .into_answer()
+        .expect("create-tcp-socket answers the guest");
+    assert!(
+        preopens == 0 && environment.is_empty() && matches!(socket, Err(ErrorCode::AccessDenied)),
+        "a {profile:?} guest must find no directory in wasi:filesystem/preopens, no variable \
+         in wasi:cli/environment, and create-tcp-socket with no Grant answering \
+         access-denied; got {preopens} preopens and {environment:?}"
+    );
+}
+
+// @behavior RT-067
+#[test]
+fn hermetic_grants_no_ambient_resource() {
+    assert_grants_no_ambient_resource(Profile::Hermetic);
+}
+
+// @behavior RT-067
+#[test]
+fn permissive_grants_no_ambient_resource() {
+    assert_grants_no_ambient_resource(Profile::Permissive);
 }
 
 // @behavior RT-456

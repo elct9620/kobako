@@ -55,12 +55,12 @@ pub(crate) fn remember(fd: i32) -> u64 {
 /// Linux numbers both, so an `IO` may wrap its number. An `IO` closing it
 /// first ends the opening, after which dropping this closes nothing a
 /// later file opened under the number.
-pub(crate) struct Held {
+pub(crate) struct SocketFd {
     fd: RawFd,
     opening: u64,
 }
 
-impl Held {
+impl SocketFd {
     pub(crate) fn new(fd: OwnedFd) -> Self {
         let fd = fd.into_raw_fd();
         Self {
@@ -70,13 +70,13 @@ impl Held {
     }
 }
 
-impl AsRawFd for Held {
+impl AsRawFd for SocketFd {
     fn as_raw_fd(&self) -> RawFd {
         self.fd
     }
 }
 
-impl Drop for Held {
+impl Drop for SocketFd {
     fn drop(&mut self) {
         if is_reachable(self.fd, self.opening) {
             forget(self.fd);

@@ -5,7 +5,7 @@ require_relative "../errors"
 require_relative "../payload"
 require_relative "call"
 require_relative "reflection"
-require_relative "yield_failure"
+require_relative "yield_exits"
 require_relative "yielder"
 
 module Kobako
@@ -17,12 +17,6 @@ module Kobako
     # fault's +exception+ is the +[class, message]+ the host records of it;
     # it stays on the host, since the wire's fault names no class.
     module Dispatcher # :nodoc:
-      # Thrown rather than raised, so a Service unwound by a block exit runs
-      # its +ensure+ and cannot +rescue+ the exit. +private_constant+ is a
-      # convention boundary — not a defence.
-      BREAK_THROW = :__kobako_break__
-      private_constant :BREAK_THROW
-
       class UndefinedTargetError < StandardError; end # :nodoc:
 
       class UnreadableRequestError < Kobako::Codec::Error; end # :nodoc:
@@ -52,9 +46,9 @@ module Kobako
       # The per-invocation state arrives as arguments so the Dispatcher
       # stays stateless and neither the resolver nor the Context publishes
       # accessors for it.
-      def self.dispatch(call, resolver, handles, failure, guest_yielder)
-        yielder = Yielder.new(guest_yielder, BREAK_THROW, handles, failure) if call.block_given
-        catch(BREAK_THROW) { return [:ok, encode_ok(run(call, resolver, handles, yielder), handles), nil, nil] }
+      def self.dispatch(call, resolver, handles, exits, guest_yielder)
+        yielder = Yielder.new(guest_yielder, handles, exits) if call.block_given
+        exits.catch_break { return [:ok, encode_ok(run(call, resolver, handles, yielder), handles), nil, nil] }
         [:break, "", nil, nil] # : Kobako::Transport::answer
       # StandardError is the boundary by intent: a Service method's
       # application fault folds into a guest-rescuable fault, while a
@@ -62,7 +56,7 @@ module Kobako
       # stays uncaught and traps the invocation rather than being masked as a
       # rescuable fault.
       rescue StandardError => e
-        [:fault, *fault_of(e, failure), e] # : Kobako::Transport::answer
+        [:fault, *fault_of(e, exits), e] # : Kobako::Transport::answer
       end
 
       class << self
@@ -99,8 +93,8 @@ module Kobako
         #
         # A yield's failure is not the Service's to report at all, so what the
         # Yielder raised is asked first.
-        def fault_of(error, failure)
-          type, message = failure.fault_of(error)
+        def fault_of(error, exits)
+          type, message = exits.fault_of(error)
           return fault(type, message) if type && message
 
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }

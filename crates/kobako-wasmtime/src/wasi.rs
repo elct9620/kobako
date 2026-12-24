@@ -72,14 +72,14 @@ impl WasiView for AmbientCtx {
 /// files: the three standard streams and the guest's root, each in the
 /// resource table and counted against its open files. The guest is handed
 /// only views of them, so none of these handles reaches it.
-struct Inherited {
+struct InheritedFiles {
     stdin: Resource<InputStream>,
     stdout: Resource<OutputStream>,
     stderr: Resource<OutputStream>,
     root: Option<Resource<SharedFile>>,
 }
 
-impl Inherited {
+impl InheritedFiles {
     /// The streams over `stdin`, `stdout`, and `stderr`, and the guest's root
     /// where `guest` holds one. The root opens as `opener`, the Cred the
     /// Driver prepared, the topmost mount stacked on it for `guest`, as
@@ -116,8 +116,8 @@ fn install_inherited<T: Any + Send>(
     table: &mut preview2::Table,
     resource: T,
 ) -> Result<Resource<T>, Errno> {
-    let room = table.reserve_file()?;
-    Ok(table.install(room, resource))
+    let fd = table.reserve_file()?;
+    Ok(table.install(fd, resource))
 }
 
 /// One instance's WASI context: who its calls are made for, its resource
@@ -132,7 +132,7 @@ pub(crate) struct Wasi {
     /// What every call through a descriptor asks first, so a Policy judges
     /// the path it stands at.
     walk_guard: WalkGuard,
-    inherited: Inherited,
+    inherited: InheritedFiles,
     table: preview2::Table,
     /// The network namespace the Invocation's Grants make, as a task reaches
     /// its own through `nsproxy->net_ns`, where every socket, lookup, and
@@ -256,7 +256,7 @@ impl Wasi {
                 Some(writer) => host_pipe_writer(writer, &opener).map_err(to_trap),
                 None => Ok(create_pipe_files(capture, &opener).1),
             };
-        let inherited = Inherited::new(
+        let inherited = InheritedFiles::new(
             stdin_file,
             output_file(pipes.stdout, &stdout)?,
             output_file(pipes.stderr, &stderr)?,

@@ -373,11 +373,11 @@ fn rule(
     mark
 )]
 struct ReplaceCredential {
-    built: OnceLock<Built>,
+    args: OnceLock<ReplaceArgs>,
 }
 
 /// What `Replace.new` makes of its arguments.
-struct Built {
+struct ReplaceArgs {
     placement: Placement,
     placeholder: String,
     source: Opaque<Value>,
@@ -386,8 +386,8 @@ struct Built {
 
 impl DataTypeFunctions for ReplaceCredential {
     fn mark(&self, marker: &gc::Marker) {
-        if let Some(built) = self.built.get() {
-            marker.mark(built.source);
+        if let Some(args) = self.args.get() {
+            marker.mark(args.source);
         }
     }
 }
@@ -413,8 +413,8 @@ impl ReplaceCredential {
             move |request: &Request<'_>| ask_source(source, request),
         ));
         rb_self
-            .built
-            .set(Built {
+            .args
+            .set(ReplaceArgs {
                 placement,
                 placeholder,
                 source,
@@ -428,9 +428,9 @@ impl ReplaceCredential {
             })
     }
 
-    /// What `new` built, or a `RuntimeError` for an object it never set up.
-    fn built(&self, ruby: &Ruby) -> Result<&Built, MagnusError> {
-        self.built.get().ok_or_else(|| {
+    /// What `new` made, or a `RuntimeError` for an object it never set up.
+    fn args(&self, ruby: &Ruby) -> Result<&ReplaceArgs, MagnusError> {
+        self.args.get().ok_or_else(|| {
             MagnusError::new(
                 ruby.exception_runtime_error(),
                 "an uninitialized Kobako::Egress::Credential::Replace",
@@ -446,7 +446,7 @@ impl ReplaceCredential {
     /// What the block raises reaches the caller as raised, so a subclass's
     /// `super` is asked as any of its own calls.
     fn call(ruby: &Ruby, rb_self: &Self, request: Value) -> Result<Option<RHash>, MagnusError> {
-        let built = rb_self.built(ruby)?;
+        let args = rb_self.args(ruby)?;
         let authority: (String, u16) = (request.funcall("host", ())?, request.funcall("port", ())?);
         let [method, scheme, path] =
             ["method", "scheme", "path"].map(|name| request.funcall::<_, _, String>(name, ()));
@@ -471,8 +471,8 @@ impl ReplaceCredential {
         );
         let headers_with = |value: Vec<u8>| {
             replace(
-                built.placement.clone(),
-                built.placeholder.clone(),
+                args.placement.clone(),
+                args.placeholder.clone(),
                 move |_: &Request<'_>| Ok(Some(Secret::new(value.clone()))),
             )
             .call(&native)
@@ -488,7 +488,7 @@ impl ReplaceCredential {
         if headers_with(Vec::new()).map_err(|_| refused())?.is_none() {
             return Ok(None);
         }
-        let source: Value = ruby.get_inner(built.source);
+        let source: Value = ruby.get_inner(args.source);
         let Some(value) = source.funcall::<_, _, Option<RString>>("call", (request,))? else {
             return Ok(None);
         };
@@ -607,7 +607,7 @@ fn to_credential(
             .funcall::<_, _, Value>("method", (ruby.to_symbol("call"),))?
             .funcall("owner", ())?;
         if owner.equal(ReplaceCredential::class(ruby))? {
-            return Ok(replace.built(ruby)?.credential.clone());
+            return Ok(replace.args(ruby)?.credential.clone());
         }
     }
     Ok(Arc::new(RubyCredential {

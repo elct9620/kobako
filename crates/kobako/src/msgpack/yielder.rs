@@ -19,7 +19,7 @@ impl Yielder<'_> {
         });
         if let Some(err) = unencodable {
             return Err(YieldError::Refused(format!(
-                "yield arguments are not encodable: {err}"
+                "Service yielded a value the block cannot receive: {err}"
             )));
         }
         decode_body(&self.send(request)?)
@@ -133,7 +133,7 @@ mod tests {
         let answer = Yielder::new(&mut raw).call_values(&[too_deep]);
 
         assert!(
-            matches!(&answer, Err(YieldError::Refused(message)) if message.starts_with("yield arguments are not encodable"))
+            matches!(&answer, Err(YieldError::Refused(message)) if message.starts_with("Service yielded a value the block cannot receive: "))
                 && raw.sent.is_empty(),
             "a yield argument nested past the schema's bound through Yielder::call_values must be \
              refused without running the block, got {answer:?} after sending {:?}",

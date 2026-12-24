@@ -1,6 +1,6 @@
 //! The connections a guest holds open, counted against its Sandbox and the
 //! process, as a cgroup's `pids.max` bounds the tasks beneath it. A socket
-//! and an HTTP request each hold one place until released, and a request's
+//! and an HTTP request each hold one charge until released, and a request's
 //! connection still sending holds it until it closes; a name lookup holds one
 //! until it answers or is dropped, which cancels its query. A budget bounds
 //! how many one Invocation makes in all.
@@ -58,11 +58,11 @@ impl OpenConnections {
     }
 }
 
-/// One connection's place against its Sandbox and the process, given back at
-/// both as it drops, as `pids_uncharge` gives a task back up its hierarchy.
-pub(crate) struct Place(Loan<[Arc<OpenConnections>; 2]>);
+/// One connection charged to its Sandbox and the process, uncharged at both as
+/// it drops, as `pids_uncharge` gives a task back up its hierarchy.
+pub(crate) struct ConnectionCharge(Loan<[Arc<OpenConnections>; 2]>);
 
-impl Drop for Place {
+impl Drop for ConnectionCharge {
     fn drop(&mut self) {
         for owner in self.0.take_back().iter().flatten() {
             owner.cancel();
@@ -70,20 +70,20 @@ impl Drop for Place {
     }
 }
 
-/// A place counted against `sandbox` and the process, or `None` when either
+/// One connection charged to `sandbox` and the process, or `None` when either
 /// is full.
-pub(crate) fn try_charge(sandbox: &Arc<OpenConnections>) -> Option<Place> {
+pub(crate) fn try_charge(sandbox: &Arc<OpenConnections>) -> Option<ConnectionCharge> {
     try_charge_within(sandbox, &PROCESS)
 }
 
-/// A place counted against `sandbox` and then `process`, or `None`, counting
+/// One connection charged to `sandbox` and then `process`, or `None`, charging
 /// nothing, when either is full, as `pids_try_charge` charges each level up
 /// the hierarchy and cancels those it charged at the first one past its
 /// limit.
 pub(super) fn try_charge_within(
     sandbox: &Arc<OpenConnections>,
     process: &Arc<OpenConnections>,
-) -> Option<Place> {
+) -> Option<ConnectionCharge> {
     let owners = [sandbox.clone(), process.clone()];
     for (charged, owner) in owners.iter().enumerate() {
         let limit = *owner.limit.lock().unwrap_or_else(PoisonError::into_inner);
@@ -100,7 +100,7 @@ pub(super) fn try_charge_within(
             return None;
         }
     }
-    Some(Place(Loan::new(owners)))
+    Some(ConnectionCharge(Loan::new(owners)))
 }
 
 /// The connections one Invocation may still make, as a Worker spends its
@@ -180,15 +180,14 @@ mod tests {
 
     // @behavior NW-022
     #[test]
-    fn a_place_another_process_counted_is_not_given_back() {
+    fn a_charge_another_process_made_is_not_given_back() {
         let sandbox = OpenConnections::new(Some(1));
-        let mut inherited = try_charge(&sandbox).expect("a place is free");
+        let mut inherited = try_charge(&sandbox).expect("the count has room");
         inherited.0.inherit();
         drop(inherited);
         assert!(
             try_charge(&sandbox).is_none(),
-            "a connection's place a parent counted must free none in the forked child that \
-             drops it"
+            "a connection a parent counted must free no room in the forked child that drops it"
         );
     }
 

@@ -2,11 +2,10 @@ module Kobako
   module Transport
     class Yielder
       @guest_yielder: Kobako::Transport::_GuestYielder
-      @break_tag: Symbol
       @handles: Kobako::Codec::_HandleTable
-      @failure: Kobako::Transport::YieldFailure
+      @exits: Kobako::Transport::YieldExits
 
-      def initialize: (Kobako::Transport::_GuestYielder guest_yielder, Symbol break_tag, Kobako::Codec::_HandleTable handles, Kobako::Transport::YieldFailure failure) -> void
+      def initialize: (Kobako::Transport::_GuestYielder guest_yielder, Kobako::Codec::_HandleTable handles, Kobako::Transport::YieldExits exits) -> void
 
       def yield: (*untyped args) -> untyped
 

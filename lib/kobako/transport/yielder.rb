@@ -6,11 +6,10 @@ require_relative "../errors"
 module Kobako
   module Transport
     class Yielder # :nodoc:
-      def initialize(guest_yielder, break_tag, handles, failure)
+      def initialize(guest_yielder, handles, exits)
         @guest_yielder = guest_yielder
-        @break_tag = break_tag
         @handles = handles
-        @failure = failure
+        @exits = exits
       end
 
       # The ok value is consumed by the host Service, so a Capability Handle
@@ -20,9 +19,9 @@ module Kobako
         arm, body, class_name = reenter(encode_args(args))
         raise UnsupportedError, body if arm == :unsupported
         raise YieldValueError, body if arm == :refused
-        raise @failure.remember(BlockError.new(body, class_name:)) if arm == :error
+        raise @exits.remember_block_error(BlockError.new(body, class_name:)) if arm == :error
 
-        throw @break_tag if arm == :break
+        @exits.throw_break if arm == :break
 
         restore(*decode_body(body))
       end
@@ -38,7 +37,7 @@ module Kobako
       def reenter(args)
         @guest_yielder.call(args)
       rescue TrapError => e
-        raise @failure.remember(e)
+        raise @exits.remember_trap(e)
       end
 
       # Restated so the Service reads a refusal of its own argument rather

@@ -63,8 +63,8 @@ impl Nameserver {
     /// NXDOMAIN too, the lookup keeping none of it, as glibc's `res_hnok`
     /// refuses it whatever the Resolver. A name the Invocation already
     /// translated answers its first real addresses again, with no query, so a
-    /// resolver cannot rebind it. Only a query holds one of
-    /// `open_connections`' places and spends one of `budget`.
+    /// resolver cannot rebind it. Only a query is charged to
+    /// `open_connections` and spends one of `budget`.
     pub fn resolve(
         &self,
         name: &str,

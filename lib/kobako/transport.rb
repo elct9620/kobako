@@ -3,7 +3,7 @@
 require_relative "transport/call"
 require_relative "transport/argument_wrap"
 require_relative "transport/run"
-require_relative "transport/yield_failure"
+require_relative "transport/yield_exits"
 require_relative "transport/yielder"
 require_relative "transport/error"
 require_relative "transport/exposure"

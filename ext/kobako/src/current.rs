@@ -23,7 +23,7 @@ const TASK_IVAR: &str = "kobako_task";
 #[magnus::wrap(class = "Kobako::ThreadTask", free_immediately, size)]
 struct ThreadTask {
     task: Task,
-    escape: run::EscapeSlot,
+    pending_error: run::PendingErrorSlot,
 }
 
 /// Defines `Kobako::ThreadTask`.
@@ -65,14 +65,16 @@ pub(crate) fn keep(error: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
-    with_thread_task(thread, |thread_task| thread_task.escape.keep_first(error));
+    with_thread_task(thread, |thread_task| {
+        thread_task.pending_error.keep_first(error)
+    });
 }
 
 /// What Ruby raised into a wait of the calling `Thread`, taken to raise.
 pub(crate) fn take_held() -> Option<MagnusError> {
-    with_thread_task(thread()?, |thread_task| thread_task.escape.take())
+    with_thread_task(thread()?, |thread_task| thread_task.pending_error.take())
         .flatten()
-        .map(run::Escape::into_error)
+        .map(run::PendingError::into_error)
 }
 
 /// Run `f` on what `thread` keeps outside any run, made the first time it is
@@ -88,7 +90,7 @@ fn with_thread_task<R>(thread: Thread, f: impl FnOnce(&ThreadTask) -> R) -> Opti
     }
     let thread_task = ThreadTask {
         task: Task::default(),
-        escape: run::EscapeSlot::default(),
+        pending_error: run::PendingErrorSlot::default(),
     };
     let answer = f(&thread_task);
     thread.ivar_set(TASK_IVAR, thread_task).ok()?;
