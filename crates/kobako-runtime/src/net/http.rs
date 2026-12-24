@@ -9,6 +9,7 @@
 use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -456,9 +457,13 @@ impl RequestBody {
         MAX_SOCKET_BUFFER.saturating_sub(self.pipe().buffered())
     }
 
-    /// Whether the seam took everything written, so a flush is done.
+    /// Whether everything written has left for the host, so a flush is done,
+    /// or its request is over and nothing takes the rest.
     pub fn is_drained(&self) -> bool {
         self.pipe().buffered() == 0
+            && self
+                .exchange()
+                .is_none_or(|exchange| !exchange.is_sending())
     }
 
     /// Append what of `buf` the buffer has room for: `EAGAIN` while it has
@@ -718,10 +723,13 @@ pub struct ResponseHead {
 /// A response's body as the seam streams it.
 pub type ResponseBody = UnsyncBoxBody<Bytes, HttpError>;
 
-/// What the outbound seam answers: the head, and the body to read.
+/// What the outbound seam answers: the head, the body to read, and the
+/// connection both the body and what is left of the request need driven, as
+/// wasmtime-wasi-http keeps its worker beside the response.
 pub struct Response {
     pub head: ResponseHead,
     pub body: ResponseBody,
+    connection: ConnectionTask,
 }
 
 /// What the outbound seam's send runs as, polled by the thread that waits
@@ -802,6 +810,8 @@ pub struct Exchange {
     /// When the connector's connect opened, which starts the wait for the
     /// head.
     connected_at: Arc<OnceLock<Instant>>,
+    /// Whether the connection holds bytes the host has not taken.
+    unsent: Arc<AtomicBool>,
 }
 
 impl Exchange {
@@ -838,6 +848,7 @@ impl Exchange {
             timeouts: request.timeouts,
             started_at: Instant::now(),
             connected_at: connector.connected_at.clone(),
+            unsent: connector.unsent.clone(),
         });
         // The task holds what it answers into, never the exchange, so the
         // exchange's last hold, which cancels the task, is never the task's.
@@ -864,7 +875,18 @@ impl Exchange {
                         state.last_part = Some(Instant::now());
                     }
                     wait.wake_up();
-                    fill_body(&state, &wait, response.body).await;
+                    let mut connection = response.connection;
+                    fill_body(&state, &wait, response.body, &mut connection).await;
+                    // A response may end before its request does, whose rest
+                    // the connection still sends.
+                    poll_fn(|cx| {
+                        drive(&mut connection, cx);
+                        match connection {
+                            Some(_) => Poll::Pending,
+                            None => Poll::Ready(()),
+                        }
+                    })
+                    .await;
                 }
                 Err(err) => {
                     lock(&state).settle(Phase::Failed(err));
@@ -918,6 +940,17 @@ impl Exchange {
         if expired {
             self.cancel_task();
         }
+    }
+
+    /// Whether the task still has the connection send what it holds.
+    fn is_sending(&self) -> bool {
+        let running = self
+            .task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|task| !task.is_ended());
+        running && self.unsent.load(Ordering::Acquire)
     }
 
     /// The deadline of the connect or the head, `None` once the head arrived.
@@ -1133,22 +1166,30 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 /// socket buffer, until the body ends or fails, or the exchange lets the task
 /// go. A frame is copied out of the seam as it is read, then waits until the
 /// body has room for it whole, or goes in at once while the body is empty;
-/// the task takes no further frame while one waits.
-async fn fill_body(state: &Mutex<State>, wait: &WaitQueueHead, mut body: ResponseBody) {
+/// the task takes no further frame while one waits. `connection` is driven
+/// through either wait, so a request still being sent goes on.
+async fn fill_body(
+    state: &Mutex<State>,
+    wait: &WaitQueueHead,
+    mut body: ResponseBody,
+    connection: &mut ConnectionTask,
+) {
     loop {
         let moved = poll_fn(|cx| {
-            let mut state = lock(state);
-            if let Some(frame) = state.frame.take() {
+            {
+                let mut state = lock(state);
+                let Some(frame) = state.frame.take() else {
+                    return Poll::Ready(false);
+                };
                 if state.body.len() + frame.len() <= MAX_SOCKET_BUFFER || state.body.is_empty() {
                     state.body.push_buffer(frame);
                     state.last_part = Some(Instant::now());
                     return Poll::Ready(true);
                 }
                 state.frame = Some(frame);
-            } else if state.frame.is_none() {
-                return Poll::Ready(false);
+                state.filler = Some(cx.waker().clone());
             }
-            state.filler = Some(cx.waker().clone());
+            drive(connection, cx);
             Poll::Pending
         })
         .await;
@@ -1156,7 +1197,11 @@ async fn fill_body(state: &Mutex<State>, wait: &WaitQueueHead, mut body: Respons
             wait.wake_up();
             continue;
         }
-        match poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
+        let part = poll_fn(|cx| {
+            drive(connection, cx);
+            Pin::new(&mut body).poll_frame(cx)
+        });
+        match part.await {
             Some(Ok(frame)) => {
                 let Ok(data) = frame.into_data() else {
                     continue;
@@ -1275,7 +1320,8 @@ fn to_hyper_request(request: OutgoingRequest) -> Result<hyper::Request<StreamedB
 }
 
 /// Send `request` over `wire` as HTTP/1, driving the connection beside it, and
-/// answer its response, whose body drives the connection on until it ends.
+/// answer its response with the connection, which sends what is left of the
+/// request and reads the body as it is driven on.
 async fn send_over<T, B>(wire: Wire<T>, request: hyper::Request<B>) -> Result<Response, HttpError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -1305,13 +1351,14 @@ where
             .map(|(name, value)| (name.as_str().to_string(), value.as_bytes().to_vec()))
             .collect(),
     };
-    let body = DrivenBody {
-        body: response.into_body(),
-        connection,
-    };
+    let body = response
+        .into_body()
+        .map_err(|_| HttpError::ConnectionTerminated)
+        .boxed_unsync();
     Ok(Response {
         head,
-        body: body.boxed_unsync(),
+        body,
+        connection,
     })
 }
 
@@ -1323,28 +1370,6 @@ fn drive(connection: &mut ConnectionTask, cx: &mut Context<'_>) {
         && running.as_mut().poll(cx).is_ready()
     {
         *connection = None;
-    }
-}
-
-/// A response's body, driving its connection as it is read.
-struct DrivenBody {
-    body: hyper::body::Incoming,
-    connection: ConnectionTask,
-}
-
-impl Body for DrivenBody {
-    type Data = Bytes;
-    type Error = HttpError;
-
-    fn poll_frame(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<http_body::Frame<Bytes>, HttpError>>> {
-        let this = self.get_mut();
-        drive(&mut this.connection, cx);
-        Pin::new(&mut this.body)
-            .poll_frame(cx)
-            .map_err(|_| HttpError::ConnectionTerminated)
     }
 }
 
@@ -1498,7 +1523,7 @@ impl HttpError {
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::thread;
     use std::time::Duration;
 
@@ -3365,6 +3390,7 @@ mod tests {
             body: http_body_util::Empty::new()
                 .map_err(|never| match never {})
                 .boxed_unsync(),
+            connection: None,
         };
         let filtered = without_secrets(
             response,
@@ -3868,6 +3894,163 @@ mod tests {
         );
     }
 
+    /// A request whose body streams to a server played by the test's own
+    /// thread, which reads a page only as the client can send no more.
+    struct Upload {
+        exchange: Arc<Exchange>,
+        body: Arc<RequestBody>,
+        peer: std::net::TcpStream,
+        received: Vec<u8>,
+        net: Invocation,
+    }
+
+    /// The host's network, with a send buffer too small for a whole upload:
+    /// a host that sizes one by itself, as Linux does, may take it all.
+    struct SmallSendBuffer;
+
+    impl Stack for SmallSendBuffer {
+        fn connect(&self, addr: SocketAddr) -> io::Result<std::net::TcpStream> {
+            let stream = HostInet.connect(addr)?;
+            socket2::SockRef::from(&stream).set_send_buffer_size(8 * 1024)?;
+            Ok(stream)
+        }
+    }
+
+    impl crate::net::Resolver for SmallSendBuffer {
+        fn resolve(&self, name: &str) -> crate::net::Resolving {
+            crate::net::Resolver::resolve(&HostInet, name)
+        }
+    }
+
+    impl Upload {
+        const SIZE: usize = 1 << 20;
+
+        /// One whose server read its head, and answered nothing yet.
+        fn start() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            socket2::SockRef::from(&listener)
+                .set_recv_buffer_size(8 * 1024)
+                .unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut entry = Builder::default();
+            entry.endpoint(
+                Endpoint::new("127.0.0.1", port)
+                    .unwrap()
+                    .with_addresses(vec![crate::egress::Addresses::Local]),
+            );
+            let egress = Egress::new("web", Arc::new(entry)).unwrap();
+            let net = Invocation::for_egress(
+                &egress,
+                Arc::new(SmallSendBuffer),
+                Arc::new(HyperOutbound::through(&HostInet)),
+            );
+            let body = RequestBody::new();
+            let mut request =
+                OutgoingRequest::new("POST", Scheme::Http, format!("127.0.0.1:{port}"));
+            request.body = body.clone();
+            let exchange = net
+                .send(&prepare_creds(&[], None), request)
+                .expect("the endpoint names the authority");
+            let (mut peer, _) = listener.accept().unwrap();
+            peer.set_nonblocking(true).unwrap();
+            crate::sched::testing::wait_until("the request's head sent", || {
+                exchange.poll_sending();
+                peer.read(&mut [0; 1024]).is_ok()
+            });
+            Self {
+                exchange,
+                body,
+                peer,
+                received: Vec::new(),
+                net,
+            }
+        }
+
+        /// Have the server read a page, if one arrived.
+        fn read_a_page(&mut self) {
+            let mut page = [0; 4096];
+            if let Ok(n) = self.peer.read(&mut page) {
+                self.received.extend_from_slice(&page[..n]);
+            }
+        }
+
+        /// Write the whole body, answering whether the host still holds some.
+        fn write_whole(&mut self) -> bool {
+            let mut left = Self::SIZE;
+            crate::sched::testing::wait_until("the whole body written", || {
+                self.exchange.poll_sending();
+                match self.body.write(&vec![b'x'; left.min(MAX_SOCKET_BUFFER)]) {
+                    Ok(n) => left -= n,
+                    Err(err) => {
+                        assert_eq!(err, Errno::WouldBlock, "a write to an open request body");
+                        self.read_a_page();
+                    }
+                }
+                left == 0
+            });
+            !self.body.is_drained()
+        }
+
+        /// Flush the body, end the Invocation, and answer how much of the body
+        /// its server read by the connection's end.
+        fn flush_and_end(mut self) -> usize {
+            crate::sched::testing::wait_until("the flush done", || {
+                self.exchange.poll_sending();
+                let drained = self.body.is_drained();
+                if !drained {
+                    self.read_a_page();
+                }
+                drained
+            });
+            self.exchange.release();
+            drop(self.net);
+            self.peer.set_nonblocking(false).unwrap();
+            let _ = self.peer.read_to_end(&mut self.received);
+            self.received.iter().filter(|&&byte| byte == b'x').count()
+        }
+    }
+
+    // Whatever the client still holds as its flush ends is lost with the
+    // Invocation, so the server reads the whole only from a flush that waited.
+    // @behavior NW-297
+    #[test]
+    fn a_flushed_request_body_reaches_its_server_though_the_invocation_ends() {
+        let mut upload = Upload::start();
+        upload
+            .peer
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+            .unwrap();
+        let held = upload.write_whole();
+        assert_eq!(
+            (held, upload.flush_and_end()),
+            (true, Upload::SIZE),
+            "a flush of a 1 MiB request body its server has not read must wait while kobako \
+             holds any of it, and the server must read every byte though the invocation ends \
+             once the flush is done"
+        );
+    }
+
+    // @behavior NW-296
+    #[test]
+    fn a_request_body_is_sent_on_while_its_response_waits_to_be_read() {
+        let mut upload = Upload::start();
+        let _ = upload
+            .peer
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 10000000\r\n\r\n");
+        crate::sched::testing::wait_until("a frame waiting for room in the body's buffer", || {
+            let _ = upload.peer.write(&[b'y'; 4096]);
+            upload.exchange.poll_sending();
+            lock(&upload.exchange.state).frame.is_some()
+        });
+        upload.write_whole();
+        assert_eq!(
+            upload.flush_and_end(),
+            Upload::SIZE,
+            "a 1 MiB request body must reach its server whole while the response, past what the \
+             host holds of it, waits for the guest to read any"
+        );
+    }
+
     // @behavior NW-205
     #[test]
     fn a_body_whose_next_part_outlasts_its_timeout_fails_its_read() {
@@ -3954,6 +4137,7 @@ mod tests {
                         headers: Vec::new(),
                     },
                     body: NeverEnds.boxed_unsync(),
+                    connection: None,
                 })
             })
         }

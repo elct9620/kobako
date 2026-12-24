@@ -124,6 +124,11 @@ impl Task {
         }
     }
 
+    /// Whether the future ended or was dropped.
+    pub(crate) fn is_ended(&self) -> bool {
+        self.future().is_none()
+    }
+
     /// Drop the future where it stands, with every socket it holds.
     pub(crate) fn cancel(&self) {
         let future = self.future().take();

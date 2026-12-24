@@ -50,8 +50,10 @@ pub(crate) fn wait_within(
 /// past the largest IPv4 datagram, so a datagram comes whole.
 pub(crate) const MAX_READ: usize = 64 * 1024;
 
-/// Write every byte of `bytes`, each write waiting at most `limit` for room;
-/// `Ok(false)` once a wait passes its limit.
+/// Write every byte of `bytes` until the host's kernel holds them, as CRuby's
+/// `write` returns only then, so a response that ends first never cuts them
+/// short. Each wait lasts at most `limit`, and `Ok(false)` is one that passed
+/// it.
 pub(crate) fn write_within(
     stream: &wasi::io::streams::OutputStream,
     bytes: &[u8],
@@ -71,7 +73,7 @@ pub(crate) fn write_within(
         rest = later;
     }
     stream.flush()?;
-    Ok(true)
+    Ok(wait_within(&stream.subscribe(), limit))
 }
 
 /// What the generated bindings call into, in place of the `wit-bindgen`

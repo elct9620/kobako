@@ -310,13 +310,14 @@ A body streams through one bounded buffer, so a guest writing past it waits on a
 | The wait ends as | Kept by |
 |---|---|
 | the buffer has room | the wait standing on its queue before it moves the request |
+| the flush is done | the connection's own flush, once the host took every byte |
 | the request fails, is cancelled, or is let go | the body closing as the request drops it |
 | the guest drops a request it never sent | the body closing with it |
 | the connect's or the head's timeout passes | the exchange's deadline, read as the wait turns |
 | the guest's own timeout passes | the clock it polls beside the stream |
 | the run ends or is stopped | the run's fatal signal |
 
-Once the head arrived, only the last two end a wait on a peer that stopped reading.
+Once the head arrived, only the last two end a wait on a peer that stopped reading. A response that comes first ends none. The exchange drives the connection while that response waits to be read, and past its end until the request is sent.
 
 ### Host Events
 

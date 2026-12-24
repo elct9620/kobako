@@ -65,6 +65,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http.rb`
 - `test/e2e/test_network_http_body_failure.rb`
 - `test/e2e/test_network_http_body_timeout.rb`
+- `test/e2e/test_network_http_early_response.rb`
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
@@ -3721,3 +3722,29 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint whose connect never opens, or whose server reads nothing |
 | When | the guest waits to write a body past the connect's or the head's timeout |
 | Then | the stream closes, and the response answers that timeout. A script's `Net::HTTP` raises `Net::OpenTimeout` or `Net::ReadTimeout`, as for a short body. Once the head arrived, no timeout of the request ends a write |
+
+## `NW-296` A request body is sent whole past a response that came first
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-037` |
+| relates | `NW-116`, `NW-295`, `NW-297` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server answers before it reads the request's body |
+| When | the script posts a megabyte body, the response short or past what the host holds of it |
+| Then | the server reads the whole body, and `Net::HTTP` answers the whole response, as CRuby's does. A server that closes first ends the body there |
+
+## `NW-297` A flush of a request body waits until the host took it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-296` |
+| relates | `NW-294` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request body written past what its server read |
+| When | the guest flushes it, and its invocation ends once the flush is done |
+| Then | the flush waits while kobako holds any of the body, and the server reads every byte written |
