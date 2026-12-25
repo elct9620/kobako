@@ -697,8 +697,11 @@ pub enum HttpError {
     ConnectionTimeout,
     /// The response's head did not arrive in time.
     ConnectionReadTimeout,
-    /// The connection ended before the response did.
+    /// The connection was cut before the response ended, or closed before it
+    /// began.
     ConnectionTerminated,
+    /// The response's body ended short of what it said it holds.
+    ResponseIncomplete,
     /// The response was not one HTTP can read.
     ProtocolError,
     /// The request cannot start now, as a full cap leaves it.
@@ -768,7 +771,8 @@ struct State {
     /// out so the seam's own buffer goes free at once.
     frame: Option<Vec<u8>>,
     body_ended: bool,
-    body_failed: bool,
+    /// How the body was cut short.
+    body_failed: Option<HttpError>,
     /// The body waited past its timeout for its next part.
     body_timed_out: bool,
     /// When the head or the body's last part arrived.
@@ -793,7 +797,10 @@ impl State {
     /// Whether the body holds nothing yet and may still bring a part: it
     /// neither ended, failed, nor waited past its timeout.
     fn is_awaiting_body(&self) -> bool {
-        self.body.is_empty() && !self.body_ended && !self.body_failed && !self.body_timed_out
+        self.body.is_empty()
+            && !self.body_ended
+            && self.body_failed.is_none()
+            && !self.body_timed_out
     }
 }
 
@@ -836,7 +843,7 @@ impl Exchange {
                 body: SkBuffHead::default(),
                 frame: None,
                 body_ended: false,
-                body_failed: false,
+                body_failed: None,
                 body_timed_out: false,
                 last_part: None,
                 filler: None,
@@ -1048,13 +1055,15 @@ impl Exchange {
     }
 
     /// Read what the body holds into `buf`: zero at its end, `WouldBlock`
-    /// while it holds nothing yet, `ConnectionReset` for a body cut short, and
-    /// `TimedOut` once its next part waited past its timeout.
+    /// while it holds nothing yet, `ProtocolError` for a body that ended short,
+    /// `ConnectionReset` for one whose connection was cut, and `TimedOut` once
+    /// its next part waited past its timeout.
     fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
         let mut state = self.state();
         if state.body.is_empty() {
             return match (state.body_ended, state.body_failed, state.body_timed_out) {
-                (_, true, _) => Err(Errno::ConnectionReset),
+                (_, Some(HttpError::ResponseIncomplete), _) => Err(Errno::ProtocolError),
+                (_, Some(_), _) => Err(Errno::ConnectionReset),
                 (_, _, true) => Err(Errno::TimedOut),
                 (true, _, _) => Ok(0),
                 _ => Err(Errno::WouldBlock),
@@ -1210,7 +1219,7 @@ async fn fill_body(
                 state.frame = Some(data.to_vec()).filter(|frame| !frame.is_empty());
                 continue;
             }
-            Some(Err(_)) => lock(state).body_failed = true,
+            Some(Err(err)) => lock(state).body_failed = Some(err),
             None => lock(state).body_ended = true,
         }
         wait.wake_up();
@@ -1353,7 +1362,7 @@ where
     };
     let body = response
         .into_body()
-        .map_err(|_| HttpError::ConnectionTerminated)
+        .map_err(|err| HttpError::from_body(&err))
         .boxed_unsync();
     Ok(Response {
         head,
@@ -1463,12 +1472,13 @@ impl HttpError {
     }
 
     /// The code a body's stream failing with `err` answers: a part that waited
-    /// past its timeout as `connection-read-timeout`, and a connection cut
-    /// under it as an open connection's failure; `None` for a failure no
-    /// exchange makes.
+    /// past its timeout as `connection-read-timeout`, a body that ended short
+    /// as `HTTP-response-incomplete`, and a connection cut under it as an open
+    /// connection's failure; `None` for a failure no exchange makes.
     pub fn from_stream_failure(err: &Errno) -> Option<Self> {
         match err {
             Errno::TimedOut => Some(Self::ConnectionReadTimeout),
+            Errno::ProtocolError => Some(Self::ResponseIncomplete),
             err => Self::from_open_connection(err),
         }
     }
@@ -1489,6 +1499,23 @@ impl HttpError {
         }
     }
 
+    /// The code a response's body failing with `err` answers: its connection's
+    /// own failure, and otherwise a body that ended short, as a server closing
+    /// inside one leaves it.
+    fn from_body(err: &hyper::Error) -> Self {
+        Self::from_connection_under(err).unwrap_or(Self::ResponseIncomplete)
+    }
+
+    /// The code of the connection's failure `err` carries, `None` where the
+    /// connection did not fail.
+    fn from_connection_under(err: &hyper::Error) -> Option<Self> {
+        let CarriedErrno(errno) = std::error::Error::source(err)?
+            .downcast_ref::<io::Error>()?
+            .get_ref()?
+            .downcast_ref()?;
+        Self::from_open_connection(errno)
+    }
+
     /// The code a failed exchange answers. Its connection failing under it
     /// answers as an open connection's failure does, as the TLS handshake's
     /// does, so a failure answers one code wherever in the exchange it lands.
@@ -1498,13 +1525,7 @@ impl HttpError {
         {
             return *code;
         }
-        let carried_errno = std::error::Error::source(err)
-            .and_then(|source| source.downcast_ref::<io::Error>())
-            .and_then(io::Error::get_ref)
-            .and_then(|inner| inner.downcast_ref::<CarriedErrno>());
-        if let Some(code) =
-            carried_errno.and_then(|CarriedErrno(errno)| Self::from_open_connection(errno))
-        {
+        if let Some(code) = Self::from_connection_under(err) {
             return code;
         }
         if err.is_parse() || err.is_parse_status() {

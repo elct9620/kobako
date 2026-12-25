@@ -3681,9 +3681,9 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | stream failures for a body part past its timeout, a body cut short, and a failure no exchange makes |
+| Given | stream failures for a body part past its timeout, a body that ended short, and one a reset cut. A fourth is one no exchange makes |
 | When | the guest asks `http-error-code` of each |
-| Then | they answer `connection-read-timeout`, `connection-terminated`, and none |
+| Then | they answer `connection-read-timeout`, `HTTP-response-incomplete`, `connection-terminated`, and none |
 
 ## `NW-293` A script's Net::HTTP raises Net::ReadTimeout for a body that stalls past its read timeout
 
@@ -3761,4 +3761,17 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an `http` endpoint whose server answers, then closes with the request's body unread |
 | When | the script posts a body past what the host takes at once |
-| Then | `Net::HTTP` answers the response, as CRuby's reads one past the `EPIPE` its write met. A response the reset cut short fails as one cut short |
+| Then | `Net::HTTP` answers the whole response, however long, as CRuby's reads one past the `EPIPE` its write met |
+
+## `NW-299` A response a reset cuts short raises rather than answering what arrived
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-298` |
+| relates | `NW-119`, `NW-292` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server resets the connection inside a body its `content-length` bounds |
+| When | the script posts to it |
+| Then | `Net::HTTP` raises `Errno::ECONNRESET`, as CRuby's `ignore_eof` passes over an end alone |

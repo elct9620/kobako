@@ -70,8 +70,9 @@ struct UnreadBody {
     /// Whether the response carries a body; one that carries none answers
     /// `nil` for it, as CRuby's does.
     carried: bool,
-    /// Whether a `content-length`, not chunks, bounds the body, so one cut
-    /// short ends at what arrived, as CRuby's `ignore_eof` reads it.
+    /// Whether a `content-length`, not chunks, bounds the body, so one its
+    /// server closed inside ends at what arrived, as CRuby's `ignore_eof`
+    /// reads it.
     sized: bool,
 }
 
@@ -89,16 +90,21 @@ impl UnreadBody {
                 Ok(None)
             }
             Err(StreamError::LastOperationFailed(err)) => {
-                if let Some(ErrorCode::ConnectionReadTimeout) = http_error_code(&err) {
-                    return Err(net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"));
+                match http_error_code(&err) {
+                    Some(ErrorCode::ConnectionReadTimeout) => {
+                        Err(net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"))
+                    }
+                    Some(ErrorCode::ConnectionTerminated) => {
+                        Err(errno::error_alone(mrb, c"ECONNRESET"))
+                    }
+                    // A body that ended short: CRuby reads a sized one to what
+                    // arrived, and raises `EOFError` inside chunks.
+                    _ if self.sized => {
+                        self.finish();
+                        Ok(None)
+                    }
+                    _ => Err(errno::eof_error(mrb)),
                 }
-                // A body cut short: CRuby reads a sized one to what arrived,
-                // and raises `EOFError` inside chunks.
-                if self.sized {
-                    self.finish();
-                    return Ok(None);
-                }
-                Err(errno::eof_error(mrb))
             }
         }
     }

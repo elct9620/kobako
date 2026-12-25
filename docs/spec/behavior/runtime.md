@@ -4698,3 +4698,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a file a guest may write |
 | When | the guest sets a time whose seconds and nanoseconds together pass what the host's clock counts |
 | Then | the call answers `invalid`, and the run goes on |
+
+## `RT-466` What arrived past the receive buffer reads after a reset
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-357` |
+| relates | `RT-351`, `NW-116` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a connected socket whose peer sent more than its receive buffer holds, then reset it |
+| When | a write meets the reset, and the guest reads until the end |
+| Then | the reads answer every byte the host took, as `tcp_reset` leaves the receive queue to be read |
