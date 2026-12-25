@@ -732,7 +732,7 @@ pub type ResponseBody = UnsyncBoxBody<Bytes, HttpError>;
 pub struct Response {
     pub head: ResponseHead,
     pub body: ResponseBody,
-    connection: ConnectionTask,
+    connection: Connection,
 }
 
 /// What the outbound seam's send runs as, polled by the thread that waits
@@ -886,14 +886,7 @@ impl Exchange {
                     fill_body(&state, &wait, response.body, &mut connection).await;
                     // A response may end before its request does, whose rest
                     // the connection still sends.
-                    poll_fn(|cx| {
-                        drive(&mut connection, cx);
-                        match connection {
-                            Some(_) => Poll::Pending,
-                            None => Poll::Ready(()),
-                        }
-                    })
-                    .await;
+                    poll_fn(|cx| connection.poll_ended(cx)).await;
                 }
                 Err(err) => {
                     lock(&state).settle(Phase::Failed(err));
@@ -1181,7 +1174,7 @@ async fn fill_body(
     state: &Mutex<State>,
     wait: &WaitQueueHead,
     mut body: ResponseBody,
-    connection: &mut ConnectionTask,
+    connection: &mut Connection,
 ) {
     loop {
         let moved = poll_fn(|cx| {
@@ -1198,7 +1191,7 @@ async fn fill_body(
                 state.frame = Some(frame);
                 state.filler = Some(cx.waker().clone());
             }
-            drive(connection, cx);
+            connection.drive(cx);
             Poll::Pending
         })
         .await;
@@ -1206,10 +1199,7 @@ async fn fill_body(
             wait.wake_up();
             continue;
         }
-        let part = poll_fn(|cx| {
-            drive(connection, cx);
-            Pin::new(&mut body).poll_frame(cx)
-        });
+        let part = poll_fn(|cx| connection.poll_part(cx, |cx| Pin::new(&mut body).poll_frame(cx)));
         match part.await {
             Some(Ok(frame)) => {
                 let Ok(data) = frame.into_data() else {
@@ -1261,9 +1251,10 @@ impl Outbound for HyperOutbound {
             .collect::<Vec<_>>();
         Box::pin(async move {
             let http = to_hyper_request(request)?;
+            let refused = connector.refused.clone();
             let connection = connector.dial().await?;
             let response = match tls {
-                None => send_over(Wire(connection), http).await,
+                None => send_over(connection, http, refused).await,
                 Some(config) => {
                     let name = rustls::pki_types::ServerName::try_from(connector.authority().0)
                         .map_err(|_| HttpError::ProtocolError)?;
@@ -1271,7 +1262,7 @@ impl Outbound for HyperOutbound {
                         .connect(name, connection)
                         .await
                         .map_err(|err| HttpError::from_tls(&err))?;
-                    send_over(Wire(session), http).await
+                    send_over(session, http, refused).await
                 }
             };
             response.map(|response| without_secrets(response, &secrets))
@@ -1328,30 +1319,41 @@ fn to_hyper_request(request: OutgoingRequest) -> Result<hyper::Request<StreamedB
         .map_err(|_| HttpError::ProtocolError)
 }
 
-/// Send `request` over `wire` as HTTP/1, driving the connection beside it, and
-/// answer its response with the connection, which sends what is left of the
-/// request and reads the body as it is driven on.
-async fn send_over<T, B>(wire: Wire<T>, request: hyper::Request<B>) -> Result<Response, HttpError>
+/// Send `request` over `stream` as HTTP/1, driving the connection beside it,
+/// and answer its response with the connection, which sends what is left of
+/// the request and reads the body as it is driven on. `refused` tells once
+/// `stream` takes no more writes.
+async fn send_over<T, B>(
+    stream: T,
+    request: hyper::Request<B>,
+    refused: Arc<AtomicBool>,
+) -> Result<Response, HttpError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    let end = Arc::new(StreamEnd::default());
+    let wire = Wire {
+        stream,
+        end: end.clone(),
+        refused,
+    };
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
         .max_buf_size(MAX_READ_BUFFER)
         .handshake(wire)
         .await
         .map_err(|err| HttpError::from_hyper(&err))?;
-    let mut connection: ConnectionTask = Some(Box::pin(async move {
-        let _ = connection.await;
-    }));
+    let mut connection = Connection {
+        running: Some(Box::pin(async move {
+            let _ = connection.await;
+        })),
+        end,
+    };
     let mut reply = Box::pin(sender.send_request(request));
-    let response = poll_fn(|cx| {
-        drive(&mut connection, cx);
-        reply.as_mut().poll(cx)
-    })
-    .await
-    .map_err(|err| HttpError::from_hyper(&err))?;
+    let response = poll_fn(|cx| connection.poll_part(cx, |cx| reply.as_mut().poll(cx)))
+        .await
+        .map_err(|err| HttpError::from_hyper(&err))?;
     let head = ResponseHead {
         status: response.status().as_u16(),
         headers: response
@@ -1371,19 +1373,83 @@ where
     })
 }
 
-/// The connection's own future, until it ends.
-type ConnectionTask = Option<Pin<Box<dyn Future<Output = ()> + Send>>>;
+/// The connection an exchange runs over, driven by whoever waits on a part of
+/// the response.
+#[derive(Default)]
+struct Connection {
+    /// The connection's own future, until it ends.
+    running: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,
+    end: Arc<StreamEnd>,
+}
 
-fn drive(connection: &mut ConnectionTask, cx: &mut Context<'_>) {
-    if let Some(running) = connection.as_mut()
-        && running.as_mut().poll(cx).is_ready()
-    {
-        *connection = None;
+/// The end of what the server sends. hyper gives the rest of a request up at
+/// it, where RFC 9112 § 9.6 lets a server close its own side and read on, so
+/// the wire withholds it until the response needs it.
+#[derive(Default)]
+struct StreamEnd {
+    /// The server's side ended, and hyper was not told.
+    withheld: AtomicBool,
+    /// A part of the response is missing without it.
+    needed: AtomicBool,
+}
+
+impl Connection {
+    fn drive(&mut self, cx: &mut Context<'_>) {
+        if let Some(running) = self.running.as_mut()
+            && running.as_mut().poll(cx).is_ready()
+        {
+            self.running = None;
+        }
+    }
+
+    /// Whether the connection ended, driven on until it does.
+    fn poll_ended(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.drive(cx);
+        match self.running {
+            Some(_) => Poll::Pending,
+            None => Poll::Ready(()),
+        }
+    }
+
+    /// The part of the response `poll` waits for, the connection driven
+    /// beside it. One still missing once all the server sent was read is
+    /// bounded or cut short by the server's end, so hyper is told of it.
+    fn poll_part<P>(
+        &mut self,
+        cx: &mut Context<'_>,
+        mut poll: impl FnMut(&mut Context<'_>) -> Poll<P>,
+    ) -> Poll<P> {
+        self.drive(cx);
+        let part = poll(cx);
+        if part.is_ready() || !self.end.withheld.load(Ordering::Acquire) {
+            return part;
+        }
+        // hyper hands over what it buffered only once a poll asked for it.
+        self.drive(cx);
+        let part = poll(cx);
+        if part.is_ready() || self.end.needed.swap(true, Ordering::AcqRel) {
+            return part;
+        }
+        self.drive(cx);
+        poll(cx)
     }
 }
 
 /// A connection, plain or under TLS, as hyper reads and writes it.
-struct Wire<T: AsyncWrite + Unpin>(T);
+struct Wire<T: AsyncWrite + Unpin> {
+    stream: T,
+    end: Arc<StreamEnd>,
+    /// Whether `stream` takes no more writes, so its end ends the request
+    /// too.
+    refused: Arc<AtomicBool>,
+}
+
+impl<T: AsyncWrite + Unpin> Wire<T> {
+    /// Whether hyper may be told the server's side ended.
+    fn may_end(&self) -> bool {
+        self.end.needed.load(Ordering::Acquire) || self.refused.load(Ordering::Acquire)
+    }
+}
 
 /// A connection let go shuts down first, however far its exchange got, so TLS
 /// sends the closure alert RFC 8446 § 6.1 asks before a close. It waits for
@@ -1391,7 +1457,7 @@ struct Wire<T: AsyncWrite + Unpin>(T);
 impl<T: AsyncWrite + Unpin> Drop for Wire<T> {
     fn drop(&mut self) {
         let mut cx = Context::from_waker(Waker::noop());
-        let _ = Pin::new(&mut self.0).poll_shutdown(&mut cx);
+        let _ = Pin::new(&mut self.stream).poll_shutdown(&mut cx);
     }
 }
 
@@ -1401,15 +1467,20 @@ impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for Wire<T> {
         cx: &mut Context<'_>,
         mut buf: hyper::rt::ReadBufCursor<'_>,
     ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
         // SAFETY: `ReadBuf` only writes initialized bytes into the cursor's
         // spare capacity, and `advance` counts no more than it wrote.
         let filled = unsafe {
             let mut read = ReadBuf::uninit(buf.as_mut());
-            match Pin::new(&mut self.get_mut().0).poll_read(cx, &mut read) {
+            match Pin::new(&mut this.stream).poll_read(cx, &mut read) {
                 Poll::Ready(Ok(())) => read.filled().len(),
                 other => return other,
             }
         };
+        if filled == 0 && !this.may_end() {
+            this.end.withheld.store(true, Ordering::Release);
+            return Poll::Pending;
+        }
         unsafe { buf.advance(filled) };
         Poll::Ready(Ok(()))
     }
@@ -1421,15 +1492,15 @@ impl<T: AsyncWrite + Unpin> hyper::rt::Write for Wire<T> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().0).poll_write(cx, buf)
+        Pin::new(&mut self.get_mut().stream).poll_write(cx, buf)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().0).poll_flush(cx)
+        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().0).poll_shutdown(cx)
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
     }
 }
 
@@ -2230,7 +2301,7 @@ mod tests {
             let request = to_hyper_request(greeting_request("api.example.com"))
                 .expect("the request's headers are valid");
             let mut exchange = Box::pin(async move {
-                let mut body = send_over(Wire(wire), request).await?.body;
+                let mut body = send_over(wire, request, Arc::default()).await?.body;
                 while poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
                     .await
                     .is_some()
@@ -3411,7 +3482,7 @@ mod tests {
             body: http_body_util::Empty::new()
                 .map_err(|never| match never {})
                 .boxed_unsync(),
-            connection: None,
+            connection: Connection::default(),
         };
         let filtered = without_secrets(
             response,
@@ -4225,7 +4296,7 @@ mod tests {
                         headers: Vec::new(),
                     },
                     body: NeverEnds.boxed_unsync(),
-                    connection: None,
+                    connection: Connection::default(),
                 })
             })
         }

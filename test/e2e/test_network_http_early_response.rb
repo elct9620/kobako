@@ -47,6 +47,23 @@ class TestE2ENetworkHttpEarlyResponse < Minitest::Test
                  "unread, then answer that response whole, as CRuby's does"
   end
 
+  # The script's read finds the server's end while most of the body waits on
+  # kobako's side, as the server reads none of it before.
+  # @behavior NW-300
+  def test_a_body_is_sent_whole_to_a_server_that_closed_its_own_side
+    [10, LONG_ANSWER].each do |size|
+      answer, sent, ended = post_to(lambda { |peer, body|
+        write_response(peer, size)
+        peer.close_write
+        body << peer.read
+      })
+
+      assert_equal [["200", size], 1_000_000, true], [answer, sent, ended],
+                   "Net::HTTP#post must send a megabyte body whole to a server that answers #{size} bytes, " \
+                   "closes its own side, and reads on, and answer that response, as CRuby's does"
+    end
+  end
+
   private
 
   def write_response(peer, size)

@@ -3775,3 +3775,16 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint whose server resets the connection inside a body its `content-length` bounds |
 | When | the script posts to it |
 | Then | `Net::HTTP` raises `Errno::ECONNRESET`, as CRuby's `ignore_eof` passes over an end alone |
+
+## `NW-300` A request body is sent whole to a server that closed its own side
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-296` |
+| relates | `NW-298` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server answers a whole response, closes its own side, and reads on |
+| When | the script posts a megabyte body |
+| Then | the server reads the whole body, and `Net::HTTP` answers the response. RFC 9112 § 9.6 has a server close its side first and read on. A response only the server's end bounds ends the request there |

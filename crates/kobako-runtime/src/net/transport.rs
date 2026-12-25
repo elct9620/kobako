@@ -52,6 +52,9 @@ pub struct Connector {
     /// Whether the connection holds bytes the host has not taken, which a
     /// flush of the request's body waits for.
     pub(crate) unsent: Arc<AtomicBool>,
+    /// Whether the server's side refused a write, so it takes no more of the
+    /// request.
+    pub(crate) refused: Arc<AtomicBool>,
     /// The queue its exchange's waiters sleep on, woken as the connect opens,
     /// so a wait bound by the connect's timeout takes the head's.
     pub(crate) wait: Option<Arc<WaitQueueHead>>,
@@ -94,6 +97,7 @@ impl Connector {
             budget: budget.clone(),
             connected_at: Arc::default(),
             unsent: Arc::default(),
+            refused: Arc::default(),
             wait: None,
             poll_budget: Arc::default(),
         })
@@ -160,6 +164,7 @@ impl Connector {
                 sock,
                 poll_budget: self.poll_budget.clone(),
                 unsent: self.unsent.clone(),
+                refused: self.refused.clone(),
             };
             match connection.wait_for_connect().await {
                 Ok(()) => {
@@ -205,6 +210,7 @@ pub struct Transport {
     /// Set while a write or a flush waits, so it reads as the last of them
     /// left it: hyper flushes after each write it makes.
     unsent: Arc<AtomicBool>,
+    refused: Arc<AtomicBool>,
 }
 
 impl Transport {
@@ -272,6 +278,7 @@ impl AsyncWrite for Transport {
         let written = this.attempt(cx, || match this.sock.sendmsg(buf) {
             Err(err @ (Errno::ConnectionReset | Errno::ConnectionAborted | Errno::BrokenPipe)) => {
                 this.sock.report_error(err);
+                this.refused.store(true, Ordering::Release);
                 Ok(buf.len())
             }
             written => written,
