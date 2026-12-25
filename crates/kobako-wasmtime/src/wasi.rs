@@ -136,7 +136,7 @@ pub(crate) struct Wasi {
     inherited: InheritedFiles,
     table: preview2::Table,
     /// The entry a listing handed the guest last, until a metadata hash is
-    /// asked.
+    /// asked or a path walked.
     last_listed: Option<ListedEntry>,
     /// The network namespace the Invocation's Grants make, as a task reaches
     /// its own through `nsproxy->net_ns`, where every socket, lookup, and

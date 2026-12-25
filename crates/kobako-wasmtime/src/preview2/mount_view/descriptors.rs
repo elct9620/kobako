@@ -544,21 +544,8 @@ fn a_directory_listing_takes_an_open_file() {
     );
 }
 
-/// Whether `metadata-hash-at` answers a hash, asked twice of `path` with
-/// `flags`, in the root or else in `dir`, once a listing of the root handed
-/// `file.txt` last and the file was removed.
-fn hashes_once_a_listed_file_is_removed(
-    in_root: bool,
-    flags: PathFlags,
-    path: &str,
-) -> [Result<(), ErrorCode>; 2] {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
-    let root = guest.root();
-    let asked = if in_root {
-        root
-    } else {
-        guest.open_dir().expect("dir must open")
-    };
+/// List `root` until `read-directory-entry` hands `file.txt`.
+fn list_up_to_the_file(guest: &mut Guest, root: Descriptor) {
     let stream = guest
         .host()
         .read_directory(root.handle())
@@ -575,17 +562,47 @@ fn hashes_once_a_listed_file_is_removed(
         .name
         != "file.txt"
     {}
-    guest
-        .unlink_file_at(root, "file.txt")
-        .expect("file.txt must be removed");
+}
+
+/// Whether `metadata-hash-at` answers a hash, asked of `path` in `dir` twice.
+fn hashes_twice(
+    guest: &mut Guest,
+    dir: Descriptor,
+    flags: PathFlags,
+    path: &str,
+) -> [Result<(), ErrorCode>; 2] {
     [(); 2].map(|()| {
         guest
             .host()
-            .metadata_hash_at(asked.handle(), flags, path.to_owned())
+            .metadata_hash_at(dir.handle(), flags, path.to_owned())
             .into_answer()
             .expect("metadata-hash-at must answer the guest")
             .map(drop)
     })
+}
+
+/// What `hashes_twice` answers in the root, or else in `dir`, once a listing
+/// of the root handed `file.txt` and another guest removed the file.
+fn hashes_once_another_removes_the_file(
+    in_root: bool,
+    flags: PathFlags,
+    path: &str,
+) -> [Result<(), ErrorCode>; 2] {
+    let tmpfs = file_and_directory();
+    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::Read)]);
+    let mut other = Guest::new(&[mounted(tmpfs, Access::ReadWrite)]);
+    let root = guest.root();
+    let asked = if in_root {
+        root
+    } else {
+        guest.open_dir().expect("dir must open")
+    };
+    list_up_to_the_file(&mut guest, root);
+    let others_root = other.root();
+    other
+        .unlink_file_at(others_root, "file.txt")
+        .expect("file.txt must be removed");
+    hashes_twice(&mut guest, asked, flags, path)
 }
 
 // @behavior RT-467
@@ -594,15 +611,32 @@ fn a_listed_entrys_metadata_hash_comes_from_the_listing_once() {
     let gone = Err(ErrorCode::NoEntry);
     assert_eq!(
         [
-            hashes_once_a_listed_file_is_removed(true, PathFlags::empty(), "file.txt"),
-            hashes_once_a_listed_file_is_removed(true, PathFlags::SYMLINK_FOLLOW, "file.txt"),
-            hashes_once_a_listed_file_is_removed(true, PathFlags::empty(), "other.txt"),
-            hashes_once_a_listed_file_is_removed(false, PathFlags::empty(), "file.txt"),
+            hashes_once_another_removes_the_file(true, PathFlags::empty(), "file.txt"),
+            hashes_once_another_removes_the_file(true, PathFlags::SYMLINK_FOLLOW, "file.txt"),
+            hashes_once_another_removes_the_file(true, PathFlags::empty(), "other.txt"),
+            hashes_once_another_removes_the_file(false, PathFlags::empty(), "file.txt"),
         ],
         [[Ok(()), gone], [gone; 2], [gone; 2], [gone; 2]],
-        "metadata-hash-at of the name read-directory-entry just handed, removed since, must \
-         answer once from the listing and no-entry after; following links, another name, and \
-         another directory must answer no-entry at once"
+        "metadata-hash-at of the name read-directory-entry just handed, removed since by \
+         another guest, must answer once from the listing and no-entry after; following links, \
+         another name, and another directory must answer no-entry at once"
+    );
+}
+
+// @behavior RT-467
+#[test]
+fn a_guest_reads_its_own_removal_of_a_listed_entry_at_once() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let root = guest.root();
+    list_up_to_the_file(&mut guest, root);
+    guest
+        .unlink_file_at(root, "file.txt")
+        .expect("file.txt must be removed");
+    assert_eq!(
+        hashes_twice(&mut guest, root, PathFlags::empty(), "file.txt"),
+        [Err(ErrorCode::NoEntry); 2],
+        "metadata-hash-at of a name read-directory-entry just handed must answer no-entry once \
+         the guest itself removed it, as Linux's fstatat does"
     );
 }
 

@@ -4720,6 +4720,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest that `read-directory-entry` just handed a name, and that entry since removed |
+| Given | a guest that `read-directory-entry` just handed a name, and that entry since removed by another |
 | When | it asks that directory `metadata-hash-at` of the name, following no link, twice |
-| Then | the first answers what the listing named, as `getdents64` hands `d_ino`, and the second answers `no-entry`. A first question about another name, of another directory, or following links walks the path |
+| Then | the first answers what the listing named, as `getdents64` hands `d_ino`, and the second answers `no-entry`. A first question about another name, of another directory, or following links walks the path. So does one asked after the guest itself walked any path |

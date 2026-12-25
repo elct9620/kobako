@@ -119,12 +119,14 @@ impl Invocation {
     }
 
     /// What `call` answers for a walk starting at `this`, made again while a
-    /// move lands during it, as the shared judgment has every walk.
+    /// move lands during it, as the shared judgment has every walk. It gives up
+    /// the entry a listing handed last, which the walk may remove or rename.
     fn walk<T>(
         &mut self,
         this: &Resource<Descriptor>,
         call: impl Fn(&Invocation, StartAt<'_>) -> Result<T, Errno>,
     ) -> Result<T, FsError> {
+        self.wasi_mut().take_last_listed();
         let file = self.descriptor(this)?;
         self.syscall(|host| {
             let start = start_at(host.wasi().walk_guard(), || Ok(lock(&file)));
