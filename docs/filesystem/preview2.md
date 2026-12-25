@@ -26,6 +26,8 @@ Each handle a guest holds indexes one table, so an open file counts once toward 
 | The root preopen is a view of the root the guest started with | it already counts toward the open files, as a standard stream's view does |
 | A drop closes the file at its last reference | Linux's `fput` |
 | An appending stream writes at the end as each write lands | Linux's `pwritev2` with `RWF_APPEND` |
+| One write to a file takes up to 1 MiB | Linux's `write` appends whole, where a libc splits at what it is offered |
+| A file's read stream reads on once the file grows | Linux's `read` does, and a libc keeps one stream |
 | A metadata hash and `is-same-object` read the inode and device the guest sees | they already name one identity |
 | An entry just listed answers its first metadata hash from the listing | `getdents64` hands `d_ino`, which `directory-entry` leaves out |
 | An open asks only its own flags, never what its directory may mutate | Linux holds no rights on a descriptor; the Mount and the Policy judge |
@@ -60,6 +62,15 @@ Baselines put the newest WASI contract above each layer's reference. Where WASI 
 | wait to write a file open only to read | EBADF | ready | wasi-libc's `poll` |
 | wait to read a stream open only to write | ENOTSUP | no event | wasi-libc's `poll` |
 | `IO.select` of nothing, no timeout | traps | waits forever | WIT traps an empty `poll` |
+
+### Failed Streams
+
+WIT closes a stream for good once a call on it fails. wasi-libc keeps that stream while the position stays, so each later write answers EPIPE and each later read answers an end. A guest that goes on with the file opens another stream, by moving the position away and back.
+
+| After a failed call | Position | Next call |
+|---|---|---|
+| a script's `File` | where the failure left it | reaches the file anew |
+| a guest that leaves the position | the same | EPIPE, or an end |
 
 ## WASI Subset
 

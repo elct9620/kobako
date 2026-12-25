@@ -96,6 +96,24 @@ pub(crate) fn with_file<R>(
     body(&mut file)
 }
 
+/// Read through `body` as `with_file` does, leaving the descriptor to read on
+/// where it failed.
+fn read_file<R>(fd: i32, body: impl FnOnce(&mut fs::File) -> io::Result<R>) -> io::Result<R> {
+    with_file(fd, body).inspect_err(|_| renew_stream(fd))
+}
+
+/// Have the next read or write of `fd` reach the file anew after one failed,
+/// as Linux's next `read(2)` or `write(2)` does. WASI 0.2 closes a stream for
+/// good once it fails, and wasi-libc keeps the one it opened until the
+/// position moves, so this moves it away and back. A descriptor with no
+/// position has no other stream to open.
+pub(crate) fn renew_stream(fd: i32) {
+    let _no_position = with_file(fd, |file| {
+        file.seek(SeekFrom::Current(1))?;
+        file.seek(SeekFrom::Current(-1))
+    });
+}
+
 fn readable_fd(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     let fd = checked_fd(mrb, self_, READ_REFUSAL)?;
     if descriptors::is_stdout_or_stderr(fd) {
@@ -140,7 +158,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         Stream::hold(mrb, self_, held.split_off(len));
         return Ok(mrb.str_new(&held)?.as_value());
     }
-    let bytes = with_file(fd, |file| match length {
+    let bytes = read_file(fd, |file| match length {
         None => {
             file.read_to_end(&mut held)?;
             Ok(held)
@@ -186,7 +204,7 @@ impl LineSource for FileLines {
 
 /// The next chunk `fd` reads, `None` at the end.
 fn read_chunk(fd: i32) -> io::Result<Option<Vec<u8>>> {
-    with_file(fd, |file| {
+    read_file(fd, |file| {
         let mut buf = vec![0u8; MAX_FILE_READ];
         let read = file.read(&mut buf)?;
         buf.truncate(read);

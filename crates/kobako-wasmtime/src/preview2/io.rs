@@ -27,6 +27,12 @@ use crate::trap::trap_if_fatal;
 /// call traps.
 const MAX_BLOCKING_WRITE: usize = 4096;
 
+/// The most one `check-write` offers a file. Linux's `write` appends whole,
+/// and a libc splits one at what it is offered, where another writer's lands
+/// between; so this takes the longest String a guest's mruby holds. What a
+/// write carries came out of the guest's own memory, which bounds it already.
+const MAX_FILE_WRITE: usize = 1024 * 1024;
+
 /// A file every view of it shares, as handles on one `struct file` do.
 pub type SharedFile = Arc<Mutex<File>>;
 
@@ -210,18 +216,27 @@ impl Stream {
         match self {
             Stream::Socket(socket) => socket.sock.send_room(),
             Stream::RequestBody(body, _) => body.room(),
-            Stream::At(..) => MAX_READ_SIZE_ALLOC,
-            // A file takes any write, so it offers what wasmtime-wasi offers
-            // a file's output stream; a pipe polled writable promises only
+            Stream::At(..) => MAX_FILE_WRITE,
+            // A file takes any write; a pipe polled writable promises only
             // `PIPE_BUF`, and none while full, so a write never waits.
             Stream::File(file) => {
                 let file = lock(file);
                 match file.is_stream() {
-                    false => MAX_READ_SIZE_ALLOC,
+                    false => MAX_FILE_WRITE,
                     true if file.poll(None).is_ready_for(PollMask::OUT) => PIPE_BUF,
                     true => 0,
                 }
             }
+        }
+    }
+
+    /// Whether a read that met the end may find more later, as a file may grow
+    /// under it; a pipe, a socket, and a body end once.
+    fn may_grow(&self) -> bool {
+        match self {
+            Stream::At(..) => true,
+            Stream::File(file) => !lock(file).is_stream(),
+            Stream::Socket(_) | Stream::RequestBody(..) => false,
         }
     }
 
@@ -249,11 +264,17 @@ impl Stream {
     }
 }
 
-/// A stream either way, which `io.wit` ends alike: once a call fails or
-/// answers `closed`, every later call answers `closed`.
+/// A stream either way, which `io.wit` ends alike: once a call fails, every
+/// later call answers `closed`.
 pub(crate) trait EndingStream {
     /// Whether the stream reached that end.
     fn closed(&self) -> &AtomicBool;
+
+    /// Whether answering `closed` ends the stream too, as `io.wit` says of an
+    /// output stream alone.
+    fn ends_at_closed(&self) -> bool {
+        true
+    }
 }
 
 pub struct InputStream {
@@ -301,6 +322,13 @@ impl InputStream {
 impl EndingStream for InputStream {
     fn closed(&self) -> &AtomicBool {
         &self.closed
+    }
+
+    /// A file's end moves as the file grows, and Linux's `read` past it finds
+    /// what was written since. A libc keeps one stream while it reads on, so
+    /// the stream does too.
+    fn ends_at_closed(&self) -> bool {
+        !self.stream.may_grow()
     }
 }
 
@@ -565,8 +593,9 @@ impl Invocation {
     }
 
     /// `call` on a stream still open: one closed answers `closed`, and a call
-    /// that fails or answers `closed` closes it, as `io.wit` has every
-    /// operation past `last-operation-failed` answer `closed`.
+    /// that fails closes it, as `io.wit` has every operation past
+    /// `last-operation-failed` answer `closed`. So does one answering
+    /// `closed`, where the stream ends there.
     fn within_open<S: EndingStream + 'static, T>(
         &mut self,
         this: &Resource<S>,
@@ -576,11 +605,14 @@ impl Invocation {
             return Err(StreamError::Closed);
         }
         let answer = call(self);
-        if let Err(StreamError::Closed | StreamError::LastOperationFailed(_)) = answer {
-            self.table_mut()
-                .get(this)?
-                .closed()
-                .store(true, Ordering::Release);
+        let stream = self.table_mut().get(this)?;
+        let ends = match answer {
+            Err(StreamError::LastOperationFailed(_)) => true,
+            Err(StreamError::Closed) => stream.ends_at_closed(),
+            _ => false,
+        };
+        if ends {
+            stream.closed().store(true, Ordering::Release);
         }
         answer
     }
