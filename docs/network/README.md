@@ -311,7 +311,7 @@ A body streams through one bounded buffer, so a guest writing past it waits on a
 | The wait ends as | Kept by |
 |---|---|
 | the buffer has room | the wait standing on its queue before it moves the request |
-| the flush is done | the connection's own flush, once the host took every byte |
+| the flush is done | the connection's own flush, once the host took every byte, or its end |
 | the request fails, is cancelled, or is let go | the body closing as the request drops it |
 | the guest drops a request it never sent | the body closing with it |
 | the connect's or the head's timeout passes | the exchange's deadline, read as the wait turns |
