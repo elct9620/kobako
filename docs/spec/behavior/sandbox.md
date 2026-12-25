@@ -83,6 +83,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_descriptors.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
+- `test/e2e/sandbox/test_run_on_a_reused_address.rb`
 - `test/e2e/sandbox/test_run_beside_a_fork_wait.rb`
 - `test/e2e/test_execution.rb`
 - `test/e2e/test_outcome_values.rb`
@@ -3273,3 +3274,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber whose run waits for a fork, suspended by a trap handler that switches away for good |
 | When | the fork returns and the collector frees the Fiber |
 | Then | the Sandbox counts that run waiting no more. Its guest thread carries a later run, and a later fork goes on |
+
+## `S-325` A run on a Fiber where a collected one stood is its own
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-226` |
+| relates | `S-231` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber collected while suspended in its run, which Ruby has yet to free |
+| When | a new Fiber Ruby made at the same address runs a Sandbox, and the collector runs again |
+| Then | the new Fiber's run answers and shares nothing with the collected one |

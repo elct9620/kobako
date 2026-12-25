@@ -22,7 +22,7 @@ use kobako_runtime::sched::{self, Task};
 
 use magnus::TypedData;
 use magnus::gc::Marker;
-use magnus::rb_sys::{AsRawValue, FromRawValue};
+use magnus::rb_sys::FromRawValue;
 use magnus::typed_data::DataTypeFunctions;
 use magnus::{Error as MagnusError, RModule, Ruby, Value};
 
@@ -56,11 +56,12 @@ where
     F: FnOnce() -> R + Send + 'static,
 {
     run::refuse_beside_guest(ruby)?;
+    let caller_id = run::CallerId::current(ruby)?;
     let scheduled = park::scheduler_takes_waits();
-    let (guest, parker) = take_guest_thread(ruby, waiting_runs, scheduled)?;
+    let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, scheduled)?;
     let parker = parker.map_or_else(|| run_parker(ruby, release && scheduled), Ok)?;
     let caller = ruby.obj_wrap(RunCaller {
-        run: run::Run::new(ruby, release && scheduled),
+        run: run::Run::new(caller_id, release && scheduled),
         unstarted: Mutex::new(Some((guest, parker))),
         waiting: Mutex::new(None),
     });
@@ -89,8 +90,8 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RubyParker>, MagnusErr
         .map_err(|err| errors::trap_err(ruby, format!("can't open a pipe to wait on: {err}")))
 }
 
-/// A guest thread for the run the calling `Fiber` starts, beside what the run
-/// slept on where it waited for one. A run that holds nothing waits its turn
+/// A guest thread for the run `caller_id` starts, beside what the run slept on
+/// where it waited for one. A run that holds nothing waits its turn
 /// where the process keeps no more, counted on `waiting_runs` meanwhile, and
 /// raises what Ruby raises into the wait. One that starts under another raises
 /// `TrapError` there instead, as the run it starts under keeps a thread until
@@ -98,13 +99,14 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RubyParker>, MagnusErr
 /// whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,
+    caller_id: run::CallerId,
     waiting_runs: &Arc<WaitingRuns>,
     scheduled: bool,
 ) -> Result<(handoff::GuestThread, Option<Arc<RubyParker>>), MagnusError> {
     if let Some(guest) = handoff::GuestThread::take() {
         return Ok((guest, None));
     }
-    if run::starts_under_another(ruby, scheduled) {
+    if run::starts_under_another(caller_id, scheduled) {
         return Err(errors::trap_err(
             ruby,
             "no guest thread is free for a run started under another",
@@ -116,10 +118,9 @@ fn take_guest_thread(
     };
     let waiter = ruby.obj_wrap(RunWaiter {
         queued_run,
-        thread: ruby.thread_current().as_raw(),
         guards: Mutex::new(Some((
             WaitingRunGuard::new(waiting_runs),
-            run::QueuedRunGuard::new(ruby),
+            run::QueuedRunGuard::new(caller_id),
         ))),
     });
     let guest = loop {
@@ -150,13 +151,9 @@ fn take_guest_thread(
 /// the caller waits, so the collector frees it with a `Fiber` left suspended in
 /// the wait and never resumed, and the wait ends the same way as one the
 /// caller left.
-#[derive(TypedData)]
-#[magnus(class = "Kobako::RunWaiter", free_immediately, mark, size)]
+#[magnus::wrap(class = "Kobako::RunWaiter", free_immediately, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
-    /// The `Thread` waiting, marked so it stays where its `QueuedRunGuard`
-    /// knows it.
-    thread: rb_sys::VALUE,
     /// What counts the run among its Sandbox's waiting and its `Thread` among
     /// those with a run queued, held until the wait ends.
     guards: Mutex<Option<(WaitingRunGuard, run::QueuedRunGuard)>>,
@@ -178,13 +175,6 @@ impl RunWaiter {
         {
             self.queued_run.leave();
         }
-    }
-}
-
-impl DataTypeFunctions for RunWaiter {
-    fn mark(&self, marker: &Marker) {
-        // SAFETY: the `Thread` is live, as this mark keeps it.
-        marker.mark(unsafe { Value::from_raw(self.thread) });
     }
 }
 
@@ -460,24 +450,6 @@ mod tests {
         held.is_some()
     }
 
-    #[ruby_test]
-    fn a_run_keeps_the_fiber_it_is_on_from_moving() {
-        let ruby = Ruby::get().unwrap();
-        testing::kobako(&ruby);
-        let waiting_runs = Arc::default();
-        let (pinned, _, _) = run(&ruby, true, &waiting_runs, || {
-            let fiber = run::fiber_id();
-            let pinned = run::current_run().is_some_and(|run| run.pins().contains(&fiber));
-            Ok(move || pinned)
-        })
-        .expect("a run whose guest does nothing ends");
-        assert!(
-            pinned,
-            "a run is found by the Fiber it started on, so the Fiber must be among what the \
-             run keeps the collector from moving"
-        );
-    }
-
     // @behavior S-279
     #[ruby_test]
     fn an_interrupt_landing_as_a_run_ends_is_held_for_its_caller() {
@@ -501,12 +473,12 @@ mod tests {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
         let parker = RubyParker::for_run(&ruby, false).expect("a parker opens");
+        let caller_id = run::CallerId::current(&ruby).expect("the Fiber takes a number");
         let waiter = RunWaiter {
             queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
-            thread: ruby.thread_current().as_raw(),
             guards: Mutex::new(Some((
                 WaitingRunGuard::new(&Arc::default()),
-                run::QueuedRunGuard::new(&ruby),
+                run::QueuedRunGuard::new(caller_id),
             ))),
         };
         let max_wait = testing::MAX_WAIT
