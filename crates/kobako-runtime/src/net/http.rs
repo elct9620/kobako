@@ -4131,6 +4131,35 @@ mod tests {
         );
     }
 
+    // The response fits what the host holds of one, so the connection meets its
+    // reset with a write still waiting and the response not handed over.
+    // @behavior NW-298
+    #[cfg(not(windows))]
+    #[test]
+    fn a_flush_ends_once_the_connection_did_though_its_response_waits_to_be_read() {
+        let mut upload = Upload::start();
+        upload.write_some();
+        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\n";
+        let mut left = [&head[..], &[b'y'; 100_000]].concat();
+        crate::sched::testing::wait_until("the whole response read off the connection", || {
+            let sent = upload.peer.write(&left).unwrap_or(0);
+            left.drain(..sent);
+            upload.exchange.poll_sending();
+            let state = lock(&upload.exchange.state);
+            let held = state.body.len() + state.frame.as_ref().map_or(0, Vec::len);
+            left.is_empty() && held == 100_000
+        });
+        drop(upload.peer);
+        crate::sched::testing::wait_until(
+            "a flush of a request body to end once its server reset the connection, its response \
+             not read yet",
+            || {
+                upload.exchange.poll_sending();
+                upload.body.is_drained()
+            },
+        );
+    }
+
     // @behavior NW-296
     #[test]
     fn a_request_body_is_sent_on_while_its_response_waits_to_be_read() {

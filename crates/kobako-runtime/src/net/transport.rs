@@ -312,6 +312,8 @@ impl AsyncWrite for Transport {
 impl Drop for Transport {
     fn drop(&mut self) {
         self.sock.release();
+        // No write or flush waits any more, though the last one did.
+        self.unsent.store(false, Ordering::Release);
     }
 }
 
