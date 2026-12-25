@@ -5,6 +5,12 @@ module Kobako
 
       private
 
+      def self.unconvertible: (untyped value) -> Error
+
+      def self.nests_past_bound?: (untyped value, Integer depth) -> bool
+
+      def self.too_deep: () -> InvalidTypeError
+
       def self.assert_encodable: (untyped value, Integer depth) -> void
 
       def self.assert_members_encodable: (Array[untyped] members, Integer depth) -> void
