@@ -86,6 +86,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
 - `test/e2e/sandbox/test_run_on_a_reused_address.rb`
 - `test/e2e/sandbox/test_run_beside_a_fork_wait.rb`
+- `test/e2e/sandbox/test_run_inside_a_fork.rb`
 - `test/e2e/test_execution.rb`
 - `test/e2e/test_outcome_values.rb`
 - `test/e2e/test_canonical_boot.rb`
@@ -3327,3 +3328,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a host process with one guest thread free, and no descriptor but those garbage holds |
 | When | a run under a Fiber scheduler has Ruby collect that garbage, and a finalizer starts a run |
 | Then | the finalizer's run answers, and then the interrupted one does. Neither waits for a guest thread the other holds |
+
+## `S-329` A run on the Thread whose fork is under way raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-249` |
+| relates | `S-321`, `S-326` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose fork stands in a `_fork` hook prepended before the first Sandbox |
+| When | a trap handler, a finalizer, or the hook itself starts a run on that Thread |
+| Then | it raises `Kobako::TrapError`, as the fork goes on only once that run returns. The fork goes on, and a later run answers. A run on another Fiber a scheduler runs waits for the fork instead |

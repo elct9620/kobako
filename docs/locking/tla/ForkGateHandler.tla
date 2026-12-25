@@ -4,7 +4,9 @@
 \* next one first, and goes on only once the handler returns. The handler
 \* starts a run of its own on that Fiber, or switches away from one waiting
 \* for a fork and never comes back, the collector freeing the Fiber later.
-\* Both runs share the Fiber's one place at the gate.
+\* Both runs share the Fiber's one place at the gate. A handler on the forking
+\* Thread, a finalizer, or a hook of the fork's starts one more, inside the
+\* fork, which goes on only once that run returns.
 \*
 \* Breaks takes one rule away:
 \*   "none"           each rule holds
@@ -12,11 +14,12 @@
 \*   "queues"         the handler's run queues for a guest thread, not refused
 \*   "queues behind"  it does so behind a queued run alone
 \*   "keeps"          a collected run keeps what it held
+\*   "waits inside"   a run inside the fork waits for it, not refused
 EXTENDS Naturals
 
 CONSTANT Breaks
-VARIABLES threads, others, free, gate, outer, inner, place
-vars == <<threads, others, free, gate, outer, inner, place>>
+VARIABLES threads, others, free, gate, outer, inner, place, inside
+vars == <<threads, others, free, gate, outer, inner, place, inside>>
 
 \* threads  the guest threads there are; others, those other Threads' runs
 \*          hold; free, those no run holds
@@ -27,6 +30,8 @@ vars == <<threads, others, free, gate, outer, inner, place>>
 \* inner    the handler's run: "none", "queued", "waits", "run", "done", or
 \*          "refused"
 \* place    who the Fiber's place at the gate is held for
+\* inside   the run on the forking Thread: "none", "waits" for the fork, or
+\*          "refused"
 TypeOK == /\ threads \in 1..2
           /\ others \in 0..threads
           /\ free \in 0..threads
@@ -35,6 +40,7 @@ TypeOK == /\ threads \in 1..2
                         "left", "collected"}
           /\ inner \in {"none", "queued", "waits", "run", "done", "refused"}
           /\ place \subseteq {"outer", "inner"}
+          /\ inside \in {"none", "waits", "refused"}
 
 Init == /\ threads \in 1..2
         /\ others \in 0..threads
@@ -43,6 +49,7 @@ Init == /\ threads \in 1..2
         /\ outer = "idle"
         /\ inner = "none"
         /\ place = {}
+        /\ inside = "none"
 
 AtGate == IF gate = "closed" THEN "waits" ELSE "run"
 
@@ -100,8 +107,13 @@ Collect == /\ outer = "left"
                                   ELSE free' = free + 1 /\ place' = {}
            /\ UNCHANGED <<threads, others, gate, inner>>
 
+\* The forking Thread starts a run before its fork returned.
+StartsInside == /\ gate = "closed" /\ inside = "none"
+                /\ inside' = IF Breaks = "waits inside" THEN "waits" ELSE "refused"
+                /\ UNCHANGED <<threads, others, free, gate, outer, inner, place>>
+
 \* The fork returns, entering who holds the place in the same step.
-Open == /\ gate = "closed"
+Open == /\ gate = "closed" /\ inside # "waits"
         /\ gate' = "open"
         /\ inner' = IF inner = "waits" THEN "run" ELSE inner
         /\ UNCHANGED <<threads, others, free, outer, place>>
@@ -129,9 +141,9 @@ End == /\ outer = "run"
 Over == outer \in {"done", "collected"}
 Finished == Over /\ gate = "open" /\ others = 0 /\ UNCHANGED vars
 
-Next == \/ Start \/ OtherEnds \/ HandlerStarts \/ HandlerTakes \/ HandlerEnds
-        \/ HandlerLeaves \/ Collect \/ Open \/ TakesHanded \/ GoesOn \/ End
-        \/ Finished
+OnGate == \/ Start \/ OtherEnds \/ HandlerStarts \/ HandlerTakes \/ HandlerEnds
+          \/ HandlerLeaves \/ Collect \/ Open \/ TakesHanded \/ GoesOn \/ End
+Next == (OnGate /\ UNCHANGED inside) \/ StartsInside \/ Finished
 Spec == Init /\ [][Next]_vars
 
 \* A run that is over holds no place a later fork would meet, and no thread.

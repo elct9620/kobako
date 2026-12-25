@@ -47,8 +47,9 @@ struct Runs {
     /// The caller of each run queued for a guest thread, or handed one and not
     /// entered.
     queued_callers: Vec<CallerId>,
-    /// The forks under way, each found no run in progress.
-    forks: usize,
+    /// Who makes each fork under way, which found no run in progress: none for
+    /// a frozen `Thread` or `Fiber`, which starts no run either.
+    forking_callers: Vec<Option<CallerId>>,
     /// The outermost runs waiting for the forks under way to return, each with
     /// the runs a trap handler starts on its `Fiber` meanwhile.
     fork_waiters: HashMap<FiberId, Arc<RunState>>,
@@ -138,12 +139,12 @@ fn with_runs<R>(f: impl FnOnce(&mut Runs) -> R) -> R {
 /// child would inherit the locks of, or waits to start on the calling `Thread`.
 /// Checking and holding back are one step, so no run starts between them.
 pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
-    let thread = number_of(ruby.thread_current().as_raw()).map(ThreadId);
+    let caller = CallerId::current(ruby).ok();
     with_runs(|runs| {
-        let held =
-            !runs.is_in_progress() && !thread.is_some_and(|thread| runs.is_waiting_on(thread));
+        let held = !runs.is_in_progress()
+            && !caller.is_some_and(|caller| runs.is_waiting_on(caller.thread));
         if held {
-            runs.forks += 1;
+            runs.forking_callers.push(caller);
         }
         held
     })
@@ -152,10 +153,14 @@ pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
 /// Let runs in again as a fork that held them back returns. The last one
 /// enters every waiting run in the same step, so no fork closes the gate
 /// before they do, and then wakes their callers. A forked child held none back.
-pub(super) fn let_runs_in() {
+pub(super) fn let_runs_in(ruby: &Ruby) {
+    let caller = CallerId::current(ruby).ok();
     let entered: Vec<_> = with_runs(|runs| {
-        runs.forks = runs.forks.saturating_sub(1);
-        if runs.forks > 0 {
+        let forking = &mut runs.forking_callers;
+        if let Some(at) = forking.iter().position(|&other| other == caller) {
+            forking.swap_remove(at);
+        }
+        if !forking.is_empty() {
             return Vec::new();
         }
         let fork_waiters = std::mem::take(&mut runs.fork_waiters);
@@ -295,7 +300,7 @@ impl Run {
         lock(&state.activations).push(activation.clone());
         if !is_nested {
             with_runs(|runs| {
-                let entered = if runs.forks == 0 {
+                let entered = if runs.forking_callers.is_empty() {
                     &mut runs.by_fiber
                 } else {
                     &mut runs.fork_waiters
@@ -516,6 +521,31 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
         Err(errors::trap_err(
             ruby,
             "a run cannot start while its Fiber's run is running its guest",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Refuse a run `caller` starts inside its own fork, as a trap handler, a
+/// finalizer, or a `_fork` hook on the forking `Thread` does. The run would
+/// wait for that fork, which goes on only once the run returns. Another
+/// `Fiber` of the `Thread` waits where a `Fiber` scheduler takes the wait, as
+/// `scheduled` says.
+pub(super) fn refuse_inside_fork(
+    ruby: &Ruby,
+    caller: CallerId,
+    scheduled: bool,
+) -> Result<(), MagnusError> {
+    let inside = with_runs(|runs| {
+        runs.forking_callers.iter().flatten().any(|forking| {
+            forking.fiber == caller.fiber || (!scheduled && forking.thread == caller.thread)
+        })
+    });
+    if inside {
+        Err(errors::trap_err(
+            ruby,
+            "a run cannot start on a Thread whose fork is under way",
         ))
     } else {
         Ok(())

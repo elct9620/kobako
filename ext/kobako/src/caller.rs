@@ -58,6 +58,7 @@ where
     run::refuse_beside_guest(ruby)?;
     let caller_id = run::CallerId::current(ruby)?;
     let scheduled = park::scheduler_takes_waits();
+    run::refuse_inside_fork(ruby, caller_id, scheduled)?;
     let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, release, scheduled)?;
     // Nothing calls Ruby from the thread's taking until `Run::new` has the run
     // in progress, or a trap handler's or a finalizer's run would miss it.

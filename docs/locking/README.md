@@ -390,10 +390,11 @@ The one wait left is a run entering while a fork is under way. These rules keep 
 | a run is in progress until its guest ends | a collected caller's guest holds its locks until then |
 | runs on one Fiber share its place, held until the last ends | a trap handler's run leaves the waiting one its place |
 | a run starting under a waiting one never queues for a guest thread | the waiting one holds a thread, or is handed the next, until the handler returns |
-| a `_fork` hook inside the gate never waits for a run | that run waits on the gate; the Host App's boundary |
+| a run starting inside its own Thread's fork is refused | the fork goes on only once that run returns |
+| a `_fork` hook inside the gate never waits for another Thread's run | that run waits on the gate; the Host App's boundary |
 | the child opens nothing | its run registry is process-local |
 
-`ForkGate.tla` checks the gate with each rule in place. `ForkGateWaits`, `ForkGateCheckApart`, and `ForkGateCollectedEarly` each take one rule away, and `ForkGateHookWaits` reaches the boundary. `ForkGateHandler.tla` checks one Fiber's place beside a trap handler, and its four variants each take a rule away.
+`ForkGate.tla` checks the gate with each rule in place. `ForkGateWaits`, `ForkGateCheckApart`, and `ForkGateCollectedEarly` each take one rule away, and `ForkGateHookWaits` reaches the boundary. `ForkGateHandler.tla` checks one Fiber's place beside a trap handler, and a run inside the fork. Its five variants each take a rule away.
 
 #### Forked Resources
 
@@ -451,6 +452,7 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateHandlerQueues` | the same with the handler's run queueing for a guest thread | deadlock |
 | `ForkGateHandlerQueuesBehind` | the same with it queueing behind a queued run alone | deadlock |
 | `ForkGateHandlerKeeps` | the same with a collected run keeping its place | violated |
+| `ForkGateHandlerWaitsInside` | the same with a run inside the fork waiting for it | deadlock |
 | `ForkInherit` | a child's copy of what its parent lent a run | ok |
 | `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |
 | `ForkInheritQueued` | the same with a fork beside its own Thread's queued run | violated |
