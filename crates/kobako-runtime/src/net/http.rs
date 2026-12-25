@@ -11,7 +11,7 @@ use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll, Waker, ready};
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
@@ -1337,6 +1337,7 @@ where
     let wire = Wire {
         stream,
         end: end.clone(),
+        withheld: None,
         refused,
     };
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
@@ -1439,6 +1440,9 @@ impl Connection {
 struct Wire<T: AsyncWrite + Unpin> {
     stream: T,
     end: Arc<StreamEnd>,
+    /// How the server's side ended, until hyper is told: TLS answers a close
+    /// with no closure alert before it as an `UnexpectedEof`.
+    withheld: Option<io::Result<()>>,
     /// Whether `stream` takes no more writes, so its end ends the request
     /// too.
     refused: Arc<AtomicBool>,
@@ -1468,21 +1472,31 @@ impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for Wire<T> {
         mut buf: hyper::rt::ReadBufCursor<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        // SAFETY: `ReadBuf` only writes initialized bytes into the cursor's
-        // spare capacity, and `advance` counts no more than it wrote.
-        let filled = unsafe {
-            let mut read = ReadBuf::uninit(buf.as_mut());
-            match Pin::new(&mut this.stream).poll_read(cx, &mut read) {
-                Poll::Ready(Ok(())) => read.filled().len(),
-                other => return other,
+        if this.withheld.is_none() {
+            // SAFETY: `ReadBuf` only writes initialized bytes into the cursor's
+            // spare capacity, and `advance` counts no more than it wrote.
+            let filled = unsafe {
+                let mut read = ReadBuf::uninit(buf.as_mut());
+                let answer = ready!(Pin::new(&mut this.stream).poll_read(cx, &mut read));
+                answer.map(|()| read.filled().len())
+            };
+            match filled {
+                Ok(0) => this.withheld = Some(Ok(())),
+                Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
+                    this.withheld = Some(Err(err));
+                }
+                Ok(filled) => {
+                    unsafe { buf.advance(filled) };
+                    return Poll::Ready(Ok(()));
+                }
+                Err(err) => return Poll::Ready(Err(err)),
             }
-        };
-        if filled == 0 && !this.may_end() {
             this.end.withheld.store(true, Ordering::Release);
+        }
+        if !this.may_end() {
             return Poll::Pending;
         }
-        unsafe { buf.advance(filled) };
-        Poll::Ready(Ok(()))
+        Poll::Ready(this.withheld.take().unwrap_or(Ok(())))
     }
 }
 
@@ -2234,6 +2248,159 @@ mod tests {
             "a request to a server reading no body must carry connection: close once, have \
              nothing behind it run, and read the response whole, its body spelling another \
              request or past the socket's buffers alike"
+        );
+    }
+
+    /// A server that answers `response` once a request's head was written, then
+    /// closes its own side and reads on, a page each time it is asked.
+    struct ClosesItsSide {
+        response: &'static [u8],
+        /// How the client reads the close: TLS tells one sent with no closure
+        /// alert from a plain connection's end.
+        end: Option<io::ErrorKind>,
+        received: Arc<Mutex<Vec<u8>>>,
+        takes: bool,
+    }
+
+    impl AsyncRead for ClosesItsSide {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            if this.received.lock().unwrap().is_empty() {
+                return Poll::Pending;
+            }
+            if this.response.is_empty() {
+                return Poll::Ready(this.end.map_or(Ok(()), |kind| Err(kind.into())));
+            }
+            let n = this.response.len().min(buf.remaining());
+            buf.put_slice(&this.response[..n]);
+            this.response = &this.response[n..];
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for ClosesItsSide {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let this = self.get_mut();
+            this.takes = !this.takes;
+            if !this.takes {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            let n = buf.len().min(4096);
+            this.received.lock().unwrap().extend_from_slice(&buf[..n]);
+            Poll::Ready(Ok(n))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    /// A body of this many pages, handed over one at a time, so hyper holds a
+    /// part of it as the response ends.
+    struct Pages(usize);
+
+    impl Body for Pages {
+        type Data = Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            let Some(left) = self.0.checked_sub(1) else {
+                return Poll::Ready(None);
+            };
+            self.0 = left;
+            Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(
+                &[b'x'; 4096],
+            )))))
+        }
+    }
+
+    /// How the body of `response` ended, and how many pages of a 1 MiB
+    /// request reached its server, which closes its own side as `end` says.
+    fn post_to_a_closed_side(
+        response: &'static [u8],
+        end: Option<io::ErrorKind>,
+    ) -> (Result<usize, HttpError>, usize) {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let server = ClosesItsSide {
+            response,
+            end,
+            received: received.clone(),
+            takes: false,
+        };
+        let request = hyper::Request::post("/").body(Pages(256)).unwrap();
+        let mut exchange = Box::pin(async move {
+            let Response {
+                mut body,
+                mut connection,
+                ..
+            } = send_over(server, request, Arc::default()).await?;
+            let mut read = Ok(0);
+            while let Some(part) =
+                poll_fn(|cx| connection.poll_part(cx, |cx| Pin::new(&mut body).poll_frame(cx)))
+                    .await
+            {
+                read = match (read, part) {
+                    (Ok(n), Ok(frame)) => Ok(n + frame.data_ref().map_or(0, Bytes::len)),
+                    (_, Err(err)) | (Err(err), _) => Err(err),
+                };
+            }
+            poll_fn(|cx| connection.poll_ended(cx)).await;
+            read
+        });
+        let mut cx = Context::from_waker(Waker::noop());
+        let read = (0..1000)
+            .find_map(|_| match exchange.as_mut().poll(&mut cx) {
+                Poll::Ready(read) => Some(read),
+                Poll::Pending => None,
+            })
+            .expect("an exchange whose server takes a page each time must end");
+        let sent = received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|&&b| b == b'x')
+            .count();
+        (read, sent / 4096)
+    }
+
+    // @behavior NW-300
+    #[test]
+    fn a_request_is_sent_whole_to_a_server_that_closed_its_side_with_or_without_an_alert() {
+        let whole = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello";
+        assert_eq!(
+            [None, Some(io::ErrorKind::UnexpectedEof)].map(|end| post_to_a_closed_side(whole, end)),
+            [(Ok(5), 256), (Ok(5), 256)],
+            "a server that answered its whole response, closed its own side, and reads on must \
+             receive the whole request body, over TLS with no closure alert before the close too"
+        );
+    }
+
+    // @behavior NW-292
+    #[test]
+    fn a_response_its_server_ended_short_fails_with_or_without_an_alert() {
+        let short = b"HTTP/1.1 200 OK\r\ncontent-length: 50\r\n\r\nhello";
+        assert_eq!(
+            [None, Some(io::ErrorKind::UnexpectedEof)]
+                .map(|end| post_to_a_closed_side(short, end).0),
+            [Err(HttpError::ResponseIncomplete); 2],
+            "a response body whose server closed its side inside it must fail as incomplete, over \
+             TLS with no closure alert before the close too"
         );
     }
 

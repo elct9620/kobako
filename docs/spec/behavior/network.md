@@ -3785,6 +3785,6 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint whose server answers a whole response, closes its own side, and reads on |
+| Given | an HTTP endpoint whose server answers a whole response, closes its own side, and reads on. Over TLS it may send no closure alert first |
 | When | the script posts a megabyte body |
 | Then | the server reads the whole body, and `Net::HTTP` answers the response. RFC 9112 § 9.6 has a server close its side first and read on. A response only the server's end bounds ends the request there |
