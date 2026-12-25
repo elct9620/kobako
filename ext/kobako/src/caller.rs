@@ -58,8 +58,7 @@ where
     run::refuse_beside_guest(ruby)?;
     let caller_id = run::CallerId::current(ruby)?;
     let scheduled = park::scheduler_takes_waits();
-    let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, scheduled)?;
-    let parker = parker.map_or_else(|| run_parker(ruby, release && scheduled), Ok)?;
+    let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, release, scheduled)?;
     let caller = ruby.obj_wrap(RunCaller {
         run: run::Run::new(caller_id, release && scheduled, parker),
         unstarted: Mutex::new(Some(guest)),
@@ -90,21 +89,26 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RunParker>, MagnusErro
         .map_err(|err| errors::trap_err(ruby, format!("can't open a pipe to wait on: {err}")))
 }
 
-/// A guest thread for the run `caller_id` starts, beside what the run slept on
-/// where it waited for one. A run that holds nothing waits its turn where the
-/// process keeps no more, counted on `waiting_runs` meanwhile, and raises what
-/// Ruby raises into the wait. One that starts under another raises `TrapError`
-/// there instead, as the run it starts under keeps a thread, or the one it is
-/// handed first, until this one returns. `scheduled` says a `Fiber` scheduler
-/// takes the wait, whether the run keeps the GVL or not.
+/// A guest thread for the run `caller_id` starts, beside what the run sleeps
+/// on. A run that holds nothing waits its turn where the process keeps no
+/// more, counted on `waiting_runs` meanwhile, and raises what Ruby raises into
+/// the wait. One that starts under another raises `TrapError` there instead,
+/// as the run it starts under keeps a thread, or the one it is handed first,
+/// until this one returns. `scheduled` says a `Fiber` scheduler takes the
+/// wait, whether the run gives the GVL up, as `release` says, or not.
+///
+/// What the run sleeps on comes first: Ruby may collect garbage to make it,
+/// and a run a finalizer starts then would wait for the thread this one held.
 fn take_guest_thread(
     ruby: &Ruby,
     caller_id: run::CallerId,
     waiting_runs: &Arc<WaitingRuns>,
+    release: bool,
     scheduled: bool,
-) -> Result<(handoff::GuestThread, Option<Arc<RunParker>>), MagnusError> {
+) -> Result<(handoff::GuestThread, Arc<RunParker>), MagnusError> {
+    let mut parker = run_parker(ruby, release && scheduled)?;
     if let Some(guest) = handoff::GuestThread::take() {
-        return Ok((guest, None));
+        return Ok((guest, parker));
     }
     if run::starts_under_another(caller_id, scheduled) {
         return Err(errors::trap_err(
@@ -112,8 +116,14 @@ fn take_guest_thread(
             "no guest thread is free for a run started under another",
         ));
     }
-    let queued_run = match handoff::GuestThread::take_or_queue(run_parker(ruby, scheduled)?) {
-        Ok((guest, parker)) => return Ok((guest, Some(parker))),
+    if scheduled && !release {
+        // The scheduler takes this wait alone, so a pipe the run has goes back
+        // first, for the one it then needs.
+        drop(parker);
+        parker = run_parker(ruby, true)?;
+    }
+    let queued_run = match handoff::GuestThread::take_or_queue(parker) {
+        Ok(taken) => return Ok(taken),
         Err(queued_run) => queued_run,
     };
     let waiter = ruby.obj_wrap(RunWaiter {
@@ -143,7 +153,7 @@ fn take_guest_thread(
     waiter.end();
     let parker = waiter.queued_run.parker();
     std::hint::black_box(waiter);
-    guest.map(|guest| (guest, Some(parker)))
+    guest.map(|guest| (guest, parker))
 }
 
 /// A run waiting for a guest thread as Ruby's collector sees it, counted

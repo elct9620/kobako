@@ -82,6 +82,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_max_guest_threads.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_descriptors.rb`
+- `test/e2e/sandbox/test_run_from_a_finalizer.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
 - `test/e2e/sandbox/test_run_on_a_reused_address.rb`
 - `test/e2e/sandbox/test_run_beside_a_fork_wait.rb`
@@ -3313,3 +3314,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | Fibers whose runs wait for a fork, or for a guest that computes. A trap handler switches away from each for good |
 | When | the collector frees them |
 | Then | the process holds no descriptor more than before those runs |
+
+## `S-328` A finalizer's run answers while the run it interrupts looks for a descriptor
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-317` |
+| relates | `S-326` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host process with one guest thread free, and no descriptor but those garbage holds |
+| When | a run under a Fiber scheduler has Ruby collect that garbage, and a finalizer starts a run |
+| Then | the finalizer's run answers, and then the interrupted one does. Neither waits for a guest thread the other holds |

@@ -219,7 +219,9 @@ No deadline is part of a proof, and no interface exists to stop an invocation.
 
 ## Guest Threads
 
-A process keeps one guest thread for each CPU and never fewer than two, until the host app sets another limit. A run takes one before it holds anything else, so a run past them waits holding nothing.
+A process keeps one guest thread for each CPU and never fewer than two, until the host app sets another limit. A run past them waits holding no thread.
+
+A run first opens the pipe its caller sleeps on, then takes a thread. Opening one may have Ruby collect garbage, and a finalizer may start a run then. That run finds the thread free.
 
 | Promise | Kept by |
 |---|---|
