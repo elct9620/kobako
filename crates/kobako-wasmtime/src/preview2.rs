@@ -95,6 +95,6 @@ pub(crate) fn add_to_component_linker(
     bindings::WasiImports::add_to_linker::<_, wasmtime::component::HasSelf<_>>(
         linker,
         &options,
-        |invocation| invocation,
+        |invocation| invocation.syscall_enter_from_user_mode(),
     )
 }

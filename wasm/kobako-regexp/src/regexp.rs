@@ -59,13 +59,13 @@ struct CompileCache {
 static COMPILE_CACHE_TYPE: DataType<CompileCache> = DataType::new(c"Kobako::RegexpCompileCache");
 
 // Written out rather than declared with `#[beni::wrap]`, unlike the pattern
-// and match carriers: the macro prepares each class it names when a gem marks
-// its carriers, and this one wraps as `Object` — which mruby exempts from
-// the data mark, and whose allocator every other object still needs. Its
-// carriers are therefore never marked.
+// and the match: the macro prepares each class it names when a gem registers
+// its classes, and this one wraps as `Object` — which mruby exempts from the
+// data mark, and whose allocator every other object still needs. Its class is
+// therefore never registered.
 //
-// SAFETY: as above, the exemption is what lets the wrap allocate a
-// carrier rather than raise.
+// SAFETY: as above, the exemption is what lets the wrap allocate a data
+// object rather than raise.
 unsafe impl TypedData for CompileCache {
     fn class(mrb: &Mrb) -> RClass {
         mrb.class_object()
@@ -97,7 +97,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     mrb.define_error(c"RegexpError", mrb.exception_standard_error())?;
 
     let cls = mrb.define_class(c"Regexp", mrb.class_object())?;
-    RegexpState::mark_carriers(mrb)?;
+    RegexpState::register_classes(mrb)?;
 
     cls.const_set(mrb, c"IGNORECASE", translate::IGNORECASE)?;
     cls.const_set(mrb, c"EXTENDED", translate::EXTENDED)?;

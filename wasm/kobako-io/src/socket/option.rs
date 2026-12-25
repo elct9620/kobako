@@ -146,7 +146,7 @@ pub(super) fn init(mrb: &Mrb, constants: &Constants, basic: RClass) -> Result<()
     }
     let socket = mrb.class_get(c"Socket")?;
     let option = socket.define_class(mrb, c"Option", mrb.class_object())?;
-    SockOption::mark_carriers(mrb)?;
+    SockOption::register_classes(mrb)?;
     option.define_singleton_method(mrb, c"new", beni::method!(option_s_new, 4))?;
     option.define_singleton_method(mrb, c"int", beni::method!(option_s_int, 4))?;
     option.define_singleton_method(mrb, c"bool", beni::method!(option_s_bool, 4))?;

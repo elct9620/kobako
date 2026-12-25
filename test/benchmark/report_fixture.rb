@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require_relative "../../benchmark/rows/headline"
-require_relative "../../benchmark/rows/micro"
-require_relative "../../benchmark/rows/features"
+require_relative "../../benchmark/registry"
+
+Dir[Kobako::Bench::ROWS].each { |file| require file }
 
 # Results the benchmark pages' tests render: a session's shape with as
 # few rows as each test needs.

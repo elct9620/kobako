@@ -39,6 +39,15 @@ class TestE2EYieldExit < Minitest::Test
     end
   end
 
+  # Returns over whatever unwinds it.
+  class ReturnsFromEnsure
+    def run
+      yield
+    ensure
+      return :returned # rubocop:disable Lint/EnsureReturn
+    end
+  end
+
   # The Service's own ensure is its clean-up, so a block exit unwinding it
   # must run that clause as Ruby runs it for a plain method.
   # @behavior T-293
@@ -77,11 +86,27 @@ class TestE2EYieldExit < Minitest::Test
                  "and the call through Sandbox#eval must still answer the first break's value"
   end
 
+  # The second block's call takes an exit of its own while the first one still
+  # waits for the outer Service, as two frames of plain Ruby would.
+  # @behavior T-466
+  def test_a_nested_calls_block_exit_leaves_the_outer_one_in_place
+    { RecordsEnsure => :inner, ReturnsFromEnsure => :returned }.each do |inner, answered|
+      service = YieldsFromEnsure.new
+      result = eval_with(service, <<~GUEST, "Probe::Inner" => inner.new)
+        Probe::Service.run { |x| x == 1 ? (break :first) : Probe::Inner.run { break :inner } }
+      GUEST
+
+      assert_equal [:first, answered], [result, service.second],
+                   "a `break` from a Service call made as an outer `break` unwinds must end at that call, " \
+                   "and Sandbox#eval must still answer the outer break's value (inner Service: #{inner.name})"
+    end
+  end
+
   private
 
-  def eval_with(service, script)
+  def eval_with(service, script, others = {})
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Probe::Service", service)
+    { "Probe::Service" => service, **others }.each { |path, bound| sandbox.bind(path, bound) }
     sandbox.eval(script).value
   end
 end

@@ -71,7 +71,8 @@ enum Phase {
     /// `TCP_CLOSE` with both sides shut down; it may connect afresh.
     Failed,
     /// Closed once connected, by a reset or by both ends' FIN, as `tcp_done`
-    /// leaves it beside `SS_CONNECTED`, so it never connects again.
+    /// leaves it beside `SS_CONNECTED`, so it never connects again. What
+    /// arrived before still reads, the host socket kept while it holds some.
     Done,
 }
 
@@ -130,6 +131,12 @@ impl State {
             .saturating_sub(self.write_queue.len())
     }
 
+    /// Whether the receive queue holds all its buffer allows, so the host
+    /// socket may hold more.
+    fn is_receive_queue_full(&self) -> bool {
+        self.receive_queue.len() >= self.inet.buffers.rcvbuf
+    }
+
     /// Whether a send may queue, as `sk_stream_wait_connect` answers one not
     /// connected: EAGAIN while it connects, a pending failure once, then
     /// EPIPE; and as `sk_stream_error` answers one past its failure or its
@@ -141,6 +148,16 @@ impl State {
             _ => Err(self.inet.err.take().unwrap_or(Errno::BrokenPipe)),
         }
     }
+}
+
+/// The host socket the guest's options reach, until `phase` closed the
+/// connection.
+fn connected_host<'a>(
+    host: &'a Option<(mio::net::TcpStream, Registration)>,
+    phase: &Phase,
+) -> Option<SockRef<'a>> {
+    let (stream, _) = host.as_ref().filter(|_| !phase.is_closed())?;
+    Some(SockRef::from(stream))
 }
 
 /// One TCP socket, shared by the socket file and the reactor.
@@ -361,9 +378,13 @@ impl TcpSock {
     /// End the socket, as `tcp_done` does: `TCP_CLOSE`, both sides shut
     /// down, its port given back. Linux ends one whose FIN left once the
     /// peer's arrived and its own was acknowledged; no acknowledgement shows
-    /// through a host socket, so the two FINs alone end it here.
+    /// through a host socket, so the two FINs alone end it here. A receive
+    /// queue that is full leaves the rest in the host socket, which stays until
+    /// the guest drained it.
     fn done(state: &mut State) {
-        Self::close_host(state);
+        if state.received_end || !state.is_receive_queue_full() {
+            Self::close_host(state);
+        }
         state.inet.put_port();
         state.phase = match state.phase {
             Phase::Connected => Phase::Done,
@@ -414,6 +435,11 @@ impl TcpSock {
                 Ok(()) => {}
                 Err(err) => Self::done_with_error(state, err),
             }
+        } else if state.phase == Phase::Done && state.host.is_some() {
+            Self::receive_past_failure(state, state.inet.err.clone().as_ref());
+            if state.received_end || !state.is_receive_queue_full() {
+                Self::close_host(state);
+            }
         }
         let nospace = state.phase == Phase::Connecting || !state.write_queue.is_empty();
         if let Some((stream, registration)) = state.host.as_mut() {
@@ -424,18 +450,21 @@ impl TcpSock {
     /// Read what arrived and write what is queued, until the host socket
     /// would block; a failure either way is the connection's end. What
     /// arrived before a write failed is read first, as `tcp_reset` leaves
-    /// the receive queue to be read. A write answering ECONNRESET took the
-    /// host socket's failure, so the zero read after it is no peer's end;
-    /// a reset past the peer's FIN answers EPIPE.
+    /// the receive queue to be read.
     fn move_bytes(state: &mut State) -> Result<(), Errno> {
         Self::receive(state)?;
+        Self::transmit(state).inspect_err(|err| Self::receive_past_failure(state, Some(err)))
+    }
+
+    /// Read what arrived before the connection failed with `err`. A write
+    /// answering ECONNRESET took the host socket's failure, so the zero read
+    /// after it is no peer's end; a reset past the peer's FIN answers EPIPE.
+    fn receive_past_failure(state: &mut State, err: Option<&Errno>) {
         let ended = state.received_end;
-        Self::transmit(state).inspect_err(|err| {
-            let _ = Self::receive(state);
-            if *err == Errno::ConnectionReset {
-                state.received_end = ended;
-            }
-        })
+        let _ = Self::receive(state);
+        if err == Some(&Errno::ConnectionReset) {
+            state.received_end = ended;
+        }
     }
 
     /// Read what arrived until the host socket would block. The receive
@@ -641,10 +670,10 @@ impl TcpSock {
         let mut state = self.state();
         let old = (state.keepalive, state.nodelay, state.inet.uc_ttl);
         change(&mut state);
-        let Some((stream, _)) = &state.host else {
+        let Some(host) = connected_host(&state.host, &state.phase) else {
             return Ok(());
         };
-        let outcome = Self::set_options(&SockRef::from(stream), &state);
+        let outcome = Self::set_options(&host, &state);
         outcome.map_err(|err| {
             (state.keepalive, state.nodelay, state.inet.uc_ttl) = old;
             Errno::from_io_error(&err)
@@ -851,7 +880,7 @@ impl ProtoOps for TcpSock {
             _ => {
                 let mut guard = self.state();
                 let state = &mut *guard;
-                let host = state.host.as_ref().map(|(stream, _)| SockRef::from(stream));
+                let host = connected_host(&state.host, &state.phase);
                 state.inet.setsockopt(opt, value, host)
             }
         }
@@ -1668,6 +1697,44 @@ mod tests {
             (Err(Errno::ConnectionReset), Ok(0), Err(Errno::BrokenPipe)),
             "File::read of a reset socket must answer ECONNRESET once and then zero, and \
              File::write then EPIPE, as sock_error clears sk_err"
+        );
+    }
+
+    // Windows discards what arrived once the peer resets.
+    // @behavior RT-466
+    #[cfg(not(windows))]
+    #[test]
+    fn what_arrived_past_the_receive_buffer_reads_after_a_reset() {
+        let (sock, mut file, mut peer) = connected_socket();
+        sock.setsockopt(SockOpt::RcvBuf, 4096).unwrap();
+        file.write(b"unread").unwrap();
+        wait_until_arrived(&peer);
+        let sent = (0..=250u8).cycle().take(32 * 1024).collect::<Vec<_>>();
+        peer.write_all(&sent).unwrap();
+        crate::sched::testing::wait_until("what the peer sent arrived", || {
+            let state = sock.state();
+            let (stream, _) = state.host.as_ref().unwrap();
+            let left = stream.peek(&mut vec![0; sent.len()]).unwrap_or(0);
+            state.receive_queue.len() + left == sent.len()
+        });
+        drop(peer);
+        let mut write = Ok(0);
+        crate::sched::testing::wait_until("a write refused", || {
+            write = file.write(b"x");
+            !matches!(write, Ok(_) | Err(Errno::WouldBlock))
+        });
+        let ttl = sock.setsockopt(SockOpt::Ttl, 9);
+        let (mut got, mut buf) = (Vec::new(), [0; 1024]);
+        while let Ok(n @ 1..) = file.read(&mut buf) {
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert!(
+            got == sent && ttl == Ok(()) && sock.state().host.is_none(),
+            "a socket reset with more arrived than its receive buffer holds must read all of it \
+             past a write that met the reset, still take its options as a closed socket does, \
+             and then let its host socket go; read {} of {} bytes, options answered {ttl:?}",
+            got.len(),
+            sent.len()
         );
     }
 

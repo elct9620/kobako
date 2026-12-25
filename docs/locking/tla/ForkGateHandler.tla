@@ -1,37 +1,44 @@
 ---- MODULE ForkGateHandler ----
-\* A trap handler on the Fiber whose run waits for a fork. The waiting run
-\* holds a guest thread already, and goes on only once the handler returns.
-\* The handler starts a run of its own on that Fiber, or switches away and
-\* never comes back, the collector freeing the Fiber later. Both runs share
-\* the Fiber's one place at the gate.
+\* A trap handler on the Fiber whose run waits, for a fork or for a guest
+\* thread before it. The waiting run holds a guest thread, or is handed the
+\* next one first, and goes on only once the handler returns. The handler
+\* starts a run of its own on that Fiber, or switches away from one waiting
+\* for a fork and never comes back, the collector freeing the Fiber later.
+\* Both runs share the Fiber's one place at the gate.
 \*
 \* Breaks takes one rule away:
-\*   "none"       each rule holds
-\*   "one place"  the first run to end takes the Fiber's place with it
-\*   "queues"     the handler's run queues for a guest thread, not refused
-\*   "keeps"      a collected run keeps what it held
+\*   "none"           each rule holds
+\*   "one place"      the first run to end takes the Fiber's place with it
+\*   "queues"         the handler's run queues for a guest thread, not refused
+\*   "queues behind"  it does so behind a queued run alone
+\*   "keeps"          a collected run keeps what it held
 EXTENDS Naturals
 
 CONSTANT Breaks
-VARIABLES threads, free, gate, outer, inner, place
-vars == <<threads, free, gate, outer, inner, place>>
+VARIABLES threads, others, free, gate, outer, inner, place
+vars == <<threads, others, free, gate, outer, inner, place>>
 
-\* threads  the guest threads there are; free, those no run holds
+\* threads  the guest threads there are; others, those other Threads' runs
+\*          hold; free, those no run holds
 \* gate     whether the fork holds runs back
-\* outer    "idle", "waits" for the fork, "run", "done", "left" by a handler
-\*          that switched away, or "collected"
+\* outer    "idle", "queued" for a guest thread, "handed" one, "waits" for the
+\*          fork, "run", "done", "left" by a handler that switched away, or
+\*          "collected"
 \* inner    the handler's run: "none", "queued", "waits", "run", "done", or
 \*          "refused"
 \* place    who the Fiber's place at the gate is held for
 TypeOK == /\ threads \in 1..2
+          /\ others \in 0..threads
           /\ free \in 0..threads
           /\ gate \in {"open", "closed"}
-          /\ outer \in {"idle", "waits", "run", "done", "left", "collected"}
+          /\ outer \in {"idle", "queued", "handed", "waits", "run", "done",
+                        "left", "collected"}
           /\ inner \in {"none", "queued", "waits", "run", "done", "refused"}
           /\ place \subseteq {"outer", "inner"}
 
 Init == /\ threads \in 1..2
-        /\ free = threads
+        /\ others \in 0..threads
+        /\ free = threads - others
         /\ gate = "closed"
         /\ outer = "idle"
         /\ inner = "none"
@@ -40,69 +47,93 @@ Init == /\ threads \in 1..2
 AtGate == IF gate = "closed" THEN "waits" ELSE "run"
 
 Start == /\ outer = "idle"
-         /\ outer' = AtGate
-         /\ free' = free - 1
-         /\ place' = {"outer"}
-         /\ UNCHANGED <<threads, gate, inner>>
+         /\ IF free > 0
+              THEN /\ outer' = AtGate /\ free' = free - 1
+                   /\ place' = {"outer"}
+              ELSE /\ outer' = "queued"
+                   /\ UNCHANGED <<free, place>>
+         /\ UNCHANGED <<threads, others, gate, inner>>
+
+\* Another Thread's run waits at the gate too, and ends once it goes on. The
+\* thread it leaves goes to the first run queued, which is never the
+\* handler's.
+OtherEnds == /\ others > 0 /\ gate = "open"
+             /\ others' = others - 1
+             /\ IF outer = "queued"
+                  THEN outer' = "handed" /\ UNCHANGED free
+                  ELSE free' = free + 1 /\ UNCHANGED outer
+             /\ UNCHANGED <<threads, gate, inner, place>>
+
+QueuesHere == \/ Breaks = "queues"
+              \/ Breaks = "queues behind" /\ outer \in {"queued", "handed"}
 
 \* The handler interrupts the wait, at any point until the run goes on.
 HandlerStarts ==
-  /\ outer = "waits" /\ inner = "none"
+  /\ outer \in {"queued", "handed", "waits"} /\ inner = "none"
   /\ IF free > 0
        THEN /\ inner' = AtGate /\ free' = free - 1
             /\ place' = place \cup {"inner"}
-       ELSE /\ inner' = IF Breaks = "queues" THEN "queued" ELSE "refused"
+       ELSE /\ inner' = IF QueuesHere THEN "queued" ELSE "refused"
             /\ UNCHANGED <<free, place>>
-  /\ UNCHANGED <<threads, gate, outer>>
+  /\ UNCHANGED <<threads, others, gate, outer>>
 
 HandlerTakes == /\ inner = "queued" /\ free > 0
                 /\ inner' = AtGate
                 /\ free' = free - 1
                 /\ place' = place \cup {"inner"}
-                /\ UNCHANGED <<threads, gate, outer>>
+                /\ UNCHANGED <<threads, others, gate, outer>>
 
 \* Its run answers, or what Ruby raises stops it as it waits.
 HandlerEnds == /\ inner \in {"waits", "run"}
                /\ inner' = "done"
                /\ free' = free + 1
                /\ place' = IF Breaks = "one place" THEN {} ELSE place \ {"inner"}
-               /\ UNCHANGED <<threads, gate, outer>>
+               /\ UNCHANGED <<threads, others, gate, outer>>
 
 HandlerLeaves == /\ outer = "waits" /\ inner = "none"
                  /\ outer' = "left"
-                 /\ UNCHANGED <<threads, free, gate, inner, place>>
+                 /\ UNCHANGED <<threads, others, free, gate, inner, place>>
 
 Collect == /\ outer = "left"
            /\ outer' = "collected"
            /\ IF Breaks = "keeps" THEN UNCHANGED <<free, place>>
                                   ELSE free' = free + 1 /\ place' = {}
-           /\ UNCHANGED <<threads, gate, inner>>
+           /\ UNCHANGED <<threads, others, gate, inner>>
 
 \* The fork returns, entering who holds the place in the same step.
 Open == /\ gate = "closed"
         /\ gate' = "open"
         /\ inner' = IF inner = "waits" THEN "run" ELSE inner
-        /\ UNCHANGED <<threads, free, outer, place>>
+        /\ UNCHANGED <<threads, others, free, outer, place>>
+
+HandlerReturned == inner \in {"none", "done", "refused"}
+
+\* A run handed a thread takes it and comes to the gate.
+TakesHanded == /\ outer = "handed" /\ HandlerReturned
+               /\ outer' = AtGate
+               /\ place' = place \cup {"outer"}
+               /\ UNCHANGED <<threads, others, free, gate, inner>>
 
 GoesOn == /\ outer = "waits" /\ gate = "open"
           /\ "outer" \in place
-          /\ inner \in {"none", "done", "refused"}
+          /\ HandlerReturned
           /\ outer' = "run"
-          /\ UNCHANGED <<threads, free, gate, inner, place>>
+          /\ UNCHANGED <<threads, others, free, gate, inner, place>>
 
 End == /\ outer = "run"
        /\ outer' = "done"
        /\ free' = free + 1
        /\ place' = place \ {"outer"}
-       /\ UNCHANGED <<threads, gate, inner>>
+       /\ UNCHANGED <<threads, others, gate, inner>>
 
 Over == outer \in {"done", "collected"}
-Finished == Over /\ gate = "open" /\ UNCHANGED vars
+Finished == Over /\ gate = "open" /\ others = 0 /\ UNCHANGED vars
 
-Next == \/ Start \/ HandlerStarts \/ HandlerTakes \/ HandlerEnds
-        \/ HandlerLeaves \/ Collect \/ Open \/ GoesOn \/ End \/ Finished
+Next == \/ Start \/ OtherEnds \/ HandlerStarts \/ HandlerTakes \/ HandlerEnds
+        \/ HandlerLeaves \/ Collect \/ Open \/ TakesHanded \/ GoesOn \/ End
+        \/ Finished
 Spec == Init /\ [][Next]_vars
 
 \* A run that is over holds no place a later fork would meet, and no thread.
-GivesBack == Over => place = {} /\ free = threads
+GivesBack == Over => place = {} /\ free = threads - others
 ====

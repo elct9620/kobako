@@ -128,6 +128,7 @@ impl From<net::HttpError> for ErrorCode {
             net::HttpError::ConnectionTimeout => Self::ConnectionTimeout,
             net::HttpError::ConnectionReadTimeout => Self::ConnectionReadTimeout,
             net::HttpError::ConnectionTerminated => Self::ConnectionTerminated,
+            net::HttpError::ResponseIncomplete => Self::HttpResponseIncomplete,
             net::HttpError::ProtocolError => Self::HttpProtocolError,
             net::HttpError::ConnectionLimitReached => Self::ConnectionLimitReached,
             net::HttpError::TlsCertificate => Self::TlsCertificateError,
@@ -1226,6 +1227,7 @@ mod tests {
         };
         let codes = [
             code_of(Errno::TimedOut),
+            code_of(Errno::ProtocolError),
             code_of(Errno::ConnectionReset),
             code_of(Errno::BadDescriptor),
         ];
@@ -1234,13 +1236,15 @@ mod tests {
                 codes,
                 [
                     Some(ErrorCode::ConnectionReadTimeout),
+                    Some(ErrorCode::HttpResponseIncomplete),
                     Some(ErrorCode::ConnectionTerminated),
                     None
                 ]
             ),
             "http-error-code of a body read past its between-bytes timeout must answer \
-             connection-read-timeout, of one cut short connection-terminated, and of a failure \
-             no exchange makes none; got {codes:?}"
+             connection-read-timeout, of one that ended short HTTP-response-incomplete, of one \
+             whose connection was reset connection-terminated, and of a failure no exchange \
+             makes none; got {codes:?}"
         );
     }
 

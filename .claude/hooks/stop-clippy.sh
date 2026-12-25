@@ -15,7 +15,8 @@ gate_start clippy
 clippy() {
   local label="$1"
   shift
-  if ! cargo clippy "$@" -q -- -D warnings >>"$GATE_LOG" 2>&1; then
+  # Under Bundler, so rb-sys builds against the project's Ruby, as `rake` does.
+  if ! bundle exec cargo clippy "$@" -q -- -D warnings >>"$GATE_LOG" 2>&1; then
     gate_fail "clippy:$label" <"$GATE_LOG"
   fi
 }

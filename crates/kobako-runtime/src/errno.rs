@@ -106,6 +106,8 @@ pub enum Errno {
     AddressFamilyNotSupported,
     /// A socket option its protocol does not have.
     ProtocolNotAvailable,
+    /// A stream that ended short of what its protocol said it holds.
+    ProtocolError,
     /// Any other failure, with what the Filesystem knows of it.
     Other(String),
 }
@@ -126,7 +128,7 @@ impl std::error::Error for CarriedErrno {}
 /// Each failure a Filesystem can name under the POSIX error name it stands for.
 /// `ENOTSUP` comes before `EOPNOTSUPP`, a name some hosts give the same error,
 /// so `Unsupported` answers to the first.
-const POSIX_NAMES: [(&str, Errno); 54] = [
+const POSIX_NAMES: [(&str, Errno); 55] = [
     ("EAGAIN", Errno::WouldBlock),
     ("ENOENT", Errno::NotFound),
     ("EEXIST", Errno::AlreadyExists),
@@ -181,6 +183,7 @@ const POSIX_NAMES: [(&str, Errno); 54] = [
     ("EALREADY", Errno::AlreadyInProgress),
     ("EAFNOSUPPORT", Errno::AddressFamilyNotSupported),
     ("ENOPROTOOPT", Errno::ProtocolNotAvailable),
+    ("EPROTO", Errno::ProtocolError),
 ];
 
 impl Errno {

@@ -15,7 +15,9 @@
 //! A `break` or `return` cannot be rescued, only unwound through, so it
 //! waits for the break answer alone. A Service unwinding through its
 //! `ensure` may yield again; that block running to its end leaves the
-//! held exit in place, and one exiting again replaces it, as in Ruby.
+//! held exit in place, and one exiting again replaces it, as in Ruby. A Call
+//! that block makes holds exits of its own, so one leaving a block there ends
+//! at that Call.
 //!
 //! The mruby frame an exit left has already unwound by the time the host
 //! answers, so nothing else keeps it alive and each slot roots its own. One
@@ -43,11 +45,16 @@ impl HeldExit {
         unsafe { *self.0.get() = Some(BoxValue::new(mrb, exit)) };
     }
 
-    /// Take the held exit.
-    pub(crate) fn take(&self) -> Option<Value> {
+    /// Run `call`, one Call out to a Service, with no exit held at its start,
+    /// and answer what a block left with during it. The exit held before is
+    /// held again after, rooted meanwhile.
+    pub(crate) fn scope<R>(&self, call: impl FnOnce() -> R) -> (R, Option<Value>) {
         // SAFETY: see type doc.
-        let exit = unsafe { (*self.0.get()).take() }?;
-        Some(*exit)
+        let outer = unsafe { (*self.0.get()).take() };
+        let answer = call();
+        // SAFETY: see type doc.
+        let left = unsafe { std::mem::replace(&mut *self.0.get(), outer) };
+        (answer, left.map(|exit| *exit))
     }
 }
 
@@ -106,6 +113,6 @@ pub(crate) static BLOCK_RAISES: HeldRaises = HeldRaises(InstanceCell::new(Raises
     held: VecDeque::new(),
 }));
 
-/// The `break` or `return` the most recent guest block left with, waiting
-/// for the Service it unwinds to answer.
+/// The `break` or `return` the most recent guest block of the innermost Call
+/// left with, waiting for the Service it unwinds to answer.
 pub(crate) static BLOCK_EXIT: HeldExit = HeldExit(InstanceCell::new(None));

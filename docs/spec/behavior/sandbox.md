@@ -82,7 +82,9 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_max_guest_threads.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_descriptors.rb`
+- `test/e2e/sandbox/test_run_from_a_finalizer.rb`
 - `test/e2e/sandbox/test_run_on_another_fiber.rb`
+- `test/e2e/sandbox/test_run_on_a_reused_address.rb`
 - `test/e2e/sandbox/test_run_beside_a_fork_wait.rb`
 - `test/e2e/test_execution.rb`
 - `test/e2e/test_outcome_values.rb`
@@ -3273,3 +3275,55 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber whose run waits for a fork, suspended by a trap handler that switches away for good |
 | When | the fork returns and the collector frees the Fiber |
 | Then | the Sandbox counts that run waiting no more. Its guest thread carries a later run, and a later fork goes on |
+
+## `S-325` A run on a Fiber where a collected one stood is its own
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-226` |
+| relates | `S-231` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber collected while suspended in its run, which Ruby has yet to free |
+| When | a new Fiber Ruby made at the same address runs a Sandbox, and the collector runs again |
+| Then | the new Fiber's run answers and shares nothing with the collected one |
+
+## `S-326` A trap handler's run raises while the run it interrupts waits for a guest thread
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-289` |
+| relates | `S-323`, `S-292` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose run waits for a guest thread |
+| When | a trap handler on that Thread starts a run |
+| Then | it raises `Kobako::TrapError` saying no guest thread is free, as the interrupted run is handed the next one first. The interrupted run answers once another run ends |
+
+## `S-327` A Fiber collected as its run waits leaves no descriptor open
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-324` |
+| relates | `S-226` |
+
+| Step | Statement |
+| --- | --- |
+| Given | Fibers whose runs wait for a fork, or for a guest that computes. A trap handler switches away from each for good |
+| When | the collector frees them |
+| Then | the process holds no descriptor more than before those runs |
+
+## `S-328` A finalizer's run answers while the run it interrupts looks for a descriptor
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-317` |
+| relates | `S-326` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host process with one guest thread free, and no descriptor but those garbage holds |
+| When | a run under a Fiber scheduler has Ruby collect that garbage, and a finalizer starts a run |
+| Then | the finalizer's run answers, and then the interrupted one does. Neither waits for a guest thread the other holds |

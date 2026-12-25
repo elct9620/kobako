@@ -34,7 +34,7 @@ use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::{self, Task};
 use magnus::Error as MagnusError;
 
-use super::park::RubyParker;
+use super::park::RunParker;
 use super::spin::{Spinners, Window};
 use super::waiting::{WaitingRunGuard, WaitingRuns};
 
@@ -207,9 +207,8 @@ pub(crate) struct Mailboxes {
     to_caller: Mailbox<Message>,
     to_guest: Mailbox<Reply>,
     /// What the caller sleeps on while it waits for its guest having given
-    /// the GVL up, as Ruby has the `Thread` wait, until the caller is done
-    /// with the run.
-    caller: Mutex<Option<Arc<RubyParker>>>,
+    /// the GVL up, as Ruby has the `Thread` wait.
+    caller: Arc<RunParker>,
     /// Whether the caller sleeps there, so a message wakes it.
     parked: AtomicBool,
     /// Whether the run keeps the GVL while its guest runs, so a wait hands it
@@ -280,7 +279,6 @@ impl Mailboxes {
     /// with nothing, and nothing more is handed over.
     pub(crate) fn abandon(&self) {
         self.abandoned.store(true, Ordering::SeqCst);
-        self.leave();
         self.interrupt.interrupt();
         self.to_guest.put(Reply::Answer(None));
     }
@@ -326,7 +324,7 @@ impl Mailboxes {
             self.parked.store(false, Ordering::SeqCst);
             return Ok(Some(message));
         }
-        let outcome = self.caller().map_or(Ok(()), |caller| caller.wait(None));
+        let outcome = self.caller.wait();
         self.parked.store(false, Ordering::SeqCst);
         outcome.map(|()| self.to_caller.try_take())
     }
@@ -334,27 +332,9 @@ impl Mailboxes {
     /// Hand `message` to the caller, waking it where it sleeps.
     fn tell_caller(&self, message: Message) {
         self.to_caller.put(message);
-        if self.parked.swap(false, Ordering::SeqCst)
-            && let Some(caller) = self.caller()
-        {
-            caller.unpark();
+        if self.parked.swap(false, Ordering::SeqCst) {
+            self.caller.unpark();
         }
-    }
-
-    fn caller(&self) -> Option<Arc<RubyParker>> {
-        self.caller
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Let go of what the caller slept on, as it is done with the run: it
-    /// served the run to its end, or is gone for good.
-    pub(crate) fn leave(&self) {
-        self.caller
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
     }
 
     /// Whether the run keeps the GVL while its guest runs.
@@ -645,8 +625,8 @@ impl GuestThread {
     /// run. Taking a thread and standing behind the others are one step, so a
     /// thread left meanwhile is never missed.
     pub(crate) fn take_or_queue(
-        caller: Arc<RubyParker>,
-    ) -> Result<(Self, Arc<RubyParker>), Arc<QueuedRun>> {
+        caller: Arc<RunParker>,
+    ) -> Result<(Self, Arc<RunParker>), Arc<QueuedRun>> {
         with_guest_threads(|guests| match guests.take() {
             Some(guest) => Ok((guest, caller)),
             None => {
@@ -695,7 +675,7 @@ fn wake(runs: Vec<Arc<QueuedRun>>) {
 pub(crate) struct QueuedRun {
     /// What the run's caller sleeps on, as Ruby has a `Thread` wait, so a
     /// `Fiber` scheduler runs the `Thread`'s other `Fiber`s meanwhile.
-    caller: Arc<RubyParker>,
+    caller: Arc<RunParker>,
     /// The thread handed to the run, until it takes it.
     guest: Mutex<Option<GuestThread>>,
 }
@@ -708,12 +688,12 @@ impl QueuedRun {
         if let Some(guest) = self.take_handed() {
             return Ok(Some(guest));
         }
-        self.caller.wait(None)?;
+        self.caller.wait()?;
         Ok(self.take_handed())
     }
 
     /// What the run's caller sleeps on, for it to wait for its guest on too.
-    pub(crate) fn parker(&self) -> Arc<RubyParker> {
+    pub(crate) fn parker(&self) -> Arc<RunParker> {
         self.caller.clone()
     }
 
@@ -733,7 +713,7 @@ impl QueuedRun {
 
     /// A queued run no guest thread was handed to, whatever threads are free.
     #[cfg(all(test, unix))]
-    pub(crate) fn unserved(caller: Arc<RubyParker>) -> Arc<Self> {
+    pub(crate) fn unserved(caller: Arc<RunParker>) -> Arc<Self> {
         Arc::new(Self {
             caller,
             guest: Mutex::new(None),
@@ -755,7 +735,7 @@ impl QueuedRun {
 /// start for it answers why, and the run never starts.
 pub(crate) fn start(
     mut guest: GuestThread,
-    caller: Arc<RubyParker>,
+    caller: Arc<RunParker>,
     task: Task,
     keeps_gvl: bool,
     pending: Arc<AtomicBool>,
@@ -766,7 +746,7 @@ pub(crate) fn start(
     let mailboxes = Arc::new(Mailboxes {
         to_caller: Mailbox::new(spinners.clone(), &CALLER_WINDOW),
         to_guest: Mailbox::new(spinners.clone(), &GUEST_WINDOW),
-        caller: Mutex::new(Some(caller)),
+        caller,
         parked: AtomicBool::new(false),
         keeps_gvl,
         turn: Mutex::new(Instant::now()),

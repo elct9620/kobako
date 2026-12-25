@@ -219,7 +219,9 @@ No deadline is part of a proof, and no interface exists to stop an invocation.
 
 ## Guest Threads
 
-A process keeps one guest thread for each CPU and never fewer than two, until the host app sets another limit. A run takes one before it holds anything else, so a run past them waits holding nothing.
+A process keeps one guest thread for each CPU and never fewer than two, until the host app sets another limit. A run past them waits holding no thread.
+
+A run first opens the pipe its caller sleeps on, then takes a thread. Opening one may have Ruby collect garbage, and a finalizer may start a run then. That run finds the thread free.
 
 | Promise | Kept by |
 |---|---|
@@ -227,7 +229,15 @@ A process keeps one guest thread for each CPU and never fewer than two, until th
 | starvation freedom | a thread left goes to the first run queued in the same step |
 | forward progress | a run's end, and a queued run's Fiber leaving its Thread to the others |
 
-A run starts under another in a callback, or on another Fiber of its Thread that no Fiber scheduler waits for. Its outer run keeps a thread until it returns, so it raises where none is free. One Thread nesting one run is never refused, as two threads cover it.
+A run that starts under another raises where no thread is free. The outer one keeps its thread, or is handed the next, until it returns.
+
+| Starts under | The outer run |
+|---|---|
+| a callback | serves its guest |
+| a trap handler | waits for a thread or a fork |
+| another Fiber of the Thread, with no Fiber scheduler | is in progress, or waits for either |
+
+One Thread nesting one run is never refused, as two threads cover it.
 
 ## Fork Gate
 
@@ -324,7 +334,7 @@ A rule enters a model only where taking it away jams another invocation. So the 
 
 ### Model Suite
 
-Each tier but the fork gate has one model, and the whole has two. The fork gate's are locking's `ForkGate` and `ForkInherit`. A model of each broken rule must still fail, so each rule is proved to hold the design up.
+Each tier but the fork gate has one model, and the whole has two. The fork gate's are locking's `ForkGate`, `ForkGateHandler`, and `ForkInherit`. A model of each broken rule must still fail, so each rule is proved to hold the design up.
 
 | Model | Checks |
 |---|---|

@@ -41,7 +41,8 @@ Kobako::Bench.row(
 )
 
 # One Service call yielding many times into the guest's block, and a yield
-# whose block breaks out of the call.
+# whose block leaves the call: by a break, by a break out of a second call
+# the first one's block made, and by an exception the script rescues.
 Kobako::Bench.row(
   id: "micro/service-yield-k1000", title: "A Service yielding 1000 times in one call", unit: "time per yield",
   sandbox: lambda { |rate|
@@ -56,6 +57,23 @@ Kobako::Bench.row(
   sandbox: ->(rate) { workloads.code_mode_sandbox(rate, store: workloads::KvStore.new.tap { |kv| kv.set("k", 1) }) },
   step: code_mode.call("20.times { KV::Store.each_key(1) { |key| break key } }"),
   minus: { step: code_mode.call("20.times { KV::Store.each_key(0) { |key| key } }") }, per: 20
+)
+
+Kobako::Bench.row(
+  id: "micro/service-yield-nested-break-k20", title: "A Service yielding to a block that calls and breaks",
+  unit: "time per break",
+  sandbox: ->(rate) { workloads.code_mode_sandbox(rate, store: workloads::KvStore.new.tap { |kv| kv.set("k", 1) }) },
+  step: code_mode.call("20.times { KV::Store.each_key(1) { KV::Store.each_key(1) { |key| break key } } }"),
+  minus: { step: code_mode.call("20.times { KV::Store.each_key(1) { KV::Store.each_key(0) { |key| key } } }") },
+  per: 20
+)
+
+Kobako::Bench.row(
+  id: "micro/service-yield-raise-k20", title: "A Service yielding to a block that raises", unit: "time per exception",
+  sandbox: ->(rate) { workloads.code_mode_sandbox(rate, store: workloads::KvStore.new.tap { |kv| kv.set("k", 1) }) },
+  step: code_mode.call('20.times { begin; KV::Store.each_key(1) { raise "x" }; rescue => e; e; end }'),
+  minus: { step: code_mode.call("20.times { begin; KV::Store.each_key(0) { |key| key }; rescue => e; e; end }") },
+  per: 20
 )
 
 # A result nested in Arrays, each read against the same 1 KiB String

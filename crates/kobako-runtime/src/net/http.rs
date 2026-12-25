@@ -11,7 +11,7 @@ use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll, Waker, ready};
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
@@ -697,8 +697,11 @@ pub enum HttpError {
     ConnectionTimeout,
     /// The response's head did not arrive in time.
     ConnectionReadTimeout,
-    /// The connection ended before the response did.
+    /// The connection was cut before the response ended, or closed before it
+    /// began.
     ConnectionTerminated,
+    /// The response's body ended short of what it said it holds.
+    ResponseIncomplete,
     /// The response was not one HTTP can read.
     ProtocolError,
     /// The request cannot start now, as a full cap leaves it.
@@ -729,7 +732,7 @@ pub type ResponseBody = UnsyncBoxBody<Bytes, HttpError>;
 pub struct Response {
     pub head: ResponseHead,
     pub body: ResponseBody,
-    connection: ConnectionTask,
+    connection: Connection,
 }
 
 /// What the outbound seam's send runs as, polled by the thread that waits
@@ -768,7 +771,8 @@ struct State {
     /// out so the seam's own buffer goes free at once.
     frame: Option<Vec<u8>>,
     body_ended: bool,
-    body_failed: bool,
+    /// How the body was cut short.
+    body_failed: Option<HttpError>,
     /// The body waited past its timeout for its next part.
     body_timed_out: bool,
     /// When the head or the body's last part arrived.
@@ -793,7 +797,10 @@ impl State {
     /// Whether the body holds nothing yet and may still bring a part: it
     /// neither ended, failed, nor waited past its timeout.
     fn is_awaiting_body(&self) -> bool {
-        self.body.is_empty() && !self.body_ended && !self.body_failed && !self.body_timed_out
+        self.body.is_empty()
+            && !self.body_ended
+            && self.body_failed.is_none()
+            && !self.body_timed_out
     }
 }
 
@@ -836,7 +843,7 @@ impl Exchange {
                 body: SkBuffHead::default(),
                 frame: None,
                 body_ended: false,
-                body_failed: false,
+                body_failed: None,
                 body_timed_out: false,
                 last_part: None,
                 filler: None,
@@ -859,10 +866,10 @@ impl Exchange {
         // The body closes with the task however it ends, since a request that
         // failed before its connection opened never streamed it.
         let streamed = StreamedBody(request.body.clone());
-        let reply = seam.send_request(request, connector);
+        let response = seam.send_request(request, connector);
         let work = async move {
             let _streamed = streamed;
-            match reply.await {
+            match response.await {
                 Ok(response) => {
                     {
                         let mut state = lock(&state);
@@ -879,14 +886,7 @@ impl Exchange {
                     fill_body(&state, &wait, response.body, &mut connection).await;
                     // A response may end before its request does, whose rest
                     // the connection still sends.
-                    poll_fn(|cx| {
-                        drive(&mut connection, cx);
-                        match connection {
-                            Some(_) => Poll::Pending,
-                            None => Poll::Ready(()),
-                        }
-                    })
-                    .await;
+                    poll_fn(|cx| connection.poll_closed(cx)).await;
                 }
                 Err(err) => {
                     lock(&state).settle(Phase::Failed(err));
@@ -1048,13 +1048,15 @@ impl Exchange {
     }
 
     /// Read what the body holds into `buf`: zero at its end, `WouldBlock`
-    /// while it holds nothing yet, `ConnectionReset` for a body cut short, and
-    /// `TimedOut` once its next part waited past its timeout.
+    /// while it holds nothing yet, `ProtocolError` for a body that ended short,
+    /// `ConnectionReset` for one whose connection was cut, and `TimedOut` once
+    /// its next part waited past its timeout.
     fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
         let mut state = self.state();
         if state.body.is_empty() {
             return match (state.body_ended, state.body_failed, state.body_timed_out) {
-                (_, true, _) => Err(Errno::ConnectionReset),
+                (_, Some(HttpError::ResponseIncomplete), _) => Err(Errno::ProtocolError),
+                (_, Some(_), _) => Err(Errno::ConnectionReset),
                 (_, _, true) => Err(Errno::TimedOut),
                 (true, _, _) => Ok(0),
                 _ => Err(Errno::WouldBlock),
@@ -1172,7 +1174,7 @@ async fn fill_body(
     state: &Mutex<State>,
     wait: &WaitQueueHead,
     mut body: ResponseBody,
-    connection: &mut ConnectionTask,
+    connection: &mut Connection,
 ) {
     loop {
         let moved = poll_fn(|cx| {
@@ -1189,7 +1191,7 @@ async fn fill_body(
                 state.frame = Some(frame);
                 state.filler = Some(cx.waker().clone());
             }
-            drive(connection, cx);
+            connection.drive(cx);
             Poll::Pending
         })
         .await;
@@ -1197,10 +1199,7 @@ async fn fill_body(
             wait.wake_up();
             continue;
         }
-        let part = poll_fn(|cx| {
-            drive(connection, cx);
-            Pin::new(&mut body).poll_frame(cx)
-        });
+        let part = poll_fn(|cx| connection.poll_until(cx, |cx| Pin::new(&mut body).poll_frame(cx)));
         match part.await {
             Some(Ok(frame)) => {
                 let Ok(data) = frame.into_data() else {
@@ -1210,7 +1209,7 @@ async fn fill_body(
                 state.frame = Some(data.to_vec()).filter(|frame| !frame.is_empty());
                 continue;
             }
-            Some(Err(_)) => lock(state).body_failed = true,
+            Some(Err(err)) => lock(state).body_failed = Some(err),
             None => lock(state).body_ended = true,
         }
         wait.wake_up();
@@ -1252,9 +1251,10 @@ impl Outbound for HyperOutbound {
             .collect::<Vec<_>>();
         Box::pin(async move {
             let http = to_hyper_request(request)?;
+            let write_closed = connector.write_closed.clone();
             let connection = connector.dial().await?;
             let response = match tls {
-                None => send_over(Wire(connection), http).await,
+                None => send_over(connection, http, write_closed).await,
                 Some(config) => {
                     let name = rustls::pki_types::ServerName::try_from(connector.authority().0)
                         .map_err(|_| HttpError::ProtocolError)?;
@@ -1262,7 +1262,7 @@ impl Outbound for HyperOutbound {
                         .connect(name, connection)
                         .await
                         .map_err(|err| HttpError::from_tls(&err))?;
-                    send_over(Wire(session), http).await
+                    send_over(session, http, write_closed).await
                 }
             };
             response.map(|response| without_secrets(response, &secrets))
@@ -1319,30 +1319,42 @@ fn to_hyper_request(request: OutgoingRequest) -> Result<hyper::Request<StreamedB
         .map_err(|_| HttpError::ProtocolError)
 }
 
-/// Send `request` over `wire` as HTTP/1, driving the connection beside it, and
-/// answer its response with the connection, which sends what is left of the
-/// request and reads the body as it is driven on.
-async fn send_over<T, B>(wire: Wire<T>, request: hyper::Request<B>) -> Result<Response, HttpError>
+/// Send `request` over `stream` as HTTP/1, driving the connection beside it,
+/// and answer its response with the connection, which sends what is left of
+/// the request and reads the body as it is driven on. `write_closed` tells
+/// once `stream` takes no more writes.
+async fn send_over<T, B>(
+    stream: T,
+    request: hyper::Request<B>,
+    write_closed: Arc<AtomicBool>,
+) -> Result<Response, HttpError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    let eof = Arc::new(Eof::default());
+    let io = HyperIo {
+        stream,
+        eof: eof.clone(),
+        pending_eof: None,
+        write_closed,
+    };
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
         .max_buf_size(MAX_READ_BUFFER)
-        .handshake(wire)
+        .handshake(io)
         .await
         .map_err(|err| HttpError::from_hyper(&err))?;
-    let mut connection: ConnectionTask = Some(Box::pin(async move {
-        let _ = connection.await;
-    }));
-    let mut reply = Box::pin(sender.send_request(request));
-    let response = poll_fn(|cx| {
-        drive(&mut connection, cx);
-        reply.as_mut().poll(cx)
-    })
-    .await
-    .map_err(|err| HttpError::from_hyper(&err))?;
+    let mut connection = Connection {
+        task: Some(Box::pin(async move {
+            let _ = connection.await;
+        })),
+        eof,
+    };
+    let mut response = Box::pin(sender.send_request(request));
+    let response = poll_fn(|cx| connection.poll_until(cx, |cx| response.as_mut().poll(cx)))
+        .await
+        .map_err(|err| HttpError::from_hyper(&err))?;
     let head = ResponseHead {
         status: response.status().as_u16(),
         headers: response
@@ -1353,7 +1365,7 @@ where
     };
     let body = response
         .into_body()
-        .map_err(|_| HttpError::ConnectionTerminated)
+        .map_err(|err| HttpError::from_body(&err))
         .boxed_unsync();
     Ok(Response {
         head,
@@ -1362,65 +1374,148 @@ where
     })
 }
 
-/// The connection's own future, until it ends.
-type ConnectionTask = Option<Pin<Box<dyn Future<Output = ()> + Send>>>;
+/// The connection an exchange runs over, driven by whoever waits on a part of
+/// the response.
+#[derive(Default)]
+struct Connection {
+    /// The connection's own future, until it ends.
+    task: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,
+    eof: Arc<Eof>,
+}
 
-fn drive(connection: &mut ConnectionTask, cx: &mut Context<'_>) {
-    if let Some(running) = connection.as_mut()
-        && running.as_mut().poll(cx).is_ready()
-    {
-        *connection = None;
+/// The end of what the server sends. hyper gives the rest of a request up at
+/// it, where RFC 9112 § 9.6 lets a server close its own side and read on, so
+/// hyper is told of it only once the response needs it.
+#[derive(Default)]
+struct Eof {
+    /// The server's side ended.
+    seen: AtomicBool,
+    /// A part of the response is missing without it.
+    needed: AtomicBool,
+}
+
+impl Connection {
+    fn drive(&mut self, cx: &mut Context<'_>) {
+        if let Some(task) = self.task.as_mut()
+            && task.as_mut().poll(cx).is_ready()
+        {
+            self.task = None;
+        }
+    }
+
+    /// Ready once the connection closed, driven on until it does.
+    fn poll_closed(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.drive(cx);
+        match self.task {
+            Some(_) => Poll::Pending,
+            None => Poll::Ready(()),
+        }
+    }
+
+    /// The part of the response `poll` waits for, the connection driven
+    /// beside it until that is ready. One still missing once all the server
+    /// sent was read is bounded or cut short by the server's end, so hyper is
+    /// told of it.
+    fn poll_until<P>(
+        &mut self,
+        cx: &mut Context<'_>,
+        mut poll: impl FnMut(&mut Context<'_>) -> Poll<P>,
+    ) -> Poll<P> {
+        self.drive(cx);
+        let part = poll(cx);
+        if part.is_ready() || !self.eof.seen.load(Ordering::Acquire) {
+            return part;
+        }
+        // hyper hands over what it buffered only once a poll asked for it.
+        self.drive(cx);
+        let part = poll(cx);
+        if part.is_ready() || self.eof.needed.swap(true, Ordering::AcqRel) {
+            return part;
+        }
+        self.drive(cx);
+        poll(cx)
     }
 }
 
 /// A connection, plain or under TLS, as hyper reads and writes it.
-struct Wire<T: AsyncWrite + Unpin>(T);
+struct HyperIo<T: AsyncWrite + Unpin> {
+    stream: T,
+    eof: Arc<Eof>,
+    /// How the server's side ended, until hyper is told: TLS answers a close
+    /// with no closure alert before it as an `UnexpectedEof`.
+    pending_eof: Option<io::Result<()>>,
+    /// Whether `stream` takes no more writes, so its end ends the request
+    /// too.
+    write_closed: Arc<AtomicBool>,
+}
+
+impl<T: AsyncWrite + Unpin> HyperIo<T> {
+    /// Whether hyper is to be told the server's side ended.
+    fn should_report_eof(&self) -> bool {
+        self.eof.needed.load(Ordering::Acquire) || self.write_closed.load(Ordering::Acquire)
+    }
+}
 
 /// A connection let go shuts down first, however far its exchange got, so TLS
 /// sends the closure alert RFC 8446 § 6.1 asks before a close. It waits for
 /// no answer, as CRuby's `SSLSocket#sysclose` waits for none.
-impl<T: AsyncWrite + Unpin> Drop for Wire<T> {
+impl<T: AsyncWrite + Unpin> Drop for HyperIo<T> {
     fn drop(&mut self) {
         let mut cx = Context::from_waker(Waker::noop());
-        let _ = Pin::new(&mut self.0).poll_shutdown(&mut cx);
+        let _ = Pin::new(&mut self.stream).poll_shutdown(&mut cx);
     }
 }
 
-impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for Wire<T> {
+impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for HyperIo<T> {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         mut buf: hyper::rt::ReadBufCursor<'_>,
     ) -> Poll<io::Result<()>> {
-        // SAFETY: `ReadBuf` only writes initialized bytes into the cursor's
-        // spare capacity, and `advance` counts no more than it wrote.
-        let filled = unsafe {
-            let mut read = ReadBuf::uninit(buf.as_mut());
-            match Pin::new(&mut self.get_mut().0).poll_read(cx, &mut read) {
-                Poll::Ready(Ok(())) => read.filled().len(),
-                other => return other,
+        let this = self.get_mut();
+        if this.pending_eof.is_none() {
+            // SAFETY: `ReadBuf` only writes initialized bytes into the cursor's
+            // spare capacity, and `advance` counts no more than it wrote.
+            let filled = unsafe {
+                let mut read = ReadBuf::uninit(buf.as_mut());
+                let answer = ready!(Pin::new(&mut this.stream).poll_read(cx, &mut read));
+                answer.map(|()| read.filled().len())
+            };
+            match filled {
+                Ok(0) => this.pending_eof = Some(Ok(())),
+                Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
+                    this.pending_eof = Some(Err(err));
+                }
+                Ok(filled) => {
+                    unsafe { buf.advance(filled) };
+                    return Poll::Ready(Ok(()));
+                }
+                Err(err) => return Poll::Ready(Err(err)),
             }
-        };
-        unsafe { buf.advance(filled) };
-        Poll::Ready(Ok(()))
+            this.eof.seen.store(true, Ordering::Release);
+        }
+        if !this.should_report_eof() {
+            return Poll::Pending;
+        }
+        Poll::Ready(this.pending_eof.take().unwrap_or(Ok(())))
     }
 }
 
-impl<T: AsyncWrite + Unpin> hyper::rt::Write for Wire<T> {
+impl<T: AsyncWrite + Unpin> hyper::rt::Write for HyperIo<T> {
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().0).poll_write(cx, buf)
+        Pin::new(&mut self.get_mut().stream).poll_write(cx, buf)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().0).poll_flush(cx)
+        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().0).poll_shutdown(cx)
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
     }
 }
 
@@ -1463,12 +1558,13 @@ impl HttpError {
     }
 
     /// The code a body's stream failing with `err` answers: a part that waited
-    /// past its timeout as `connection-read-timeout`, and a connection cut
-    /// under it as an open connection's failure; `None` for a failure no
-    /// exchange makes.
+    /// past its timeout as `connection-read-timeout`, a body that ended short
+    /// as `HTTP-response-incomplete`, and a connection cut under it as an open
+    /// connection's failure; `None` for a failure no exchange makes.
     pub fn from_stream_failure(err: &Errno) -> Option<Self> {
         match err {
             Errno::TimedOut => Some(Self::ConnectionReadTimeout),
+            Errno::ProtocolError => Some(Self::ResponseIncomplete),
             err => Self::from_open_connection(err),
         }
     }
@@ -1489,6 +1585,23 @@ impl HttpError {
         }
     }
 
+    /// The code a response's body failing with `err` answers: its connection's
+    /// own failure, and otherwise a body that ended short, as a server closing
+    /// inside one leaves it.
+    fn from_body(err: &hyper::Error) -> Self {
+        Self::from_connection_under(err).unwrap_or(Self::ResponseIncomplete)
+    }
+
+    /// The code of the connection's failure `err` carries, `None` where the
+    /// connection did not fail.
+    fn from_connection_under(err: &hyper::Error) -> Option<Self> {
+        let CarriedErrno(errno) = std::error::Error::source(err)?
+            .downcast_ref::<io::Error>()?
+            .get_ref()?
+            .downcast_ref()?;
+        Self::from_open_connection(errno)
+    }
+
     /// The code a failed exchange answers. Its connection failing under it
     /// answers as an open connection's failure does, as the TLS handshake's
     /// does, so a failure answers one code wherever in the exchange it lands.
@@ -1498,13 +1611,7 @@ impl HttpError {
         {
             return *code;
         }
-        let carried_errno = std::error::Error::source(err)
-            .and_then(|source| source.downcast_ref::<io::Error>())
-            .and_then(io::Error::get_ref)
-            .and_then(|inner| inner.downcast_ref::<CarriedErrno>());
-        if let Some(code) =
-            carried_errno.and_then(|CarriedErrno(errno)| Self::from_open_connection(errno))
-        {
+        if let Some(code) = Self::from_connection_under(err) {
             return code;
         }
         if err.is_parse() || err.is_parse_status() {
@@ -2145,7 +2252,161 @@ mod tests {
         );
     }
 
-    /// A wire answering `response` once a request's head was written, then
+    /// A server that answers `response` once a request's head was written, then
+    /// closes its own side and reads on, a page each time it is asked.
+    struct ClosesItsSide {
+        response: &'static [u8],
+        /// How the client reads the close: TLS tells one sent with no closure
+        /// alert from a plain connection's end.
+        end: Option<io::ErrorKind>,
+        received: Arc<Mutex<Vec<u8>>>,
+        /// Whether the last write was taken, as every other one waits.
+        takes: bool,
+    }
+
+    impl AsyncRead for ClosesItsSide {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            if this.received.lock().unwrap().is_empty() {
+                return Poll::Pending;
+            }
+            if this.response.is_empty() {
+                return Poll::Ready(this.end.map_or(Ok(()), |kind| Err(kind.into())));
+            }
+            let n = this.response.len().min(buf.remaining());
+            buf.put_slice(&this.response[..n]);
+            this.response = &this.response[n..];
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for ClosesItsSide {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let this = self.get_mut();
+            this.takes = !this.takes;
+            if !this.takes {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            let n = buf.len().min(4096);
+            this.received.lock().unwrap().extend_from_slice(&buf[..n]);
+            Poll::Ready(Ok(n))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    /// A body of this many pages, handed over one at a time, so hyper holds a
+    /// part of it as the response ends.
+    struct Pages(usize);
+
+    impl Body for Pages {
+        type Data = Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            let Some(left) = self.0.checked_sub(1) else {
+                return Poll::Ready(None);
+            };
+            self.0 = left;
+            Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(
+                &[b'x'; 4096],
+            )))))
+        }
+    }
+
+    /// How the body of `response` ended, and how many pages of a 1 MiB
+    /// request reached its server, which closes its own side as `end` says.
+    fn post_to_a_closed_side(
+        response: &'static [u8],
+        end: Option<io::ErrorKind>,
+    ) -> (Result<usize, HttpError>, usize) {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let server = ClosesItsSide {
+            response,
+            end,
+            received: received.clone(),
+            takes: false,
+        };
+        let request = hyper::Request::post("/").body(Pages(256)).unwrap();
+        let mut exchange = Box::pin(async move {
+            let Response {
+                mut body,
+                mut connection,
+                ..
+            } = send_over(server, request, Arc::default()).await?;
+            let mut read = Ok(0);
+            while let Some(part) =
+                poll_fn(|cx| connection.poll_until(cx, |cx| Pin::new(&mut body).poll_frame(cx)))
+                    .await
+            {
+                read = match (read, part) {
+                    (Ok(n), Ok(frame)) => Ok(n + frame.data_ref().map_or(0, Bytes::len)),
+                    (_, Err(err)) | (Err(err), _) => Err(err),
+                };
+            }
+            poll_fn(|cx| connection.poll_closed(cx)).await;
+            read
+        });
+        let mut cx = Context::from_waker(Waker::noop());
+        let read = (0..1000)
+            .find_map(|_| match exchange.as_mut().poll(&mut cx) {
+                Poll::Ready(read) => Some(read),
+                Poll::Pending => None,
+            })
+            .expect("an exchange whose server takes a page each time must end");
+        let sent = received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|&&b| b == b'x')
+            .count();
+        (read, sent / 4096)
+    }
+
+    // @behavior NW-300
+    #[test]
+    fn a_request_is_sent_whole_to_a_server_that_closed_its_side_with_or_without_an_alert() {
+        let whole = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello";
+        assert_eq!(
+            [None, Some(io::ErrorKind::UnexpectedEof)].map(|end| post_to_a_closed_side(whole, end)),
+            [(Ok(5), 256), (Ok(5), 256)],
+            "a server that answered its whole response, closed its own side, and reads on must \
+             receive the whole request body, over TLS with no closure alert before the close too"
+        );
+    }
+
+    // @behavior NW-292
+    #[test]
+    fn a_response_its_server_ended_short_fails_with_or_without_an_alert() {
+        let short = b"HTTP/1.1 200 OK\r\ncontent-length: 50\r\n\r\nhello";
+        assert_eq!(
+            [None, Some(io::ErrorKind::UnexpectedEof)]
+                .map(|end| post_to_a_closed_side(short, end).0),
+            [Err(HttpError::ResponseIncomplete); 2],
+            "a response body whose server closed its side inside it must fail as incomplete, over \
+             TLS with no closure alert before the close too"
+        );
+    }
+
+    /// A stream answering `response` once a request's head was written, then
     /// silent as an open connection is, recording whether it was shut down,
     /// which is where TLS sends its closure alert.
     struct RecordsShutdown {
@@ -2201,7 +2462,7 @@ mod tests {
         ];
         let shut_down = responses.map(|response| {
             let shut_down = Arc::new(AtomicBool::new(false));
-            let wire = RecordsShutdown {
+            let stream = RecordsShutdown {
                 response,
                 written: false,
                 shut_down: shut_down.clone(),
@@ -2209,7 +2470,7 @@ mod tests {
             let request = to_hyper_request(greeting_request("api.example.com"))
                 .expect("the request's headers are valid");
             let mut exchange = Box::pin(async move {
-                let mut body = send_over(Wire(wire), request).await?.body;
+                let mut body = send_over(stream, request, Arc::default()).await?.body;
                 while poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
                     .await
                     .is_some()
@@ -2217,7 +2478,7 @@ mod tests {
                 Ok::<_, HttpError>(())
             });
             let mut cx = Context::from_waker(Waker::noop());
-            // The wire is ready at once, so a few polls take the exchange as
+            // The stream is ready at once, so a few polls take the exchange as
             // far as its response lets it go.
             for _ in 0..16 {
                 if exchange.as_mut().poll(&mut cx).is_ready() {
@@ -3390,7 +3651,7 @@ mod tests {
             body: http_body_util::Empty::new()
                 .map_err(|never| match never {})
                 .boxed_unsync(),
-            connection: None,
+            connection: Connection::default(),
         };
         let filtered = without_secrets(
             response,
@@ -4039,6 +4300,35 @@ mod tests {
         );
     }
 
+    // The response fits what the host holds of one, so the connection meets its
+    // reset with a write still waiting and the response not handed over.
+    // @behavior NW-298
+    #[cfg(not(windows))]
+    #[test]
+    fn a_flush_ends_once_the_connection_did_though_its_response_waits_to_be_read() {
+        let mut upload = Upload::start();
+        upload.write_some();
+        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\n";
+        let mut left = [&head[..], &[b'y'; 100_000]].concat();
+        crate::sched::testing::wait_until("the whole response read off the connection", || {
+            let sent = upload.peer.write(&left).unwrap_or(0);
+            left.drain(..sent);
+            upload.exchange.poll_sending();
+            let state = lock(&upload.exchange.state);
+            let held = state.body.len() + state.frame.as_ref().map_or(0, Vec::len);
+            left.is_empty() && held == 100_000
+        });
+        drop(upload.peer);
+        crate::sched::testing::wait_until(
+            "a flush of a request body to end once its server reset the connection, its response \
+             not read yet",
+            || {
+                upload.exchange.poll_sending();
+                upload.body.is_drained()
+            },
+        );
+    }
+
     // @behavior NW-296
     #[test]
     fn a_request_body_is_sent_on_while_its_response_waits_to_be_read() {
@@ -4204,7 +4494,7 @@ mod tests {
                         headers: Vec::new(),
                     },
                     body: NeverEnds.boxed_unsync(),
-                    connection: None,
+                    connection: Connection::default(),
                 })
             })
         }

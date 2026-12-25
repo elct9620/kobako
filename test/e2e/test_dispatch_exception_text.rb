@@ -55,6 +55,26 @@ class TestE2EDispatchExceptionText < Minitest::Test
                  "a service's ArgumentError whose message raises must reach the host named by its class"
   end
 
+  # @behavior T-467
+  def test_a_class_without_a_name_arrives_as_the_nearest_named_one
+    unnamed = Class.new(IOError)
+    [unnamed, Class.new(unnamed), Module.new.const_set(:Inner, Class.new(IOError))].each do |klass|
+      assert_equal ["IOError: gone", "IOError: IOError"],
+                   [raised_by { raise klass, "gone" }, raised_by { raise klass }],
+                   "a service's exception of a class Ruby writes by its address must reach the host named by the " \
+                   "nearest class above it that has a name, raised with a message or with none"
+    end
+  end
+
+  # @behavior T-467
+  def test_an_argument_error_without_a_name_or_message_arrives_as_the_named_class
+    unnamed = Class.new(ArgumentError)
+
+    assert_equal "ArgumentError", raised_by { raise unnamed },
+                 "a service's ArgumentError of a class Ruby writes by its address, raised with no message, must " \
+                 "reach the host as ArgumentError"
+  end
+
   private
 
   # The message of the ServiceError an unrescued call ends the run with.

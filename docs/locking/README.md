@@ -73,6 +73,7 @@ A lock knows its owner by the run, never by the thread carrying it out. Some run
 | Run | Owns locks as |
 |---|---|
 | nested in a callback | the callback's run |
+| in a trap handler, as its Fiber's run waits for a fork | the waiting run |
 | on another Fiber of the Thread | the run in progress there, as CRuby's Mutex judges |
 | one whose waits a Fiber scheduler takes | itself |
 
@@ -120,10 +121,11 @@ The leaf groups take nothing beyond one another, except init, whose initializers
 | Leaf group | Holds |
 |---|---|
 | mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters and a task's state |
-| cache, init | the wasmtime caches, the directories Binds keep, and the descriptors a forked child closes, a one-time initializer |
+| cache | the wasmtime caches, the directories Binds keep, the descriptors a forked child closes |
+| init | a one-time initializer |
 | mock, resolv, rleaf | the network Mock, a resolver's waker, the reactor's queues |
 | sdk | the Rust SDK's registry and Handle tables |
-| runs | the runs in progress or awaiting a fork, each one's state, a Sandbox's waiting count |
+| runs | the runs in progress or awaiting their start, each one's state, a Sandbox's waiting count |
 | trace | a sampled run's trace, and the spans a call holds until it closes |
 
 ### Group Order
@@ -387,11 +389,11 @@ The one wait left is a run entering while a fork is under way. These rules keep 
 | the last fork to open enters every waiting run in that step | the next fork finds them in progress |
 | a run is in progress until its guest ends | a collected caller's guest holds its locks until then |
 | runs on one Fiber share its place, held until the last ends | a trap handler's run leaves the waiting one its place |
-| a run starting under a waiting one never queues for a guest thread | the waiting one holds a thread until the handler returns |
+| a run starting under a waiting one never queues for a guest thread | the waiting one holds a thread, or is handed the next, until the handler returns |
 | a `_fork` hook inside the gate never waits for a run | that run waits on the gate; the Host App's boundary |
 | the child opens nothing | its run registry is process-local |
 
-`ForkGate.tla` checks the gate with each rule in place. `ForkGateWaits`, `ForkGateCheckApart`, and `ForkGateCollectedEarly` each take one rule away, and `ForkGateHookWaits` reaches the boundary. `ForkGateHandler.tla` checks one Fiber's place beside a trap handler, and its three variants each take a rule away.
+`ForkGate.tla` checks the gate with each rule in place. `ForkGateWaits`, `ForkGateCheckApart`, and `ForkGateCollectedEarly` each take one rule away, and `ForkGateHookWaits` reaches the boundary. `ForkGateHandler.tla` checks one Fiber's place beside a trap handler, and its four variants each take a rule away.
 
 #### Forked Resources
 
@@ -412,7 +414,8 @@ A run's caller never returns when its Fiber is left suspended in a callback or i
 | Step | What happens |
 |---|---|
 | nothing reaches the caller any more | the object it kept on its stack, `RunCaller`, goes too |
-| the collector frees `RunCaller` before the guest started | its place at the gate, its count, and its guest thread are given back |
+| the collector frees `RunCaller` | the pipe its caller slept on closes |
+| it frees one before the guest started | its place at the gate, its count, and its guest thread are given back |
 | it frees one whose guest runs | the guest is interrupted, and its calls into Ruby answer nothing |
 | the guest ends | its locks go, and the run is no longer in progress |
 
@@ -443,9 +446,10 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `ForkGateCheckApart` | the same with the check and the close apart | deadlock |
 | `ForkGateCollectedEarly` | a collected run counted out before its guest ends | deadlock |
 | `ForkGateHookWaits` | a `_fork` hook inside the gate waiting for a run | deadlock |
-| `ForkGateHandler` | a trap handler running or leaving, as its Fiber's run waits for a fork | ok |
+| `ForkGateHandler` | a trap handler running or leaving, as its Fiber's run waits | ok |
 | `ForkGateHandlerOnePlace` | the same with the first run to end taking the Fiber's place | deadlock |
 | `ForkGateHandlerQueues` | the same with the handler's run queueing for a guest thread | deadlock |
+| `ForkGateHandlerQueuesBehind` | the same with it queueing behind a queued run alone | deadlock |
 | `ForkGateHandlerKeeps` | the same with a collected run keeping its place | violated |
 | `ForkInherit` | a child's copy of what its parent lent a run | ok |
 | `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |

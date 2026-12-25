@@ -52,7 +52,7 @@ pub(crate) fn build(mrb: &Mrb, regexp: Value, state: MatchState) -> Value {
 
 pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     let cls = mrb.define_class(c"MatchData", mrb.class_object())?;
-    MatchState::mark_carriers(mrb)?;
+    MatchState::register_classes(mrb)?;
     cls.define_singleton_method(mrb, c"new", beni::method!(md_new_forbidden, -1))?;
     cls.define_method(mrb, c"[]", beni::method!(md_aref, -1))?;
     cls.define_method(mrb, c"begin", beni::method!(md_begin, 1))?;

@@ -44,6 +44,8 @@ module Kobako
                            "Service call that yields to a guest block" => "micro/service-yield-k20",
                            "Service call that yields 1000 times, per yield" => "micro/service-yield-k1000",
                            "Service yield to a block that breaks" => "micro/service-yield-break-k20",
+                           "Service yield to a block that calls and breaks" => "micro/service-yield-nested-break-k20",
+                           "Service yield to a block that raises" => "micro/service-yield-raise-k20",
                            "Call on a Handle" => "micro/handle-call-k20",
                            "Call on a Handle that a Handle call returned" => "micro/handle-chain-k20" }),
                     list("The time of one call on a Handle while the run holds many Handles.", "Handles held",

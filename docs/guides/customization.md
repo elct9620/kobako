@@ -246,8 +246,8 @@ bounded name lookup; a socket opened that way stands outside the table.
 ### Carrying Rust Data
 
 A class that carries Rust data rather than Ruby state is declared with
-`#[beni::wrap]`, and the gem marks its carriers as it installs. The carrier-class
-rules themselves are beni's.
+`#[beni::wrap]`, and the gem registers its classes as it installs. The rules for
+such a class are beni's.
 
 ```rust
 #[beni::wrap(class = "Counter", name = "Greeter::Counter")]
@@ -257,7 +257,7 @@ struct Counter {
 
 // inside the gem's init
 mrb.define_class(c"Counter", mrb.class_object())?;
-Counter::mark_carriers(mrb)?;
+Counter::register_classes(mrb)?;
 ```
 
 ### Reaching the Host

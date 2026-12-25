@@ -147,9 +147,8 @@ Edges ==
   \* gate: inside its gate a fork may give the GVL up and take it again, and
   \* lets go of the directories Binds keep before it opens
   \cup E("fork_gate", {"GVL", "RUNS", "fid_cache"})
-  \* runs: a run enters under the GVL, a waiter queueing on the gate
+  \* runs: a run enters under the GVL, or stands among those the gate keeps
   \cup E("GVL", {"RUNS"})
-  \cup E("RUNS", {"wq_waiters"})
   \* runs: a run's caller reads and writes its own state holding the GVL,
   \* and takes nothing while it holds one of them
   \cup E("GVL", {"run_escape", "run_activations"})

@@ -1243,3 +1243,16 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | Given | a Service raising an exception whose class name or message is not in UTF-8, or whose `message` itself raises |
 | When | the guest calls it |
 | Then | the call raises the Service's failure naming the class. It carries the message in UTF-8, or no message where asking for it raised |
+
+## `T-467` A Service's exception class without a name goes by the nearest one that has it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-400` |
+| relates | `T-140` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service raising, with a message or none, a class no constant reaches or one under such a module |
+| When | the guest calls it and reads the failure |
+| Then | the failure names the nearest class above it that has a name. Ruby writes the class itself by its address in the host, which the guest never reads |

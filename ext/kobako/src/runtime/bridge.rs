@@ -100,14 +100,14 @@ impl OpenFrames {
 /// refused before it reaches the guest.
 ///
 /// It holds **no Ruby `Value`**, so GC has nothing to trace through it —
-/// it needs no `mark`. The driving fiber is kept as its raw identity,
-/// compared only while the frame is live and so while that fiber is.
+/// it needs no `mark`. The driving fiber is kept as the number its runs know
+/// it by.
 #[magnus::wrap(class = "Kobako::GuestYielder", free_immediately, size)]
 struct GuestYielder {
     frame: u32,
     open_frames: Arc<OpenFrames>,
     live: Cell<bool>,
-    fiber: crate::run::FiberId,
+    fiber: Option<crate::run::FiberId>,
     /// The run whose guest frames the block re-enters, on that guest's own
     /// thread.
     block_run: crate::run::BlockRun,

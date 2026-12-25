@@ -814,3 +814,15 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a Service whose two yields raised the same exception object |
 | When | it lets the first go, and a later Call lets the second go |
 | Then | the guest can rescue that exception from both calls |
+
+## `T-466` A block exit a nested call ends leaves the one unwinding outside it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-295` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service whose ensure clause yields again as a block's break unwinds it |
+| When | that second block calls another Service, whose own block breaks. That Service answers the break, or returns over it |
+| Then | the inner break ends at the inner call, and the outer call answers the first break's value |
