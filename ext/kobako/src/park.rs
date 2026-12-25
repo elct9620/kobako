@@ -13,7 +13,7 @@
 //! up around it.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use kobako_runtime::sched::{self, Parker, Task, ThreadParker};
@@ -36,25 +36,6 @@ pub(crate) enum RubyParker {
 }
 
 impl RubyParker {
-    /// What a run's caller sleeps on while it waits for a guest thread and for
-    /// its guest. A `Fiber` scheduler takes the wait on a pipe, so the
-    /// `Thread`'s other `Fiber`s run. `scheduled` says one takes this run's
-    /// waits: such a run is refused with no pipe left, as a sleep of the whole
-    /// `Thread` may wait on a `Fiber` it keeps from running, and a scheduler
-    /// that runs the sleep on another thread may have none free for it. The
-    /// pipes of runs that ended may wait for the collector, so Ruby collects
-    /// once first, as `rb_gc_for_fd` has `IO.pipe` do. Windows has no pipe to
-    /// refuse, and its scheduler takes the sleep.
-    pub(crate) fn for_run(ruby: &Ruby, scheduled: bool) -> io::Result<Self> {
-        match Self::pipe() {
-            Err(_) if scheduled && cfg!(unix) => {
-                ruby.gc_start();
-                Self::pipe()
-            }
-            pipe => Ok(pipe.unwrap_or_else(|_| Self::own())),
-        }
-    }
-
     /// What a `Thread` sleeps on while it waits for a lock or an event of the
     /// runtime's. Under a `Fiber` scheduler the whole `Thread` waits, as its
     /// `Fiber`s outside any run are one task to a lock.
@@ -78,27 +59,78 @@ impl RubyParker {
         Self::Own(sched::own_parker())
     }
 
-    /// Sleep the `Thread` until `unpark` or `until`, or until Ruby wakes it,
-    /// answering what Ruby raised into the wait. A run that already holds
-    /// what ends it is interrupted first, so its waits end.
-    pub(crate) fn wait(&self, until: Option<Instant>) -> Result<(), MagnusError> {
+    /// Sleep the `Thread` until `unpark`, or until Ruby wakes it, answering what
+    /// Ruby raised into the wait. A run that already holds what ends it is
+    /// interrupted first, so its waits end.
+    fn wait(&self) -> Result<(), MagnusError> {
         run::interrupt_if_pending(&Task::current());
         match self {
             #[cfg(unix)]
-            Self::Pipe(pipe) => pipe.wait(until).map(drop),
+            Self::Pipe(pipe) => pipe.wait(None).map(drop),
             Self::Own(parker) => {
-                gvl::without_gvl(None, parker.as_ref(), true, || parker.park(until))
+                gvl::without_gvl(None, parker.as_ref(), true, || parker.park(None))
             }
         }
     }
+}
 
-    /// End the `Thread`'s sleep, from any thread.
+/// What a run's caller sleeps on while it waits for a guest thread, for a fork,
+/// and for its guest, until the run ends. A `Fiber` left suspended in one of
+/// those waits and collected never unwinds its stack, so the wait keeps
+/// nothing there, and `leave` lets go of the parker for a caller that never
+/// came back.
+pub(crate) struct RunParker(Mutex<Option<Arc<RubyParker>>>);
+
+impl RunParker {
+    /// A `Fiber` scheduler takes the wait on a pipe, so the `Thread`'s other
+    /// `Fiber`s run. `scheduled` says one takes this run's waits: such a run is
+    /// refused with no pipe left, as a sleep of the whole `Thread` may wait on
+    /// a `Fiber` it keeps from running, and a scheduler that runs the sleep on
+    /// another thread may have none free for it. The pipes of runs that ended
+    /// may wait for the collector, so Ruby collects once first, as
+    /// `rb_gc_for_fd` has `IO.pipe` do. Windows has no pipe to refuse, and its
+    /// scheduler takes the sleep.
+    pub(crate) fn new(ruby: &Ruby, scheduled: bool) -> io::Result<Self> {
+        let parker = match RubyParker::pipe() {
+            Err(_) if scheduled && cfg!(unix) => {
+                ruby.gc_start();
+                RubyParker::pipe()?
+            }
+            pipe => pipe.unwrap_or_else(|_| RubyParker::own()),
+        };
+        Ok(Self(Mutex::new(Some(Arc::new(parker)))))
+    }
+
+    /// Sleep the calling `Thread` until `unpark`, or until Ruby wakes it,
+    /// answering what Ruby raised into the wait. The run's caller alone waits,
+    /// and never once it left.
+    pub(crate) fn wait(&self) -> Result<(), MagnusError> {
+        let parker = self.lock().as_ref().map(Arc::as_ptr);
+        parker.map_or(Ok(()), |parker| {
+            // SAFETY: the parker lives until `leave`, which the run's caller
+            // reaches only once this wait returned, and the collector only
+            // once this wait never will.
+            unsafe { &*parker }.wait()
+        })
+    }
+
+    /// End the caller's sleep, from any thread; nothing once it left.
     pub(crate) fn unpark(&self) {
-        match self {
-            #[cfg(unix)]
-            Self::Pipe(pipe) => pipe.wake(),
-            Self::Own(parker) => parker.unpark(),
+        let parker = self.lock().clone();
+        if let Some(parker) = parker {
+            parker.unpark();
         }
+    }
+
+    /// Let go of the parker, as the caller waits no more: its run ended, or it
+    /// is gone for good.
+    pub(crate) fn leave(&self) {
+        let parker = self.lock().take();
+        drop(parker);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Arc<RubyParker>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -131,7 +163,11 @@ impl ThreadParker for RubyParker {
     }
 
     fn unpark(&self) {
-        RubyParker::unpark(self);
+        match self {
+            #[cfg(unix)]
+            Self::Pipe(pipe) => pipe.wake(),
+            Self::Own(parker) => parker.unpark(),
+        }
     }
 }
 

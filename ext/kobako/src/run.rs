@@ -24,7 +24,6 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::Task;
-use kobako_runtime::wait::{PollTable, WaitQueueHead, do_poll, poll_wait};
 use magnus::rb_sys::{AsRawId, AsRawValue, FromRawValue};
 use magnus::value::BoxValue;
 use magnus::{Error as MagnusError, Integer, Object, Ruby, Value};
@@ -32,6 +31,7 @@ use magnus::{Error as MagnusError, Integer, Object, Ruby, Value};
 use super::errors;
 use super::gvl;
 use super::handoff::{self, Mailboxes};
+use super::park::RunParker;
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -52,8 +52,6 @@ struct Runs {
     /// The outermost runs waiting for the forks under way to return, each with
     /// the runs a trap handler starts on its `Fiber` meanwhile.
     fork_waiters: HashMap<FiberId, Arc<RunState>>,
-    /// Woken as the last fork under way returns.
-    gate_wait: Arc<WaitQueueHead>,
 }
 
 impl Runs {
@@ -153,17 +151,24 @@ pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
 
 /// Let runs in again as a fork that held them back returns. The last one
 /// enters every waiting run in the same step, so no fork closes the gate
-/// before they do. A forked child held none back.
+/// before they do, and then wakes their callers. A forked child held none back.
 pub(super) fn let_runs_in() {
-    let gate_wait = with_runs(|runs| {
+    let entered: Vec<_> = with_runs(|runs| {
         runs.forks = runs.forks.saturating_sub(1);
-        if runs.forks == 0 {
-            let fork_waiters = std::mem::take(&mut runs.fork_waiters);
-            runs.by_fiber.extend(fork_waiters);
+        if runs.forks > 0 {
+            return Vec::new();
         }
-        runs.gate_wait.clone()
+        let fork_waiters = std::mem::take(&mut runs.fork_waiters);
+        let entered = fork_waiters.values().cloned().collect();
+        runs.by_fiber.extend(fork_waiters);
+        entered
     });
-    gate_wait.wake_up();
+    for state in entered {
+        let activations = lock(&state.activations).clone();
+        for activation in activations {
+            activation.parker.unpark();
+        }
+    }
 }
 
 /// One outermost run on a `Fiber` and the runs nested in its callbacks.
@@ -196,12 +201,15 @@ struct Activation {
     pending: Arc<AtomicBool>,
     /// The mailboxes the run shares with its guest, once its caller serves it.
     mailboxes: OnceLock<Arc<Mailboxes>>,
+    /// What the run's caller sleeps on, until the run ends.
+    parker: Arc<RunParker>,
 }
 
 impl Activation {
-    fn new(task: Task) -> Self {
+    fn new(task: Task, parker: Arc<RunParker>) -> Self {
         Self {
             task,
+            parker,
             pending_error: PendingErrorSlot::default(),
             pending: Arc::default(),
             mailboxes: OnceLock::new(),
@@ -272,8 +280,8 @@ impl Run {
     /// the scheduler.
     ///
     /// An outermost run is in progress at once, or waits while a fork is
-    /// under way, which `wait_for_forks` sees to.
-    pub(super) fn new(caller: CallerId, scheduler_waits: bool) -> Self {
+    /// under way, which `wait_for_forks` sees to. Its caller sleeps on `parker`.
+    pub(super) fn new(caller: CallerId, scheduler_waits: bool, parker: Arc<RunParker>) -> Self {
         let fiber = caller.fiber;
         let outer = with_runs(|runs| runs.on_fiber(fiber).cloned());
         let is_nested = outer.is_some();
@@ -283,7 +291,7 @@ impl Run {
         } else {
             state.owner.clone()
         };
-        let activation = Arc::new(Activation::new(task));
+        let activation = Arc::new(Activation::new(task, parker));
         lock(&state.activations).push(activation.clone());
         if !is_nested {
             with_runs(|runs| {
@@ -313,17 +321,16 @@ impl Run {
     /// handler starts meanwhile enters with this one and ends first, so this
     /// one is still in progress once the handler returns.
     pub(super) fn wait_for_forks(&self, ruby: &Ruby) -> Result<(), MagnusError> {
-        let entered = |table: Option<&mut PollTable>| {
-            with_runs(|runs| {
-                poll_wait(&runs.gate_wait, table);
-                runs.by_fiber.contains_key(&self.fiber).then_some(())
-            })
-        };
-        loop {
-            if let Ok(Some(())) = gvl::restart_call(ruby, || do_poll(|| None, &entered))? {
-                return Ok(());
-            }
+        while self.waits_for_forks() {
+            self.activation.parker.wait()?;
+            gvl::keep_held_jump(|| ruby.thread_check_ints())?;
         }
+        Ok(())
+    }
+
+    /// What the run's caller sleeps on.
+    pub(super) fn parker(&self) -> Arc<RunParker> {
+        self.activation.parker.clone()
     }
 
     pub(super) fn state(&self) -> &RunState {
@@ -350,6 +357,7 @@ impl Run {
     /// End this run once, handing back what it held for its caller to raise.
     /// Its `Fiber` is out of a run with the last one to end there.
     pub(super) fn end(&self) -> Option<PendingError> {
+        self.activation.parker.leave();
         let is_last = {
             let mut activations = lock(&self.state.activations);
             activations.retain(|activation| !Arc::ptr_eq(activation, &self.activation));

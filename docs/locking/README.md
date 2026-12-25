@@ -412,7 +412,8 @@ A run's caller never returns when its Fiber is left suspended in a callback or i
 | Step | What happens |
 |---|---|
 | nothing reaches the caller any more | the object it kept on its stack, `RunCaller`, goes too |
-| the collector frees `RunCaller` before the guest started | its place at the gate, its count, and its guest thread are given back |
+| the collector frees `RunCaller` | the pipe its caller slept on closes |
+| it frees one before the guest started | its place at the gate, its count, and its guest thread are given back |
 | it frees one whose guest runs | the guest is interrupted, and its calls into Ruby answer nothing |
 | the guest ends | its locks go, and the run is no longer in progress |
 

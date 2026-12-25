@@ -3300,3 +3300,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Thread whose run waits for a guest thread |
 | When | a trap handler on that Thread starts a run |
 | Then | it raises `Kobako::TrapError` saying no guest thread is free, as the interrupted run is handed the next one first. The interrupted run answers once another run ends |
+
+## `S-327` A Fiber collected as its run waits leaves no descriptor open
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-324` |
+| relates | `S-226` |
+
+| Step | Statement |
+| --- | --- |
+| Given | Fibers whose runs wait for a fork, or for a guest that computes. A trap handler switches away from each for good |
+| When | the collector frees them |
+| Then | the process holds no descriptor more than before those runs |
