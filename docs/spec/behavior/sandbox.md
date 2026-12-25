@@ -87,6 +87,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_run_on_a_reused_address.rb`
 - `test/e2e/sandbox/test_run_beside_a_fork_wait.rb`
 - `test/e2e/sandbox/test_run_inside_a_fork.rb`
+- `test/e2e/sandbox/test_guest_thread_abandoned.rb`
 - `test/e2e/test_execution.rb`
 - `test/e2e/test_outcome_values.rb`
 - `test/e2e/test_canonical_boot.rb`
@@ -3341,3 +3342,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Thread whose fork stands in a `_fork` hook prepended before the first Sandbox |
 | When | a trap handler, a finalizer, or the hook itself starts a run on that Thread |
 | Then | it raises `Kobako::TrapError`, as the fork goes on only once that run returns. The fork goes on, and a later run answers. A run on another Fiber a scheduler runs waits for the fork instead |
+
+## `S-330` A run takes the guest thread a Fiber nothing refers to keeps
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-285` |
+| relates | `S-226`, `S-290`, `S-293` |
+
+| Step | Statement |
+| --- | --- |
+| Given | runs that hold every guest thread, each on a Fiber a Service suspended and nothing refers to |
+| When | a run starts, on another Thread or on the Thread of those Fibers |
+| Then | it answers, as Ruby collects those Fibers first. A run that waits behind runs still going on has Ruby collect nothing |

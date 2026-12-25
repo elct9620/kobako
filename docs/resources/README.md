@@ -239,6 +239,18 @@ A run that starts under another raises where no thread is free. The outer one ke
 
 One Thread nesting one run is never refused, as two threads cover it.
 
+### Abandoned Fibers
+
+A Service may suspend its run's Fiber, and the host app may then drop it. The run keeps its thread until Ruby collects the Fiber, which nothing hurries while every Thread waits. So a run that finds no thread free has Ruby collect once, before it is queued or refused.
+
+| Where every thread carries a run | Ruby collects |
+|---|---|
+| one run's Fiber is suspended, with no Fiber scheduler | once |
+| each run's Fiber is its Thread's current one | no |
+| a Fiber scheduler has the suspended ones to resume | no |
+
+A Fiber dropped after a run was queued waits for the next run or for Ruby's own collection.
+
 ## Fork Gate
 
 A fork never waits for an invocation. It raises while any is in progress, or while one on the forking Thread waits for a guest thread or another fork. A run waits only while a fork holds the gate.
@@ -340,7 +352,7 @@ Each tier but the fork gate has one model, and the whole has two. The fork gate'
 |---|---|
 | `ResourceOrder` | every edge added to `GroupOrder` still runs downward |
 | `Assembly` | the promises alone leave nobody jammed |
-| `GuestThreads` | the fixed count, the queue, and the refused nested run |
+| `GuestThreads` | the fixed count, the queue, the refused nested run, and the abandoned Fiber |
 | `SleepingLocks` | the handoff and the bounded operation |
 | `Reactor` | the bounded turn and its order |
 | `Gvl` | the yield without a guest's help |
