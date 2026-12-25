@@ -30,6 +30,25 @@ module Kobako
       PUBLIC_SEND = Kernel.instance_method(:public_send)
       SEND = BasicObject.instance_method(:__send__)
 
+      # A class as Ruby writes it, whatever the class answers for itself.
+      TO_S = Module.instance_method(:to_s)
+
+      # The name of +error+'s class, or of the nearest class above it that has
+      # one. Ruby writes a class no constant reaches by its address, as it does
+      # each constant under a module like that, and where the host keeps an
+      # object is not the guest's to read.
+      def self.class_name(error)
+        klass = CLASS_OF.bind_call(error) # : Class
+        klass = klass.superclass || Object while TO_S.bind_call(klass).start_with?("#<")
+        TO_S.bind_call(klass)
+      end
+
+      # Whether +message+ is what Ruby answers for an exception raised with
+      # none, its class as Ruby writes it.
+      def self.default_message?(error, message)
+        message == TO_S.bind_call(CLASS_OF.bind_call(error))
+      end
+
       # The reason +name+ is unreachable through +exposure+, or +nil+ when
       # the dispatch may proceed. Composes the ambient-surface floor with the
       # reference's Exposure, in that order: the Exposure only narrows and

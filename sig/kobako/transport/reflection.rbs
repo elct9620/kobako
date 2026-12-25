@@ -11,6 +11,11 @@ module Kobako
       RESPOND_TO: UnboundMethod
       PUBLIC_SEND: UnboundMethod
       SEND: UnboundMethod
+      TO_S: UnboundMethod
+
+      def self.class_name: (Exception error) -> String
+
+      def self.default_message?: (Exception error, String message) -> bool
 
       def self.refusal: (Kobako::Transport::Exposure exposure, Symbol name) -> String?
 

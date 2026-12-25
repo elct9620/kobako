@@ -98,8 +98,8 @@ module Kobako
           type, message, seq = exits.fault_of(error)
           return fault(type, message, seq) if type && message
 
-          name = to_utf8(error.class.to_s)
-          message = message_of(error)
+          name = to_utf8(Reflection.class_name(error))
+          message = message_of(error, name)
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }
           return fault(bare.last, message || name) if bare
 
@@ -108,9 +108,11 @@ module Kobako
 
         # What +error+ says, in UTF-8 before anything is joined to it, or nil
         # where a Service's own #message raises: its class is then all there
-        # is to report, as Ruby prints one it cannot ask.
-        def message_of(error)
-          to_utf8(error.message.to_s)
+        # is to report, as Ruby prints one it cannot ask. An error raised with
+        # no message says +name+, its class as the guest is told it.
+        def message_of(error, name)
+          message = error.message.to_s
+          Reflection.default_message?(error, message) ? name : to_utf8(message)
         rescue StandardError
           nil
         end
