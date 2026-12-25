@@ -94,8 +94,8 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RubyParker>, MagnusErr
 /// where it waited for one. A run that holds nothing waits its turn
 /// where the process keeps no more, counted on `waiting_runs` meanwhile, and
 /// raises what Ruby raises into the wait. One that starts under another raises
-/// `TrapError` there instead, as the run it starts under keeps a thread until
-/// this one returns. `scheduled` says a `Fiber` scheduler takes the wait,
+/// `TrapError` there instead, as the run it starts under keeps a thread, or
+/// the one it is handed first, until this one returns. `scheduled` says a `Fiber` scheduler takes the wait,
 /// whether the run keeps the GVL or not.
 fn take_guest_thread(
     ruby: &Ruby,

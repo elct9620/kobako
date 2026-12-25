@@ -54,6 +54,7 @@ by every sandbox.
 | by a `Thread` running nothing else | waits, as for a Ruby `Mutex` |
 | on a `Fiber` under a `Fiber` scheduler, with either `gvl:` | waits, as the `Thread`'s other `Fiber`s run |
 | inside a service or a mount's block | raises `Kobako::TrapError` |
+| in a trap handler, while the run it interrupts waits | raises `Kobako::TrapError` |
 | on another `Fiber` of a `Thread` with no scheduler | raises `Kobako::TrapError` |
 | on another `Fiber`, on Windows, under a scheduler without `blocking_operation_wait` | raises `Kobako::TrapError` |
 

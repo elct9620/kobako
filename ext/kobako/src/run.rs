@@ -44,9 +44,9 @@ struct Runs {
     /// The guests of runs whose caller was collected, in progress until each
     /// ends.
     ending_mailboxes: Vec<Arc<Mailboxes>>,
-    /// The `Thread` of each run queued for a guest thread, or handed one and
-    /// not entered.
-    queued_threads: Vec<ThreadId>,
+    /// The caller of each run queued for a guest thread, or handed one and not
+    /// entered.
+    queued_callers: Vec<CallerId>,
     /// The forks under way, each found no run in progress.
     forks: usize,
     /// The outermost runs waiting for the forks under way to return, each with
@@ -69,7 +69,9 @@ impl Runs {
     /// a fork under way. Its child would go on with that run, waiting for a
     /// thread or a fork that stayed behind.
     fn is_waiting_on(&self, thread: ThreadId) -> bool {
-        self.queued_threads.contains(&thread)
+        self.queued_callers
+            .iter()
+            .any(|caller| caller.thread == thread)
             || self
                 .fork_waiters
                 .values()
@@ -92,30 +94,31 @@ impl Runs {
     }
 }
 
-/// Refuses a `Thread` with a run queued for a guest thread a fork until it
-/// drops. A run queued on another `Thread` stays behind, so it refuses none.
-pub(super) struct QueuedRunGuard(Loan<ThreadId>);
+/// Counts a run among those queued for a guest thread until it drops, so its
+/// `Thread` is refused a fork and a run a trap handler starts on it finds it.
+/// A run queued on another `Thread` refuses neither.
+pub(super) struct QueuedRunGuard(Loan<CallerId>);
 
 impl QueuedRunGuard {
-    /// Guards the `Thread` of `caller`, whose run is queued.
+    /// Counts the run `caller` has queued.
     pub(super) fn new(caller: CallerId) -> Self {
-        with_runs(|runs| runs.queued_threads.push(caller.thread));
-        Self(Loan::new(caller.thread))
+        with_runs(|runs| runs.queued_callers.push(caller));
+        Self(Loan::new(caller))
     }
 
     /// End the guard, answering whether it was this process's to end. A forked
     /// child only holds a copy of its parent's.
     pub(super) fn end(&mut self) -> bool {
-        let Some(thread) = self.0.take_back() else {
+        let Some(caller) = self.0.take_back() else {
             return false;
         };
         with_runs(|runs| {
             if let Some(at) = runs
-                .queued_threads
+                .queued_callers
                 .iter()
-                .position(|&other| other == thread)
+                .position(|&other| other == caller)
             {
-                runs.queued_threads.swap_remove(at);
+                runs.queued_callers.swap_remove(at);
             }
         });
         true
@@ -402,14 +405,21 @@ fn start(caller: CallerId, scheduler_waits: bool) -> Arc<RunState> {
 }
 
 /// Whether a run `caller` starts now starts under another: nested in a
-/// callback of its own run, in a trap handler as that run waits for a fork, or
-/// beside a run another `Fiber` of the `Thread` has while no `Fiber` scheduler
-/// takes this one's wait for a guest thread, as `scheduled` says. That run
-/// holds a guest thread and goes on only once this one returns.
+/// callback of its own run, in a trap handler as that run waits for a fork or
+/// a guest thread, or beside a run another `Fiber` of the `Thread` has while no
+/// `Fiber` scheduler takes this one's wait for a guest thread, as `scheduled`
+/// says. That run holds a guest thread, or is handed the next one, and goes on
+/// only once this one returns.
 pub(super) fn starts_under_another(caller: CallerId, scheduled: bool) -> bool {
     with_runs(|runs| {
-        runs.on_fiber(caller.fiber).is_some()
-            || (!scheduled && runs.on_thread(caller.thread).is_some())
+        let queued = &runs.queued_callers;
+        let on_fiber = runs.on_fiber(caller.fiber).is_some()
+            || queued.iter().any(|other| other.fiber == caller.fiber);
+        let on_thread = || {
+            runs.on_thread(caller.thread).is_some()
+                || queued.iter().any(|other| other.thread == caller.thread)
+        };
+        on_fiber || (!scheduled && on_thread())
     })
 }
 
@@ -424,7 +434,7 @@ pub(crate) struct FiberId(u64);
 struct ThreadId(u64);
 
 /// Who starts a run: the calling `Fiber`, and the `Thread` it is on.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CallerId {
     fiber: FiberId,
     thread: ThreadId,

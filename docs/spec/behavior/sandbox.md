@@ -3287,3 +3287,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber collected while suspended in its run, which Ruby has yet to free |
 | When | a new Fiber Ruby made at the same address runs a Sandbox, and the collector runs again |
 | Then | the new Fiber's run answers and shares nothing with the collected one |
+
+## `S-326` A trap handler's run raises while the run it interrupts waits for a guest thread
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-289` |
+| relates | `S-323`, `S-292` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Thread whose run waits for a guest thread |
+| When | a trap handler on that Thread starts a run |
+| Then | it raises `Kobako::TrapError` saying no guest thread is free, as the interrupted run is handed the next one first. The interrupted run answers once another run ends |
