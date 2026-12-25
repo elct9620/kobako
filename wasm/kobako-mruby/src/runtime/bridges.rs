@@ -3,8 +3,9 @@
 //! macro to raise, so nothing long-jumps over a Rust frame and
 //! `from_mrb_unchecked` is the one `unsafe` left here.
 //!
-//! The proxy reaches the host through `crate::dispatch`, the same seam a
-//! capability gem uses, so the built-in proxy holds no privilege over one.
+//! The proxy reaches the host as `crate::dispatch` does, the seam a
+//! capability gem uses, and beside its answer takes only the exit its own
+//! block took.
 
 use beni::prelude::*;
 use beni::{Mrb, Proc, RArray, RHash, Symbol, Value};
@@ -80,7 +81,7 @@ fn forward_to_dispatch(
 ) -> Result<Value, beni::Error> {
     use crate::refusal::Position;
 
-    use crate::call::{CallMessage, DispatchError, dispatch};
+    use crate::call::{CallMessage, DispatchError, dispatch_with_exit};
     use kobako_transport::envelope::FaultKind;
 
     let args =
@@ -116,7 +117,7 @@ fn forward_to_dispatch(
     // The block parks for the call's duration inside `dispatch`, so every
     // raise above this line — an unreadable symbol, a denied name, an
     // argument this schema cannot carry — long-jumps past no guard.
-    let (answer, block_exit) = super::block_exit::BLOCK_EXIT.scope(|| dispatch(message, block));
+    let (answer, block_exit) = dispatch_with_exit(message, block);
     match answer {
         // A dispatch return value the guest's codec cannot read raises in
         // the calling guest code.

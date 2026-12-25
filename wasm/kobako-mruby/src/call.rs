@@ -14,12 +14,13 @@
 //! also what keeps every raise it might do outside the parked block's
 //! lifetime.
 
-use beni::Proc;
+use beni::{Proc, Value};
 use kobako_core::proxy;
 
 pub use kobako_core::{DispatchError, ReplyValue};
 pub use kobako_transport::envelope::{CallMessage, Target};
 
+use crate::runtime::block_exit::BLOCK_EXIT;
 use crate::runtime::block_stack::BlockFrame;
 
 /// Round one Call through the host and hand back the body its Reply
@@ -33,9 +34,24 @@ use crate::runtime::block_stack::BlockFrame;
 /// A refusal arrives typed on the envelope rather than as payload bytes,
 /// so a gem reads the host's reason for saying no without owning a
 /// representation for it.
+///
+/// An exit `block` took by `break` or `return` ends with this call, so one
+/// from here is never taken for the exit of a call this one runs inside.
 pub fn dispatch(message: CallMessage, block: Option<Proc>) -> Result<ReplyValue, DispatchError> {
-    let frame = BlockFrame::park(block);
-    let answer = proxy::dispatch(message, frame.block_given());
-    drop(frame);
+    let (answer, _exit) = dispatch_with_exit(message, block);
     answer
+}
+
+/// `dispatch` beside the exit `block` took, for the caller to continue where
+/// the answer is a break.
+pub(crate) fn dispatch_with_exit(
+    message: CallMessage,
+    block: Option<Proc>,
+) -> (Result<ReplyValue, DispatchError>, Option<Value>) {
+    BLOCK_EXIT.scope(|| {
+        let frame = BlockFrame::park(block);
+        let answer = proxy::dispatch(message, frame.block_given());
+        drop(frame);
+        answer
+    })
 }
