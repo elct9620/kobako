@@ -98,7 +98,7 @@ module Kobako
           type, message, seq = exits.fault_of(error)
           return fault(type, message, seq) if type && message
 
-          name = to_utf8(Reflection.class_name(error))
+          name = to_utf8(Reflection.class_name_of(error))
           message = message_of(error, name)
           bare = BARE_FAULTS.find { |klass, _| error.is_a?(klass) }
           return fault(bare.last, message || name) if bare

@@ -13,7 +13,7 @@ module Kobako
       SEND: UnboundMethod
       TO_S: UnboundMethod
 
-      def self.class_name: (Exception error) -> String
+      def self.class_name_of: (Exception error) -> String
 
       def self.default_message?: (Exception error, String message) -> bool
 

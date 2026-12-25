@@ -2259,6 +2259,7 @@ mod tests {
         /// alert from a plain connection's end.
         end: Option<io::ErrorKind>,
         received: Arc<Mutex<Vec<u8>>>,
+        /// Whether the last write was taken, as every other one waits.
         takes: bool,
     }
 

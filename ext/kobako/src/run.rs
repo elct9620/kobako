@@ -138,7 +138,7 @@ fn with_runs<R>(f: impl FnOnce(&mut Runs) -> R) -> R {
 /// child would inherit the locks of, or waits to start on the calling `Thread`.
 /// Checking and holding back are one step, so no run starts between them.
 pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
-    let thread = kept_number(ruby.thread_current().as_raw()).map(ThreadId);
+    let thread = number_of(ruby.thread_current().as_raw()).map(ThreadId);
     with_runs(|runs| {
         let held =
             !runs.is_in_progress() && !thread.is_some_and(|thread| runs.is_waiting_on(thread));
@@ -453,8 +453,8 @@ impl CallerId {
     /// frozen one takes no number, and raises `FrozenError`.
     pub(super) fn current(ruby: &Ruby) -> Result<Self, MagnusError> {
         Ok(Self {
-            fiber: FiberId(number(ruby.fiber_current())?),
-            thread: ThreadId(number(ruby.thread_current())?),
+            fiber: FiberId(assign_number(ruby.fiber_current())?),
+            thread: ThreadId(assign_number(ruby.thread_current())?),
         })
     }
 }
@@ -466,14 +466,15 @@ impl CallerId {
 pub(crate) fn fiber_id() -> Option<FiberId> {
     // SAFETY: `rb_fiber_current` reads the calling thread's own execution
     // context, which a thread holding the GVL may.
-    kept_number(unsafe { rb_sys::rb_fiber_current() }).map(FiberId)
+    number_of(unsafe { rb_sys::rb_fiber_current() }).map(FiberId)
 }
 
-/// The number `object` keeps, given the next one where it has none.
-fn number(object: impl Object + AsRawValue) -> Result<u64, MagnusError> {
+/// Give `object` the next number unless it keeps one, answering the one it
+/// keeps from then on.
+fn assign_number(object: impl Object + AsRawValue) -> Result<u64, MagnusError> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
-    if let Some(number) = kept_number(object.as_raw()) {
+    if let Some(number) = number_of(object.as_raw()) {
         return Ok(number);
     }
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -482,7 +483,7 @@ fn number(object: impl Object + AsRawValue) -> Result<u64, MagnusError> {
 }
 
 /// The number `object` keeps, or `None` where no run numbered it.
-fn kept_number(object: rb_sys::VALUE) -> Option<u64> {
+fn number_of(object: rb_sys::VALUE) -> Option<u64> {
     static ID: OnceLock<rb_sys::ID> = OnceLock::new();
 
     let id = *ID.get_or_init(|| {
@@ -726,7 +727,7 @@ mod tests {
             if made % 1000 == 999 {
                 ruby.gc_start();
             }
-            let given = number(fiber).unwrap();
+            let given = assign_number(fiber).unwrap();
             numbers
                 .insert(fiber.as_raw(), given)
                 .map(|collected| (collected, given))

@@ -37,7 +37,7 @@ module Kobako
       # one. Ruby writes a class no constant reaches by its address, as it does
       # each constant under a module like that, and where the host keeps an
       # object is not the guest's to read.
-      def self.class_name(error)
+      def self.class_name_of(error)
         klass = CLASS_OF.bind_call(error) # : Class
         klass = klass.superclass || Object while TO_S.bind_call(klass).start_with?("#<")
         TO_S.bind_call(klass)

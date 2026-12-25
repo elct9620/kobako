@@ -232,7 +232,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | where a frontend or an engine takes its run's fatal signal | `sched::exit_to_user_mode_loop` |
 | why a run stops as a host call returns, its host giving up included | `Calls::syscall_exit_to_user_mode` |
 | a step of a Frontend's long call that a stopping run ends | `sched::stop_if_fatal` |
-| a Frontend's own wait on the runtime's queues | `wait::poll_wait`, `wait::do_poll`, `PollTable`, `WaitQueueHead` |
+| an Engine's wait for what a guest polls | `wait::do_poll`, `PollTable` |
 | a Frontend giving up on an Invocation its callback cannot answer | `DispatchHandler::abandoned` |
 | a Service's failure, as the host reports it for the trace | an `Exception` beside the Reply in an `Answer` |
 | a service's answer a frontend cannot write | `dispatch::unwritable_answer` |
