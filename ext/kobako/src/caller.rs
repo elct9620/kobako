@@ -59,6 +59,8 @@ where
     let caller_id = run::CallerId::current(ruby)?;
     let scheduled = park::scheduler_takes_waits();
     let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, release, scheduled)?;
+    // Nothing calls Ruby from the thread's taking until `Run::new` has the run
+    // in progress, or a trap handler's or a finalizer's run would miss it.
     let caller = ruby.obj_wrap(RunCaller {
         run: run::Run::new(caller_id, release && scheduled, parker),
         unstarted: Mutex::new(Some(guest)),
