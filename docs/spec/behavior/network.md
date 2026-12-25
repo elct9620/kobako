@@ -3759,9 +3759,9 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | an `http` endpoint whose server answers, then closes with the request's body unread |
+| Given | an `http` endpoint whose server answers, then closes with the request's body unread, once its whole answer arrived |
 | When | the script posts a body past what the host takes at once |
-| Then | `Net::HTTP` answers the whole response, however long, as CRuby's reads one past the `EPIPE` its write met |
+| Then | `Net::HTTP` answers the whole response, however long, as CRuby's reads one past the `EPIPE` its write met. What the server still held as it closed is lost with the reset |
 
 ## `NW-299` A response a reset cuts short raises rather than answering what arrived
 

@@ -15,17 +15,35 @@ class TestE2ENetworkHttpRefusedBody < Minitest::Test
   # settle, so the script posts often enough to meet both.
   POSTS = 40
 
-  # Answers a body of ARGV[1] bytes under a content-length of ARGV[0].
+  # Answers a body of ARGV[1] bytes under a content-length of ARGV[0]. It
+  # closes only once a part of the request's body waits unread, as a close with
+  # nothing unread ends the connection instead of resetting it, and once the
+  # client's host acknowledged the whole answer, as the reset drops the rest.
   SERVER = <<~'RUBY'
     require "socket"
+
+    SO_NWRITE = 0x1024 # macOS <sys/socket.h>
+    SIOCOUTQ = 0x5411 # Linux <linux/sockios.h>
+
+    def unacknowledged(client)
+      return client.getsockopt(:SOCKET, SO_NWRITE).int if RUBY_PLATFORM.include?("darwin")
+
+      left = [0].pack("i")
+      client.ioctl(SIOCOUTQ, left)
+      left.unpack1("i")
+    end
+
     says, sends = ARGV.map { |size| Integer(size) }
     server = TCPServer.new("127.0.0.1", 0)
     $stdout.puts(server.addr[1])
     $stdout.flush
     loop do
       client = server.accept
-      nil until client.gets.to_s.chomp.empty?
+      head = +""
+      head << client.recv(1) until head.end_with?("\r\n\r\n")
+      client.recv(1, Socket::MSG_PEEK)
       client.write("HTTP/1.1 200 OK\r\ncontent-length: #{says}\r\n\r\n#{"y" * sends}")
+      sleep 0.001 until unacknowledged(client).zero?
       client.close
     end
   RUBY
@@ -65,7 +83,7 @@ class TestE2ENetworkHttpRefusedBody < Minitest::Test
     skip "Windows discards what arrived once the peer resets" if Gem.win_platform?
 
     with_refusing_server(says, sends) do |port|
-      http_sandbox(port, timeout: 30).eval(format(SCRIPT, port:)).value.tally
+      http_sandbox(port, timeout: 30, memory_limit: 16 << 20).eval(format(SCRIPT, port:)).value.tally
     end
   end
 
