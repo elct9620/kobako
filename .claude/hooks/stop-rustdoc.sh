@@ -15,7 +15,8 @@ export RUSTDOCFLAGS="-D warnings"
 doc() {
   local label="$1"
   shift
-  if ! cargo doc "$@" --no-deps --document-private-items -q >>"$GATE_LOG" 2>&1; then
+  # Under Bundler, so rb-sys builds against the project's Ruby, as `rake` does.
+  if ! bundle exec cargo doc "$@" --no-deps --document-private-items -q >>"$GATE_LOG" 2>&1; then
     gate_fail "rustdoc:$label" <"$GATE_LOG"
   fi
 }
