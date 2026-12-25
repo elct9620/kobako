@@ -116,7 +116,8 @@ fn forward_to_dispatch(
     // The block parks for the call's duration inside `dispatch`, so every
     // raise above this line — an unreadable symbol, a denied name, an
     // argument this schema cannot carry — long-jumps past no guard.
-    match dispatch(message, block) {
+    let (answer, block_exit) = super::block_exit::BLOCK_EXIT.scope(|| dispatch(message, block));
+    match answer {
         // A dispatch return value the guest's codec cannot read raises in
         // the calling guest code.
         Ok(body) => match codec_slot::get().decode_reply_value(kobako, &body) {
@@ -142,7 +143,7 @@ fn forward_to_dispatch(
         // continues from this call as it would through a plain method. A
         // break with nothing held is a peer reporting an exit this guest
         // did not take.
-        Err(DispatchError::Break) => match super::block_exit::BLOCK_EXIT.take() {
+        Err(DispatchError::Break) => match block_exit {
             Some(exit) => Err(beni::Error::Exception(exit)),
             None => Err(kobako.transport_error(PROXY_DISPATCH_FAILED_MESSAGE)),
         },
