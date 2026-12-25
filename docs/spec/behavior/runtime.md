@@ -4259,18 +4259,18 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | each stats the three files in one order |
 | Then | both read 1, 2, and 3 in that order. So no number depends on the process or the host |
 
-## `RT-429` A hermetic listing answers an entry gone since the listing named it as a permissive one does
+## `RT-429` A listing goes on past an entry gone since the listing named it
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RT-428` |
-| relates | `RT-182` |
+| refines | `RT-183` |
+| relates | `RT-182`, `RT-467` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a hermetic guest and a directory whose last listed entry is gone before a stat reaches it |
-| When | the script lists the directory |
-| Then | it raises `Errno::ENOENT`, as a permissive guest does. WASI 0.2's libc asks each entry's identity as it lists |
+| Given | a directory whose last listed entry is gone before a stat reaches it |
+| When | a script lists or globs the directory on either profile |
+| Then | it reads every name the listing gave and nothing raises, whether or not the Filesystem names inode numbers |
 
 ## `RT-430` A hermetic guest past 32,768 entries reads no number for one more
 
@@ -4711,3 +4711,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a connected socket whose peer sent more than its receive buffer holds, then reset it |
 | When | a write meets the reset, and the guest reads until the end |
 | Then | the reads answer every byte the host took, as `tcp_reset` leaves the receive queue to be read |
+
+## `RT-467` A listed entry's metadata hash comes from the listing, once
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-183`, `RT-429` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest that `read-directory-entry` just handed a name, and that entry since removed by another |
+| When | it asks that directory `metadata-hash-at` of the name, following no link, twice |
+| Then | the first answers what the listing named, as `getdents64` hands `d_ino`, and the second answers `no-entry`. A first question about another name, of another directory, or following links walks the path. So does one asked after the guest itself walked any path |

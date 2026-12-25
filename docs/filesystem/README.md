@@ -161,7 +161,7 @@ A stat and a listing report the number the caller's Profile gives, never a Files
 | hermetic: the next number, in the order an invocation meets entries | no process or host state decides it | gVisor's gofer numbering |
 | hermetic: 32,768 numbers, then EOVERFLOW | a fixed overhead per invocation | `PID_MAX_DEFAULT`; `cp_new_stat` |
 
-A listing carries the same number, so wasi-libc never stats an entry to learn one. A stat that finds an entry gone after the listing named it therefore never fails the listing.
+A listing carries the same number, so learning an entry's number never stats it. A stat that finds an entry gone after the listing named it therefore never fails the listing.
 
 ## Lock Order
 
