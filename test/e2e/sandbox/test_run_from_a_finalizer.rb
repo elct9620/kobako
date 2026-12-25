@@ -49,6 +49,8 @@ class TestE2ERunFromAFinalizer < Minitest::Test
 
   # @behavior S-328
   def test_a_run_from_a_finalizer_answers_while_the_run_it_interrupts_looks_for_a_descriptor
+    skip "Ruby before 3.4 runs no finalizer as a C extension has it collect" if RUBY_VERSION < "3.4"
+
     assert_equal "[[42], 2]", run_descriptor_child(CHILD),
                  "with one guest thread free and no descriptor but those of Binds nothing refers to, a Sandbox#eval " \
                  "a finalizer makes as another under Async has Ruby collect them must answer, and then the other must"
