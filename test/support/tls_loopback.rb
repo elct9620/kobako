@@ -26,13 +26,13 @@ module TlsLoopback
     sign(blank_certificate(SERVER_NAME, key, "CA:TRUE"), key, name: SERVER_NAME)
   end
 
-  # A loopback TLS server presenting +cert+ over +key+, answering one request
-  # with "ok". A client refusing the handshake ends it, which the server lets
-  # go.
-  def with_tls_server(cert, key)
+  # A loopback TLS server presenting +cert+ over +key+, handed to +serve+,
+  # which answers one request with "ok" if none is given. A client refusing
+  # the handshake ends it, which the server lets go.
+  def with_tls_server(cert, key, serve: method(:answer_ok))
     tcp = TCPServer.new("127.0.0.1", 0)
     server = OpenSSL::SSL::SSLServer.new(tcp, tls_context(cert, key))
-    thread = Thread.new { answer_ok(server) }
+    thread = Thread.new { serve.call(server) }
     yield tcp.addr[1]
   ensure
     thread&.join(5)

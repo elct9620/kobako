@@ -710,7 +710,7 @@ pub enum HttpError {
     TlsCertificate,
     /// The server ended TLS with the alert of this id.
     TlsAlertReceived(u8),
-    /// TLS could not be agreed with the server.
+    /// TLS could not be agreed with the server, or failed once it was.
     TlsProtocol,
     /// The seam failed in a way no other code names.
     Internal,
@@ -1049,13 +1049,23 @@ impl Exchange {
 
     /// Read what the body holds into `buf`: zero at its end, `WouldBlock`
     /// while it holds nothing yet, `ProtocolError` for a body that ended short,
-    /// `ConnectionReset` for one whose connection was cut, and `TimedOut` once
-    /// its next part waited past its timeout.
+    /// `BadMessage` for one TLS failed inside, `ConnectionReset` for one whose
+    /// connection was cut, and `TimedOut` once its next part waited past its
+    /// timeout.
     fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
         let mut state = self.state();
         if state.body.is_empty() {
             return match (state.body_ended, state.body_failed, state.body_timed_out) {
                 (_, Some(HttpError::ResponseIncomplete), _) => Err(Errno::ProtocolError),
+                (
+                    _,
+                    Some(
+                        HttpError::TlsProtocol
+                        | HttpError::TlsAlertReceived(_)
+                        | HttpError::TlsCertificate,
+                    ),
+                    _,
+                ) => Err(Errno::BadMessage),
                 (_, Some(_), _) => Err(Errno::ConnectionReset),
                 (_, _, true) => Err(Errno::TimedOut),
                 (true, _, _) => Ok(0),
@@ -1345,9 +1355,15 @@ where
         .handshake(io)
         .await
         .map_err(|err| HttpError::from_hyper(&err))?;
+    let failure = Arc::new(OnceLock::new());
+    let failed = failure.clone();
     let mut connection = Connection {
         task: Some(Box::pin(async move {
-            let _ = connection.await;
+            if let Err(err) = connection.await
+                && let Some(code) = HttpError::from_connection_under(&err)
+            {
+                let _ = failed.set(code);
+            }
         })),
         eof,
     };
@@ -1365,7 +1381,7 @@ where
     };
     let body = response
         .into_body()
-        .map_err(|err| HttpError::from_body(&err))
+        .map_err(move |err| HttpError::from_body(&err, failure.get()))
         .boxed_unsync();
     Ok(Response {
         head,
@@ -1437,6 +1453,19 @@ impl Connection {
     }
 }
 
+/// TLS whose server closed with no closure alert before it, carried through
+/// hyper, whose own error for a response cut short has the same kind.
+#[derive(Debug)]
+struct Unalerted;
+
+impl std::fmt::Display for Unalerted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the server closed TLS without a closure alert")
+    }
+}
+
+impl std::error::Error for Unalerted {}
+
 /// A connection, plain or under TLS, as hyper reads and writes it.
 struct HyperIo<T: AsyncWrite + Unpin> {
     stream: T,
@@ -1484,7 +1513,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for HyperIo<T> {
             match filled {
                 Ok(0) => this.pending_eof = Some(Ok(())),
                 Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                    this.pending_eof = Some(Err(err));
+                    this.pending_eof = Some(Err(io::Error::new(err.kind(), Unalerted)));
                 }
                 Ok(filled) => {
                     unsafe { buf.advance(filled) };
@@ -1559,12 +1588,14 @@ impl HttpError {
 
     /// The code a body's stream failing with `err` answers: a part that waited
     /// past its timeout as `connection-read-timeout`, a body that ended short
-    /// as `HTTP-response-incomplete`, and a connection cut under it as an open
+    /// as `HTTP-response-incomplete`, TLS failing inside it as
+    /// `TLS-protocol-error`, and a connection cut under it as an open
     /// connection's failure; `None` for a failure no exchange makes.
     pub fn from_stream_failure(err: &Errno) -> Option<Self> {
         match err {
             Errno::TimedOut => Some(Self::ConnectionReadTimeout),
             Errno::ProtocolError => Some(Self::ResponseIncomplete),
+            Errno::BadMessage => Some(Self::TlsProtocol),
             err => Self::from_open_connection(err),
         }
     }
@@ -1587,18 +1618,29 @@ impl HttpError {
 
     /// The code a response's body failing with `err` answers: its connection's
     /// own failure, and otherwise a body that ended short, as a server closing
-    /// inside one leaves it.
-    fn from_body(err: &hyper::Error) -> Self {
-        Self::from_connection_under(err).unwrap_or(Self::ResponseIncomplete)
+    /// inside one leaves it. hyper tells a body whose connection failed as it
+    /// wrote the request only that it did, so `failure` is what ended the
+    /// connection.
+    fn from_body(err: &hyper::Error, failure: Option<&Self>) -> Self {
+        Self::from_connection_under(err)
+            .or(failure.copied())
+            .unwrap_or(Self::ResponseIncomplete)
     }
 
     /// The code of the connection's failure `err` carries, `None` where the
-    /// connection did not fail.
+    /// connection did not fail. TLS failing over it is its own failure: an end
+    /// no closure alert came before may be anyone's, as RFC 8446 § 6.1 has it,
+    /// so what arrived is not all the server sent.
     fn from_connection_under(err: &hyper::Error) -> Option<Self> {
-        let CarriedErrno(errno) = std::error::Error::source(err)?
-            .downcast_ref::<io::Error>()?
-            .get_ref()?
-            .downcast_ref()?;
+        let err = std::error::Error::source(err)?.downcast_ref::<io::Error>()?;
+        let carried = err.get_ref()?;
+        if carried.is::<Unalerted>() {
+            return Some(Self::TlsProtocol);
+        }
+        if carried.is::<rustls::Error>() {
+            return Some(Self::from_tls(err));
+        }
+        let CarriedErrno(errno) = carried.downcast_ref()?;
         Self::from_open_connection(errno)
     }
 
@@ -2393,16 +2435,115 @@ mod tests {
         );
     }
 
-    // @behavior NW-292
+    // @behavior NW-301
     #[test]
-    fn a_response_its_server_ended_short_fails_with_or_without_an_alert() {
+    fn a_response_ended_short_with_no_closure_alert_fails_as_tls() {
         let short = b"HTTP/1.1 200 OK\r\ncontent-length: 50\r\n\r\nhello";
+        let unbounded = b"HTTP/1.1 200 OK\r\n\r\nhello";
+        let unalerted = Some(io::ErrorKind::UnexpectedEof);
         assert_eq!(
-            [None, Some(io::ErrorKind::UnexpectedEof)]
-                .map(|end| post_to_a_closed_side(short, end).0),
-            [Err(HttpError::ResponseIncomplete); 2],
-            "a response body whose server closed its side inside it must fail as incomplete, over \
-             TLS with no closure alert before the close too"
+            [
+                post_to_a_closed_side(short, None).0,
+                post_to_a_closed_side(short, unalerted).0,
+                post_to_a_closed_side(unbounded, unalerted).0,
+                post_to_a_closed_side(b"", unalerted).0,
+            ],
+            [
+                Err(HttpError::ResponseIncomplete),
+                Err(HttpError::TlsProtocol),
+                Err(HttpError::TlsProtocol),
+                Err(HttpError::TlsProtocol),
+            ],
+            "a response whose server closed its side inside the body must fail as incomplete, and \
+             over TLS with no closure alert before the close as TLS-protocol-error, whether \
+             content-length or the close alone bounds the body, or no head came"
+        );
+    }
+
+    /// A stream answering `response` once a request's head was written, whose
+    /// TLS then fails its next write, as a record read beside it that fails
+    /// its check has it.
+    struct FailsTlsAsItWrites {
+        response: &'static [u8],
+        written: bool,
+    }
+
+    impl AsyncRead for FailsTlsAsItWrites {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            if !this.written || this.response.is_empty() {
+                return Poll::Pending;
+            }
+            buf.put_slice(this.response);
+            this.response = &[];
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for FailsTlsAsItWrites {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let this = self.get_mut();
+            if this.written && this.response.is_empty() {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    rustls::Error::DecryptError,
+                )));
+            }
+            if this.written {
+                return Poll::Pending;
+            }
+            this.written = true;
+            Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    // @behavior NW-301
+    #[test]
+    fn a_response_whose_connection_failed_as_it_wrote_fails_as_the_connection_did() {
+        let stream = FailsTlsAsItWrites {
+            response: b"HTTP/1.1 200 OK\r\ncontent-length: 50\r\n\r\nhello",
+            written: false,
+        };
+        let request = hyper::Request::post("/").body(Pages(256)).unwrap();
+        let mut exchange = Box::pin(async move {
+            let Response {
+                mut body,
+                mut connection,
+                ..
+            } = send_over(stream, request, Arc::default()).await?;
+            loop {
+                poll_fn(|cx| connection.poll_until(cx, |cx| Pin::new(&mut body).poll_frame(cx)))
+                    .await
+                    .expect("a body cut short must fail before it ends")?;
+            }
+        });
+        let mut cx = Context::from_waker(Waker::noop());
+        let failure = (0..1000).find_map(|_| match exchange.as_mut().poll(&mut cx) {
+            Poll::Ready(Ok::<std::convert::Infallible, HttpError>(never)) => match never {},
+            Poll::Ready(Err(err)) => Some(err),
+            Poll::Pending => None,
+        });
+        assert_eq!(
+            failure,
+            Some(HttpError::TlsProtocol),
+            "a response body cut short as TLS failed while the request was still written must fail \
+             as TLS-protocol-error, never as a body that merely ended short"
         );
     }
 

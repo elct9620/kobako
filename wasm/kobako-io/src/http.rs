@@ -97,6 +97,11 @@ impl UnreadBody {
                     Some(ErrorCode::ConnectionTerminated) => {
                         Err(errno::error_alone(mrb, c"ECONNRESET"))
                     }
+                    // What arrived before TLS failed is not all the server
+                    // sent, so a sized body is no exception.
+                    Some(ErrorCode::TlsProtocolError) => {
+                        Err(ssl_error(mrb, "SSL_read: TLS failed inside the response"))
+                    }
                     // A body that ended short: CRuby reads a sized one to what
                     // arrived, and raises `EOFError` inside chunks.
                     _ if self.sized => {
