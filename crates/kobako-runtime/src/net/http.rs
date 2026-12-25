@@ -320,12 +320,13 @@ pub struct OutgoingRequest {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Timeouts {
-    /// For the connect to the server, answered as `ConnectionTimeout`.
+    /// For the connect to the server, TLS over it included, answered as
+    /// `ConnectionTimeout`.
     pub connect: Option<Duration>,
     /// For the response's head once connected, answered as
     /// `ConnectionReadTimeout`.
     pub first_byte: Option<Duration>,
-    /// For each part of the body after the last, failing the body's read as
+    /// For each wait for the body's next part, failing the body's read as
     /// `ETIMEDOUT`.
     pub between_bytes: Option<Duration>,
 }
@@ -775,8 +776,9 @@ struct State {
     body_failed: Option<HttpError>,
     /// The body waited past its timeout for its next part.
     body_timed_out: bool,
-    /// When the head or the body's last part arrived.
-    last_part: Option<Instant>,
+    /// When a read or a wait first found the body holding nothing, `None`
+    /// while no guest waits for its next part.
+    awaiting_since: Option<Instant>,
     /// The task waiting for room in the body's buffer.
     filler: Option<Waker>,
     /// The `net:http_request` span a recorded run traces it in, closed as
@@ -801,6 +803,15 @@ impl State {
             && !self.body_ended
             && self.body_failed.is_none()
             && !self.body_timed_out
+    }
+
+    /// Start the wait for the body's next part, unless it holds one or a wait
+    /// began already. The timeout between parts bounds a guest that waits, as
+    /// CRuby's `read_timeout` bounds each read, never one busy elsewhere.
+    fn await_body(&mut self) {
+        if matches!(self.phase, Phase::Answered(_)) && self.is_awaiting_body() {
+            self.awaiting_since.get_or_insert_with(Instant::now);
+        }
     }
 }
 
@@ -845,7 +856,7 @@ impl Exchange {
                 body_ended: false,
                 body_failed: None,
                 body_timed_out: false,
-                last_part: None,
+                awaiting_since: None,
                 filler: None,
                 span: None,
             })),
@@ -879,7 +890,6 @@ impl Exchange {
                             return;
                         }
                         state.settle(Phase::Answered(response.head));
-                        state.last_part = Some(Instant::now());
                     }
                     wait.wake_up();
                     let mut connection = response.connection;
@@ -905,7 +915,21 @@ impl Exchange {
     /// next look rather than by a timer.
     fn state(&self) -> MutexGuard<'_, State> {
         self.poll_task();
+        self.expired(lock(&self.state))
+    }
+
+    /// The exchange's state as a guest looks for its body's next part, which
+    /// it waits for from its first look that finds none.
+    fn body_state(&self) -> MutexGuard<'_, State> {
+        self.poll_task();
         let mut state = lock(&self.state);
+        state.await_body();
+        self.expired(state)
+    }
+
+    /// `state` with a wait past its timeout ended, and the task let go of
+    /// with it.
+    fn expired<'a>(&'a self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
         if self.expire(&mut state) {
             drop(state);
             self.cancel_task();
@@ -974,11 +998,13 @@ impl Exchange {
         }
     }
 
-    /// The soonest a timeout ends the wait under way: the connect until it
-    /// opens, then the head, then each part of the body; `None` while nothing
-    /// is awaited.
+    /// The soonest a timeout ends the caller's wait: the connect until it
+    /// finishes, then the head, then the body's next part, whose wait starts
+    /// here unless a read started it; `None` while nothing is awaited.
     pub fn deadline(&self) -> Option<Instant> {
-        self.deadline_of(&lock(&self.state)).map(|(at, _)| at)
+        let mut state = lock(&self.state);
+        state.await_body();
+        self.deadline_of(&state).map(|(at, _)| at)
     }
 
     fn deadline_of(&self, state: &State) -> Option<(Instant, Expiry)> {
@@ -995,7 +1021,7 @@ impl Exchange {
             },
             Phase::Answered(_) if state.is_awaiting_body() => {
                 let after = bound(self.timeouts.between_bytes);
-                state.last_part.map(|at| (at + after, Expiry::Body))
+                state.awaiting_since.map(|at| (at + after, Expiry::Body))
             }
             Phase::Answered(_) | Phase::Failed(_) => None,
         }
@@ -1053,7 +1079,7 @@ impl Exchange {
     /// connection was cut, and `TimedOut` once its next part waited past its
     /// timeout.
     fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
-        let mut state = self.state();
+        let mut state = self.body_state();
         if state.body.is_empty() {
             return match (state.body_ended, state.body_failed, state.body_timed_out) {
                 (_, Some(HttpError::ResponseIncomplete), _) => Err(Errno::ProtocolError),
@@ -1156,7 +1182,7 @@ impl FileOperations for BodyFile {
 
     fn poll(&self, _mode: FMode, table: Option<&mut PollTable>) -> PollMask {
         poll_wait(&self.0.wait, table);
-        let state = self.0.state();
+        let state = self.0.body_state();
         let settled = !matches!(state.phase, Phase::Sending);
         if settled && !state.is_awaiting_body() {
             PollMask::IN
@@ -1195,7 +1221,7 @@ async fn fill_body(
                 };
                 if state.body.len() + frame.len() <= MAX_SOCKET_BUFFER || state.body.is_empty() {
                     state.body.push_buffer(frame);
-                    state.last_part = Some(Instant::now());
+                    state.awaiting_since = None;
                     return Poll::Ready(true);
                 }
                 state.frame = Some(frame);
@@ -1264,7 +1290,10 @@ impl Outbound for HyperOutbound {
             let write_closed = connector.write_closed.clone();
             let connection = connector.dial().await?;
             let response = match tls {
-                None => send_over(connection, http, write_closed).await,
+                None => {
+                    connector.finish_connect();
+                    send_over(connection, http, write_closed).await
+                }
                 Some(config) => {
                     let name = rustls::pki_types::ServerName::try_from(connector.authority().0)
                         .map_err(|_| HttpError::ProtocolError)?;
@@ -1272,6 +1301,7 @@ impl Outbound for HyperOutbound {
                         .connect(name, connection)
                         .await
                         .map_err(|err| HttpError::from_tls(&err))?;
+                    connector.finish_connect();
                     send_over(session, http, write_closed).await
                 }
             };
@@ -3942,6 +3972,7 @@ mod tests {
             Box::pin(async move {
                 let _held = request;
                 let _connection = connector.dial().await?;
+                connector.finish_connect();
                 std::future::pending().await
             })
         }
@@ -3957,6 +3988,7 @@ mod tests {
             Box::pin(async move {
                 let _held = request;
                 let mut connection = connector.dial().await?;
+                connector.finish_connect();
                 let mut byte = [0; 1];
                 loop {
                     let mut buf = tokio::io::ReadBuf::new(&mut byte);
@@ -4056,6 +4088,7 @@ mod tests {
             let first = self.0;
             Box::pin(async move {
                 let mut connection = connector.dial().await?;
+                connector.finish_connect();
                 let mut byte = [0; 1];
                 for _ in 0..first {
                     let mut buf = tokio::io::ReadBuf::new(&mut byte);
@@ -4603,6 +4636,68 @@ mod tests {
              ETIMEDOUT once its head arrived, and its file must poll readable so a waiting \
              reader meets that failure; a body setting no timeout must bound its wait 600 \
              seconds after its head"
+        );
+    }
+
+    // @behavior NW-302
+    #[test]
+    fn a_wait_for_the_bodys_next_part_starts_as_its_guest_waits() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            (&stream)
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhello")
+                .unwrap();
+            // Hold the connection open with the rest unsent until the client
+            // lets it go.
+            let _ = reader.read_line(&mut line);
+        });
+        let net = network(vec![
+            Endpoint::new("127.0.0.1", port)
+                .unwrap()
+                .with_addresses(vec![crate::egress::Addresses::Local]),
+        ]);
+        let exchange = net
+            .send(
+                &prepare_creds(&[], None),
+                greeting_request(&format!("127.0.0.1:{port}")),
+            )
+            .expect("the endpoint names the authority");
+        let head = settled(&exchange).map(|head| head.status);
+        let mut buf = [0; 8];
+        let give_up = Instant::now() + Duration::from_secs(10);
+        let part = loop {
+            match exchange.read(&mut buf) {
+                Err(Errno::WouldBlock) if Instant::now() < give_up => {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                part => break part,
+            }
+        };
+        // The guest is busy with the part, looking at nothing.
+        thread::sleep(Duration::from_millis(5));
+        let looked = Instant::now();
+        let next = exchange.read(&mut buf);
+        let looked_by = Instant::now();
+        thread::sleep(Duration::from_millis(5));
+        let due = exchange.deadline().expect("the guest waits for a part");
+        exchange.release();
+        server.join().unwrap();
+        assert_eq!(
+            (head, part, next),
+            (Ok(200), Ok(5), Err(Errno::WouldBlock)),
+            "a body whose server holds its rest back must read the part that came, then nothing yet"
+        );
+        assert!(
+            (looked + DEFAULT_TIMEOUT..=looked_by + DEFAULT_TIMEOUT).contains(&due),
+            "the timeout between a body's parts must run from the guest's first look that found \
+             nothing, neither from the part before it nor from a later look"
         );
     }
 

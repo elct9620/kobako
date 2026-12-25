@@ -3802,3 +3802,29 @@ endpoint "api.example.com", port: 443
 | Given | an HTTPS endpoint whose server, inside its response, sends a record failing its check or closes with no closure alert |
 | When | the script reads the response, whatever bounds its body |
 | Then | `Net::HTTP` raises `OpenSSL::SSL::SSLError`, as CRuby's does. Anyone on the path can end a connection so, and RFC 8446 § 6.1 has the alert tell the difference |
+
+## `NW-302` A wait for a body's next part starts as its guest waits
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-205` |
+| relates | `NW-293` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server sent part of a body and holds the rest |
+| When | the guest reads that part, is busy elsewhere, then reads again |
+| Then | the timeout runs from the read that found nothing, as CRuby's `read_timeout` bounds each read. A guest slow to read spends none of it |
+
+## `NW-303` An HTTPS connect's timeout covers its TLS
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-205` |
+| relates | `NW-068` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an HTTPS endpoint naming a server that accepts and never answers TLS |
+| When | the script sends a request whose `open_timeout` is shorter than its `read_timeout` |
+| Then | it raises `Net::OpenTimeout`, as CRuby's `Net::HTTP#connect` bounds the handshake |
