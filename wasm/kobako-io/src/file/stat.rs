@@ -248,7 +248,7 @@ pub(crate) fn fstat_of(fd: i32) -> io::Result<Stat> {
 
 pub(super) fn init(mrb: &Mrb, file: RClass) -> Result<(), Error> {
     let stat = file.define_class(mrb, c"Stat", mrb.class_object())?;
-    Stat::mark_carriers(mrb)?;
+    Stat::register_classes(mrb)?;
     stat.define_singleton_method(mrb, c"new", beni::method!(stat_s_new, 1))?;
     stat.define_method(mrb, c"initialize_copy", beni::method!(stat_copy, 1))?;
     stat.define_method(mrb, c"ino", beni::method!(stat_ino, 0))?;

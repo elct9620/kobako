@@ -55,7 +55,7 @@ impl Listing {
 
 pub(crate) fn init(mrb: &Mrb) -> Result<(), Error> {
     let dir = mrb.define_class(c"Dir", mrb.class_object())?;
-    Listing::mark_carriers(mrb)?;
+    Listing::register_classes(mrb)?;
     dir.include_module(mrb, mrb.module_get(c"Enumerable")?)?;
     dir.define_singleton_method(mrb, c"new", beni::method!(dir_s_new, 1))?;
     dir.define_singleton_method(mrb, c"open", beni::method!(dir_s_open, -1))?;

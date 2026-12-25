@@ -154,7 +154,7 @@ pub(super) fn init(mrb: &Mrb, constants: &Constants, basic: RClass) -> Result<()
     )?;
 
     let class = mrb.define_class(c"Addrinfo", mrb.class_object())?;
-    Addrinfo::mark_carriers(mrb)?;
+    Addrinfo::register_classes(mrb)?;
     class.define_singleton_method(mrb, c"new", beni::method!(addrinfo_s_new, -1))?;
     class.define_singleton_method(mrb, c"tcp", beni::method!(addrinfo_s_tcp, 2))?;
     class.define_singleton_method(mrb, c"udp", beni::method!(addrinfo_s_udp, 2))?;

@@ -176,8 +176,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
     // every install, leaking onto the guest `stderr` capture pipe.
     let io = mrb.define_class(c"IO", mrb.class_object())?;
     define_wait_errors(mrb, io)?;
-    // Marked before `File` derives from it, so a `File` carries a `Stream`.
-    Stream::mark_carriers(mrb)?;
+    // Registered before `File` derives from it, so a `File` carries a `Stream`.
+    Stream::register_classes(mrb)?;
 
     // A body with a fixed argument list takes them as typed parameters;
     // the variadic ones take the call's arguments as a slice.

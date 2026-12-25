@@ -163,7 +163,7 @@ impl Connection {
 pub(super) fn init(mrb: &Mrb, socket_class: RClass, ip: RClass) -> Result<(), Error> {
     socket_class.define_singleton_method(mrb, c"tcp", beni::method!(socket_s_tcp, -1))?;
     let socket = mrb.define_class(c"TCPSocket", ip)?;
-    Connection::mark_carriers(mrb)?;
+    Connection::register_classes(mrb)?;
     socket.define_singleton_method(mrb, c"new", beni::method!(tcp_socket_s_new, -1))?;
     Ok(())
 }
