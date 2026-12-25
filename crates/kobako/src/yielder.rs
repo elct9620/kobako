@@ -37,7 +37,9 @@ pub enum YieldError {
     /// The block body raised, or its value could not ride the wire.
     /// The receiver observes it at the yield site and may recover or
     /// propagate, after later yields too: `seq` is the yield it failed,
-    /// by which the guest finds the exception its block raised.
+    /// by which the guest finds the exception its block raised. Yields are
+    /// counted within one invocation, so a failure kept past its own names
+    /// another's yield, or none.
     Failure {
         name: String,
         message: String,

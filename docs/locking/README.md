@@ -73,6 +73,7 @@ A lock knows its owner by the run, never by the thread carrying it out. Some run
 | Run | Owns locks as |
 |---|---|
 | nested in a callback | the callback's run |
+| in a trap handler, as its Fiber's run waits for a fork | the waiting run |
 | on another Fiber of the Thread | the run in progress there, as CRuby's Mutex judges |
 | one whose waits a Fiber scheduler takes | itself |
 
@@ -120,10 +121,11 @@ The leaf groups take nothing beyond one another, except init, whose initializers
 | Leaf group | Holds |
 |---|---|
 | mem, lockprim, sched | the memory budget and inode numbers, a semaphore's state, the waiters and a task's state |
-| cache, init | the wasmtime caches, the directories Binds keep, and the descriptors a forked child closes, a one-time initializer |
+| cache | the wasmtime caches, the directories Binds keep, the descriptors a forked child closes |
+| init | a one-time initializer |
 | mock, resolv, rleaf | the network Mock, a resolver's waker, the reactor's queues |
 | sdk | the Rust SDK's registry and Handle tables |
-| runs | the runs in progress or awaiting a fork, each one's state, a Sandbox's waiting count |
+| runs | the runs in progress or awaiting their start, each one's state, a Sandbox's waiting count |
 | trace | a sampled run's trace, and the spans a call holds until it closes |
 
 ### Group Order
