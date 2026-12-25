@@ -12,6 +12,7 @@
 //! the memory budget its Cred carries, read from the wasmtime
 //! `ResourceLimiter` callback installed in `Driver::store`.
 
+use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,8 @@ pub(crate) struct Invocation {
     wall_time: Duration,
     entry_point: Option<EntryPoint>,
     preamble: Arc<[u8]>,
+    /// Whether a WASI call is under way and not checked yet as it returns.
+    in_syscall: bool,
 }
 
 impl Invocation {
@@ -61,28 +64,40 @@ impl Invocation {
             wall_time: Duration::ZERO,
             entry_point: None,
             preamble: Arc::from([]),
+            in_syscall: false,
         }
     }
 
     /// The Store the invocation's guest runs in. Each host call may have the
     /// host copy at most the run's `memory_limit` out of the guest, or
     /// wasmtime's default with no limit, as a one-call lift is overhead the
-    /// limit sizes. Each host call that answers ends the run as it returns
+    /// limit sizes. Each WASI call that answers ends the run as it returns
     /// if the run is to stop there, as Linux checks on leaving each syscall.
+    /// wasmtime calls the hook on leaving its own runtime too, as an
+    /// allocation or a caught exception does, where no host call stopped the
+    /// run; kobako's own imports check as they answer.
     pub(crate) fn into_store(self, engine: &Engine) -> wasmtime::Result<Store<Self>> {
         let fuel = self.limiter.budget().limit();
         let mut store = Store::try_new(engine, self)?;
         if let Some(fuel) = fuel {
             store.set_hostcall_fuel(fuel);
         }
-        store.call_hook(|invocation, hook| match hook {
-            CallHook::ReturningFromHost => invocation
-                .data()
-                .syscall_exit_to_user_mode()
-                .map_or(Ok(()), Err),
-            _ => Ok(()),
+        store.call_hook(|mut invocation, hook| {
+            let invocation = invocation.data_mut();
+            match hook {
+                CallHook::ReturningFromHost if mem::take(&mut invocation.in_syscall) => {
+                    invocation.syscall_exit_to_user_mode().map_or(Ok(()), Err)
+                }
+                _ => Ok(()),
+            }
         });
         Ok(store)
+    }
+
+    /// The state a WASI call answers from, the call checked as it returns.
+    pub(crate) fn syscall_enter_from_user_mode(&mut self) -> &mut Self {
+        self.in_syscall = true;
+        self
     }
 
     /// The Preamble bytes the `preamble` import hands the guest; empty until
