@@ -1253,6 +1253,6 @@ Everything that answers on the fault arm rather than raising is here, since the 
 
 | Step | Statement |
 | --- | --- |
-| Given | a Service raising, with a message or none, a class no constant reaches or one under such a module |
+| Given | a Service raising a class no constant reaches or one under such a module. It has a message, none, or one naming its class |
 | When | the guest calls it and reads the failure |
-| Then | the failure names the nearest class above it that has a name. Ruby writes the class itself by its address in the host, which the guest never reads |
+| Then | the failure names the nearest class above it that has a name, inside the message too. Ruby writes the class itself by its address in the host, which the guest never reads |

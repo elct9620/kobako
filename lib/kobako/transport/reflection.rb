@@ -43,10 +43,10 @@ module Kobako
         TO_S.bind_call(klass)
       end
 
-      # Whether +message+ is what Ruby answers for an exception raised with
-      # none, its class as Ruby writes it.
-      def self.default_message?(error, message)
-        message == TO_S.bind_call(CLASS_OF.bind_call(error))
+      # The class of +error+ as Ruby writes it, its address included, which is
+      # also what Ruby answers for the message of one raised with none.
+      def self.class_text_of(error)
+        TO_S.bind_call(CLASS_OF.bind_call(error))
       end
 
       # The reason +name+ is unreachable through +exposure+, or +nil+ when

@@ -15,7 +15,7 @@ module Kobako
 
       def self.class_name_of: (Exception error) -> String
 
-      def self.default_message?: (Exception error, String message) -> bool
+      def self.class_text_of: (Exception error) -> String
 
       def self.refusal: (Kobako::Transport::Exposure exposure, Symbol name) -> String?
 

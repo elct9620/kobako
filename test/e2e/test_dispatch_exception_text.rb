@@ -67,6 +67,20 @@ class TestE2EDispatchExceptionText < Minitest::Test
   end
 
   # @behavior T-467
+  def test_a_message_naming_its_unnamed_class_says_the_nearest_named_one
+    wraps_its_own = Class.new(IOError) { def message = "wrapped #{super}" }
+    unnamed = Class.new(IOError)
+    raised = [
+      raised_by { raise wraps_its_own },
+      raised_by { raise unnamed, "a #{unnamed} of é".encode(Encoding::UTF_16LE) }
+    ]
+
+    assert_equal ["IOError: wrapped IOError", "IOError: a IOError of é"], raised,
+                 "a service's exception whose message names its own class, one Ruby writes by its address, must " \
+                 "reach the host with the nearest named class in its place, whatever the message's encoding"
+  end
+
+  # @behavior T-467
   def test_an_argument_error_without_a_name_or_message_arrives_as_the_named_class
     unnamed = Class.new(ArgumentError)
 

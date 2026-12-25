@@ -108,11 +108,11 @@ module Kobako
 
         # What +error+ says, in UTF-8 before anything is joined to it, or nil
         # where a Service's own #message raises: its class is then all there
-        # is to report, as Ruby prints one it cannot ask. An error raised with
-        # no message says +name+, its class as the guest is told it.
+        # is to report, as Ruby prints one it cannot ask. Wherever it says its
+        # class, as one raised with no message does alone, it says +name+, the
+        # class as the guest is told it.
         def message_of(error, name)
-          message = error.message.to_s
-          Reflection.default_message?(error, message) ? name : to_utf8(message)
+          to_utf8(error.message.to_s).gsub(to_utf8(Reflection.class_text_of(error))) { name }
         rescue StandardError
           nil
         end
