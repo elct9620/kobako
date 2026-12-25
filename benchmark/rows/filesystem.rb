@@ -27,8 +27,9 @@ reads = ->(path) { code_mode.call("20.times { File.read(#{path.inspect}) }") }
     step: reads.call("/data/file.bin"), minus: empty, per: 20
   )
 
-  # The content is built in both steps, so only the writes are measured.
-  content = "data = \"x\" * #{bytes}"
+  # The content is built in both steps and answered by neither, so only the
+  # writes are measured.
+  content = "data = \"x\" * #{bytes}; nil"
   Kobako::Bench.row(
     id: "micro/file-write-tmpfs-#{size}-k20", title: "Writing a #{shown} file to a Tmpfs", unit: "time per write",
     sandbox: mounted.call(-> { Kobako::Filesystem::Tmpfs.new }, access: :read_write),
