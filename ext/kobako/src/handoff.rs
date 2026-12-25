@@ -613,9 +613,7 @@ impl GuestThread {
         }));
     }
 
-    /// A guest thread for a run that starts under another, which keeps a
-    /// thread until this one returns: `None` where every thread carries a
-    /// run, as waiting for one would never end.
+    /// A guest thread free now, `None` where every thread carries a run.
     pub(crate) fn take() -> Option<Self> {
         with_guest_threads(GuestThreads::take)
     }
