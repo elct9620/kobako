@@ -33,8 +33,12 @@ class TestE2EFileStatIno < Minitest::Test
 
   # A directory listing +a+ and +gone+, where +gone+ went before a stat after
   # the listing reaches it, as an entry another writer moves away does.
+  # It names each entry by the number in +inos+, or none for 0.
   class VanishesAfterListing
-    def initialize = @asked = Hash.new(0)
+    def initialize(inos)
+      @inos = inos
+      @asked = Hash.new(0)
+    end
 
     def open(_path, _flags) = StringIO.new(+"")
 
@@ -44,9 +48,12 @@ class TestE2EFileStatIno < Minitest::Test
       @asked[path] += 1
       raise Errno::ENOENT, path if path == "gone" && @asked[path] > 1
 
-      Stat.new(directory: path.empty?, size: 0, dev: 7, ino: { "" => 1, "a" => 2 }.fetch(path, 3))
+      Stat.new(directory: path.empty?, size: 0, dev: 7, ino: @inos.fetch(path))
     end
   end
+
+  NAMING = { "" => 1, "a" => 2, "gone" => 3 }.freeze
+  NAMELESS = { "" => 1, "a" => 0, "gone" => 0 }.freeze
 
   def setup
     super
@@ -121,14 +128,24 @@ class TestE2EFileStatIno < Minitest::Test
                  "File.identical? of a Ruby Filesystem's file reporting inode number 0 and itself must answer false"
   end
 
+  CHILDREN = 'begin; Dir.children("/m"); rescue SystemCallError => e; e.class.to_s; end'
+  GLOB = 'begin; Dir.glob("/m/*"); rescue SystemCallError => e; e.class.to_s; end'
+
+  # What the listing +script+ makes reads of a directory whose last entry goes
+  # once it is listed.
+  def listed_past_a_gone_entry(script, profile, inos)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:).mount("/m", VanishesAfterListing.new(inos))
+                   .eval(script).value
+  end
+
   # @behavior RT-429
-  def test_a_hermetic_listing_answers_an_entry_gone_since_as_a_permissive_one_does
-    children = %i[hermetic permissive].map do |profile|
-      Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:).mount("/m", VanishesAfterListing.new)
-                     .eval('begin; Dir.children("/m"); rescue SystemCallError => e; e.class.to_s; end').value
+  def test_a_listing_goes_on_past_an_entry_gone_since
+    answers = %i[hermetic permissive].product([NAMING, NAMELESS]).map do |profile, inos|
+      [CHILDREN, GLOB].map { |script| listed_past_a_gone_entry(script, profile, inos) }
     end
-    assert_equal ["Errno::ENOENT"] * 2, children,
-                 "Dir.children of a directory whose last entry went after the listing named it must raise " \
-                 "Errno::ENOENT through a hermetic guest, as through a permissive one"
+
+    assert_equal [[%w[a gone], %w[/m/a /m/gone]]] * 4, answers,
+                 "Dir.children and Dir.glob of a directory whose last entry went after the listing named it must " \
+                 "read every name on either profile, whether or not the Filesystem names inode numbers"
   end
 end

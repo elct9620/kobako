@@ -7,13 +7,14 @@
 
 use std::collections::VecDeque;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::ptr;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kobako_runtime::Errno;
 use kobako_runtime::filesystem::{FileType, Iattr, Kstat, SetTime};
 use kobako_runtime::security::WalkGuard;
-use kobako_runtime::vfs::{self, DirContext, DirEmit, File, OpenHow, Whence};
+use kobako_runtime::vfs::{self, DirContext, DirEmit, File, Identity, OpenHow, Whence};
 
 use wasmtime::component::Resource;
 
@@ -66,7 +67,28 @@ pub(crate) fn start_at<'a, F: Deref<Target = File>>(
 
 /// The entries of a directory as `read-directory` found them, `.` and `..`
 /// left out, as `filesystem.wit` omits them.
-pub struct DirectoryEntryStream(VecDeque<DirectoryEntry>);
+pub struct DirectoryEntryStream {
+    dir: Weak<Mutex<File>>,
+    entries: VecDeque<(DirectoryEntry, Option<Identity>)>,
+}
+
+/// The entry a listing handed last, with the identity it was listed under.
+/// `directory-entry` carries no inode number, where `getdents64` hands `d_ino`
+/// beside the name, so wasi-libc asks `metadata-hash-at` of each name as it
+/// reads it. Answered from here, a name gone meanwhile fails no listing.
+pub(crate) struct ListedEntry {
+    /// Weak, so the directory still closes with its last handle.
+    dir: Weak<Mutex<File>>,
+    name: String,
+    identity: Option<Identity>,
+}
+
+impl ListedEntry {
+    /// Whether this is what `path` names in the directory `dir`.
+    fn is_at(&self, dir: &SharedFile, path: &str) -> bool {
+        self.name == path && ptr::eq(self.dir.as_ptr(), Arc::as_ptr(dir))
+    }
+}
 
 /// Where a walk from a descriptor starts, judged anew each time it is made.
 type StartAt<'a> = &'a dyn Fn() -> Result<vfs::Path, Errno>;
@@ -210,7 +232,7 @@ fn to_open_how(path_flags: PathFlags, open_flags: OpenFlags, flags: DescriptorFl
 /// The entries of `dir` from its start, `.` and `..` left out, as
 /// `read-directory` starts a listing anew each time; a directory already at
 /// its start needs no seek, as `getdents` asks none.
-fn list(dir: &mut File) -> Result<VecDeque<DirectoryEntry>, Errno> {
+fn list(dir: &mut File) -> Result<VecDeque<(DirectoryEntry, Option<Identity>)>, Errno> {
     if dir.pos() != 0 {
         dir.llseek(0, Whence::Set)?;
     }
@@ -222,10 +244,11 @@ fn list(dir: &mut File) -> Result<VecDeque<DirectoryEntry>, Errno> {
             return false;
         }
         if emit.name != "." && emit.name != ".." {
-            entries.push_back(DirectoryEntry {
+            let entry = DirectoryEntry {
                 type_: to_descriptor_type(emit.file_type),
                 name: emit.name.to_string(),
-            });
+            };
+            entries.push_back((entry, emit.identity));
         }
         true
     };
@@ -415,7 +438,9 @@ impl types::HostDescriptor for Invocation {
     ) -> Result<Resource<DirectoryEntryStream>, FsError> {
         let fd = self.wasi().table().reserve_file()?;
         let entries = self.on_file(&this, |_, dir| list(dir))?;
-        Ok(self.table_mut().install(fd, DirectoryEntryStream(entries)))
+        let dir = Arc::downgrade(&self.descriptor(&this)?);
+        let stream = DirectoryEntryStream { dir, entries };
+        Ok(self.table_mut().install(fd, stream))
     }
 
     fn sync_data(&mut self, this: Resource<Descriptor>) -> Result<(), FsError> {
@@ -586,6 +611,8 @@ impl types::HostDescriptor for Invocation {
         Ok(identity(this)? == identity(other)?)
     }
 
+    /// The entry a listing handed last answers from what it was listed under,
+    /// once, as `getdents64` hands `d_ino`; anything else is walked to.
     fn metadata_hash_at(
         &mut self,
         this: Resource<Descriptor>,
@@ -593,6 +620,16 @@ impl types::HostDescriptor for Invocation {
         path: String,
     ) -> Result<MetadataHashValue, FsError> {
         let follow = path_flags.contains(PathFlags::SYMLINK_FOLLOW);
+        let dir = self.descriptor(&this)?;
+        if let Some(listed) = self.wasi_mut().take_last_listed()
+            && !follow
+            && listed.is_at(&dir, &path)
+        {
+            return Ok(MetadataHashValue {
+                lower: vfs::ino_of(self.wasi().cred(), listed.identity)?,
+                upper: 0,
+            });
+        }
         self.walk(&this, |host, start| {
             let stat = vfs::vfs_fstatat(host.wasi().cred(), &start, &path, follow)?;
             host.to_metadata_hash(stat)
@@ -618,7 +655,17 @@ impl types::HostDirectoryEntryStream for Invocation {
         &mut self,
         this: Resource<DirectoryEntryStream>,
     ) -> Result<Option<DirectoryEntry>, FsError> {
-        Ok(self.table_mut().get_mut(&this)?.0.pop_front())
+        let stream = self.table_mut().get_mut(&this)?;
+        let Some((entry, identity)) = stream.entries.pop_front() else {
+            return Ok(None);
+        };
+        let listed = ListedEntry {
+            dir: stream.dir.clone(),
+            name: entry.name.clone(),
+            identity,
+        };
+        self.wasi_mut().set_last_listed(listed);
+        Ok(Some(entry))
     }
 
     fn drop(&mut self, handle: Resource<DirectoryEntryStream>) -> wasmtime::Result<()> {

@@ -544,6 +544,102 @@ fn a_directory_listing_takes_an_open_file() {
     );
 }
 
+/// Whether `metadata-hash-at` answers a hash, asked twice of `path` with
+/// `flags`, in the root or else in `dir`, once a listing of the root handed
+/// `file.txt` last and the file was removed.
+fn hashes_once_a_listed_file_is_removed(
+    in_root: bool,
+    flags: PathFlags,
+    path: &str,
+) -> [Result<(), ErrorCode>; 2] {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let root = guest.root();
+    let asked = if in_root {
+        root
+    } else {
+        guest.open_dir().expect("dir must open")
+    };
+    let stream = guest
+        .host()
+        .read_directory(root.handle())
+        .into_answer()
+        .expect("read-directory must answer the guest")
+        .expect("the root must list");
+    while guest
+        .host()
+        .read_directory_entry(again(&stream))
+        .into_answer()
+        .expect("read-directory-entry must answer the guest")
+        .expect("the listing must go on")
+        .expect("the root must list file.txt")
+        .name
+        != "file.txt"
+    {}
+    guest
+        .unlink_file_at(root, "file.txt")
+        .expect("file.txt must be removed");
+    [(); 2].map(|()| {
+        guest
+            .host()
+            .metadata_hash_at(asked.handle(), flags, path.to_owned())
+            .into_answer()
+            .expect("metadata-hash-at must answer the guest")
+            .map(drop)
+    })
+}
+
+// @behavior RT-467
+#[test]
+fn a_listed_entrys_metadata_hash_comes_from_the_listing_once() {
+    let gone = Err(ErrorCode::NoEntry);
+    assert_eq!(
+        [
+            hashes_once_a_listed_file_is_removed(true, PathFlags::empty(), "file.txt"),
+            hashes_once_a_listed_file_is_removed(true, PathFlags::SYMLINK_FOLLOW, "file.txt"),
+            hashes_once_a_listed_file_is_removed(true, PathFlags::empty(), "other.txt"),
+            hashes_once_a_listed_file_is_removed(false, PathFlags::empty(), "file.txt"),
+        ],
+        [[Ok(()), gone], [gone; 2], [gone; 2], [gone; 2]],
+        "metadata-hash-at of the name read-directory-entry just handed, removed since, must \
+         answer once from the listing and no-entry after; following links, another name, and \
+         another directory must answer no-entry at once"
+    );
+}
+
+// @behavior RT-429
+#[test]
+fn a_listed_entrys_metadata_hash_is_the_one_a_walk_answers() {
+    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let root = guest.root();
+    let stream = guest
+        .host()
+        .read_directory(root.handle())
+        .into_answer()
+        .expect("read-directory must answer the guest")
+        .expect("the root must list");
+    let name = guest
+        .host()
+        .read_directory_entry(again(&stream))
+        .into_answer()
+        .expect("read-directory-entry must answer the guest")
+        .expect("the listing must go on")
+        .expect("the root must list an entry")
+        .name;
+    let [listed, walked] = [(); 2].map(|()| {
+        guest
+            .host()
+            .metadata_hash_at(root.handle(), PathFlags::empty(), name.clone())
+            .into_answer()
+            .expect("metadata-hash-at must answer the guest")
+            .map(|hash| (hash.lower, hash.upper))
+    });
+    assert_eq!(
+        listed, walked,
+        "metadata-hash-at of an entry just listed must answer the hash a walk to it answers, \
+         so a guest tells the entry apart by one number"
+    );
+}
+
 // @behavior RT-118
 #[test]
 fn a_directory_moved_back_to_its_path_is_reached_through_its_descriptor_again() {

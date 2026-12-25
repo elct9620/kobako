@@ -14,6 +14,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use crate::ambient::{self, Clocks};
 use crate::config::Config;
 use crate::preview2;
+use crate::preview2::filesystem::ListedEntry;
 use crate::preview2::io::{InputStream, OutputStream, SharedFile, Stream};
 use kobako_runtime::error::{InvokeError, Trap};
 use kobako_runtime::snapshot::Capture;
@@ -134,6 +135,9 @@ pub(crate) struct Wasi {
     walk_guard: WalkGuard,
     inherited: InheritedFiles,
     table: preview2::Table,
+    /// The entry a listing handed the guest last, until a metadata hash is
+    /// asked.
+    last_listed: Option<ListedEntry>,
     /// The network namespace the Invocation's Grants make, as a task reaches
     /// its own through `nsproxy->net_ns`, where every socket, lookup, and
     /// request is made; none without an egress Grant.
@@ -301,6 +305,7 @@ impl Wasi {
             walk_guard,
             inherited,
             table,
+            last_listed: None,
             net_ns: None,
             open_connections: OpenConnections::new(None),
             connection_budget: ConnectionBudget::new(None),
@@ -332,6 +337,15 @@ impl Wasi {
 
     pub(crate) fn table_mut(&mut self) -> &mut preview2::Table {
         &mut self.table
+    }
+
+    pub(crate) fn set_last_listed(&mut self, listed: ListedEntry) {
+        self.last_listed = Some(listed);
+    }
+
+    /// The entry a listing handed last, given up as it is read.
+    pub(crate) fn take_last_listed(&mut self) -> Option<ListedEntry> {
+        self.last_listed.take()
     }
 
     /// The network namespace the Invocation's Grants make; none without an
