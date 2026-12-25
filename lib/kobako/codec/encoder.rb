@@ -4,6 +4,7 @@ require "msgpack"
 
 require_relative "error"
 require_relative "ext_types"
+require_relative "handle_walk"
 
 module Kobako
   module Codec
@@ -12,13 +13,17 @@ module Kobako
       # does not reach: an integer outside i64..u64 (+RangeError+) and any
       # packer-internal +NoMethodError+. A String the packer cannot convert to
       # UTF-8 is named without Ruby's message, which spells its bytes: a guest
-      # may read the refusal of a value it was never given.
+      # may read the refusal of a value it was never given. One beside an object
+      # with no wire form leaves the whole value with none, whichever of the two
+      # is met first.
       def self.encode(value)
         assert_encodable(value, 0)
         FACTORY.dump(value)
       rescue ::RangeError, ::NoMethodError => e
         raise UnsupportedTypeError, e.message
       rescue ::EncodingError
+        raise UnsupportedTypeError, "value has no wire representation" unless HandleWalk.representable?(value)
+
         raise InvalidEncodingError, "String cannot be converted to UTF-8"
       end
 

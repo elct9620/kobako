@@ -496,3 +496,16 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a service answering a Symbol whose name is in UTF-16 |
 | When | guest code reads the name |
 | Then | it reads the same characters in UTF-8 |
+
+## `CD-059` A service answer holding a host object crosses as a Handle whatever its Strings hold
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-056` |
+| relates | `T-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service answering a list of a host object and a String that cannot be converted, in either order |
+| When | guest code calls it |
+| Then | the answer is a Capability Handle, as the list beside a String that converts is. None of the String crosses |

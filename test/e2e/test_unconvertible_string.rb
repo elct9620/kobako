@@ -30,6 +30,16 @@ class TestE2EUnconvertibleString < Minitest::Test
                  "the host's own wording, spelling none of its bytes"
   end
 
+  # @behavior CD-059
+  def test_a_service_answer_holding_a_host_object_crosses_as_a_handle
+    object = Object.new
+    [[object, "text"], [object, UNCONVERTIBLE], ["s3cr3t\xFF", object]].each do |answer|
+      assert_equal "Kobako::Handle", eval_with(->(&_) { answer }, "Probe::Hold.call.class.to_s"),
+                   "a service answering a list of a host object and a String must reach the guest as one Handle, " \
+                   "whether or not the String converts to UTF-8 (#{answer.map(&:class)})"
+    end
+  end
+
   # @behavior CD-057
   def test_a_run_argument_raises_argument_error
     [UNCONVERTIBLE, "\xFF"].each do |argument|
@@ -63,9 +73,11 @@ class TestE2EUnconvertibleString < Minitest::Test
     sandbox
   end
 
-  def message_read_from(service)
+  def message_read_from(service) = eval_with(service, READ_MESSAGE)
+
+  def eval_with(service, script)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Probe::Hold", service)
-    sandbox.eval(READ_MESSAGE).value
+    sandbox.eval(script).value
   end
 end
