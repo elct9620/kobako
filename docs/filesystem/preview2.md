@@ -58,6 +58,7 @@ Baselines put the newest WASI contract above each layer's reference. Where WASI 
 | a file error naming a connected socket | EIO | EISCONN | WIT names no EISCONN for a file |
 | a write taking none of its bytes | EIO | a short count | a stream write answers no count |
 | a socket read or write the peer reset | EIO | ECONNRESET | wasi-libc reads a stream's failure as a file's |
+| `pwrite` on a file opened to append | writes at the offset | appends, against POSIX | WIT's `write` takes an offset |
 | positioned call or advice on a stream | EINVAL, EBADF | ESPIPE | wasi-libc |
 | wait to write a file open only to read | EBADF | ready | wasi-libc's `poll` |
 | wait to read a stream open only to write | ENOTSUP | no event | wasi-libc's `poll` |

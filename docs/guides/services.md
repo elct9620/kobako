@@ -99,6 +99,18 @@ The guest cannot go on after such a raise. The run raises it again when it is
 outside `StandardError` and the service lets it go, and `Kobako::TrapError`
 otherwise.
 
+### Block Differences
+
+A block's arguments cross as a list, and what it raises arrives as a
+`StandardError`. Two things a plain method does therefore differ.
+
+| The service writes | A plain Ruby block | A guest block |
+|---|---|---|
+| `yield(1, k: 2)` | takes `k:` as a keyword | takes `{ k: 2 }` as its last argument |
+| `yield` under a bare `rescue` | `exit` passes it by | `exit` stops there as a `BlockError`, and the script goes on |
+
+Raise a `BlockError` again to let a guest's `exit` end its run.
+
 ### Block Fiber
 
 A block runs only on the `Fiber` that called the service. The guest's open call
