@@ -214,7 +214,7 @@ The file is made with the socket, as Linux's `socket()` installs one before any 
 | the peer resets it with bytes unread | reads them first, then answers the reset, as `tcp_reset` leaves them |
 | its last view drops with bytes queued | sends them, then its FIN, as `__tcp_close` does |
 | its last view drops with bytes unread | resets the connection |
-| the Invocation ends | aborts, as `tcp_abort` does: a waiter wakes with ECONNABORTED |
+| the Invocation ends | closes as its last view's drop does, and a waiter wakes with ECONNABORTED |
 
 ## Socket Options
 

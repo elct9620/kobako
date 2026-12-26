@@ -176,7 +176,7 @@ kobako adds no failure of its own and keeps no `Thread` off the scheduler.
 | 3.3 | a crash as a `Thread` starts, seen rarely |
 | 3.4 | a crash or a process stopped for good, seen rarely |
 | 4.0.0 to 4.0.10 | a crash as the process ends |
-| the development version after 4.0 | none seen |
+| 4.1.0 | none seen |
 
 On Ruby 4.0 the crash comes after every run answered. A process that ends
 through `exit!` showed none.

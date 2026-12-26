@@ -322,7 +322,7 @@ The order keeps threads from waiting on each other; a lifecycle keeps every wait
 | a waiter leaving a `RwSemaphore`'s queue | its place | passing the handoff to whoever still waits, as `rwsem_del_waiter` |
 | a walk holding a dentry in lookup | the lookup | `lookup_done` on drop, as Linux's `d_lookup_done` |
 | a `SeqLock` write | the write | ending its count on drop, as `write_sequnlock` |
-| the `Namespace` | every TCP socket left | aborting it, as `tcp_abort` |
+| the `Namespace` | every TCP socket left | closing it, a waiter waking with ECONNABORTED |
 | an exchange or a lookup | its future | cancelling it |
 | the reactor | every socket, host pipe, and timer it watches | aborting each from a guard as its thread stops |
 | a host pipe's read end the guest closes | its Windows thread's blocking read | cancelling the read, holding no lock, until the thread ends |
@@ -342,7 +342,7 @@ An Invocation ends what it holds as its Store drops, then the Frontend lets the 
 +------------------+
 ```
 
-- (a) Every open file, socket, exchange, and lookup goes, cancelling its future, and the `Namespace` aborts the TCP sockets left. Their order is free: only the guest polls a request, so nothing dials while the Store drops.
+- (a) Every open file, socket, exchange, and lookup goes, cancelling its future, and the `Namespace` closes the TCP sockets left. One still sending goes on without the Invocation, on the reactor. Their order is free: only the guest polls a request, so nothing dials while the Store drops.
 - (b) The Frontend holds the Ruby objects the run pinned until the Store is gone, so a Ruby Filesystem's `close` still reaches its Mount.
 
 ### Abnormal Exits

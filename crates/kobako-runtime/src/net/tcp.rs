@@ -2242,6 +2242,29 @@ mod tests {
         );
     }
 
+    // @behavior NW-022
+    #[test]
+    fn a_socket_still_sending_past_its_invocation_keeps_its_place() {
+        let process = OpenConnections::new(Some(1));
+        let is_full = || try_charge_each(vec![process.clone()]).is_none();
+        let (sock, mut file, mut peer) = connected_socket();
+        fill(&mut file);
+        let mut state = sock.state();
+        state.write_queue.push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
+        state.inet.charge = try_charge_each(vec![process.clone()]).map(Arc::new);
+        drop(state);
+        sock.exit_within(&OpenConnections::new(None));
+        let held = is_full();
+        read_out(&mut peer);
+        let given_back = crate::sched::testing::holds_within_max_wait(|| !is_full());
+        assert_eq!(
+            (held, given_back),
+            (true, true),
+            "a connection still sending as its Invocation ends must count against the process's \
+             open connection limit until its peer read every byte, then give its place back"
+        );
+    }
+
     // @behavior RT-379
     #[test]
     fn a_released_socket_the_peer_sends_to_resets_and_lets_go() {
