@@ -79,6 +79,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_gvl_turns*.rb`
 - `test/e2e/sandbox/test_idle_guest_threads.rb`
 - `test/e2e/sandbox/test_guest_thread*.rb`
+- `test/e2e/sandbox/test_run_at_exit.rb`
 - `test/e2e/sandbox/test_max_guest_threads.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_wait.rb`
 - `test/e2e/sandbox/test_fiber_scheduler_descriptors.rb`
@@ -3421,3 +3422,42 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber scheduler, another Thread's fork under way, and a host with no descriptor free |
 | When | a Fiber runs a Sandbox keeping the GVL, and another Fiber of that Thread lets the fork go on |
 | Then | the fork goes on. The run answers, or raises `Kobako::TrapError` naming the host's refusal, and never keeps the other Fiber from running |
+
+## `S-336` A run at exit raises behind the main Thread's Fibers
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-285` |
+| relates | `S-330`, `S-331` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an exiting process, every guest thread kept by a suspended Fiber of its main Thread |
+| When | another Thread's `ensure` starts a run, and a finalizer then resumes those Fibers |
+| Then | the run raises `Kobako::TrapError` saying no guest thread is free. Each Fiber's run answers, and the process exits cleanly |
+
+## `S-337` A run at exit raises behind the main Thread's fork
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-249` |
+| relates | `S-334`, `S-336` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an exiting process, a `_fork` hook having suspended the main Thread's Fiber that forks |
+| When | another Thread's `ensure` starts a run |
+| Then | it raises `Kobako::TrapError`, as that fork goes on only once every other Thread ended. The process exits |
+
+## `S-338` A run at exit waits for a guest thread that comes free
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-285` |
+| relates | `S-330`, `S-336` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an exiting process, a guest thread kept by a run going on, or by a Fiber whose Thread then ends |
+| When | another Thread's `ensure` starts a run that waits for it |
+| Then | the run answers, and the process exits |

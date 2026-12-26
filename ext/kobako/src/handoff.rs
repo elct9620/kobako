@@ -324,7 +324,7 @@ impl Mailboxes {
             self.parked.store(false, Ordering::SeqCst);
             return Ok(Some(message));
         }
-        let outcome = self.caller.wait();
+        let outcome = self.caller.wait(None);
         self.parked.store(false, Ordering::SeqCst);
         outcome.map(|()| self.to_caller.try_take())
     }
@@ -694,14 +694,14 @@ pub(crate) struct QueuedRun {
 }
 
 impl QueuedRun {
-    /// The thread handed to the run, the caller sleeping until there is one
-    /// or Ruby wakes it. `None` where Ruby woke it first, and `Err` with what
-    /// Ruby raised into the sleep.
-    pub(crate) fn wait(&self) -> Result<Option<GuestThread>, MagnusError> {
+    /// The thread handed to the run, the caller sleeping until there is one,
+    /// `until` passes, or Ruby wakes it. `None` where either came first, and
+    /// `Err` with what Ruby raised into the sleep.
+    pub(crate) fn wait(&self, until: Option<Instant>) -> Result<Option<GuestThread>, MagnusError> {
         if let Some(guest) = self.take_handed() {
             return Ok(Some(guest));
         }
-        self.caller.wait()?;
+        self.caller.wait(until)?;
         Ok(self.take_handed())
     }
 

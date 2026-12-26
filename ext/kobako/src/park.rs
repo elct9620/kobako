@@ -59,16 +59,16 @@ impl RubyParker {
         Self::Own(sched::own_parker())
     }
 
-    /// Sleep the `Thread` until `unpark`, or until Ruby wakes it, answering what
-    /// Ruby raised into the wait. A run that already holds what ends it is
-    /// interrupted first, so its waits end.
-    fn wait(&self) -> Result<(), MagnusError> {
+    /// Sleep the `Thread` until `unpark`, until `until` passes, or until Ruby
+    /// wakes it, answering what Ruby raised into the wait. A run that already
+    /// holds what ends it is interrupted first, so its waits end.
+    fn wait(&self, until: Option<Instant>) -> Result<(), MagnusError> {
         run::interrupt_if_pending(&Task::current());
         match self {
             #[cfg(unix)]
-            Self::Pipe(pipe) => pipe.wait(None).map(drop),
+            Self::Pipe(pipe) => pipe.wait(until).map(drop),
             Self::Own(parker) => {
-                gvl::without_gvl(None, parker.as_ref(), true, || parker.park(None))
+                gvl::without_gvl(None, parker.as_ref(), true, || parker.park(until))
             }
         }
     }
@@ -101,16 +101,16 @@ impl RunParker {
         Ok(Self(Mutex::new(Some(Arc::new(parker)))))
     }
 
-    /// Sleep the calling `Thread` until `unpark`, or until Ruby wakes it,
-    /// answering what Ruby raised into the wait. The run's caller alone waits,
-    /// and never once it left.
-    pub(crate) fn wait(&self) -> Result<(), MagnusError> {
+    /// Sleep the calling `Thread` until `unpark`, until `until` passes, or until
+    /// Ruby wakes it, answering what Ruby raised into the wait. The run's caller
+    /// alone waits, and never once it left.
+    pub(crate) fn wait(&self, until: Option<Instant>) -> Result<(), MagnusError> {
         let parker = self.lock().as_ref().map(Arc::as_ptr);
         parker.map_or(Ok(()), |parker| {
             // SAFETY: the parker lives until `leave`, which the run's caller
             // reaches only once this wait returned, and the collector only
             // once this wait never will.
-            unsafe { &*parker }.wait()
+            unsafe { &*parker }.wait(until)
         })
     }
 

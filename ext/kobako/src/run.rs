@@ -21,12 +21,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::Task;
 use magnus::rb_sys::{AsRawId, AsRawValue, FromRawValue};
 use magnus::value::{BoxValue, ReprValue};
-use magnus::{Error as MagnusError, Integer, Object, RArray, Ruby, Value};
+use magnus::{Error as MagnusError, Integer, Object, RArray, Ruby, Thread, Value};
 
 use super::errors;
 use super::gvl;
@@ -388,13 +389,21 @@ impl Run {
     /// whether still waiting or entered as the interrupt came. A run a trap
     /// handler starts meanwhile enters with this one and ends first, so this
     /// one is still in progress once the handler returns. A fork whose `Thread`
-    /// ended never returns, so it is let go first.
+    /// ended never returns, so it is let go first, and one left on the exiting
+    /// main `Thread` refuses the run.
     pub(super) fn wait_for_forks(&self, ruby: &Ruby) -> Result<(), MagnusError> {
         if self.waits_for_forks() {
             reap_orphans(ruby)?;
         }
         while self.waits_for_forks() {
-            self.activation.parker.wait()?;
+            let look = next_look(ruby)?;
+            if look.is_some() && is_forking(main_thread(ruby)?) {
+                return Err(errors::trap_err(
+                    ruby,
+                    "a run cannot wait for a fork as the process exits",
+                ));
+            }
+            self.activation.parker.wait(look)?;
             gvl::keep_held_jump(|| ruby.thread_check_ints())?;
         }
         Ok(())
@@ -451,19 +460,28 @@ pub(super) fn is_fork_under_way() -> bool {
     with_runs(|runs| !runs.forking_callers.is_empty())
 }
 
+/// Whether a fork `thread` makes is under way.
+fn is_forking(thread: Thread) -> bool {
+    let thread = number_of(thread.as_raw());
+    with_runs(|runs| {
+        let mut forking_callers = runs.forking_callers.iter().flatten();
+        forking_callers.any(|forking| Some(forking.thread.0) == thread)
+    })
+}
+
 /// End each run and fork whose `Thread` ended with its `Fiber` suspended in
 /// it, a run still queued for a guest thread or waiting for a fork included.
 /// Ruby resumes no `Fiber` on another `Thread`, so its caller never comes
 /// back, and what it holds need not wait for the collector.
 ///
-/// The calling `Thread` is living whatever Ruby lists: as a process exits,
-/// Ruby runs the finalizers left on its main `Thread` once it counts that one
-/// ended.
+/// The main `Thread` is living whatever Ruby lists: as a process exits, Ruby
+/// counts it ended first and runs the finalizers left on it last, and one may
+/// resume its `Fiber`s.
 pub(super) fn reap_orphans(ruby: &Ruby) -> Result<(), MagnusError> {
     let threads: RArray = ruby.class_thread().funcall("list", ())?;
     let living: HashSet<u64> = threads
         .into_iter()
-        .chain([ruby.thread_current().as_value()])
+        .chain([main_thread(ruby)?.as_value()])
         .filter_map(|thread| number_of(thread.as_raw()))
         .collect();
     let has_ended = |caller: CallerId| !living.contains(&caller.thread.0);
@@ -494,6 +512,80 @@ pub(super) fn reap_orphans(ruby: &Ruby) -> Result<(), MagnusError> {
     }
     wake(entered);
     Ok(())
+}
+
+/// The process's main `Thread`.
+fn main_thread(ruby: &Ruby) -> Result<Thread, MagnusError> {
+    ruby.class_thread().funcall("main", ())
+}
+
+/// Whether the process is exiting: Ruby counts the main `Thread` ended while it
+/// waits for the others. The main one's `Fiber`s then go on only from a
+/// finalizer, past every other `Thread`'s end, so nothing may wait for them.
+fn is_exiting(ruby: &Ruby) -> Result<bool, MagnusError> {
+    let is_alive: bool = main_thread(ruby)?.funcall("alive?", ())?;
+    Ok(!is_alive)
+}
+
+/// How long a run waits as the process exits before it looks again for what a
+/// `Thread` that ended left behind, as CRuby's `rb_thread_terminate_all` looks
+/// again for the `Thread`s it waits for.
+const EXIT_LOOK: Duration = Duration::from_secs(1);
+
+/// When a run about to wait is to look again: never before the process is
+/// exiting, as another run or Ruby's collector ends the runs of a `Thread` that
+/// ended by then. Neither may come while the process exits, so the wait ends
+/// them itself.
+fn next_look(ruby: &Ruby) -> Result<Option<Instant>, MagnusError> {
+    if !is_exiting(ruby)? {
+        return Ok(None);
+    }
+    reap_orphans(ruby)?;
+    Ok(Some(Instant::now() + EXIT_LOOK))
+}
+
+/// When a run queued for a guest thread is to look again, as `next_look` says.
+/// It raises where the exiting main `Thread` keeps every guest thread, or is
+/// handed the next ones, as waiting for one would keep the process from exiting.
+pub(super) fn next_look_for_guest(ruby: &Ruby) -> Result<Option<Instant>, MagnusError> {
+    let look = next_look(ruby)?;
+    if look.is_some() && guest_threads_kept_by(main_thread(ruby)?) >= GuestThread::max() {
+        return Err(errors::trap_err(
+            ruby,
+            "no guest thread is free as the process exits",
+        ));
+    }
+    Ok(look)
+}
+
+/// How many guest threads the runs of `thread` keep, counting one for each run
+/// queued, which is handed the next.
+fn guest_threads_kept_by(thread: Thread) -> usize {
+    let Some(thread) = number_of(thread.as_raw()).map(ThreadId) else {
+        return 0;
+    };
+    let (states, queued) = with_runs(|runs| {
+        let states: Vec<_> = runs
+            .by_fiber
+            .values()
+            .chain(runs.fork_waiters.values())
+            .filter(|state| state.caller.thread == thread)
+            .cloned()
+            .collect();
+        let queued = runs
+            .queued_runs
+            .iter()
+            .filter(|(caller, _)| caller.thread == thread)
+            .count();
+        (states, queued)
+    });
+    // A guest block enters its run again, which takes no thread more.
+    let started: HashSet<_> = states
+        .iter()
+        .flat_map(|state| lock(&state.activations).clone())
+        .map(|activation| Arc::as_ptr(&activation))
+        .collect();
+    started.len() + queued
 }
 
 /// Start an outermost run of `caller`'s. Unless a `Fiber` scheduler takes its
