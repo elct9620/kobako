@@ -33,10 +33,10 @@ module Kobako
       # A class as Ruby writes it, whatever the class answers for itself.
       TO_S = Module.instance_method(:to_s)
 
-      # The address Ruby writes an object by, as in +#<Object:0x…>+. Ruby pads
-      # one to sixteen digits, so a guest's own object keeps the shorter one
-      # mruby writes.
-      OBJECT_ADDRESS = /:0x\h{16}(?=[ >])/
+      # The address Ruby writes an object by, as in +#<Object:0x…>+, whatever
+      # follows it. Ruby pads one to sixteen digits, so a guest's own object
+      # keeps the shorter one mruby writes.
+      OBJECT_ADDRESS = /:0x\h{16}(?!\h)/
       private_constant :OBJECT_ADDRESS
 
       # The name of +error+'s class, or of the nearest class above it that has

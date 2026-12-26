@@ -1268,4 +1268,4 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | --- | --- |
 | Given | a Service raising an exception whose message holds an object Ruby writes by its address, as a `KeyError` does |
 | When | the guest calls it and reads the failure |
-| Then | the message names the object's class without the address, which would tell a guest where the host keeps its memory |
+| Then | the message names the object's class without the address, whatever follows it. An address would tell a guest where the host keeps its memory |

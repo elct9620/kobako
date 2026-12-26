@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "pp"
 
 # E2E — the text of an exception a service raises, which Ruby lets be in any
 # encoding, or not be there to ask for.
@@ -101,6 +102,23 @@ class TestE2EDispatchExceptionText < Minitest::Test
     assert_equal ["KeyError: key not found: #<Object>", "IOError: bad #<#<Class>>", "bad #<Class:#<Object>>"], raised,
                  "a service's exception whose message holds an object Ruby writes by its address must reach the " \
                  "guest with the object's class and no address"
+  end
+
+  # An object +pp+ prints over several lines, its address ending the first.
+  class Printed
+    def initialize = @parts = Array.new(9) { "a part of it" }
+  end
+
+  # @behavior T-468
+  def test_an_address_leaves_a_message_whatever_follows_it
+    texts = [PP.pp(Printed.new, +"", 79), ObjectSpace::WeakMap.new.tap { |map| map["key"] = Printed }.inspect]
+    raised = texts.map { |text| raised_by { raise IOError, text } }
+
+    assert_equal [true, true], texts.map { |text| text.match?(/0x\h{16}[\n:]/) },
+                 "pp and ObjectSpace::WeakMap#inspect must write an address before a newline and a colon"
+    assert_equal [], raised.grep(/0x\h{16}/),
+                 "a service's exception whose message holds what pp or ObjectSpace::WeakMap#inspect writes must " \
+                 "reach the guest with no address"
   end
 
   # @behavior T-468
