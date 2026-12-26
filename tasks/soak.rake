@@ -69,12 +69,14 @@ namespace :test do
 end
 
 # The container's soak, started beside the host's so both fit one limit;
-# +nil+ where docker does not run.
+# +nil+ where docker does not run. It stops with this process, so a push the
+# host's soak holds, or one interrupted, leaves nothing loading the machine.
 def soak_on_linux(paths)
   return puts("[soak] docker is not running; Linux is left to CI") unless Soak::Container.available?
   return puts("[soak] the Linux image did not build; Linux is left to CI") unless
     system(*Soak::Container.build, out: File::NULL)
 
+  at_exit { Soak::Container.stop }
   Process.spawn(*Soak::Container.soak(paths, budget: SOAK_PUSH_LIMIT / 4))
 end
 
