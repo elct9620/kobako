@@ -84,6 +84,12 @@ A run keeps its guest thread until it ends, whatever it waits on meanwhile.
 | waits in a service, as on a remote API | for as long as the service takes |
 | never ends, with `timeout: nil` | for good, once as many as the guest threads |
 | starts another run in a callback | while that run is refused or runs |
+| is on a suspended `Fiber` whose `Thread` ended | until another run finds no thread free |
+| is on a suspended `Fiber` you dropped, its `Thread` living | until Ruby collects it, which may be never in an idle process |
+
+kobako never has Ruby collect garbage to free a thread, as that stops every
+`Thread` of the process. So finish a `Fiber` you suspend in a run rather than
+drop it.
 
 The run a callback starts under keeps its thread until the callback returns.
 So waiting there would never end, and the nested run raises instead. Set the
@@ -290,10 +296,8 @@ raises while any run is in progress. `Kernel#fork`, `IO.popen("-")`, and
 | while a run of the same `Thread` waits for a guest thread or a fork | the same |
 | on macOS, after a guest's HTTPS | raises `RuntimeError` naming that server |
 
-A run is in progress until its guest ends, its caller collected or not. A run
-that starts while a fork is under way waits for that fork to return.
-
-The refusals raise `RuntimeError`, not a `Kobako::Error`. A `rescue` for a
+A run is in progress until its guest ends, its caller collected or not. The
+refusals raise `RuntimeError`, not a `Kobako::Error`. A `rescue` for a
 failed run never catches one by mistake.
 
 macOS verifies a certificate through system services whose threads a child
@@ -302,12 +306,26 @@ forks before any guest makes an HTTPS request. Under Pitchfork, kobako calls
 `Pitchfork::Info.no_longer_fork_safe!` once the first such run ends, and
 Pitchfork forks from another worker.
 
+### Runs During Forks
+
+A fork under way holds new runs back until it returns.
+
+| A run started meanwhile | Outcome |
+|---|---|
+| on another `Thread` | waits for the fork |
+| on another `Fiber` a scheduler runs | the same |
+| on the forking `Thread`, by a trap handler, a finalizer, or a `_fork` hook | raises `Kobako::TrapError`, as the fork waits for it |
+
+### Fork Hooks
+
+A fork can still meet a wait, or skip the check, in these places.
+
 | Watch for | Because |
 |---|---|
 | a `fork(2)` another C extension makes | it skips the check; make it while no run is in progress |
 | a `_fork` hook prepended after the first sandbox that stops a service | it runs before the check; restart the service in `ensure` |
-| a `_fork` hook prepended before the first sandbox that awaits a run | that run waits for the fork, which waits for it |
-| a trap handler that awaits a run on the `Thread` whose fork is under way | the same |
+| a `_fork` hook prepended before the first sandbox that awaits another `Thread`'s run | that run waits for the fork, which waits for it |
+| a trap handler on the forking `Thread` that awaits another `Thread`'s run | the same |
 | a `Fiber` left suspended in a run | every fork raises until the `Fiber` is collected and its guest ends |
 | `Thread`s forking so often their forks always overlap | a starting run waits until they stop |
 

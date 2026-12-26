@@ -219,7 +219,7 @@ pub(crate) struct Mailboxes {
     pending: Arc<AtomicBool>,
     /// Whether the caller is gone for good, as a Fiber left suspended in a
     /// callback and collected is.
-    abandoned: AtomicBool,
+    orphaned: AtomicBool,
     /// Whether the guest ended, every lock it took let go.
     ended: AtomicBool,
     /// Ends the run's waits once its caller is gone.
@@ -277,14 +277,14 @@ impl Mailboxes {
 
     /// Have the guest go on without its caller: what it waits on is answered
     /// with nothing, and nothing more is handed over.
-    pub(crate) fn abandon(&self) {
-        self.abandoned.store(true, Ordering::SeqCst);
+    pub(crate) fn orphan(&self) {
+        self.orphaned.store(true, Ordering::SeqCst);
         self.interrupt.interrupt();
         self.to_guest.put(Reply::Answer(None));
     }
 
-    fn is_abandoned(&self) -> bool {
-        self.abandoned.load(Ordering::SeqCst)
+    fn is_orphaned(&self) -> bool {
+        self.orphaned.load(Ordering::SeqCst)
     }
 
     /// Whether the guest ended, as a run whose caller is gone stays in
@@ -428,7 +428,7 @@ pub(crate) fn pending_flag() -> Option<Arc<AtomicBool>> {
 /// of Ruby is left to run it.
 pub(crate) fn run_on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
     let mailboxes = mailboxes().expect("only a guest's thread hands work to its caller");
-    if mailboxes.is_abandoned() {
+    if mailboxes.is_orphaned() {
         return None;
     }
     let mut result = None;
@@ -447,7 +447,7 @@ pub(crate) fn run_on_caller<R>(f: impl FnOnce() -> R) -> Option<R> {
 /// slept on.
 pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
     let mailboxes = mailboxes().expect("only a guest's thread waits through its caller");
-    if !mailboxes.keeps_gvl || mailboxes.is_abandoned() {
+    if !mailboxes.keeps_gvl || mailboxes.is_orphaned() {
         return sleep();
     }
     mailboxes.tell_caller(Message::Wait(true));
@@ -613,9 +613,7 @@ impl GuestThread {
         }));
     }
 
-    /// A guest thread for a run that starts under another, which keeps a
-    /// thread until this one returns: `None` where every thread carries a
-    /// run, as waiting for one would never end.
+    /// A guest thread free now, `None` where every thread carries a run.
     pub(crate) fn take() -> Option<Self> {
         with_guest_threads(GuestThreads::take)
     }
@@ -751,7 +749,7 @@ pub(crate) fn start(
         keeps_gvl,
         turn: Mutex::new(Instant::now()),
         pending,
-        abandoned: AtomicBool::new(false),
+        orphaned: AtomicBool::new(false),
         ended: AtomicBool::new(false),
         interrupt: task.clone(),
         waiting_runs,

@@ -18,7 +18,7 @@ use kobako_runtime::vfs::{self, Dentry, Inode, Path};
 
 use super::wrap::{Hook, Wrap};
 use crate::testing::{HostDir, symlink};
-use crate::waits::MAX_WAIT;
+use crate::waits::{MAX_WAIT, wait_until};
 
 /// The root of `filesystem` as the host reaches it through the VFS, a
 /// writer of its own beside the guest.
@@ -607,6 +607,31 @@ impl Hook for MovesNothing {
         _how: &OpenHow,
     ) -> Result<Box<dyn FileOperations>, Errno> {
         Ok(Box::new(MovesNothingSince(self.0, Instant::now())))
+    }
+}
+
+/// A Tmpfs whose files note where the bytes of a write stand, each write held
+/// until two are under way, so bytes of their own stand apart.
+pub(super) struct NotesTwoWrites(pub(super) Arc<Mutex<Vec<usize>>>);
+
+struct NotedWrite(Arc<Mutex<Vec<usize>>>);
+
+impl FileOperations for NotedWrite {
+    fn write_iter(&mut self, _iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
+        self.0.lock().unwrap().push(buf.as_ptr() as usize);
+        wait_until("the other write", || self.0.lock().unwrap().len() == 2);
+        Ok(buf.len())
+    }
+}
+
+impl Hook for NotesTwoWrites {
+    fn open(
+        &self,
+        _inner: &dyn InodeOperations,
+        _dentry: &Dentry,
+        _how: &OpenHow,
+    ) -> Result<Box<dyn FileOperations>, Errno> {
+        Ok(Box::new(NotedWrite(self.0.clone())))
     }
 }
 

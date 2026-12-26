@@ -298,11 +298,11 @@ A lookup, a response, and a request body are each a file on one anonymous inode,
 
 An exchange keeps no timer: its timeout ends a wait by its deadline, which the exchange answers when asked. One the request leaves unset lasts 600 seconds, as wasmtime-wasi-http's does.
 
-| Timeout | Ends a wait for | Ends a wait to write the body |
-|---|---|---|
-| connect | the response | yes |
-| first byte | the response | yes |
-| between bytes | the body's next part | no |
+| Timeout | Runs from | Ends a wait for | Ends a wait to write the body |
+|---|---|---|---|
+| connect | the send | the response | yes |
+| first byte | the connect finishing, TLS included | the response | yes |
+| between bytes | the guest's first look finding nothing | the body's next part | no |
 
 ### Body Write Ends
 

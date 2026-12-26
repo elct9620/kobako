@@ -75,6 +75,34 @@ class TestE2ENetworkMockHttps < Minitest::Test
     end
   end
 
+  SILENT_SERVER = <<~RUBY.freeze
+    http = Net::HTTP.new("#{TlsLoopback::SERVER_NAME}", 443)
+    http.use_ssl = true
+    http.open_timeout = 0.1
+    http.read_timeout = 1
+    begin
+      http.get("/")
+    rescue Timeout::Error => e
+      e.class.to_s
+    end
+  RUBY
+
+  # The kernel's backlog takes the connect, and nothing answers over it.
+  # @behavior NW-303
+  def test_a_server_that_never_answers_tls_raises_net_open_timeout
+    server = TCPServer.new("127.0.0.1", 0)
+    mock = Kobako::Network::Mock.new
+    mock.resolve(SERVER_NAME, to: PUBLIC)
+    mock.route(PUBLIC, 443, to: ["127.0.0.1", server.addr[1]])
+    sandbox = mock_sandbox(mock) { |net| net.endpoint SERVER_NAME, port: 443 }
+
+    assert_equal "Net::OpenTimeout", sandbox.eval(SILENT_SERVER).value,
+                 "Net::HTTP#get over TLS to a server that accepts and never answers must raise Net::OpenTimeout " \
+                 "by open_timeout, as CRuby's bounds the handshake, rather than wait on read_timeout"
+  ensure
+    server&.close
+  end
+
   # @behavior NW-266
   def test_a_trusted_ca_holding_no_root_raises_argument_error
     garbage = "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n"

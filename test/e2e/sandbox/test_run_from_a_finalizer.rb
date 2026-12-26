@@ -10,7 +10,7 @@ class TestE2ERunFromAFinalizer < Minitest::Test
   # One of the two guest threads stands in a Service until the interrupted run
   # answers. A Thread that ran no Sandbox yet keeps no pipe of its own, so its
   # first run has Ruby collect the Binds, and the finalizers beside them run
-  # then.
+  # then. Ruby's own collections are disabled, so no other has them run.
   CHILD = <<~RUBY
     require "async"
     Kobako.max_guest_threads = 2
@@ -35,6 +35,7 @@ class TestE2ERunFromAFinalizer < Minitest::Test
 
     answers = Thread.new do
       Sync do
+        GC.disable
         garbage = make_garbage
         leave(0)
         garbage.clear

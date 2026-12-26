@@ -46,8 +46,8 @@ pub struct Connector {
     /// The Invocation's connection budget, which each address past the
     /// first spends.
     budget: Arc<ConnectionBudget>,
-    /// When a connect opened, which its exchange's wait for the head starts
-    /// from.
+    /// When the connect finished, which its exchange's wait for the head
+    /// starts from.
     pub(crate) connected_at: Arc<OnceLock<Instant>>,
     /// Whether the connection holds bytes the host has not taken, which a
     /// flush of the request's body waits for.
@@ -55,8 +55,8 @@ pub struct Connector {
     /// Whether the server's side failed a write, so it takes no more of the
     /// request.
     pub(crate) write_closed: Arc<AtomicBool>,
-    /// The queue its exchange's waiters sleep on, woken as the connect opens,
-    /// so a wait bound by the connect's timeout takes the head's.
+    /// The queue its exchange's waiters sleep on, woken as the connect
+    /// finishes, so a wait bound by the connect's timeout takes the head's.
     pub(crate) wait: Option<Arc<WaitQueueHead>>,
     /// What one poll of the exchange's task may move on the connection.
     pub(crate) poll_budget: Arc<PollBudget>,
@@ -167,17 +167,20 @@ impl Connector {
                 write_closed: self.write_closed.clone(),
             };
             match connection.wait_for_connect().await {
-                Ok(()) => {
-                    let _ = self.connected_at.set(Instant::now());
-                    if let Some(wait) = &self.wait {
-                        wait.wake_up();
-                    }
-                    return Ok(connection);
-                }
+                Ok(()) => return Ok(connection),
                 Err(err) => last = HttpError::from_errno(&err),
             }
         }
         Err(last)
+    }
+
+    /// The connect finished, TLS over it included, so its exchange now waits
+    /// for the head.
+    pub(crate) fn finish_connect(&self) {
+        let _ = self.connected_at.set(Instant::now());
+        if let Some(wait) = &self.wait {
+            wait.wake_up();
+        }
     }
 }
 

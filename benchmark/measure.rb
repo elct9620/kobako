@@ -18,6 +18,9 @@ module Kobako
     module Measure
       WARMUP = 3
       RECORDED_STEPS = 10
+      # The fewest calls of a reference run in another process. Only the mean
+      # is read, and each worker start gives one more.
+      REFERENCE_STEPS = 10
       # The counts of a row registered with instructions: false: none, so the
       # gate judges it by time alone.
       UNCOUNTED = { "instructions" => nil, "allocations" => nil }.freeze
@@ -128,9 +131,10 @@ module Kobako
       end
 
       # A reference's time. Work run in another process answers its own,
-      # so the requests that reach it are not timed.
+      # so the requests that reach it are not timed; starting a process each
+      # call, it is called no more often than its mean needs.
       def reference(row, reference)
-        return reference.work.time(row.iterations) if reference.work.respond_to?(:time)
+        return reference.work.time(REFERENCE_STEPS) if reference.work.respond_to?(:time)
 
         local(row, reference)
       end

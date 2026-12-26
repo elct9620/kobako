@@ -81,6 +81,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_uri.rb`
 - `test/e2e/test_network_https.rb`
 - `test/e2e/test_network_https_credentials.rb`
+- `test/e2e/test_network_https_tls_failure.rb`
 - `test/e2e/test_network_credential_objects.rb`
 - `test/e2e/test_network_udp.rb`
 - `test/e2e/test_network_mock.rb`
@@ -3681,9 +3682,9 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | stream failures for a body part past its timeout, a body that ended short, and one a reset cut. A fourth is one no exchange makes |
+| Given | stream failures for a part past its timeout, a body ended short, TLS failing, and a reset. A fifth no exchange makes |
 | When | the guest asks `http-error-code` of each |
-| Then | they answer `connection-read-timeout`, `HTTP-response-incomplete`, `connection-terminated`, and none |
+| Then | they answer `connection-read-timeout`, `HTTP-response-incomplete`, `TLS-protocol-error`, `connection-terminated`, and none |
 
 ## `NW-293` A script's Net::HTTP raises Net::ReadTimeout for a body that stalls past its read timeout
 
@@ -3788,3 +3789,42 @@ endpoint "api.example.com", port: 443
 | Given | an HTTP endpoint whose server answers a whole response, closes its own side, and reads on. Over TLS it may send no closure alert first |
 | When | the script posts a megabyte body |
 | Then | the server reads the whole body, and `Net::HTTP` answers the response. RFC 9112 § 9.6 has a server close its side first and read on. A response only the server's end bounds ends the request there |
+
+## `NW-301` A response TLS fails inside raises rather than answering what arrived
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-040` |
+| relates | `NW-292`, `NW-299` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an HTTPS endpoint whose server, inside its response, sends a record failing its check or closes with no closure alert |
+| When | the script reads the response, whatever bounds its body |
+| Then | `Net::HTTP` raises `OpenSSL::SSL::SSLError`, as CRuby's does. Anyone on the path can end a connection so, and RFC 8446 § 6.1 has the alert tell the difference |
+
+## `NW-302` A wait for a body's next part starts as its guest waits
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-205` |
+| relates | `NW-293` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint whose server sent part of a body and holds the rest |
+| When | the guest reads that part, is busy elsewhere, then reads again |
+| Then | the timeout runs from the read that found nothing, as CRuby's `read_timeout` bounds each read. A guest slow to read spends none of it |
+
+## `NW-303` An HTTPS connect's timeout covers its TLS
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-205` |
+| relates | `NW-068` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an HTTPS endpoint naming a server that accepts and never answers TLS |
+| When | the script sends a request whose `open_timeout` is shorter than its `read_timeout` |
+| Then | it raises `Net::OpenTimeout`, as CRuby's `Net::HTTP#connect` bounds the handshake |

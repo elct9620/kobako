@@ -13,6 +13,7 @@ class KobakoBenchDriverTest < Minitest::Test
 
   ROOT = File.expand_path("../..", __dir__)
   SMOKE = File.expand_path("smoke_rows.rb", __dir__)
+  BUSY = File.expand_path("busy_machine.rb", __dir__)
   # Samples as short as their iterations, and no wait for the load, so a
   # session takes seconds on any machine and takes each sample once.
   PACE = { run_duration: 0, wait: 0, attempts: 1 }.freeze
@@ -69,6 +70,19 @@ class KobakoBenchDriverTest < Minitest::Test
                  "a hung row must be named when the session stops")
     assert_match(%r{current shared smoke/eval\n.*current shared smoke/hung}m, progress,
                  "each row must be reported as its worker starts it")
+  end
+
+  # Two takes, each after a wait longer than the seconds a row may take.
+  def test_a_row_waiting_for_a_busy_machine_is_not_taken_as_hung
+    result = nil
+    capture_io do
+      result = Kobako::Bench::Driver.new(roots: { "current" => ROOT }, starts: 1, requires: [SMOKE, BUSY],
+                                         rows: ["smoke/eval"],
+                                         pace: { run_duration: 0, wait: 5, attempts: 2, stall: 4 }).call
+    end
+
+    assert result["rows"].first["current"]["loaded"],
+           "a row whose machine stays busy must be measured and marked as loaded, not stopped as hung while it waits"
   end
 
   def hung_session

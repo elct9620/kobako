@@ -44,8 +44,8 @@ module Kobako
 
       def rows
         case @mode
-        when "shared" then measure(named.reject(&:alone?)) { |row| Load.steady { Measure.shared(row) } }
-        when "alone" then measure(named.select(&:alone?)) { |row| Load.steady(attempts: 1) { Measure.alone(row) } }
+        when "shared" then measure(named.reject(&:alone?), Load.attempts) { |row| Measure.shared(row) }
+        when "alone" then measure(named.select(&:alone?), 1) { |row| Measure.alone(row) }
         when "prime" then prime
         else raise ArgumentError, "unknown mode #{@mode}"
         end
@@ -70,15 +70,24 @@ module Kobako
       end
 
       # Each row this build can run, by id, to what it measured, or to the
-      # error it raised.
-      def measure(rows)
+      # error it raised, taken +attempts+ times at most.
+      def measure(rows, attempts)
         rows.select { |row| row.runs_on?(Kobako::VERSION) }.to_h do |row|
-          $stdout.puts(row.id)
-          $stdout.flush
-          [row.id, yield(row)]
+          sample = Load.steady(attempts:) do
+            announce(row)
+            yield(row)
+          end
+          [row.id, sample]
         rescue StandardError => e
           [row.id, { "error" => "#{e.class}: #{e.message}" }]
         end
+      end
+
+      # Name +row+ to the driver as each take of it starts, after the wait for
+      # the load, so the driver times a take apart from the ones before it.
+      def announce(row)
+        $stdout.puts(row.id)
+        $stdout.flush
       end
 
       # Which build this worker loaded: its version for display, the native

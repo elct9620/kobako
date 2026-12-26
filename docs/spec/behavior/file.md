@@ -38,6 +38,7 @@ disable_file flag -> no File constant
 - `test/e2e/test_file_position.rb`
 - `test/e2e/test_file_lines_by_name.rb`
 - `test/e2e/test_file_path_conversion.rb`
+- `test/e2e/test_file_streams.rb`
 
 ## `FL-001` A script reads a file beneath a mounted path
 
@@ -1105,3 +1106,38 @@ disable_file flag -> no File constant
 | Given | an invocation handed a Mount whose files take no byte of a write |
 | When | the script writes to a file with `IO#write` |
 | Then | the write raises `Errno::EIO`, and the run goes on. WASI 0.2's write answers no count. The host writes again past a short write, and fails one taking nothing |
+## `FL-113` A file that grew reads on past the end met before
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-001` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a writable Tmpfs or Bind |
+| When | the script reads a file to its end, the file then grows, and the script reads it again |
+| Then | the second read answers what the file gained, as Linux's `read` does, with no seek between |
+
+## `FL-114` A long String is appended in one write
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-036`, `FS-069` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a Mount it may write |
+| When | the script appends one String of up to 1 MiB with `IO#write` |
+| Then | the Filesystem is handed all of it in one append, so no other writer's bytes land inside it |
+
+## `FL-115` A file goes on after a call on it failed
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-112`, `FS-022` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open file whose last read or write raised |
+| When | the script makes the call again, once what refused it is gone |
+| Then | the call answers as on a file that never failed, from the position before the failure |

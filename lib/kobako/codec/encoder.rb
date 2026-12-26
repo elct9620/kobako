@@ -13,22 +13,45 @@ module Kobako
       # does not reach: an integer outside i64..u64 (+RangeError+) and any
       # packer-internal +NoMethodError+. A String the packer cannot convert to
       # UTF-8 is named without Ruby's message, which spells its bytes: a guest
-      # may read the refusal of a value it was never given. One beside an object
-      # with no wire form leaves the whole value with none, whichever of the two
-      # is met first.
+      # may read the refusal of a value it was never given.
       def self.encode(value)
         assert_encodable(value, 0)
         FACTORY.dump(value)
       rescue ::RangeError, ::NoMethodError => e
         raise UnsupportedTypeError, e.message
       rescue ::EncodingError
-        raise UnsupportedTypeError, "value has no wire representation" unless HandleWalk.representable?(value)
-
-        raise InvalidEncodingError, "String cannot be converted to UTF-8"
+        raise unconvertible(value)
       end
 
       class << self
         private
+
+        # Why +value+, holding a String that cannot be converted, is refused.
+        # One nesting past the bound is refused for that, and one beside an
+        # object with no wire form for having none, whichever is met first.
+        def unconvertible(value)
+          return too_deep if nests_past_bound?(value, 0)
+          return UnsupportedTypeError.new("value has no wire representation") unless HandleWalk.representable?(value)
+
+          InvalidEncodingError.new("String cannot be converted to UTF-8")
+        end
+
+        def nests_past_bound?(value, depth)
+          members = case value
+                    when ::Array then value
+                    when ::Hash then value.keys + value.values
+                    else return false
+                    end
+          return false if members.empty?
+
+          depth >= MAX_NESTING_DEPTH || members.any? { |member| nests_past_bound?(member, depth + 1) }
+        end
+
+        def too_deep
+          InvalidTypeError.new(
+            "value nests deeper than #{MAX_NESTING_DEPTH} levels (a reference cycle necessarily does)"
+          )
+        end
 
         # Refuse what the packer takes without looking. It walks a list or map
         # in frames that carry no stack guard, so a value nesting without end,
@@ -50,10 +73,7 @@ module Kobako
         # nothing to check.
         def assert_members_encodable(members, depth)
           return if members.empty?
-          if depth >= MAX_NESTING_DEPTH
-            raise InvalidTypeError,
-                  "value nests deeper than #{MAX_NESTING_DEPTH} levels (a reference cycle necessarily does)"
-          end
+          raise too_deep if depth >= MAX_NESTING_DEPTH
           return if members.all?(::Numeric) || members.all?(::Symbol)
 
           assert_each_encodable(members, depth + 1)

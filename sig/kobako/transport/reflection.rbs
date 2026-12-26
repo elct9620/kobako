@@ -12,10 +12,13 @@ module Kobako
       PUBLIC_SEND: UnboundMethod
       SEND: UnboundMethod
       TO_S: UnboundMethod
+      OBJECT_ADDRESS: Regexp
 
       def self.class_name_of: (Exception error) -> String
 
-      def self.default_message?: (Exception error, String message) -> bool
+      def self.class_text_of: (Exception error) -> String
+
+      def self.without_addresses: (String text) -> String
 
       def self.refusal: (Kobako::Transport::Exposure exposure, Symbol name) -> String?
 

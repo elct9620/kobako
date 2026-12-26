@@ -31,7 +31,7 @@ use super::errors;
 use super::fork;
 use super::gvl::keep_held_jump;
 use super::handoff::{self, Message};
-use super::park::{self, RunParker};
+use super::park::RunParker;
 use super::run;
 use super::waiting::{WaitingRunGuard, WaitingRuns};
 
@@ -57,12 +57,12 @@ where
 {
     run::refuse_beside_guest(ruby)?;
     let caller_id = run::CallerId::current(ruby)?;
-    let scheduled = park::scheduler_takes_waits();
-    let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, release, scheduled)?;
+    run::refuse_inside_fork(ruby, caller_id)?;
+    let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, release)?;
     // Nothing calls Ruby from the thread's taking until `Run::new` has the run
     // in progress, or a trap handler's or a finalizer's run would miss it.
     let caller = ruby.obj_wrap(RunCaller {
-        run: run::Run::new(caller_id, release && scheduled, parker),
+        run: run::Run::new(caller_id, release && caller_id.is_scheduled(), parker),
         unstarted: Mutex::new(Some(guest)),
         waiting: Mutex::new(None),
     });
@@ -96,23 +96,28 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RunParker>, MagnusErro
 /// more, counted on `waiting_runs` meanwhile, and raises what Ruby raises into
 /// the wait. One that starts under another raises `TrapError` there instead,
 /// as the run it starts under keeps a thread, or the one it is handed first,
-/// until this one returns. `scheduled` says a `Fiber` scheduler takes the
-/// wait, whether the run gives the GVL up, as `release` says, or not.
+/// until this one returns. `release` says the run gives the GVL up.
 ///
 /// What the run sleeps on comes first: Ruby may collect garbage to make it,
 /// and a run a finalizer starts then would wait for the thread this one held.
+///
+/// Runs left on a `Thread` that ended give their threads back first, to the
+/// runs queued before this one. A suspended `Fiber` of a living `Thread` may
+/// go on yet, so its run keeps its thread, and nothing here has Ruby collect
+/// to find out: a collection stops every `Thread` of the process.
 fn take_guest_thread(
     ruby: &Ruby,
     caller_id: run::CallerId,
     waiting_runs: &Arc<WaitingRuns>,
     release: bool,
-    scheduled: bool,
 ) -> Result<(handoff::GuestThread, Arc<RunParker>), MagnusError> {
+    let scheduled = caller_id.is_scheduled();
     let mut parker = run_parker(ruby, release && scheduled)?;
     if let Some(guest) = handoff::GuestThread::take() {
         return Ok((guest, parker));
     }
-    if run::starts_under_another(caller_id, scheduled) {
+    run::reap_runs_of_ended_threads(ruby)?;
+    if run::starts_under_another(caller_id) {
         return Err(errors::trap_err(
             ruby,
             "no guest thread is free for a run started under another",

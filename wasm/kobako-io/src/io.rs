@@ -317,6 +317,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             };
             let Ok(n) = usize::try_from(n) else {
                 let err = std::io::Error::last_os_error();
+                crate::stream::clear_stream_error(fd);
                 let label = crate::stream::label_of(mrb, self_);
                 return Err(errno::from_transfer(mrb, &err, &label, "writing"));
             };

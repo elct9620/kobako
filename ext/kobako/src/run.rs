@@ -18,20 +18,20 @@
 //! a run held belongs to it alone: one ending by a panic drops it, and a
 //! `Fiber` outside any run holds nothing, since no run would raise it again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::Task;
 use magnus::rb_sys::{AsRawId, AsRawValue, FromRawValue};
-use magnus::value::BoxValue;
-use magnus::{Error as MagnusError, Integer, Object, Ruby, Value};
+use magnus::value::{BoxValue, ReprValue};
+use magnus::{Error as MagnusError, Integer, Object, RArray, Ruby, Value};
 
 use super::errors;
 use super::gvl;
 use super::handoff::{self, Mailboxes};
-use super::park::RunParker;
+use super::park::{self, RunParker};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
 /// holding new ones back. A forked child starts from none, as the process
@@ -47,8 +47,9 @@ struct Runs {
     /// The caller of each run queued for a guest thread, or handed one and not
     /// entered.
     queued_callers: Vec<CallerId>,
-    /// The forks under way, each found no run in progress.
-    forks: usize,
+    /// Who makes each fork under way, which found no run in progress: none for
+    /// a frozen `Thread` or `Fiber`, which starts no run either.
+    forking_callers: Vec<Option<CallerId>>,
     /// The outermost runs waiting for the forks under way to return, each with
     /// the runs a trap handler starts on its `Fiber` meanwhile.
     fork_waiters: HashMap<FiberId, Arc<RunState>>,
@@ -73,7 +74,7 @@ impl Runs {
             || self
                 .fork_waiters
                 .values()
-                .any(|state| state.thread == thread)
+                .any(|state| state.caller.thread == thread)
     }
 
     /// The run on `fiber`, in progress or waiting for a fork under way.
@@ -88,7 +89,17 @@ impl Runs {
         self.by_fiber
             .values()
             .chain(self.fork_waiters.values())
-            .find(|state| state.thread == thread)
+            .find(|state| state.caller.thread == thread)
+    }
+
+    /// Who started each outermost run: in progress, waiting for a fork under
+    /// way, or queued.
+    fn callers(&self) -> impl Iterator<Item = CallerId> {
+        self.by_fiber
+            .values()
+            .chain(self.fork_waiters.values())
+            .map(|state| state.caller)
+            .chain(self.queued_callers.iter().copied())
     }
 }
 
@@ -138,12 +149,12 @@ fn with_runs<R>(f: impl FnOnce(&mut Runs) -> R) -> R {
 /// child would inherit the locks of, or waits to start on the calling `Thread`.
 /// Checking and holding back are one step, so no run starts between them.
 pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
-    let thread = number_of(ruby.thread_current().as_raw()).map(ThreadId);
+    let caller = CallerId::current(ruby).ok();
     with_runs(|runs| {
-        let held =
-            !runs.is_in_progress() && !thread.is_some_and(|thread| runs.is_waiting_on(thread));
+        let held = !runs.is_in_progress()
+            && !caller.is_some_and(|caller| runs.is_waiting_on(caller.thread));
         if held {
-            runs.forks += 1;
+            runs.forking_callers.push(caller);
         }
         held
     })
@@ -152,10 +163,17 @@ pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
 /// Let runs in again as a fork that held them back returns. The last one
 /// enters every waiting run in the same step, so no fork closes the gate
 /// before they do, and then wakes their callers. A forked child held none back.
-pub(super) fn let_runs_in() {
+pub(super) fn let_runs_in(ruby: &Ruby) {
+    let fiber = CallerId::current(ruby).ok().map(|caller| caller.fiber);
     let entered: Vec<_> = with_runs(|runs| {
-        runs.forks = runs.forks.saturating_sub(1);
-        if runs.forks > 0 {
+        let forking = &mut runs.forking_callers;
+        if let Some(at) = forking
+            .iter()
+            .position(|caller| caller.map(|caller| caller.fiber) == fiber)
+        {
+            forking.swap_remove(at);
+        }
+        if !forking.is_empty() {
             return Vec::new();
         }
         let fork_waiters = std::mem::take(&mut runs.fork_waiters);
@@ -183,8 +201,8 @@ pub(super) struct RunState {
     /// run's caller marks them, so the collector keeps them where they stand
     /// while the caller does, and frees them with a caller that never came back.
     pins: Mutex<Vec<rb_sys::VALUE>>,
-    /// The `Thread` the run started on.
-    thread: ThreadId,
+    /// Who started the outermost run.
+    caller: CallerId,
 }
 
 /// One run in progress on a `Fiber`, nested or outermost, with what it holds
@@ -232,6 +250,42 @@ impl Activation {
 }
 
 impl RunState {
+    /// End the run of `activation` once, handing back what it held. Its `Fiber`
+    /// is out of a run with the last one to end there.
+    fn end(self: &Arc<Self>, activation: &Arc<Activation>) -> Option<PendingError> {
+        activation.parker.leave();
+        let is_last = {
+            let mut activations = lock(&self.activations);
+            activations.retain(|other| !Arc::ptr_eq(other, activation));
+            activations.is_empty()
+        };
+        if is_last {
+            let fiber = self.caller.fiber;
+            with_runs(|runs| {
+                for registry in [&mut runs.by_fiber, &mut runs.fork_waiters] {
+                    if registry
+                        .get(&fiber)
+                        .is_some_and(|state| Arc::ptr_eq(state, self))
+                    {
+                        registry.remove(&fiber);
+                    }
+                }
+            });
+        }
+        activation.take()
+    }
+
+    /// End the run of `activation` as its caller never comes back: a guest
+    /// that started goes on without its caller, every wait of it interrupted,
+    /// and is in progress until it ends.
+    fn reap(self: &Arc<Self>, activation: &Arc<Activation>) {
+        if let Some(mailboxes) = activation.guest_mailboxes() {
+            mailboxes.orphan();
+            with_runs(|runs| runs.ending_mailboxes.push(mailboxes.clone()));
+        }
+        self.end(activation);
+    }
+
     /// The innermost run in progress.
     fn innermost_activation(&self) -> Option<Arc<Activation>> {
         lock(&self.activations).last().cloned()
@@ -295,7 +349,7 @@ impl Run {
         lock(&state.activations).push(activation.clone());
         if !is_nested {
             with_runs(|runs| {
-                let entered = if runs.forks == 0 {
+                let entered = if runs.forking_callers.is_empty() {
                     &mut runs.by_fiber
                 } else {
                     &mut runs.fork_waiters
@@ -355,45 +409,41 @@ impl Run {
     }
 
     /// End this run once, handing back what it held for its caller to raise.
-    /// Its `Fiber` is out of a run with the last one to end there.
     pub(super) fn end(&self) -> Option<PendingError> {
-        self.activation.parker.leave();
-        let is_last = {
-            let mut activations = lock(&self.state.activations);
-            activations.retain(|activation| !Arc::ptr_eq(activation, &self.activation));
-            activations.is_empty()
-        };
-        if is_last {
-            with_runs(|runs| {
-                for registry in [&mut runs.by_fiber, &mut runs.fork_waiters] {
-                    if registry
-                        .get(&self.fiber)
-                        .is_some_and(|state| Arc::ptr_eq(state, &self.state))
-                    {
-                        registry.remove(&self.fiber);
-                    }
-                }
-            });
-        }
-        self.activation.take()
-    }
-
-    /// End this run as the collector freed its caller, its `Fiber` suspended
-    /// in it: a guest that started goes on without its caller, every wait of
-    /// it interrupted, and is in progress until it ends.
-    fn abandon(&self) {
-        if let Some(mailboxes) = self.activation.guest_mailboxes() {
-            mailboxes.abandon();
-            with_runs(|runs| runs.ending_mailboxes.push(mailboxes.clone()));
-        }
-        self.end();
+        self.state.end(&self.activation)
     }
 }
 
 impl Drop for Run {
+    /// The collector freed the run's caller, its `Fiber` suspended in it.
     fn drop(&mut self) {
-        self.abandon();
+        self.state.reap(&self.activation);
     }
+}
+
+/// End each run whose `Thread` ended with the run's `Fiber` suspended in it.
+/// Ruby resumes no `Fiber` on another `Thread`, so its caller never comes
+/// back, and its guest thread need not wait for the collector.
+pub(super) fn reap_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
+    let threads: RArray = ruby.class_thread().funcall("list", ())?;
+    let living: HashSet<u64> = threads
+        .into_iter()
+        .filter_map(|thread| number_of(thread.as_raw()))
+        .collect();
+    let left: Vec<_> = with_runs(|runs| {
+        runs.by_fiber
+            .values()
+            .filter(|state| !living.contains(&state.caller.thread.0))
+            .cloned()
+            .collect()
+    });
+    for state in left {
+        let activations = lock(&state.activations).clone();
+        for activation in activations {
+            state.reap(&activation);
+        }
+    }
+    Ok(())
 }
 
 /// Start an outermost run of `caller`'s. Unless a `Fiber` scheduler takes its
@@ -408,27 +458,18 @@ fn start(caller: CallerId, scheduler_waits: bool) -> Arc<RunState> {
         owner,
         activations: Mutex::default(),
         pins: Mutex::default(),
-        thread: caller.thread,
+        caller,
     })
 }
 
 /// Whether a run `caller` starts now starts under another: nested in a
 /// callback of its own run, in a trap handler as that run waits for a fork or
 /// a guest thread, or beside a run another `Fiber` of the `Thread` has while no
-/// `Fiber` scheduler takes this one's wait for a guest thread, as `scheduled`
-/// says. That run holds a guest thread, or is handed the next one, and goes on
-/// only once this one returns.
-pub(super) fn starts_under_another(caller: CallerId, scheduled: bool) -> bool {
-    with_runs(|runs| {
-        let queued = &runs.queued_callers;
-        let on_fiber = runs.on_fiber(caller.fiber).is_some()
-            || queued.iter().any(|other| other.fiber == caller.fiber);
-        let on_thread = || {
-            runs.on_thread(caller.thread).is_some()
-                || queued.iter().any(|other| other.thread == caller.thread)
-        };
-        on_fiber || (!scheduled && on_thread())
-    })
+/// `Fiber` scheduler takes this one's wait for a guest thread. That run holds a
+/// guest thread, or is handed the next one, and goes on only once this one
+/// returns.
+pub(super) fn starts_under_another(caller: CallerId) -> bool {
+    with_runs(|runs| runs.callers().any(|other| caller.blocks(other)))
 }
 
 /// A `Fiber` as a run knows it: a number the `Fiber` keeps from its first run on
@@ -446,6 +487,9 @@ struct ThreadId(u64);
 pub(super) struct CallerId {
     fiber: FiberId,
     thread: ThreadId,
+    /// Whether a `Fiber` scheduler takes the caller's waits for a guest thread
+    /// and for a fork, whether its run gives the GVL up or not.
+    scheduled: bool,
 }
 
 impl CallerId {
@@ -455,7 +499,21 @@ impl CallerId {
         Ok(Self {
             fiber: FiberId(assign_number(ruby.fiber_current())?),
             thread: ThreadId(assign_number(ruby.thread_current())?),
+            scheduled: park::scheduler_takes_waits(),
         })
+    }
+
+    /// Whether a `Fiber` scheduler takes the caller's waits for a guest thread
+    /// and for a fork.
+    pub(super) fn is_scheduled(self) -> bool {
+        self.scheduled
+    }
+
+    /// Whether a run `self` starts would keep `other` from going on until it
+    /// returns: both are one `Fiber`, or `Fiber`s of one `Thread` where no
+    /// `Fiber` scheduler takes the run's waits.
+    fn blocks(self, other: Self) -> bool {
+        self.fiber == other.fiber || (!self.scheduled && self.thread == other.thread)
     }
 }
 
@@ -516,6 +574,25 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
         Err(errors::trap_err(
             ruby,
             "a run cannot start while its Fiber's run is running its guest",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Refuse a run `caller` starts inside its own fork, as a trap handler, a
+/// finalizer, or a `_fork` hook on the forking `Thread` does. The run would
+/// wait for that fork, which goes on only once the run returns. Another
+/// `Fiber` of the `Thread` waits where a `Fiber` scheduler takes the wait.
+pub(super) fn refuse_inside_fork(ruby: &Ruby, caller: CallerId) -> Result<(), MagnusError> {
+    let inside = with_runs(|runs| {
+        let mut forking_callers = runs.forking_callers.iter().flatten();
+        forking_callers.any(|&forking| caller.blocks(forking))
+    });
+    if inside {
+        Err(errors::trap_err(
+            ruby,
+            "a run cannot start on a Thread whose fork is under way",
         ))
     } else {
         Ok(())

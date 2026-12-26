@@ -20,9 +20,9 @@ pub(crate) mod table;
 pub(crate) use error::IntoAnswer;
 pub(crate) use table::Table;
 
-/// The most bytes one read hands the guest, one `check-write` offers a file,
-/// and about the most one datagram `receive` answers, as wasmtime-wasi's
-/// one read allocation limit bounds each.
+/// The most bytes one read hands the guest, and about the most one datagram
+/// `receive` answers, as wasmtime-wasi's one read allocation limit bounds
+/// each.
 const MAX_READ_SIZE_ALLOC: usize = 64 * 1024;
 
 /// `duration` as the nanoseconds a WASI `duration` or `instant` counts,

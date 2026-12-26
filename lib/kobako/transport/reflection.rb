@@ -33,6 +33,12 @@ module Kobako
       # A class as Ruby writes it, whatever the class answers for itself.
       TO_S = Module.instance_method(:to_s)
 
+      # The address Ruby writes an object by, as in +#<Object:0x…>+. Ruby pads
+      # one to sixteen digits, so a guest's own object keeps the shorter one
+      # mruby writes.
+      OBJECT_ADDRESS = /:0x\h{16}(?=[ >])/
+      private_constant :OBJECT_ADDRESS
+
       # The name of +error+'s class, or of the nearest class above it that has
       # one. Ruby writes a class no constant reaches by its address, as it does
       # each constant under a module like that, and where the host keeps an
@@ -43,10 +49,15 @@ module Kobako
         TO_S.bind_call(klass)
       end
 
-      # Whether +message+ is what Ruby answers for an exception raised with
-      # none, its class as Ruby writes it.
-      def self.default_message?(error, message)
-        message == TO_S.bind_call(CLASS_OF.bind_call(error))
+      # The class of +error+ as Ruby writes it, its address included, which is
+      # also what Ruby answers for the message of one raised with none.
+      def self.class_text_of(error)
+        TO_S.bind_call(CLASS_OF.bind_call(error))
+      end
+
+      # +text+ with each object Ruby wrote by its address left as its class.
+      def self.without_addresses(text)
+        text.gsub(OBJECT_ADDRESS, "")
       end
 
       # The reason +name+ is unreachable through +exposure+, or +nil+ when

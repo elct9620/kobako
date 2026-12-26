@@ -40,6 +40,21 @@ class TestE2EUnconvertibleString < Minitest::Test
     end
   end
 
+  # A list and a map holding themselves, each beside such a String on either
+  # side, so one is met before the depth is and one after.
+  # @behavior CD-060
+  def test_a_service_answer_nesting_without_end_is_refused_for_it
+    [[].tap { |list| list << list }, {}.tap { |map| map["self"] = map }].each do |cyclic|
+      [["\xFF", cyclic], [cyclic, "\xFF"], { "\xFF" => cyclic }, { "key" => cyclic, "last" => "\xFF" }].each do |answer|
+        error = assert_raises(Kobako::ServiceError) { eval_with(->(&_) { answer }, "Probe::Hold.call.class.to_s") }
+
+        assert_match(/nests deeper than/, error.message,
+                     "a service answering a value that nests without end must fail as the service's, saying so, " \
+                     "wherever a String that cannot be converted stands beside it")
+      end
+    end
+  end
+
   # @behavior CD-057
   def test_a_run_argument_raises_argument_error
     [UNCONVERTIBLE, "\xFF"].each do |argument|

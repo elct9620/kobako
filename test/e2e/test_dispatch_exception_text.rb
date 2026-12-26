@@ -67,12 +67,46 @@ class TestE2EDispatchExceptionText < Minitest::Test
   end
 
   # @behavior T-467
+  def test_a_message_naming_its_unnamed_class_says_the_nearest_named_one
+    wraps_its_own = Class.new(IOError) { def message = "wrapped #{super}" }
+    unnamed = Class.new(IOError)
+    raised = [
+      raised_by { raise wraps_its_own },
+      raised_by { raise unnamed, "a #{unnamed} of é".encode(Encoding::UTF_16LE) }
+    ]
+
+    assert_equal ["IOError: wrapped IOError", "IOError: a IOError of é"], raised,
+                 "a service's exception whose message names its own class, one Ruby writes by its address, must " \
+                 "reach the host with the nearest named class in its place, whatever the message's encoding"
+  end
+
+  # @behavior T-467
   def test_an_argument_error_without_a_name_or_message_arrives_as_the_named_class
     unnamed = Class.new(ArgumentError)
 
     assert_equal "ArgumentError", raised_by { raise unnamed },
                  "a service's ArgumentError of a class Ruby writes by its address, raised with no message, must " \
                  "reach the host as ArgumentError"
+  end
+
+  # @behavior T-468
+  def test_a_message_holding_a_host_object_arrives_without_its_address
+    unnamed = Class.new
+    raised = [
+      raised_by { {}.fetch(Object.new) },
+      raised_by { raise IOError, "bad #{unnamed.new.inspect}" },
+      raised_by { raise ArgumentError, "bad #{Object.new.singleton_class}" }
+    ]
+
+    assert_equal ["KeyError: key not found: #<Object>", "IOError: bad #<#<Class>>", "bad #<Class:#<Object>>"], raised,
+                 "a service's exception whose message holds an object Ruby writes by its address must reach the " \
+                 "guest with the object's class and no address"
+  end
+
+  # @behavior T-468
+  def test_a_message_keeps_a_number_that_is_no_objects_address
+    assert_equal "IOError: bad page 0x00000001008505b0", raised_by { raise IOError, "bad page 0x00000001008505b0" },
+                 "a service's exception whose message says a number of its own must reach the guest as written"
   end
 
   private

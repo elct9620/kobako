@@ -48,7 +48,13 @@ class TestE2EForkWaitDescriptors < Minitest::Test
       forking.join
     end
     for_its_guest = kept_open_after_each do
-      Thread.new { computes.pop; Process.kill("USR1", Process.pid) }
+      # The Service answers without a stop, so the caller stops only as it
+      # waits for its guest again.
+      Thread.new do
+        computes.pop
+        ChildHandshake.wait_until("the run never waited for its guest") { Thread.main.stop? }
+        Process.kill("USR1", Process.pid)
+      end
       leave(waiting, "Host::Computes.call; loop {}")
     end
     print [for_a_fork, for_its_guest].inspect

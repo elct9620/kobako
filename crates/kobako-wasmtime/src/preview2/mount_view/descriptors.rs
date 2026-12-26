@@ -1,6 +1,8 @@
 //! What a directory descriptor holds as its directory moves, is removed, or
 //! loses its identity, and what a listing, a stat, and a file's times show.
 
+use std::sync::Mutex;
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kobako_runtime::Errno;
@@ -9,9 +11,9 @@ use kobako_runtime::security::prepare_creds;
 use kobako_runtime::vfs::{self, PATH_MAX};
 
 use super::support::{
-    AppendsMeanwhile, FailsPastTheDots, ListsNames, MovesNothing, NamesNoIdentity, ReusesInodes,
-    directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace, overwrite,
-    tmpfs_with,
+    AppendsMeanwhile, FailsPastTheDots, ListsNames, MovesNothing, NamesNoIdentity, NotesTwoWrites,
+    ReusesInodes, directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace,
+    overwrite, tmpfs_with,
 };
 use super::wrap::Wrap;
 use super::*;
@@ -749,6 +751,73 @@ fn an_append_lands_after_another_writers_append() {
         (true, Some(b"grantedbbbhello".to_vec())),
         "a write through append-via-stream beneath a Mount through wasi:filesystem must land \
          after what another writer appended meanwhile"
+    );
+}
+
+// @behavior RT-468
+#[test]
+fn two_guests_writing_zeroes_at_once_have_the_host_hold_one_lot() {
+    let noted = Arc::new(Mutex::new(Vec::new()));
+    let written = thread::scope(|scope| {
+        [(); 2]
+            .map(|()| {
+                let hook = Arc::new(NotesTwoWrites(noted.clone()));
+                scope.spawn(move || {
+                    let shared = Wrap::new(tmpfs_with("file.txt", "granted"), hook);
+                    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+                    let file = guest
+                        .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
+                        .expect("file.txt must open to write")
+                        .handle();
+                    let host = guest.host();
+                    let output = host.write_via_stream(file, 0).into_answer();
+                    let output = output.unwrap().expect("the file is writable");
+                    let permit = host.check_write(again(&output)).into_answer();
+                    let permit = permit.unwrap().expect("a file permits a write");
+                    host.write_zeroes(output, permit).into_answer().is_ok()
+                })
+            })
+            .map(|guest| guest.join().unwrap())
+    });
+    let noted = noted.lock().unwrap();
+    assert_eq!(
+        (written, noted.len(), noted.first() == noted.last()),
+        ([true; 2], 2, true),
+        "output-stream.write-zeroes from two guests at once must write from the same zeroes, so \
+         no guest has the host hold more by asking, as memory_limit bounds none of them"
+    );
+}
+
+// @behavior RT-468
+#[test]
+fn a_file_takes_as_many_zeroes_as_its_permit_and_no_more() {
+    let tmpfs = tmpfs_with("file.txt", "granted");
+    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
+        .expect("file.txt must open to write")
+        .handle();
+    let streams = guest.host();
+    let output = streams.write_via_stream(again(&file), 0).into_answer();
+    let output = output.unwrap().expect("the file is writable");
+    let mut write = |past: u64| {
+        let permit = streams.check_write(again(&output)).into_answer();
+        let permit = permit.unwrap().expect("a file permits a write");
+        let written = streams.write_zeroes(again(&output), permit.saturating_add(past));
+        (permit, written.into_answer().is_ok())
+    };
+    let (permit, whole) = write(0);
+    let refused = [write(1).1, write(u64::MAX).1];
+    let size = guest
+        .stat(Descriptor::of(&file))
+        .expect("the stat must succeed")
+        .size;
+    let start = contents(&host(&tmpfs), "file.txt");
+    assert_eq!(
+        (whole, refused, size, start),
+        (true, [false; 2], permit, Some(vec![0; 64])),
+        "output-stream.write-zeroes of all check-write permits on a file must write that many \
+         zeroes, and of one more, or of any number past it, must trap and write none"
     );
 }
 

@@ -509,3 +509,16 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a service answering a list of a host object and a String that cannot be converted, in either order |
 | When | guest code calls it |
 | Then | the answer is a Capability Handle, as the list beside a String that converts is. None of the String crosses |
+
+## `CD-060` An answer that nests without end is refused for it whatever its Strings hold
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-018` |
+| relates | `CD-040`, `CD-059` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a service answering a value that nests without end beside a String that cannot be converted, in either order |
+| When | guest code calls it and leaves the failure unrescued |
+| Then | it reaches the Host App as a Service failure, never as a Capability Handle |
