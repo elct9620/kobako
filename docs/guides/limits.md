@@ -86,9 +86,10 @@ times a fixed size. A host app adds them up for one run's worst case.
 | a stream `#open` pipes | up to three | 64 KiB, an output's past the run until the host app reads or closes it |
 | a name's virtual addresses | the run | 131070 addresses |
 | one host call's copy of guest data | one at a time | `memory_limit`, or 128 MiB with none |
+| a message to or from the guest | one each way per call | 16 MiB |
 
-A nested run from a service is a run of its own, counted apart. The host
-kernel's socket buffers grow as the host's `tcp_rmem` and `tcp_wmem` allow, up
+A nested run from a service is a run of its own, counted apart. The process
+also keeps 1 MiB of zeroes every run's files are filled from. The host kernel's socket buffers grow as the host's `tcp_rmem` and `tcp_wmem` allow, up
 to about 10 MiB per connection on Linux.
 
 ## Host Descriptors

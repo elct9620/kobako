@@ -119,7 +119,8 @@ can answer as an open file. `Kobako::Filesystem` lists every method.
 
 | It raises | The guest sees |
 |---|---|
-| an `Errno` the guest has a class for | that `Errno` |
+| an `Errno` that `wasi:filesystem` has a code for | that `Errno` |
+| `ECONNRESET`, `ETIMEDOUT`, `ESTALE`, or another with none | `Errno::EIO` |
 | any other `StandardError` | `Errno::EIO` |
 | nothing, lacking a change method | `Errno::EROFS` for that change |
 | nothing, lacking `append` | `Errno::ENOTSUP` for an append |
@@ -317,8 +318,9 @@ A `Bind` is a live host directory, and an overlay's layers may be too.
 | a host call into a `Bind` that never returns, as a hung network share's | runs waiting beside it leave at their `timeout:`; that call is the host's |
 | a directory the host swaps in just as a policy judges an opened one, third-party | the host's race |
 
-A filesystem holding a listing's entries raises `Errno::ENOMEM` once they pass
-`memory_limit`.
+A listing holds its directory's names in host memory until it ends, outside
+`memory_limit`. `open_file_limit` bounds the listings, and the host directory's
+own quota bounds the names a guest adds to a writable `Bind`.
 
 ### Host Links
 

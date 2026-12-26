@@ -39,10 +39,11 @@ pub use kobako_transport::envelope::OkMessage;
 /// receiver carries its state behind interior mutability (a `Mutex`
 /// field).
 ///
-/// Expected refusals return a `Fault`. A panic is a programming
-/// error: it unwinds out of the invocation verb instead of folding
-/// into a fault envelope — the counterpart of a non-`StandardError`
-/// escaping the Ruby dispatcher's rescue.
+/// Expected refusals return a `Fault`, whose message the guest reads
+/// exactly as written, so it names no secret and no host address. A
+/// panic is a programming error: it unwinds out of the invocation verb
+/// instead of folding into a fault envelope — the counterpart of a
+/// non-`StandardError` escaping the Ruby dispatcher's rescue.
 ///
 /// `block` is present when the guest call site supplied a block; the
 /// `Yielder` riding it is the block's host-side stand-in, and each

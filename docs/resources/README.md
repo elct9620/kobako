@@ -76,7 +76,9 @@ The runtime and the kernel are the invocation's overhead, as a virtual machine's
 | a listing, an overlay's merge | `open_file_limit` | the directory's own names |
 | a request's body, a response's head | `open_file_limit` | one socket buffer, and one head |
 | a resource that keeps no file open | wasmtime's `ResourceTable`, 1,000,000 | one table entry |
-| a lifted list | one host call | the hostcall fuel, set to `memory_limit` |
+| a lifted list, a draw of entropy | one host call | the hostcall fuel: `memory_limit`, or 128 MiB with none |
+| a message, each way | one call | the message cap, 16 MiB |
+| the zeroes a file is filled from | one lot for the process | 1 MiB |
 | a hermetic guest's inode numbers | 32,768, as Linux's `PID_MAX_DEFAULT` | one identity and its number |
 | a sampled run's events | `MAX_EVENTS`, 2048 | one event, its text at `MAX_TEXT_BYTES` |
 | a sampled run's guest events | `MAX_GUEST_EVENTS`, 2048 | one event, its fields at `MAX_TEXT_BYTES` together |

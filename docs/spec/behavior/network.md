@@ -1409,8 +1409,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | an HTTP endpoint naming a peer |
-| When | the script calls `each_header` with no block and a request with a relative path. Then it reads a response's `message` |
-| Then | `each_header` raises `NotImplementedError`, as the guest has no Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code |
+| When | the script calls `each_header` with no block and a request with a relative path. Then it reads a response's `message`, and gets from a server that closes unanswered |
+| Then | `each_header` raises `NotImplementedError`, as the guest has no Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code. The get raises `EOFError` after one connection, where CRuby's `max_retries` sends it again |
 
 ## `NW-110` IO.select takes what converts to an IO
 

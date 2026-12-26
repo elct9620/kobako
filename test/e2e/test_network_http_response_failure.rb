@@ -2,9 +2,9 @@
 
 require "test_helper"
 
-# E2E — a Net::HTTP response body that fails before its end, read again by a
-# script that rescued the failure, through the real Guest Binary against peers
-# the test holds.
+# E2E — a Net::HTTP response that never comes, or whose body fails before its
+# end and is read again by a script that rescued the failure, through the real
+# Guest Binary against peers the test holds.
 class TestE2ENetworkHttpResponseFailure < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
@@ -70,5 +70,20 @@ class TestE2ENetworkHttpResponseFailure < Minitest::Test
                  "read_body(dest), body, and the Net::HTTP#request_get around them must each raise Net::ReadTimeout " \
                  "for a response that stalls inside its body, leaving what arrived in dest, and body after the " \
                  "request must raise IOError, as CRuby's do"
+  end
+
+  GET = 'begin; Net::HTTP.get("127.0.0.1", "/", %<port>d); rescue EOFError => e; e.class.to_s; end'
+
+  # @behavior NW-109
+  def test_a_request_a_server_closes_unanswered_is_sent_once
+    requests = Queue.new
+    close_unanswered = ->(peer) { (requests << peer.gets) && peer.close }
+    raised = with_peers(close_unanswered, count: 2) do |port, mock|
+      http_sandbox(port, network: mock).eval(format(GET, port:)).value
+    end
+
+    assert_equal ["EOFError", 1], [raised, requests.size],
+                 "Net::HTTP.get from a server that closes unanswered must raise EOFError after one request, never " \
+                 "sending it again"
   end
 end

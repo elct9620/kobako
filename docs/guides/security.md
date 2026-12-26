@@ -429,4 +429,6 @@ reflection, so its surface is exactly what its `call` answers.
 | `profile:` | `Options::profile` |
 | a block on `mount` | `mount_with_policy` |
 
-A `Fault` message reaches the guest as written, so keep secrets out of it.
+A `Fault` message reaches the guest as written, so keep secrets out of it. The
+Ruby gem drops an object's address from a service's message; the SDK drops
+nothing.
