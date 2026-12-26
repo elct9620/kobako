@@ -104,7 +104,7 @@ impl Runs {
 
     /// Let the runs waiting for a fork in once no fork is under way, answering
     /// them for their callers to be woken.
-    fn enter_fork_waiters(&mut self) -> Vec<Arc<RunState>> {
+    fn let_fork_waiters_in(&mut self) -> Vec<Arc<RunState>> {
         if !self.forking_callers.is_empty() {
             return Vec::new();
         }
@@ -176,7 +176,7 @@ pub(super) fn let_runs_in(ruby: &Ruby) {
         {
             forking.swap_remove(at);
         }
-        runs.enter_fork_waiters()
+        runs.let_fork_waiters_in()
     });
     wake(entered);
 }
@@ -220,7 +220,7 @@ struct Activation {
     /// Whether `pending_error` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
     /// The guest thread the run took, until its guest starts.
-    unstarted: Mutex<Option<GuestThread>>,
+    guest: Mutex<Option<GuestThread>>,
     /// The mailboxes the run shares with its guest, once its caller serves it.
     mailboxes: OnceLock<Arc<Mailboxes>>,
     /// What the run's caller sleeps on, until the run ends.
@@ -231,7 +231,7 @@ impl Activation {
     fn new(task: Task, guest: GuestThread, parker: Arc<RunParker>) -> Self {
         Self {
             task,
-            unstarted: Mutex::new(Some(guest)),
+            guest: Mutex::new(Some(guest)),
             parker,
             pending_error: PendingErrorSlot::default(),
             pending: Arc::default(),
@@ -260,8 +260,8 @@ impl RunState {
     /// of a run with the last one to end there.
     fn end(self: &Arc<Self>, activation: &Arc<Activation>) -> Option<PendingError> {
         activation.parker.leave();
-        let unstarted = lock(&activation.unstarted).take();
-        drop(unstarted);
+        let guest = lock(&activation.guest).take();
+        drop(guest);
         let is_last = {
             let mut activations = lock(&self.activations);
             activations.retain(|other| !Arc::ptr_eq(other, activation));
@@ -391,7 +391,7 @@ impl Run {
     /// ended never returns, so it is let go first.
     pub(super) fn wait_for_forks(&self, ruby: &Ruby) -> Result<(), MagnusError> {
         if self.waits_for_forks() {
-            reap_ended_threads(ruby)?;
+            reap_orphans(ruby)?;
         }
         while self.waits_for_forks() {
             self.activation.parker.wait()?;
@@ -406,8 +406,8 @@ impl Run {
     }
 
     /// The guest thread the run took, for its caller to start its guest on.
-    pub(super) fn take_unstarted(&self) -> GuestThread {
-        lock(&self.activation.unstarted)
+    pub(super) fn take_guest(&self) -> GuestThread {
+        lock(&self.activation.guest)
             .take()
             .expect("a run starts its guest once")
     }
@@ -459,7 +459,7 @@ pub(super) fn is_fork_under_way() -> bool {
 /// The calling `Thread` is living whatever Ruby lists: as a process exits,
 /// Ruby runs the finalizers left on its main `Thread` once it counts that one
 /// ended.
-pub(super) fn reap_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
+pub(super) fn reap_orphans(ruby: &Ruby) -> Result<(), MagnusError> {
     let threads: RArray = ruby.class_thread().funcall("list", ())?;
     let living: HashSet<u64> = threads
         .into_iter()
@@ -481,7 +481,7 @@ pub(super) fn reap_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
             .collect();
         runs.forking_callers
             .retain(|caller| !caller.is_some_and(has_ended));
-        (left, queued, runs.enter_fork_waiters())
+        (left, queued, runs.let_fork_waiters_in())
     });
     for state in left {
         let activations = lock(&state.activations).clone();

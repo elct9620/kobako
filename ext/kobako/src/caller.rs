@@ -118,7 +118,7 @@ fn take_guest_thread(
     if let Some(guest) = handoff::GuestThread::take() {
         return Ok((guest, parker));
     }
-    run::reap_ended_threads(ruby)?;
+    run::reap_orphans(ruby)?;
     if run::starts_under_another(caller_id) {
         return Err(errors::trap_err(
             ruby,
@@ -203,7 +203,7 @@ fn serve<R: Send + 'static>(
     let slot = Arc::new(Mutex::new(None));
     let guest_slot = slot.clone();
     let mailboxes = handoff::start(
-        run.take_unstarted(),
+        run.take_guest(),
         run.parker(),
         run.task(),
         !release,
