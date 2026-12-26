@@ -97,6 +97,23 @@ class TestE2EFileStreamFailures < Minitest::Test
                  "answer what the file holds, not an end it never reached"
   end
 
+  READS_AFTER_A_FAILED_EOF = <<~RUBY
+    file = File.open("/data/note.txt")
+    failed = begin
+      file.eof?
+    rescue Errno::EIO => e
+      e.class.to_s
+    end
+    [failed, file.eof?, file.read]
+  RUBY
+
+  # @behavior FL-115
+  def test_a_file_whose_eof_failed_reads_on
+    assert_equal ["Errno::EIO", false, "hello"], read_past(Errno::EIO, READS_AFTER_A_FAILED_EOF),
+                 "IO#eof? must raise Errno::EIO as the Filesystem's file does, and the same File's next read must " \
+                 "answer what the file holds, not an end it never reached"
+  end
+
   # A file longer than one read of it, so a read may fail after another.
   LONG_NOTE = ("hello" * 50_000).freeze
 

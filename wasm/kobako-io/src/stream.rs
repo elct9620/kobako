@@ -290,7 +290,7 @@ fn io_eof_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     if Stream::state(mrb, self_).is_some_and(|state| !state.rbuf.is_empty()) {
         return Ok(false);
     }
-    let at_end = with_file(fd, |file| {
+    let at_end = read_file(fd, |file| {
         // A read of nothing asks the host only whether the file reads at all.
         let _read_nothing = file.read(&mut [])?;
         Ok(file.stream_position()? >= fstat_of(fd)?.size())
