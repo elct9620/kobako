@@ -294,18 +294,7 @@ One reactor thread per process waits on every host socket, as a softirq fills a 
 
 A lookup, a response, and a request body are each a file on one anonymous inode, as an eventfd is. A Wasm Driver therefore waits on files alone, and the profile decides when a clock beside them is due. The reactor's timers bound only the resolver's own retries and a closed socket's silent peer. A wait the run's deadline ends traps the run.
 
-### Run's End
-
-A run's end closes every socket it held, as a process's exit does, and waits for none. A socket that still holds bytes to send stays with the reactor, which sends them and then the FIN.
-
-| The socket ends by | When |
-|---|---|
-| a FIN | its peer took every byte |
-| a reset | the peer took nothing for 102.2 seconds, Linux's eight orphan retries |
-| a reset | the process already sends on 64 past their runs |
-| a reset | the guest left bytes unread, or the peer sent more |
-
-A reset tells the peer its stream was cut, where a FIN would pass for its end. A forked child closes its copy of each socket, as one it kept would hold the reset back.
+A run's end closes every socket it held and waits for none. The reactor goes on sending what a socket still holds, within [bounds every invocation shares](../resources/README.md#reactor). A stream those bounds cut short ends with a reset, so its peer never takes it for whole.
 
 ### Request Timeouts
 

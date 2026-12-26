@@ -293,7 +293,9 @@ The reactor serves every invocation's sockets, and on Unix its host pipes, on on
 | starvation freedom | leftover work goes behind new events, and none is dropped |
 | forward progress | a bounded share for each socket or pipe, one waiter for each source |
 
-A closed connection returns once its peer takes what is queued, or once the peer took nothing for 102.2 seconds. Until then it keeps its charge to the invocation's connections. The invocation's end waits for none of them: each sends on within a count the process shares, and one past it resets.
+A closed connection returns once its peer takes what is queued or is given up as silent. Until then it keeps its charge to the invocation's connections.
+
+One still sending as its invocation ends moves to a few places every invocation shares, each held for one fixed span. Linux instead starts an orphan's span again as its peer responds. Fairness decides here, so no peer keeps a place by taking a byte at a time.
 
 ## GVL
 

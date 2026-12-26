@@ -4741,10 +4741,10 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Attribute | Value |
 | --- | --- |
 | refines | `RT-378` |
-| relates | `RT-415`, `NW-164` |
+| relates | `RT-415`, `NW-164`, `NW-307` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a released socket still sending, whose peer stopped taking its bytes |
+| Given | a socket released during its Invocation and still sending, whose peer stopped taking its bytes |
 | When | 102.2 seconds pass with none taken, the span of Linux's eight orphan retries |
 | Then | the connection resets, so its peer never reads a cut stream as whole, and the socket gives its place back. Each byte taken starts the span again |

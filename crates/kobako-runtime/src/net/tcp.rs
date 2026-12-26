@@ -44,7 +44,8 @@ pub const MAX_TCP_KEEPIDLE: u32 = 32767;
 pub const MAX_TCP_KEEPINTVL: u32 = 32767;
 pub const MAX_TCP_KEEPCNT: u32 = 127;
 
-/// How long an orphan waits on a peer that takes nothing: the eight probes
+/// How long an orphan waits on a peer that takes nothing, and at most how long
+/// one keeps a place past its Invocation: the eight probes
 /// `tcp_orphan_retries` allows, each waited out twice as long as the last
 /// from `TCP_RTO_MIN`'s 200 ms.
 const TCP_ORPHAN_TIMEOUT: Duration = Duration::from_millis(200 * ((1 << 9) - 1));
@@ -105,7 +106,8 @@ impl Phase {
 struct Orphan {
     /// The socket itself, kept alive as nothing else may hold it.
     _sock: Arc<TcpSock>,
-    /// When it gives a peer that took nothing since up.
+    /// When it gives its peer up. Bytes taken move it on only while the
+    /// Invocation runs, as the place held past that is every Invocation's.
     deadline: Instant,
     /// Runs the socket at `deadline`.
     timer: Timer,
@@ -571,7 +573,7 @@ impl TcpSock {
     /// may have changed. An orphan whose bytes and FIN left, or whose
     /// connection ended, lets go of itself; one the peer sends to resets the
     /// connection, as Linux resets data arriving after `__tcp_close`, and so
-    /// does one whose peer took nothing for `TCP_ORPHAN_TIMEOUT`.
+    /// does one past its deadline.
     fn pump_and_wake(&self, mut state: MutexGuard<'_, State>) {
         let queued = state.write_queue.len();
         self.pump(&mut state);
@@ -590,12 +592,19 @@ impl TcpSock {
         drop(orphan);
     }
 
-    /// Whether an orphan's deadline passed with none of its `queued` bytes
-    /// taken; bytes taken move the deadline on, as an acknowledgement clears
-    /// `icsk_probes_out`.
+    /// Whether an orphan's deadline passed with bytes still queued. While its
+    /// Invocation runs, any of the `queued` bytes taken move the deadline on,
+    /// as an acknowledgement clears `icsk_probes_out`. Past that none do, so a
+    /// peer taking a byte at a time keeps no place from other Invocations.
     fn has_timed_out(&self, state: &mut State, queued: usize) -> bool {
+        if state.write_queue.is_empty() {
+            return false;
+        }
         let taken = state.write_queue.len() < queued;
-        let armed = taken.then(|| self.arm_orphan_timer(state)).flatten();
+        let is_past_invocation = state.orphan.as_ref().is_some_and(|o| o.charge.is_some());
+        let armed = (taken && !is_past_invocation)
+            .then(|| self.arm_orphan_timer(state))
+            .flatten();
         let Some(orphan) = state.orphan.as_mut() else {
             return false;
         };
@@ -691,8 +700,8 @@ impl TcpSock {
         if is_sending && let Some(charge) = try_charge_each(vec![orphans.clone()]) {
             if state.orphan.is_none() {
                 state.inet.err = Some(Errno::ConnectionAborted);
-                self.orphan(&mut state);
             }
+            self.orphan(&mut state);
             if let Some(orphan) = state.orphan.as_mut() {
                 orphan.charge = Some(charge);
             }
@@ -2139,6 +2148,51 @@ mod tests {
             (true, false, false),
             "a released socket past its deadline must be given up while its peer takes nothing, \
              and have its whole span again once the peer takes a byte"
+        );
+    }
+
+    // @behavior NW-307
+    #[test]
+    fn a_byte_taken_past_the_invocation_moves_no_deadline() {
+        let orphans = OpenConnections::new(Some(1));
+        let (sock, mut file, mut peer) = connected_socket();
+        fill(&mut file);
+        sock.state()
+            .write_queue
+            .push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
+        drop(file);
+        let deadline_of = |state: &State| state.orphan.as_ref().map(|orphan| orphan.deadline);
+        let ended = Instant::now();
+        sock.exit_within(&orphans);
+        let mut state = sock.state();
+        let has_whole_span = deadline_of(&state) >= Some(ended + TCP_ORPHAN_TIMEOUT);
+        state.orphan.as_mut().unwrap().deadline = Instant::now();
+        let queued = state.write_queue.len();
+        let is_given_up = sock.has_timed_out(&mut state, queued + 1);
+        drop(state);
+        // The peer takes half of what is queued, which makes room for turns
+        // that find some taken, and never the whole stream. A reset meeting it
+        // on the way is answered once, by the read it ends; one macOS dropped
+        // answers none, so a read waits little.
+        let _ = peer.set_read_timeout(Some(Duration::from_millis(20)));
+        let took = io::copy(
+            &mut (&mut peer).take(PAST_THE_HOSTS_BUFFERS as u64 / 2),
+            &mut io::sink(),
+        );
+        let given_back = crate::sched::testing::holds_within_max_wait(|| {
+            try_charge_each(vec![orphans.clone()]).is_some()
+        });
+        let read = took
+            .err()
+            .map(|err| err.kind())
+            .filter(|kind| *kind == io::ErrorKind::ConnectionReset)
+            .or_else(|| read_reset(&mut peer));
+        assert_eq!(
+            (has_whole_span, is_given_up, read, given_back),
+            (true, true, Some(io::ErrorKind::ConnectionReset), true),
+            "a connection still sending past its Invocation must have one span from the \
+             Invocation's end, then reset and give its place back however much its peer goes on \
+             taking"
         );
     }
 

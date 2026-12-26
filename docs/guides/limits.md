@@ -163,12 +163,11 @@ connections still hold, so the peer reads all a script wrote.
 
 | What cuts it short | The peer reads |
 |---|---|
-| the peer takes nothing for about 102 seconds | a reset |
+| about 102 seconds pass since the run ended | a reset |
 | 64 other connections already send past their runs | a reset |
 | the host app's process exits | a plain end, with up to 64 KiB missing |
 
-A script that reads its peer's answer before it ends leaves nothing unsent. That
-matters most to a command that runs one script and exits.
+A script that must know its bytes arrived reads its peer's answer before it ends.
 
 ## Usage Report
 

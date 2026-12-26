@@ -3869,3 +3869,16 @@ endpoint "api.example.com", port: 443
 | Given | a process still sending on a connection past the Invocation that made it |
 | When | it forks, then gives the connection up |
 | Then | the peer reads the reset while the child still runs, as the child holds no copy of the socket |
+
+## `NW-307` A connection keeps its place past its run for one fixed span
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-305` |
+| relates | `NW-164`, `RT-469` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a connection still sending past the Invocation that made it, whose peer takes its bytes slowly |
+| When | 102.2 seconds pass since the Invocation ended |
+| Then | the connection resets and gives its place back, whatever its peer took meanwhile. Every Invocation shares those places, so no peer holds one longer |
