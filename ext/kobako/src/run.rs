@@ -278,9 +278,9 @@ impl RunState {
     /// End the run of `activation` as its caller never comes back: a guest
     /// that started goes on without its caller, every wait of it interrupted,
     /// and is in progress until it ends.
-    fn abandon(self: &Arc<Self>, activation: &Arc<Activation>) {
+    fn reap(self: &Arc<Self>, activation: &Arc<Activation>) {
         if let Some(mailboxes) = activation.guest_mailboxes() {
-            mailboxes.abandon();
+            mailboxes.orphan();
             with_runs(|runs| runs.ending_mailboxes.push(mailboxes.clone()));
         }
         self.end(activation);
@@ -417,14 +417,14 @@ impl Run {
 impl Drop for Run {
     /// The collector freed the run's caller, its `Fiber` suspended in it.
     fn drop(&mut self) {
-        self.state.abandon(&self.activation);
+        self.state.reap(&self.activation);
     }
 }
 
 /// End each run whose `Thread` ended with the run's `Fiber` suspended in it.
 /// Ruby resumes no `Fiber` on another `Thread`, so its caller never comes
 /// back, and its guest thread need not wait for the collector.
-pub(super) fn abandon_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
+pub(super) fn reap_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
     let threads: RArray = ruby.class_thread().funcall("list", ())?;
     let living: HashSet<u64> = threads
         .into_iter()
@@ -440,7 +440,7 @@ pub(super) fn abandon_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusErr
     for state in left {
         let activations = lock(&state.activations).clone();
         for activation in activations {
-            state.abandon(&activation);
+            state.reap(&activation);
         }
     }
     Ok(())
@@ -469,7 +469,7 @@ fn start(caller: CallerId, scheduler_waits: bool) -> Arc<RunState> {
 /// guest thread, or is handed the next one, and goes on only once this one
 /// returns.
 pub(super) fn starts_under_another(caller: CallerId) -> bool {
-    with_runs(|runs| runs.callers().any(|other| caller.keeps_waiting(other)))
+    with_runs(|runs| runs.callers().any(|other| caller.blocks(other)))
 }
 
 /// A `Fiber` as a run knows it: a number the `Fiber` keeps from its first run on
@@ -512,7 +512,7 @@ impl CallerId {
     /// Whether a run `self` starts would keep `other` from going on until it
     /// returns: both are one `Fiber`, or `Fiber`s of one `Thread` where no
     /// `Fiber` scheduler takes the run's waits.
-    fn keeps_waiting(self, other: Self) -> bool {
+    fn blocks(self, other: Self) -> bool {
         self.fiber == other.fiber || (!self.scheduled && self.thread == other.thread)
     }
 }
@@ -587,7 +587,7 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
 pub(super) fn refuse_inside_fork(ruby: &Ruby, caller: CallerId) -> Result<(), MagnusError> {
     let inside = with_runs(|runs| {
         let mut forking_callers = runs.forking_callers.iter().flatten();
-        forking_callers.any(|&forking| caller.keeps_waiting(forking))
+        forking_callers.any(|&forking| caller.blocks(forking))
     });
     if inside {
         Err(errors::trap_err(

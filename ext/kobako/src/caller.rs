@@ -116,7 +116,7 @@ fn take_guest_thread(
     if let Some(guest) = handoff::GuestThread::take() {
         return Ok((guest, parker));
     }
-    run::abandon_runs_of_ended_threads(ruby)?;
+    run::reap_runs_of_ended_threads(ruby)?;
     if run::starts_under_another(caller_id) {
         return Err(errors::trap_err(
             ruby,

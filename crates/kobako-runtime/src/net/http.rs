@@ -808,7 +808,7 @@ impl State {
     /// Start the wait for the body's next part, unless it holds one or a wait
     /// began already. The timeout between parts bounds a guest that waits, as
     /// CRuby's `read_timeout` bounds each read, never one busy elsewhere.
-    fn await_body(&mut self) {
+    fn start_body_wait(&mut self) {
         if matches!(self.phase, Phase::Answered(_)) && self.is_awaiting_body() {
             self.awaiting_since.get_or_insert_with(Instant::now);
         }
@@ -915,7 +915,7 @@ impl Exchange {
     /// next look rather than by a timer.
     fn state(&self) -> MutexGuard<'_, State> {
         self.poll_task();
-        self.expired(lock(&self.state))
+        self.cancel_expired(lock(&self.state))
     }
 
     /// The exchange's state as a guest looks for its body's next part, which
@@ -923,13 +923,13 @@ impl Exchange {
     fn body_state(&self) -> MutexGuard<'_, State> {
         self.poll_task();
         let mut state = lock(&self.state);
-        state.await_body();
-        self.expired(state)
+        state.start_body_wait();
+        self.cancel_expired(state)
     }
 
-    /// `state` with a wait past its timeout ended, and the task let go of
-    /// with it.
-    fn expired<'a>(&'a self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+    /// End a wait past its timeout and let go of the task with it, handing
+    /// `state` back.
+    fn cancel_expired<'a>(&'a self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
         if self.expire(&mut state) {
             drop(state);
             self.cancel_task();
@@ -1003,7 +1003,7 @@ impl Exchange {
     /// here unless a read started it; `None` while nothing is awaited.
     pub fn deadline(&self) -> Option<Instant> {
         let mut state = lock(&self.state);
-        state.await_body();
+        state.start_body_wait();
         self.deadline_of(&state).map(|(at, _)| at)
     }
 
@@ -1486,15 +1486,15 @@ impl Connection {
 /// TLS whose server closed with no closure alert before it, carried through
 /// hyper, whose own error for a response cut short has the same kind.
 #[derive(Debug)]
-struct Unalerted;
+struct MissingCloseNotify;
 
-impl std::fmt::Display for Unalerted {
+impl std::fmt::Display for MissingCloseNotify {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("the server closed TLS without a closure alert")
     }
 }
 
-impl std::error::Error for Unalerted {}
+impl std::error::Error for MissingCloseNotify {}
 
 /// A connection, plain or under TLS, as hyper reads and writes it.
 struct HyperIo<T: AsyncWrite + Unpin> {
@@ -1543,7 +1543,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for HyperIo<T> {
             match filled {
                 Ok(0) => this.pending_eof = Some(Ok(())),
                 Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                    this.pending_eof = Some(Err(io::Error::new(err.kind(), Unalerted)));
+                    this.pending_eof = Some(Err(io::Error::new(err.kind(), MissingCloseNotify)));
                 }
                 Ok(filled) => {
                     unsafe { buf.advance(filled) };
@@ -1664,7 +1664,7 @@ impl HttpError {
     fn from_connection_under(err: &hyper::Error) -> Option<Self> {
         let err = std::error::Error::source(err)?.downcast_ref::<io::Error>()?;
         let carried = err.get_ref()?;
-        if carried.is::<Unalerted>() {
+        if carried.is::<MissingCloseNotify>() {
             return Some(Self::TlsProtocol);
         }
         if carried.is::<rustls::Error>() {

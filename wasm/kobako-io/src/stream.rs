@@ -99,7 +99,7 @@ pub(crate) fn with_file<R>(
 /// Read through `body` as `with_file` does, leaving the descriptor to read on
 /// where it failed.
 fn read_file<R>(fd: i32, body: impl FnOnce(&mut fs::File) -> io::Result<R>) -> io::Result<R> {
-    with_file(fd, body).inspect_err(|_| renew_stream(fd))
+    with_file(fd, body).inspect_err(|_| clear_stream_error(fd))
 }
 
 /// Have the next read or write of `fd` reach the file anew after one failed,
@@ -107,7 +107,7 @@ fn read_file<R>(fd: i32, body: impl FnOnce(&mut fs::File) -> io::Result<R>) -> i
 /// good once it fails, and wasi-libc keeps the one it opened until the
 /// position moves, so this moves it away and back. A descriptor with no
 /// position has no other stream to open.
-pub(crate) fn renew_stream(fd: i32) {
+pub(crate) fn clear_stream_error(fd: i32) {
     let _no_position = with_file(fd, |file| {
         file.seek(SeekFrom::Current(1))?;
         file.seek(SeekFrom::Current(-1))
