@@ -36,6 +36,9 @@ const NAMESERVER_PORT: u16 = 53;
 /// server truncates.
 const PACKETSZ: usize = 512;
 
+/// glibc's `HFIXEDSZ`: the bytes of a message's header.
+const HFIXEDSZ: usize = 12;
+
 /// glibc's `NS_MAXLABEL`: the most bytes a label holds.
 const NS_MAXLABEL: usize = 63;
 
@@ -306,17 +309,28 @@ fn encode_query(id: u16, name: &str, rtype: TYPE) -> io::Result<Vec<u8>> {
 
 /// What `bytes` says of the question `id` asked, or `None` when it is no
 /// reply to that question, as `res_send` discards a reply whose ID or
-/// question does not match. An answer counts only on the chain of CNAMEs from
-/// the name asked, so a record for any other name is never taken.
+/// question does not match. A server may refuse or fail with a header alone,
+/// which holds no question to match and still fails that server. An answer
+/// counts only on the chain of CNAMEs from the name asked, so a record for any
+/// other name is never taken.
 fn reply_of(bytes: &[u8], id: u16, name: &str, rtype: TYPE) -> Option<Reply> {
     // The ID is read before the rest, so a stray datagram is never parsed.
     if bytes.get(..2)? != id.to_be_bytes() {
         return None;
     }
     let packet = Packet::parse(bytes).ok()?;
+    if !packet.has_flags(PacketFlag::RESPONSE) {
+        return None;
+    }
+    let is_error = matches!(
+        packet.rcode(),
+        RCODE::ServerFailure | RCODE::NotImplemented | RCODE::Refused
+    );
+    if bytes.len() == HFIXEDSZ && is_error {
+        return Some(Reply::Failed);
+    }
     let question = packet.questions.first()?;
-    let asked = packet.has_flags(PacketFlag::RESPONSE)
-        && packet.questions.len() == 1
+    let asked = packet.questions.len() == 1
         && question.qtype == QTYPE::TYPE(rtype)
         && question.qclass == QCLASS::CLASS(CLASS::IN)
         && is_same_name(&question.qname, name);
@@ -381,6 +395,20 @@ fn draw_id() -> u16 {
     u16::from_ne_bytes(id)
 }
 
+/// Answer `Pending` once with the task woken, as tokio's `yield_now`, so
+/// whoever polls looks at its own deadline before the next step.
+async fn yield_now() {
+    let mut yielded = false;
+    poll_fn(|cx| {
+        if std::mem::replace(&mut yielded, true) {
+            return Poll::Ready(());
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
+}
+
 /// A socket the reactor watches, waited on until a deadline.
 struct WatchedSocket<S: Source> {
     socket: S,
@@ -416,7 +444,10 @@ impl WatchedSocket<mio::net::UdpSocket> {
     }
 
     /// Fill each empty slot of `replies` with the reply to its question,
-    /// until all are filled or `deadline` passes.
+    /// until all are filled or `deadline` passes. A datagram that fills none
+    /// is dropped, the deadline asked again as `send_dg` recomputes its wait,
+    /// and the thread handed back, so a server sending on and on keeps its
+    /// guest from neither its own deadline nor its stop.
     async fn collect(
         &mut self,
         replies: &mut [Option<Reply>; 2],
@@ -429,10 +460,18 @@ impl WatchedSocket<mio::net::UdpSocket> {
             let Some(read) = self.recv(&mut buffer, deadline).await? else {
                 return Ok(());
             };
+            let mut is_stray = true;
             for (slot, (id, rtype)) in replies.iter_mut().zip(questions) {
                 if slot.is_none() {
                     *slot = reply_of(&buffer[..read], id, name, rtype);
+                    is_stray &= slot.is_none();
                 }
+            }
+            if is_stray {
+                if Instant::now() >= deadline {
+                    return Ok(());
+                }
+                yield_now().await;
             }
         }
         Ok(())
