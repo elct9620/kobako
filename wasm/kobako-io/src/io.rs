@@ -306,6 +306,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         // SAFETY: the slice is consumed before the next mruby call.
         let mut rest = unsafe { s.as_slice(mrb) };
         while !rest.is_empty() {
+            let before = crate::stream::position(fd);
             // SAFETY: ptr / len describe a live mruby-owned
             // buffer; `write(2)` reads it without retaining.
             let n = unsafe {
@@ -317,7 +318,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             };
             let Ok(n) = usize::try_from(n) else {
                 let err = std::io::Error::last_os_error();
-                crate::stream::clear_stream_error(fd);
+                crate::stream::clear_write_error(fd, before);
                 let label = crate::stream::label_of(mrb, self_);
                 return Err(errno::from_transfer(mrb, &err, &label, "writing"));
             };

@@ -64,6 +64,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_exhausted_host.rb`
 - `test/e2e/test_network_http.rb`
 - `test/e2e/test_network_http_body_failure.rb`
+- `test/e2e/test_network_http_response_failure.rb`
 - `test/e2e/test_network_http_body_timeout.rb`
 - `test/e2e/test_network_http_early_response.rb`
 - `test/e2e/test_network_http_refused_body.rb`
@@ -1408,8 +1409,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | an HTTP endpoint naming a peer |
-| When | the script calls `each_header` with no block and a request with a relative path. Then it reads a response's `message` |
-| Then | `each_header` raises `NotImplementedError`, as the guest has no Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code |
+| When | the script calls `each_header` with no block and a request with a relative path. Then it reads a response's `message`, and gets from a server that closes unanswered |
+| Then | `each_header` raises `NotImplementedError`, as the guest has no Fiber. The relative path raises `ArgumentError`, where CRuby sends it. `message` answers HTTP/1.1's reason phrase, as WASI carries only the code. The get raises `EOFError` after one connection, where CRuby's `max_retries` sends it again |
 
 ## `NW-110` IO.select takes what converts to an IO
 
@@ -3828,3 +3829,16 @@ endpoint "api.example.com", port: 443
 | Given | an HTTPS endpoint naming a server that accepts and never answers TLS |
 | When | the script sends a request whose `open_timeout` is shorter than its `read_timeout` |
 | Then | it raises `Net::OpenTimeout`, as CRuby's `Net::HTTP#connect` bounds the handshake |
+
+## `NW-304` A response body that failed never reads as whole
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-042` |
+| relates | `NW-192`, `NW-293`, `NW-301` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request's block whose read of the body raised, as the server closed inside a chunk or stalled past `read_timeout` |
+| When | the script rescues that error and reads the body again, in the block and after the request |
+| Then | in the block, the read raises that error again, and a `dest` holds what arrived. The request raises it too. After the request, the read raises `IOError`, as CRuby's does |

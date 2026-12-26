@@ -82,6 +82,7 @@ class TestE2ETrapDuringRun < Minitest::Test
     wasm = ENV.fetch("KOBAKO_WASM")
     sandbox = Kobako::Sandbox.new(wasm_path: wasm, gvl: ARGV.fetch(0).to_sym)
                              .mount("/gate", Kobako::Filesystem::Bind.new(gate), access: :read_write)
+    sandbox.bind("Host::Each", ->(&block) { block.call })
     other = Kobako::Sandbox.new(wasm_path: wasm)
     started = nil
     trap("USR1") do
@@ -93,7 +94,9 @@ class TestE2ETrapDuringRun < Minitest::Test
       File.write(File.join(gate, "go"), "1")
     end
     Process.detach(spawn("until [ -e \#{gate}/computing ]; do sleep 0.01; done; kill -USR1 \#{Process.pid}"))
-    answered = sandbox.eval('File.write("/gate/computing", "1"); nil until File.exist?("/gate/go"); 2').value
+    computes = 'File.write("/gate/computing", "1"); nil until File.exist?("/gate/go"); 2'
+    computes = "Host::Each.call { \#{computes} }" if ARGV.fetch(1) == "block"
+    answered = sandbox.eval(computes).value
     print [started, answered, other.eval("3").value].inspect
   RUBY
 
@@ -101,12 +104,12 @@ class TestE2ETrapDuringRun < Minitest::Test
   def test_a_run_a_trap_handler_starts_as_the_guest_computes_is_refused
     skip "Windows has no SIGUSR1" if Gem.win_platform?
 
-    %i[hold release].each do |gvl|
+    %w[hold release].product(%w[script block]).each do |gvl, computing|
       assert_equal '["Sandbox#eval failed: a run cannot start while its Fiber\'s run is running its guest", 2, 3]',
-                   run_ruby(NESTING_CHILD, gvl.to_s),
+                   run_ruby(NESTING_CHILD, gvl, computing),
                    "Sandbox#eval inside a trap handler that lands as another Sandbox#eval (gvl: #{gvl}) " \
-                   "computes on the main Thread must raise Kobako::TrapError, the run it landed on must " \
-                   "still answer, and a run after both must answer"
+                   "computes in its #{computing} on the main Thread must raise Kobako::TrapError, the run it " \
+                   "landed on must still answer, and a run after both must answer"
     end
   end
 

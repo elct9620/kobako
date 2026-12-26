@@ -67,4 +67,42 @@ class TestE2EForkWaitDescriptors < Minitest::Test
                  "Fibers left suspended as their Sandbox#eval waits for another Thread's fork, or for its own " \
                  "script to end, and then collected, must leave the process no descriptor more than before"
   end
+
+  # Only the second Fiber lets the paused fork go, so a run that kept the
+  # Thread from it would never end. Two Fibers run, as the first may find a
+  # pipe an earlier run left.
+  NONE_LEFT = (PAUSING_HOOK + <<~RUBY).freeze
+    require "async"
+    Process.setrlimit(:NOFILE, 256, Process.getrlimit(:NOFILE)[1])
+    waiting = Kobako::Sandbox.new(wasm_path: WASM, gvl: :hold)
+    waiting.eval("1")
+    forking = pause_a_fork
+    answers = Sync do |task|
+      opened = []
+      begin
+        loop { opened << File.open(File::NULL) }
+      rescue Errno::EMFILE
+        opened.pop(ARGV.fetch(0).to_i).each(&:close)
+      end
+      runs = Array.new(2) do
+        task.async do
+          waiting.eval("6 * 7").value
+        rescue Kobako::TrapError => e
+          e.message[/Too many open files/]
+        end
+      end
+      task.async { $resume << 1 }
+      runs.map(&:wait).tap { opened.reject(&:closed?).each(&:close) }
+    end
+    print [answers.last, forking.value].inspect
+  RUBY
+
+  # @behavior S-335
+  def test_a_run_waiting_for_a_fork_leaves_its_thread_to_other_fibers
+    { "0" => '["Too many open files", :forked]', "8" => "[42, :forked]" }.each do |free, outcome|
+      assert_equal outcome, run_forking_child(NONE_LEFT, free),
+                   "under Async with #{free} descriptors free, a Sandbox#eval (gvl: :hold) starting while another " \
+                   "Thread's Kernel#fork is under way must leave the Thread to the Fiber that lets the fork go on"
+    end
+  end
 end

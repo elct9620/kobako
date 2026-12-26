@@ -39,6 +39,20 @@ class TestE2EForkRefusal < Minitest::Test
                  "raise RuntimeError, which rescue Kobako::Error does not take"
   end
 
+  FORKS_UNDER_A_GUEST_BLOCK = <<~RUBY
+    probe = Object.new
+    probe.define_singleton_method(:each) { |&block| block.call }
+    probe.define_singleton_method(:forks) { [fork_outcome, fork_within(20)].map { |outcome| Array(outcome).first } }
+    print sandbox.bind("Probe", probe).eval("Probe.each { Probe.forks }").value.inspect
+  RUBY
+
+  # @behavior S-236 S-238
+  def test_a_fork_as_a_guest_block_calls_a_service_raises
+    assert_equal "[:raised, :raised]", run_forking_child(FORKS_UNDER_A_GUEST_BLOCK),
+                 "Kernel#fork in a Service a guest block calls, the block standing in another Service, must raise " \
+                 "RuntimeError on the Service's own Thread and on another"
+  end
+
   FORK_BESIDE_SUSPENDED_RUN = <<~RUBY
     suspender = Object.new
     suspender.define_singleton_method(:suspend) { Fiber.yield }

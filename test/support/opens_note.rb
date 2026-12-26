@@ -4,8 +4,8 @@
 class OpensNote
   attr_reader :note
 
-  def initialize(file_class)
-    @note = +"hello"
+  def initialize(file_class, note: "hello")
+    @note = +note
     @file_class = file_class
   end
 

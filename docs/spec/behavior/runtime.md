@@ -4100,13 +4100,13 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RT-050` |
+| relates | `RT-050`, `RT-374` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest whose memory limit is smaller than the entropy it asks for |
+| Given | a guest whose memory limit, or 128 MiB with none, is smaller than the entropy it asks for |
 | When | it reads that entropy |
-| Then | the run traps before any is drawn, as Linux's `getrandom` faults on a buffer past the guest's memory |
+| Then | the run traps before any is drawn, as Linux's `getrandom` faults on a buffer past the guest's memory. With no limit, the bound is what one host call may copy |
 
 ## `RT-417` A run reading entropy stops at its deadline
 

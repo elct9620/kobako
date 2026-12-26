@@ -5,7 +5,7 @@ require "support/opens_note"
 
 # E2E — a file a script goes on reading or writing where a stream of WASI 0.2
 # would have ended, through the real Guest Binary's File: past an end that
-# moved, across a long append, and after a call that failed.
+# moved, and across a long append.
 class TestE2EFileStreams < Minitest::Test
   include E2eGuestHelper
 
@@ -83,59 +83,5 @@ class TestE2EFileStreams < Minitest::Test
     assert_equal [1_000_000, 150_000], CountsAppends.lengths,
                  "IO#write of one String to a file opened to append must hand the Filesystem one append of all of " \
                  "it, so no other writer's lands inside, as Linux's write does"
-  end
-
-  WRITES_AFTER_A_FULL_TMPFS = <<~RUBY
-    File.write("/data/filler", "x" * 60_000)
-    file = File.open("/data/note", "w")
-    refused = begin
-      file.write("y" * 20_000)
-    rescue Errno::ENOSPC => e
-      e.class.to_s
-    end
-    File.delete("/data/filler")
-    [refused, file.write("ok"), file.write("ok"), file.close, File.read("/data/note")]
-  RUBY
-
-  # @behavior FL-115
-  def test_a_file_whose_write_failed_takes_the_next_write
-    assert_equal ["Errno::ENOSPC", 2, 2, nil, "okok"],
-                 run_script(Kobako::Filesystem::Tmpfs.new(size: 64 * 1024), WRITES_AFTER_A_FULL_TMPFS),
-                 "IO#write must raise Errno::ENOSPC on a full Tmpfs, and the same File must take its next writes " \
-                 "once room is made, as CRuby's does"
-  end
-
-  # A file whose first read fails.
-  class FailsOneRead
-    def initialize(note)
-      @note = note
-      @failed = false
-    end
-
-    def size = @note.bytesize
-
-    def pread(length, offset)
-      return @note.byteslice(offset, length) if @failed
-
-      @failed = true
-      raise Errno::EIO
-    end
-  end
-
-  READS_AFTER_A_FAILURE = <<~RUBY
-    file = File.open("/data/note.txt")
-    failed = begin
-      file.read
-    rescue Errno::EIO => e
-      e.class.to_s
-    end
-    [failed, file.gets, file.read]
-  RUBY
-
-  # @behavior FL-115
-  def test_a_file_whose_read_failed_reads_again
-    assert_equal ["Errno::EIO", "hello", ""], run_script(OpensNote.new(FailsOneRead), READS_AFTER_A_FAILURE),
-                 "IO#read must raise Errno::EIO as the Filesystem's file does, and the same File's next read must " \
-                 "answer what the file holds, not an end it never reached"
   end
 end

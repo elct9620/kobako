@@ -107,11 +107,27 @@ fn read_file<R>(fd: i32, body: impl FnOnce(&mut fs::File) -> io::Result<R>) -> i
 /// good once it fails, and wasi-libc keeps the one it opened until the
 /// position moves, so this moves it away and back. A descriptor with no
 /// position has no other stream to open.
-pub(crate) fn clear_stream_error(fd: i32) {
+fn clear_stream_error(fd: i32) {
     let _no_position = with_file(fd, |file| {
         file.seek(SeekFrom::Current(1))?;
         file.seek(SeekFrom::Current(-1))
     });
+}
+
+/// Where `fd` reads or writes next, `None` for a descriptor with no position.
+pub(crate) fn position(fd: i32) -> Option<u64> {
+    with_file(fd, |file| file.stream_position()).ok()
+}
+
+/// Have the next write of `fd` reach the file anew, from `before`, where it
+/// stood before the write that failed. wasi-libc moves a file opened to append
+/// to its end before it writes, which Linux's `write(2)` does only for what
+/// it wrote.
+pub(crate) fn clear_write_error(fd: i32, before: Option<u64>) {
+    clear_stream_error(fd);
+    if let Some(before) = before {
+        let _no_position = with_file(fd, |file| file.seek(SeekFrom::Start(before)));
+    }
 }
 
 fn readable_fd(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
@@ -274,7 +290,7 @@ fn io_eof_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     if Stream::state(mrb, self_).is_some_and(|state| !state.rbuf.is_empty()) {
         return Ok(false);
     }
-    let at_end = with_file(fd, |file| {
+    let at_end = read_file(fd, |file| {
         // A read of nothing asks the host only whether the file reads at all.
         let _read_nothing = file.read(&mut [])?;
         Ok(file.stream_position()? >= fstat_of(fd)?.size())

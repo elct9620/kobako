@@ -29,6 +29,10 @@ use crate::limiter::MemoryLimiter;
 use crate::trap;
 use crate::wasi::Wasi;
 
+/// What one host call may hold for a guest with no `memory_limit`,
+/// wasmtime's default `hostcall_fuel`.
+const UNLIMITED_PER_CALL: usize = 128 << 20;
+
 /// Per-invocation host state, owned by the invocation's own Store.
 /// Threaded through every host import callback.
 ///
@@ -68,20 +72,23 @@ impl Invocation {
         }
     }
 
+    /// The most bytes one host call may hold for the guest: the run's
+    /// `memory_limit`, or `UNLIMITED_PER_CALL` with none, as what one call
+    /// copies is overhead the limit sizes.
+    pub(crate) fn per_call_limit(&self) -> usize {
+        self.limiter.budget().limit().unwrap_or(UNLIMITED_PER_CALL)
+    }
+
     /// The Store the invocation's guest runs in. Each host call may have the
-    /// host copy at most the run's `memory_limit` out of the guest, or
-    /// wasmtime's default with no limit, as a one-call lift is overhead the
-    /// limit sizes. Each WASI call that answers ends the run as it returns
-    /// if the run is to stop there, as Linux checks on leaving each syscall.
-    /// wasmtime calls the hook on leaving its own runtime too, as an
-    /// allocation or a caught exception does, where no host call stopped the
-    /// run; kobako's own imports check as they answer.
+    /// host copy at most `per_call_limit` out of the guest. Each WASI call that
+    /// answers ends the run as it returns if the run is to stop there, as
+    /// Linux checks on leaving each syscall. wasmtime calls the hook on leaving
+    /// its own runtime too, as an allocation or a caught exception does, where
+    /// no host call stopped the run; kobako's own imports check as they answer.
     pub(crate) fn into_store(self, engine: &Engine) -> wasmtime::Result<Store<Self>> {
-        let fuel = self.limiter.budget().limit();
+        let fuel = self.per_call_limit();
         let mut store = Store::try_new(engine, self)?;
-        if let Some(fuel) = fuel {
-            store.set_hostcall_fuel(fuel);
-        }
+        store.set_hostcall_fuel(fuel);
         store.call_hook(|mut invocation, hook| {
             let invocation = invocation.data_mut();
             match hook {

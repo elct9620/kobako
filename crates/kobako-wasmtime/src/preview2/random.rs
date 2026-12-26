@@ -12,16 +12,15 @@ const PAGE_SIZE: usize = 4096;
 impl Invocation {
     /// `len` bytes drawn a page at a time, as Linux's `getrandom` copies a
     /// page at a time: a run past its deadline or interrupted stops between
-    /// pages, and more than the guest's memory could take traps before any
+    /// pages, and more than one call may hold for the guest traps before any
     /// is drawn.
     fn draw_entropy(&mut self, len: u64) -> wasmtime::Result<Vec<u8>> {
         use wasmtime_wasi::p2::bindings::random::random::Host as _;
-        let room = self.wasi().cred().memory_budget().limit();
         let len = usize::try_from(len)
             .ok()
-            .filter(|len| room.is_none_or(|room| *len <= room) && u32::try_from(*len).is_ok())
+            .filter(|len| *len <= self.per_call_limit() && u32::try_from(*len).is_ok())
             .ok_or_else(|| {
-                wasmtime::Error::msg("the guest asked for more entropy than its memory holds")
+                wasmtime::Error::msg("the guest asked for more entropy than one call may hold")
             })?;
         let random = wasmtime_wasi::WasiView::ctx(self.wasi_mut().ambient_mut())
             .ctx
@@ -156,6 +155,30 @@ mod tests {
              and trap for two before drawing any; got {:?} and {:?}",
             fits.map_err(|trap| trap.to_string()),
             past.map_err(|trap| trap.to_string())
+        );
+    }
+
+    // The host's constant stream answers any length, so only the check keeps
+    // the bytes from being held.
+    // @behavior RT-416
+    #[test]
+    fn entropy_asked_for_with_no_memory_limit_traps_past_128_mib() {
+        let mut guest = invocation(Profile::Hermetic);
+        let past = (128 << 20) + 1;
+        let (fits, secure, insecure) = (
+            guest.get_random_bytes(4096).map(|bytes| bytes.len()),
+            guest.get_random_bytes(past).map(|bytes| bytes.len()),
+            guest
+                .get_insecure_random_bytes(past)
+                .map(|bytes| bytes.len()),
+        );
+        assert!(
+            matches!(fits, Ok(4096)) && secure.is_err() && insecure.is_err(),
+            "get-random-bytes of a guest with no memory_limit must answer one page, and it and \
+             get-insecure-random-bytes must trap for a byte past 128 MiB; got {:?}, {:?}, and {:?}",
+            fits.map_err(|trap| trap.to_string()),
+            secure.map_err(|trap| trap.to_string()),
+            insecure.map_err(|trap| trap.to_string())
         );
     }
 

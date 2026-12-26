@@ -178,9 +178,8 @@ kobako adds no failure of its own and keeps no `Thread` off the scheduler.
 | 4.0.0 to 4.0.10 | a crash as the process ends |
 | the development version after 4.0 | none seen |
 
-On Ruby 4.0 the crash comes after every run answered. It follows `Thread`s
-started in rounds, or a `Thread` woken by `Thread#wakeup` as it waited. A
-process that ends through `exit!` showed none.
+On Ruby 4.0 the crash comes after every run answered. A process that ends
+through `exit!` showed none.
 
 ## Fiber Schedulers
 
@@ -220,6 +219,20 @@ end
 
 Acquire it around the outermost run alone. A run nested in a callback would wait
 for a place its outer run keeps.
+
+### Awaited Tasks
+
+A service that awaits another task's run keeps its own guest thread meanwhile.
+Once such services hold every guest thread, the runs they await never start.
+
+| A service that | Under every guest thread held |
+|---|---|
+| starts a run itself | raises `Kobako::TrapError` at once |
+| awaits a run another task or `Thread` starts | waits for good, until something interrupts it |
+
+kobako cannot see what a service awaits, and `timeout` ends no wait of a
+service's own. So give that wait a deadline, or bound the outer runs below
+`Kobako.max_guest_threads` with a semaphore.
 
 ## Waits in Callbacks
 
