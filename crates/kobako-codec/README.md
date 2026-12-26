@@ -33,7 +33,7 @@ own objects through a `Visitor`.
 
 ```toml
 [dependencies]
-kobako-codec = "0.26.0" # x-release-please-version
+kobako-codec = "0.27.0" # x-release-please-version
 ```
 
 ```rust
