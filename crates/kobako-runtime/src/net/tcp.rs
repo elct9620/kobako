@@ -2082,20 +2082,24 @@ mod tests {
     /// socket with as much queued never drains.
     const PAST_THE_HOSTS_BUFFERS: usize = 32 * 1024 * 1024;
 
-    /// How `peer`'s stream ends once the socket let its connection go, none
-    /// for a FIN. macOS may drop a reset meeting a full window, and answers
-    /// one to whatever the peer sends next, so a silent peer sends on.
-    fn read_reset(peer: &mut std::net::TcpStream) -> Option<io::ErrorKind> {
+    /// How much `peer` reads, and how its stream ends, once the socket let its
+    /// connection go, none for a FIN. macOS may drop a reset meeting a full
+    /// window, and answers one to whatever the peer sends next, so a silent
+    /// peer sends on.
+    fn read_reset(peer: &mut std::net::TcpStream) -> (usize, Option<io::ErrorKind>) {
         let _ = peer.set_read_timeout(Some(Duration::from_millis(20)));
         let started = Instant::now();
+        let mut got = 0;
         loop {
-            match read_out(peer).1 {
+            let (more, ended) = read_out(peer);
+            got += more;
+            match ended {
                 Some(io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
                     if started.elapsed() < crate::sched::testing::MAX_WAIT =>
                 {
                     let _ = peer.write(b"?");
                 }
-                ended => return ended,
+                ended => return (got, ended),
             }
         }
     }
@@ -2121,7 +2125,7 @@ mod tests {
             state.orphan.is_none()
         });
         assert_eq!(
-            (let_go, read_reset(&mut peer)),
+            (let_go, read_reset(&mut peer).1),
             (true, Some(io::ErrorKind::ConnectionReset)),
             "a socket released with bytes its peer never took must, once its deadline passes, \
              let go and reset the connection, so the peer reads a reset and not a clean end"
@@ -2156,7 +2160,7 @@ mod tests {
     fn a_byte_taken_past_the_invocation_moves_no_deadline() {
         let orphans = OpenConnections::new(Some(1));
         let (sock, mut file, mut peer) = connected_socket();
-        fill(&mut file);
+        let sent = fill(&mut file) + PAST_THE_HOSTS_BUFFERS;
         sock.state()
             .write_queue
             .push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
@@ -2170,29 +2174,26 @@ mod tests {
         let queued = state.write_queue.len();
         let is_given_up = sock.has_timed_out(&mut state, queued + 1);
         drop(state);
-        // The peer takes half of what is queued, which makes room for turns
-        // that find some taken, and never the whole stream. A reset meeting it
-        // on the way is answered once, by the read it ends; one macOS dropped
-        // answers none, so a read waits little.
-        let _ = peer.set_read_timeout(Some(Duration::from_millis(20)));
-        let took = io::copy(
-            &mut (&mut peer).take(PAST_THE_HOSTS_BUFFERS as u64 / 2),
-            &mut io::sink(),
-        );
+        // The first room the peer makes may let the host take all the rest at
+        // once, which ends the stream whole; short of that it reads a reset.
+        let (got, ended) = read_reset(&mut peer);
+        let missing = ended.is_none().then(|| sent - got);
         let given_back = crate::sched::testing::holds_within_max_wait(|| {
             try_charge_each(vec![orphans.clone()]).is_some()
         });
-        let read = took
-            .err()
-            .map(|err| err.kind())
-            .filter(|kind| *kind == io::ErrorKind::ConnectionReset)
-            .or_else(|| read_reset(&mut peer));
         assert_eq!(
-            (has_whole_span, is_given_up, read, given_back),
-            (true, true, Some(io::ErrorKind::ConnectionReset), true),
+            (has_whole_span, is_given_up, given_back),
+            (true, true, true),
             "a connection still sending past its Invocation must have one span from the \
-             Invocation's end, then reset and give its place back however much its peer goes on \
-             taking"
+             Invocation's end, and give its place back however much its peer goes on taking"
+        );
+        assert!(
+            matches!(
+                (ended, missing),
+                (Some(io::ErrorKind::ConnectionReset), None) | (None, Some(0))
+            ),
+            "a peer whose connection was given up must read a reset unless it has every byte, \
+             read {ended:?} with {missing:?} of {sent} bytes missing"
         );
     }
 
@@ -2227,7 +2228,7 @@ mod tests {
         let (second, _second_file, mut second_peer, _) = full();
         first.exit_within(&orphans);
         second.exit_within(&orphans);
-        let refused = read_reset(&mut second_peer);
+        let (_, refused) = read_reset(&mut second_peer);
         let whole = read_out(&mut first_peer);
         let given_back = crate::sched::testing::holds_within_max_wait(|| {
             try_charge_each(vec![orphans.clone()]).is_some()
