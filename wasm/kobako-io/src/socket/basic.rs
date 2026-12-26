@@ -335,13 +335,16 @@ fn socket_syswrite(mrb: &Mrb, self_: Value, string: Value) -> Result<Value, Erro
 }
 
 /// The buffer a read is given, `nil` naming none, read as CRuby's
-/// `io_setstrbuf` reads it with `StringValue` before any byte is taken, so a
-/// buffer that is no String raises `TypeError` and leaves what came in place.
+/// `io_setstrbuf` reads it with `StringValue` and `rb_str_modify` before any
+/// byte is taken, so a buffer that is no String raises `TypeError`, a frozen
+/// one `FrozenError`, and what came stays in place.
 pub(super) fn outbuf_of(mrb: &Mrb, outbuf: Option<Value>) -> Result<Option<Value>, Error> {
-    outbuf
-        .filter(|buf| !buf.is_nil())
-        .map(|buf| string_value_of(mrb, buf).map(|buf| buf.as_value()))
-        .transpose()
+    let Some(outbuf) = outbuf.filter(|buf| !buf.is_nil()) else {
+        return Ok(None);
+    };
+    let outbuf = string_value_of(mrb, outbuf)?.as_value();
+    outbuf.check_frozen(mrb)?;
+    Ok(Some(outbuf))
 }
 
 /// The `sockaddr` a send's `dest` names, as CRuby's `SockAddrStringValue`
