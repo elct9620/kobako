@@ -29,6 +29,28 @@ class TestE2EForkWaitingCount < Minitest::Test
                  "_fork hook, and count no run once the fork returned and the run went on into a Service"
   end
 
+  STOPPED_DURING_A_WAIT = <<~RUBY
+    require "async"
+    waiting = sandbox
+    forking = pause_a_fork
+    counts = Sync do |task|
+      run = task.async { waiting.eval("1").value }
+      held = waiting.stat(:waiting_runs)
+      run.stop
+      run.wait
+      [held, waiting.stat(:waiting_runs)]
+    end
+    $resume << 1
+    print [counts, forking.value, waiting.eval("2").value, fork_outcome].inspect
+  RUBY
+
+  # @behavior S-249
+  def test_a_fiber_scheduler_stopping_a_fiber_ends_its_wait_for_a_fork
+    assert_equal "[[1, 0], :forked, 2, :forked]", run_forking_child(PAUSING_HOOK + STOPPED_DURING_A_WAIT),
+                 "an Async task stopped while its Sandbox#eval waits for another Thread's Kernel#fork must wait " \
+                 "no more, and that fork, a run, and a fork after it must each go on"
+  end
+
   # Two runs waiting on the fork take both guest threads, so the third waits
   # for one behind them.
   COUNT_IN_A_CHILD = <<~RUBY

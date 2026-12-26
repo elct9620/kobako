@@ -42,6 +42,25 @@ class TestE2EGuestThreadWait < Minitest::Test
     print [raised, waiting, after].inspect
   RUBY
 
+  # A scheduler stops a Fiber queued behind a Thread's run, and the runs left
+  # each end.
+  STOP_CHILD = <<~RUBY
+    require "async"
+    sandbox = Kobako::Sandbox.new(wasm_path: WASM, gvl: ARGV.fetch(0).to_sym)
+    standing = HoldsRuns.new(sandbox)
+    waiter = standing.fill
+    waiting = Sync do |task|
+      run = task.async { sandbox.eval("Host::Stand.call").value }
+      queued = sandbox.stat(:waiting_runs)
+      run.stop
+      run.wait
+      [queued, sandbox.stat(:waiting_runs)]
+    end
+    standing.release_all(more: 1)
+    (standing.threads + [waiter]).each(&:join)
+    print [waiting, sandbox.eval("1 + 1").value].inspect
+  RUBY
+
   # @behavior S-288
   def test_a_wait_for_a_guest_thread_is_no_part_of_a_runs_timeout
     assert_equal "2", run_guest_threads_child(TIMEOUT_CHILD),
@@ -64,6 +83,15 @@ class TestE2EGuestThreadWait < Minitest::Test
       assert_equal '["stop", 0, 2]', run_guest_threads_child(INTERRUPT_CHILD, gvl),
                    "a Thread#raise into a Thread whose Sandbox#eval (gvl: #{gvl}) waits for a guest thread must " \
                    "raise there, leave no run waiting, and let a later Sandbox#eval(\"1 + 1\") answer 2"
+    end
+  end
+
+  # @behavior S-292
+  def test_a_fiber_scheduler_stopping_a_fiber_ends_its_wait_for_a_guest_thread
+    %w[hold release].each do |gvl|
+      assert_equal "[[2, 1], 2]", run_under_a_scheduler(PRELUDE + STOP_CHILD, gvl),
+                   "an Async task stopped while its Sandbox#eval (gvl: #{gvl}) waits for a guest thread behind " \
+                   "another Thread's must leave that one waiting alone, and every run after it must answer"
     end
   end
 end

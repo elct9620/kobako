@@ -36,9 +36,10 @@ class TestE2EFiberSchedulerWait < Minitest::Test
   STOP_CHILD = PRELUDE + <<~RUBY
     started = Thread::Queue.new
     sandbox.bind("Started", -> { started << true })
+    sandbox.bind("Each", ->(&block) { block.call })
     ended = Sync do |task|
       run = task.async do
-        sandbox.eval("Started.call; loop { }")
+        sandbox.eval(ARGV.fetch(0))
       rescue Kobako::TimeoutError
         :deadline
       end
@@ -94,8 +95,10 @@ class TestE2EFiberSchedulerWait < Minitest::Test
 
   # @behavior S-235
   def test_a_fiber_scheduler_stopping_a_fiber_whose_run_waits_ends_that_run
-    assert_equal "[false, 2]", run_under_a_scheduler(STOP_CHILD),
-                 "an Async task stopped while its Sandbox#eval with gvl: :release waits on a guest computing " \
-                 "without end must end before the run's deadline, and the next run must answer"
+    ["Started.call; loop { }", "Each.call { Started.call; loop { } }"].each do |script|
+      assert_equal "[false, 2]", run_under_a_scheduler(STOP_CHILD, script),
+                   "an Async task stopped while its Sandbox#eval(#{script.inspect}) with gvl: :release waits on " \
+                   "its guest must end before the run's deadline, and the next run must answer"
+    end
   end
 end

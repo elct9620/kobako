@@ -19,16 +19,19 @@ class TestE2EGuestThreadOrphaned < Minitest::Test
   # A run that is never handed a thread would wait for good, so the script
   # stops waiting for it and says so.
   ON_A_THREAD_THAT_ENDED = <<~RUBY
-    Thread.new { 2.times { Fiber.new { suspending.eval("Host::Suspend.call") }.resume } }.join
+    suspending.bind("Host::Each", ->(&block) { block.call })
+    Thread.new { 2.times { Fiber.new { suspending.eval(ARGV.fetch(0)) }.resume } }.join
     run = Thread.new { waiting.eval("6 * 7").value }
     print(run.join(20) ? run.value : :unanswered)
   RUBY
 
   # @behavior S-330
   def test_a_run_answers_after_fibers_of_an_ended_thread_kept_every_guest_thread
-    assert_equal "42", run_guest_threads_child(SUSPENDS + ON_A_THREAD_THAT_ENDED),
-                 "Sandbox#eval must answer after two Fibers, suspended in a Service on a Thread that ended, kept " \
-                 "both guest threads, as Ruby resumes neither on another Thread"
+    ["Host::Suspend.call", "Host::Each.call { Host::Suspend.call }"].each do |script|
+      assert_equal "42", run_guest_threads_child(SUSPENDS + ON_A_THREAD_THAT_ENDED, script),
+                   "Sandbox#eval must answer after two Fibers running #{script.inspect}, suspended in its Service " \
+                   "on a Thread that ended, kept both guest threads, as Ruby resumes neither on another Thread"
+    end
   end
 
   ON_THREADS_GOING_ON = <<~RUBY

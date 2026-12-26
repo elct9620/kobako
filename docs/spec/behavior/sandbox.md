@@ -2180,7 +2180,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Fiber scheduler, on Windows one that runs a blocking operation on another thread |
-| When | it stops a Fiber whose run waits on a guest that computes without end |
+| When | it stops a Fiber whose run waits on a guest computing without end, in its script or a guest block |
 | Then | the run ends before its deadline raising what the scheduler raised, and the next run answers |
 
 ## `S-236` A fork beside another Thread's run raises
@@ -2204,6 +2204,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a run's callback, a trap handler interrupting a run, or a Fiber beside a run suspended on that Thread |
+| Given | the callback answers the guest's script, or a guest block another callback called |
 | When | it forks through `Kernel#fork`, `IO.popen("-")`, or `Process.daemon` |
 | Then | the fork raises `RuntimeError` and no child starts. The class is not a `Kobako::Error`, so no rescue for a run's failure takes it |
 
@@ -2330,7 +2331,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a fork stopped in a `_fork` hook prepended before the first Sandbox |
 | When | another Thread starts a run |
-| Then | the run waits until the fork returns, and an interrupt ends that wait. A run that only waits keeps back no fork of another Thread. Nor does one waiting behind it for a guest thread |
+| Then | the run waits until the fork returns. An interrupt ends that wait, as does a Fiber scheduler stopping its Fiber. A run that only waits keeps back no fork of another Thread. Nor does one waiting behind it for a guest thread |
 
 ## `S-250` A run waiting on a fork enters as that fork returns
 
@@ -2868,7 +2869,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Thread whose run waits for a guest thread |
-| When | another Thread raises into it |
+| When | another Thread raises into it, or a Fiber scheduler stops the Fiber it waits on |
 | Then | the run raises that exception and never starts. A run after it takes the next free thread |
 
 ## `S-293` A Fiber collected as it waits for a guest thread gives its place up
@@ -3007,7 +3008,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox on the main Thread, keeping or releasing the GVL, whose trap handler runs another Sandbox |
-| When | the signal arrives as the guest computes |
+| When | the signal arrives as the guest computes, in its script or in a block a Service calls |
 | Then | the handler's run raises `Kobako::TrapError`, and the run it landed on answers. No callback holds that run's guest, so the new one nests in nothing. CRuby refuses a Mutex in a trap handler the same way |
 
 ## `S-304` A `throw` from a Service a guest block calls reaches its `catch` through the yielding Service
@@ -3352,6 +3353,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | runs that hold every guest thread, each on a Fiber a Service suspended, whose Thread then ended |
+| Given | the Service answers the guest's script, or a guest block another Service called |
 | When | a run starts on another Thread |
 | Then | it answers, as those Fibers never go on. Where their Threads are living, it waits for them and has Ruby collect nothing |
 
