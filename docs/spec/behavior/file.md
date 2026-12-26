@@ -39,6 +39,7 @@ disable_file flag -> no File constant
 - `test/e2e/test_file_lines_by_name.rb`
 - `test/e2e/test_file_path_conversion.rb`
 - `test/e2e/test_file_streams.rb`
+- `test/e2e/test_file_stream_failures.rb`
 
 ## `FL-001` A script reads a file beneath a mounted path
 
@@ -1141,3 +1142,15 @@ disable_file flag -> no File constant
 | Given | an open file whose last read or write raised |
 | When | the script makes the call again, once what refused it is gone |
 | Then | the call answers as on a file that never failed, from the position before the failure |
+
+## `FL-116` A read that fails never reads as the file's end
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-115` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open file whose Filesystem answers one read with EINTR or EPIPE |
+| When | the script reads it to its end |
+| Then | a read EINTR stopped is made again, and the script gets every byte, as CRuby's does. EPIPE raises `Errno::EPIPE`. WASI 0.2 ends a stream at either |

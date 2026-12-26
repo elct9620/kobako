@@ -111,8 +111,9 @@ impl From<wasmtime::Error> for StreamError {
     }
 }
 
-/// A broken pipe is the stream's end; anything else is an error the guest may
-/// read.
+/// A write's failure: a broken pipe is the stream's end, and anything else an
+/// error the guest may read. A read's end is a read of nothing, so no failure
+/// of one is.
 impl From<Errno> for StreamError {
     fn from(err: Errno) -> Self {
         match err {

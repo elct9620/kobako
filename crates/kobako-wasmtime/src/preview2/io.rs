@@ -12,6 +12,7 @@ use kobako_runtime::Errno;
 use kobako_runtime::filesystem::PIPE_BUF;
 use kobako_runtime::net::{Exchange, RequestBody, TcpSock};
 use kobako_runtime::profile::Profile;
+use kobako_runtime::sched::stop_if_fatal;
 use kobako_runtime::vfs::{File, PollMask};
 use kobako_runtime::wait::{PollTable, do_poll};
 use wasmtime::component::Resource;
@@ -151,6 +152,19 @@ impl StreamPosition {
     }
 }
 
+/// What `call` answers once nothing interrupts it, unless the run is to stop.
+/// A stream ends at its first failure, so a guest that made an interrupted
+/// call again would read an end the file never reached; wasmtime-wasi's file
+/// streams read again too.
+fn until_uninterrupted<T>(mut call: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
+    loop {
+        match call() {
+            Err(Errno::Interrupted) => stop_if_fatal()?,
+            answer => return answer,
+        }
+    }
+}
+
 /// The failure of a write a file took no byte of, which writing again would
 /// repeat forever.
 pub(crate) fn took_none() -> Errno {
@@ -185,18 +199,18 @@ impl Stream {
     /// Read what the stream holds now; `WouldBlock` while it holds nothing
     /// yet, as `io.wit` makes a read non-blocking.
     pub(crate) fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
-        match self {
+        until_uninterrupted(|| match self {
             Stream::At(file, position) => position.read(&mut lock(file), buf),
             _ => self.lock().read_nowait(buf),
-        }
+        })
     }
 
     /// Write what the stream takes, never waiting within what `room` offered.
     pub(crate) fn write(&self, buf: &[u8]) -> Result<usize, Errno> {
-        match self {
+        until_uninterrupted(|| match self {
             Stream::At(file, position) => position.write(&mut lock(file), buf),
             _ => self.lock().write(buf),
-        }
+        })
     }
 
     /// Write all of `buf`, which `room` promised. A socket takes it whole or
@@ -677,7 +691,7 @@ impl streams::HostInputStream for Invocation {
                     Ok(buf)
                 }
                 Err(Errno::WouldBlock) => Ok(Vec::new()),
-                Err(err) => Err(err.into()),
+                Err(err) => Err(StreamError::LastOperationFailed(err)),
             }
         })
     }
@@ -706,7 +720,7 @@ impl streams::HostInputStream for Invocation {
                         return Ok(buf);
                     }
                     Err(Errno::WouldBlock) => trap_if_fatal()?,
-                    Err(err) => return Err(err.into()),
+                    Err(err) => return Err(StreamError::LastOperationFailed(err)),
                 }
             }
         })
