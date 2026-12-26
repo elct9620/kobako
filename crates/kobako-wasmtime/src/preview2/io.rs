@@ -156,7 +156,7 @@ impl StreamPosition {
 /// A stream ends at its first failure, so a guest that made an interrupted
 /// call again would read an end the file never reached; wasmtime-wasi's file
 /// streams read again too.
-fn until_uninterrupted<T>(mut call: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
+fn retry_eintr<T>(mut call: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
     loop {
         match call() {
             Err(Errno::Interrupted) => stop_if_fatal()?,
@@ -199,7 +199,7 @@ impl Stream {
     /// Read what the stream holds now; `WouldBlock` while it holds nothing
     /// yet, as `io.wit` makes a read non-blocking.
     pub(crate) fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
-        until_uninterrupted(|| match self {
+        retry_eintr(|| match self {
             Stream::At(file, position) => position.read(&mut lock(file), buf),
             _ => self.lock().read_nowait(buf),
         })
@@ -207,7 +207,7 @@ impl Stream {
 
     /// Write what the stream takes, never waiting within what `room` offered.
     pub(crate) fn write(&self, buf: &[u8]) -> Result<usize, Errno> {
-        until_uninterrupted(|| match self {
+        retry_eintr(|| match self {
             Stream::At(file, position) => position.write(&mut lock(file), buf),
             _ => self.lock().write(buf),
         })
