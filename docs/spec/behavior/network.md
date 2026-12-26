@@ -3882,3 +3882,16 @@ endpoint "api.example.com", port: 443
 | Given | a connection still sending past the Invocation that made it, whose peer takes its bytes slowly |
 | When | 102.2 seconds pass since the Invocation ended |
 | Then | the connection resets and gives its place back, whatever its peer took meanwhile. Every Invocation shares those places, so no peer holds one longer |
+
+## `NW-308` Stray replies to a lookup delay neither its deadline nor its run's
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-024` |
+| relates | `NW-228`, `NW-236` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Linux host whose name server keeps sending datagrams that answer no question the lookup asked |
+| When | the guest looks a name up |
+| Then | each datagram is dropped, and the lookup still gives the server up on time, as glibc's `send_dg` does. The run's own time limit still ends it, and a true reply among them still counts |

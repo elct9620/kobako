@@ -222,6 +222,88 @@ fn a_reply_tells_a_missing_name_a_failing_server_and_a_truncation_apart() {
 }
 
 #[test]
+fn an_error_holding_no_question_fails_the_server() {
+    let query = encode_query(1, "app.test", TYPE::A).unwrap();
+    let bare = |id: u16, rcode| {
+        let mut reply = Packet::new_reply(id);
+        *reply.rcode_mut() = rcode;
+        let reply = reply.build_bytes_vec().expect("the reply builds");
+        reply_of(&reply, 1, "app.test", TYPE::A)
+    };
+    assert_eq!(
+        (
+            bare(1, RCODE::Refused),
+            bare(1, RCODE::ServerFailure),
+            bare(1, RCODE::NotImplemented),
+            bare(2, RCODE::Refused),
+            bare(1, RCODE::NameError),
+            reply_of(&query, 1, "app.test", TYPE::A),
+        ),
+        (
+            Some(Reply::Failed),
+            Some(Reply::Failed),
+            Some(Reply::Failed),
+            None,
+            None,
+            None
+        ),
+        "a name server's REFUSED, SERVFAIL, or NOTIMP holding no question must fail that server \
+         at once, as glibc's send_dg skips the question's match there, and no other reply without \
+         the question may count"
+    );
+}
+
+// @behavior NW-308
+#[test]
+fn stray_replies_hold_neither_the_thread_nor_the_deadline() {
+    let questions = [(1, TYPE::AAAA), (2, TYPE::A)];
+    let query = encode_query(2, "app.test", TYPE::A).unwrap();
+    let reply = reply_to(&query, &[], RCODE::NoError, false);
+    let server = UdpSocket::bind("127.0.0.1:0").expect("a loopback UDP socket");
+    let sent_strays_then_the_reply = || {
+        let socket = WatchedSocket::connect_udp(server.local_addr().unwrap()).unwrap();
+        let to = socket.socket.local_addr().unwrap();
+        for datagram in [&b"stray"[..], b"stray", &reply] {
+            server.send_to(datagram, to).expect("loopback takes it");
+        }
+        socket
+    };
+
+    let mut late = sent_strays_then_the_reply();
+    let mut past_deadline = [None, None];
+    let ended = wait_for(late.collect(&mut past_deadline, questions, "app.test", Instant::now()));
+
+    let mut timely = sent_strays_then_the_reply();
+    let mut replies = [Some(Reply::Failed), None];
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut collecting = Box::pin(timely.collect(&mut replies, questions, "app.test", deadline));
+    let first = collecting
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+    let collected = first.is_pending().then(|| wait_for(collecting)).flatten();
+
+    assert_eq!(
+        (
+            ended.is_some_and(|ended| ended.is_ok()),
+            past_deadline,
+            first.is_pending(),
+            collected.is_some_and(|collected| collected.is_ok()),
+            replies,
+        ),
+        (
+            true,
+            [None, None],
+            true,
+            true,
+            [Some(Reply::Failed), Some(Reply::Answered(Vec::new()))],
+        ),
+        "a name server sending replies to no question asked must neither keep a lookup past its \
+         deadline nor keep the thread that asked from its own, and the true reply behind them \
+         must still count"
+    );
+}
+
+#[test]
 fn a_server_answers_both_questions() {
     let server = serve_udp(|query| {
         let answer = match rtype_of(query) {
