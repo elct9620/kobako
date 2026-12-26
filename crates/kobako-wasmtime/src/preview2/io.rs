@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use kobako_runtime::Errno;
@@ -32,6 +32,11 @@ const MAX_BLOCKING_WRITE: usize = 4096;
 /// between; so this takes the longest String a guest's mruby holds. What a
 /// write carries came out of the guest's own memory, which bounds it already.
 const MAX_FILE_WRITE: usize = 1024 * 1024;
+
+/// The zeroes `write-zeroes` writes, one past the most `check-write` offers
+/// any stream. The process keeps one lot for every run, since a guest asks for
+/// them with no memory of its own that `memory_limit` could bound.
+static ZEROES: LazyLock<Vec<u8>> = LazyLock::new(|| vec![0; MAX_FILE_WRITE + 1]);
 
 /// A file every view of it shares, as handles on one `struct file` do.
 pub type SharedFile = Arc<Mutex<File>>;
@@ -581,6 +586,30 @@ impl Invocation {
         })
     }
 
+    /// Write `contents` within what `check-write` permitted, trapping past it
+    /// and spending the permit, unless `contents` is empty.
+    fn write_permitted(
+        &mut self,
+        this: &Resource<OutputStream>,
+        contents: &[u8],
+    ) -> Result<(), StreamError> {
+        self.within_open(this, |host| {
+            let output = host.table_mut().get_mut(this)?;
+            if contents.len() > output.permit {
+                return Err(wasmtime::Error::msg(
+                    "the guest wrote past what check-write permitted",
+                )
+                .into());
+            }
+            if !contents.is_empty() {
+                output.permit = 0;
+            }
+            let stream = output.stream.clone();
+            stream.write_whole(contents)?;
+            Ok(())
+        })
+    }
+
     /// What an output stream's pollable waits on: the stream, its flush, and
     /// whether it closed.
     fn output_pollable(&mut self, this: &Resource<OutputStream>) -> wasmtime::Result<Pollable> {
@@ -771,31 +800,15 @@ impl streams::HostOutputStream for Invocation {
         this: Resource<OutputStream>,
         contents: Vec<u8>,
     ) -> Result<(), StreamError> {
-        self.within_open(&this, |host| {
-            let output = host.table_mut().get_mut(&this)?;
-            if contents.len() > output.permit {
-                return Err(wasmtime::Error::msg(
-                    "the guest wrote past what check-write permitted",
-                )
-                .into());
-            }
-            if !contents.is_empty() {
-                output.permit = 0;
-            }
-            let stream = output.stream.clone();
-            stream.write_whole(&contents)?;
-            Ok(())
-        })
+        self.write_permitted(&this, &contents)
     }
 
     /// `len` zeroes, written as `write` writes bytes, so more than
     /// `check-write` permits traps.
     fn write_zeroes(&mut self, this: Resource<OutputStream>, len: u64) -> Result<(), StreamError> {
-        // One past the permit is enough to trap, so a vast `len` allocates no
-        // more than that.
-        let past = self.table_mut().get(&this)?.permit.saturating_add(1);
-        let len = usize::try_from(len).map_or(past, |len| len.min(past));
-        streams::HostOutputStream::write(self, this, vec![0; len])
+        // Every zero there is runs one past any permit, so a vast `len` traps.
+        let len = usize::try_from(len).map_or(ZEROES.len(), |len| len.min(ZEROES.len()));
+        self.write_permitted(&this, &ZEROES[..len])
     }
 
     /// What `src` holds now, as much as `dst` takes now and at most `len`,

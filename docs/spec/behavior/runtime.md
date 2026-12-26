@@ -4723,3 +4723,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a guest that `read-directory-entry` just handed a name, and that entry since removed by another |
 | When | it asks that directory `metadata-hash-at` of the name, following no link, twice |
 | Then | the first answers what the listing named, as `getdents64` hands `d_ino`, and the second answers `no-entry`. A first question about another name, of another directory, or following links walks the path. So does one asked after the guest itself walked any path |
+
+## `RT-468` Zeroes a guest writes cost the host no memory of their own
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-287`, `FL-114` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file's output stream |
+| When | the guest writes with `write-zeroes` as many as `check-write` permits, or more |
+| Then | the file holds that many, and more traps. Every guest's come from one lot the process keeps, as `memory_limit` bounds no byte the guest never held |
